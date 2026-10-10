@@ -233,10 +233,23 @@ void main() {
       final off = await deco(false, theme);
       final where = '（$label）';
 
-      expect(on.color, off.color, reason: '★ 底色不许变$where');
-      expect(on.color, isNull, reason: '卡片底色本来就该是透明的（由子件画）$where');
+      expect(on.color, off.color, reason: '★ 底色不许随阴影开关变$where');
       expect(on.border, off.border, reason: '★ 描边不许变$where');
       expect(on.borderRadius, off.borderRadius, reason: '★ 圆角不许变$where');
+
+      // ★★ 底色**必须不透明**（2026-10-10 三十七轮 · 用户报「关闭阴影导致数据一览页的
+      // 底色显著变浅」的真因）：卡片透明确实会让 `boxShadow` 的那一圈**透进卡片内部**
+      // —— 开阴影压暗、关阴影"跳"回背景色。所以这里钉死"卡片有自己的底"。
+      expect(
+        on.color,
+        isNotNull,
+        reason: '★ 卡片必须有不透明底色，否则背后的投影会透进来$where',
+      );
+      expect(
+        on.color!.a,
+        1.0,
+        reason: '★ 底色必须完全不透明（否则投影照样透进来）$where',
+      );
 
       expect(on.boxShadow, isNotNull, reason: '开着要有阴影$where');
       expect(off.boxShadow, isNull, reason: '关掉要真的没有阴影$where');

@@ -202,15 +202,27 @@ class CardFrame extends StatelessWidget {
 /// 用 `find.byType(Container)` 会 `Bad state: Too many elements`（实测踩过）。
 const Key cardFrameContainerKey = Key('cardFrameContainer');
 
-/// 卡片形态的 decoration（t = 1 的终态）：圆角 + 描边 +（可选）阴影。
+/// 卡片形态的 decoration（t = 1 的终态）：**底色** + 圆角 + 描边 +（可选）阴影。
 ///
 /// [radius] 由 [CardFrame.radius] 传下来（设置页可调）；描边不随圆角变。
 /// [shadow] 决定这一圈投影画不画（默认不画，见 [CardFrame.shadow]）。
+///
+/// ⚠⚠ **底色（[appCardColorOf]）是必须的，不是装饰**（2026-10-10 三十七轮 ·
+/// 用户报「关闭阴影导致数据一览页的底色**显著变浅**」）：
+/// 这里当初**漏了 `color`** —— 参考实现 vshell 的 `.vsc-video-card` 是
+/// 「圆角 + 1px 描边 + **`surface` 底** + `shadow-lg`」四件套，我只搬了三件。
+/// 于是卡片**是透明的**，而 `boxShadow` 画在卡片**背后**、它的那一圈会
+/// **透进卡片内部**：开阴影时整块内容被压暗（深色 34% 黑 / 浅色 14%），
+/// 一关阴影就"跳"回背后的标题栏色 —— 用户读到的正是"底色显著变浅"。
+/// 补上不透明底色之后，投影被挡在卡片外面，开关阴影**只影响卡片外缘那一圈**。
 BoxDecoration _cardDecoration(
   BuildContext context,
   double radius, {
   required bool shadow,
 }) => BoxDecoration(
+  // ⚠ 与「页面里的一张卡」同源（`app_card.dart` 的 `appCardColorOf`）：
+  // 浅色纯白 / 深色 `#1A1A1A`（= 顶栏色）。
+  color: appCardColorOf(Theme.of(context).colorScheme),
   borderRadius: BorderRadius.circular(radius),
   border: cardFrameBorder(context),
   boxShadow: shadow ? cardFrameShadows(context) : null,
