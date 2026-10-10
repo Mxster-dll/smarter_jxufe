@@ -1,4 +1,4 @@
-﻿// 侧栏视图里「点一下侧栏条目」时，右栏那张卡片**逐帧**都不许动
+// 侧栏视图里「点一下侧栏条目」时，右栏那张卡片**逐帧**都不许动
 // （用户 2026-10-09 二十一轮：「点击切换页面，会导致整个右侧内容卡片出现位置的水平闪动」）。
 //
 // ⚠ 与 `home_pane_switch_card_test.dart` 的区别：那一条用的是**复刻的装配**；
@@ -52,6 +52,10 @@ void main() {
       // ⚠ **必须把卡片形态打开**：默认是 `none`（= 逐像素的改造前），那种档位下
       // 根本没有 `CardFrame`，「卡片闪不闪」无从谈起（这条一度白跑过）。
       await store.saveCardStyle(HomeCardStyle.both);
+      // ⚠ 阴影**默认是关的**（2026-10-10 三十六轮用户当面选定）—— 这条用例靠
+      // "容器上有非空阴影"来证明卡片真的开着，所以这里**显式打开**
+      // （否则断言会红，而且是因为默认值变了、不是因为卡片没开）。
+      await store.saveContentCardShadow(true);
     });
 
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;

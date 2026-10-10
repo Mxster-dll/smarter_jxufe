@@ -1,4 +1,4 @@
-﻿// 用户 2026-10-09 二十四轮（**仍然存在**）：「点击主页卡片后，页面会占满整个窗口，
+// 用户 2026-10-09 二十四轮（**仍然存在**）：「点击主页卡片后，页面会占满整个窗口，
 // 而不是显示在右侧内容区」。
 //
 // 这条刻意**不模拟**：pump 真实 `HomeScreen`（侧栏视图 + 卡片形态），
@@ -179,6 +179,43 @@ void main() {
       history.current?.label,
       '数据一览',
       reason: '游标应当退回概览那一笔（实测 ${history.current?.label}）',
+    );
+
+    // ⑤ ★ **概览自带"页面底"，与别的内嵌页同一档**（用户 2026-10-10 三十八轮：
+    //    「我希望数据一览页面的背景色和其他页面一致，应该是很深的颜色」）。
+    //    别的内嵌页都是 `paneAppBar` 那套 `Scaffold`（底色 =
+    //    `ThemeData.scaffoldBackgroundColor` = `colorScheme.surface`，深色 `#121212`）；
+    //    概览从前是裸 `ListView`、不画底 → 露出背后的卡片 / 标题栏色（`#1A1A1A`），浅一档。
+    // ⚠ 层级别写反：`homeOverviewPaneKey` 挂在 `ListView` 上，而 `Scaffold` 是它的
+    // **祖先** —— 写成 `descendant(of: 那个 key, …)` 会找不到（实测踩过）。
+    // ⚠ 也不能用 `ancestor(...) + findsOneWidget`：**外面还有一个**（`HomeScreen` 自己的
+    // `Scaffold`），会一次找到两个。取**最近的那个**（`ancestor` 的 `.first` = 最内层）。
+    final overviewScaffold = find
+        .ancestor(
+          of: find.byKey(homeOverviewPaneKey),
+          matching: find.byType(Scaffold),
+        )
+        .first;
+    expect(
+      overviewScaffold,
+      findsOneWidget,
+      reason: '★ 概览必须自带一层 Scaffold 提供"页面底"（否则显示的是背后的卡片色）',
+    );
+    // 证明取到的**是概览自己那层**、不是外面 `HomeScreen` 那层：
+    // 概览那层里面应当直接包着 `RefreshIndicator`。
+    expect(
+      find.descendant(
+        of: overviewScaffold,
+        matching: find.byType(RefreshIndicator),
+      ),
+      findsOneWidget,
+      reason: '最近的那层 Scaffold 应当就是概览自己的（里面是 RefreshIndicator）',
+    );
+    expect(
+      tester.widget<Scaffold>(overviewScaffold).backgroundColor,
+      isNull,
+      reason: '不显式设背景色 → 走 `ThemeData.scaffoldBackgroundColor`，'
+          '与设置 / 成绩那些页逐值一致（设了反而会漂）',
     );
     expect(tester.takeException(), isNull);
   });

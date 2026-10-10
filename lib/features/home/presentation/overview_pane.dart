@@ -29,18 +29,30 @@ import 'package:smarter_jxufe/features/home_widget/presentation/home_widget_sync
 const Key homeOverviewPaneKey = Key('homeOverviewPane');
 
 /// 右栏默认内容：数据一览概览（支持下拉刷新所有卡片）。
+///
+/// ⚠ **它自带一层 `Scaffold`，只为拿到"页面底"**（2026-10-10 三十八轮 · 用户：
+/// 「我希望数据一览页面的背景色和其他页面一致，应该是很深的颜色」）：
+/// 别的内嵌页（设置 / 成绩 / 课表…）都是 `paneAppBar` 那套 `Scaffold`，底色走
+/// `ThemeData.scaffoldBackgroundColor`（= `colorScheme.surface`，深色下 **`#121212`**）；
+/// 而概览从前是个**裸 `ListView`、不画底** —— 于是它显示的是**背后那层卡片 /
+/// 标题栏色**（深色 `#1A1A1A`），比别的页**浅一档**。
+///
+/// ⚠ 这里**不传 `appBar`**：概览是面板首路由，`paneIsRoot` 为真、本来就不画导航栏
+/// （见 `HomeDetailPane` 的口径）；补一层 `Scaffold` 只是把"页面底"补上。
 class HomeOverviewPane extends ConsumerWidget {
   const HomeOverviewPane({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return RefreshIndicator(
-      onRefresh: () => refreshDashboard(ref),
-      child: ListView(
-        key: homeOverviewPaneKey,
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(24, 20, 24, 48),
-        children: const [HomeWidgetSyncScope(child: DashboardPanel())],
+    return Scaffold(
+      body: RefreshIndicator(
+        onRefresh: () => refreshDashboard(ref),
+        child: ListView(
+          key: homeOverviewPaneKey,
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(24, 20, 24, 48),
+          children: const [HomeWidgetSyncScope(child: DashboardPanel())],
+        ),
       ),
     );
   }
