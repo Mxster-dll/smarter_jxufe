@@ -1495,6 +1495,64 @@ void main() {
       expect(find.byKey(homeSidebarToggleKey), findsNothing);
     });
     // 用户 2026-10-09 十二轮：「展开收起侧边栏要有动画」。
+    testWidgets('★ 展开 / 收起之后，框必须落在选中行上（不许恒错一截）', (tester) async {
+      // 用户 2026-10-10 三十九轮：「侧边栏展开时，会导致高亮框位置错乱」。
+      //
+      // 真因：侧栏自身那条 `AnimatedContainer` 的**宽度是补间的**，而**行的纵向位置
+      // 会随它一路变** —— 可原来只在 `didUpdateWidget` 那一帧的帧末量**一次**，
+      // 量到的是**收起态**的值；之后宽度继续补间、行继续挪，却再没有人重量
+      // → 框**永久停在错的位置**，一直错到下一次交互。
+      // 实测（60 条把列表撑到可滚，收起 → 展开）：行 860 → 792，框停在 860
+      // —— **恒错 64px**。
+      //
+      // ⚠ 用例前提：列表得**真的能滚**（条目太少时行的位置压根不动，这条会白跑）。
+      final many = [
+        for (var i = 0; i < 60; i++)
+          entry('条目$i', HomeServiceGroup.info, accent: const Color(0xFF536DFE)),
+      ];
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      Future<void> pumpCollapsed(bool collapsed) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: appLightTheme,
+            home: Scaffold(
+              body: Row(
+                children: [
+                  HomeSidebar(
+                    entries: many,
+                    selectedTitle: '条目20',
+                    collapsed: collapsed,
+                    onSelect: (_) {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+
+      // 两个方向都要收敛（展开是用户报的那一个）。
+      for (final collapsed in [true, false, true]) {
+        await pumpCollapsed(collapsed);
+        await tester.pumpAndSettle();
+        final lag =
+            tester.getRect(find.byKey(const Key('homeSidebarFlyingPill'))).top -
+            tester
+                .getRect(find.byKey(const Key('homeSidebarItem-条目20')))
+                .top -
+            HomeSidebar.pillVerticalInset;
+        expect(
+          lag,
+          closeTo(0, 0.5),
+          reason: '★ 切到 collapsed=$collapsed 并等补间跑完之后，框必须正好在选中行上'
+              '（实测落后 $lag）—— 恒错一截就是这个 bug',
+        );
+      }
+    });
+
     testWidgets('★ 收起 / 展开是补间的：中途宽度要在两端之间', (tester) async {
       await pumpSidebar(
         tester,

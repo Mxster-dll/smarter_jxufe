@@ -1,4 +1,4 @@
-﻿/// 左侧导航栏视图（仅电脑端宽窗口；判定见 `domain/home_layout.dart`）。
+/// 左侧导航栏视图（仅电脑端宽窗口；判定见 `domain/home_layout.dart`）。
 ///
 /// 用户 2026-09-15 裁定：
 /// - 第 1 条：侧栏按分组列出全部服务；
@@ -430,13 +430,46 @@ class _HomeSidebarState extends State<HomeSidebar>
         old.footerSelected != widget.footerSelected ||
         old.settingsSelected != widget.settingsSelected ||
         old.collapsed != widget.collapsed) {
-      // ⚠ **必须挂到帧末**，不能同步量（本轮实测的关键一条）：
+      // ⚠ **必须挂到帧末**，不能同步量（实测过的一条）：
       // 父级重建有可能让 `HomeSidebar` 的 State **整个重建**，此时
       // `didUpdateWidget` 之后紧跟的那次 build 还没跑，锚点的 `currentContext` 仍是
       // null（实测 `ctx=false → rowBox=Null`）→ 量出 null → 框直接消失。
       // 挂到帧末，量与画用的是同一份布局。
-      WidgetsBinding.instance.addPostFrameCallback((_) => _retarget());
+      //
+      // ⚠⚠ **而且只量一帧远远不够**（用户 2026-10-10 三十九轮：
+      // 「侧边栏展开时，会导致高亮框位置错乱」）：侧栏自身那条 `AnimatedContainer`
+      // 的**宽度也是补间的**（[collapseDuration]），而**行的纵向位置会随它一路变** ——
+      // 帧末那一次量到的是**收起态**的值，之后宽度继续补间、行继续挪，
+      // 却再没有人重量 → 框**永久停在错的位置**。
+      // 实测（收起 → 展开，列表被 60 条撑得可滚）：行从 860 挪到 792，
+      // 而框停在 860 —— **恒错 64px**，一直错到下一次交互。
+      // 所以这里改用"量到稳定为止"的循环：每帧量一次，量到的值与目标不同就
+      // 再排一帧；相等即停（收起 / 展开各 200ms，最多跑十来帧）。
+      _remeasureUntilStable();
     }
+  }
+
+  /// 每帧重量一次，直到**量到的矩形与当前目标一致**为止。
+  ///
+  /// 用来跟住"外部几何还在补间"的那些过程（侧栏自身的收起 / 展开）。
+  /// ⚠ 自己排帧、自己收敛：目标不再变就停，不会变成常驻的每帧回调。
+  ///
+  /// ⚠⚠ 收敛判据必须是 **`_rectNow`（此刻实际画出来的）** 与量到的值一致，
+  /// **不能拿 `_target` 比它**：收起 → 展开时 `_target` 还停在**收起态**算出来的那个值，
+  /// 于是"量到的 != 目标"第一帧就不成立 → 循环立刻退出，框卡在补间中途
+  /// （实测卡出 **−15px** 的平段）。比 `_rectNow` 才能一路量到"画出来的就是量到的"。
+  void _remeasureUntilStable() {
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final next = _measure();
+      if (next == null) return;
+      final drawn = _rectNow;
+      if (drawn != next) {
+        _retarget();
+        _remeasureUntilStable();
+      }
+    });
   }
 
   @override
