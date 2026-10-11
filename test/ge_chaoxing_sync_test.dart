@@ -9,6 +9,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smarter_jxufe/domain/entities/course_ref.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
@@ -88,16 +89,16 @@ List<GePart> stdParts({String homeworkSource = ''}) => [
 void main() {
   group('课程名归一（教务名 ↔ 学习通名）', () {
     test('去学期前缀 / 裸数字前缀', () {
-      expect(geNormalizeCourseName('261学期 线性代数(工)'), '线性代数(工)');
-      expect(geNormalizeCourseName('261学期线性代数(工)'), '线性代数(工)');
-      expect(geNormalizeCourseName('253程序设计实训'), '程序设计实训');
+      expect(normalizeCourseNameOf('261学期 线性代数(工)'), '线性代数(工)');
+      expect(normalizeCourseNameOf('261学期线性代数(工)'), '线性代数(工)');
+      expect(normalizeCourseNameOf('253程序设计实训'), '程序设计实训');
     });
 
     test('全角括号 / 空白 / 大小写 / 间隔号统一', () {
-      expect(geNormalizeCourseName('大学英语（读写）'), '大学英语(读写)');
-      expect(geNormalizeCourseName(' Data  Structure '), 'datastructure');
-      expect(geNormalizeCourseName('面向对象（双语）'), '面向对象(双语)');
-      expect(geNormalizeCourseName('计算·机'), '计算机');
+      expect(normalizeCourseNameOf('大学英语（读写）'), '大学英语(读写)');
+      expect(normalizeCourseNameOf(' Data  Structure '), 'datastructure');
+      expect(normalizeCourseNameOf('面向对象（双语）'), '面向对象(双语)');
+      expect(normalizeCourseNameOf('计算·机'), '计算机');
     });
   });
 

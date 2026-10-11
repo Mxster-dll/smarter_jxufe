@@ -119,30 +119,47 @@ void main() {
     });
   });
 
-  group('源码守卫：归一只有一份实现', () {
-    test('★ geNormalizeCourseName 必须是转发，不许把实现留第二份', () {
-      final forwarding = _read(
+  group('源码守卫：归一与匹配各只有一份实现', () {
+    test('★ ge_chaoxing_works 里不许再有归一的实现或转发', () {
+      final seam = _read(
         'lib/features/score_estimate/data/ge_chaoxing_works.dart',
       );
+      // 旧名彻底退休：匹配改用 matchCourseName 之后它已一个调用方都没有。
       expect(
-        forwarding.contains(
-          'String geNormalizeCourseName(String raw) => normalizeCourseNameOf(raw);',
-        ),
-        isTrue,
-        reason: '旧名要留（ge_chaoxing_sync_test 在守它），但只能转发',
+        seam.contains('String geNormalizeCourseName('),
+        isFalse,
+        reason: '旧名已无调用方，留着就是陈旧件；测试也已改用 normalizeCourseNameOf',
       );
-      // 实现体的特征字符不许再出现在那个文件里（搬走就该搬干净）。
+      // 实现体的特征字符不许出现在那个文件里（搬走就该搬干净）。
       for (final needle in [
         "replaceAll('【'",
         "replaceAll('·'",
         r"RegExp(r'^\d{3}学期')",
       ]) {
         expect(
-          forwarding.contains(needle),
+          seam.contains(needle),
           isFalse,
-          reason: '归一实现已搬去实体层，这里不许留第二份：$needle',
+          reason: '归一实现只许在实体层，这里不许留第二份：$needle',
         );
       }
+    });
+
+    test('★ 学习通匹配必须走实体层的 matchCourseName，不许内联再写一套', () {
+      // ⚠ 必须先**跳掉注释行**再判 —— 否则守卫会匹配到它自己那段说明文字
+      //   （本仓踩过同一个坑：`_codeHits` 的存在就是为这个）。
+      final seam = _codeOf(
+        'lib/features/score_estimate/data/ge_chaoxing_works.dart',
+      );
+      expect(
+        seam.contains('matchCourseName(courseName, c.displayName)'),
+        isTrue,
+        reason: '教务 ↔ 学习通 的认法只有一个出处',
+      );
+      expect(
+        seam.contains('n == target') || seam.contains('target.contains(n)'),
+        isFalse,
+        reason: '那两行内联判据正是 matchCourseName 的第二份实现，已收口',
+      );
     });
 
     test('★ 课程归一的实现在实体层，且实体层保持纯净', () {
@@ -171,3 +188,10 @@ void main() {
 }
 
 String _read(String path) => File(path).readAsStringSync();
+
+/// 读源码并**跳掉注释行**（源码守卫判「有没有某段实现」时必须用这个 ——
+/// 说明文字里必然会出现那些字面量，不跳就会自己误报自己）。
+String _codeOf(String path) => _read(path)
+    .split('\n')
+    .map((l) => l.split('//').first)
+    .join('\n');

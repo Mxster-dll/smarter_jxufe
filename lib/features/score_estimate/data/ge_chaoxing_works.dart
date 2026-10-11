@@ -61,16 +61,13 @@ class GeChaoxingHomework {
       'GeChaoxingHomework($courseName, ${works.length} 条, 均分 $average)';
 }
 
-/// 课程名归一（匹配用）：小写 + 全角括号/连字符 → 半角 + 去空白 + 去学期/年份前缀。
-///
-/// 例：`261学期 计算机组成原理` → `计算机组成原理`；`253程序设计实训` → `程序设计实训`；
-/// `大学英语（读写）` → `大学英语(读写)`。
-///
-/// ⚠ **2026-10-11 起定义搬去实体层** = `lib/domain/entities/course_ref.dart` 的
+/// 课程名归一的**唯一实现**已搬到实体层 `lib/domain/entities/course_ref.dart` 的
 /// `normalizeCourseNameOf`（课程身份要它当归一键，而实体层不许 import feature）。
-/// 口径一个字没改，这里只做转发 → 既有 import 与守卫用例（`ge_chaoxing_sync_test`）
-/// 一处不改。
-String geNormalizeCourseName(String raw) => normalizeCourseNameOf(raw);
+///
+/// ⚠ **本文件不再留 `geNormalizeCourseName` 转发**（2026-10-11 二刀）：
+/// 匹配改用 [matchCourseName] 之后，那个旧名**一个调用方都没有了** ——
+/// 留着一个没人用的转发就是本仓最反对的「陈旧件」。测试也已改用新名。
+/// 口径一个字没变，只是名字与位置搬了家。
 
 /// 按课程分组「已批阅且有分数」的作业；空快照 → 空表。
 ///
@@ -95,22 +92,27 @@ Map<String, List<ChaoxingWork>> geScoredWorksByCourse(
 /// 匹配顺序：① 归一后全等；② 归一后互相包含（`线性代数` ↔ `线性代数(工)`）；
 /// 都没命中 → 空表（**宁可不要，也不要猜错课**）。多门命中时先按「已评分作业条数」
 /// 排序，再取与它**同学期**的全部课程（合并重复教学班，避免跨学期混算）。
+///
+/// ⚠ **2026-10-11 起这两档判据改用实体层的 [matchCourseName]**（课程身份的唯一口径）：
+/// 原先是本文件内联写的 `n == target` / `n.contains(target) || target.contains(n)` ——
+/// 与 `CourseRef` 的 `matchCourseName` 是**同一套逻辑的第二份实现**。
+/// 收口后「教务 ↔ 学习通」这门课的认法只有一个出处，改一次两处生效。
 List<ChaoxingCourse> geMatchChaoxingCourses(
   List<ChaoxingCourse> courses,
   String courseName, {
   Map<String, List<ChaoxingWork>> scored = const {},
 }) {
-  final target = geNormalizeCourseName(courseName);
-  if (target.isEmpty || courses.isEmpty) return const [];
+  if (courses.isEmpty) return const [];
   final exact = <ChaoxingCourse>[];
   final loose = <ChaoxingCourse>[];
   for (final c in courses) {
-    final n = geNormalizeCourseName(c.displayName);
-    if (n.isEmpty) continue;
-    if (n == target) {
-      exact.add(c);
-    } else if (n.contains(target) || target.contains(n)) {
-      loose.add(c);
+    switch (matchCourseName(courseName, c.displayName)) {
+      case CourseNameMatch.exact:
+        exact.add(c);
+      case CourseNameMatch.fuzzy:
+        loose.add(c);
+      case CourseNameMatch.none:
+        continue; // 认不出就不进池 —— 「宁可不要，也不要猜错课」
     }
   }
   final pool = exact.isNotEmpty ? exact : loose;
