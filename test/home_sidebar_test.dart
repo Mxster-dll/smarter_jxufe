@@ -1886,6 +1886,84 @@ void main() {
       expect(find.byKey(homeSidebarToggleKey), findsNothing);
     });
     // 用户 2026-10-09 十二轮：「展开收起侧边栏要有动画」。
+    testWidgets('★ 收起时框**逐帧贴合**（不补间、不"先留在原地再飞"）', (tester) async {
+      // 用户 2026-10-11：「展开收起侧边栏时，高亮框会先留在原位置，然后再触发动画
+      // 移动到正确位置，但是我希望没有此过程，高亮框与对应按钮同步移动变形」。
+      //
+      // 真因：收起 / 展开时**行自己**被 `AnimatedContainer` 逐帧推着走，
+      // 而"量到稳定"那条循环每帧都调 `_retarget()`（默认 `animate: true`）
+      // → 框变成**追一个正在移动的目标**，读起来就是"先留在原地、再飞过去"。
+      // 修法 = 那条循环改 `animate: false`（贴合：起点=终点）。
+      //
+      // ⚠ 前提：列表得**真的能滚**（条目太少时行的位置压根不动，这条会白跑）。
+      final many = [
+        for (var i = 0; i < 60; i++)
+          entry('条目$i', HomeServiceGroup.info, accent: const Color(0xFF536DFE)),
+      ];
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      Future<void> pumpCollapsed(bool collapsed) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: appLightTheme,
+            home: Scaffold(
+              body: Row(
+                children: [
+                  HomeSidebar(
+                    entries: many,
+                    selectedTitle: '条目20',
+                    collapsed: collapsed,
+                    onSelect: (_) {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+
+      double lag() =>
+          tester.getRect(find.byKey(const Key('homeSidebarFlyingPill'))).top -
+          tester.getRect(find.byKey(const Key('homeSidebarItem-条目20'))).top -
+          HomeSidebar.pillVerticalInset;
+
+      await pumpCollapsed(false);
+      await tester.pumpAndSettle();
+
+      // **收起**：整个补间期间落后都必须 ≈ 0 —— 这正是"同步移动变形"。
+      await pumpCollapsed(true);
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(
+          lag().abs(),
+          lessThan(1.0),
+          reason: '★ 收起第 $i 帧框就落后了（实测 ${lag()}）—— '
+              '"先留在原地再飞"就是这个：贴合那一步不许补间',
+        );
+      }
+      await tester.pumpAndSettle();
+      expect(lag().abs(), lessThan(0.5), reason: '收起终态也要贴合');
+
+      // **展开**：⚠ 首帧允许一次跳变 —— 行的位置在 `AnimatedContainer` 的**首帧**
+      // 就会突变一下（宽度补间的起点），量到的是量之前那一帧；实测首帧 48px、
+      // 第 2 帧 16px、**第 3 帧起归零**。所以从第 3 帧开始要求贴合。
+      await pumpCollapsed(false);
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        if (i >= 2) {
+          expect(
+            lag().abs(),
+            lessThan(1.0),
+            reason: '★ 展开第 $i 帧框还落后（实测 ${lag()}）',
+          );
+        }
+      }
+      await tester.pumpAndSettle();
+      expect(lag().abs(), lessThan(0.5), reason: '展开终态也要贴合');
+    });
+
     testWidgets('★ 展开 / 收起之后，框必须落在选中行上（不许恒错一截）', (tester) async {
       // 用户 2026-10-10 三十九轮：「侧边栏展开时，会导致高亮框位置错乱」。
       //

@@ -466,31 +466,47 @@ class _HomeSidebarState extends State<HomeSidebar>
   @override
   void didUpdateWidget(HomeSidebar old) {
     super.didUpdateWidget(old);
-    if (old.selectedTitle != widget.selectedTitle ||
+    // ⚠ **两条路必须分开**（2026-10-11 四十轮，实测踩过）：
+    //
+    // - **换选中项 / 换高亮目标** → `_retarget()`（`animate: true`）：框**飞**过去
+    //   （"高亮框会飞"就是这个）。⚠ 若把它也换成下面那个"贴合"循环，
+    //   `_rectNow`（旧位置）与量到的新位置不同 → 循环第一帧就用 `animate: false`
+    //   把框**瞬移**过去，**飞行整个被吃掉**（实测：三条"会飞"用例立刻红）。
+    // - **只是收起 / 展开**（选中项没变，是外部几何在补间）→
+    //   `_remeasureUntilStable()`：逐帧贴合、不补间（用户 2026-10-11：
+    //   「高亮框会先留在原位置，然后再触发动画移动到正确位置，我希望没有此过程」）。
+    //
+    // ⚠ **必须挂到帧末**，不能同步量（实测过的一条）：
+    // 父级重建有可能让 `HomeSidebar` 的 State **整个重建**，此时
+    // `didUpdateWidget` 之后紧跟的那次 build 还没跑，锚点的 `currentContext` 仍是
+    // null（实测 `ctx=false → rowBox=Null`）→ 量出 null → 框直接消失。
+    // 挂到帧末，量与画用的是同一份布局。
+    //
+    // ⚠⚠ **只量一帧远远不够**（用户 2026-10-10 三十九轮：「侧边栏展开时，会导致
+    // 高亮框位置错乱」）：侧栏自身那条 `AnimatedContainer` 的**宽度也是补间的**
+    // （[collapseDuration]），而**行的纵向位置会随它一路变** —— 帧末那一次量到的是
+    // **收起态**的值，之后宽度继续补间、行继续挪，却再没有人重量 →
+    // 框**永久停在错的位置**。实测（收起 → 展开，列表被 60 条撑得可滚）：
+    // 行从 860 挪到 792，而框停在 860 —— **恒错 64px**，一直错到下一次交互。
+    final selectionChanged =
+        old.selectedTitle != widget.selectedTitle ||
         old.overviewSelected != widget.overviewSelected ||
         old.footerSelected != widget.footerSelected ||
-        old.settingsSelected != widget.settingsSelected ||
-        old.collapsed != widget.collapsed) {
-      // ⚠ **必须挂到帧末**，不能同步量（实测过的一条）：
-      // 父级重建有可能让 `HomeSidebar` 的 State **整个重建**，此时
-      // `didUpdateWidget` 之后紧跟的那次 build 还没跑，锚点的 `currentContext` 仍是
-      // null（实测 `ctx=false → rowBox=Null`）→ 量出 null → 框直接消失。
-      // 挂到帧末，量与画用的是同一份布局。
-      //
-      // ⚠⚠ **而且只量一帧远远不够**（用户 2026-10-10 三十九轮：
-      // 「侧边栏展开时，会导致高亮框位置错乱」）：侧栏自身那条 `AnimatedContainer`
-      // 的**宽度也是补间的**（[collapseDuration]），而**行的纵向位置会随它一路变** ——
-      // 帧末那一次量到的是**收起态**的值，之后宽度继续补间、行继续挪，
-      // 却再没有人重量 → 框**永久停在错的位置**。
-      // 实测（收起 → 展开，列表被 60 条撑得可滚）：行从 860 挪到 792，
-      // 而框停在 860 —— **恒错 64px**，一直错到下一次交互。
-      // 所以这里改用"量到稳定为止"的循环：每帧量一次，量到的值与目标不同就
-      // 再排一帧；相等即停（收起 / 展开各 200ms，最多跑十来帧）。
+        old.settingsSelected != widget.settingsSelected;
+    if (selectionChanged) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _retarget();
+        // 选中项变化的同时也可能在收起 / 展开（比如窄屏自动收起时正好点了一行）：
+        // 飞完之后继续用"贴合"跟住几何，直到它稳定。
+        if (old.collapsed != widget.collapsed) _remeasureUntilStable();
+      });
+    } else if (old.collapsed != widget.collapsed) {
       _remeasureUntilStable();
     }
   }
 
-  /// 每帧重量一次，直到**量到的矩形与当前目标一致**为止。
+  /// 每帧重量一次，直到**量到的矩形与此刻画出来的一致**为止。
   ///
   /// 用来跟住"外部几何还在补间"的那些过程（侧栏自身的收起 / 展开）。
   /// ⚠ 自己排帧、自己收敛：目标不再变就停，不会变成常驻的每帧回调。
@@ -499,6 +515,18 @@ class _HomeSidebarState extends State<HomeSidebar>
   /// **不能拿 `_target` 比它**：收起 → 展开时 `_target` 还停在**收起态**算出来的那个值，
   /// 于是"量到的 != 目标"第一帧就不成立 → 循环立刻退出，框卡在补间中途
   /// （实测卡出 **−15px** 的平段）。比 `_rectNow` 才能一路量到"画出来的就是量到的"。
+  ///
+  /// ⚠⚠ **必须 `animate: false`（逐帧贴合，不补间）** —— 用户 2026-10-11：
+  /// 「展开收起侧边栏时，高亮框会先留在原位置，然后再触发动画移动到正确位置，
+  /// 但是我希望没有此过程，高亮框与对应按钮同步移动变形」。
+  ///
+  /// 为什么：收起 / 展开时**行自己**是被 `AnimatedContainer` 逐帧推着走的
+  /// （宽度 232 ↔ 40 补间 → 行的纵向位置跟着变）。这条循环每帧都量到新位置；
+  /// 若每次都给 200ms 补间，框就变成**追着一个正在移动的目标** ——
+  /// 表现正是"先留在原地、再飞过去"。**贴合**（起点=终点）才是与按钮同步变形。
+  ///
+  /// ⚠ 与「换选中项要飞」不冲突：那条走的是 `didUpdateWidget`（**用户切换意图**），
+  /// 仍是 `animate: true`。这里只是**外部几何自己变了**，不是选中项变了。
   void _remeasureUntilStable() {
     if (!mounted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -507,7 +535,7 @@ class _HomeSidebarState extends State<HomeSidebar>
       if (next == null) return;
       final drawn = _rectNow;
       if (drawn != next) {
-        _retarget();
+        _retarget(animate: false);
         _remeasureUntilStable();
       }
     });
@@ -637,7 +665,12 @@ class _HomeSidebarState extends State<HomeSidebar>
       if (animate) _anim.forward(from: 0);
       return;
     }
-    if (_target == next) return; // 没变，别打断正在跑的补间
+    // ⚠ 判据是「此刻**画出来的**」而不是 `_target`（2026-10-11 改）：
+    // `_target` 可能已经等于 `next`、而框还在补间路上 —— 那种情况正需要接管
+    // （接手"逐帧贴合"或改去新位置）。拿 `_target` 比会**提前返回、什么也不做**，
+    // 于是"行在动、框不动"。`animate:false` 时 `_from` 恒等于 `_target`，
+    // 两条判据等价，旧行为不变。
+    if (_rectNow == next) return;
     // ⚠ **起点必须是"此刻画着的位置"，而不是上一帧的目标**（用户报「位置会闪动」）：
     // 补间途中目标变了时，如果保留旧的 `_from` 而让控制器继续跑，下一帧就会把
     // **已经跑了一半的 t** 重新作用到"旧起点 → 新终点"上 —— 位置"啪"地跳一下。
