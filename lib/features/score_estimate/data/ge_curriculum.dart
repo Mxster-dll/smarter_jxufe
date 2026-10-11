@@ -9,6 +9,8 @@
 /// 培养方案构建（见 ge_providers.dart 的 geCurriculumIndexProvider）。
 library;
 
+import 'package:smarter_jxufe/domain/entities/course_ref.dart';
+
 import '../../ims/curriculum/domain/curriculum.dart';
 import '../domain/ge_models.dart';
 
@@ -48,7 +50,7 @@ class GeCurriculumIndex {
       if (credit <= 0) continue;
       final code = course.code.trim();
       if (code.isNotEmpty) byCode[code] = credit;
-      final name = _normalize(course.name);
+      final name = normalizeCourseNameOf(course.name);
       if (name.isNotEmpty) byName[name] = credit;
     }
     return GeCurriculumIndex._(
@@ -80,6 +82,12 @@ class GeCurriculumIndex {
 
   /// 取培养方案学分：优先课程代码精确匹配，其次课程名（忽略空白与大小写）。
   ///
+  /// ⚠ **2026-10-11 起课程名归一改用 `normalizeCourseNameOf`（实体层）**：
+  /// 原先是本文件私有的 `_normalize`，**只做「去空白 + 小写」** —— 比课程口径弱得多
+  /// （不认全角括号 / `【】` / `：` / 各种连字符，也不剥 `261学期` 这类学期前缀）。
+  /// 于是「培养方案里写着 `大学英语（读写）`、课程侧是 `大学英语(读写)`」这种
+  /// 真实写法会**静默匹配失败**，回退到课程自身学分。换成课程口径后这类能认上了。
+  ///
   /// 返回 null 表示培养方案里没有这门课（如慕课/任选课），调用方应回退到
   /// 课程自身记录的学分。
   double? creditsOf({String code = '', required String name}) {
@@ -88,14 +96,11 @@ class GeCurriculumIndex {
       final hit = _byCode[c];
       if (hit != null && hit > 0) return hit;
     }
-    final n = _normalize(name);
+    final n = normalizeCourseNameOf(name);
     if (n.isEmpty) return null;
     final hit = _byName[n];
     return (hit != null && hit > 0) ? hit : null;
   }
-
-  static String _normalize(String s) =>
-      s.replaceAll(RegExp(r'\s+'), '').toLowerCase();
 }
 
 /// 课程的有效学分（加权平均用）：培养方案命中 → 用培养方案学分，否则用

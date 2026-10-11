@@ -22,6 +22,7 @@ import '../../chaoxing/data/chaoxing_store.dart';
 import '../../chaoxing/domain/chaoxing_course.dart';
 import '../../chaoxing/domain/chaoxing_snapshot.dart';
 import '../../chaoxing/domain/chaoxing_work.dart';
+import 'package:smarter_jxufe/domain/entities/course_ref.dart';
 
 /// 一门课在学习通里的作业成绩。
 class GeChaoxingHomework {
@@ -64,24 +65,12 @@ class GeChaoxingHomework {
 ///
 /// 例：`261学期 计算机组成原理` → `计算机组成原理`；`253程序设计实训` → `程序设计实训`；
 /// `大学英语（读写）` → `大学英语(读写)`。
-String geNormalizeCourseName(String raw) {
-  var s = raw.trim().toLowerCase();
-  s = s
-      .replaceAll('（', '(')
-      .replaceAll('）', ')')
-      .replaceAll('【', '[')
-      .replaceAll('】', ']')
-      .replaceAll('：', ':')
-      .replaceAll('－', '-')
-      .replaceAll('—', '-')
-      .replaceAll('·', '');
-  s = s.replaceAll(RegExp(r'\s+'), '');
-  // 学习通课程名常带学期前缀：`261学期…`（`displayName` 已去，这里再兜一层），
-  // 也有只带三位学期码的写法（`253程序设计实训`）。
-  s = s.replaceAll(RegExp(r'^\d{3}学期'), '');
-  s = s.replaceAll(RegExp(r'^\d{3}(?=[^\d]|$)'), '');
-  return s;
-}
+///
+/// ⚠ **2026-10-11 起定义搬去实体层** = `lib/domain/entities/course_ref.dart` 的
+/// `normalizeCourseNameOf`（课程身份要它当归一键，而实体层不许 import feature）。
+/// 口径一个字没改，这里只做转发 → 既有 import 与守卫用例（`ge_chaoxing_sync_test`）
+/// 一处不改。
+String geNormalizeCourseName(String raw) => normalizeCourseNameOf(raw);
 
 /// 按课程分组「已批阅且有分数」的作业；空快照 → 空表。
 ///
