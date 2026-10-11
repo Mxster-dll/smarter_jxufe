@@ -56,7 +56,7 @@ GraduationCreditReport _report({
             required: 2,
             earned: 2,
             courses: [
-              CreditProgressCourse(
+              TakenCourse(
                 code: '1004809771',
                 name: '工艺美术简史',
                 credit: 1.5,
@@ -71,13 +71,13 @@ GraduationCreditReport _report({
             // 故意超额：验「已超出 X 学分（不抵扣其它项）」那行
             earned: 3,
             courses: [
-              CreditProgressCourse(
+              TakenCourse(
                 code: '1001',
                 name: '人工智能导论',
                 credit: 1.5,
                 earned: 1.5,
               ),
-              CreditProgressCourse(
+              TakenCourse(
                 code: '1002',
                 name: '数据科学导论',
                 credit: 1.5,
@@ -114,19 +114,19 @@ GraduationCreditReport _report({
             required: 15,
             earned: 8,
             courses: [
-              CreditProgressCourse(
+              TakenCourse(
                 code: '1014300422',
                 name: 'Linux操作系统',
                 credit: 2,
                 earned: 2,
               ),
-              CreditProgressCourse(
+              TakenCourse(
                 code: '1004703083',
                 name: '数学建模',
                 credit: 3,
                 earned: 3,
               ),
-              CreditProgressCourse(
+              TakenCourse(
                 code: '1004701363',
                 name: '计量经济学',
                 credit: 3,
@@ -148,7 +148,7 @@ GraduationCreditReport _report({
         ],
         unmatched: const [
           UnmatchedCourse(
-            course: CreditProgressCourse(
+            course: TakenCourse(
               code: '1003000011',
               name: '大学生安全教育',
               credit: 1,
@@ -157,7 +157,7 @@ GraduationCreditReport _report({
             reason: '既不在本专业培养方案、也不在通识课程库里',
           ),
           UnmatchedCourse(
-            course: CreditProgressCourse(
+            course: TakenCourse(
               code: '',
               name: '一门名字特别特别长的未归类课程用来试探换行表现',
               credit: 2,

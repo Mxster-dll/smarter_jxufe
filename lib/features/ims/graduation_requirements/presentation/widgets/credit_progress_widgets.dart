@@ -28,7 +28,7 @@ String creditText(double value) => creditTextOf(value);
 class FailedWarningBar extends StatelessWidget {
   const FailedWarningBar({super.key, required this.courses});
 
-  final List<CreditProgressCourse> courses;
+  final List<TakenCourse> courses;
 
   @override
   Widget build(BuildContext context) {
@@ -582,7 +582,7 @@ class ElectiveProgressRow extends StatelessWidget {
     return parts.join(' · ');
   }
 
-  String _courseLabel(CreditProgressCourse c) =>
+  String _courseLabel(TakenCourse c) =>
       '${c.name} ${creditText(c.earned)}';
 }
 
@@ -742,7 +742,7 @@ class PracticeProgressCard extends StatelessWidget {
 class NotCountedCoursesCard extends StatelessWidget {
   const NotCountedCoursesCard({super.key, required this.courses});
 
-  final List<CreditProgressCourse> courses;
+  final List<TakenCourse> courses;
 
   @override
   Widget build(BuildContext context) {

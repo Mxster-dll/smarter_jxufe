@@ -25,6 +25,7 @@
 /// 真实数据对拍见 `test/graduation_credit_progress_test.dart` 的台账用例。
 library;
 
+import 'package:smarter_jxufe/domain/entities/course_ref.dart';
 import 'package:smarter_jxufe/features/ims/course/data/models/course.dart';
 import 'package:smarter_jxufe/features/ims/course/data/models/course_requirement.dart';
 import 'package:smarter_jxufe/features/ims/curriculum/domain/curriculum.dart';
@@ -54,7 +55,16 @@ bool isNotCountedCreditCourse({String code = '', String name = ''}) {
   return code.trim() == '1003000011';
 }
 
-/// 一门「已修课程」——进算法的输入（成绩页的 `Grade` 在数据层映射成它）。
+/// 一门「已修课程」—— 既进算法的**输入**，也是进度的**上屏项**。
+///
+/// ⚠ **2026-10-11 合并**：原先有两个**字段一模一样**的类 —— 本类（算法输入，
+/// 数据层把成绩页的 `Grade` 映射成它）与 `TakenCourse`（结果上屏，
+/// 多 `passed` / `scoreText` 两个 getter）。那是**同一份定义拆成两半**：
+/// 输出侧只是构造时把输入的每个字段原样抄一遍。
+/// 现已合并成一个 —— 两个 getter 直接搬进来，所有构造点签名不变（都是命名参数）。
+///
+/// ⚠ 保留 [TakenCourse] 这个名字（而不是留 `TakenCourse`）：它在
+/// `data/` 侧有 10 个引用（数据层从成绩缓存映射时就用它），改名会牵动更多且无收益。
 class TakenCourse {
   /// 课程代码（可能为空 —— 成绩表偶有缺码的行）。
   final String code;
@@ -83,6 +93,16 @@ class TakenCourse {
     this.score,
   });
 
+  /// 这门课的**身份**（课程码 + 课名）。
+  ///
+  /// 2026-10-11 加：本类只装「已修课程这条记录」，**身份**统一由 [CourseRef] 表达
+  /// （口径见 `lib/domain/entities/course_ref.dart`）。本类在 `data/` 侧的两个
+  /// 构造点都已经在传 `code` + `name`（成绩映射、课表缓存映射），所以 `ref` 拿得到码。
+  CourseRef get ref => CourseRef(code: code, name: name);
+
+  /// 课程码（[CourseRef.code] 的转发，与 `ScheduleEntry` / `GeCourse` 同名）。
+  String get courseCode => code;
+
   /// **挂科**：成绩单上有这门课（已考核），但一分学分都没拿到。
   ///
   /// 2026-10-08 加（用户原话：「不及格的话即使已修也算未获得学分，并且我希望有
@@ -90,37 +110,15 @@ class TakenCourse {
   /// **已考核**的，所以这不会把「还在修、没出分」误判成挂科（那些走课表那条路，
   /// 根本不在这里）。
   bool get failed => credit > _eps && earned <= _eps;
-}
 
-/// 进度里出现的一门课。
-class CreditProgressCourse {
-  final String code;
-  final String name;
-  final double credit;
-  final double earned;
-  final String semester;
-
-  /// 成绩分值（等级制解析不出来为 null）—— 挂科行上屏「58 分」用。
-  final double? score;
-
-  const CreditProgressCourse({
-    required this.code,
-    required this.name,
-    required this.credit,
-    required this.earned,
-    this.semester = '',
-    this.score,
-  });
-
+  /// 已通过（拿到学分）。
   bool get passed => earned > _eps;
-
-  /// 挂科（见 [TakenCourse.failed]）。
-  bool get failed => credit > _eps && earned <= _eps;
 
   /// 分值的上屏文本（`58` / `58.5` / `—`）。
   String get scoreText => score == null ? '—' : creditTextOf(score!);
 }
 
+/// 进度里出现的一门课。
 /// 学分数值的上屏文本（整数不留小数位：`2.00 → 2`、`1.25 → 1.25`）。
 ///
 /// 放在 domain 里是因为**两个模块都要用**（进度文本与挂科分值），
@@ -130,7 +128,7 @@ String creditTextOf(double value) =>
 
 /// 没被算进任何要求项的一门课 + **为什么**。
 class UnmatchedCourse {
-  final CreditProgressCourse course;
+  final TakenCourse course;
 
   /// 给用户看的一句话原因。
   final String reason;
@@ -157,10 +155,10 @@ class CreditProgressItem {
   final double inProgress;
 
   /// 计入本项的课程。
-  final List<CreditProgressCourse> courses;
+  final List<TakenCourse> courses;
 
   /// 已选未考的课程。
-  final List<CreditProgressCourse> inProgressCourses;
+  final List<TakenCourse> inProgressCourses;
 
   /// 本项的判定口径说明（一句话，上屏用）。
   final String rule;
@@ -465,7 +463,7 @@ class GraduationCreditProgress {
 
   /// **学校规定不计入总学分**的课（如大学生安全教育）—— 与 [unmatched] 分开列，
   /// 理由不同：这些不是「归不了类」，是「规定了不算」。
-  final List<CreditProgressCourse> notCounted;
+  final List<TakenCourse> notCounted;
 
   /// 全部已修学分（含未归类）—— 与成绩页的合计对得上。
   final double earnedTotal;
@@ -506,12 +504,12 @@ class GraduationCreditProgress {
   ///
   /// 2026-10-08 加。挂科**既不算已修、也不算在修** —— 它占着培养方案的位置，
   /// 但没有产生任何学分，所以「还差」里仍然算它一份。重修通过后才消失。
-  List<CreditProgressCourse> get failedCourses {
-    final out = <CreditProgressCourse>[];
+  List<TakenCourse> get failedCourses {
+    final out = <TakenCourse>[];
     for (final c in compulsory.courses) {
       if (c.failed) {
         out.add(
-          CreditProgressCourse(
+          TakenCourse(
             code: c.code,
             name: c.name,
             credit: c.credit,
@@ -525,7 +523,7 @@ class GraduationCreditProgress {
     for (final s in practice.stages) {
       if (s.failed) {
         out.add(
-          CreditProgressCourse(
+          TakenCourse(
             code: s.code,
             name: s.name,
             credit: s.credit,
@@ -730,17 +728,17 @@ GraduationCreditProgress buildGraduationCreditProgress({
   final compulsoryEarnedByCode = <String, CompulsoryCourseState>{};
   /// 实践环节：代码（或 `name:` + 名称）→ 获得学分。
   final practiceEarned = <String, double>{};
-  final electiveBuckets = <String, List<CreditProgressCourse>>{
+  final electiveBuckets = <String, List<TakenCourse>>{
     for (final r in requirementItems) r.item: [],
   };
   final unmatched = <UnmatchedCourse>[];
-  final notCounted = <CreditProgressCourse>[];
+  final notCounted = <TakenCourse>[];
 
   /// 已选未考（本学期在修）：只记「有没有在这条要求项里占位」，
   /// **不产生获得学分**、也不进「未归类」（还没出成绩，谈不上归错类）。
   final compulsoryInProgress = <String>{};
   final practiceInProgress = <String>{};
-  final electiveInProgress = <String, List<CreditProgressCourse>>{
+  final electiveInProgress = <String, List<TakenCourse>>{
     for (final r in requirementItems) r.item: [],
   };
 
@@ -748,7 +746,7 @@ GraduationCreditProgress buildGraduationCreditProgress({
   void classifyAll(Iterable<TakenCourse> list, {required bool isInProgress}) {
     for (final t in list) {
       final plan = planByCode[t.code] ?? planByName[t.name];
-      final course = CreditProgressCourse(
+      final course = TakenCourse(
         code: t.code,
         name: t.name,
         credit: t.credit,
@@ -955,11 +953,11 @@ GraduationCreditProgress buildGraduationCreditProgress({
     );
   }
   // 挂科：单列一条，讲清「为什么这门课在清单里却没给我学分」
-  final failed = <CreditProgressCourse>[];
+  final failed = <TakenCourse>[];
   for (final s in compulsoryStates) {
     if (s.failed) {
       failed.add(
-        CreditProgressCourse(
+        TakenCourse(
           code: s.code,
           name: s.name,
           credit: s.credit,
@@ -973,7 +971,7 @@ GraduationCreditProgress buildGraduationCreditProgress({
   for (final s in practiceStates) {
     if (s.failed) {
       failed.add(
-        CreditProgressCourse(
+        TakenCourse(
           code: s.code,
           name: s.name,
           credit: s.credit,
@@ -1036,7 +1034,7 @@ GraduationCreditProgress buildGraduationCreditProgress({
 
 /// 给一门课找去处：先培养方案、再通识课程库。
 _Bucket _classify({
-  required CreditProgressCourse course,
+  required TakenCourse course,
   required Course? plan,
   required GeneralEducationIndex index,
   required Set<String> requiredSubCategories,
