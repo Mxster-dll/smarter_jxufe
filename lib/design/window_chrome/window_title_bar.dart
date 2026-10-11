@@ -23,10 +23,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'dart:async';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-import 'package:smarter_jxufe/core/navigation/route_history.dart';
 
 import 'package:smarter_jxufe/core/window/window_chrome.dart';
 import 'package:smarter_jxufe/core/window/window_title_bar_actions.dart';
@@ -77,12 +74,10 @@ class _WindowTitleBarState extends ConsumerState<WindowTitleBar> {
   //   `test/window_title_bar_test.dart` 的规格 + AGENTS §43 的口径写回。）
 
   @override
-  @override
   Widget build(BuildContext context) {
     final store = ref.watch(windowBarPrefsProvider);
     final snapshot = ref.watch(windowChromeProvider);
     final actions = ref.watch(windowTitleBarActionsProvider);
-    final history = ref.watch(routeHistoryProvider);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -145,10 +140,9 @@ class _WindowTitleBarState extends ConsumerState<WindowTitleBar> {
                   model.actions,
                   Row(
                     mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (actionsRow != null) actionsRow,
-                      if (model.narrow) centerRow,
-                    ],
+                    // 窄屏时 actions 槽位恒 hidden（见模型），所以这里只可能是宽屏的
+                    // 「动作簇与三键同侧」那一档 —— 不再需要拼 centerRow。
+                    children: [if (actionsRow != null) actionsRow],
                   ),
                 ),
               // 宽屏的中间组（窄屏时它已在上面那一坨里）。

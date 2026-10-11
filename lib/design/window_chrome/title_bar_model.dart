@@ -88,16 +88,15 @@ class TitleBarLayoutModel {
     final hasCenter = hasHistory || hasSidebarToggle;
 
     if (narrow) {
-      // 窄屏：品牌不画；中间组并入动作簇那一侧；三键不动。
+      // 窄屏：**不显示页面动作（头像 + 设置）**（用户 2026-10-10：「我希望窄屏下，顶部标题栏
+      // 不要显示头像和设置按钮」）—— 窄屏空间本来就紧，这两个入口在窄屏页面里有自己的位置。
+      // 品牌区早已删除（恒 hidden），于是这一档只剩中间组那一坨。
       return TitleBarLayoutModel(
         narrow: true,
         controls: controls,
-        // 「动作簇 + 中间组」合成一坨：有动作就由 actions 槽位承载，否则让 center 槽位承载
-        // （两者都要摆到同一侧，谁在不在都不该改变那一侧的位置）。
-        actions: hasActions ? opposite : TitleBarSlot.hidden,
-        center: hasActions
-            ? TitleBarSlot.hidden
-            : (hasCenter ? opposite : TitleBarSlot.hidden),
+        actions: TitleBarSlot.hidden,
+        // 中间组（侧栏开关 + 路由历史）摆三键**对侧**；它不在时整条栏就只剩三键。
+        center: hasCenter ? opposite : TitleBarSlot.hidden,
         // 品牌区已删除（恒 hidden）。
         brand: TitleBarSlot.hidden,
         macOrderReversed: style == WindowButtonsStyle.mac && buttonsOnLeft,

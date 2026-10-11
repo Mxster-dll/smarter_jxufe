@@ -122,14 +122,14 @@ void main() {
     test('有动作时：actions 在三键对侧，center 让位', () {
       final m = compute(width: 560);
       expect(m.brand, TitleBarSlot.hidden);
-      expect(m.actions, TitleBarSlot.left, reason: '三键在右 → 动作簇在左');
-      expect(m.center, TitleBarSlot.hidden, reason: '已并入 actions');
+      expect(m.actions, TitleBarSlot.hidden, reason: '窄屏不显示头像 / 设置（用户 2026-10-10）');
+      expect(m.center, TitleBarSlot.left, reason: '三键在右 → 中间组在三键对侧（左）');
     });
 
     test('交换后：三键在左 → 合并那一坨去右', () {
       final m = compute(width: 560, swapSides: true);
-      expect(m.actions, TitleBarSlot.right);
-      expect(m.center, TitleBarSlot.hidden);
+      expect(m.actions, TitleBarSlot.hidden);
+      expect(m.center, TitleBarSlot.right, reason: '交换后三键在左 → 中间组在右');
     });
 
     test('没有动作、只有中间组时：由 center 槽位承载，仍摆三键对侧', () {
