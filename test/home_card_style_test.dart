@@ -17,6 +17,7 @@ import 'package:smarter_jxufe/features/home/domain/home_card_gap.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_radius.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_style.dart';
 import 'package:smarter_jxufe/features/home/domain/home_layout.dart';
+import 'package:smarter_jxufe/features/home/domain/home_sidebar_side.dart';
 import 'package:smarter_jxufe/features/home/presentation/home_detail_pane.dart';
 import 'package:smarter_jxufe/features/settings/presentation/settings_screen.dart';
 import 'package:smarter_jxufe/features/settings/presentation/widgets/settings_cards.dart';
@@ -254,6 +255,93 @@ void main() {
       expect(on.boxShadow, isNotNull, reason: '开着要有阴影$where');
       expect(off.boxShadow, isNull, reason: '关掉要真的没有阴影$where');
     }
+  });
+
+  // ---------------------------------------------------------------------------
+  // 侧栏贴哪一边（用户 2026-10-11：「我希望可以设置侧边栏的位置在上下左右」）。
+  // 渲染侧那一半（横置几何 / 逐字竖排）在 `test/home_sidebar_test.dart` 的「侧栏四向」组。
+  // ---------------------------------------------------------------------------
+  test('侧栏方向：四向都能存能读，**缺省 = left**（老用户盘上没有这个 key）', () async {
+    final store = HomeLayoutStore();
+    addTearDown(store.dispose);
+    await store.ensureLoaded();
+    expect(
+      store.sidebarSide,
+      HomeSidebarSide.left,
+      reason: '★ 缺省必须是 left —— 这是改造前侧栏唯一的形态；'
+          '落到 `values.first`（top）会让所有老用户一升级就看见侧栏跳到顶上',
+    );
+
+    for (final side in HomeSidebarSide.values) {
+      await store.saveSidebarSide(side);
+      expect(store.sidebarSide, side);
+      expect(
+        homeBox.get(homeSidebarSideKey),
+        side.name,
+        reason: '要真的落盘（重启后仍生效）',
+      );
+    }
+
+    // 同值再存：不重复通知。
+    var notified = 0;
+    store.addListener(() => notified++);
+    await store.saveSidebarSide(HomeSidebarSide.right);
+    expect(notified, 0, reason: '同值不通知');
+    await store.saveSidebarSide(HomeSidebarSide.top);
+    expect(notified, 1);
+
+    // 脏值 → 回落 left，不崩。
+    await homeBox.put(homeSidebarSideKey, 'diagonal');
+    final reloaded = HomeLayoutStore();
+    addTearDown(reloaded.dispose);
+    await reloaded.ensureLoaded();
+    expect(reloaded.sidebarSide, HomeSidebarSide.left, reason: '未知值一律回落 left');
+  });
+
+  testWidgets('★ 设置页：选了侧栏才有「侧栏位置」四选一；宫格下不出现', (tester) async {
+    // ⚠⚠ **这条只验"画没画"、不点击**（2026-10-11 实测踩过）：
+    // 一开始写成"点一下 → 断言落盘"，结果**整份文件挂死**（跑到 10 分钟不结束）。
+    // 原因是 `saveSidebarSide` 是 `Future` + Hive 写入，而 `testWidgets` 跑在假异步区，
+    // 靠 `runAsync` 兜它会把这个文件的 Hive harness 拖住 —— 本文件头部那段
+    // 「同一条用例在整份文件的上下文里挂死」说的就是这类写法。
+    // 落盘那一半由上面那条**纯 Dart** 用例守（`saveSidebarSide` 四个方向都验过），
+    // 这里只管 UI：四档在不在、以及"宫格下不该有"。
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final store = HomeLayoutStore();
+    await tester.runAsync(() async {
+      await store.ensureLoaded();
+      await store.save(HomeLayout.sidebar);
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [homeLayoutStoreProvider.overrideWith((ref) => store)],
+        child: const MaterialApp(
+          home: Scaffold(body: SettingsHomeLayoutCard()),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    for (final side in HomeSidebarSide.values) {
+      expect(
+        find.byKey(Key('homeSidebarSide-${side.name}')),
+        findsOneWidget,
+        reason: '四选一要有「${side.label}」这一档',
+      );
+    }
+
+    // ⚠ 宫格视图下**不该有**这一节：那时压根没有侧栏，摆一排按不动的方向只会让人困惑。
+    await tester.runAsync(() => store.save(HomeLayout.grid));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(
+      find.byKey(const Key('homeSidebarSide-top')),
+      findsNothing,
+      reason: '★ 宫格视图下不该出现「侧栏位置」（没有侧栏可摆）',
+    );
   });
 
   // ---------------------------------------------------------------------------

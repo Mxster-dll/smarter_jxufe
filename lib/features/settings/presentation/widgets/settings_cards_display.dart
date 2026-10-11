@@ -17,7 +17,9 @@ import 'package:smarter_jxufe/features/home/data/home_layout_prefs.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_gap.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_radius.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_style.dart';
+import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/features/home/domain/home_layout.dart';
+import 'package:smarter_jxufe/features/home/domain/home_sidebar_side.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 import 'package:smarter_jxufe/features/settings/data/theme_prefs.dart';
 // ⚠ 反向 import 桶文件（Dart 允许互相 import，见文件头那段口径）：本件要用桶里
@@ -477,6 +479,14 @@ class SettingsHomeLayoutCard extends ConsumerWidget {
             onChanged: store.saveContentCardShadow,
           ),
           const Divider(height: 1),
+          // **侧栏贴哪一边**（用户 2026-10-11：「我希望可以设置侧边栏的位置在上下左右，
+          // 其中在上下时，文本改成竖向显示」）。
+          //
+          // ⚠ **只在选了侧栏视图时显示**：宫格视图下压根没有侧栏，摆一排按不动的方向
+          // 只会让人困惑（与上面那个「窄窗口自动收起侧栏」同一条口径）。
+          if (store.layout == HomeLayout.sidebar)
+            _sidebarSideRow(context, scheme, store),
+          if (store.layout == HomeLayout.sidebar) const Divider(height: 1),
           // 卡片间距（用户 2026-10-09 三轮原话：「我希望卡片与卡片之间的距离为 2a、
           // 卡片与窗口之间（卡片与标题栏之间的距离不受此限制）的距离为 a；
           // 然后 a 可以通过设置调」）。滑杆按 `kCardGapStops` 吸附，落盘整数文本。
@@ -568,8 +578,108 @@ class SettingsHomeLayoutCard extends ConsumerWidget {
     );
   }
 
-  /// 「卡片阴影」那一行（一行开关）。
+  /// **侧栏贴哪一边**：四选一（上 / 下 / 左 / 右）。
   ///
+  /// 用户 2026-10-11：「我希望可以设置侧边栏的位置在上下左右，其中在上下时，
+  /// 文本改成竖向显示」。
+  ///
+  /// 四个选项**横排**（一行四个按钮）而不是竖排四行：这一节是"方向"，
+  /// 一行摆开正好对应"上/下/左/右"这个空间概念，比四行文字列表好扫。
+  /// 每个按钮带一个指向该边的箭头图标 —— 用户全局偏好里写过「界面优先用 icon」。
+  Widget _sidebarSideRow(
+    BuildContext context,
+    ColorScheme scheme,
+    HomeLayoutStore store,
+  ) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '侧栏位置',
+          style: TextStyle(
+            fontSize: 14.5,
+            fontWeight: FontWeight.w600,
+            color: scheme.onSurface,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          '选「上 / 下」时侧栏横在内容上方或下方，文字改成**逐字竖排**'
+          '（「课程」→ 课在上、程在下），收起时缩成一条细横轨。',
+          style: TextStyle(
+            fontSize: 12.5,
+            height: 1.3,
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            for (final side in HomeSidebarSide.values) ...[
+              if (side != HomeSidebarSide.values.first) const SizedBox(width: 8),
+              Expanded(
+                child: _sidebarSideButton(context, scheme, store, side),
+              ),
+            ],
+          ],
+        ),
+      ],
+    ),
+  );
+
+  Widget _sidebarSideButton(
+    BuildContext context,
+    ColorScheme scheme,
+    HomeLayoutStore store,
+    HomeSidebarSide side,
+  ) {
+    final selected = store.sidebarSide == side;
+    final accent = fp(context).cardAccent;
+    return InkWell(
+      key: Key('homeSidebarSide-${side.name}'),
+      onTap: () => store.saveSidebarSide(side),
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        // 选中态照本仓"胶囊高亮"那套（`sidebarPillDecoration` 的口径）：
+        // 淡底 + 发丝描边 + 加粗 —— 与侧栏里选中一行是同一个语言。
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.tint(context, accent, 0.12) : null,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: selected ? accent : AppColors.hairline(context, 0.4),
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              switch (side) {
+                HomeSidebarSide.top => Icons.vertical_align_top,
+                HomeSidebarSide.bottom => Icons.vertical_align_bottom,
+                HomeSidebarSide.left => Icons.align_horizontal_left,
+                HomeSidebarSide.right => Icons.align_horizontal_right,
+              },
+              size: 20,
+              color: selected ? accent : scheme.onSurfaceVariant,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              side.label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                color: selected ? accent : scheme.onSurface,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 「卡片阴影」那一行（一行开关）。  ///
   /// 用户 2026-10-10 三十六轮：「我希望侧边栏内容卡片的阴影是可选的」——
   /// 两块**各自的**开关、**默认关**（口径见 `features/home/domain/home_card_shadow.dart`）。
   ///
