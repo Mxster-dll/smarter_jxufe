@@ -1000,8 +1000,16 @@ class _HomeSidebarState extends State<HomeSidebar>
             Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(child: _scrollCell(context, scheme)),
-                if (_footerCell(context) case final cell?) cell,
+                // ⚠⚠ **横置时两格都必须包 `Flexible`**（2026-10-11 · 用户报
+                // 「切到下方后窗口里什么都没有」）：
+                // `Row` 给**非 flex 子级**的是**无界宽**，而 `_footerCell` 里是
+                // `crossAxisAlignment: stretch` 的 `Column` → 直接
+                // `BoxConstraints forces an infinite width` 断言 → **整页不画**。
+                // 用 `Flexible`（fit 默认 loose）而不是 `Expanded`：两格各自按内容取宽、
+                // 剩余空间留给……也留不出问题（两格合计不会超过总宽，
+                // 因为"内容区"那格自己会用 `Expanded` 吃掉多余的）。
+                Flexible(child: _scrollCell(context, scheme)),
+                if (_footerCell(context) case final cell?) Flexible(child: cell),
               ],
             )
           else
@@ -1081,11 +1089,19 @@ class _HomeSidebarState extends State<HomeSidebar>
                     ? const EdgeInsets.only(right: 12)
                     : const EdgeInsets.only(bottom: 12),
                 children: [
-                  // ⚠ 横置时整条列表要**包成一行**（2026-10-11）：`ListView.children`
-                  // 恒为竖排，横置那一份自己包一层 `Row`，外面再套 `Center`
-                  // 让它垂直居中 —— 横栏里条目不该贴着上边。
+                  // ⚠ 横置时整条列表要**包成一行**（`ListView.children` 恒为竖排）。
+                  //
+                  // ⚠⚠ **居中要用 `Align` + `heightFactor`，不能用 `Center`**
+                  // （2026-10-11 实测 · 用户报「切到下方后窗口里什么都没有」）：
+                  // `Center` 会给子级**无界宽**，而这一行是一排 `Expanded`
+                  // （都需要有界宽）→ 直接
+                  // `BoxConstraints forces an infinite width` 断言 → **整页什么都不画**。
+                  // `Align(heightFactor: 1)` 是"高度收成子级大小"的居中 ——
+                  // 它**把宽度约束原样传下去**，所以 `Expanded` 拿到的还是有界宽。
                   if (horizontal)
-                    Center(
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      heightFactor: 1,
                       child: Row(children: _listChildren(context, scheme)),
                     )
                   else
@@ -1177,7 +1193,9 @@ class _HomeSidebarState extends State<HomeSidebar>
         ? const EdgeInsets.symmetric(vertical: HomeSidebar.pillInset)
         : const EdgeInsets.symmetric(horizontal: HomeSidebar.pillInset);
     return Column(
-      mainAxisSize: MainAxisSize.min,
+      // ⚠ 竖置 min（固定区按内容高）、横置 **max**（那一格要在主排轴上自然铺开 ——
+      // 横置的主排轴是**水平**，min 会让它不肯占宽）。
+      mainAxisSize: horizontal ? MainAxisSize.max : MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
