@@ -45,10 +45,22 @@ void main() {
       contains('Expanded(child: _scrollCell(context, scheme))'),
       reason: '★ 横置时滚动区那一格用 `Expanded`（吃掉剩余宽）',
     );
+    // ⚠⚠ **固定区那一格改为"按内容自适应"**（2026-10-11 · 用户：
+    // 「我感觉固定区还是很宽，为什么不能适应宽度」）：
+    // 不再有 `horizontalFooterWidth` 这个"预先算好的总宽"常量 ——
+    // 总宽由每格自己量出来（`computeHorizontalWidth`）+ `MainAxisSize.min` 决定，
+    // 外面只负责"贴右"（`Align(centerRight)`）。
+    // ⚠ 反例：一旦退回"外层预先定宽"，算错就是 `RenderFlex overflowed` 并挤出栏外
+    // （实测 `overflowed by 39 pixels`）。
     expect(
       src,
-      contains('width: HomeSidebar.horizontalFooterWidth'),
-      reason: '★ 横置时固定区那一格必须**定宽** —— 无界/`Flexible`/`Expanded` 三种都会出问题',
+      contains('computeHorizontalWidth(context)'),
+      reason: '★ 固定区每格的宽要**按内容量**（`computeHorizontalWidth`），别回到常量估算',
+    );
+    expect(
+      src,
+      isNot(contains('horizontalFooterWidth')),
+      reason: '★ 不许再有"预先算好的固定区总宽" —— 那正是"不能适应宽度"的来源',
     );
   });
 
@@ -91,11 +103,6 @@ void main() {
 
   test('★ 横置固定区：两格**并排**（一行两列）、线要竖、格要收到内容高', () {
     final src = read('lib/features/home/presentation/home_sidebar.dart');
-    expect(
-      src,
-      contains('horizontalFooterWidth'),
-      reason: '★ 固定区的宽走常量（= 两格 + 缝），别写魔法数字',
-    );
     // ⚠ 用户 2026-10-11：「固定区现在怎么还是一列两行，横着时，应该改为一行两列」——
     // 横置时本栏自己就是"一行格"，固定区那几格当然也要**并排**（`Row`）。
     expect(
@@ -116,25 +123,24 @@ void main() {
       contains('height: horizontal ? HomeSidebar.horizontalFooterCellHeight : null,'),
       reason: '★ 横置时胶囊的高要夹住（不然被拉满整条横幅，实测 38x300）',
     );
-    // ⚠ 每格必须**显式定宽**：外层给的是"整块"的宽，不定宽时每格按内容取宽，
-    // 竖排文字拿不到稳定的宽（实测只拿到 38 = 左右内边距，文字被裁）。
-    expect(
-      src,
-      contains('width: HomeSidebar.horizontalFooterCellWidth,'),
-      reason: '★ 横置时每一格要显式定宽',
-    );
-    // ⚠ 那一行**不能是 `MainAxisSize.min`**：`min` 会让它按子级自然宽排，
-    // 外面给的宽传不下去（探针实测 `row w=Infinity`），文字按自然宽铺、被裁，
-    // 整块也贴不到窗口右边（用户：「右侧固定区右侧还有大量的空间」）。
+    // ⚠ **贴右**：`MainAxisAlignment.end` 把整块推到这一行的右端，
+    // 外面再靠 `Align(centerRight)` 贴到窗口边（用户：「右侧固定区右侧还有大量的空间」）。
     expect(
       src,
       contains('mainAxisAlignment: MainAxisAlignment.end,'),
-      reason: '★ 横置固定区要占满并贴右',
+      reason: '★ 横置固定区要贴右',
+    );
+    // ⚠ 那一行必须 `MainAxisSize.min`：宽度由**每格量出来的内容宽**决定，
+    // 不能再要求"外层先算好总宽"（那条路实测 `overflowed by 39 pixels`）。
+    expect(
+      src,
+      contains('mainAxisSize: MainAxisSize.min,\n        textDirection: footer.textDirection,'),
+      reason: '★ 横置那一行要 `min` —— 总宽由内容决定，外层不再预先定宽',
     );
     expect(
-      src.contains('mainAxisSize: MainAxisSize.min,\n        textDirection: footer.textDirection,'),
-      isFalse,
-      reason: '★ 横置那一行不许退回 `MainAxisSize.min`',
+      src,
+      contains('Align(alignment: Alignment.centerRight, child: cell),'),
+      reason: '★ 外层只负责"贴右"，不许再包一层定宽 `SizedBox`',
     );
   });
 

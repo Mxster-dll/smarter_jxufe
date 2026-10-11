@@ -210,19 +210,16 @@ class HomeSidebarFooterRow extends StatelessWidget {
                   horizontal: HomeSidebar.pillHorizontalPadding,
                 ),
           alignment: horizontal ? Alignment.topCenter : Alignment.centerLeft,
-          // ⚠ 与 [HomeSidebar._iconAndLabel] 同一口径（十二轮）：**判据是"本行此刻多宽"
-          // 而不是"侧栏收没收起"** —— 宽度补间期间会出现放不下「图标 30 + 缝 10」的帧，
-          // 那时只画图标，连缝一起收掉，任何宽度都不会溢出。
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              // ⚠ 横置时这一格是**横排里的竖格**（2026-10-11）：图标在上、文字逐字竖排在下，
-              // 判据换成"本格此刻有多**高**"（与竖置的"有多宽"对称）。
-              if (horizontal) {
-                final room = constraints.maxHeight;
-                if (!room.isFinite || room < 30 + 2 + 24) {
-                  return Center(child: iconWidget);
-                }
-                return Column(
+          // ⚠⚠ **横置那一支不用 `LayoutBuilder`**（2026-10-11 · 用户：
+          // 「我感觉固定区还是很宽，为什么不能适应宽度」）：
+          // `LayoutBuilder` **不支持内在尺寸** —— 有它在，`IntrinsicWidth` 那条
+          // "按内容自适应宽"的路就走不通（实测
+          // `_RenderLayoutBuilder does not support returning intrinsic dimensions`）。
+          // 横置的几何是**固定的**（高 [HomeSidebar.horizontalFooterCellHeight]，
+          // 文字行数由 [_VerticalLabel] 按可用高自适应），所以这里能直接判常量、
+          // 把 `LayoutBuilder` 让给需要自适应的地方。
+          child: horizontal
+              ? Column(
                   mainAxisSize: MainAxisSize.min,
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -245,50 +242,93 @@ class HomeSidebarFooterRow extends StatelessWidget {
                       ),
                     ),
                   ],
-                );
-              }
-              final room = constraints.maxWidth;
-              if (!room.isFinite || room < 30 + 10 + 24) return iconWidget;
-              final labelWidth = (room - 30 - 10).clamp(0.0, double.infinity);
-              return Row(
-                children: [
-                  SizedBox(
-                    width: 30,
-                    height: 30,
-                    child: Center(child: iconWidget),
-                  ),
-                  const SizedBox(width: 10),
-                  SizedBox(
-                    width: labelWidth,
-                    child: Stack(
-                      clipBehavior: Clip.hardEdge,
-                      alignment: AlignmentDirectional.centerStart,
+                )
+              : LayoutBuilder(
+                  builder: (context, constraints) {
+                    final room = constraints.maxWidth;
+                    if (!room.isFinite || room < 30 + 10 + 24) {
+                      return iconWidget;
+                    }
+                    final labelWidth = (room - 30 - 10).clamp(
+                      0.0,
+                      double.infinity,
+                    );
+                    return Row(
                       children: [
                         SizedBox(
+                          width: 30,
+                          height: 30,
+                          child: Center(child: iconWidget),
+                        ),
+                        const SizedBox(width: 10),
+                        SizedBox(
                           width: labelWidth,
-                          child: Text(
-                            label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              color: scheme.onSurface,
-                              fontWeight: selected
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
-                            ),
+                          child: Stack(
+                            clipBehavior: Clip.hardEdge,
+                            alignment: AlignmentDirectional.centerStart,
+                            children: [
+                              SizedBox(
+                                width: labelWidth,
+                                child: Text(
+                                  label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    color: scheme.onSurface,
+                                    fontWeight: selected
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
+                    );
+                  },
+                ),
         ),
       ),
     );
+  }
+
+  /// 横置时这一格**按内容算出来的宽**（自我量测，不走 `IntrinsicWidth`）。
+  ///
+  /// ## 为什么不用 `IntrinsicWidth`
+  ///
+  /// 用户 2026-10-11：「我感觉固定区还是很宽，为什么不能适应宽度」——
+  /// 之前那版是我用**常量**估的宽（100 → 68 → 46），估一次偏一次。
+  /// `IntrinsicWidth` 本来是正解，但它撞上这一支里的 `LayoutBuilder`
+  /// （`_VerticalLabel` 要按可用高自适应行数）——
+  /// `_RenderLayoutBuilder does not support returning intrinsic dimensions`。
+  ///
+  /// ✅ 所以**自己量**：这一格的宽 = 图标 30 + 缝 10 + **文字实际宽度**（取最长那个字，
+  /// 因为竖排是逐字换行），再加上胶囊的左右内边距。
+  /// 直接问 `TextPainter`，比估常量准，也不受"有几个字、字多宽"影响。
+  double computeHorizontalWidth(BuildContext context) {
+    if (!horizontal) return 0;
+    // ⚠ **去掉空白字符再量**：竖排是逐字换行，「AI 助手」中间那个空格会**独占一列**
+    // （实测它让每格多出 14 宽），而 `_VerticalLabel` 里画出来也只是一个空行 ——
+    // 纯浪费。取"非空白字符里最宽的那个"。
+    final glyphs = label.characters.where((c) => c.trim().isNotEmpty).toList();
+    if (glyphs.isEmpty) return 30 + HomeSidebar.pillHorizontalPadding * 2;
+    final style = TextStyle(
+      fontSize: 13.5,
+      // ⚠ 量宽只看字号（字重/颜色不影响），但保持同一份 `style` 更稳。
+      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+    );
+    var widest = 0.0;
+    for (final ch in glyphs) {
+      final painter = TextPainter(
+        text: TextSpan(text: ch, style: style),
+        textDirection: Directionality.of(context),
+      )..layout();
+      if (painter.width > widest) widest = painter.width;
+    }
+    // 图标 30 + 缝 10 + 最宽的那个字 + 胶囊左右内边距。
+    return 30 + 10 + widest + HomeSidebar.pillHorizontalPadding * 2;
   }
 }
 
@@ -453,36 +493,25 @@ class HomeSidebar extends StatefulWidget {
   /// 底部固定区单行行高（比服务行略高：头像外径 30）。
   static const double footerRowHeight = 46;
 
-  /// **横置**时底部固定区那一格的宽度（逻辑像素）。
+  /// 横置时**一格**固定区格子的宽 —— **只作兜底**，正常走
+  /// [HomeSidebarFooterRow.computeHorizontalWidth]（按内容量）。
   ///
-  /// ## ⚠ 为什么是"算出来的定宽"而不是自适应（2026-10-11 试过三种都失败）
+  /// ## ⚠ 这一路是怎么走到"自适应"的（2026-10-11 · 用户逼出来的）
   ///
-  /// - `Expanded` → 强行占掉半条横幅（用户报的「固定区显示不对」）；
-  /// - `Flexible`（fit loose）→ 外层 `Row` 要算**内在宽度**，而这一格里面是
-  ///   `stretch` 的 `Column`，内在宽无解 → `BoxConstraints forces an infinite width`；
-  /// - `IntrinsicWidth` → 这一格里用了 `LayoutBuilder`（竖排按可用高自适应行数，
-  ///   见 [_VerticalLabel]），而 `LayoutBuilder` **不支持内在尺寸** →
-  ///   `_RenderLayoutBuilder does not support returning intrinsic dimensions`。
+  /// 用户原话依次是：「右侧固定区右侧还有大量的空间」→「占用宽度太宽」→
+  /// 「我感觉固定区还是很宽，**为什么不能适应宽度**」。
+  /// 我前面一直在**估常量**（100 → 68 → 46），估一次偏一次；真正的拦路石是：
   ///
-  /// 所以按口径**算**出来：横置时两格**并排**（用户：「横着时，应该改为一行两列」），
-  /// 这一格的总宽 = 竖线 1 + 线右缝 + 两格 + 中间那道缝 + 左右内边距。
+  /// | 写法 | 结果 |
+  /// |---|---|
+  /// | `Expanded` | 强行占掉半条横幅 |
+  /// | `Flexible`（fit loose） | 外层 `Row` 要算**内在宽度** → `forces an infinite width` |
+  /// | `IntrinsicWidth` | 撞上支内的 `LayoutBuilder`（不支持内在尺寸） |
+  /// | ✅ **自己 `TextPainter` 量**（见 `computeHorizontalWidth`） | 成了 |
   ///
-  /// ⚠ 口径要与 `_footerCell` 的横置分支**逐项对得上**（各项都在那里）：
-  /// `pillInset`(4) 左右内边距 ×2 + 线 1 + 线右缝 8 + 两格 + 格间缝 8。
-  static const double horizontalFooterWidth =
-      horizontalFooterCellWidth * 2 + 8 * 2 + 1 + 4 * 2;
-
-  /// 横置时**一格**固定区格子的宽（两格并排时用）。
-  ///
-  /// 口径 = 一格高亮胶囊的宽：左右内边距 `pillHorizontalPadding 6`×2
-  /// + 图标 30 + 缝 10 + 文字（一个竖排字 ≈ 14）= 66。
-  ///
-  /// ⚠⚠ **这个数是缩小过两轮的**（用户 2026-10-11：「右侧固定区占用宽度太宽」）：
-  /// 一开始按 3 个竖排字算成 100 → 实测内容只占 38，每格左右各留 31 的白；
-  /// 再收到 68 仍然偏宽。现在按"图标 30 + 一个竖排字"给。
-  ///
-  /// ⚠ 关键口径：竖排文字**只有 1 个字宽**（[_VerticalLabel] 是逐字换行、不是横排一行），
-  /// 所以横置时格宽**天然就该窄**，别拿横排"图标 + 整串文字"的宽度来算。
+  /// 关键一步是**把横置支里的 `LayoutBuilder` 拿掉**（横置几何本来就是固定的：
+  /// 高是常量、行数由 [_VerticalLabel] 自适应）—— 那一支不再依赖 `LayoutBuilder` 之后，
+  /// "自己量"就没有任何障碍了。
   static const double horizontalFooterCellWidth = 46;
 
   /// 横置时竖排文字最多画几个（**只用来算宽度**，实际行数由可用高决定）。
@@ -794,22 +823,31 @@ class _HomeSidebarState extends State<HomeSidebar>
       // `Column`，就得到"一列两行" —— 用户报的正是这个。
       return Row(
         key: footer.key,
-        // center：让每格在**高**上居中（`stretch` 会把它们拉满、也不给内在宽）。
+        // center：让每格在**高**上居中（`stretch` 会把它们拉满）。
         crossAxisAlignment: CrossAxisAlignment.center,
-        // ⚠ 占满（默认 `max`）—— `min` 会把外面给的宽丢掉，见 `_footerCell` 那段注释。
+        // ⚠ **`min` + `end`**（2026-10-11 · 用户：「为什么不能适应宽度」）：
+        // `min` = 这一行按**子级算出来的宽**取宽（每格各自 `computeHorizontalWidth`），
+        // `end` = 整块贴住这一行的右端。外面那层 `Align(centerRight)` 再把它贴到窗口边。
+        // ⚠ 一开始这里写的是 `max` + "外层预先定宽"，那要求外层先算准总宽 ——
+        // 算错就是 `RenderFlex overflowed by 39 pixels` 并挤出栏外（实测）。
+        // 现在**总宽由内容决定**，外层不再需要知道任何数字。
         mainAxisAlignment: MainAxisAlignment.end,
-        mainAxisSize: MainAxisSize.max,
+        mainAxisSize: MainAxisSize.min,
         textDirection: footer.textDirection,
         verticalDirection: footer.verticalDirection,
         textBaseline: footer.textBaseline,
         children: [
           for (var i = 0; i < children.length; i++) ...[
             if (i > 0) const SizedBox(width: HomeSidebar.pillInset * 2),
-            // ⚠⚠ **每格显式定宽**：外层给的是"整块"的宽，摊到每一格上要自己说 ——
-            // 不定宽的话每一格按内容取宽，竖排文字拿不到稳定的宽（实测两行
-            // 只拿到 38 = 左右内边距，文字被裁）。
+            // ⚠⚠ **每格按内容算宽**（2026-10-11 · 用户：「我感觉固定区还是很宽，
+            // 为什么不能适应宽度」）：之前每格是常量估的（100 → 68 → 46），
+            // 估一次偏一次；`IntrinsicWidth` 又被 `LayoutBuilder` 挡着。
+            // 现在直接问那一行自己（[HomeSidebarFooterRow.computeHorizontalWidth]）。
             SizedBox(
-              width: HomeSidebar.horizontalFooterCellWidth,
+              width: children[i] is HomeSidebarFooterRow
+                  ? (children[i] as HomeSidebarFooterRow)
+                        .computeHorizontalWidth(context)
+                  : HomeSidebar.horizontalFooterCellWidth,
               child: KeyedSubtree(
                 key: i == 0 ? _aiAnchor : _settingsAnchor,
                 child: children[i],
@@ -1124,23 +1162,15 @@ class _HomeSidebarState extends State<HomeSidebar>
                 // 宽度取高亮胶囊那一行的宽度口径（图标 30 + 缝 + 文字）。
                   Expanded(child: _scrollCell(context, scheme)),
                   if (_footerCell(context) case final cell?)
-                    // ⚠ **定宽**（不是 `Expanded`/`Flexible`/`IntrinsicWidth`）——
-                    // 三种自适应都试过、都失败，原因逐条写在
-                    // [HomeSidebar.horizontalFooterWidth] 的注释里。
-                    // 宽 = 竖线 + 缝 + 两格 + 格间缝 + 左右内边距。
+                    // ⚠⚠ **不再预先定宽**（2026-10-11 · 用户：「为什么不能适应宽度」）：
+                    // 固定区那一格现在**自己按内容算宽**（见 `_footerWithAnchors` 的横置
+                    // 分支 + [HomeSidebarFooterRow.computeHorizontalWidth]），
+                    // 外面只要"把它放到最右、并允许它按内容取宽"就够了。
                     //
-                    // ⚠⚠ 外面套 `Align(alignment: Alignment.centerRight)`：
-                    // 外层 `Row` 是 `stretch`，会给这一格**紧高**（实测两格被拉成
-                    // `38x300`）；`Align` 把紧约束松成 `0..300`，于是这一格按内容取高。
-                    // **并且贴右**（用户 2026-10-11：「右侧固定区右侧还有大量的空间」）
-                    // —— 与竖置那边"固定区恒贴侧栏底边"同一个口径：它就该贴住窗口边。
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: SizedBox(
-                        width: HomeSidebar.horizontalFooterWidth,
-                        child: cell,
-                      ),
-                    ),
+                    // ⚠ 必须包 `Align`（不是 `SizedBox`）：外层 `Row` 是 `stretch`，
+                    // 会给这一格**紧高**（实测两格被拉成 `38x300`）；
+                    // `Align` 把紧约束松成 `0..300`，于是它按内容取高、并按内容取宽。
+                    Align(alignment: Alignment.centerRight, child: cell),
               ],
             )
           else
@@ -1404,8 +1434,7 @@ class _HomeSidebarState extends State<HomeSidebar>
             height: double.infinity,
             child: ColoredBox(color: AppColors.hairline(context)),
           ),
-          // ⚠ 线右缝 + 两格之间的缝都用同一个口径（[HomeSidebar.pillInset] ×2），
-          // 这样 `horizontalFooterWidth` 那个算式能逐项对上。
+          // ⚠ 线右缝 + 两格之间的缝都用同一个口径（[HomeSidebar.pillInset] ×2）。
           const SizedBox(width: HomeSidebar.pillInset * 2),
           // ⚠ 外面这层 `ClipRect` 是给**收起动画**用的：那 200ms 里文本还在画、
           // 轨道已经收窄 → 不裁就是 `RenderFlex overflowed`。
