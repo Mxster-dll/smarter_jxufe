@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 
+import 'fluent_selector.dart';
 import 'fluent_tokens.dart';
 
 /// Fluent 列表行：可选前置件 + 标题 + 说明 + 尾部值，带 hover / pressed 填充。
 ///
 /// ⚠️ hover 只做**增强**：手势挂在真实指针事件上（`GestureDetector`），触摸设备
 /// 没有 hover 也能点（AGENTS.md §3 的硬约定，别再改成 `MouseRegion` 门控）。
-class FluentListRow extends StatefulWidget {
+class FluentListRow extends StatelessWidget {
   const FluentListRow({
     super.key,
     required this.title,
@@ -34,45 +35,16 @@ class FluentListRow extends StatefulWidget {
   final double minHeight;
 
   @override
-  State<FluentListRow> createState() => _FluentListRowState();
-}
-
-class _FluentListRowState extends State<FluentListRow> {
-  bool _hovered = false;
-  bool _pressed = false;
-
-  void _set({bool? hovered, bool? pressed}) {
-    if (!mounted) return;
-    setState(() {
-      if (hovered != null) _hovered = hovered;
-      if (pressed != null) _pressed = pressed;
-    });
-  }
-
-  @override
   Widget build(BuildContext context) {
     final p = fluent(context);
-    final fill = _pressed
-        ? p.controlTertiary
-        : (_hovered ? p.controlSecondary : Colors.transparent);
-
-    final row = AnimatedContainer(
-      duration: FluentMotion.fast,
-      curve: FluentMotion.easyEase,
-      margin: const EdgeInsets.symmetric(horizontal: FluentSpacing.xs),
-      padding: const EdgeInsets.symmetric(
-        horizontal: FluentSpacing.md,
-        vertical: FluentSpacing.sm,
-      ),
-      constraints: BoxConstraints(minHeight: widget.minHeight),
-      decoration: BoxDecoration(
-        color: fill,
-        borderRadius: FluentRadius.controlAll,
-      ),
+    // 表面层（hover / pressed / 圆角 / 手势）走 FluentTappableRow —— 版式留在这里。
+    return FluentTappableRow(
+      onTap: onTap,
+      minHeight: minHeight,
       child: Row(
         children: [
-          if (widget.leading != null) ...[
-            widget.leading!,
+          if (leading != null) ...[
+            leading!,
             const SizedBox(width: FluentSpacing.md),
           ],
           Expanded(
@@ -81,40 +53,25 @@ class _FluentListRowState extends State<FluentListRow> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text(
-                  widget.title,
+                  title,
                   style: FluentType.body.copyWith(color: p.textPrimary),
                 ),
-                if (widget.description != null) ...[
+                if (description != null) ...[
                   const SizedBox(height: FluentSpacing.xs),
                   Text(
-                    widget.description!,
+                    description!,
                     style: FluentType.caption.copyWith(color: p.textTertiary),
                   ),
                 ],
               ],
             ),
           ),
-          if (widget.trailing != null) ...[
+          if (trailing != null) ...[
             const SizedBox(width: FluentSpacing.md),
-            widget.trailing!,
+            trailing!,
           ],
         ],
       ),
-    );
-
-    return MouseRegion(
-      onEnter: (_) => _set(hovered: true),
-      onExit: (_) => _set(hovered: false, pressed: false),
-      child: widget.onTap == null
-          ? row
-          : GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTapDown: (_) => _set(pressed: true),
-              onTapUp: (_) => _set(pressed: false),
-              onTapCancel: () => _set(pressed: false),
-              onTap: widget.onTap,
-              child: row,
-            ),
     );
   }
 }

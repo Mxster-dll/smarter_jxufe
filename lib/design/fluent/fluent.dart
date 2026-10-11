@@ -6,5 +6,6 @@
 library;
 
 export 'fluent_controls.dart';
+export 'fluent_selector.dart';
 export 'fluent_surfaces.dart';
 export 'fluent_tokens.dart';
