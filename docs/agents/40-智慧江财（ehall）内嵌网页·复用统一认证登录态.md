@@ -1,4 +1,4 @@
-﻿<!-- 本册 = AGENTS.md §40 的正文（节号与标题原样保留，勿重编号）。根文件：../AGENTS.md -->
+<!-- 本册 = AGENTS.md §40 的正文（节号与标题原样保留，勿重编号）。根文件：../AGENTS.md -->
 
 ## 40. 智慧江财（ehall）内嵌网页 · 复用统一认证登录态（2026-10-08 立）
 
@@ -35,7 +35,8 @@ GET http://ehall.jxufe.edu.cn/amp-auth-adapter/login?service=http%3A%2F%2Fehall.
 
 | 层 | 文件 | 管什么 |
 |---|---|---|
-| core · 模型 | `lib/core/web/web_session.dart` | `WebSessionCookie`（name/value/domain/path/secure/httpOnly + `seedUrl`）· `EmbeddedWebRequest`（title/url/cookies/**pageScript**，后者见 §40.8） |
+| core · 模型 | `lib/core/web/web_session.dart` | `WebSessionCookie`（name/value/domain/path/secure/httpOnly + `seedUrl`）· `EmbeddedWebRequest`（title/url/cookies/**pageScript**（§40.8）/**mobileBrowser**（§40.9）） |
+| core · 浏览器标识 | `lib/core/web/web_user_agent.dart` | `kAndroidMobileWebUserAgent` / `kIosMobileWebUserAgent` + `mobileWebUserAgentFor(platformName)`；**桌面恒 null** = 交回平台默认，见 §40.9 |
 | core · CAS 口径 | `lib/core/network/cas_browser_session.dart` | `kCasHost` / `kTgcCookieName` / `casTgcCookie(tgc)` + 上面那条实测链的台账 |
 | core · 页面 | `lib/core/web/in_app_web_screen.dart` | **全平台唯一的内嵌网页实现**：建环境 → 写 Cookie → 才放行导航；三态 + 刷新 / 回首页 / 用系统浏览器打开 |
 | feature | `lib/features/ehall/data/ehall_endpoints.dart` | 门户地址 / 登录入口 / CAS service 三个常量 |
@@ -82,13 +83,14 @@ GET http://ehall.jxufe.edu.cn/amp-auth-adapter/login?service=http%3A%2F%2Fehall.
 
 ### 40.5 守卫
 
-`test/ehall_session_test.dart` —— **17 例**，五组：
+`test/ehall_session_test.dart` —— **18 例**，六组：
 
 1. **凭据口径**：`casTgcCookie` 的域必须是 **host-only** 的 `ssl.jxufe.edu.cn`（写 `jxufe.edu.cn` 会把凭据发给所有子域）、path 取 `/`（CAS 下发的是 `/cas/`，但 path 只决定发送范围，`/` 完整覆盖它）、非 secure 用 http seedUrl；**★ `toString` 只报名字与域，绝不带值**（`WebSessionCookie` 与 `EmbeddedWebRequest` 都验，§34 隐私纪律）。
 2. **门户地址**：门户与登录入口都是 `http://`（学校没上 https，**照实写**，别顺手统一成 https —— 与 §32.3 同口径）；登录入口的 `service` 百分号编码后指向门户根；CAS 入口的 `service` 与它同 host。
 3. **`ensureTgcFor`**：有效 → 直接返回且只探一次；过期 → 静默重登一次并返回**新**票（不是旧票）+ 新票落盘；无票 → Left 且**零请求**；一直过期 → Left **不抛异常**；返回值是 TGC 本身而不是换回来的回调地址。
 4. **页面三态**：加载态文案 / 错误态（人话 + `Key('ehallSessionRetry')` + 「用系统浏览器打开」真的走 `externalUrlOpenerProvider` 且 URL = 门户）/ 数据态（交给内嵌页的 URL = 登录入口、恰好一条 `TGC@ssl.jxufe.edu.cn`、**不跳系统浏览器**）。
 5. **源码守卫**：智慧江财页必须含 `webViewScreenBuilderProvider` 且**不得出现 `launchUrl(`**（跳浏览器就没有登录态了，那正是本功能要解决的）；`ehall_session_provider.dart` 不得有 `debugPrint` / `print(`；内嵌页不得出现 `$c.value` 这类把凭据打出来的写法。
+6. **内嵌请求口径（§40.9 · 2026-10-11 加）**：真 provider 跑一遍 —— 请求必须带 `mobileBrowser: true`（门户与 CAS 按 UA 分版），同时复核 url 与 TGC Cookie 口径没被这次改动带偏。
 
 配套：`test/home_tile_alignment_test.dart` 条目数 **31 → 32**，并新增一例钉住「智慧江财」紧跟在「毕业学分要求」之后、分组 = `campus`、页面 = `EhallScreen`；`test/network_service_ui_test.dart` 的内嵌支持真值表加 `windows`。
 
@@ -148,3 +150,41 @@ GET http://ehall.jxufe.edu.cn/amp-auth-adapter/login?service=http%3A%2F%2Fehall.
 - **走系统浏览器那条兜底路时注入不了**（那是浏览器的事）：所以需要 `pageScript` 的场景
   必须自带一句「请核对」的用户提示，不能假设脚本一定生效。
 - `EmbeddedWebRequest.toString()` 只报「有没有脚本」（`+pageScript`），**不回显脚本正文**。
+
+### 40.9 移动端浏览器标识（User-Agent）（2026-10-11 加）
+
+用户原话：「我希望目前现有的内嵌『智慧江财』网页功能，在移动端，这个内嵌网页的浏览器标识要是移动端」。
+
+**为什么要（证据在仓里，不用猜）**：门户与统一认证**按 UA 分版**。解包存档里那两份文件就是**同一台 CAS 服务端按 UA 下发的两份登录页**：
+
+| 存档文件 | `globalConfig.isMobile` | 谁拿到 |
+|---|---|---|
+| `reverse_engineering/login.html` | `false` | 桌面 UA → **电脑版登录页** |
+| `reverse_engineering/phone_login.html` | `true` | 手机 UA → **手机版登录页** |
+
+两份文件里那句判据还**一模一样**（`navigator.userAgent.match(/(phone|pad|pod|iPhone|iPod|ios|iPad|Android|Mobile|…)/i)`）→ 分版只可能来自 UA。**内嵌页报什么 UA，用户就拿到哪一版页面。**
+
+**为什么不靠平台默认串**：Android WebView / iOS WKWebView 的默认 UA **不保证**带移动端标识 —— 大屏设备（平板、折叠屏展开、iPadOS 13+ 的「请求桌面网站」默认开）上默认就退成桌面形态。交给设备判断 = 「同一份代码，换台手机就变电脑版」。
+
+**三层，一处声明、一处落地**：
+
+| 层 | 位置 | 做什么 |
+|---|---|---|
+| 唯一出处 | `lib/core/web/web_user_agent.dart` | `kAndroidMobileWebUserAgent` / `kIosMobileWebUserAgent` + `mobileWebUserAgentFor(platformName)`；**桌面平台返回 null** = 交回平台默认 |
+| 声明位 | `EmbeddedWebRequest.mobileBrowser`（`web_session.dart`，默认 `false`） | 智慧江财这条请求写 `true`；不写 = 一个字节都不动（与加这一位之前逐字一致） |
+| 落地 | `in_app_web_screen.dart` 的 `initialSettings` | `userAgent: _browserIdentity ?? ''`（空串 = 平台默认）+ iOS 侧 `preferredContentMode` |
+
+三条口径：
+
+1. **只在移动端生效**：请求里那一位的语义是「手机上进这一页就按手机报」，**Windows 上是 no-op** —— 桌面要的就是桌面身份，把手机版布局塞进桌面窗口只会更难用。判据 = `mobileWebUserAgentFor` 对非 `android` / `ios` 返回 null（不是靠页面里再判一次平台）。
+2. ⚠ **iOS 上只改 UA 不够**：iPadOS 13+ 的 WKWebView 默认**按桌面**要页面（连 UA 都可能报成 macOS）→ 同时把 `preferredContentMode` 设成 `MOBILE`（iOS 专属设置，Android / Windows 忽略）。没声明移动端的请求维持 `RECOMMENDED`（= 改造前行为）。
+3. **两条 UA 刻意不自曝 WebView**：不带 `; wv` 与 `Version/4.0`（那是「应用内浏览器」的自白），要的就是「一台普通手机浏览器」；版本号取与 `DeviceProfileRepository` 那条桌面 UA 相近的一代（Chrome 150），免得同一个 App 的两张面孔看起来差好几个大版本。
+
+⚠ **没动 App 自己的 dio 身份**：`DeviceProfileRepository.userAgent` 仍是桌面 Edge（守卫 `test/device_profile_repository_test.dart` 钉着「既有浏览器形态」），统一认证 / MFA / 各站点抓取那条链路的口径不变 —— 内嵌浏览器与 dio 是**同一个 App 的两张面孔，别互相抄**。那个文件里原先注释着一条 Android UA（= 移动端 UA 的第二份口径），本轮已就地撤掉、改成指到 `web_user_agent.dart`。
+
+守卫（两个文件合计 **31 例**）：
+
+- `test/web_user_agent_test.dart` **13 例**（新）—— 6 例取值：两条 UA 带 `Android` / `iPhone` + `Mobile`、**必须命中学校 CAS 自己那段移动端判据**（正则原文抄自解压存档）、桌面与未知平台恒 null、大小写不敏感、不自曝 WebView；2 例请求口径：默认 `false` / `toString` 留痕且不带 Cookie 值；5 例源码接线，其中 **★ 全仓只有一处写移动端 UA**（判据 = `Mobile Safari`，白名单只 `web_user_agent.dart`）。
+- `test/ehall_session_test.dart` **17 → 18 例** —— 新增那例**跑真 provider**，断言智慧江财的请求带 `mobileBrowser: true`，同时复核 url 与 TGC Cookie 口径没被带偏。
+
+**没做（有意留着，别顺手改）**：内嵌页里**没有**「桌面版 / 手机版」的切换开关。学校那边是按 UA 分版的，加开关等于让用户自己猜；要改口径就改 `web_user_agent.dart` 那两条常量，或在请求上声明 `mobileBrowser`。

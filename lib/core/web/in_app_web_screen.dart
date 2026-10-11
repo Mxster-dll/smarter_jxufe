@@ -24,6 +24,11 @@
 ///    （`canGoBack()`/`goBack()`）。少了后者，点进 ehall 一个三级页面就只剩整页退出。
 ///    ⚠ 为了让左上角箭头**不受** `PopScope` 影响，它必须显式给 `leading`
 ///    并用 `Navigator.pop`（默认 `BackButton` 走 `maybePop`，会被 PopScope 拦下）。
+/// 5. **浏览器标识由请求声明**（2026-10-11 加 · §40.9）：请求写了
+///    `mobileBrowser: true` **且本平台是移动端**时，改用手机 UA
+///    （`mobileWebUserAgentFor`）；其余情况一个字节都不动，交回平台默认。
+///    桌面恒不改 —— 那边要的就是桌面身份。口径与实测证据见
+///    `core/web/web_user_agent.dart` 文件头。
 library;
 
 import 'dart:async' show unawaited;
@@ -40,6 +45,7 @@ import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/core/web/browser_nav.dart';
 import 'package:smarter_jxufe/core/web/external_url.dart';
 import 'package:smarter_jxufe/core/web/web_session.dart';
+import 'package:smarter_jxufe/core/web/web_user_agent.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 
@@ -348,6 +354,15 @@ class _InAppWebScreenState extends ConsumerState<InAppWebScreen> {
     }
   }
 
+  /// 本次请求要报的浏览器标识；`null` = 交回平台默认（见 [EmbeddedWebRequest.mobileBrowser]）。
+  ///
+  /// 两个条件缺一不可：请求**声明了**要按移动端报，且**本平台确实是移动端** ——
+  /// `mobileWebUserAgentFor` 对桌面返回 null，所以 Windows 上这一位恒为 null，
+  /// 请求里写 `mobileBrowser: true` 在桌面是 no-op（那边要的就是桌面身份）。
+  String? get _browserIdentity => widget.request.mobileBrowser
+      ? mobileWebUserAgentFor(defaultTargetPlatform.name)
+      : null;
+
   @override
   Widget build(BuildContext context) {
     final actions = inAppWebNavActions(
@@ -411,6 +426,15 @@ class _InAppWebScreenState extends ConsumerState<InAppWebScreen> {
           initialSettings: InAppWebViewSettings(
             javaScriptEnabled: true,
             supportZoom: true,
+            // 浏览器标识（2026-10-11 加 · §40.9）：`null` → 空串 = 交给平台默认。
+            // 移动端那两条 UA 的出处与理由在 `core/web/web_user_agent.dart` 文件头
+            // （学校 CAS / ehall 按 UA 分版，手机版登录页只在 UA 像手机时才下发）。
+            userAgent: _browserIdentity ?? '',
+            // ⚠ iOS 上**只改 UA 不够**：iPadOS 13+ 的 WKWebView 默认按桌面要页面，
+            // 这一位才是「要手机版」的开关（iOS 专属设置，Android / Windows 忽略）。
+            preferredContentMode: _browserIdentity == null
+                ? UserPreferredContentMode.RECOMMENDED
+                : UserPreferredContentMode.MOBILE,
             // ehall 门户是 `http://`（学校没上 https）：Android 侧靠
             // AndroidManifest 的 `usesCleartextTraffic="true"` 放行整站明文；
             // 这里再放宽混合内容，免得 https 的 CAS 页里引的 http 资源被拦。

@@ -12,6 +12,8 @@
 /// 代价是最多晚一帧出现，肉眼不可见（第一帧本来也在开屏动画里）。
 library;
 
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -52,12 +54,41 @@ class WindowTitleBarActions extends ChangeNotifier {
     if (_visible == visible && _leadingVisible == leadingVisible) return;
     _visible = visible;
     _leadingVisible = leadingVisible;
-    notifyListeners();
+    _notify();
   }
 
   /// 页面退出 / 不再是当前页时收回动作。
-  void clear() =>
-      update(visible: false, builder: null, leadingVisible: false, leadingBuilder: null);
+  ///
+  /// ⚠⚠ **可以安全地在 `dispose` 里调用**（2026-10-11 实测 · 真机日志抓到）：
+  /// `_HomeScreenState.dispose` 会走这里 → `notifyListeners()` →
+  /// Riverpod 守卫判定「在 widget 生命周期里改 provider」非法，当场抛
+  /// `Tried to modify a provider while the widget tree was building.`
+  ///
+  /// 与 `BottomNavController.release` 是**同一类病**（见 §47.9.5）：异常在 pop 途中抛出
+  /// 会打断当帧的构建 / 手势收尾，用户看到的是「点了没反应」这种没头没尾的毛病。
+  /// widget 测试照不出来（时序更宽松），只有真机日志能看见。
+  void clear() {
+    _deferNotify = true;
+    try {
+      update(
+        visible: false,
+        builder: null,
+        leadingVisible: false,
+        leadingBuilder: null,
+      );
+    } finally {
+      _deferNotify = false;
+      scheduleMicrotask(_notify);
+    }
+  }
+
+  /// 延后通知：`dispose` 阶段先把通知压住，结束后补发（排在当前同步调用栈之后）。
+  bool _deferNotify = false;
+
+  void _notify() {
+    if (_deferNotify) return;
+    notifyListeners();
+  }
 }
 
 /// 全局唯一实例（`main()` 的组装根与首页共用）。

@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 
 import 'package:smarter_jxufe/core/network/cas_browser_session.dart';
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/core/network/device_profile_repository.dart';
 import 'package:smarter_jxufe/core/web/external_url.dart';
 import 'package:smarter_jxufe/core/web/in_app_web_screen.dart';
@@ -15,6 +16,7 @@ import 'package:smarter_jxufe/core/web/web_session.dart';
 import 'package:smarter_jxufe/features/auth/data/auth_repository.dart';
 import 'package:smarter_jxufe/features/auth/data/datasources/auth_local_datasource.dart';
 import 'package:smarter_jxufe/features/auth/data/datasources/auth_remote_datasource.dart';
+import 'package:smarter_jxufe/features/auth/data/providers/auth_repository_for_account_provider.dart';
 import 'package:smarter_jxufe/features/ehall/data/ehall_endpoints.dart';
 import 'package:smarter_jxufe/features/ehall/data/providers/ehall_session_provider.dart';
 import 'package:smarter_jxufe/features/ehall/presentation/ehall_screen.dart';
@@ -345,6 +347,58 @@ void main() {
       expect(seen.single.cookies.single.name, 'TGC');
       expect(seen.single.cookies.single.domain, kCasHost);
       expect(seen.single.cookies.single.value, 'TGT-probe');
+    });
+  });
+
+  group('智慧江财的内嵌请求口径（2026-10-11 加 · §40.9）', () {
+    late Directory tempDir;
+    late Box<String> box;
+    late AuthLocalDataSource local;
+    late _FakeAuthRemote remote;
+
+    setUp(() async {
+      tempDir = Directory.systemTemp.createTempSync('ehall_mobile_ua_test');
+      Hive.init(tempDir.path);
+      box = await Hive.openBox<String>('ehallMobileUaTest');
+      local = AuthLocalDataSource(box);
+      remote = _FakeAuthRemote();
+    });
+
+    tearDown(() async {
+      await box.close();
+      await Hive.close();
+      if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+    });
+
+    test('请求声明了「按移动端浏览器标识」——门户与 CAS 是按 UA 分版的', () async {
+      await local.saveTgc('A', 'tgc-alive');
+      final repo = AuthRepository(
+        localDataSource: local,
+        remoteDataSource: remote,
+        deviceProfileRepo: const DeviceProfileRepository(),
+        account: 'A',
+      );
+      final container = ProviderContainer(
+        overrides: [
+          currentAccountProvider.overrideWith((ref) => 'A'),
+          authRepositoryForAccountProvider.overrideWith(
+            (ref, account) async => repo,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final request = await container.read(ehallWebSessionProvider.future);
+
+      expect(
+        request.mobileBrowser,
+        isTrue,
+        reason: '手机上进这一页必须报手机身份：电脑版 / 手机版登录页是同一台 CAS 按 UA 下发的两份',
+      );
+      // 顺带钉住这次改动没把既有口径带偏。
+      expect(request.url, ehallLoginEntryUrl);
+      expect(request.cookies.single.name, 'TGC');
+      expect(request.cookies.single.domain, kCasHost);
     });
   });
 

@@ -20,9 +20,12 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/core/navigation/bottom_nav_claim.dart';
 import 'package:smarter_jxufe/core/web/external_url.dart';
 import 'package:smarter_jxufe/core/web/in_app_web_screen.dart';
+import 'package:smarter_jxufe/core/web/web_session.dart' show EmbeddedWebRequest;
 import 'package:smarter_jxufe/design/app_states.dart';
+import 'package:smarter_jxufe/design/bottom_nav_destinations.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/ehall/data/ehall_endpoints.dart';
 import 'package:smarter_jxufe/features/ehall/data/providers/ehall_session_provider.dart';
@@ -34,6 +37,17 @@ class EhallScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(ehallWebSessionProvider);
+    // 「我在底栏的智慧江财这一格上」（声明口径见 `core/navigation/bottom_nav_claim.dart`）
+    // —— 三态（加载 / 错误 / 内嵌页）都算，换到哪一态高亮都不掉。
+    return BottomNavClaim(id: 'ehall', child: _buildBody(context, ref, session));
+  }
+
+  /// 三态本体的壳（本页 `build` 只负责包一层底栏声明）。
+  Widget _buildBody(
+    BuildContext context,
+    WidgetRef ref,
+    AsyncValue<EmbeddedWebRequest> session,
+  ) {
     return session.when(
       // 拿到请求就整页交给内嵌页 —— 它自带 Scaffold / 导航栏 / 三态，
       // 这里再包一层 Scaffold 会套出两条标题栏。
@@ -61,7 +75,14 @@ class EhallScreen extends ConsumerWidget {
     Widget child, {
     List<Widget> actions = const <Widget>[],
   }) => Scaffold(
-    appBar: paneAppBar(context, title: const Text('智慧江财'), actions: actions),
+    appBar: paneAppBar(
+      context,
+      title: const Text('智慧江财'),
+      actions: actions,
+      // 底栏「智慧江财」进来的就是本页 → 齿轮里带上「底部导航」那一节
+      // （清单唯一出处 = `design/bottom_nav_destinations.dart`）。
+      settingsSections: bottomNavSettingsSections,
+    ),
     body: PaneBody(actions: actions, child: child),
   );
 

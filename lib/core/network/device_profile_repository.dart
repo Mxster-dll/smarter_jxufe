@@ -12,8 +12,14 @@ import 'package:crypto/crypto.dart';
 class DeviceProfileRepository {
   const DeviceProfileRepository();
 
+  /// ⚠ **这里刻意仍是桌面形态**（守卫 `test/device_profile_repository_test.dart`
+  /// 钉着「既有浏览器形态」）：App 自己的 dio 链路（统一认证 / MFA / 各站点抓取）
+  /// 一直以这个身份发请求。
+  ///
+  /// 内嵌浏览器的**移动端 UA 在另一个出处** —— `core/web/web_user_agent.dart` 的
+  /// `kAndroidMobileWebUserAgent` / `kIosMobileWebUserAgent`（手机上进内嵌页要报
+  /// 手机身份，见 §40.9）。两者是同一个 App 的**两张面孔**，别互相抄。
   String get userAgent =>
-      // "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Mobile Safari/537.36";
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0";
 
   /// 确定性设备指纹：由本机稳定属性排序序列化后取 SHA-256 前 32 位十六进制。

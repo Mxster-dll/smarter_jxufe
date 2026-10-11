@@ -70,6 +70,7 @@ class EmbeddedWebRequest {
     required this.url,
     this.cookies = const <WebSessionCookie>[],
     this.pageScript,
+    this.mobileBrowser = false,
   });
 
   /// 页面标题（导航栏 / 内嵌模式下的按钮行不带标题，仅用于整页模式）。
@@ -100,9 +101,22 @@ class EmbeddedWebRequest {
   ///    让用户核对（`net_fee_recharge_sheet.dart` 的「支付页上会显示金额」那句）。
   final String? pageScript;
 
+  /// **按移动端浏览器标识**（User-Agent）打开这一页：手机上让它看起来就是一台手机浏览器。
+  ///
+  /// 默认 `false` = 不动 UA、用平台默认（行为与加这个字段之前逐字一致）。
+  /// 学校那套 CAS / ehall 是**按 UA 分版**的（电脑版登录页 / 手机版登录页两份，
+  /// 见 `web_user_agent.dart` 文件头），而平台的默认 UA 在大屏设备上会退成桌面形态
+  /// —— 想让内嵌页稳定拿到手机版，就得由页面自己声明这一位。
+  ///
+  /// ⚠ **只在移动平台生效**：请求里的这一位语义是「手机上进这一页就按手机报」，
+  /// 桌面（Windows）上它是 no-op —— 那边要的就是桌面身份，把手机版布局塞进桌面窗口
+  /// 只会更难用（口径见 `web_user_agent.dart` 的 `mobileWebUserAgentFor`）。
+  final bool mobileBrowser;
+
   /// 诊断用（**不含任何 Cookie 值**，也不回显脚本正文）。
   @override
   String toString() =>
       'EmbeddedWebRequest($title, $url, ${cookies.length} cookies'
-      '${pageScript == null ? '' : ', +pageScript'})';
+      '${pageScript == null ? '' : ', +pageScript'}'
+      '${mobileBrowser ? ', +mobileBrowser' : ''})';
 }

@@ -51,5 +51,12 @@ final ehallWebSessionProvider = FutureProvider<EmbeddedWebRequest>((ref) async {
     title: '智慧江财',
     url: ehallLoginEntryUrl,
     cookies: <WebSessionCookie>[casTgcCookie(tgc)],
+    // **手机上要报手机浏览器的身份**（2026-10-11 加 · §40.9）：门户与统一认证都是
+    // **按 UA 分版**的 —— 电脑版登录页 / 手机版登录页是同一台 CAS 按 UA 下发的两份
+    // （解包存档 `reverse_engineering/login.html` 与 `phone_login.html` 就是这两份），
+    // 而平台的默认 UA 在大屏设备上会退成桌面形态 → 用户会莫名其妙拿到电脑版。
+    // 桌面（Windows）上这一位是 no-op：那边要的就是桌面身份。
+    // 口径与两条 UA 的出处 = `core/web/web_user_agent.dart`。
+    mobileBrowser: true,
   );
 });
