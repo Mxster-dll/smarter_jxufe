@@ -31,39 +31,47 @@ void main() {
   String read(String path) =>
       File(path).readAsStringSync().replaceAll('\r\n', '\n');
 
-  test('★ 横置侧栏：主排轴 `Row` 里的每一格都必须包 `Flexible`/`Expanded`', () {
+  test('★ 横置侧栏：主排轴 `Row` 里的每一格都必须**有界**（`Expanded` 或定宽）', () {
     final src = read('lib/features/home/presentation/home_sidebar.dart');
 
-    // ① 「主排轴」那一处：横置分支里两格都要 flex。
-    expect(
-      src,
-      contains('Flexible(child: _scrollCell(context, scheme))'),
-      reason: '★ 横置时滚动区那一格必须包 `Flexible` —— `Row` 给非 flex 子级的是'
-          '**无界宽**（实测会犯 `BoxConstraints forces an infinite width`）',
-    );
-    expect(
-      src,
-      contains('Flexible(child: cell)'),
-      reason: '★ 横置时固定区那一格同样要包 —— 它里面是 `stretch` 的 `Column`，'
-          '不包就是那句断言的直接触发点',
-    );
-
-    // ② 竖置那一支**刻意不包**（`Column` 的交叉轴是宽、本来就有界）：
-    //    钉住它别被"顺手也包一下"——那样固定区会被压成 0 高。
+    // ① 「主排轴」那一处：滚动区用 `Expanded`，固定区用**定宽** `SizedBox`
+    //    （2026-10-11 三次踩坑之后的最终形状）：
+    //    - 直接放进去 → `Row` 给非 flex 子级**无界宽** → 无限宽断言；
+    //    - `Flexible`（fit loose）→ 外层要算内在宽，而固定区里是 `stretch`
+    //      的 `Column`，内在宽无解 → 同样那句断言；
+    //    - `Expanded` → 强行占掉半条横幅（用户报的「固定区显示不对」）。
     expect(
       src,
       contains('Expanded(child: _scrollCell(context, scheme))'),
-      reason: '竖置那一支仍用 `Expanded`（占满剩余高），别改成 `Flexible`',
+      reason: '★ 横置时滚动区那一格用 `Expanded`（吃掉剩余宽）',
+    );
+    expect(
+      src,
+      contains('width: HomeSidebar.horizontalFooterWidth'),
+      reason: '★ 横置时固定区那一格必须**定宽** —— 无界/`Flexible`/`Expanded` 三种都会出问题',
     );
   });
 
-  test('★ 固定区外层：横置 `MainAxisSize.max`、竖置 `.min`', () {
+  test('★ 横置固定区：线要竖、格要收到内容宽', () {
     final src = read('lib/features/home/presentation/home_sidebar.dart');
+    // 分隔线：横置 = 宽 1 的**竖线**（高由 `stretch` 给）。
     expect(
       src,
-      contains('mainAxisSize: horizontal ? MainAxisSize.max : MainAxisSize.min'),
-      reason: '★ 横置的主排轴是**水平**，`min` 会让固定区那一格不肯占宽；'
-          '竖置反过来要 `min`（按内容高）',
+      contains('horizontalFooterWidth'),
+      reason: '★ 固定区的宽走常量（96），别写魔法数字',
+    );
+    // ⚠ 这两条是"踩过就别再回去"的口诀：`stretch` 在横置时会把 `width: 1` 撑成满宽、
+    // 同时那条线在主轴（高）上塌成 0 —— 实测 `(550,395,1091,395) 541x0`。
+    expect(
+      src,
+      contains('crossAxisAlignment: horizontal\n          ? CrossAxisAlignment.center\n          : footer.crossAxisAlignment,'),
+      reason: '★ 横置时 `_footerWithAnchors` 必须把调用方那个 `stretch` 换成 `center`，'
+          '否则它在宽上要求撑满 → 无限宽断言',
+    );
+    expect(
+      src,
+      contains('mainAxisSize: horizontal ? MainAxisSize.min : footer.mainAxisSize,'),
+      reason: '★ 横置时固定区收到内容宽（`stretch` 配 `min` 是自相矛盾的）',
     );
   });
 

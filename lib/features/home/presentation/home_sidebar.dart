@@ -445,6 +445,18 @@ class HomeSidebar extends StatefulWidget {
   /// 底部固定区单行行高（比服务行略高：头像外径 30）。
   static const double footerRowHeight = 46;
 
+  /// **横置**时底部固定区那一格的宽度（逻辑像素）。
+  ///
+  /// ⚠ 必须是个**确定的数**（2026-10-11 踩了两次）：
+  /// - 用 `Expanded` → 它强行占掉半条横幅（用户报的「固定区显示不对」就是这个：
+  ///   一大块空白 + 右边两个小格）；
+  /// - 用 `Flexible`（fit loose）→ 外层 `Row` 要算**内在宽度**，而这一格在
+  ///   `stretch` 里内在宽无解 → `BoxConstraints forces an infinite width` 断言。
+  ///
+  /// 取值口径：一格高亮胶囊的宽度 = 左右内边距 6×2 + 图标 18 + 缝 10 + 文字「AI 助手」
+  /// （4 字 × 13.5 ≈ 54）≈ 94，取 96 留一点余量。
+  static const double horizontalFooterWidth = 96;
+
   /// 收起态的宽度 = **刚好装下一个图标 + 高亮胶囊的左右留白**
   /// （`pillInset 4` + `pillHorizontalPadding 6` + 图标 18 + 6 + 4 = 38 → 取 40）。
   ///
@@ -703,7 +715,8 @@ class _HomeSidebarState extends State<HomeSidebar>
     // 那由 [HomeSidebarFooterRow.horizontal] 表达，而调用方（`home_screen.dart`）
     // 并不知道本栏贴哪一边 —— 所以在这里**就地补齐**（只补没给过的那些）。
     // 语义与该字段的注释天然一致：它就是"画在横置侧栏里"。
-    if (widget.side.isHorizontal) {
+    final horizontal = widget.side.isHorizontal;
+    if (horizontal) {
       footer = _withHorizontalRows(footer);
     }
     if (footer is! Column) {
@@ -715,8 +728,16 @@ class _HomeSidebarState extends State<HomeSidebar>
     return Column(
       key: footer.key,
       mainAxisAlignment: footer.mainAxisAlignment,
-      crossAxisAlignment: footer.crossAxisAlignment,
-      mainAxisSize: footer.mainAxisSize,
+      // ⚠⚠ 横置时**必须把调用方那个 `stretch` 换成 `center`**
+      // （2026-10-11 · 第三次踩同一个坑）：`home_screen` 给的 footer 是
+      // `crossAxisAlignment: stretch` 的 `Column`，竖置下没问题（交叉轴是宽、本来有界），
+      // 但横置时它在**宽**上要求撑满 → 外面只有 `SizedBox(width: 96)` 这种约束时
+      // 直接 `BoxConstraints forces an infinite width` 断言。
+      crossAxisAlignment: horizontal
+          ? CrossAxisAlignment.center
+          : footer.crossAxisAlignment,
+      // 同上：横置时收到内容宽（`stretch` 配 `min` 是自相矛盾的）。
+      mainAxisSize: horizontal ? MainAxisSize.min : footer.mainAxisSize,
       textDirection: footer.textDirection,
       verticalDirection: footer.verticalDirection,
       textBaseline: footer.textBaseline,
@@ -1008,8 +1029,19 @@ class _HomeSidebarState extends State<HomeSidebar>
                 // 用 `Flexible`（fit 默认 loose）而不是 `Expanded`：两格各自按内容取宽、
                 // 剩余空间留给……也留不出问题（两格合计不会超过总宽，
                 // 因为"内容区"那格自己会用 `Expanded` 吃掉多余的）。
-                Flexible(child: _scrollCell(context, scheme)),
-                if (_footerCell(context) case final cell?) Flexible(child: cell),
+                // ⚠⚠ 固定区那一格在横置时要**给一个确定的宽**（2026-10-11 踩了两次）：
+                // - `Expanded` → 强行占掉一半横幅（用户报的"一大块空白 + 右边两个小格"）；
+                // - `Flexible`（fit loose）→ 外层 `Row` 要算**内在宽度**，
+                //   而这一格外层是 `stretch` 的、内在宽无解 → 直接
+                //   `BoxConstraints forces an infinite width` 断言。
+                // 一个固定的宽最省事、也最稳：两格叠着（AI 上、设置下），
+                // 宽度取高亮胶囊那一行的宽度口径（图标 30 + 缝 + 文字）。
+                Expanded(child: _scrollCell(context, scheme)),
+                if (_footerCell(context) case final cell?)
+                  SizedBox(
+                    width: HomeSidebar.horizontalFooterWidth,
+                    child: cell,
+                  ),
               ],
             )
           else
@@ -1192,18 +1224,62 @@ class _HomeSidebarState extends State<HomeSidebar>
     final inset = horizontal
         ? const EdgeInsets.symmetric(vertical: HomeSidebar.pillInset)
         : const EdgeInsets.symmetric(horizontal: HomeSidebar.pillInset);
+    // ⚠⚠ 横置那一份**单独写**（2026-10-11 · 用户报「设置和 ai 的固定区显示不对」）：
+    //
+    // 原来是 `stretch` 的 `Column` + 一条 `width: 1` 的 `SizedBox`，**两头不讨好**：
+    // `stretch` 在**交叉轴**（这里恰好是宽）把子级撑满 → 那条"竖线"被撑成整条 541 宽；
+    // 而它在**主轴**（高）上是 `height: null` → **塌成 0 高**。实测
+    // `(550,395,1091,395) 541x0` —— 既不是一条线、又占满了宽。
+    // 同时两行也被撑满 541 宽 → 看着就是"一大块空白 + 右边两个小格"。
+    //
+    // 横置的正确形状：
+    // - **线是竖的**：宽 1、高撑满这一格（`stretch` 主轴拉伸）；
+    // - **固定区收到内容宽**：`Flexible(fit: loose)` 在 `_mainCells` 里 + 这里
+    //   `MainAxisSize.min`，别去占满给的那半条横幅；
+    // - 主轴上别加 `mainAxisAlignment.center`（两行会挤到中间、线也跟着短一截）。
+    if (horizontal) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: inset,
+            child: SizedBox(
+              key: const Key('homeSidebarFooterDivider'),
+              // 宽 1；高出 `stretch` 给 —— 不给高就会塌成 0。
+              width: 1,
+              child: ColoredBox(color: AppColors.hairline(context)),
+            ),
+          ),
+          // ⚠ 外面这层 `ClipRect` 是给**收起动画**用的：那 200ms 里文本还在画、
+          // 轨道已经收窄 → 不裁就是 `RenderFlex overflowed`。
+          ClipRect(
+            child: Padding(
+              // ⚠ 固定区那几行**自己归侧栏管**，可调用方给的是裸 `Column` / `Row`
+              // （没有 key）—— 所以这里替它们套上测量锚点：**按 child 的顺序**。
+              // 这样高亮框才能飞到它们身上（否则点这几行时框整个消失 =
+              // 用户报的「位置会闪动」）。
+              padding: EdgeInsets.symmetric(
+                horizontal: HomeSidebar.pillInset,
+              ),
+              child: _footerWithAnchors(footer),
+            ),
+          ),
+        ],
+      );
+    }
+    // ⚠ 竖置这一份**不套 `Expanded`** —— 外面 `_mainCells` 那个 `Column` 里
+    // 已经用 `Expanded(child: _footerCell(...))` 包过一层了（靠它把固定区压到底边）。
+    // 这里再套一层就是"嵌套 `Expanded`"，直接犯断言（实测：一加这两条就红）。
     return Column(
-      // ⚠ 竖置 min（固定区按内容高）、横置 **max**（那一格要在主排轴上自然铺开 ——
-      // 横置的主排轴是**水平**，min 会让它不肯占宽）。
-      mainAxisSize: horizontal ? MainAxisSize.max : MainAxisSize.min,
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: inset,
           child: SizedBox(
             key: const Key('homeSidebarFooterDivider'),
-            width: horizontal ? 1 : null,
-            height: horizontal ? null : 1,
+            height: 1,
             child: ColoredBox(color: AppColors.hairline(context)),
           ),
         ),
@@ -1211,11 +1287,11 @@ class _HomeSidebarState extends State<HomeSidebar>
         // 轨道已经收窄 → 不裁就是 `RenderFlex overflowed`。
         ClipRect(
           child: Padding(
-            padding: inset,
             // ⚠ 固定区那几行**自己归侧栏管**，可调用方给的是裸 `Column` / `Row`
             // （没有 key）—— 所以这里替它们套上测量锚点：**按 child 的顺序**。
             // 这样高亮框才能飞到它们身上（否则点这几行时框整个消失 =
             // 用户报的「位置会闪动」）。
+            padding: inset,
             child: _footerWithAnchors(footer),
           ),
         ),
