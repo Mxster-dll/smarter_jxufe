@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smarter_jxufe/domain/entities/teacher.dart';
 
 import 'package:smarter_jxufe/features/ims/schedule/data/anti_corruption/period_table_html_parser.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_time.dart';
@@ -201,8 +202,7 @@ void main() {
           totalHours: 64,
           credits: 4,
           studyNature: '初修',
-          teacherCode: 'T1',
-          teacherName: '张老师',
+          teacher: Teacher(code: 'T1', name: '张老师'),
           selectionStatus: '选中',
           isCrossMajor: false,
           hasTextbook: true,
@@ -441,8 +441,7 @@ void main() {
       totalHours: 64,
       credits: 4,
       studyNature: '初修',
-      teacherCode: 'T1',
-      teacherName: '张老师',
+      teacher: Teacher(code: 'T1', name: '张老师'),
       selectionStatus: '选中',
       isCrossMajor: false,
       hasTextbook: true,
@@ -565,8 +564,7 @@ void main() {
         totalHours: 64,
         credits: 4,
         studyNature: '初修',
-        teacherCode: 'T1',
-        teacherName: '张老师',
+        teacher: Teacher(code: 'T1', name: '张老师'),
         selectionStatus: '选中',
         isCrossMajor: false,
         hasTextbook: true,

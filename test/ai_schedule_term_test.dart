@@ -21,6 +21,7 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smarter_jxufe/domain/entities/teacher.dart';
 import 'package:hive/hive.dart';
 
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
@@ -60,8 +61,7 @@ ScheduleEntry entry({int startWeek = 1, int endWeek = 2}) => ScheduleEntry(
   totalHours: 64,
   credits: 4,
   studyNature: '初修',
-  teacherCode: '1200000001',
-  teacherName: '教师辰',
+  teacher: Teacher(code: '1200000001', name: '教师辰'),
   selectionStatus: '选中',
   isCrossMajor: false,
   hasTextbook: true,

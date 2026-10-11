@@ -8,6 +8,7 @@
 library;
 
 import 'package:collection/collection.dart';
+import 'package:smarter_jxufe/domain/entities/teacher.dart';
 
 import 'class_time.dart';
 import 'reschedule.dart';
@@ -301,8 +302,9 @@ ScheduleEntry extraEntryFor(Reschedule r) {
     totalHours: 0,
     credits: 0,
     studyNature: '',
-    teacherCode: '',
-    teacherName: r.originTeacher,
+    // ⚠ 补课记录只存了姓名（`Reschedule.originTeacher`）—— 工号在录入那一层就丢了，
+    //    这里如实留空，**不去猜**（认不回课表原条目就算了）。
+    teacher: Teacher(code: '', name: r.originTeacher),
     selectionStatus: '',
     isCrossMajor: false,
     hasTextbook: false,

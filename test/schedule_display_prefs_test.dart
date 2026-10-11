@@ -11,6 +11,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smarter_jxufe/domain/entities/teacher.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
 import 'package:smarter_jxufe/design/app_theme.dart';
@@ -41,8 +42,7 @@ ScheduleEntry _entry({
   totalHours: 48,
   credits: 3,
   studyNature: '必修',
-  teacherCode: 'T1',
-  teacherName: '张三',
+  teacher: Teacher(code: 'T1', name: '张三'),
   selectionStatus: '已选',
   isCrossMajor: false,
   hasTextbook: true,

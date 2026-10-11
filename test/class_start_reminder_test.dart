@@ -8,6 +8,7 @@
 library;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smarter_jxufe/domain/entities/teacher.dart';
 
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_start_reminder.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_time.dart';
@@ -55,8 +56,7 @@ ScheduleEntry _entry({
   totalHours: 48,
   credits: 3,
   studyNature: '初修',
-  teacherCode: 'T1',
-  teacherName: '张三',
+  teacher: Teacher(code: 'T1', name: '张三'),
   selectionStatus: '选中',
   isCrossMajor: false,
   hasTextbook: true,

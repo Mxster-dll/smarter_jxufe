@@ -1,4 +1,5 @@
 import 'class_time.dart';
+import 'package:smarter_jxufe/domain/entities/teacher.dart';
 
 /// 课表条目 —— 对应教务系统课表 HTML 中的一行
 ///
@@ -26,11 +27,12 @@ class ScheduleEntry {
   /// 修读性质，如 "初修"
   final String studyNature;
 
-  /// 任课教师代码，如 "1200000001"
-  final String teacherCode;
-
-  /// 任课教师姓名，如 "教师辰"
-  final String teacherName;
+  /// 任课教师（工号 + 姓名）。
+  ///
+  /// 2026-10-11 由 `teacherCode` / `teacherName` **两个 String 字段**合成一个实体
+  /// （口径见 `lib/domain/entities/teacher.dart`）。便利读法 [teacherCode] /
+  /// [teacherName] 仍是 getter，所以既有读点几乎不用改。
+  final Teacher teacher;
 
   /// 选课状态，如 "选中"
   final String selectionStatus;
@@ -55,14 +57,19 @@ class ScheduleEntry {
     required this.totalHours,
     required this.credits,
     required this.studyNature,
-    required this.teacherCode,
-    required this.teacherName,
+    required this.teacher,
     required this.selectionStatus,
     required this.isCrossMajor,
     required this.hasTextbook,
     required this.classTimes,
     this.remark,
   });
+
+  /// 任课教师工号（`teacher.code` 的转发；没工号时为 `''`）。
+  String get teacherCode => teacher.code;
+
+  /// 任课教师姓名（`teacher.name` 的转发）。
+  String get teacherName => teacher.name;
 
   Map<String, dynamic> toJson() => {
     'classCode': classCode,
@@ -72,8 +79,7 @@ class ScheduleEntry {
     'totalHours': totalHours,
     'credits': credits,
     'studyNature': studyNature,
-    'teacherCode': teacherCode,
-    'teacherName': teacherName,
+    'teacher': {'code': teacher.code, 'name': teacher.name},
     'selectionStatus': selectionStatus,
     'isCrossMajor': isCrossMajor,
     'hasTextbook': hasTextbook,
@@ -82,6 +88,14 @@ class ScheduleEntry {
   };
 
   /// 容错解析：课程名缺失或类型不符时返回 null（旧缓存不得导致崩溃）。
+  ///
+  /// ⚠ **教师要认三种历史形状**（课表缓存是 JSON 串进 Hive，用户手里有旧存档）：
+  /// 1. 新形状：`teacher: {code, name}`；
+  /// 2. 旧形状：平铺的 `teacherCode` / `teacherName`（2026-10-11 之前写的）；
+  /// 3. 混杂：只有其中一个键。
+  ///
+  /// **必须都认** —— `str()` 对缺键回 `''`，不报错、不崩，
+  /// 于是旧存档会「教师静默变空」，而且没人会发现。
   static ScheduleEntry? fromJson(Object? raw) {
     if (raw is! Map) return null;
     final courseName = raw['courseName'];
@@ -108,13 +122,31 @@ class ScheduleEntry {
       totalHours: numOf('totalHours').toInt(),
       credits: numOf('credits').toDouble(),
       studyNature: str('studyNature'),
-      teacherCode: str('teacherCode'),
-      teacherName: str('teacherName'),
+      teacher: _teacherFromJson(raw),
       selectionStatus: str('selectionStatus'),
       isCrossMajor: boolOf('isCrossMajor'),
       hasTextbook: boolOf('hasTextbook'),
       classTimes: classTimes,
       remark: raw['remark'] is String ? raw['remark'] as String : null,
+    );
+  }
+
+  /// 教师的三种历史形状 → [Teacher]（见 [fromJson] 的说明）。
+  static Teacher _teacherFromJson(Map<dynamic, dynamic> raw) {
+    final nested = raw['teacher'];
+    if (nested is Map) {
+      final code = nested['code'];
+      final name = nested['name'];
+      return Teacher(
+        code: code is String ? code : '',
+        name: name is String ? name : '',
+      );
+    }
+    final oldCode = raw['teacherCode'];
+    final oldName = raw['teacherName'];
+    return Teacher(
+      code: oldCode is String ? oldCode : '',
+      name: oldName is String ? oldName : '',
     );
   }
 

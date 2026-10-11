@@ -2,6 +2,7 @@ import 'package:html/dom.dart';
 import 'package:html/parser.dart' as parser;
 
 import 'package:smarter_jxufe/core/network/jw_page_decoding.dart';
+import 'package:smarter_jxufe/domain/entities/teacher.dart';
 import 'package:smarter_jxufe/features/ims/data/ims_exception.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_time.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_entry.dart';
@@ -122,6 +123,9 @@ class ScheduleHtmlParser {
     final teacherMatch = _teacherRegex.firstMatch(cells[6]);
     final teacherCode = teacherMatch?.group(1) ?? '';
     final teacherName = teacherMatch?.group(2) ?? cells[6];
+    // 工号认不出时 `teacherCode` 为空、姓名回落成整段原文 —— 仍是合法实体
+    // （见 `lib/domain/entities/teacher.dart` 的「只有两个字段 + 码可空」口径）。
+    final teacher = Teacher(code: teacherCode, name: teacherName);
 
     final classTimes = _parseClassTimes(cells[10]);
 
@@ -133,8 +137,7 @@ class ScheduleHtmlParser {
       totalHours: int.tryParse(cells[3]) ?? 0,
       credits: double.tryParse(cells[4]) ?? 0,
       studyNature: cells[5],
-      teacherCode: teacherCode,
-      teacherName: teacherName,
+      teacher: teacher,
       selectionStatus: cells[7],
       isCrossMajor: cells[8] == '是',
       hasTextbook: cells[9] == '是',
