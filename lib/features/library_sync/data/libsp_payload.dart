@@ -31,11 +31,18 @@ const List<String> kLibspSyncedPrefBoxes = <String>[
 /// 明确**不**同步的 box（写下来是为了让守卫测试能守住「没有偷偷加进来」）。
 ///
 /// 三类：会话令牌（换机本就该失效）、设备标识（跨设备共用是错的）、可重取缓存（传了白传）。
+///
+/// ⚠ `classroomAliases`（教室别名表）属**第四类 = 用户自建数据，但本轮刻意不同步**
+/// （2026-10-11 决定，见 `docs/agents/48-*.md`）：条数无上限（用户每认错一次加一条），
+/// 而云同步有 ~4KB 信封预算、且明示文案要**逐项列出**同步了什么；别名表还带教室快照
+/// （容量/类型），进白名单就要一并改明示与守卫台账。
+/// **要改成同步 = 把它从本表删掉、加进 [kLibspSyncedPrefBoxes]，并同步改明示文案。**
 const List<String> kLibspExcludedBoxes = <String>[
   'imsAuth', 'auth', 'account', 'sspAuth', 'dzjAuth', 'cxstar', 'readCredit',
   'wxPlatform', 'homeWidget', 'tsgxs', //
   'gradesCache', 'scheduleCache', 'curriculums', 'studentInfo', //
-  'colleges', 'majors', 'periodTable', 'scheduleReschedules',
+  'colleges', 'majors', 'periodTable', 'scheduleReschedules', //
+  'classroomAliases', // 用户自建（教室别名表）—— 本轮不同步，理由见上
 ];
 
 /// 订阅词总量预算（保守值）。
