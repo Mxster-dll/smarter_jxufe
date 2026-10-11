@@ -26,6 +26,7 @@ import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/campus_address/data/my_campus_prefs.dart';
+import 'package:smarter_jxufe/features/ims/public_query/data/classroom_alias_store.dart';
 import 'package:smarter_jxufe/features/ims/public_query/data/providers/public_query_providers.dart';
 import 'package:smarter_jxufe/features/ims/public_query/data/public_query_prefs.dart';
 import 'package:smarter_jxufe/features/ims/public_query/domain/classroom_free.dart';
@@ -297,12 +298,22 @@ class _ClassroomFreeScreenState extends ConsumerState<ClassroomFreeScreen>
     );
   }
 
+  /// 别名表（用户登记过的「同一间教室的不同名字」）。
+  ///
+  /// store 是异步载入的（`ensureLoaded`）；**首帧还没读完时回落空表** ——
+  /// 于是行为退回到「只有两级回落」，与加别名表之前逐字一致，不会因为载入慢而少认一间。
+  ClassroomAliasTable get _aliases =>
+      ref.read(classroomAliasStoreProvider).table;
+
   /// 模式 B：单间教室（按教室查，响应很小）。
   ///
   /// ⚠ **教室码要能兜底**：从「按时间找教室」点某一行跳过来时，那间教室来自**报表**，
   /// 报表只有名字没有教室码（`ClassroomOccupancy.code` 为空）→ 先按名字在教室清单里
-  /// 找一次 `code`（`matchPublicQueryOption`，与预填同口径）；实在找不到就返回 null，
+  /// 找一次 `code`（`classroomInfoNamed`，与预填同口径）；实在找不到就返回 null，
   /// 页面给出「换一间」的提示，而不是发一个空码请求。
+  ///
+  /// 别名表（[_aliases]）交给 `classroomInfoNamed` 当**第一级**：用户登记过一次的
+  /// 对照优先于任何名字猜测（口径见 `classroom_aliases.dart` 文件头）。
   PublicQueryRequest? _roomRequest(
     PublicQueryTerm? term,
     List<ClassroomInfo> infos,
@@ -311,7 +322,8 @@ class _ClassroomFreeScreenState extends ConsumerState<ClassroomFreeScreen>
     if (term == null || _campus.isEmpty || room == null) return null;
     var code = room.code;
     if (code.isEmpty) {
-      code = classroomInfoNamed(infos, room.name)?.code ?? '';
+      code =
+          classroomInfoNamed(infos, room.name, aliases: _aliases)?.code ?? '';
     }
     if (code.isEmpty) return null;
     return PublicQueryRequest(
@@ -1378,20 +1390,44 @@ class _ClassroomFreeScreenState extends ConsumerState<ClassroomFreeScreen>
       ),
       const SizedBox(height: 12),
       if (request == null)
-        _noticeCard(
-          context,
-          Icons.touch_app_outlined,
-          room == null
-              ? '先选一间教室'
-              : _campus.isEmpty
-              ? '先选校区'
-              : '这间教室在教室列表里找不到编号',
-          room == null
-              ? '教室是按校区取数的：先选校区，再点「选择教室」。'
-              : _campus.isEmpty
-              ? '教室是按校区取数的：先选校区，再点「选择教室」。'
-              : '教室名与教务清单对不上（可能是当年停用的教室）。点「选择教室」换一间。',
-        )
+        // ⚠ 三档文案必须分得清（§3「空态文案要说清是『没有』还是『没取到』」）：
+        //   ① 还没选 → 没有输入；② 没选校区 → 前置条件缺失（教室是按校区取数的）；
+        //   ③ 选了但认不出编号 → **数据里没取到**，不是「这间教室不存在」，
+        //      所以给的是「它就在清单里，你指给我看」这个动作。
+        room == null
+            ? _noticeCard(
+                context,
+                Icons.touch_app_outlined,
+                '先选一间教室',
+                '教室是按校区取数的：先选校区，再点「选择教室」。',
+              )
+            : _campus.isEmpty
+            ? _noticeCard(
+                context,
+                Icons.touch_app_outlined,
+                '先选校区',
+                '教室是按校区取数的：先选校区，再点「选择教室」。',
+              )
+            : _noticeCard(
+                context,
+                Icons.help_outline,
+                '认不出「${room.name}」是哪一间',
+                infos.isEmpty
+                    ? '教室清单还没取到 —— 先点「选择教室」把清单拉下来。'
+                    : '教务清单里没有同名的教室（可能是改过名 / 停用的教室）。'
+                          '它若就在下面，点一下告诉我 —— 之后就一直认得。',
+                action: infos.isEmpty
+                    ? null
+                    : FilledButton.tonal(
+                        key: const Key('classroomFreeRegisterAlias'),
+                        onPressed: () => _pickRoom(
+                          context,
+                          infos,
+                          registerAs: room.name,
+                        ),
+                        child: const Text('它就在清单里，我来指认'),
+                      ),
+              )
       else
         ..._roomResult(context, request, room!),
     ];
@@ -1454,10 +1490,18 @@ class _ClassroomFreeScreenState extends ConsumerState<ClassroomFreeScreen>
     ];
   }
 
+  /// 打开教室选择面板。
+  ///
+  /// [registerAs] 给了就是**登记模式**（用户从「认不出的那张卡」进来，明确表示
+  /// 「[registerAs] 这个课表里的名字，就是我要选的这一间」）：选完写别名表、
+  /// 重解析、就地刷新，并给一条**可撤销**的提示。
+  /// 不给 = 原来的「换一间」（**只换不登记**）—— 这两件事刻意分开：
+  /// 用户只是想换一间时，App 不该把他顺手选的那间记成「原来那间的更正」。
   Future<void> _pickRoom(
     BuildContext context,
-    List<ClassroomInfo> infos,
-  ) async {
+    List<ClassroomInfo> infos, {
+    String? registerAs,
+  }) async {
     final async = ref.read(publicQueryClassroomsProvider('$_campus|'));
     if (async.isLoading && infos.isEmpty) {
       _toast('教室列表还在加载，稍等一下');
@@ -1472,7 +1516,47 @@ class _ClassroomFreeScreenState extends ConsumerState<ClassroomFreeScreen>
       ),
     );
     if (picked == null) return;
-    setState(() => _room = picked);
+    if (registerAs == null || registerAs.trim().isEmpty) {
+      setState(() => _room = picked);
+      return;
+    }
+    await _registerAlias(registerAs, picked);
+  }
+
+  /// 记住「[alias] 就是 [room]」，然后**就地重算** —— 用户当场看到生效，
+  /// 不用再点一次才知道有没有用。
+  ///
+  /// 提示带「撤销」：登记是**用户数据**，记错一次就该有后悔药
+  /// （撤销后那张卡会因为仍然认不出而重新出现，用户可以再登记一次）。
+  Future<void> _registerAlias(String alias, ClassroomInfo room) async {
+    final store = ref.read(classroomAliasStoreProvider);
+    final before = store.table;
+    await store.remember(room: room, alias: alias, source: '用户登记');
+    if (!mounted) return;
+    // 重解析：别名表已生效，`_room` 仍是那个「只有名字」的对象 →
+    // 把它的名字挂到选中的那间上，让后续所有取值都走同一个实体。
+    setState(() => _room = ClassroomInfo(
+      code: room.code,
+      name: alias.trim().isEmpty ? room.name : alias,
+      capacity: room.capacity,
+      kind: room.kind,
+    ));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('已记住「$alias」就是这间教室'),
+          duration: const Duration(seconds: 4),
+          action: SnackBarAction(
+            label: '撤销',
+            onPressed: () {
+              // 撤销 = 把表恢复成登记之前那一份（只回滚这一次登记）。
+              ref.read(classroomAliasStoreProvider).restore(before);
+            },
+          ),
+        ),
+      );
   }
 
   // ---------------- 小件 ----------------
@@ -1501,8 +1585,9 @@ class _ClassroomFreeScreenState extends ConsumerState<ClassroomFreeScreen>
     BuildContext context,
     IconData icon,
     String title,
-    String body,
-  ) => Card(
+    String body, {
+    Widget? action,
+  }) => Card(
     elevation: 0,
     shape: geCardShape(context),
     child: Padding(
@@ -1532,6 +1617,7 @@ class _ClassroomFreeScreenState extends ConsumerState<ClassroomFreeScreen>
                     color: AppColors.textMuted(context),
                   ),
                 ),
+                if (action != null) ...[const SizedBox(height: 10), action],
               ],
             ),
           ),

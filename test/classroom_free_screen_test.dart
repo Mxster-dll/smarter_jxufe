@@ -15,8 +15,10 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
+import 'package:smarter_jxufe/domain/entities/classroom.dart';
 import 'package:smarter_jxufe/features/campus_address/data/my_campus_prefs.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
+import 'package:smarter_jxufe/features/ims/public_query/data/classroom_alias_store.dart';
 import 'package:smarter_jxufe/features/ims/public_query/data/providers/public_query_providers.dart';
 import 'package:smarter_jxufe/features/ims/public_query/data/public_query_prefs.dart';
 import 'package:smarter_jxufe/features/ims/public_query/domain/public_query.dart';
@@ -45,6 +47,16 @@ class _FakePrefsStore extends PublicQueryPrefsStore {
   @override
   PublicQueryBuilding? get defaultBuilding => _building;
 
+  @override
+  Future<void> ensureLoaded() async {}
+}
+
+/// 假的「教室别名表」store：**不落盘**，只保留内存态。
+///
+/// ⚠ 本文件顶部那条纪律同样适用于它：widget 测试里绝不能真去 `Hive.openBox`
+/// （Hive 的异步错误会冒到 zone 上把测试判失败）。被 override 的 provider 不会调
+/// `ensureLoaded`，这里再把它压成空实现，表就只在内存里长。
+class _FakeAliasStore extends ClassroomAliasStore {
   @override
   Future<void> ensureLoaded() async {}
 }
@@ -127,6 +139,7 @@ Future<void> _pumpPage(
   Size physicalSize = const Size(1100, 2600),
   double dpr = 1,
   Key? boundaryKey,
+  _FakeAliasStore? aliasStore,
 }) async {
   tester.view.physicalSize = physicalSize;
   tester.view.devicePixelRatio = dpr;
@@ -139,6 +152,13 @@ Future<void> _pumpPage(
         myCampusStoreProvider.overrideWith((ref) => _FakeCampusStore(myCampus)),
         publicQueryPrefsStoreProvider.overrideWith(
           (ref) => _FakePrefsStore(defaultBuilding),
+        ),
+        // ⚠ 必须 override：真实 store 的 `ensureLoaded()` 会去 `Hive.openBox`，
+        //   而 widget 测试里 Hive 未初始化 → 那个**异步** HiveError 会在测试结束后
+        //   冒到 zone 上把用例判失败（本文件顶部记的同一类坑，见 `home_grid_prefs.dart`
+        //   的「widget 测试会静默挂死」那条）。所以连默认值也给假的。
+        classroomAliasStoreProvider.overrideWith(
+          (ref) => aliasStore ?? _FakeAliasStore(),
         ),
         publicQueryTermsProvider.overrideWith((ref) async => _terms),
         publicQueryCampusesProvider.overrideWith((ref) async => _campuses),
@@ -371,8 +391,124 @@ void main() {
     await tester.tap(find.byKey(const Key('classroomFreeRow-麦一教1110')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    expect(find.text('这间教室在教室列表里找不到编号'), findsOneWidget);
+    // 标题点名是哪一间，并说清是「清单里没有」而不是「这间教室不存在」。
+    expect(find.text('认不出「麦一教1110」是哪一间'), findsOneWidget);
+    // ⚠ 光有说明不算「可操作」：必须给一个指认的入口（登记别名表的唯一入口）。
+    expect(find.byKey(const Key('classroomFreeRegisterAlias')), findsOneWidget);
     expect(find.byKey(const Key('classroomRoomHeader')), findsNothing);
+  });
+
+  // ---------------- 别名登记（2026-10-11 第三轮 · 用户「认错了，我来改」） ----------------
+  //
+  // 口径：**只有从「认不出」那张卡进来才算登记**。平时点「选择教室」照旧只换不登记 ——
+  // 否则用户只是想换一间时，App 会把他顺手选的那间静默记成「原来那间的更正」。
+  group('教室别名登记', () {
+    /// 走到「认不出」那张卡上（清单里没有 麦一教1110，但报表里有）。
+    Future<void> gotoUnrecognized(
+      WidgetTester tester,
+      _FakeAliasStore store,
+    ) async {
+      await _pumpPage(
+        tester,
+        classrooms: _classrooms.sublist(0, 2),
+        aliasStore: store,
+      );
+      await tester.tap(find.byKey(const Key('classroomFreeRow-麦一教1110')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    testWidgets('★ 指认一次 → 写表 + 当场生效（不必用户再点一次）', (tester) async {
+      final store = _FakeAliasStore();
+      await gotoUnrecognized(tester, store);
+      expect(store.table.isEmpty, isTrue, reason: '前提：一开始表是空的');
+
+      await tester.tap(find.byKey(const Key('classroomFreeRegisterAlias')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('classroomFreeRoomOption-1000264')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      // ① 表里记住了：课表里的名字 → 选中的那间。
+      expect(store.table.resolve('麦一教1110')?.code, '1000264');
+      // ② 当场生效：认不出的卡没了，结果区出来了。
+      expect(find.byKey(const Key('classroomFreeRegisterAlias')), findsNothing);
+      expect(find.byKey(const Key('classroomRoomHeader')), findsOneWidget);
+      // ③ 给了回执 + 后悔药。
+      expect(find.textContaining('已记住'), findsOneWidget);
+      expect(find.text('撤销'), findsOneWidget);
+    });
+
+    testWidgets('撤销 → 表回到登记前那一份', (tester) async {
+      final store = _FakeAliasStore();
+      await gotoUnrecognized(tester, store);
+      await tester.tap(find.byKey(const Key('classroomFreeRegisterAlias')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('classroomFreeRoomOption-1000264')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(store.table.isEmpty, isFalse);
+
+      // ⚠ 不能 `tap(find.text('撤销'))`：视口是 1100×2600，而 SnackBar 排在 y≈2617
+      //   —— 命中测试落空（实测警告：offset would not hit test）。所以
+      //   **渲染**用存在性断言（上一条用例已覆盖），**行为**直接调它注册的回调。
+      final bar = tester.widget<SnackBar>(find.byType(SnackBar));
+      expect(bar.action?.label, '撤销');
+      bar.action!.onPressed();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(store.table.isEmpty, isTrue, reason: '撤销 = 恢复登记之前那一份');
+    });
+
+    testWidgets('★ 平时点「选择教室」只换不登记（表不许被污染）', (tester) async {
+      // 这条守的是本次改动最容易搞错的地方：两个入口必须**不同语义**。
+      final store = _FakeAliasStore();
+      await _pumpPage(tester, aliasStore: store);
+      await tester.tap(find.text('按教室查空闲'));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('classroomFreePickRoom')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('classroomFreeRoomOption-1000264')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(store.table.isEmpty, isTrue, reason: '「换一间」不该往别名表里写任何东西');
+      expect(find.textContaining('已记住'), findsNothing);
+    });
+
+    testWidgets('清单还没取到时不给指认按钮（否则等于让用户对着空清单指）', (tester) async {
+      await _pumpPage(tester, classrooms: const []);
+      await tester.tap(find.byKey(const Key('classroomFreeRow-麦一教1110')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.byKey(const Key('classroomFreeRegisterAlias')), findsNothing);
+      // 但仍要如实说清「是还没取到」，不是「这间不存在」。
+      expect(find.textContaining('清单还没取到'), findsOneWidget);
+    });
+
+    testWidgets('已登记过的对照：重进页面就认得出（不必再指认一次）', (tester) async {
+      final store = _FakeAliasStore();
+      // 预置一条「麦一教1110 就是 1000264」。
+      await store.remember(
+        room: const ClassroomInfo(code: '1000264', name: '麦一教1108'),
+        alias: '麦一教1110',
+      );
+      await _pumpPage(
+        tester,
+        classrooms: _classrooms.sublist(0, 2),
+        aliasStore: store,
+      );
+      await tester.tap(find.byKey(const Key('classroomFreeRow-麦一教1110')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.byKey(const Key('classroomFreeRegisterAlias')), findsNothing);
+      expect(find.byKey(const Key('classroomRoomHeader')), findsOneWidget);
+    });
   });
 
   testWidgets('整校区报表被服务端回「凭证已失效」页 → 给出「先选楼房」的可执行提示', (tester) async {

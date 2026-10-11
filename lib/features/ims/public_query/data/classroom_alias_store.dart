@@ -126,6 +126,16 @@ class ClassroomAliasStore extends ChangeNotifier with BoxReloadWatcher {
     return _commit(const ClassroomAliasTable.empty());
   }
 
+  /// 把整表**恢复成 [snapshot]**（撤销用：界面在登记前存一份，点「撤销」时送回来）。
+  ///
+  /// ⚠ 这是**整表替换**、不是增量回滚 —— 只适合「刚刚那一次操作」的撤销。
+  /// 若期间有别的写入（另一处登记 / 外部存档变化），恢复会把它们一起抹掉。
+  /// 目前写入点只有本页的登记动作，所以这样够用；将来写入点变多要改成按键回滚。
+  Future<bool> restore(ClassroomAliasTable snapshot) async {
+    await ensureLoaded();
+    return _commit(snapshot);
+  }
+
   /// 写内存 + 通知 + 落盘（一处收口，避免两条路各写一遍）。
   Future<bool> _commit(ClassroomAliasTable next) async {
     if (identical(next, _table)) return false;
