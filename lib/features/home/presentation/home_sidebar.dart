@@ -264,6 +264,18 @@ class HomeSidebar extends StatefulWidget {
   /// 底部固定区选中的是「设置」还是「AI 助手」（仅在 [footerSelected] 为 true 时有意义）。
   final bool settingsSelected;
 
+  /// 底部两行**各自的高亮强调色**（`null` = 回落主题色）。
+  ///
+  /// 用户 2026-10-11：「那设置的高亮框应该也要应用设置的颜色」——
+  /// 那两行的图标色是调用方给的（设置 = 中性灰、AI = 主题红），**高亮胶囊也要同一套**，
+  /// 否则会出现"图标是灰的、高亮框是红的"这种两处对不上。
+  ///
+  /// ⚠ 必须由调用方传、不能在这里现取：`HomeSidebar` 拿不到那两行的功能色
+  /// （设置压根不在服务目录里，没有可查的 `accent`）。飞行的那个胶囊也读这两个值
+  /// （见 `_accentOfCurrent()`），所以补间途中会从旧色渐变到新色。
+  final Color? aiAccent;
+  final Color? settingsAccent;
+
   /// 点击服务条目。为 null 时回落到条目自带的 [HomeServiceEntry.onTap]。
   final ValueChanged<HomeServiceEntry>? onSelect;
 
@@ -322,6 +334,8 @@ class HomeSidebar extends StatefulWidget {
     this.overviewSelected,
     this.footerSelected = false,
     this.settingsSelected = false,
+    this.aiAccent,
+    this.settingsAccent,
     this.onSelect,
     this.onOverview,
     this.footer,
@@ -660,8 +674,18 @@ class _HomeSidebarState extends State<HomeSidebar>
     return Rect.lerp(from, target, Curves.easeOutCubic.transform(_anim.value));
   }
 
-  /// 当前选中项该用的 accent（概览 = 主题色；条目 = 自己的 accent）。
+  /// 当前选中项该用的 accent（概览 = 主题色；条目 = 自己的 accent；底部两行 = 各自给）。
+  ///
+  /// ⚠ **底部固定区必须单独一支**（用户 2026-10-11：「那设置的高亮框应该也要应用设置
+  /// 的颜色」）：这条原来**没有 footer 分支**，底部那两行选中时一路落到最后那行
+  /// 兜底 `scheme.primary` —— 于是「设置」那行图标已经是中性灰了，
+  /// **高亮胶囊却还是主题红**，两处颜色对不上。
   Color? _accentOfCurrent() {
+    if (widget.footerSelected) {
+      return widget.settingsSelected
+          ? (widget.settingsAccent ?? Theme.of(context).colorScheme.primary)
+          : (widget.aiAccent ?? Theme.of(context).colorScheme.primary);
+    }
     final overview = widget.overviewSelected ?? widget.selectedTitle == null;
     if (overview) return Theme.of(context).colorScheme.primary;
     final title = widget.selectedTitle;

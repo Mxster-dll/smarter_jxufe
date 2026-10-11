@@ -77,6 +77,11 @@ void main() {
     bool cardShadow = false,
     Size size = const Size(1200, 900),
     Brightness? brightness,
+    // 底部固定区那两行（2026-10-11 加：高亮框要能落到它们身上、并用各自的强调色）。
+    bool footerSelected = false,
+    bool settingsSelected = false,
+    Color? aiAccent,
+    Color? settingsAccent,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -104,6 +109,10 @@ void main() {
                 collapsed: collapsed,
                 onToggleCollapsed: onToggleCollapsed,
                 selectedTitle: selectedTitle,
+                footerSelected: footerSelected,
+                settingsSelected: settingsSelected,
+                aiAccent: aiAccent,
+                settingsAccent: settingsAccent,
                 onSelect: onSelect,
                 onOverview: onOverview,
                 footer: footer,
@@ -1651,6 +1660,125 @@ void main() {
         lines.sublist(aiStart, aiEnd).join('\n'),
         contains('fp(context).cardAccent'),
         reason: 'AI 那行保持主题红（用户只点名换了设置）',
+      );
+    });
+
+    // ⚠ **每种亮度各一棵独立的树**（两个 `testWidgets`，不是循环里 pump 两次）：
+    // `HomeSidebar` 的 `_accent` 是 **State 字段**，只在「选中项变了」时才在
+    // `didUpdateWidget` 里重算 —— 循环内换主题复用同一棵树时它**不重算**，
+    // 第二轮会读到第一轮留下的旧值（实测：深色那轮读到浅色的 alpha 0.12，
+    // 而正确值是 0.22）。这个坑与「pill 颜色不跟着主题走」是两回事，别混。
+    for (final brightness in [Brightness.light, Brightness.dark]) {
+      testWidgets('★「设置」选中时高亮框也用那一档灰（$brightness）', (tester) async {
+        // 用户 2026-10-11：「那设置的高亮框应该也要应用设置的颜色」。
+        //
+        // 真因：`_accentOfCurrent()` **没有 footer 分支** —— 底部那两行选中时一路落到
+        // 最后那行兜底 `scheme.primary`，于是"设置图标已经是灰的、高亮胶囊还是主题红"。
+        final accent = FeatureColors.forBrightness(brightness);
+        final expected = accent.settings;
+        await pumpSidebar(
+          tester,
+          stubEntries(),
+          brightness: brightness,
+          footerSelected: true,
+          settingsSelected: true,
+          settingsAccent: expected,
+          aiAccent: accent.cardAccent,
+          footer: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              HomeSidebarFooterRow(
+                key: homeSidebarAiKey,
+                leading: const Icon(Icons.auto_awesome_outlined, size: 18),
+                label: 'AI 助手',
+                onTap: () {},
+                accent: accent.cardAccent,
+              ),
+              HomeSidebarFooterRow(
+                key: homeSidebarSettingsKey,
+                leading: const Icon(Icons.settings_outlined, size: 18),
+                label: '设置',
+                selected: true,
+                onTap: () {},
+                accent: expected,
+              ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final where = '（$brightness）';
+        final deco =
+            tester
+                    .widget<DecoratedBox>(
+                      find.byKey(const Key('homeSidebarFlyingPill')),
+                    )
+                    .decoration
+                as BoxDecoration;
+        final ctx = tester.element(find.byKey(homeSidebarAiKey));
+
+        // 高亮框的填充 = `AppColors.tint(accent, 0.12)` —— 期望值**用同一个函数算**
+        // （别自己拼 `withValues`：深色档的 alpha 是 `darkTintAlpha(0.12)` = 0.22）。
+        expect(deco.color, isNotNull, reason: '选中时高亮框要有填充$where');
+        expect(
+          deco.color,
+          AppColors.tint(ctx, expected, 0.12),
+          reason: '★ 高亮框必须用**设置那一档灰**算出来的底色，实测 ${deco.color}$where',
+        );
+        expect(
+          deco.color,
+          isNot(AppColors.tint(ctx, accent.cardAccent, 0.12)),
+          reason: '★ 不许还是主题红算出来的那一份（那就等于没换）$where',
+        );
+        expect(deco.border, isNotNull, reason: '选中时高亮框要有描边$where');
+      });
+    }
+
+    test('★ 装配守卫：`home_screen` 真把灰接到了**高亮强调色**上', () {
+      // ⚠ 与上一轮同样的教训：widget 用例自己传 `settingsAccent`，**测不到接线**。
+      // 判据必须看源码：那两行与 `HomeSidebar` 都要拿到对应那一档色。
+      final src = File(
+        'lib/features/home/presentation/home_screen.dart',
+      ).readAsStringSync();
+      final lines = src.split('\n');
+
+      // ① 底部两行各自传 `accent:`（行内胶囊）。
+      for (final keyName in ['homeSidebarAiKey', 'homeSidebarSettingsKey']) {
+        final start = lines.indexWhere((l) => l.contains(keyName));
+        expect(start, greaterThan(0), reason: '$keyName 应当在 home_screen 里');
+        var end = start + 1;
+        while (end < lines.length &&
+            !lines[end].contains('HomeSidebarFooterRow(') &&
+            !lines[end].contains('],')) {
+          end++;
+        }
+        final blockLines = lines.sublist(start, end);
+        final want = keyName == 'homeSidebarAiKey'
+            ? 'fp(context).cardAccent'
+            : 'fp(context).settings';
+        final accentLines = blockLines
+            .where((l) => RegExp(r'accent\s*:').hasMatch(l))
+            .toList();
+        expect(
+          accentLines.length,
+          1,
+          reason: '★ $keyName 应当恰好一处 `accent:`，实测 $accentLines',
+        );
+        expect(
+          accentLines.first,
+          contains(want),
+          reason: '★ $keyName 的胶囊色必须是 $want，实测 ${accentLines.first}',
+        );
+      }
+
+      // ② 传给 `HomeSidebar` 的飞行胶囊那两个入参。
+      expect(src, contains('settingsAccent: fp(context).settings'));
+      expect(src, contains('aiAccent: fp(context).cardAccent'));
+      // 不许退回主题红/主题色（那正是"高亮框还是红的"）。
+      expect(
+        src.contains('settingsAccent: fp(context).cardAccent'),
+        isFalse,
+        reason: '★ 设置的高亮色不许是主题红',
       );
     });
 

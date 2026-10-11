@@ -338,6 +338,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               // 认不出它们时框会直接消失，点这两行就是"啪"地一闪）。
               footerSelected: footer != null,
               settingsSelected: footer == HomeSidebarFooter.settings,
+              // 高亮胶囊的强调色与各自那行的**图标色同一套**（用户 2026-10-11：
+              // 「那设置的高亮框应该也要应用设置的颜色」）—— 否则会出现
+              // "设置图标是灰的、高亮框还是红的"这种两处对不上。
+              // 飞行中的那个胶囊也读这两个值（`_accentOfCurrent()`），
+              // 所以从「设置」切到别处时颜色会一起补间过去。
+              aiAccent: fp(context).cardAccent,
+              settingsAccent: fp(context).settings,
               onOverview: () => _select(null),
               onSelect: (entry) => _select(entry.title),
               // 底部固定区：头像在上、设置在下（用户 2026-09-16 裁定 —— 桌面端这两个
@@ -370,6 +377,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     selected: footer == HomeSidebarFooter.ai,
                     onTap: () => _selectFooter(HomeSidebarFooter.ai),
                     iconColor: fp(context).cardAccent,
+                    // 选中胶囊同色（高亮框与图标一套）。
+                    accent: fp(context).cardAccent,
                   ),
                   HomeSidebarFooterRow(
                     key: homeSidebarSettingsKey,
@@ -390,6 +399,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     // 提亮又会与另外四档撞成同一个 `#8EA3AE`。口径见该常量的注释。
                     // （下面这一行就是「设置」那行的图标色。）
                     iconColor: fp(context).settings,
+                    // 选中胶囊同色（用户 2026-10-11：「那设置的高亮框应该也要应用
+                    // 设置的颜色」）—— 图标灰、胶囊也灰。
+                    accent: fp(context).settings,
                   ),
                 ],
               ),
