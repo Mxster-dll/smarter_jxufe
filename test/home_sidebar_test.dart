@@ -2397,9 +2397,11 @@ void main() {
         reason: '间距口径走 domain 的 cardGapMetricsOf（卡片之间 = 距窗口 = a，十七轮起同值）',
       );
       // ⚠ 2026-10-11 起间距账搬进了 `_sidebarLayout`（要按方向选边），
-      // 所以判据从"某一行字面量"改成"**四条边都按 sidebarCard 决定**"——
-      // 比原来那条字面量判据更结实（它只看左边，漏了上/右/下）。
-      for (final edge in ['left', 'right', 'top', 'bottom']) {
+      // 所以判据从"某一行字面量"改成"**每条边都按 sidebarCard 决定**"——
+      // 比原来那条字面量判据更结实（它只看左边，漏了右/下）。
+      // ⚠ `top` **不在这条循环里**：它除了 `sidebarCard` 还要看方向
+      // （只有"横置 + 贴顶"时才留，见下面那条），恒等式的断言会误报。
+      for (final edge in ['left', 'right', 'bottom']) {
         expect(
           src,
           contains('$edge: sidebarCard ? gap.edge : 0'),
@@ -2407,6 +2409,12 @@ void main() {
               '不是卡片却仍缩边就是用户 2026-10-09 七轮要取消的那种「整体边距」',
         );
       }
+      expect(
+        src,
+        contains('top: sidebarCard && horizontal && !side.isTrailing ? gap.edge : 0,'),
+        reason: '侧栏的 `top` 边：横置 + 贴顶时才留（贴底时那条边是"与内容卡之间的缝"，'
+            '由中间那个间隔件负责）',
+      );
       expect(
         src,
         contains('card: sidebarCard,'),
@@ -2456,26 +2464,35 @@ void main() {
         allOf(
           // ⚠ 只断言「这一行在」—— 别把换行也写进断言：本仓源码是 **CRLF**，
           // `'…(\n            left:'` 这类永远匹配不上（实测踩过）。
-          // 侧栏那层：四边都按 `sidebarCard` 给（2026-10-11 方向化之后一次给全 ——
-          // 原来只给"贴窗口那侧 + 下边"两条，横置时那两条不够用）。
-          // ⚠ `allOf` 最多 7 个参数，所以这里拆成两条 expect。
+          // 侧栏那层（2026-10-11 方向化之后）：
+          // - `left` / `right` 恒留（交叉轴两侧都要）；
+          // - `bottom` 恒留（竖置贴窗口底边；横置贴底时也是贴窗口底边）；
+          // - `top` **只在横置且贴顶时**留 —— 贴底时上面那条边是"与内容卡之间的缝"，
+          //   由中间那个间隔件负责，再留一条 a 就多出来了。
+          // ⚠ `allOf` 最多 7 个参数，所以拆成两条 expect。
           contains('left: sidebarCard ? gap.edge : 0,'),
           contains('right: sidebarCard ? gap.edge : 0,'),
-          contains('top: sidebarCard ? gap.edge : 0,'),
           contains('bottom: sidebarCard ? gap.edge : 0,'),
+          contains(
+            'top: sidebarCard && horizontal && !side.isTrailing ? gap.edge : 0,',
+          ),
         ),
-        reason: '侧栏那层四边都按 sidebarCard 给（方向化后一次给全）',
+        reason: '侧栏那层：交叉轴两侧 + 贴窗口那条边都按 sidebarCard 给',
       );
       expect(
         src,
         allOf(
-          // 内容区那层：也四边都给（方向化之后"贴窗口那侧"要看 side.isTrailing）。
-          contains('right: side.isTrailing ? (contentCard ? gap.edge : 0) : 0,'),
-          contains('bottom: side.isTrailing ? (contentCard ? gap.edge : 0) : 0,'),
-          contains('left: side.isTrailing ? 0 : (contentCard ? gap.edge : 0),'),
-          contains('top: side.isTrailing ? 0 : (contentCard ? gap.edge : 0),'),
+          // 内容区那层（2026-10-11 补全 —— 用户报「内容卡片距离窗口左界怎么完全没有边距，
+          // 要应用设置里的」）：竖置 = 右 + 下（改造前逐值）；横置 = **左右恒留** +
+          // 按侧栏在哪一边补 下/上（顶边贴标题栏恒 0）。
+          contains('right: contentCard ? gap.edge : 0,'),
+          contains('left: horizontal ? (contentCard ? gap.edge : 0) : 0,'),
+          contains(
+            'top: horizontal && !side.isTrailing ? (contentCard ? gap.edge : 0) : 0,',
+          ),
         ),
-        reason: '内容区那层四边都按方向给（两张卡的侧边/下边必须同值）',
+        reason: '★ 内容区那层按方向给全 —— 横置时**左右两条边都要留**，'
+            '漏掉就是用户报的"内容卡片距离窗口左界没有边距"',
       );
       expect(
         src,

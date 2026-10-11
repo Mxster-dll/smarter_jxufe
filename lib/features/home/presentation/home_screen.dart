@@ -289,6 +289,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         footer?.name ?? selected?.title ?? homeSidebarOverviewTitle;
     final sidebarCard = cardStyle.sidebarIsCard;
     final contentCard = cardStyle.contentIsCard;
+    // 侧栏是横置（贴上下）还是竖置（贴左右）—— 间距账要看它（见下面那两处 padding）。
+    final horizontal = side.isHorizontal;
     // 间距口径：卡片↔卡片 = a、卡片↔窗口左/右/底边 = a（十七轮起同值；顶边贴标题栏不受限）。
     final gap = cardGapMetricsOf(cardGap);
     return CardFrameBackdrop(
@@ -311,12 +313,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           side,
         ),
         content: Padding(
-          // 内容区贴窗口那两侧的 `a`（方向化见 [_sidebarLayout]）。
+          // ⚠⚠ **内容卡的间距账要按方向补全**（2026-10-11 用户报：
+          // 「内容卡片距离窗口左界怎么完全没有边距，要应用设置里的」）。
+          //
+          // 原来只按"贴窗口那一侧"给了一条（竖置给右、横置给左/上），
+          // 横置时就漏掉了**左右两条边** —— 那两张卡一路铺到窗口边上。
+          //
+          // 规则（与竖置那套**改造前逐值一致**）：
+          // - 竖置：右 + 下（顶边贴标题栏恒 0）；
+          // - 横置：**左右两边恒留 a**，再按侧栏在哪一边补 下/上。
           padding: EdgeInsets.only(
-            right: side.isTrailing ? (contentCard ? gap.edge : 0) : 0,
-            bottom: side.isTrailing ? (contentCard ? gap.edge : 0) : 0,
-            left: side.isTrailing ? 0 : (contentCard ? gap.edge : 0),
-            top: side.isTrailing ? 0 : (contentCard ? gap.edge : 0),
+            right: contentCard ? gap.edge : 0,
+            left: horizontal ? (contentCard ? gap.edge : 0) : 0,
+            top: horizontal && !side.isTrailing ? (contentCard ? gap.edge : 0) : 0,
+            bottom: horizontal
+                ? (side.isTrailing ? (contentCard ? gap.edge : 0) : 0)
+                : (contentCard ? gap.edge : 0),
           ),
           child: CardFrame(
             card: contentCard,
@@ -364,10 +376,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     required Widget content,
   }) {
     final horizontal = side.isHorizontal;
+    // ⚠⚠ **侧栏的间距账同样要按方向补全**（2026-10-11 修）：
+    // 原来四边都给 `sidebarCard ? gap.edge : 0` —— 竖置时正好（左/右/上/下都留也没关系，
+    // 因为 `Column` 的交叉轴上它本来就铺满），但横置时**上边会多留一条 a**：
+    // 侧栏贴底时上面那条边不该留（那里是它和内容卡之间的缝，由间隔件负责）。
+    //
+    // 规则：
+    // - 竖置：左 + 右（交叉轴）+ **下**（贴窗口底边）；
+    // - 横置：**下恒留**（贴窗口底边）+ 左 + 右（交叉轴）+ 贴顶时留**上**。
     final sidebarPadding = EdgeInsets.only(
       left: sidebarCard ? gap.edge : 0,
       right: sidebarCard ? gap.edge : 0,
-      top: sidebarCard ? gap.edge : 0,
+      top: sidebarCard && horizontal && !side.isTrailing ? gap.edge : 0,
       bottom: sidebarCard ? gap.edge : 0,
     );
     final gapSize = sidebarCard && contentCard ? gap.between : 1.0;
