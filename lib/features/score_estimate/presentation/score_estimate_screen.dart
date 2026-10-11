@@ -264,7 +264,7 @@ class _ScoreEstimateScreenState extends ConsumerState<ScoreEstimateScreen> {
       MaterialPageRoute(
         builder: (_) => CourseDetailScreen(
           course: course,
-          planCredits: _curriculum.creditsOf(name: course.name),
+          planCredits: _curriculum.creditsOf(course.ref.asRecord),
         ),
       ),
     );
@@ -312,7 +312,7 @@ class _ScoreEstimateScreenState extends ConsumerState<ScoreEstimateScreen> {
       MaterialPageRoute(
         builder: (_) => CourseDetailScreen(
           course: c,
-          planCredits: _curriculum.creditsOf(code: c.courseCode, name: c.name),
+          planCredits: _curriculum.creditsOf(c.ref.asRecord),
         ),
       ),
     );
@@ -348,7 +348,7 @@ class _ScoreEstimateScreenState extends ConsumerState<ScoreEstimateScreen> {
       final changes = <({GeCourse course, double next})>[];
       final unmatched = <String>[];
       for (final c in _courses) {
-        final plan = index.creditsOf(code: c.courseCode, name: c.name);
+        final plan = index.creditsOf(c.ref.asRecord);
         if (plan == null || plan <= 0) {
           unmatched.add(c.name);
           continue;

@@ -57,6 +57,14 @@ class CourseRef {
   /// 归一键（课程口径，见 [normalizeCourseNameOf]）。
   String get key => normalizeCourseNameOf(name);
 
+  /// 拆成 `(code, name)` 记录 —— **给那些签名收记录类型的既有 API 用**
+  /// （如 `GeCurriculumIndex.creditsOf(({String code, String name}) ref)`）。
+  ///
+  /// ⚠ 为什么需要这个显式桥：**Dart 的记录类型不是结构化子类型** ——
+  /// [CourseRef] 即使字段同名同型，**也不能**直接传给收 `({String code, String name})`
+  /// 的参数（实测 `argument_type_not_assignable`）。别指望「形状一样就能传」。
+  ({String code, String name}) get asRecord => (code: code, name: name);
+
   /// 两个身份是不是同一门课。
   ///
   /// 口径：**有教务码就认码**（四家共用一套码，零误判）→ 都没码才比归一键。

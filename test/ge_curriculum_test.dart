@@ -28,7 +28,7 @@ void main() {
 
     test('空索引 / 非空索引判定', () {
       expect(const GeCurriculumIndex.empty().isEmpty, isTrue);
-      expect(const GeCurriculumIndex.empty().creditsOf(name: 'X'), isNull);
+      expect(const GeCurriculumIndex.empty().creditsOf((code: '', name: 'X')), isNull);
       expect(index.isEmpty, isFalse);
       expect(index.majorName, '计算机科学与技术');
       expect(index.codeCount, 5); // 含 1 门无代码课程；零学分课程被忽略
@@ -36,10 +36,10 @@ void main() {
     });
 
     test('按课程名精确匹配（忽略空白与大小写）', () {
-      expect(index.creditsOf(name: '计算机网络'), 4);
-      expect(index.creditsOf(name: ' 计算机网络 '), 4);
-      expect(index.creditsOf(name: 'linux操作系统'), 2);
-      expect(index.creditsOf(name: '形势与政策III'), 0.5);
+      expect(index.creditsOf((code: '', name: '计算机网络')), 4);
+      expect(index.creditsOf((code: '', name: ' 计算机网络 ')), 4);
+      expect(index.creditsOf((code: '', name: 'linux操作系统')), 2);
+      expect(index.creditsOf((code: '', name: '形势与政策III')), 0.5);
     });
 
     test('课程代码优先于课程名', () {
@@ -51,18 +51,18 @@ void main() {
           (code: 'A2', name: '程序设计', credits: 5),
         ],
       );
-      expect(clash.creditsOf(code: 'A2', name: '程序设计'), 5);
-      expect(clash.creditsOf(code: 'A1', name: '程序设计'), 2);
+      expect(clash.creditsOf((code: 'A2', name: '程序设计')), 5);
+      expect(clash.creditsOf((code: 'A1', name: '程序设计')), 2);
       // 代码未命中 → 回落课程名（后写入者胜，此处为 A2 的 5）。
-      expect(clash.creditsOf(code: 'NOPE', name: '程序设计'), 5);
-      expect(clash.creditsOf(code: 'A2', name: '别的课名'), 5);
+      expect(clash.creditsOf((code: 'NOPE', name: '程序设计')), 5);
+      expect(clash.creditsOf((code: 'A2', name: '别的课名')), 5);
     });
 
     test('未匹配 / 空名 / 零学分 → null', () {
-      expect(index.creditsOf(name: '体育保健学（MOOC）'), isNull);
-      expect(index.creditsOf(name: '   '), isNull);
-      expect(index.creditsOf(code: '', name: ''), isNull);
-      expect(index.creditsOf(code: '8888888888', name: '零学分课程'), isNull);
+      expect(index.creditsOf((code: '', name: '体育保健学（MOOC）')), isNull);
+      expect(index.creditsOf((code: '', name: '   ')), isNull);
+      expect(index.creditsOf((code: '', name: '')), isNull);
+      expect(index.creditsOf((code: '8888888888', name: '零学分课程')), isNull);
     });
   });
 

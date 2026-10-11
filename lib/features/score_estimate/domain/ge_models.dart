@@ -15,6 +15,8 @@
 ///                        满分填成与分值上限相同即为「直接填得分」。
 library;
 
+import 'package:smarter_jxufe/domain/entities/course_ref.dart';
+
 import 'ge_deadline.dart';
 import 'ge_memo.dart';
 
@@ -148,6 +150,14 @@ class GeCourse {
   /// 课程代码（教务课程号，如 1004704393）；课表导入自动带入，手工添加可留空。
   /// 培养方案学分回填优先按课程代码匹配，其次按课程名。
   final String courseCode;
+
+  /// 这门课的**身份**（课程码 + 课名）。
+  ///
+  /// 2026-10-11 加：本类只装「分数估计的交互态」（平时分占比 / 分项 / 期末分），
+  /// **身份**统一由 [CourseRef] 表达（口径见 `lib/domain/entities/course_ref.dart`）。
+  /// 于是「按码对齐、没码退到课名」这件事**不再由调用方各拼一份 code+name**
+  /// （原先 `score_estimate_screen` 有 3 处、`geEffectiveCredits` 有 1 处在手拼）。
+  CourseRef get ref => CourseRef(code: courseCode, name: name);
 
   /// 平时分占比（%），0~100；期末占比 = 100 − 平时占比。默认 30%。
   final double dailyPercent;

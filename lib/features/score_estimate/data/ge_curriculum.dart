@@ -82,6 +82,13 @@ class GeCurriculumIndex {
 
   /// 取培养方案学分：优先课程代码精确匹配，其次课程名（忽略空白与大小写）。
   ///
+  /// 参数收**记录类型** `({String code, String name})`，所以：
+  /// - 裸记录字面量可以直接传：`creditsOf((code: 'A2', name: '程序设计'))`；
+  /// - [CourseRef] 要显式拆：`creditsOf(course.ref.asRecord)`。
+  ///
+  /// ⚠ **记录类型不是结构化子类型**（2026-10-11 实测踩过）：[CourseRef] 字段同名同型
+  /// **也传不进来**（`argument_type_not_assignable`），必须有 `asRecord` 这层显式桥。
+  ///
   /// ⚠ **2026-10-11 起课程名归一改用 `normalizeCourseNameOf`（实体层）**：
   /// 原先是本文件私有的 `_normalize`，**只做「去空白 + 小写」** —— 比课程口径弱得多
   /// （不认全角括号 / `【】` / `：` / 各种连字符，也不剥 `261学期` 这类学期前缀）。
@@ -90,13 +97,13 @@ class GeCurriculumIndex {
   ///
   /// 返回 null 表示培养方案里没有这门课（如慕课/任选课），调用方应回退到
   /// 课程自身记录的学分。
-  double? creditsOf({String code = '', required String name}) {
-    final c = code.trim();
+  double? creditsOf(({String code, String name}) ref) {
+    final c = ref.code.trim();
     if (c.isNotEmpty) {
       final hit = _byCode[c];
       if (hit != null && hit > 0) return hit;
     }
-    final n = normalizeCourseNameOf(name);
+    final n = normalizeCourseNameOf(ref.name);
     if (n.isEmpty) return null;
     final hit = _byName[n];
     return (hit != null && hit > 0) ? hit : null;
@@ -109,7 +116,7 @@ class GeCurriculumIndex {
   GeCurriculumIndex index,
   GeCourse course,
 ) {
-  final fromPlan = index.creditsOf(code: course.courseCode, name: course.name);
+  final fromPlan = index.creditsOf(course.ref.asRecord);
   if (fromPlan != null && fromPlan > 0) {
     return (credits: fromPlan, fromCurriculum: true);
   }

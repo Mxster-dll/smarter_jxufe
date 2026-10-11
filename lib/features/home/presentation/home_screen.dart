@@ -376,15 +376,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     leading: Icon(
                       Icons.settings_outlined,
                       size: 18,
-                      color: fp(context).cardAccent,
+                      color: fp(context).settings,
                     ),
                     label: '设置',
                     selected: footer == HomeSidebarFooter.settings,
                     onTap: () => _selectFooter(HomeSidebarFooter.settings),
-                    // ⚠ 「设置」在 `FeatureColors` 里**没有专属档**（设置不在服务目录里），
-                    // 所以与 AI 同取主题红 —— 也就与「数据一览」的图标色（`scheme.primary`）
-                    // 同一档，底部三行观感统一。
-                    iconColor: fp(context).cardAccent,
+                    // ⚠ 设置用**中性浅灰**（用户 2026-10-11：「我希望给设置换一个颜色」
+                    // →「还是浅灰吧」），与上面那行 AI 的主题红分开、一眼能认出哪个是哪个。
+                    //
+                    // ⚠ 取 `fp(context).settings`（**深浅两档各自定死**），
+                    // 不是 `FeaturePalette.settings` 那个 const：后者在深色下会太暗
+                    // （`#6B6B6B` 压在 `#1A1A1A` 上只有 2.9:1），而中性色走 `featureTone`
+                    // 提亮又会与另外四档撞成同一个 `#8EA3AE`。口径见该常量的注释。
+                    // （下面这一行就是「设置」那行的图标色。）
+                    iconColor: fp(context).settings,
                   ),
                 ],
               ),

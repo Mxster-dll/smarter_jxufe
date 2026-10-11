@@ -42,6 +42,28 @@ class FeaturePalette {
   /// [cardAccent] 的 10% 淡底（图标底板等），等价 `cardAccent.withValues(alpha: 0.10)`。
   static const cardAccentSoft = Color(0x1AC3282E);
 
+  /// **侧栏底部固定区「设置」那一行的中性图标色**（用户 2026-10-11：
+  /// 「我希望给设置换一个颜色」→「还是浅灰吧」）。
+  ///
+  /// 为什么它**单独定死两档**、不走 [featureTone]：
+  /// `featureTone` 对中性色提亮很猛 —— 深色下这一档会被拉到 **`#8EA3AE`**，
+  /// 而 `guidGuide` / `studentInfo` / `rules` / `deadlineOther` **四个色的提亮结果
+  /// 也全是 `#8EA3AE` 附近**（实测 `#8ea3ae` / `#8ea4ae` / `#8ea4af` / `#90a3ac`）——
+  /// 走提亮就等于**换了个和它们撞车的灰**，白换。
+  /// 所以照 [cardAccent]/[cardAccentDark] 的先例：浅深各定死一个值。
+  ///
+  /// 取值与实测对比度（WCAG，底 = 侧栏底色 `#FFFFFF` 浅 / `#1A1A1A` 深）：
+  /// - 浅 [settings] `#6B6B6B` → **5.33:1**
+  /// - 深 [settingsDark] `#8E8E8E` → **5.31:1**
+  ///
+  /// 两侧都压在 5.3 上下（几乎相等），既过 AA（4.5:1）又不至于像正文色那样抢眼 ——
+  /// 「次级工具行」该有的分量。这两个值正好是 Material `grey` 色板的
+  /// `shade600` / `shade500`。
+  static const settings = Color(0xFF6B6B6B);
+
+  /// 见 [settings]：深色档（不是 `featureTone(settings)`，那是 `#8EA3AE`）。
+  static const settingsDark = Color(0xFF8E8E8E);
+
   /// 培养方案课程。
   static const curriculum = Color(0xFF5E35B1);
 
@@ -337,6 +359,15 @@ class FeatureColors {
       _dark ? FeaturePalette.cardAccentDark : FeaturePalette.cardAccent;
   Color get cardAccentSoft =>
       cardAccent.withValues(alpha: _dark ? AppLadder.darkSoftAlpha : 0.10);
+
+  /// 侧栏「设置」那一行的中性图标色（见 [FeaturePalette.settings] 的口径）。
+  ///
+  /// ⚠ 刻意**不走 `_t()`**（同 [cardAccent] 的理由）：中性色走 `featureTone`
+  /// 会被提亮成 `#8EA3AE`，与 `guidGuide` / `studentInfo` / `rules` / `deadlineOther`
+  /// 四档的提亮结果撞成一个颜色。
+  Color get settings =>
+      _dark ? FeaturePalette.settingsDark : FeaturePalette.settings;
+
   Color get curriculum => _t(FeaturePalette.curriculum);
   Color get schedule => _t(FeaturePalette.schedule);
   Color get grade => _t(FeaturePalette.grade);

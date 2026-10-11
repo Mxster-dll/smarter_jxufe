@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -1473,6 +1474,184 @@ void main() {
         );
         expect(icon.color ?? theme.data.color, expected, reason: where);
       }
+    });
+
+    testWidgets('★「设置」那行用中性浅灰，与「AI 助手」的红分开（深/浅各一遍）', (tester) async {
+      // 用户 2026-10-11：「我希望给设置换一个颜色」→「还是浅灰吧」。
+      //
+      // ⚠ 这条有两个**容易白跑**的地方，判据都绕开了：
+      // ① 只判 `isNotNull` 没用 —— 上一版就是红的，也是个颜色；
+      // ② 只判"两行颜色不同"也不够 —— 要**认出那个灰就是登记的那一档**。
+      // 所以逐色比 `fp(context).settings`，并额外钉一条"不许走 `featureTone` 提亮"
+      // （提亮后是 `#8EA3AE`，会与 guidGuide / studentInfo / rules / deadlineOther 撞车）。
+      for (final brightness in [Brightness.light, Brightness.dark]) {
+        final accent = FeatureColors.forBrightness(brightness);
+        final expected = accent.settings;
+        await pumpSidebar(
+          tester,
+          stubEntries(),
+          brightness: brightness,
+          footer: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              HomeSidebarFooterRow(
+                key: homeSidebarSettingsKey,
+                leading: Icon(
+                  Icons.settings_outlined,
+                  size: 18,
+                  color: expected,
+                ),
+                label: '设置',
+                onTap: () {},
+                iconColor: expected,
+              ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final where = '（$brightness）';
+        final theme = tester.widget<IconTheme>(
+          find
+              .descendant(
+                of: find.byKey(homeSidebarSettingsKey),
+                matching: find.byType(IconTheme),
+              )
+              .first,
+        );
+        expect(theme.data.color, expected, reason: '★ 设置行必须是那一档中性灰 $where');
+
+        // ★ 不许是 `featureTone` 提亮的结果（那会撞车）。
+        expect(
+          theme.data.color,
+          isNot(featureTone(FeaturePalette.settings)),
+          reason: '★ 中性灰**不能**走 featureTone 提亮 —— 提亮后是 '
+              '${featureTone(FeaturePalette.settings)}，与另外四档中性色撞成一个颜色$where',
+        );
+        // ★ 不许与 AI 的主题红相同（要能一眼分开两行）。
+        expect(
+          theme.data.color,
+          isNot(accent.cardAccent),
+          reason: '★ 设置那行不许还是主题红（那就等于没换）$where',
+        );
+      }
+    });
+
+    test('★ 设置那档中性灰的对比度：浅深两侧都过 AA（4.5:1）', () {
+      // 这条是**纯数值守卫**（不 pump）：灰最容易踩的坑是"深色下看不见"。
+      // 基准底 = 侧栏底色（浅 `#FFFFFF` / 深 `#1A1A1A`）。
+      double lum(Color c) {
+        double ch(double v) => v <= 0.03928
+            ? v / 12.92
+            : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
+        return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b);
+      }
+
+      double ratio(Color a, Color b) {
+        final la = lum(a), lb = lum(b);
+        final hi = math.max(la, lb), lo = math.min(la, lb);
+        return (hi + 0.05) / (lo + 0.05);
+      }
+
+      final light = FeatureColors.light.settings;
+      final dark = FeatureColors.dark.settings;
+      expect(
+        ratio(light, const Color(0xFFFFFFFF)),
+        greaterThanOrEqualTo(4.5),
+        reason: '★ 浅色侧栏底上要过 AA（实测 '
+            '${ratio(light, const Color(0xFFFFFFFF)).toStringAsFixed(2)}:1）',
+      );
+      expect(
+        ratio(dark, const Color(0xFF1A1A1A)),
+        greaterThanOrEqualTo(4.5),
+        reason: '★ 深色侧栏底上要过 AA（实测 '
+            '${ratio(dark, const Color(0xFF1A1A1A)).toStringAsFixed(2)}:1）'
+            '—— 灰最容易在这里栽（`#6B6B6B` 压 `#1A1A1A` 只有 2.9:1）',
+      );
+    });
+
+    test('★ 装配守卫：`home_screen` 真把那一档灰接到「设置」行上了', () {
+      // ⚠⚠ 这条是补出来的 —— 上面那条 widget 用例**测不到接线**：
+      // 它自己构造 `HomeSidebarFooterRow` 并把色传进去，所以哪怕 `home_screen` 里
+      // 写的是 `cardAccent`（= 设置还是红的、等于没换），那条照样绿（**实测踩过**：
+      // 把接线退回 `cardAccent` 后它依然 All tests passed）。
+      // 判据必须是**源码**：设置那一行取的是 `fp(context).settings`。
+      final src = File(
+        'lib/features/home/presentation/home_screen.dart',
+      ).readAsStringSync();
+
+      // ⚠⚠ 切块方式**很关键**：最初写成「从 key 起固定 700 字符」，而设置那一行的
+      // `iconColor:` 落在那 700 字符**之外**（整块实测 841 字符）→ 变异验证时
+      // 把接线退回 `cardAccent` 它**照样绿**（假绿，实测踩过）。
+      // 改成**按行**切：从 key 那一行起，直到下一个 `HomeSidebarFooterRow(` 为止。
+      final lines = src.split('\n');
+      final start = lines.indexWhere((l) => l.contains('homeSidebarSettingsKey'));
+      expect(start, greaterThan(0), reason: '设置行应当在 home_screen 里');
+      var end = start + 1;
+      while (end < lines.length &&
+          !lines[end].contains('HomeSidebarFooterRow(') &&
+          !lines[end].contains('],')) {
+        end++;
+      }
+      final block = lines.sublist(start, end).join('\n');
+      expect(
+        block.length,
+        greaterThan(200),
+        reason: '切出来的块别太短（否则等于没检查）',
+      );
+
+      expect(
+        block,
+        contains('fp(context).settings'),
+        reason: '★ 设置那行必须取 `fp(context).settings`（那一档中性灰）',
+      );
+      // ⚠⚠ **正面判据**：那一行里"取色"的语句**必须恰好两句**，且两句都是它。
+      // 最初写成"黑名单"（不许出现 `cardAccent` / `scheme.onSurface` 这两个**字面写法**）
+      // → 变异成 `Theme.of(context).colorScheme.onSurface` 就**绕过去了**
+      // （黑名单里没这个写法，实测它照样绿）。黑名单永远列不全，只有数数才拦得住。
+      final colorLines = lines
+          .sublist(start, end)
+          .where(
+            (l) => RegExp(r'(color|iconColor)\s*:').hasMatch(l),
+          )
+          .toList();
+      expect(
+        colorLines.length,
+        2,
+        reason: '★ 设置那一行应当恰好两处取色（图标的 `color:` + 传给件的 `iconColor:`），'
+            '实测 $colorLines',
+      );
+      for (final l in colorLines) {
+        expect(
+          l,
+          contains('fp(context).settings'),
+          reason: '★ 每一处取色都必须是那一档中性灰，实测：$l',
+        );
+      }
+      expect(
+        block.contains('cardAccent'),
+        isFalse,
+        reason: '★ 设置那行不许还是主题红 —— 那等于没换（用户点名要换掉的颜色）',
+      );
+      expect(
+        block.contains('onSurface'),
+        isFalse,
+        reason: '★ 也不许退回正文色（深色下那是白的，就是最初报的那个 bug）',
+      );
+      // AI 那行保持红（用户只说要换**设置**）。
+      final aiStart = lines.indexWhere((l) => l.contains('homeSidebarAiKey'));
+      expect(aiStart, greaterThan(0));
+      var aiEnd = aiStart + 1;
+      while (aiEnd < lines.length &&
+          !lines[aiEnd].contains('HomeSidebarFooterRow(') &&
+          !lines[aiEnd].contains('],')) {
+        aiEnd++;
+      }
+      expect(
+        lines.sublist(aiStart, aiEnd).join('\n'),
+        contains('fp(context).cardAccent'),
+        reason: 'AI 那行保持主题红（用户只点名换了设置）',
+      );
     });
 
     testWidgets('收起态：只剩图标 + 胶囊，文本全不画（2026-10-09 十一轮口径）', (tester) async {
