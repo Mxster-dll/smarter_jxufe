@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
+import 'package:smarter_jxufe/shared/widgets/account_avatar.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
 import 'package:smarter_jxufe/features/home/data/home_edit_mode.dart';
 import 'package:smarter_jxufe/features/home/data/home_grid_prefs.dart';
@@ -19,6 +20,77 @@ import 'package:smarter_jxufe/features/home/domain/home_card_style.dart';
 import 'package:smarter_jxufe/features/home/domain/home_layout.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 import 'package:smarter_jxufe/features/settings/data/theme_prefs.dart';
+// ⚠ 反向 import 桶文件（Dart 允许互相 import，见文件头那段口径）：本件要用桶里
+// 那个共用的 `SettingsSubLabel`。
+import 'package:smarter_jxufe/features/settings/presentation/widgets/settings_cards.dart';
+
+/// **置顶卡：「我的」**（2026-10-11 立 · 用户原话：
+/// 「把"我的"移入设置页顶部置顶卡片，然后点击进入"我的"页」）。
+///
+/// 它替代了侧栏底部固定区原来那行**头像 +「我的」**（那一行连同头像一起撤掉，
+/// 见 `home_sidebar.dart` 的 `HomeSidebarFooter` 说明）。
+///
+/// 三条口径：
+/// - **置顶、且与分节无关**：由 `settings_screen` 放在列表**第一项**，不走
+///   `SettingsSection` 过滤 —— 按节过滤时（如课表页只给 `liveClass`）它也在：
+///   它不是"某一节"，而是这个页面的头部身份区。
+/// - **点击的落点由调用方给**（[onOpen]）：设置页有两种上下文 —— 宫格视图是**整页**、
+///   侧栏视图是**内嵌右栏** —— 由调用方按 `paneEmbedded` 决定整页 push 还是右栏换格。
+///   本件**不自己导航**，免得在这个共享件里写一个只对一半上下文正确的跳转。
+/// - **头像用 [AccountAvatar]**（与首页标题栏、原侧栏那行同一个件）：本地头像 →
+///   姓名首字 → 通用图标，三级兜底。
+class SettingsPinnedAccountCard extends StatelessWidget {
+  /// 点它做什么（由调用方按上下文决定：整页 push / 右栏换格）。
+  ///
+  /// 为 null 时整张卡照画，只是不可点（`ListTile.onTap` 为 null 天然不响应）。
+  final VoidCallback? onOpen;
+
+  const SettingsPinnedAccountCard({super.key, this.onOpen});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final accent = fp(context).cardAccent;
+    return Card(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      shape: geCardShape(context),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+            child: SettingsSubLabel(
+              icon: Icons.person_outline,
+              title: '我的',
+              subtitle: '学籍个人信息 · 账号与登录',
+              accent: accent,
+            ),
+          ),
+          ListTile(
+            key: const Key('settingsOpenProfile'),
+            onTap: onOpen,
+            contentPadding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
+            leading: const AccountAvatar(radius: 15),
+            title: const Text(
+              '进入「我的」',
+              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text(
+              '学号 / 姓名 / 学院专业 / 培养方案等',
+              style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
+            ),
+            trailing: Icon(
+              Icons.chevron_right,
+              size: 20,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 /// 「生效范围」说明卡：把设置后的三处影响讲清楚。
 class SettingsEffectCard extends StatelessWidget {

@@ -55,16 +55,23 @@ const String homeSidebarOverviewTitle = '数据一览';
 const Key homeSidebarTitleBarToggleKey = Key('homeSidebarTitleBarToggle');
 const Key homeSidebarToggleKey = Key('homeSidebarToggle');
 
-/// 底部固定区：头像行（进「我的」）的 Key。
-const Key homeSidebarProfileKey = Key('homeSidebarProfile');
+/// 底部固定区：AI 助手行的 Key（2026-10-11 从顶部固定项移到这里）。
+const Key homeSidebarAiKey = Key('homeSidebarAi');
 
 /// 底部固定区：设置行的 Key。
 const Key homeSidebarSettingsKey = Key('homeSidebarSettings');
 
 /// 侧栏底部固定区的两行（2026-10-09 五轮起它们和目录条目一样**选中后显示在右侧内容区**）。
+///
+/// ⚠ **2026-10-11 起改成「AI 助手 / 设置」两行**（用户当轮口径）：
+/// - 「我的」那行**整行撤掉**（原话：「把"我的"移入设置页顶部置顶卡片，然后点击进入"我的"页」）
+///   —— 它连同头像一起搬进了设置页顶部那张置顶卡，`homeSidebarProfileKey` 随之删除；
+/// - AI 助手**从顶部固定项移到底部**（原话：「把 ai 功能从顶部移动到底部固定区」「侧边栏顶部不留 AI 了」），
+///   于是 2026-09-19 那条「AI 助手在侧边栏放到和"数据一览"下方紧贴」作废，
+///   catalog 里的 `sidebarPinned` 也一并删掉（**宫格照旧第一格，不动**）。
 enum HomeSidebarFooter {
-  /// 头像行 =「我的」。
-  profile,
+  /// 星芒行 =「AI 助手」。
+  ai,
 
   /// 齿轮行 =「设置」。
   settings,
@@ -234,7 +241,7 @@ class HomeSidebar extends StatefulWidget {
   /// （原话：「位置会闪动」）。
   final bool footerSelected;
 
-  /// 底部固定区选中的是「设置」还是「我的」（仅在 [footerSelected] 为 true 时有意义）。
+  /// 底部固定区选中的是「设置」还是「AI 助手」（仅在 [footerSelected] 为 true 时有意义）。
   final bool settingsSelected;
 
   /// 点击服务条目。为 null 时回落到条目自带的 [HomeServiceEntry.onTap]。
@@ -395,14 +402,14 @@ class _HomeSidebarState extends State<HomeSidebar>
   /// → `_measure()` 返回 null → 点「我的 / 设置」时高亮框整个消失，用户看到"啪"地一闪
   /// （原话：「位置会闪动」）。`GlobalKey` 是确定性的。
   final GlobalKey _overviewAnchor = GlobalKey();
-  final GlobalKey _profileAnchor = GlobalKey();
+  final GlobalKey _aiAnchor = GlobalKey();
   final GlobalKey _settingsAnchor = GlobalKey();
   final Map<String, GlobalKey> _itemAnchors = <String, GlobalKey>{};
 
   /// 选中行此刻的测量锚点。
   GlobalKey? _selectedAnchor() {
     if (widget.footerSelected) {
-      return widget.settingsSelected ? _settingsAnchor : _profileAnchor;
+      return widget.settingsSelected ? _settingsAnchor : _aiAnchor;
     }
     final overview = widget.overviewSelected ?? widget.selectedTitle == null;
     if (overview) return _overviewAnchor;
@@ -492,7 +499,7 @@ class _HomeSidebarState extends State<HomeSidebar>
     if (footer is! Column) {
       // 不是 `Column`（旧调用点 / 测试里的自定义 footer）：整块套一个锚点，
       // 框仍然会飞向它，只是不区分是哪一行。
-      return KeyedSubtree(key: _profileAnchor, child: footer);
+      return KeyedSubtree(key: _aiAnchor, child: footer);
     }
     final children = footer.children;
     return Column(
@@ -506,7 +513,7 @@ class _HomeSidebarState extends State<HomeSidebar>
       children: [
         for (var i = 0; i < children.length; i++)
           KeyedSubtree(
-            key: i == 0 ? _profileAnchor : _settingsAnchor,
+            key: i == 0 ? _aiAnchor : _settingsAnchor,
             child: children[i],
           ),
       ],
@@ -757,13 +764,12 @@ class _HomeSidebarState extends State<HomeSidebar>
                         children: [
                           if (widget.onOverview != null)
                             _overviewRow(context, scheme),
-                          // 顶部固定项：紧贴「数据一览」下方**不分节**（用户 2026-09-19：
-                          // 「电脑端AI助手在侧边栏放到和"数据一览"下方紧贴」）——
-                          // 中间不插分组标题、不加分割线，两行同高（HomeSidebar.rowHeight）直接相接。
-                          for (final item in homePinnedSidebarEntries(
-                            widget.entries,
-                          ))
-                            _row(context, item),
+                          // ⚠ **顶部固定项整段已撤**（2026-10-11）：那里从前只有
+                          // 「AI 助手」一条（2026-09-19「紧贴数据一览」），现在 AI 移到了
+                          // 底部固定区，`sidebarPinned` 标志位与
+                          // `homePinnedSidebarEntries` 一并删除（用户：「侧边栏顶部不留 AI 了」）。
+                          // 于是「数据一览」下面直接就是第一个分组标题
+                          // —— 那段说明「两行同高直接相接」的口径也随之失效。
                           for (final group in HomeServiceGroup.values)
                             ..._group(context, scheme, group),
                         ],
@@ -907,11 +913,9 @@ class _HomeSidebarState extends State<HomeSidebar>
     ColorScheme scheme,
     HomeServiceGroup group,
   ) {
-    // 固定项已经在「数据一览」下方单独渲染过 → 从分组里摘掉，别出现两次。
-    final items = [
-      for (final e in homeServiceEntriesInGroup(widget.entries, group))
-        if (!e.sidebarPinned) e,
-    ];
+    // ⚠ 2026-10-11 起**不需要再摘固定项**：`sidebarPinned` 已删（AI 移到底部固定区），
+    // 分组里就是该组要画的全部条目。留着这段过滤会是死代码。
+    final items = homeServiceEntriesInGroup(widget.entries, group);
     if (items.isEmpty) return const [];
     return [
       // 分组标题：**收起时不画文字**，改成一条与图标同宽的分隔线 ——

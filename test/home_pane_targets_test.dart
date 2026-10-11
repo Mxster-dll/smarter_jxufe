@@ -35,7 +35,9 @@ void main() {
   group('装配守卫（源码）', () {
     test('侧栏底部两行改成「选中右栏」，不再 push 子页面', () {
       final src = _read('lib/features/home/presentation/home_screen.dart');
-      expect(src, contains('_selectFooter(HomeSidebarFooter.profile)'));
+      // ⚠ 2026-10-11 起底部两行是「AI 助手 / 设置」：「我的」整行撤掉（连同头像搬进
+      // 设置页顶部置顶卡），AI 从**顶部固定项**移到这里（用户当轮两条口径）。
+      expect(src, contains('_selectFooter(HomeSidebarFooter.ai)'));
       expect(src, contains('_selectFooter(HomeSidebarFooter.settings)'));
       expect(
         src.contains('openSettings(context)'),
@@ -44,7 +46,7 @@ void main() {
       );
       expect(src, contains('_selectedFooter'));
       // 两行都要显示选中态（侧栏底部也是右栏内容来源之一）。
-      expect(src, contains('selected: footer == HomeSidebarFooter.profile'));
+      expect(src, contains('selected: footer == HomeSidebarFooter.ai'));
       expect(src, contains('selected: footer == HomeSidebarFooter.settings'));
     });
 

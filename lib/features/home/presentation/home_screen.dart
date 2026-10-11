@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:smarter_jxufe/core/navigation/bottom_nav_claim.dart';
 import 'package:smarter_jxufe/core/navigation/route_history.dart';
 import 'package:flutter/material.dart';
 
@@ -177,7 +178,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     layoutStore.sidebarCardShadow,
                     layoutStore.contentCardShadow,
                   )
-                : _buildGridBody(context, entries, gridStore);
+                // 宫格视图 = 窄屏唯一的形态：声明「我在底栏的主页这一格上」。
+                // （侧栏视图不声明 —— 那时底栏本来就不显示，见 `bottomNavVisibleFor`。）
+                : BottomNavClaim(
+                    id: 'home',
+                    child: _buildGridBody(context, entries, gridStore),
+                  );
           },
         ),
       ),
@@ -340,12 +346,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               footer: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  // AI 助手（2026-10-11 从**顶部固定项**移到这里，用户原话：
+                  // 「把 ai 功能从顶部移动到底部固定区」+「侧边栏顶部不留 AI 了」）。
+                  // 点它 = 在右侧内容区打开（与「设置」同一套 `_selectFooter` 通道）。
                   HomeSidebarFooterRow(
-                    key: homeSidebarProfileKey,
-                    leading: const AccountAvatar(radius: 15),
-                    label: '我的',
-                    selected: footer == HomeSidebarFooter.profile,
-                    onTap: () => _selectFooter(HomeSidebarFooter.profile),
+                    key: homeSidebarAiKey,
+                    leading: Icon(
+                      Icons.auto_awesome_outlined,
+                      size: 18,
+                      color: Theme.of(context).colorScheme.onSurface,
+                    ),
+                    label: 'AI 助手',
+                    selected: footer == HomeSidebarFooter.ai,
+                    onTap: () => _selectFooter(HomeSidebarFooter.ai),
                   ),
                   HomeSidebarFooterRow(
                     key: homeSidebarSettingsKey,
@@ -428,7 +441,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }) {
     final seamId = switch (footer) {
       HomeSidebarFooter.settings => kServiceSettings,
-      HomeSidebarFooter.profile => kServiceStudentInfo,
+      // AI 助手（2026-10-11 从顶部固定项移到底部）：**在右栏内嵌打开**
+      // （用户当面选定「在内容区打开」）—— 与「设置」走同一条 `_selectFooter` 通道，
+      // 所以这里只是多认一个 id，不需要新的机制。
+      HomeSidebarFooter.ai => kServiceAi,
       null => null,
     };
     if (seamId != null) {
@@ -560,7 +576,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void _recordPaneHistory(HomeSidebarFooter? footer, String? serviceTitle) {
     final label = footer == null
         ? (serviceTitle ?? homeSidebarOverviewTitle)
-        : (footer == HomeSidebarFooter.settings ? '设置' : '我的');
+        // ⚠ 底部那两行的显示名要**跟着行文案走**（2026-10-11：「我的」整行撤掉、
+        // 换成 AI 助手）—— 写死三元表达式漏一个分支会静默记错名字。
+        : switch (footer) {
+            HomeSidebarFooter.settings => '设置',
+            HomeSidebarFooter.ai => 'AI 助手',
+          };
     ref.read(routeHistoryProvider).record(
           RouteHistoryEntry(
             label: label,

@@ -68,14 +68,6 @@ class HomeServiceEntry {
   /// 所属分组（侧栏分组用）。
   final HomeServiceGroup group;
 
-  /// 侧栏里**固定到顶部**（紧贴「数据一览」下方，不落进 [group] 那个分组）。
-  ///
-  /// 用户 2026-09-19：「电脑端AI助手在侧边栏放到和"数据一览"下方紧贴」。
-  /// 用标志位而不是「在 `home_screen.dart` 里硬写一条」：条目表仍是**唯一出处**，
-  /// 宫格照旧按目录顺序铺（AI 助手仍第一格），只有侧栏认这个标志。
-  /// 守卫 = `test/home_sidebar_test.dart` 的「顶部固定项」组。
-  final bool sidebarPinned;
-
   /// 磁贴 / 侧栏图标的强调色（原来按索引取自 `_tileColors`）。
   final Color accent;
 
@@ -97,7 +89,6 @@ class HomeServiceEntry {
     required this.accent,
     required this.builder,
     required this.onTap,
-    this.sidebarPinned = false,
   });
 }
 
@@ -121,9 +112,8 @@ List<HomeServiceEntry> homeServiceEntries({
     String subtitle,
     HomeServiceGroup group,
     Color accent,
-    Widget Function() screen, {
-    bool sidebarPinned = false,
-  }) => HomeServiceEntry(
+    Widget Function() screen,
+  ) => HomeServiceEntry(
     icon: icon,
     title: title,
     subtitle: subtitle,
@@ -131,13 +121,17 @@ List<HomeServiceEntry> homeServiceEntries({
     accent: accent,
     builder: screen,
     onTap: () => push(screen()),
-    sidebarPinned: sidebarPinned,
   );
 
   return [
-    // 内置 AI 助手（用户 2026-09-19 立项）：宫格第一格；侧栏由
-    // `sidebarPinned: true` 固定到「数据一览」正下方（用户同日二轮要求「紧贴」）
-    // —— 它能查上面所有服务的数据，不该埋在「数据与信息」组末尾。
+    // 内置 AI 助手（用户 2026-09-19 立项）：**宫格第一格**。
+    //
+    // ⚠ 2026-10-11 改：侧栏那一侧**不再固定**了 —— 用户原话
+    // 「把 ai 功能从顶部移动到底部固定区」+「侧边栏顶部不留 AI 了」，
+    // 于是 2026-09-19 那条「AI 助手在侧边栏放到和"数据一览"下方紧贴」作废，
+    // 本条目也不再固定到侧栏顶部（那个标志位连同取用函数一并删除）。
+    // 它现在由 `home_screen` 底部固定区的**第一行**打开（在右栏内嵌）。
+    // **宫格不动**（用户明确「对宫格不动」）：仍按目录顺序排第一格。
     entry(
       Icons.auto_awesome_outlined,
       'AI 助手',
@@ -145,7 +139,6 @@ List<HomeServiceEntry> homeServiceEntries({
       HomeServiceGroup.info,
       f.cardAccent,
       () => const AiChatScreen(),
-      sidebarPinned: true,
     ),
     // 填表助手（用户 2026-10-07 从材料库里**独立**出来）：宫格排第 2 格
     // （不抢 AI 助手 2026-09-19 定下的第一格），侧栏自成一组「评优评先」。
@@ -422,23 +415,14 @@ List<HomeServiceEntry> homeServiceEntries({
 
 /// 取某个分组的条目（保持 [homeServiceEntries] 的原始顺序）。
 ///
-/// ⚠ **包含** [HomeServiceEntry.sidebarPinned] 的条目（本函数只按 group 过滤）——
-/// 侧栏渲染时由 `home_sidebar.dart` 自己把固定项摘出去，这样
-/// `test/home_tile_alignment_test.dart` 的「分组并集 = 全目录」不变量继续成立。
+/// 分组并集 = 全目录（`test/home_tile_alignment_test.dart` 的不变量）。
+/// ⚠ 2026-10-11 起**没有"顶部固定项"那种例外**了：那个标志位已删
+/// （AI 助手从侧栏顶部移到**底部固定区**，见 `home_screen.dart`），
+/// 所以本函数返回的就是侧栏该分组要画的全部条目。
 List<HomeServiceEntry> homeServiceEntriesInGroup(
   List<HomeServiceEntry> all,
   HomeServiceGroup group,
 ) => [
   for (final e in all)
     if (e.group == group) e,
-];
-
-/// 侧栏顶部固定区（「数据一览」正下方、紧贴）的条目，保持目录顺序。
-///
-/// 用户 2026-09-19：「电脑端AI助手在侧边栏放到和"数据一览"下方紧贴」。
-List<HomeServiceEntry> homePinnedSidebarEntries(
-  Iterable<HomeServiceEntry> all,
-) => [
-  for (final e in all)
-    if (e.sidebarPinned) e,
 ];

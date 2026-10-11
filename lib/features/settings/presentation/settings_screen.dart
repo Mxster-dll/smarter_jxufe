@@ -1,4 +1,4 @@
-﻿/// 设置页 —— 全局偏好的集中入口（首页右上角齿轮进入）。
+/// 设置页 —— 全局偏好的集中入口（首页右上角齿轮进入）。
 ///
 /// 目前承载「我的校区」与「校历」两组偏好：校区一旦设置，电费绑定免手动选校区、
 /// 学校地址与校区地图把该校区条目置顶；校历偏好控制月历「假/班」角标的画法与
@@ -17,6 +17,7 @@ import 'package:smarter_jxufe/features/campus_address/data/my_campus_prefs.dart'
 import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
 import 'package:smarter_jxufe/features/library_sync/presentation/libsp_sync_card.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
+import 'package:smarter_jxufe/core/navigation/service_nav.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/design/settings_section.dart';
 import 'package:smarter_jxufe/features/settings/presentation/widgets/settings_cards.dart';
@@ -181,6 +182,22 @@ class SettingsScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(24, 20, 24, 48),
         children: [
+          // ⚠ **置顶卡：「我的」**（2026-10-11 · 用户原话：「把"我的"移入设置页顶部
+          // 置顶卡片，然后点击进入"我的"页」）—— 它替代了侧栏底部固定区原来那行
+          // 头像 +「我的」（那行连同头像一起撤掉了）。
+          // ⚠ 放在 `visible` **之外**：它不属于任何 `SettingsSection`，
+          // 按节过滤（如课表页只要 `liveClass`）时也照旧在 —— 它是页面头部身份区，
+          // 不是"某一节"。
+          //
+          // ⚠ 跳转包一层 `Builder`：`SettingsScreen` 是 `ConsumerWidget`（无 State），
+          // 拿不到 `mounted`；而跳转必须问一句。用**就近的那个 context**
+          // 而不是页面顶层那个（顶部卡点下去要盖住整页，用顶层 context 更稳）。
+          Builder(
+            builder: (tileContext) => SettingsPinnedAccountCard(
+              onOpen: () => _openProfile(tileContext),
+            ),
+          ),
+          const SizedBox(height: 26),
           for (var i = 0; i < visible.length; i++) ...[
             visible[i].title,
             const SizedBox(height: 12),
@@ -189,6 +206,25 @@ class SettingsScreen extends ConsumerWidget {
           ],
         ],
       ),
+    );
+  }
+
+  /// 置顶卡「我的」的点击落点（用户 2026-10-11：「点击进入"我的"页」）。
+  ///
+  /// ⚠ 页面经**跳转缝**取（`settings` 不许直接 import `student_info` 那页 ——
+  /// 与 `home_screen` 里那两个入口同一条纪律）。
+  ///
+  /// ⚠ **一律整页 push，且走 `useRootNavigator: true`**：
+  /// 设置页有两种上下文 —— 宫格视图是整页、侧栏视图是**内嵌右栏**（面板里那层
+  /// `Navigator`）。用就近的 context push 时，内嵌那种会被塞进右栏面板里
+  /// （"我的"变窄、和设置挤在一格），而成品是**整页**的个人信息页；
+  /// `useRootNavigator` 让它无论从哪种上下文点都整页打开 —— 也就与
+  /// 首页标题栏那个头像（`_pushPage`）行为一致。
+  void _openProfile(BuildContext context) {
+    final build = serviceScreenBuilder(kServiceStudentInfo);
+    if (build == null) return; // 未注册（单测只 pump 本页）→ 静默，与跳转缝同口径
+    Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute<void>(builder: (_) => build()),
     );
   }
 

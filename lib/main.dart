@@ -7,26 +7,36 @@ import 'package:smarter_jxufe/core/window/window_size_keeper.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pdfrx/pdfrx.dart';
 
+import 'package:smarter_jxufe/core/navigation/bottom_nav_actions.dart';
+import 'package:smarter_jxufe/core/navigation/bottom_nav_claim.dart';
+import 'package:smarter_jxufe/core/navigation/bottom_nav_controller.dart';
 import 'package:smarter_jxufe/core/navigation/navigator_key.dart';
 import 'package:smarter_jxufe/core/navigation/page_auto_refresh.dart';
 import 'package:smarter_jxufe/core/navigation/route_history.dart';
 import 'package:smarter_jxufe/core/navigation/service_nav.dart';
 import 'package:smarter_jxufe/core/storage/hive_initializer.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
+import 'package:smarter_jxufe/design/bottom_nav_host.dart';
 import 'package:smarter_jxufe/design/window_title_bar.dart';
+import 'package:smarter_jxufe/features/ai/presentation/ai_chat_screen.dart';
 import 'package:smarter_jxufe/features/ai/presentation/ai_floating_ball.dart';
 import 'package:smarter_jxufe/features/auth/data/auth_exception.dart';
 import 'package:smarter_jxufe/features/auth/data/mfa_relogin_service.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_poll_entry.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_toast_bridge.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/presentation/comprehensive_service_home_screen.dart';
 import 'package:smarter_jxufe/features/data_center/presentation/data_center_screen.dart';
+import 'package:smarter_jxufe/features/ehall/presentation/ehall_screen.dart';
 import 'package:smarter_jxufe/features/home/presentation/home_screen.dart';
 import 'package:smarter_jxufe/features/home/presentation/overview_pane.dart';
+import 'package:smarter_jxufe/features/ims/menu/domain/ims_tab.dart';
 import 'package:smarter_jxufe/features/ims/splash/presentation/ims_splash_screen.dart';
 import 'package:smarter_jxufe/features/ims/student_info/presentation/student_info_screen.dart';
 import 'package:smarter_jxufe/features/home_widget/data/home_widget_background.dart';
 import 'package:smarter_jxufe/features/home_widget/presentation/home_widget_launcher.dart';
 import 'package:smarter_jxufe/features/materials/presentation/materials_screen.dart';
 import 'package:smarter_jxufe/features/qr_login/presentation/qr_login_viewmodel.dart';
+import 'package:smarter_jxufe/features/settings/data/bottom_nav_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/theme_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/window_bar_prefs.dart';
 import 'package:smarter_jxufe/features/settings/presentation/settings_screen.dart';
@@ -43,6 +53,16 @@ import 'package:smarter_jxufe/shared/services/notification_service.dart';
 /// → 后台刷新静默失败（快照永远不更新）。这里只做转发，实现仍在子库。
 @pragma('vm:entry-point')
 Future<void> homeWidgetBackgroundMain() => runHomeWidgetBackground();
+
+/// 学习通通知轮询入口（原生 headless FlutterEngine 用命名入口点调用）。
+///
+/// ⚠️ 与上面 `homeWidgetBackgroundMain` 同一条铁律：**命名入口点只能定义在
+/// root library**（本文件），定义在子库会得到「Could not resolve main entrypoint
+/// function.」→ 后台检查静默失效（用户会以为「学习通一直没新消息」）。
+/// 原生侧常量见 `android/.../notice/NoticePollJobService.kt` 的 `ENTRY_POINT`，
+/// 两处由 `test/chaoxing_notice_push_test.dart` 逐字钉住。这里只做转发。
+@pragma('vm:entry-point')
+Future<void> chaoxingNoticePollMain() => runChaoxingNoticePoll();
 
 /// MFA 兜底处理器注册（**组装根职责**，2026-09-20 · 架构审查 ⑦）。
 ///
@@ -83,7 +103,14 @@ void _installServiceScreens() {
     label: '数据一览',
   );
   registerServiceScreen(kServiceMaterials, () => const MaterialsScreen(), label: '材料库');
-  registerServiceScreen(kServiceSettings, () => const SettingsScreen(), label: '设置');
+  // ⚠ 用 `consumeOriginSlot`（不是写死 `slot: 'right'`）：设置页**不是只有底栏能进**，
+  // 首页宫格齿轮 / 标题栏齿轮也打开同一页 —— 那几条路不该点亮右圆钮。
+  // 认领式：底栏点它 → `_open` 记来源 → 本页认领 → 亮；从别处进 → 没人记 → 不亮。
+  registerServiceScreen(
+    kServiceSettings,
+    () => const BottomNavClaim(consumeOriginSlot: true, child: SettingsScreen()),
+    label: '设置',
+  );
   registerServiceScreen(kServiceIms, () => const ImsSplashScreen(), label: '教学信息服务');
   registerServiceScreen(
     kServiceComprehensive,
@@ -91,10 +118,48 @@ void _installServiceScreens() {
     label: '综合管理服务平台',
   );
   registerServiceScreen(kServiceDataCenter, () => const DataCenterScreen(), label: '数据中台');
-  // 侧栏底部固定区的「我的」（2026-10-09 五轮）：它和设置页一样既会被 push（宫格
-  // 视图的头像），也会被**内嵌**在右栏 —— 两种模式都不用特判：页面自己走
-  // `paneAppBar`，内嵌首路由时整条导航栏自动不画（见 §19）。
+  // ⚠ 2026-10-11 起侧栏底部**不再有**「我的」那行（用户：「把"我的"移入设置页顶部置顶
+  // 卡片」）—— 它现在的入口是**设置页顶部那张置顶卡**（点击 `dashboardPush` 到这里）。
+  // 仍然不特判：页面自己走 `paneAppBar`，内嵌首路由时整条导航栏自动不画（见 §19）。
   registerServiceScreen(kServiceStudentInfo, () => const StudentInfoScreen(), label: '我的');
+  // 侧栏底部固定区的「AI 助手」（2026-10-11）：从**顶部固定项**移到底部，
+  // 且**在右栏内嵌打开** —— 和「设置」同一条通道，所以这里注册它即可。
+  registerServiceScreen(kServiceAi, () => const AiChatScreen(), label: 'AI 助手');
+  // 移动端底部导航栏的两格（2026-10-11）：成绩与智慧江财。
+  // ⚠ 成绩走 IMS 宿主（`ImsSplashScreen(initialTab: grade)`）而不是裸 `GradesScreen`：
+  // 教务会话要先换票、失败还要有出路，宿主页已经在做这件事（§12）。
+  registerServiceScreen(
+    kServiceGrades,
+    () => const ImsSplashScreen(initialTab: ImsTab.grade),
+    label: '成绩',
+  );
+  registerServiceScreen(
+    kServiceEhall,
+    () => const EhallScreen(),
+    label: '智慧江财',
+  );
+}
+
+/// 移动端底部导航栏里**不属于跳转缝**的那几格（用户 2026-10-11：左圆钮默认 AI 功能）。
+///
+/// AI 助手不在服务目录的服务页集合里（它是「能查所有服务」的对话页，没有自己的
+/// 注册 id），所以走 [registerBottomNavAction]。底栏那边未注册就**根本不画这一格**
+/// （见 `bottom_nav_host.dart` 的 `_resolveOne`）。
+void _installBottomNav() {
+  registerBottomNavAction(kBottomNavAi, () {
+    final navigator = navigatorKey.currentState;
+    if (navigator == null) return;
+    navigator.push(
+      MaterialPageRoute<void>(
+        // ⚠ **必须传 slot**（2026-10-11 实测 · 用户报「左右圆没有正常变色」）：
+        // 圆钮的高亮靠「打开的那一页声明槽位」，而 AI 页原来一个声明都没有 →
+        // 它的路由上永远是空的 → `activeSlot` 恒 null → **左圆钮永远不亮**。
+        // `BottomNavHost._open` 已经先把来源槽位记进 controller 了，
+        // 这里只要让页面**认领**它（页面内部会 `BottomNavClaim(slot: …)`）。
+        builder: (_) => const AiChatScreen(slot: 'left'),
+      ),
+    );
+  });
 }
 
 /// 主题（浅色 / 深色 / 卡片语言 / 转场 / 字体）唯一出处 = `lib/design/app_theme.dart`。
@@ -114,6 +179,21 @@ void main() async {
     debugPrint('══╡ FlutterError ╞══════════════════════════════');
     debugPrint('Exception: ${details.exception}');
     debugPrint('Stack:\n${details.stack}');
+    // ⚠ 布局溢出这类错误的**真凶在「The relevant error-causing widget was…」那一段**，
+    // 而 `details.context` 对布局溢出**只有一句「during layout」**（实测 2026-10-11：
+    // 补了 `context` 之后日志仍然指不到行，还在为「overflowed by 21 pixels」猜是哪一页）。
+    // 真正带 `file:line` 的那串在 `informationCollector` 里（以及 `library` 指库），
+    // 所以要**自己遍历**打出来 —— 这才是「一眼看出哪一行」的那一条。
+    debugPrint('Context:\n${details.context}');
+    if (details.library != null) debugPrint('Library: ${details.library}');
+    final collector = details.informationCollector;
+    if (collector != null) {
+      final lines = <String>[];
+      for (final node in collector()) {
+        lines.add(node.toStringDeep().trimRight());
+      }
+      if (lines.isNotEmpty) debugPrint('真凶（informationCollector）:\n${lines.join('\n')}');
+    }
   };
   PlatformDispatcher.instance.onError = (error, stack) {
     debugPrint('══╡ PlatformDispatcher Error ╞═════════════════');
@@ -127,8 +207,15 @@ void main() async {
   // 桌面小组件：注册「点小组件唤起 App」的回调（冷启动的待处理路由由首页消费）。
   HomeWidgetLauncher.install();
 
+  // 学习通推送（桌面）：点托盘图标 → 原生已把窗口拉到前台，这里只负责跳页
+  // （与小组件共用同一张路由表，`chaoxing` 这条就是学习通主页）。
+  ChaoxingNoticeToastBridge.installClickHandler(
+    () => HomeWidgetLauncher.openRoute('chaoxing'),
+  );
+
   _installMfaFallback();
   _installServiceScreens();
+  _installBottomNav();
 
   // ── 外观偏好预热（深色模式适配，2026-09-16）──────────────────────────────
   // 必须在 `runApp` **之前**把用户选定的 ThemeMode 读出来，否则首帧会先按
@@ -139,12 +226,15 @@ void main() async {
   //
   // 窗口标题栏的两项偏好（三键风格 / 左右互换）同样要预热：标题栏是第一帧就画的
   // chrome，异步读盘会让它先按 Windows 风格 + 右侧三键画一次再跳一下。
+  // 底部导航栏的配置（哪几格 / 两颗圆钮放什么）也一样：底栏在第一帧就画。
   final themeModeStore = ThemeModeStore();
   final windowBarStore = WindowBarPrefsStore();
+  final bottomNavStore = BottomNavPrefsStore();
   try {
     await HiveInitializer.init();
     await themeModeStore.ensureLoaded();
     await windowBarStore.ensureLoaded();
+    await bottomNavStore.ensureLoaded();
   } catch (_) {}
 
   runApp(
@@ -152,6 +242,7 @@ void main() async {
       overrides: [
         themeModeStoreProvider.overrideWith((ref) => themeModeStore),
         windowBarPrefsProvider.overrideWith((ref) => windowBarStore),
+        bottomNavPrefsProvider.overrideWith((ref) => bottomNavStore),
       ],
       // `WindowSizeKeeper`：记住上次的窗口大小（用户 2026-10-10）。它挂在根上是为了
       // 收 `didChangeMetrics`（窗口尺寸一变就落盘），`restore()` 则在首帧之后把上次
@@ -176,7 +267,16 @@ void main() async {
 ///    （`restore` 走无 context 的 `openServiceScreenById`，没注册的记成不可回退）。
 void _installRouteHistory(WidgetRef ref) {
   final history = ref.read(routeHistoryProvider);
-  attachServiceNavigator(navigatorKey.currentState);
+  // ⚠⚠ **必须 post-frame**（2026-10-11 实测 · 用户报的「底栏按不动」的根因）：
+  // 在 `build` 里读 `navigatorKey.currentState` 时 Navigator **还没建**（首次 build）→
+  // 拿到 null 注进缝里 → `openServiceScreenById` 长期静默 false。
+  // 页面自己 push 的入口看不见（走 `Navigator.of(context)`），**只有跳转缝这条路会中招**
+  // —— 底栏正是只走缝，于是「点了完全没反应」。真机探针实测：
+  // `[缝] open(grades): 有构造器=true 有Navigator=false`。
+  // 兜底另有一道（`service_nav._resolveNavigator` 会回读全局 key），这里是**正解**。
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    attachServiceNavigator(navigatorKey.currentState);
+  });
   serviceNavHistoryRecorder = (id, label, canRestore) {
     history.record(
       RouteHistoryEntry(
@@ -188,8 +288,12 @@ void _installRouteHistory(WidgetRef ref) {
   };
 }
 
+/// 移动端底部导航栏的路由观察者接入见 `BottomNavRouteObserver.forRoot`
+/// （`core/navigation/bottom_nav_controller.dart`）：底栏在 Navigator **之上**、
+/// 拿不到「现在在哪一页」，高亮靠页面自己声明 + 那里喂的进栈 / 出栈事件。
 class SmarterJxUFE extends ConsumerWidget {
   const SmarterJxUFE({super.key});
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     // 用户选定的外观模式（跟随系统 / 浅色 / 深色），存在 Hive，已在 main() 预热。
@@ -200,7 +304,11 @@ class SmarterJxUFE extends ConsumerWidget {
     return MaterialApp(
       navigatorKey: navigatorKey,
       // 「从子页面返回即刷新」的路由观察者（见 lib/core/navigation/page_auto_refresh.dart）。
-      navigatorObservers: [appRouteObserver],
+      // 第二个是移动端底部导航栏的高亮记账（页面声明 → 底栏按路由栈取最上面那条）。
+      navigatorObservers: [
+        appRouteObserver,
+        BottomNavRouteObserver.forRoot(ref),
+      ],
       debugShowCheckedModeBanner: false,
       title: '智慧er江财',
       // 浅色 = 改动前逐值不变；深色 = A 中性深灰 + 亮红（用户 2026-09-16 拍板）。
@@ -213,8 +321,13 @@ class SmarterJxUFE extends ConsumerWidget {
       // 自绘窗口标题栏（隐藏系统标题栏后由应用自己画三键 / 拖动 / 贴靠）也挂在这里：
       // 它必须在 Navigator **之上** —— 任何页面、任何弹层下都要能关窗口。
       // 非 Windows 平台 `AppWindowChrome` 原样透传 child（系统标题栏还在）。
+      //
+      // `BottomNavHost` 同理（2026-10-11 移动端底部导航栏）：窄屏时把悬浮胶囊叠在
+      // **所有页面之上**，并把 controller 经 `BottomNavScope` 递给页面（高亮靠声明）。
       builder: (context, child) => AppWindowChrome(
-        child: AiFloatingBallHost(child: child ?? const SizedBox.shrink()),
+        child: BottomNavHost(
+          child: AiFloatingBallHost(child: child ?? const SizedBox.shrink()),
+        ),
       ),
       home: const SplashScreen(),
     );
