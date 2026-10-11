@@ -223,12 +223,14 @@ class HomeSidebarFooterRow extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
+                    // ⚠ 图标位**就是图标自己的边长**（[_hIconBox] = 18），
+                    // 不再套竖置那个"给头像留的 30" —— 否则左右各白 6（用户：「很不贴」）。
                     SizedBox(
-                      width: 30,
-                      height: 30,
+                      width: _hIconBox,
+                      height: _hIconBox,
                       child: Center(child: iconWidget),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: _hIconGap),
                     Flexible(
                       child: _VerticalLabel(
                         text: label,
@@ -313,7 +315,7 @@ class HomeSidebarFooterRow extends StatelessWidget {
     // （实测它让每格多出 14 宽），而 `_VerticalLabel` 里画出来也只是一个空行 ——
     // 纯浪费。取"非空白字符里最宽的那个"。
     final glyphs = label.characters.where((c) => c.trim().isNotEmpty).toList();
-    if (glyphs.isEmpty) return 30 + HomeSidebar.pillHorizontalPadding * 2;
+    if (glyphs.isEmpty) return _hIconBox + HomeSidebar.pillHorizontalPadding * 2;
     final style = TextStyle(
       fontSize: 13.5,
       // ⚠ 量宽只看字号（字重/颜色不影响），但保持同一份 `style` 更稳。
@@ -327,9 +329,25 @@ class HomeSidebarFooterRow extends StatelessWidget {
       )..layout();
       if (painter.width > widest) widest = painter.width;
     }
-    // 图标 30 + 缝 10 + 最宽的那个字 + 胶囊左右内边距。
-    return 30 + 10 + widest + HomeSidebar.pillHorizontalPadding * 2;
+    // ⚠⚠ **每一项都要贴住实际尺寸**（2026-10-11 · 用户：「感觉很不贴」）。
+    // 一开始这一格直接用竖置那套"图标位 30 + 缝 10"（那是给**头像外径 30** 定的），
+    // 而横置这两格装的是 **18 的图标** → 左右各白 6；缝 10 也偏大。
+    // 现在：图标位 = 图标本身 18、缝 2、文字列 = 最宽那个字，胶囊内边距仍用
+    // 全局那套 `pillHorizontalPadding 6`（保持一致，别再另立一套）。
+    return _hIconBox +
+        _hIconGap +
+        widest +
+        HomeSidebar.pillHorizontalPadding * 2;
   }
+
+  /// 横置时图标位的边长 —— **就是图标自己的 18**（不留额外白）。
+  ///
+  /// ⚠ 竖置那边是 30（要给**头像外径 30** 留位），横置这两格只有 18 的图标，
+  /// 照抄那个数就会左右各多出 6 的白（用户读到的就是「很不贴」）。
+  static const double _hIconBox = 18;
+
+  /// 横置时图标与文字之间的缝。
+  static const double _hIconGap = 2;
 }
 
 /// 左侧导航栏。
@@ -1775,6 +1793,9 @@ class _VerticalLabel extends StatelessWidget {
   /// 一行字大约占多高（字号 + 行距）。用来算"这一格放得下几个字"。
   static const double _lineHeight = 19;
 
+  /// 一个竖排字理论上最宽多少（只作**上限**，不是排版宽度）。
+  static const double _maxGlyphWidth = 16;
+
   @override
   Widget build(BuildContext context) {
     // ⚠⚠ **按可用高度自适应行数**，不写死"最多几个字"（2026-10-11 实测两次）：
@@ -1794,12 +1815,12 @@ class _VerticalLabel extends StatelessWidget {
         // 万一还算多了，裁掉比溢出好（那一格本来就只该露出一部分字）。
         // ⚠ **宽度也要夹**（2026-10-11 实测）：不夹的话这些 `Text` 会按自己的自然宽
         // 铺出去、**画到格子外面**（实测「AI 助手」那几个字落在 x≈1290，
-        // 而侧栏右边界只有 1091）—— 用户读到的就是「展开后文本显示不全」。
+        // 而侧栏右边界只有 1091）—— 用户读到的就是「展开后文字显示不全」。
         return ClipRect(
           child: SizedBox(
-            // 一个竖排字 ≈ 16 宽；给足 3 个字的余量，但**不许超过**父级给的宽。
+            // 上限 = 一个竖排字的宽 × 3；但**不许超过**父级给的宽。
             width: constraints.maxWidth.isFinite
-                ? (constraints.maxWidth).clamp(0.0, 16.0 * 3)
+                ? constraints.maxWidth.clamp(0.0, _maxGlyphWidth * 3)
                 : null,
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1810,7 +1831,12 @@ class _VerticalLabel extends StatelessWidget {
                     // 截断标记挂在**最后一个字**上，比多占一行省地方。
                     i == chars.length - 1 && clipped ? '${chars[i]}…' : chars[i],
                     style: style,
-                    textAlign: TextAlign.center,
+                    // ⚠⚠ **`start` 而不是 `center`**（2026-10-11 · 用户：「感觉很不贴」）：
+                    // 文字列比"最宽那个字"宽出来的那点白白（本格 45 − 内容 33.5 ≈ 11.5）
+                    // 如果居中，就会**左右各分一半** —— 画出来就是"文字飘在胶囊中间"。
+                    // 靠左对齐之后，白只在右侧一小条；外面那一层的 `Center` 会把
+                    // 整格（图标 + 文字）摆正。
+                    textAlign: TextAlign.start,
                   ),
               ],
             ),
