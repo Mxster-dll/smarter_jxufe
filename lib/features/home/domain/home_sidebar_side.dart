@@ -66,6 +66,21 @@ const double kSidebarCollapsedExtent = 40;
 /// 横置时没有对应的"固定长度"——长度就是窗口宽度（见 [sidebarExpandedLength]）。
 const double kSidebarExpandedWidth = 232;
 
+/// 侧栏展开时**横置**的高度（逻辑像素）。
+///
+/// ⚠ 比竖置的 232 大不少，且**不能再压**：横置时每一格是"图标 18 + 缝 2 + 逐字竖排的
+/// 文字"，竖排要**几行就是几十像素**。竖置那边一行的内高是
+/// `rowHeight 38 − pillVerticalInset 4×2 = 30`，装不下「图标 + 文字」→
+/// 会静默落进"只画图标"那一支（实测：横置下 `ROWCONSTRAINTS maxH=30.0`，
+/// 行文字整个不画，只剩分组标题）。
+/// 所以横置用自己的行高与轨道高（[kSidebarHorizontalRowHeight] / 本常量）。
+const double kSidebarHorizontalHeight = 300;
+
+/// 横置时**一行（一格）**的高度（逻辑像素）。
+///
+/// 内高 = 本值 − 上下各 4 ≈ 77，够放「图标 18 + 缝 2 + 竖排 3~4 字」。
+const double kSidebarHorizontalRowHeight = 85;
+
 /// 侧栏展开时沿**主排方向**占的长度。
 ///
 /// - 竖置：宽度 = [kSidebarExpandedWidth]（232）；

@@ -45,6 +45,7 @@ import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/card_frame.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_shadow.dart';
 import 'package:smarter_jxufe/features/home/domain/home_layout.dart';
+import 'package:smarter_jxufe/features/home/domain/home_sidebar_side.dart';
 import 'package:smarter_jxufe/features/home/presentation/home_service_catalog.dart';
 
 /// 概览行文案（也是它在侧栏里的 Key 后缀）。
@@ -138,6 +139,12 @@ class HomeSidebarFooterRow extends StatelessWidget {
   /// 现在由调用方把特征色传进来，两处终于同一套。
   final Color? iconColor;
 
+  /// 本行画在**横置的侧栏**里（图标在上、文字逐字竖排在下）。
+  ///
+  /// ⚠ 默认 false = 竖置那一套（图标在左、文字横排），**旧调用点逐值不变**。
+  /// 由 [HomeSidebar] 装配时按方向统一给，调用方（`home_screen.dart`）不用管。
+  final bool horizontal;
+
   const HomeSidebarFooterRow({
     super.key,
     required this.leading,
@@ -146,12 +153,14 @@ class HomeSidebarFooterRow extends StatelessWidget {
     this.selected = false,
     this.accent,
     this.iconColor,
+    this.horizontal = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final accentColor = accent ?? scheme.primary;
+    final horizontal = this.horizontal;
     // 图标色：显式给了就用它，否则跟随正文色（与改动前逐值一致 —— 旧调用点不受影响）。
     //
     // ⚠ 用 `IconTheme` 包住 `leading` 而不是让调用方自己给 `Icon(color:)`：
@@ -165,10 +174,16 @@ class HomeSidebarFooterRow extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Container(
-        height: HomeSidebar.footerRowHeight,
-        padding: const EdgeInsets.symmetric(
-          vertical: HomeSidebar.pillVerticalInset,
-        ),
+        // ⚠ 横置时这一格**不再吃固定行高** —— 它要跟着轨道高（细横轨 40 / 展开 232），
+        // 由外层 `Column(root).stretch` 给；竖置仍是那个 46。
+        height: horizontal ? null : HomeSidebar.footerRowHeight,
+        padding: horizontal
+            ? const EdgeInsets.symmetric(
+                horizontal: HomeSidebar.pillVerticalInset,
+              )
+            : const EdgeInsets.symmetric(
+                vertical: HomeSidebar.pillVerticalInset,
+              ),
         // ⚠ `AnimatedContainer`（与目录行的 `_rowShell` 同口径，见那边的注释）：
         // 底部固定区这两行的选中胶囊也要淡入淡出，不然"目录行会动、这两行瞬切"。
         child: AnimatedContainer(
@@ -179,15 +194,51 @@ class HomeSidebarFooterRow extends StatelessWidget {
             accentColor,
             selected: selected,
           ),
-          padding: const EdgeInsets.symmetric(
-            horizontal: HomeSidebar.pillHorizontalPadding,
-          ),
-          alignment: Alignment.centerLeft,
+          padding: horizontal
+              ? const EdgeInsets.symmetric(
+                  vertical: HomeSidebar.pillHorizontalPadding,
+                )
+              : const EdgeInsets.symmetric(
+                  horizontal: HomeSidebar.pillHorizontalPadding,
+                ),
+          alignment: horizontal ? Alignment.topCenter : Alignment.centerLeft,
           // ⚠ 与 [HomeSidebar._iconAndLabel] 同一口径（十二轮）：**判据是"本行此刻多宽"
-          // 而不是"侧栏收没收起"** —— 宽度补间期间会出现放不下「头像 30 + 缝 10」的帧，
-          // 那时只画头像，连缝一起收掉，任何宽度都不会溢出。
+          // 而不是"侧栏收没收起"** —— 宽度补间期间会出现放不下「图标 30 + 缝 10」的帧，
+          // 那时只画图标，连缝一起收掉，任何宽度都不会溢出。
           child: LayoutBuilder(
             builder: (context, constraints) {
+              // ⚠ 横置时这一格是**横排里的竖格**（2026-10-11）：图标在上、文字逐字竖排在下，
+              // 判据换成"本格此刻有多**高**"（与竖置的"有多宽"对称）。
+              if (horizontal) {
+                final room = constraints.maxHeight;
+                if (!room.isFinite || room < 30 + 2 + 24) {
+                  return Center(child: iconWidget);
+                }
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: 30,
+                      height: 30,
+                      child: Center(child: iconWidget),
+                    ),
+                    const SizedBox(height: 2),
+                    Flexible(
+                      child: _VerticalLabel(
+                        text: label,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          color: scheme.onSurface,
+                          fontWeight: selected
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              }
               final room = constraints.maxWidth;
               if (!room.isFinite || room < 30 + 10 + 24) return iconWidget;
               final labelWidth = (room - 30 - 10).clamp(0.0, double.infinity);
@@ -237,7 +288,20 @@ class HomeSidebarFooterRow extends StatelessWidget {
 class HomeSidebar extends StatefulWidget {
   final List<HomeServiceEntry> entries;
 
-  /// 栏宽（默认 [homeSidebarWidth]）。
+  /// 本栏**贴哪一边**（上 / 下 / 左 / 右）。
+  ///
+  /// 用户 2026-10-11：「我希望可以设置侧边栏的位置在上下左右，其中在上下时，
+  /// 文本改成竖向显示」。
+  ///
+  /// ⚠ **默认 [HomeSidebarSide.left]**：这是改造前的唯一形态，
+  /// 老调用点（含既有测试）不传也逐值不变。
+  ///
+  /// ⚠ 方向带来的差异**不在这里判**（`isHorizontal` / 谁是主排轴 / 文字竖不竖排 /
+  /// 收起缩哪条边），一律问 [HomeSidebarSide] —— 那些判据只写一份，见
+  /// `domain/home_sidebar_side.dart` 的文件头。
+  final HomeSidebarSide side;
+
+  /// 栏宽（默认 [homeSidebarWidth]）。**横置时按"长度"理解**。
   final double width;
 
   /// 当前选中的服务标题；`null` = 没选中目录条目（可能是概览，也可能是底部固定区
@@ -329,6 +393,7 @@ class HomeSidebar extends StatefulWidget {
   const HomeSidebar({
     super.key,
     required this.entries,
+    this.side = HomeSidebarSide.left,
     this.width = homeSidebarWidth,
     this.selectedTitle,
     this.overviewSelected,
@@ -634,6 +699,13 @@ class _HomeSidebarState extends State<HomeSidebar>
   /// 调用方给的是两行的 `Column`（见 `home_screen.dart`）—— 这里按 **child 下标**套锚点：
   /// 下标 0 = 我的、1 = 设置。万一将来底部区换了形状，最坏只是框飞的位置偏一点，不会崩。
   Widget _footerWithAnchors(Widget footer) {
+    // ⚠ **横置时固定区那几格要跟着竖排**（图标在上、文字逐字竖排在下）：
+    // 那由 [HomeSidebarFooterRow.horizontal] 表达，而调用方（`home_screen.dart`）
+    // 并不知道本栏贴哪一边 —— 所以在这里**就地补齐**（只补没给过的那些）。
+    // 语义与该字段的注释天然一致：它就是"画在横置侧栏里"。
+    if (widget.side.isHorizontal) {
+      footer = _withHorizontalRows(footer);
+    }
     if (footer is! Column) {
       // 不是 `Column`（旧调用点 / 测试里的自定义 footer）：整块套一个锚点，
       // 框仍然会飞向它，只是不区分是哪一行。
@@ -654,6 +726,39 @@ class _HomeSidebarState extends State<HomeSidebar>
             key: i == 0 ? _aiAnchor : _settingsAnchor,
             child: children[i],
           ),
+      ],
+    );
+  }
+
+  /// 把固定区里的 [HomeSidebarFooterRow] 打成"横置版"（`horizontal: true`）。
+  ///
+  /// ⚠ **不是 `Column` 的整块原样返回**（旧调用点 / 测试里的自定义 footer 不算数）；
+  /// 其余 child 也原样留着 —— 这个函数的职责只有一件事：给那几行补上方向。
+  Widget _withHorizontalRows(Widget footer) {
+    if (footer is! Column) return footer;
+    return Column(
+      key: footer.key,
+      mainAxisAlignment: footer.mainAxisAlignment,
+      crossAxisAlignment: footer.crossAxisAlignment,
+      mainAxisSize: footer.mainAxisSize,
+      textDirection: footer.textDirection,
+      verticalDirection: footer.verticalDirection,
+      textBaseline: footer.textBaseline,
+      children: [
+        for (final child in footer.children)
+          if (child is HomeSidebarFooterRow)
+            HomeSidebarFooterRow(
+              key: child.key,
+              leading: child.leading,
+              label: child.label,
+              onTap: child.onTap,
+              selected: child.selected,
+              accent: child.accent,
+              iconColor: child.iconColor,
+              horizontal: true,
+            )
+          else
+            child,
       ],
     );
   }
@@ -804,16 +909,25 @@ class _HomeSidebarState extends State<HomeSidebar>
     return Theme.of(context).colorScheme.primary;
   }
 
-  /// 此刻该画出来的**胶囊纵向位置与高度**（= [_rectNow] 的纵向部分）。
+  /// 此刻该画出来的胶囊矩形（见 [_rectNow]）。
   ///
-  /// ⚠ **只取纵向**：横向（左右退让 / 宽度）一律由 `Positioned` 的 `left`/`right`
-  /// 现拿这一帧的栏宽算 —— 收起侧栏时栏宽自己也在补间，而"量"出来的宽度永远是
-  /// **上一帧**的（实测：`_measure()` 在收起动画里一路读到 232，
-  /// 框纹丝不动地停在展开态宽度）。布局阶段拿到的宽度才是这一帧真正在用的那个。
-  ({double top, double height})? get _pillVertical {
+  /// ## ⚠ 两个方向**各取哪一对**（2026-10-11）
+  ///
+  /// - **竖置**：长度那一维取**纵向**（`top` / `height`）；横向（`left` / `right`）
+  ///   由 `Positioned` 现拿这一帧的栏宽算 —— 收起时栏宽自己也在补间，
+  ///   而"量"出来的宽度永远是**上一帧**的（实测：`_measure()` 在收起动画里一路读到
+  ///   232，框纹丝不动地停在展开态宽度）。布局阶段拿到的宽度才是这一帧真正在用的。
+  /// - **横置**：正好反过来 —— 长度取**横向**（`left` / `width`），
+  ///   上下内缩交给 `Positioned` 的 `top` / `bottom`（那两维是交叉轴、恒为 `pillInset`）。
+  ({double top, double left, double height, double width})? get _pillVertical {
     final rect = _rectNow;
     if (rect == null) return null;
-    return (top: rect.top, height: rect.height);
+    return (
+      top: rect.top,
+      left: rect.left,
+      height: rect.height,
+      width: rect.width,
+    );
   }
   /// 此刻该画出来的 accent（旧色 → 新色）。
   Color? get _currentAccent {
@@ -852,7 +966,21 @@ class _HomeSidebarState extends State<HomeSidebar>
       key: const Key('homeSidebar'),
       duration: HomeSidebar.collapseDuration,
       curve: Curves.easeOutCubic,
-      width: widget.collapsed ? HomeSidebar.collapsedWidth : widget.width,
+      // ⚠ **收起缩的是哪条边由方向决定**（用户 2026-10-11：「位置在上下左右」）：
+      // 竖置（贴左右）缩宽度、横置（贴上下）缩高度。判据只有 [HomeSidebarSide] 一处。
+      width: widget.side.isHorizontal
+          ? null
+          : (widget.collapsed
+                ? kSidebarCollapsedExtent
+                : widget.width),
+      height: widget.side.isHorizontal
+          ? (widget.collapsed
+                ? kSidebarCollapsedExtent
+                // ⚠ 横置用**自己的轨道高**，不是竖置那个 232：
+                // 横置每格要放"图标 + 逐字竖排的文字"，232 装不下 →
+                // 会静默落进"只画图标"那一支（见 [kSidebarHorizontalHeight] 的注释）。
+                : kSidebarHorizontalHeight)
+          : null,
       color: background,
       // ⚠ `Stack` 是为了那个**会飞的高亮框**（三十一轮）：它画在整栏之上、内容之下，
       // 位置由 `_rect` 给（本栏坐标系 → 滚动也跟着动，因为它量的是行的全局位置）。
@@ -863,165 +991,27 @@ class _HomeSidebarState extends State<HomeSidebar>
         // 所以行矩形减出来的就是本栏坐标系里的位置。
         key: _measureBarKey,
         children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-          // ⚠ 展开 / 收起那枚按钮 2026-10-09 起**只在标题栏**（用户：「我希望展开 / 收起
-          // 侧边栏的按钮放在标题栏」）：首页把它发布到 `WindowTitleBarActions.leading`，
-          // 侧栏这里整行撤掉 —— 不再需要那 36 高的工具行（它的唯一作用是给按钮占位、
-          // 免得收起 / 展开那一下整列跳动；按钮搬走后没有跳动可言）。
-          // `onToggleCollapsed` 参数保留：旧调用点 / 既有测试还在传（侧栏已经不用它了）。
-          // 服务列表：**只有它滚动**。
-          // ⚠ **不画滚动条**（用户 2026-10-09 十三轮：「我希望侧边栏滚动不显示滚动条」）：
-          // 桌面端的默认 `MaterialScrollBehavior` 会替每个滚动区套一层 `Scrollbar`
-          // （滚动时才显形），侧栏只有 232 宽、又贴着胶囊与卡片边，那条细线很扎眼。
-          // `ScrollConfiguration` 改的是**滚动区自己的行为**（鼠标滚轮 / 拖拽照旧），
-          // 不是全局开关。
-          Expanded(
-            // ⚠ **高亮框和滚动区关在同一个 `Stack` 里**（三十一轮 · 用户报「动画好奇怪」）：
-            // 框画在栏坐标系里，而下面还有一块**不滚动**的固定区 —— 选中行滚出可视区时，
-            // 量出来的 top 会落到滚动区之外，不裁就糊到底部那两行上。
-            // 关进 `Stack` + `ClipRect` 之后，它天然只出现在滚动区内，
-            // 且**不参与滚动内容布局**（只跟着量出来的 top 走，所以观感是"钉在行上"）。
-            child: Stack(
+          // ⚠ 主排轴由方向决定（2026-10-11）：竖置 = `Column`（本栏一列行）、
+          // 横置 = `Row`（本栏一行格）。`crossAxisAlignment.stretch` 两种都成立。
+          //
+          // ⚠ 竖置那一支仍写 `Column`、**不合并成一个 `Flex`**：默认路径保持
+          // "逐字一致"，回归时才好一眼看出是谁的锅。
+          if (widget.side.isHorizontal)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Positioned.fill(
-                  child: ScrollConfiguration(
-                    behavior: const _NoScrollbarBehavior(),
-                    // ⚠ **滚一下就要重新量**（真因之一）：行的全局位置随滚动变，
-                    // 不监听就变成"列表在滚、框钉在原地不动"。
-                    child: NotificationListener<ScrollNotification>(
-                      key: _measureScrollKey,
-                      onNotification: (notification) {
-                        // ⚠ **滚动时不能只靠"重新量"**（用户 2026-10-10 三十五轮：
-                        // 「滚动时…不能随着滚动立刻相应位置，而是慢慢变到目标位置」）：
-                        // 滚动通知是在 **reflow 之前**到的 —— 那一刻 `_measure()` 读到的
-                        // 还是**上一帧**的位置（实测：行已经到 784，量出来仍是 788，
-                        // 恒定落后一个滚动步长）。观感就是"糊在后面慢慢追"。
-                        //
-                        // 但这一帧的滚动**增量**是已知的，而"行在可视区里的 y"与
-                        // `pixels` **严格反向**（内容往上走多少，行就往上走多少）
-                        // → 直接按增量把框平移，当帧严丝合缝；
-                        // 再挂一次帧末的量测兜底（回弹 / 边界 / 累积误差）。
-                        if (notification is ScrollUpdateNotification) {
-                          final d = notification.scrollDelta ?? 0;
-                          if (d != 0) _shiftPill(-d);
-                        }
-                        WidgetsBinding.instance.addPostFrameCallback((_) {
-                          _retarget(animate: false);
-                        });
-                        return false;
-                      },
-                      child: ListView(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        children: [
-                          if (widget.onOverview != null)
-                            _overviewRow(context, scheme),
-                          // ⚠ **顶部固定项整段已撤**（2026-10-11）：那里从前只有
-                          // 「AI 助手」一条（2026-09-19「紧贴数据一览」），现在 AI 移到了
-                          // 底部固定区，`sidebarPinned` 标志位与
-                          // `homePinnedSidebarEntries` 一并删除（用户：「侧边栏顶部不留 AI 了」）。
-                          // 于是「数据一览」下面直接就是第一个分组标题
-                          // —— 那段说明「两行同高直接相接」的口径也随之失效。
-                          for (final group in HomeServiceGroup.values)
-                            ..._group(context, scheme, group),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                // 会飞的高亮框：**唯一一个**，画在滚动内容之上。
-                // ⚠ `IgnorePointer`：它只是观感，不许吃点击（行自己的 `InkWell` 照旧收事件）。
-                // ⚠ 纵向位置**相对滚动区**算（见 [_measure]）：这一层 Stack 的原点在滚动区
-                // 左上角。目标落在底部固定区时，量出来的 top 会**超出滚动区高度** ——
-                // 那正是我们要的：框往那个方向飞出去、被滚动区裁掉，交接给底部那一行
-                // 自己的高亮；而不是"啪"地整个消失（用户报的「位置会闪动」）。
-                //
-                // ⚠⚠ **`_geometrySettled`**（2026-10-11 二轮）：侧栏宽度补间的头一帧
-                // 先不画 —— 那时 `_pillVertical` 还是上一帧量到的旧几何，
-                // 画出来就会"错位一帧、下一帧弹回"，用户读到的正是「闪动一下」。
-                // 一行的选中胶囊是**行内**画的（与几何补间无关），照旧亮着，
-                // 所以这一帧不会显得"高亮整个没了"。
-                if (_pillVertical != null && _geometrySettled)
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: Stack(
-                        children: [
-                          Positioned(
-                            left: HomeSidebar.pillInset,
-                            right: HomeSidebar.pillInset,
-                            top: _pillVertical!.top,
-                            height: _pillVertical!.height,
-                            child: DecoratedBox(
-                              key: const Key('homeSidebarFlyingPill'),
-                              decoration: sidebarPillDecoration(
-                                context,
-                                _currentAccent ?? scheme.primary,
-                                selected: true,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                // ⚠ **没有阴影**（用户 2026-10-10 三十四轮：「算了，我希望改成不连接左右边界的
-                // 轻分割线，去除阴影」）—— 三十三轮那道"往上投的外阴影"整条撤掉，
-                // 连同它的挂载点一起。撤掉的原因有两层：① 用户明确不要了；
-                // ② 它天生难挂 —— 落在固定区矩形里会把「我的 / 设置」压暗
-                // （实测浅色 `#fafafa` → 暗带 `#cbcbcb…#f3f3f3`），挂在滚动区那层
-                // 又只能靠渐变近似，收益不值这个复杂度。
+                Expanded(child: _scrollCell(context, scheme)),
+                if (_footerCell(context) case final cell?) cell,
+              ],
+            )
+          else
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: _scrollCell(context, scheme)),
+                if (_footerCell(context) case final cell?) cell,
               ],
             ),
-          ),
-          // 底部固定区：不随列表滚动（超长服务列表也压不到它）。
-          // ⚠ **只在它上沿画一条"轻分割线"**（用户 2026-10-10：
-          // 三十二轮「我希望侧边栏底部固定部分要有一个顶部框线，但是不要有别的框线」→
-          // 三十三轮「除了上框线，还在在上边加一个外阴影」→
-          // **三十四轮（现行）「算了，我希望改成不连接左右边界的轻分割线，去除阴影」**）：
-          // 于是它从"左右顶满 + 带阴影的框线"改成**两侧留白的短分割线**，阴影去掉。
-          // 除了这一条，侧栏里**一条线都不许再加**：分组之间没有、
-          // 概览与教务系统之间没有（用户 2026-09-17 那条仍然有效）、左右与底部也不描边。
-          //
-          // 线色用 `AppColors.hairline`（**不是**裸 `outlineVariant.withValues(alpha: 0.6)`）：
-          // 2026-09-17 那次实测的坑 —— `outlineVariant` 在深色下**自带 alpha**
-          // （10% 白），`withValues` 是**替换**不是相乘，写成 0.6 会变成 60% 白，
-          // 在 #1A1A1A 上混出 `#A3A3A3` 那种刺眼的亮线（用户原话「太亮」）。
-          if (widget.footer != null) ...[
-            // ⚠ **不连接左右边界**：左右各退 [HomeSidebar.pillInset]，
-            // 与那两行高亮胶囊的左右边界对齐（不另立一套留白口径）。
-            // ⚠ 画在**内容之外**（`Column` 的兄弟节点）而不是叠在内容上：
-            // 它是"分隔"，不该吃掉固定区那 1px 的行高。
-            Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: HomeSidebar.pillInset,
-              ),
-              child: SizedBox(
-                key: const Key('homeSidebarFooterDivider'),
-                height: 1,
-                child: ColoredBox(color: AppColors.hairline(context)),
-              ),
-            ),
-            // ⚠ 那两行（[HomeSidebarFooterRow]）**不自带左右外边距** —— 缩进由这里给，
-            // 这样它们的圆角胶囊与目录行的胶囊**左右对齐**（十轮口径）。
-            // ⚠ 外面这层 `ClipRect` 是给**收起动画**用的：那 200ms 里文本还在画、
-            // 轨道已经收窄 → 不裁就是 `RenderFlex overflowed`（见 [body] 的注释）。
-            ClipRect(
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: HomeSidebar.pillInset,
-                ),
-                // ⚠ 底部那两行**自己归侧栏管**，可调用方给的是裸 `Column`
-                // （没有 key）—— 所以这里替它们套上测量锚点：**按 child 的顺序**
-                // （头像是「我的」、齿轮是「设置」，见 `home_screen.dart` 的装配口径）。
-                // 这样高亮框才能飞到它们身上（否则点这两行时框整个消失 =
-                // 用户报的「位置会闪动」）。
-                child: _footerWithAnchors(widget.footer!),
-              ),
-            ),
-          ],
-        ],
-          ),
         ],
       ),
     );
@@ -1034,6 +1024,184 @@ class _HomeSidebarState extends State<HomeSidebar>
       radius: widget.radius,
       shadow: widget.cardShadow,
       child: body,
+    );
+  }
+
+  /// 列表中要画的东西：概览行 + 各分组。
+  List<Widget> _listChildren(BuildContext context, ColorScheme scheme) => [
+    if (widget.onOverview != null) _overviewRow(context, scheme),
+    // ⚠ **顶部固定项整段已撤**（2026-10-11）：那里从前只有「AI 助手」一条
+    // （2026-09-19「紧贴数据一览」），现在 AI 移到了固定区，`sidebarPinned`
+    // 与 `homePinnedSidebarEntries` 一并删除（用户：「侧边栏顶部不留 AI 了」）。
+    for (final group in HomeServiceGroup.values)
+      ..._group(context, scheme, group),
+  ];
+
+  /// 滚动区（含那个**会飞的高亮框**）。
+  ///
+  /// ⚠ 高亮框和滚动区关在同一个 `Stack` 里（三十一轮 · 用户报「动画好奇怪」）：
+  /// 框画在本栏坐标系里，而固定区**不滚动** —— 选中行滚出可视区时，量出来的位置会
+  /// 落到滚动区之外，不裁就糊到固定区上。关进 `Stack` 之后它天然只出现在滚动区内。
+  ///
+  /// ⚠ **滚动方向随主排轴走**（2026-10-11）：竖置上下滚、横置左右滚。
+  /// ⚠ **不画滚动条**（用户 2026-10-09 十三轮：「我希望侧边栏滚动不显示滚动条」）。
+  Widget _scrollCell(BuildContext context, ColorScheme scheme) {
+    final horizontal = widget.side.isHorizontal;
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: ScrollConfiguration(
+            behavior: const _NoScrollbarBehavior(),
+            // ⚠ **滚一下就要重新量**（真因之一）：行的全局位置随滚动变，
+            // 不监听就变成"列表在滚、框钉在原地不动"。
+            child: NotificationListener<ScrollNotification>(
+              key: _measureScrollKey,
+              onNotification: (notification) {
+                // ⚠ **滚动时不能只靠"重新量"**（用户 2026-10-10 三十五轮：
+                // 「滚动时…不能随着滚动立刻相应位置，而是慢慢变到目标位置」）：
+                // 滚动通知是在 **reflow 之前**到的 —— 那一刻 `_measure()` 读到的
+                // 还是**上一帧**的位置（实测：行已经到 784，量出来仍是 788，
+                // 恒定落后一个滚动步长）。观感就是"糊在后面慢慢追"。
+                //
+                // 但这一帧的滚动**增量**是已知的，而"行在可视区里的位置"与 `pixels`
+                // **严格反向** → 直接按增量把框平移，当帧严丝合缝；
+                // 再挂一次帧末的量测兜底（回弹 / 边界 / 累积误差）。
+                if (notification is ScrollUpdateNotification) {
+                  final d = notification.scrollDelta ?? 0;
+                  if (d != 0) _shiftPill(-d);
+                }
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  _retarget(animate: false);
+                });
+                return false;
+              },
+              child: ListView(
+                scrollDirection: horizontal ? Axis.horizontal : Axis.vertical,
+                padding: horizontal
+                    ? const EdgeInsets.only(right: 12)
+                    : const EdgeInsets.only(bottom: 12),
+                children: [
+                  // ⚠ 横置时整条列表要**包成一行**（2026-10-11）：`ListView.children`
+                  // 恒为竖排，横置那一份自己包一层 `Row`，外面再套 `Center`
+                  // 让它垂直居中 —— 横栏里条目不该贴着上边。
+                  if (horizontal)
+                    Center(
+                      child: Row(children: _listChildren(context, scheme)),
+                    )
+                  else
+                    ..._listChildren(context, scheme),
+                ],
+              ),
+            ),
+          ),
+        ),
+        // 会飞的高亮框：**唯一一个**，画在滚动内容之上。
+        // ⚠ `IgnorePointer`：它只是观感，不许吃点击（行自己的 `InkWell` 照旧收事件）。
+        // ⚠ 目标落在固定区时，量出来的位置会**超出滚动区** —— 那正是我们要的：
+        // 框往那个方向飞出去、被滚动区裁掉，交接给固定区那一格自己的高亮；
+        // 而不是"啪"地整个消失（用户报的「位置会闪动」）。
+        //
+        // ⚠⚠ **`_geometrySettled`**（2026-10-11 二轮）：侧栏宽度补间的头一帧先不画 ——
+        // 那时位置还是上一帧量到的旧几何，画出来就会"错位一帧、下一帧弹回"，
+        // 用户读到的正是「闪动一下」。行内的选中胶囊照旧亮着，所以不会显得"高亮没了"。
+        if (_pillVertical != null && _geometrySettled)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: Stack(
+                children: [
+                  // ⚠⚠ **两条边必须跟着主排轴换**（2026-10-11 实测踩过）：
+                  // 框的"长度"那一维由 [_measure] 给（它量的是行的矩形、已按方向缩过），
+                  // 另一维是**交叉轴的内缩** —— 竖置时缩左右（`pillInset`）、
+                  // 横置时要缩**上下**。
+                  // 一开始把 `left/right` 写死成 `pillInset`，横置下框就拉成了
+                  // **整条滚动区的宽**（实测 `Rect.fromLTRB(4, 101, 1196, 131)` ——
+                  // 长 1192，而那一格只有 38 宽）。
+                  if (widget.side.isHorizontal)
+                    // ⚠ 交叉轴（高）取 [_measure] 算好的 `height`，**不要**写
+                    // `top: pillInset, bottom: pillInset` —— `Positioned.fill` 已经把
+                    // 四边都设成 0 了，再给 top/bottom 会被它盖掉，实测框高变成整条滚动区
+                    // （232−8=224），而那一格只有 38 高。
+                    Positioned(
+                      left: _pillVertical!.left,
+                      width: _pillVertical!.width,
+                      top: _pillVertical!.top,
+                      height: _pillVertical!.height,
+                      child: DecoratedBox(
+                        key: const Key('homeSidebarFlyingPill'),
+                        decoration: sidebarPillDecoration(
+                          context,
+                          _currentAccent ?? scheme.primary,
+                          selected: true,
+                        ),
+                      ),
+                    )
+                  else
+                    Positioned(
+                      left: HomeSidebar.pillInset,
+                      right: HomeSidebar.pillInset,
+                      top: _pillVertical!.top,
+                      height: _pillVertical!.height,
+                      child: DecoratedBox(
+                        key: const Key('homeSidebarFlyingPill'),
+                        decoration: sidebarPillDecoration(
+                          context,
+                          _currentAccent ?? scheme.primary,
+                          selected: true,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// 固定区那一格（分隔线 + 那几行），`widget.footer` 为 null 时返回 null。
+  ///
+  /// ⚠ **只在内容区与固定区之间画一条"轻分割线"**（用户 2026-10-10 三十四轮：
+  /// 「算了，我希望改成不连接左右边界的轻分割线，去除阴影」）——
+  /// 两侧各退 [HomeSidebar.pillInset]，与高亮胶囊的边界对齐；除此之外侧栏里
+  /// **一条线都不许再加**。
+  /// ⚠ 线色用 `AppColors.hairline`（**不是**裸 `outlineVariant.withValues`）：
+  /// `outlineVariant` 深色下自带 alpha（10% 白），`withValues` 是**替换**不是相乘，
+  /// 写 0.6 会变成 60% 白、在 `#1A1A1A` 上混出刺眼的亮线（用户原话「太亮」）。
+  Widget? _footerCell(BuildContext context) {
+    final footer = widget.footer;
+    if (footer == null) return null;
+    final horizontal = widget.side.isHorizontal;
+    // ⚠ 方向化：竖置是**上面一条横线**，横置要变成**侧边一条竖线**
+    // —— 线是"内容区与固定区的分界"，跟着主排轴走。
+    final inset = horizontal
+        ? const EdgeInsets.symmetric(vertical: HomeSidebar.pillInset)
+        : const EdgeInsets.symmetric(horizontal: HomeSidebar.pillInset);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: inset,
+          child: SizedBox(
+            key: const Key('homeSidebarFooterDivider'),
+            width: horizontal ? 1 : null,
+            height: horizontal ? null : 1,
+            child: ColoredBox(color: AppColors.hairline(context)),
+          ),
+        ),
+        // ⚠ 外面这层 `ClipRect` 是给**收起动画**用的：那 200ms 里文本还在画、
+        // 轨道已经收窄 → 不裁就是 `RenderFlex overflowed`。
+        ClipRect(
+          child: Padding(
+            padding: inset,
+            // ⚠ 固定区那几行**自己归侧栏管**，可调用方给的是裸 `Column` / `Row`
+            // （没有 key）—— 所以这里替它们套上测量锚点：**按 child 的顺序**。
+            // 这样高亮框才能飞到它们身上（否则点这几行时框整个消失 =
+            // 用户报的「位置会闪动」）。
+            child: _footerWithAnchors(footer),
+          ),
+        ),
+      ],
     );
   }
 
@@ -1076,6 +1244,31 @@ class _HomeSidebarState extends State<HomeSidebar>
     // 分组里就是该组要画的全部条目。留着这段过滤会是死代码。
     final items = homeServiceEntriesInGroup(widget.entries, group);
     if (items.isEmpty) return const [];
+    // ⚠ **横置时分组是"一段"而不是"一节"**（2026-10-11）：竖置是"标题压着一列行"，
+    // 横置要变成"一格竖排标题 + 横着排开的行"。两条分支都在这里判一次，
+    // 别把方向判据散到 `_row` / `_rowShell` 里去。
+    if (widget.side.isHorizontal) {
+      return [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Center(
+            child: widget.collapsed
+                // 收起（细横轨）时标题换成一小段留白，与竖置那条"同宽分隔线"同义。
+                ? const SizedBox(key: Key('homeSidebarGroupRule'), width: 1, height: 18)
+                : _VerticalLabel(
+                    text: group.title,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.4,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+          ),
+        ),
+        for (final item in items) _row(context, item),
+      ];
+    }
     return [
       // 分组标题：**收起时不画文字**，改成一条与图标同宽的分隔线 ——
       // 既保住「这里换了一组」这个信息，又不会在 40 宽的轨道里换行 / 溢出。
@@ -1170,15 +1363,40 @@ class _HomeSidebarState extends State<HomeSidebar>
       height: iconSize,
       child: FittedBox(fit: BoxFit.contain, child: icon),
     );
+    final style = TextStyle(
+      fontSize: 13.5,
+      color: scheme.onSurface,
+      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+    );
+    // ⚠ **横置时这一对要竖过来**（2026-10-11）：图标在上、文字**逐字竖排**在下
+    // （用户：「在上下时，文本改成竖向显示」）。
+    // ⚠ 判据是"本格此刻有多**高**"（与竖置那边"有多宽"对称）：收起动画的中途
+    // 会出现 `room = 20` 那种帧，放不下就只画图标 —— 与竖置那条完全同一套口径，
+    // 免得两个方向各有一套"什么时候丢文字"的规则。
+    if (widget.side.isHorizontal) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final room = constraints.maxHeight;
+          if (!room.isFinite || room < iconSize + 2 + minLabelWidth) {
+            return Center(child: iconBox);
+          }
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              iconBox,
+              const SizedBox(height: 2),
+              Flexible(child: _VerticalLabel(text: label, style: style)),
+            ],
+          );
+        },
+      );
+    }
     final text = Text(
       label,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-        fontSize: 13.5,
-        color: scheme.onSurface,
-        fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-      ),
+      style: style,
     );
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1226,7 +1444,11 @@ class _HomeSidebarState extends State<HomeSidebar>
     required Widget child,
   }) {
     return Container(
-      height: HomeSidebar.rowHeight,
+      // ⚠ 横置有**自己的行高**（[kSidebarHorizontalRowHeight]）：那一维要放
+      // "图标 18 + 缝 2 + 逐字竖排的文字"，38 装不下（见该常量的注释）。
+      height: widget.side.isHorizontal
+          ? kSidebarHorizontalRowHeight
+          : HomeSidebar.rowHeight,
       padding: EdgeInsets.symmetric(
         horizontal: HomeSidebar.pillInset,
         vertical: HomeSidebar.pillVerticalInset,
@@ -1248,6 +1470,63 @@ class _HomeSidebarState extends State<HomeSidebar>
         alignment: Alignment.centerLeft,
         child: child,
       ),
+    );
+  }
+}
+
+/// **逐字竖排**的文字（侧栏横置时用）。
+///
+/// 用户 2026-10-11：「我希望可以设置侧边栏的位置在上下左右，其中在上下时，
+/// 文本改成竖向显示」。
+///
+/// 竖排取**中文的天然读法**：一个字一行（「课程」→ 课在上、程在下），
+/// 而不是把整行文字旋转 90°（那样得歪头看，中文项目里几乎不这么做）。
+/// `Column` + 每字一个 `Text` 就够 —— 字形不侧躺、字距也不用手调。
+///
+/// ⚠ 逐字拆只对**中日韩**合适；拉丁字母会变成一列单字母（"AI" 还能读，
+/// "JP" 这种缩写就读不出来了）。本项目侧栏文案本来就是中文标题，故固定按字拆。
+class _VerticalLabel extends StatelessWidget {
+  const _VerticalLabel({required this.text, required this.style});
+
+  final String text;
+  final TextStyle style;
+
+  /// 一行字大约占多高（字号 + 行距）。用来算"这一格放得下几个字"。
+  static const double _lineHeight = 19;
+
+  @override
+  Widget build(BuildContext context) {
+    // ⚠⚠ **按可用高度自适应行数**，不写死"最多几个字"（2026-10-11 实测两次）：
+    // 写死 3 字时，那一格给文字的高只剩 **44.5**（行高 85 − 图标 18 − 缝 2 −
+    // 上下内缩 8 − 胶囊内留白 12），3 行要 ~57 → `RenderFlex overflowed by 13 pixels`。
+    // 而"剩多少"取决于方向、行高、有没有图标…**提前算不准**，索性问布局要。
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final room = constraints.maxHeight;
+        // 量不到上限（无界）时按 3 行画；否则按放得下的行数（至少 1 行）。
+        final fit = room.isFinite
+            ? (room / _lineHeight).floor().clamp(1, 8)
+            : 3;
+        final chars = text.characters.take(fit).toList();
+        final clipped = text.characters.length > chars.length;
+        // ⚠ 外面这层 `ClipRect` 是第二道保险：`Column` 的自然高度**不服从**父级上限，
+        // 万一还算多了，裁掉比溢出好（那一格本来就只该露出一部分字）。
+        return ClipRect(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (var i = 0; i < chars.length; i++)
+                Text(
+                  // 截断标记挂在**最后一个字**上，比多占一行省地方。
+                  i == chars.length - 1 && clipped ? '${chars[i]}…' : chars[i],
+                  style: style,
+                  textAlign: TextAlign.center,
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

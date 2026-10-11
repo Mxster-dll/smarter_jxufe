@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/card_frame.dart';
 import 'package:smarter_jxufe/features/home/domain/home_layout.dart';
+import 'package:smarter_jxufe/features/home/domain/home_sidebar_side.dart';
 import 'package:smarter_jxufe/features/home/presentation/home_service_catalog.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
@@ -82,10 +83,29 @@ void main() {
     bool settingsSelected = false,
     Color? aiAccent,
     Color? settingsAccent,
+    // 本栏贴哪一边（2026-10-11：上 / 下 / 左 / 右）。
+    HomeSidebarSide side = HomeSidebarSide.left,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    Widget _bar() => HomeSidebar(
+      entries: entries,
+      side: side,
+      card: card,
+      radius: radius,
+      cardShadow: cardShadow,
+      collapsed: collapsed,
+      onToggleCollapsed: onToggleCollapsed,
+      selectedTitle: selectedTitle,
+      footerSelected: footerSelected,
+      settingsSelected: settingsSelected,
+      aiAccent: aiAccent,
+      settingsAccent: settingsAccent,
+      onSelect: onSelect,
+      onOverview: onOverview,
+      footer: footer,
+    );
     await tester.pumpWidget(
       MaterialApp(
         // ⚠ 默认不传 theme（旧用例的逐像素口径不变）；要验"深色下的取值"时显式给亮度 ——
@@ -99,26 +119,24 @@ void main() {
                   // 这里显式对齐，免得守卫量到"假亮度"。
                   .copyWith(brightness: brightness),
         home: Scaffold(
-          body: Row(
-            children: [
-              HomeSidebar(
-                entries: entries,
-                card: card,
-                radius: radius,
-                cardShadow: cardShadow,
-                collapsed: collapsed,
-                onToggleCollapsed: onToggleCollapsed,
-                selectedTitle: selectedTitle,
-                footerSelected: footerSelected,
-                settingsSelected: settingsSelected,
-                aiAccent: aiAccent,
-                settingsAccent: settingsAccent,
-                onSelect: onSelect,
-                onOverview: onOverview,
-                footer: footer,
-              ),
-            ],
-          ),
+          // ⚠ 外层容器按方向给：竖置用 `Row`（侧栏在左/右，要有限宽），
+          // 横置用 `Column`（侧栏在上/下，要有限高）—— 否则横置那支会被
+          // 无界高度撑出 `RenderFlex` 断言（实测踩过）。
+          body: side.isHorizontal
+              ? Column(
+                  children: [
+                    if (side == HomeSidebarSide.top) _bar(),
+                    const Expanded(child: SizedBox()),
+                    if (side == HomeSidebarSide.bottom) _bar(),
+                  ],
+                )
+              : Row(
+                  children: [
+                    if (side == HomeSidebarSide.left) _bar(),
+                    const Expanded(child: SizedBox()),
+                    if (side == HomeSidebarSide.right) _bar(),
+                  ],
+                ),
         ),
       ),
     );
@@ -128,6 +146,140 @@ void main() {
     // （实测踩过：只 `pumpWidget` 不 `pump` 就会）。
     await tester.pump();
   }
+
+  // ---------------------------------------------------------------------------
+  // 侧栏**贴哪一边**（用户 2026-10-11：「我希望可以设置侧边栏的位置在上下左右，
+  // 其中在上下时，文本改成竖向显示」）。
+  //
+  // 四向的差异全部由 `domain/home_sidebar_side.dart` 判一次；这里钉的是**渲染真的照做了**：
+  // 横置时主排轴变成水平、收起缩的是高、高亮框的长度那一维跟着换、文字逐字竖排。
+  // ---------------------------------------------------------------------------
+  group('侧栏四向（上下左右）', () {
+    testWidgets('★ 横置：栏铺满宽、收起缩的是**高**（竖置缩宽，逐值不变）', (tester) async {
+      for (final side in HomeSidebarSide.values) {
+        final where = '（${side.name}）';
+        await pumpSidebar(
+          tester,
+          stubEntries(),
+          side: side,
+          selectedTitle: '课程',
+          onOverview: () {},
+        );
+        await tester.pumpAndSettle();
+        final expanded = tester.getSize(find.byKey(const Key('homeSidebar')));
+
+        if (side.isHorizontal) {
+          expect(
+            expanded.width,
+            1200,
+            reason: '横置要**铺满窗口宽**（一条横栏没理由只占一半）$where',
+          );
+          expect(
+            expanded.height,
+            kSidebarHorizontalHeight,
+            reason: '横置用**自己的轨道高**（每格要放"图标 + 逐字竖排的文字"）$where',
+          );
+        } else {
+          expect(expanded.width, homeSidebarWidth, reason: '竖置宽度仍是 232$where');
+          expect(expanded.height, 900, reason: '竖置高度撑满外层$where');
+        }
+
+        await pumpSidebar(
+          tester,
+          stubEntries(),
+          side: side,
+          selectedTitle: '课程',
+          collapsed: true,
+          onOverview: () {},
+        );
+        await tester.pumpAndSettle();
+        final collapsed = tester.getSize(find.byKey(const Key('homeSidebar')));
+        if (side.isHorizontal) {
+          expect(collapsed.height, kSidebarCollapsedExtent, reason: '★ 横置收起要缩**高**$where');
+          expect(collapsed.width, 1200, reason: '横置收起不该改宽$where');
+        } else {
+          expect(collapsed.width, kSidebarCollapsedExtent, reason: '★ 竖置收起要缩**宽**$where');
+          expect(collapsed.height, 900, reason: '竖置收起不该改高$where');
+        }
+      }
+    });
+
+    testWidgets('★ 横置：高亮框跟着那一格走（主轴贴合 + 框含于格内）', (tester) async {
+      // ⚠ 横置时"长度"那一维从纵向换成横向 —— 高亮框那套几何是**按纵向量**的，
+      // 不跟着换就会拉成整条滚动区（实测 `Rect.fromLTRB(4, 101, 1196, 131)`，长 1192，
+      // 而那一格只有 38）。
+      for (final side in [HomeSidebarSide.top, HomeSidebarSide.bottom]) {
+        await pumpSidebar(
+          tester,
+          stubEntries(),
+          side: side,
+          selectedTitle: '课程',
+          onOverview: () {},
+        );
+        await tester.pumpAndSettle();
+        final where = '（${side.name}）';
+        final row = tester.getRect(find.byKey(const Key('homeSidebarItem-课程')));
+        final pill = tester.getRect(find.byKey(const Key('homeSidebarFlyingPill')));
+
+        expect(
+          pill.left - row.left - HomeSidebar.pillInset,
+          closeTo(0, 0.5),
+          reason: '★ 横置：框的左缘要贴合那一格（主轴）$where',
+        );
+        expect(
+          pill.width,
+          closeTo(row.width - HomeSidebar.pillInset * 2, 0.5),
+          reason: '★ 框的**长度**要跟那一格一样（实测 ${pill.width} vs 格 ${row.width}）$where',
+        );
+        expect(
+          pill.top >= row.top - 0.5 && pill.bottom <= row.bottom + 0.5,
+          isTrue,
+          reason: '★ 框要整个落在那一格里面（交叉轴不许拉成整条滚动区）'
+              '—— 实测 框=$pill 格=$row$where',
+        );
+      }
+    });
+
+    testWidgets('★ 横置：分组标题与行文字**逐字竖排**（竖置仍是整串横排）', (tester) async {
+      await pumpSidebar(
+        tester,
+        stubEntries(),
+        side: HomeSidebarSide.top,
+        onOverview: () {},
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('课'), findsWidgets, reason: '★ 横置要逐字竖排：「课」自成一个 Text');
+      expect(find.text('程'), findsWidgets, reason: '★ 横置要逐字竖排：「程」自成一个 Text');
+      expect(
+        find.text('课程'),
+        findsNothing,
+        reason: '★ 横置下**不许**再整串横排（那就是没竖排）',
+      );
+      final a = tester.getRect(find.text('课').first);
+      final b = tester.getRect(find.text('程').first);
+      expect(
+        b.top,
+        greaterThan(a.top),
+        reason: '★ 「程」要排在「课」**下面**（竖排），实测 课=$a 程=$b',
+      );
+      expect(
+        (b.left - a.left).abs(),
+        lessThan(2),
+        reason: '★ 两个字要**对齐同一列**',
+      );
+
+      // 竖置那一份仍是整串横排（回归：别把默认形态也改成竖排）。
+      await pumpSidebar(
+        tester,
+        stubEntries(),
+        side: HomeSidebarSide.left,
+        onOverview: () {},
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('课程'), findsWidgets, reason: '竖置仍是整串横排');
+      expect(find.text('课'), findsNothing, reason: '竖置**不许**逐字拆');
+    });
+  });
 
   // ---------------------------------------------------------------------------
   // 「侧栏顶部不再有固定项」（2026-10-11 · 用户原话：
