@@ -19,6 +19,7 @@ import 'package:smarter_jxufe/features/home/data/home_layout_prefs.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_gap.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_style.dart';
 import 'package:smarter_jxufe/features/home/domain/home_layout.dart';
+import 'package:smarter_jxufe/features/home/domain/home_sidebar_side.dart';
 import 'package:smarter_jxufe/features/home/presentation/dashboard_panel.dart';
 import 'package:smarter_jxufe/features/home/presentation/home_detail_pane.dart';
 import 'package:smarter_jxufe/features/home/presentation/home_service_catalog.dart';
@@ -178,6 +179,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     cardRadius,
                     layoutStore.sidebarCardShadow,
                     layoutStore.contentCardShadow,
+                    // 侧栏贴哪一边（用户 2026-10-11：「位置在上下左右」）。
+                    layoutStore.sidebarSide,
                   )
                 // 宫格视图 = 窄屏唯一的形态：声明「我在底栏的主页这一格上」。
                 // （侧栏视图不声明 —— 那时底栏本来就不显示，见 `bottomNavVisibleFor`。）
@@ -276,6 +279,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     double cardRadius,
     bool sidebarCardShadow,
     bool contentCardShadow,
+    HomeSidebarSide side,
   ) {
     final footer = _selectedFooter;
     final selected = footer == null ? _selectedEntry(entries) : null;
@@ -283,7 +287,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     // 用它们自己的名字当 id（与目录标题天然不会撞）。
     final paneKey =
         footer?.name ?? selected?.title ?? homeSidebarOverviewTitle;
-    final collapsed = _sidebarManual ?? _autoCollapsedNow;
     final sidebarCard = cardStyle.sidebarIsCard;
     final contentCard = cardStyle.contentIsCard;
     // 间距口径：卡片↔卡片 = a、卡片↔窗口左/右/底边 = a（十七轮起同值；顶边贴标题栏不受限）。
@@ -293,9 +296,119 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       // 「我希望卡片后露出来的窗口背景色要与标题栏一致」）—— 之前露的是页面底，
       // 深色下它就是 #121212、比标题栏 #1A1A1A 更深，卡片四周会有一圈突兀的深带子。
       visible: sidebarCard || contentCard,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+      child: _sidebarLayout(
+        context,
+        side: side,
+        gap: gap,
+        sidebarCard: sidebarCard,
+        contentCard: contentCard,
+        sidebar: _buildSidebar(
+          context,
+          entries,
+          cardRadius,
+          sidebarCardShadow,
+          sidebarCard,
+          side,
+        ),
+        content: Padding(
+          // 内容区贴窗口那两侧的 `a`（方向化见 [_sidebarLayout]）。
+          padding: EdgeInsets.only(
+            right: side.isTrailing ? (contentCard ? gap.edge : 0) : 0,
+            bottom: side.isTrailing ? (contentCard ? gap.edge : 0) : 0,
+            left: side.isTrailing ? 0 : (contentCard ? gap.edge : 0),
+            top: side.isTrailing ? 0 : (contentCard ? gap.edge : 0),
+          ),
+          child: CardFrame(
+            card: contentCard,
+            radius: cardRadius,
+            // 内容卡片的阴影：**可关**（用户 2026-10-10 三十六轮
+            // 「我希望侧边栏内容卡片的阴影是可选」，默认关）。
+            shadow: contentCardShadow,
+            // 滑入的内容按卡片的圆角裁掉（内嵌页的 Scaffold 会自己铺满整块）。
+            child: _paneSwitcher(
+              paneKey: paneKey,
+              footer: footer,
+              selected: selected,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 主排轴：侧栏 + 那道缝 + 内容区（**方向化** —— 用户 2026-10-11：
+  /// 「我希望可以设置侧边栏的位置在上下左右」）。
+  ///
+  /// 竖置（贴左右）= 改造前那套 `Row`；横置（贴上下）= `Column`。
+  /// 谁排前面由 [HomeSidebarSide.isTrailing] 决定（右 / 下 → 侧栏在后）。
+  ///
+  /// ## 间距账（与 `cardGapMetricsOf` 同一套 `a`，只是换了条边）
+  ///
+  /// | 谁 | 留哪条边 | 判据 |
+  /// |---|---|---|
+  /// | 侧栏贴窗口那侧 | **a**（左/右/上/下，看贴哪边） | 侧栏是卡片（**收起也留**） |
+  /// | 侧栏另一条横向边（底/顶） | **a**，与内容卡同值 | 同上 |
+  /// | 两块之间 | **a**（两块都是卡片），否则 1px 占位 | 两块都是卡片 |
+  /// | 内容区贴窗口那侧 | **a** | 内容区是卡片 |
+  ///
+  /// ⚠ 「侧栏另一条边也要留」是用户 2026-10-09 二十三轮的教训（当时只留了左边 →
+  /// 侧栏卡片一路铺到窗口底边、和内容卡**下边不齐**，被读成"没应用间距设置"）。
+  /// 方向化之后这条仍然成立：竖置留**下**边、横置留**另一条侧边**。
+  Widget _sidebarLayout(
+    BuildContext context, {
+    required HomeSidebarSide side,
+    required CardGapMetrics gap,
+    required bool sidebarCard,
+    required bool contentCard,
+    required Widget sidebar,
+    required Widget content,
+  }) {
+    final horizontal = side.isHorizontal;
+    final sidebarPadding = EdgeInsets.only(
+      left: sidebarCard ? gap.edge : 0,
+      right: sidebarCard ? gap.edge : 0,
+      top: sidebarCard ? gap.edge : 0,
+      bottom: sidebarCard ? gap.edge : 0,
+    );
+    final gapSize = sidebarCard && contentCard ? gap.between : 1.0;
+    return Flex(
+      direction: horizontal ? Axis.vertical : Axis.horizontal,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!side.isTrailing) ...[
+          AnimatedPadding(
+            duration: CardFrame.duration,
+            curve: Curves.easeOutCubic,
+            padding: sidebarPadding,
+            child: sidebar,
+          ),
+          _gapSpacer(horizontal: horizontal, size: gapSize),
+        ],
+        Expanded(child: content),
+        if (side.isTrailing) ...[
+          _gapSpacer(horizontal: horizontal, size: gapSize),
+          AnimatedPadding(
+            duration: CardFrame.duration,
+            curve: Curves.easeOutCubic,
+            padding: sidebarPadding,
+            child: sidebar,
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// 两块之间那道缝。
+  ///
+  /// ⚠ **宽度仍是 1 也不能删掉这个间隔件**（`AnimatedContainer` 的补间要有落点），
+  /// 方向化后改成沿主排轴取 size（竖置是宽、横置是高）。
+  Widget _gapSpacer({required bool horizontal, required double size}) =>
+      AnimatedContainer(
+        duration: CardFrame.duration,
+        curve: Curves.easeOutCubic,
+        width: horizontal ? null : size,
+        height: horizontal ? size : null,
+      );
           // 侧栏那一侧：**左边 + 下边**（贴窗口）由这里留；右边（贴内容卡）由下面那个
           // 间隔件留；**顶边不留**（贴标题栏，见下面那条口径）。
           // ⚠ 判据只看「**侧栏是不是卡片**」——收起与否**都要留**（用户 2026-10-09 十八轮：
@@ -306,17 +419,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           //
           // ⚠⚠ **下边必须有**（用户 2026-10-09 二十三轮：「侧边栏以卡片形式显示时，距离
           // 页面底部太近，似乎没有应用设置里的卡片间距设置」）：二十二轮之前这里只有
-          // `left`，于是侧栏卡片一路铺到窗口底边、和右边那张内容卡**不齐**（右卡有
-          // `bottom: a`）—— 用户读到的就是"没应用间距设置"。左右两张卡的下边必须同值。
-          AnimatedPadding(
-            duration: CardFrame.duration,
-            curve: Curves.easeOutCubic,
-            padding: EdgeInsets.only(
-              left: sidebarCard ? gap.edge : 0,
-              bottom: sidebarCard ? gap.edge : 0,
-            ),
-            child: HomeSidebar(
+  /// 侧栏本体（方向 / 卡片 / 高亮强调色都在这里接线）。
+  ///
+  /// ⚠ 外边距**不在这里留** —— 由 [_sidebarLayout] 那层 `AnimatedPadding` 按方向给，
+  /// 这样"贴窗口那侧的 a"与"另一条边的 a"只有一处口径。
+  Widget _buildSidebar(
+    BuildContext context,
+    List<HomeServiceEntry> entries,
+    double cardRadius,
+    bool sidebarCardShadow,
+    bool sidebarCard,
+    HomeSidebarSide side,
+  ) {
+    final footer = _selectedFooter;
+    final selected = footer == null ? _selectedEntry(entries) : null;
+    final collapsed = _sidebarManual ?? _autoCollapsedNow;
+    return HomeSidebar(
               entries: entries,
+              side: side,
               // ⚠ **卡片形态与"收没收起"无关**（十八轮改）：收起后那条窄轨**仍然是卡片**
               // （圆角 / 描边都在），只是变窄了。所以这里不再带 `&& !collapsed`。
               card: sidebarCard,
@@ -405,56 +525,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   ),
                 ],
               ),
-            ),
-          ),
-          // 两块之间：**两块都是卡片** → 一道 **a** 宽的透明缝；否则是 1px 的空隙
-          // （**不画分割线** —— 十三轮撤掉了那道 `VerticalDivider`：侧栏本来就是另一档
-          // 底色（通栏 = `surfaceContainerLow` / 卡片 = 卡片色），分界靠色差就够）。
-          // ⚠ 判据只看「**两块是不是卡片**」——**侧栏收起与否都不改这道缝**
-          // （用户 2026-10-09 十九轮：「我希望收起之后与右侧卡片的间距不要变」）：
-          // 收起后窄轨仍然是卡片（十八轮），它和内容卡之间当然还是同一个 `a`。
-          // ⚠ 只有一侧是卡片时才不留缝：留了也只会白出一条带子（另一侧没有「卡片边」
-          // 要跟它分开）。
-          // 宽度仍是 1（不能直接删掉这个间隔件）：`AnimatedContainer` 的补间要有落点。
-          AnimatedContainer(
-            duration: CardFrame.duration,
-            curve: Curves.easeOutCubic,
-            width: sidebarCard && contentCard ? gap.between : 1,
-          ),
-          // 右栏：右边 / 底边的 `a` 由下面那层 `AnimatedPadding` 留。
-          Expanded(
-            // ⚠⚠ **卡片层必须在 `AnimatedSwitcher` 外面**（用户 2026-10-09 二十一轮：
-            // 「为什么现在点击切换页面，会导致整个右侧内容卡片出现位置的水平闪动」）。
-            //
-            // 原来 `CardFrame` 在 `AnimatedSwitcher` 的 child 里面 → 换页时**整张卡片**
-            // （圆角 / 描边 / 阴影）跟着 `SlideTransition` 一起横移：
-            //   ① 看着就是"右侧内容卡片整体在水平闪动"；
-            //   ② 卡片被 `Stack` 的边界裁掉一截 → 被裁的那一边**描边整段消失** ——
-            //      这正是用户二十轮报的「圆角处框线断开」（当时我按对比度解释，**错了**，
-            //      真正的原因在这里：切换动画期间卡片自己在动、边被裁掉了）。
-            // 移出来之后：**框不动，只有页内容滑入 + 淡入**。
-            child: Padding(
-              padding: EdgeInsets.only(
-                right: contentCard ? gap.edge : 0,
-                bottom: contentCard ? gap.edge : 0,
-              ),
-              child: CardFrame(
-                card: contentCard,
-                radius: cardRadius,
-                // 内容卡片的阴影：**可关**（用户 2026-10-10 三十六轮
-                // 「我希望侧边栏内容卡片的阴影是可选的」，默认关）。
-                shadow: contentCardShadow,
-                // 滑入的内容按卡片的圆角裁掉（内嵌页的 Scaffold 会自己铺满整块）。
-                child: _paneSwitcher(
-                  paneKey: paneKey,
-                  footer: footer,
-                  selected: selected,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 

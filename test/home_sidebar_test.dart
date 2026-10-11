@@ -2396,12 +2396,17 @@ void main() {
         allOf(contains('cardGapMetricsOf('), contains('gap.edge')),
         reason: '间距口径走 domain 的 cardGapMetricsOf（卡片之间 = 距窗口 = a，十七轮起同值）',
       );
-      expect(
-        src,
-        contains('left: sidebarCard ? gap.edge : 0'),
-        reason: '侧栏左边：只要是卡片就留 a（**收起也留**，十八轮口径）——'
-            '不是卡片却仍缩边就是用户 2026-10-09 七轮要取消的那种「整体边距」',
-      );
+      // ⚠ 2026-10-11 起间距账搬进了 `_sidebarLayout`（要按方向选边），
+      // 所以判据从"某一行字面量"改成"**四条边都按 sidebarCard 决定**"——
+      // 比原来那条字面量判据更结实（它只看左边，漏了上/右/下）。
+      for (final edge in ['left', 'right', 'top', 'bottom']) {
+        expect(
+          src,
+          contains('$edge: sidebarCard ? gap.edge : 0'),
+          reason: '侧栏的 `$edge` 边：只要是卡片就留 a（**收起也留**，十八轮口径）——'
+              '不是卡片却仍缩边就是用户 2026-10-09 七轮要取消的那种「整体边距」',
+        );
+      }
       expect(
         src,
         contains('card: sidebarCard,'),
@@ -2418,8 +2423,14 @@ void main() {
       expect(
         src,
         contains('sidebarCard && contentCard ? gap.between : 1'),
-        reason: '两块之间：只要**两侧都是卡片**就留那道缝（宽度 = a，**收起也留**，'
+        reason: '两块之间：只要**两侧都是卡片**就留那道缝（= a，**收起也留**，'
             '十九轮口径）；否则才是那 1px 的空隙',
+      );
+      expect(
+        src,
+        allOf(contains('width: horizontal ? null : size'), contains('height: horizontal ? size : null')),
+        reason: '★ 那道缝也要方向化（2026-10-11）：竖置占宽、横置占高 —— '
+            '只留 width 的话横置下两块会贴在一起',
       );
       expect(
         src.split('\n').where((l) => !l.trimLeft().startsWith('//')).any(
@@ -2445,15 +2456,26 @@ void main() {
         allOf(
           // ⚠ 只断言「这一行在」—— 别把换行也写进断言：本仓源码是 **CRLF**，
           // `'…(\n            left:'` 这类永远匹配不上（实测踩过）。
-          // 侧栏那层：左 + **下**（二十三轮补的下边 —— 漏了它侧栏卡片就会一路铺到
-          // 窗口底、和右边那张内容卡不齐，用户读作「没应用设置里的卡片间距」）。
+          // 侧栏那层：四边都按 `sidebarCard` 给（2026-10-11 方向化之后一次给全 ——
+          // 原来只给"贴窗口那侧 + 下边"两条，横置时那两条不够用）。
+          // ⚠ `allOf` 最多 7 个参数，所以这里拆成两条 expect。
           contains('left: sidebarCard ? gap.edge : 0,'),
+          contains('right: sidebarCard ? gap.edge : 0,'),
+          contains('top: sidebarCard ? gap.edge : 0,'),
           contains('bottom: sidebarCard ? gap.edge : 0,'),
-          // 右 / 底由右栏那层给（二十一轮起它和卡片层一起挪到了 AnimatedSwitcher 外面）。
-          contains('right: contentCard ? gap.edge : 0,'),
-          contains('bottom: contentCard ? gap.edge : 0,'),
         ),
-        reason: '逐边给 padding：侧栏留左+下、右栏留右+下（两张卡的下边同值）',
+        reason: '侧栏那层四边都按 sidebarCard 给（方向化后一次给全）',
+      );
+      expect(
+        src,
+        allOf(
+          // 内容区那层：也四边都给（方向化之后"贴窗口那侧"要看 side.isTrailing）。
+          contains('right: side.isTrailing ? (contentCard ? gap.edge : 0) : 0,'),
+          contains('bottom: side.isTrailing ? (contentCard ? gap.edge : 0) : 0,'),
+          contains('left: side.isTrailing ? 0 : (contentCard ? gap.edge : 0),'),
+          contains('top: side.isTrailing ? 0 : (contentCard ? gap.edge : 0),'),
+        ),
+        reason: '内容区那层四边都按方向给（两张卡的侧边/下边必须同值）',
       );
       expect(
         src,
