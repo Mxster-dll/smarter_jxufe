@@ -212,3 +212,59 @@
 **宿主与换行**：改动只落在 `lib/features/ims/curriculum/`（`domain/curriculum_browse.dart`、`domain/curriculum_terms.dart`、`data/…`、`presentation/…`）+ `lib/core/constants/hive_box_names.dart`（加 `curriculumTermsBoxName`）+ `lib/design/fluent/fluent_controls.dart`（加 `fluentShareAlpha`，图例与占比条共用同一档深浅）。⚠ `curriculum_viewmodel.dart` 本轮顺手把工作区那份被改成 CRLF 的换行**归一回 LF**（HEAD 本来就是 LF，否则 `git diff` 整文件飘红）。
 
 **守卫**：`test/curriculum_browse_test.dart`（**24 例**：三种形态的顺序与小计 / 学期排序与「未排定」/ 搜索 / 快筛 / 汇总 / 实践环节快筛语义 / 重叠统计）、`test/curriculum_terms_test.dart`（**13 例**：mapper 按表头名取列 / 学期归一 / JSON 容错 / 真 Hive 上的仓库缓存与对齐重抓 / 没会话时如实报错）、`test/curriculum_page_layout_test.dart`（**16 例**：宽屏各段画得出来 / 搜索真的筛 / 切形态 / 展开详情 / 学期与实践环节的三种降级文案 / 360 与 280 不溢出）。合计 **53 例**。
+
+### 13.10 学习通页（2026-10-11 立 · **第三张 Fluent 页** · 基础件扩了一个 `FluentSelectorBar`）
+
+用户原话：「/fluent-design 我希望重构学习通页的 UI，现在的这个功能**太难查看各类信息**了」。
+追问拍板两条：① 版面走**方案 A = Fluent 总览 + 页内分类条**（否决「只换皮 + 提密度」的方案 B 与
+「整页两栏左导航」的方案 C —— C 在侧栏内嵌模式下会和全局侧栏叠成双层导航）；② 范围 = **主页
++ 四个二级页一起**（共用行件只改一处：`chaoxing_common.dart` 的行件是主页与二级页共用的，
+只改一半会出现「Fluent 壳 + Material 行」的半吊子）。
+
+**这一页把红线从两页扩到三页**：§3 里「不要把 Fluent 表面件反向铺到别的页面」的判据不变
+（= 有没有把 Fluent 的**表面件**搬出采用页），采用页清单 = 毕业学分 / 培养方案 / **学习通**；
+校历页「学年时间线」仍只取调色板 + 字号 + 4px 栅格那档**窄口径**（不引入表面件）。
+
+**新增基础件（`lib/design/fluent/fluent_selector.dart`，barrel 已导出）**：
+
+| 件 | 是什么 | 为什么新造 |
+|---|---|---|
+| `FluentSelectorBar` / `FluentSelectorItem` | WinUI `SelectorBar` 的等效件：文字项 + 选中项下方 2px accent 短横 + 整条 1px 底轨 | Flutter 没有这个控件；**药丸/分段胶囊是 Material 语法**（§13 硬约束里明令不要），不能拿 `SegmentedButton` 顶 |
+| `FluentTappableRow` | 「可点行」的**表面层**（hover `controlSecondary` / pressed `controlTertiary` / 4px 圆角 / 真实指针手势），版式交给调用方 | `FluentListRow` 是**固定版式**（标题 + 一行说明 + 尾部值）；学习通的行业务上要「标题 + 状态标签 + 两行元信息」，硬塞进 `description` 一个字符串会丢信息。`FluentListRow` 顺手改成它的薄封装（**两份 hover 逻辑并成一份**，行为不变 —— 毕业学分/培养方案的守卫仍绿） |
+| `FluentTag` | WinUI `InfoBadge` 的等效件：4px 圆角 + 语义色淡底 + 12/600 | 旧的作业/签到状态是 `BorderRadius.circular(999)` **药丸** —— Fluent 只有 4 / 8 两档圆角，药丸不在其中 |
+
+**⚠ 实测踩到的两条（都是版面硬约束，别再犯）**：
+1. **分类条要换行、不要横向滚动**：`FluentSelectorBar` 首版是
+   `SingleChildScrollView(horizontal) + Row`，而二级页的界面守卫只设了 `physicalSize`（默认 dpr = 3）
+   → 逻辑宽 ~333，第四个条目（`已完成（1）`）落在滚动区外 → `tester.tap` 报
+   「Maybe the widget is actually off-screen…」且**筛选没生效**。改成 `Wrap` 后全可见。
+   ⚠ 条目内边距也据此收窄：左右 `FluentSpacing.lg`(16) → `md`(12)，否则主页 5 个分类在 333 宽下仍要两行。
+2. **`FluentMetricCard` 的 40/600 大数字适合 2~3 张**：这一页要 4 张，窄面板下必须降列
+   （`Breakpoints.wide` → 4 列、`Breakpoints.tight` → 2 列、更窄 1 列），且**分解数（进行中 / 已确认未签）
+   放 `footer`**（`description` 只能是一个字符串，塞不下两个带 Key 的数字）。
+
+**版面**（`chaoxing_screen.dart`）：`FluentPageBackground(maxContentWidth: 1000)`（**不是**默认 880 ——
+4 列指标卡要放得下；880 被夹到 832 是毕业学分页那一页的教训）→ `ListView` →
+① 4 张 `FluentMetricCard`（待做作业 / 未读通知 / 签到 / 课程，**Key 与改造前同名**：
+`chaoxingTodoCount` / `chaoxingUnreadCount` / `chaoxingSignCount` / `chaoxingOpenSignCount` /
+`chaoxingAbsentSignCount` / `chaoxingCourseCount`）→ ② 状态行（更新时刻 + `FluentProgressBar` +
+`FluentButton('清除本机数据')`）→ ③ 异常才出的 `FluentInfoBar(warning)`（限流 / N 门没扫到 / 通知没取到）
+→ ④ `FluentSelectorBar`（概览 / 作业 / 通知 / 签到 / 课程）→ ⑤ 分类内容（概览 = 待做作业 + 通知里的
+作业提醒 + 最近完成 + 通知消息 + 签到记录，各前几条；分类页 = 该类前 10~12 条 + 「查看全部」进二级页）。
+
+**刻意保留的边界**（改这一页前先读）：
+- **筛选器只在二级页**（作业四档 / 课程按学期 / 签到手动补全）——主页不复制一套，避免同一套逻辑两处实现；
+- **「我的课程」只在「课程」分类里**（概览不放：课程不是待办项，指标卡已给总数）→ 守卫要**先点分类条**
+  再断言（`test/chaoxing_screen_test.dart` 的「四个区块都渲染」一例已按新 IA 更新）；
+- **刷新入口不重复**：AppBar 与 `PaneBody.actions` 各一颗（§19 chrome 口径，与改造前一致），
+  指标卡里**不再挂第三颗**（一颗页面一处；测试按 `tooltip: '刷新'` 找得到）；
+- **弹窗与 `AppBar` 仍是 Material**（`AlertDialog` = 全应用 chrome；二级页约定用裸 `AppBar`），
+  只把内部文字换成 `FluentType` / `fluent(context)` 色板。
+
+**守卫**：`test/chaoxing_screen_test.dart`（17 例，界面）+ `test/chaoxing_data_test.dart`（45 例，数据）
++ `test/chaoxing_scan_test.dart`（16 例）+ `test/chaoxing_parser_test.dart`（24 例）+
+`test/chaoxing_sign_parser_test.dart`（19 例）。⚠ 这一轮**没有新增守卫例**，而是靠
+「**保留公开名与全部 Key**」让既有守卫继续有效（`ChaoxingSectionCard` / `ChaoxingWorkRow` /
+`ChaoxingNoticeRow` / `ChaoxingSignRow` / `ChaoxingWorkStatusChip` / `ChaoxingSignStatusChip` /
+`ChaoxingEmptyHint` 名字与构造参数一个没动，只换内部实现）—— 这是「换皮不换契约」的落地办法，
+以后重构 UI 优先照这个来。

@@ -121,7 +121,7 @@ Failed assertion: '!semantics.parentDataDirty': is not true.   ← 随后每帧�
 | §10 | 桌面小组件（Android）与「装包前必做」纪律 | `docs/agents/10-桌面小组件（Android）与「装包前必做」纪律.md` |
 | §11 | 首页顶栏与账号头像口径（2026-09-11 立） | `docs/agents/11-首页顶栏与账号头像口径.md` |
 | §12 | IMS 全局会话口径（成绩 / 课表 / 毕业学分 / 培养方案 / 我的 共用 · 2026-09-11 立） | `docs/agents/12-IMS·全局会话口径.md` |
-| §13 | Fluent Design（WinUI 3）基础层（2026-09-11 立 · 已采用页 = 毕业学分 §13.2 / 培养方案 §13.9） | `docs/agents/13-Fluent·Design（WinUI·3）基础层.md` |
+| §13 | Fluent Design（WinUI 3）基础层（2026-09-11 立 · 已采用页 = 毕业学分 §13.2 / 培养方案 §13.9 / **学习通 §13.10**） | `docs/agents/13-Fluent·Design（WinUI·3）基础层.md` |
 | §14 | 教务「公共查询」口径（教师 / 班级 / 教室 / 课程课表 + 多班对照找无课时间 · 2026-09-14 立） | `docs/agents/14-教务「公共查询」口径.md` |
 | §15 | 教务「选课」口径（网上选课 / 选课结果 / 退选 · 2026-09-14 立） | `docs/agents/15-教务「选课」口径.md` |
 | §16 | 卡片风格唯一口径（全应用统一 · 2026-09-15 立） | `docs/agents/16-卡片风格唯一口径.md` |
