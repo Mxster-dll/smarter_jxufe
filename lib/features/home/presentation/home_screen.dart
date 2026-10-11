@@ -513,7 +513,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       size: 18,
                       color: fp(context).cardAccent,
                     ),
-                    label: 'AI 助手',
+                    label: 'AI助手',
                     selected: footer == HomeSidebarFooter.ai,
                     onTap: () => _selectFooter(HomeSidebarFooter.ai),
                     iconColor: fp(context).cardAccent,
@@ -702,7 +702,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         // 换成 AI 助手）—— 写死三元表达式漏一个分支会静默记错名字。
         : switch (footer) {
             HomeSidebarFooter.settings => '设置',
-            HomeSidebarFooter.ai => 'AI 助手',
+            HomeSidebarFooter.ai => 'AI助手',
           };
     ref.read(routeHistoryProvider).record(
           RouteHistoryEntry(

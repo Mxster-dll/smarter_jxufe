@@ -75,7 +75,7 @@ class SettingsScreen extends ConsumerWidget {
       // 设置页只挂一个入口（避免 1600 行的设置页再涨）。
       (
         section: SettingsSection.aiAssistant,
-        title: geCardTitle(context, text: 'AI 助手', accent: fp(context).cardAccent),
+        title: geCardTitle(context, text: 'AI助手', accent: fp(context).cardAccent),
         card: const AiAssistantSettingsCard(),
       ),
       (

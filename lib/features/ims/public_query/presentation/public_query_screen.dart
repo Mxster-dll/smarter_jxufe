@@ -318,7 +318,7 @@ class _PublicQueryScreenState extends ConsumerState<PublicQueryScreen> {
           children: [
             geCardTitle(
               context,
-              text: '找空闲教室',
+              text: '空闲教室',
               accent: fp(context).publicQuery,
             ),
             const SizedBox(height: 4),

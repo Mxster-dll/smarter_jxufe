@@ -104,7 +104,7 @@ void main() {
   testWidgets('窄屏（手机）：紧凑磁贴同样等高且不溢出', (tester) async {
     final entries = [
       entry(shortText, oneLineSubtitle),
-      entry('学生个人数据中心', longSubtitle),
+      entry('数据中心', longSubtitle),
       entry('选课', ''),
     ];
     await pumpGrid(tester, entries, width: 360);

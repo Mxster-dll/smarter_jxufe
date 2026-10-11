@@ -62,7 +62,7 @@ class ComprehensiveServiceHomeScreen extends ConsumerWidget {
               _buildFunctionButton(
                 context,
                 icon: Icons.volunteer_activism,
-                label: '志愿服务时长',
+                label: '志愿时长',
                 subtitle: '查看学生志愿活动时长统计',
                 color: AppColors.tone(context, PlatformEntryTone.volunteer),
                 onTap: () {
@@ -78,7 +78,7 @@ class ComprehensiveServiceHomeScreen extends ConsumerWidget {
               _buildFunctionButton(
                 context,
                 icon: Icons.school_outlined,
-                label: '第二课堂学分',
+                label: '第二课堂',
                 subtitle: '成绩单与学分预警 · 毕业达标进度',
                 color: AppColors.tone(context, PlatformEntryTone.secondClass),
                 onTap: () {

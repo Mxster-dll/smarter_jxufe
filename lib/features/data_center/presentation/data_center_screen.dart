@@ -47,7 +47,7 @@ class DataCenterScreen extends ConsumerWidget {
                 onPressed: () => Navigator.of(context).maybePop(),
               )
             : null,
-        title: const Text('学生个人数据中心'),
+        title: const Text('数据中心'),
         // 本页数据（校园网余额等）依赖平台标识（GUID）。
         settingsSections: const [SettingsSection.platformGuid],
         centerTitle: true,

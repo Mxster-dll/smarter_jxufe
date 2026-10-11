@@ -220,7 +220,7 @@ void main() {
       // 用户 2026-09-19 二轮纠正：「我希望是把查空教室独立，而不是查无课时间独立」。
       expect(catalog.contains("'找无课时间'"), isFalse);
       expect(catalog.contains('FreeTimeScreen()'), isFalse);
-      expect(catalog.contains("'找空闲教室'"), isTrue);
+      expect(catalog.contains("'空闲教室'"), isTrue);
       expect(catalog.contains('ClassroomFreeScreen()'), isTrue);
       expect(publicQuery.contains("Key('publicQueryFindFreeTime')"), isTrue);
     });

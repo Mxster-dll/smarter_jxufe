@@ -47,7 +47,7 @@ class AaScreen extends ConsumerWidget {
     return Scaffold(
       appBar: paneAppBar(
         context,
-        title: const Text('AA 算账'),
+        title: const Text('AA算账'),
         actions: actions,
       ),
       body: PaneBody(

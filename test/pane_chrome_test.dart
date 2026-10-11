@@ -328,11 +328,11 @@ void main() {
       'lib/features/comprehensive_service/presentation/volunteer_hours_screen.dart':
           "'学生活动时长统计'",
       'lib/features/comprehensive_service/presentation/second_class_credit_screen.dart':
-          "'第二课堂学分'",
+          "'第二课堂'",
       'lib/features/comprehensive_service/presentation/jh_read_screen.dart':
           "'蛟湖阅读'",
       'lib/features/data_center/presentation/data_center_screen.dart':
-          "'学生个人数据中心'",
+          "'数据中心'",
       'lib/features/electricity/presentation/electricity_screen.dart': "'宿舍电费'",
       'lib/features/net_fee/presentation/net_fee_screen.dart': "'校园网'",
       'lib/features/leave/presentation/leave_screen.dart': "'请假'",

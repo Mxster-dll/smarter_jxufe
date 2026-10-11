@@ -52,6 +52,7 @@ Widget _bar({
   String? activeId,
   String? activeSlot,
   void Function(String id)? onTap,
+  BottomNavMaterial material = BottomNavMaterial.glass,
 }) => MaterialApp(
   home: Scaffold(
     body: Stack(
@@ -66,6 +67,7 @@ Widget _bar({
             rightItem: right,
             activeId: activeId,
             activeSlot: activeSlot,
+            material: material,
             onTap: onTap,
           ),
         ),
@@ -603,7 +605,7 @@ void main() {
         expect(
           bottomNavAccentFor(
             id: 'ai',
-            label: 'AI 助手',
+            label: 'AI助手',
             brightness: brightness,
           ),
           f.cardAccent,
@@ -666,6 +668,54 @@ void main() {
     });
 
 
+    testWidgets('★ 平台视图页：材质必须切成 solid（不放 BackdropFilter）', (tester) async {
+      // ⚠⚠ 守的是用户 2026-10-11 报的「**智慧江财内嵌网页底部看起来是黑的**」。
+      // 根因：`InAppWebView` 是**平台视图**（WebView2 / 原生 WebView），
+      // 它不在 Flutter 的光栅管线里 → `BackdropFilter` 取样取到的是**空**，
+      // 那一层渲染成**黑**，再叠上半透明深色底就是「底部发黑」。
+      // 修法 = 页面用 `BottomNavMaterialScope` 把材质切成 `solid`：不透明底 + **完全不放**模糊。
+      //
+      // 判据分两层，缺一不可：
+      // ① **真的没有 `BackdropFilter`**（不是「放了但看不见」——那在平台视图上照样出黑块）；
+      // ② 底色是**不透明**的（α == 1）。
+      final items = [_item('home', '主页')];
+
+      // 毛玻璃模式：必须有模糊。
+      await tester.pumpWidget(_bar(center: items));
+      await tester.pumpAndSettle();
+      expect(
+        find.byType(BackdropFilter),
+        findsWidgets,
+        reason: '默认（毛玻璃）模式下必须有 BackdropFilter',
+      );
+
+      // solid 模式：**一个都不能有**。
+      await tester.pumpWidget(
+        _bar(center: items, material: BottomNavMaterial.solid),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byType(BackdropFilter),
+        findsNothing,
+        reason: '平台视图页上不能放 BackdropFilter —— 它会渲染成黑块（用户实测）',
+      );
+
+      // 底色不透明：找 `_Glass` 那层 DecoratedBox 的量法太脆，直接断言常量本身
+      // （模式与色值是同一个决定的两半，一起钉住）。
+      expect(
+        BottomNavGlass.dark.solidBackground.a,
+        1.0,
+        reason: 'solid 模式的底色必须完全不透明，否则黑块会透出来',
+      );
+      expect(BottomNavGlass.light.solidBackground.a, 1.0);
+      // ⚠ 它必须**逐值等于「玻璃底压在最黑内容上」的结果** —— 这样切换时不会「突然变一块」。
+      // 深色：0xA8/255 × 0x20 = 0x15；浅色：0xAD/255 × 0xFF = 0xAD。
+      expect(BottomNavGlass.dark.solidBackground, const Color(0xFF151515));
+      expect(BottomNavGlass.light.solidBackground, const Color(0xFFADADAD));
+      // 不透明模式下那根发丝线不该画（没有模糊层压着，它会看着像嵌了一圈灰边）。
+      // —— 这条由 `_Glass` 里 `border: solid ? null : …` 保证，此处只钉意图。
+    });
+
     testWidgets('圆钮有项时点得到；撤掉后是 220ms 补间收到 0 宽（不是瞬变）', (
       tester,
     ) async {
@@ -673,7 +723,7 @@ void main() {
       await tester.pumpWidget(
         _bar(
           center: [_item('home', '主页')],
-          left: _item('ai', 'AI 助手'),
+          left: _item('ai', 'AI助手'),
           onTap: tapped.add,
         ),
       );
@@ -701,8 +751,8 @@ void main() {
     });
 
     testWidgets('中心条一格都没选 → 条不画，但圆钮照旧', (tester) async {
-      await tester.pumpWidget(_bar(left: _item('ai', 'AI 助手')));
-      expect(find.text('AI 助手'), findsNothing, reason: '圆钮只画图标不画文字');
+      await tester.pumpWidget(_bar(left: _item('ai', 'AI助手')));
+      expect(find.text('AI助手'), findsNothing, reason: '圆钮只画图标不画文字');
       // `getSize` 含 margin：左圆钮 = 圆 58 + 与胶囊之间的 8；右圆钮无项 → 0。
       expect(
         tester.getSize(find.byKey(const Key('bottomNavSideButton-left'))).width,
@@ -720,7 +770,7 @@ void main() {
       await tester.pumpWidget(
         _bar(
           center: [_item('home', '主页'), _item('grades', '成绩')],
-          left: _item('ai', 'AI 助手'),
+          left: _item('ai', 'AI助手'),
           activeId: 'home',
           activeSlot: 'left',
         ),

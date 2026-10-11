@@ -12,7 +12,7 @@ enum SettingsSection {
   appearance('外观'),
 
   /// 内置 AI 助手（OpenAI 兼容接口、API Key、悬浮球开关）—— 见 `features/ai/`。
-  aiAssistant('AI 助手'),
+  aiAssistant('AI助手'),
   campus('校区'),
   scope('生效范围'),
   homeLayout('主页布局'),

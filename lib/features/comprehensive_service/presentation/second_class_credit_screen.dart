@@ -18,7 +18,7 @@ class SecondClassCreditScreen extends ConsumerWidget {
     return Scaffold(
       appBar: paneAppBar(
         context,
-        title: const Text('第二课堂学分'),
+        title: const Text('第二课堂'),
         centerTitle: true,
       ),
       body: overviewAsync.when(

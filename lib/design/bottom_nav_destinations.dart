@@ -106,7 +106,7 @@ const List<BottomNavDestination> kBottomNavDestinations = <BottomNavDestination>
   ),
   BottomNavDestination(
     id: 'ai',
-    label: 'AI 助手',
+    label: 'AI助手',
     icon: Icons.auto_awesome_outlined,
     kind: BottomNavKind.action,
     defaultSide: BottomNavSide.left,

@@ -61,7 +61,7 @@ class PlatformSelectionScreen extends ConsumerWidget {
               _buildPlatformButton(
                 context,
                 icon: Icons.insights,
-                label: '学生个人数据中心',
+                label: '数据中心',
                 subtitle: '学业成绩 · 消费 · 图书 · 校园卡全景',
                 color: f.courseSelection,
                 onTap: () =>

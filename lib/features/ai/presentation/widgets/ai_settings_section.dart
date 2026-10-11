@@ -39,7 +39,7 @@ class AiAssistantSettingsCard extends ConsumerWidget {
                 Icons.auto_awesome_outlined,
                 color: fp(context).cardAccent,
               ),
-              title: const Text('AI 助手'),
+              title: const Text('AI助手'),
               subtitle: Text(
                 active == null
                     ? '未配置 —— 点这里选一个供应商并填入 API Key'

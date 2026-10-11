@@ -45,8 +45,8 @@ void main() {
     final ims = homeServiceEntriesInGroup(entries, HomeServiceGroup.ims)
         .map((e) => e.title)
         .toList();
-    expect(ims, contains('找空闲教室'));
-    final free = entries.firstWhere((e) => e.title == '找空闲教室');
+    expect(ims, contains('空闲教室'));
+    final free = entries.firstWhere((e) => e.title == '空闲教室');
     expect(
       free.builder().runtimeType.toString(),
       contains('ClassroomFreeScreen'),
@@ -81,7 +81,7 @@ void main() {
   });
 
   test('AI 助手排在第一位，且它的页面是 AiChatScreen', () {
-    expect(entries.first.title, 'AI 助手');
+    expect(entries.first.title, 'AI助手');
     expect(entries.first.builder().runtimeType.toString(), contains('AiChatScreen'));
   });
 

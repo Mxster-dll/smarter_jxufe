@@ -295,7 +295,7 @@ void main() {
         tester,
         [
           entry('课程', HomeServiceGroup.ims),
-          entry('AI 助手', HomeServiceGroup.info),
+          entry('AI助手', HomeServiceGroup.info),
           entry('校历', HomeServiceGroup.info),
         ],
         onOverview: () {},
@@ -304,7 +304,7 @@ void main() {
       final overview = tester.getRect(
         find.byKey(const Key('homeSidebarOverview')),
       );
-      final ai = tester.getRect(find.byKey(const Key('homeSidebarItem-AI 助手')));
+      final ai = tester.getRect(find.byKey(const Key('homeSidebarItem-AI助手')));
 
       // ★ 反例判据：它**不再**紧贴「数据一览」（旧口径是 `closeTo(overview.bottom)`）。
       expect(
@@ -320,7 +320,7 @@ void main() {
         reason: '它应当在「数据与信息」分组标题**下面**',
       );
       // 只此一处，不重复渲染。
-      expect(find.byKey(const Key('homeSidebarItem-AI 助手')), findsOneWidget);
+      expect(find.byKey(const Key('homeSidebarItem-AI助手')), findsOneWidget);
     });
 
     test('目录里已经没有任何「顶部固定项」：`sidebarPinned` 与那个取用函数都已删除', () {
@@ -354,7 +354,7 @@ void main() {
       // 分组并集 = 全目录那条不变量不受影响（AI 仍属于 info 组）。
       final entries = homeServiceEntries(push: (_) {});
       final inGroup = homeServiceEntriesInGroup(entries, HomeServiceGroup.info);
-      expect(inGroup.map((e) => e.title), contains('AI 助手'));
+      expect(inGroup.map((e) => e.title), contains('AI助手'));
     });
   });
 
@@ -386,7 +386,7 @@ void main() {
             HomeSidebarFooterRow(
               key: homeSidebarAiKey,
               leading: const Icon(Icons.auto_awesome_outlined, size: 18),
-              label: 'AI 助手',
+              label: 'AI助手',
               onTap: () {},
             ),
           ],
@@ -711,7 +711,7 @@ void main() {
         HomeSidebarFooterRow(
           key: homeSidebarAiKey,
           leading: const Icon(Icons.person_outline, size: 18),
-          label: 'AI 助手',
+          label: 'AI助手',
           onTap: onProfile ?? () {},
         ),
         HomeSidebarFooterRow(
@@ -728,7 +728,7 @@ void main() {
 
       expect(find.byKey(homeSidebarAiKey), findsOneWidget);
       expect(find.byKey(homeSidebarSettingsKey), findsOneWidget);
-      expect(find.text('AI 助手'), findsOneWidget);
+      expect(find.text('AI助手'), findsOneWidget);
       expect(find.text('设置'), findsOneWidget);
       expect(
         tester.getTopLeft(find.byKey(homeSidebarAiKey)).dy,
@@ -1125,7 +1125,7 @@ void main() {
             HomeSidebarFooterRow(
               key: homeSidebarAiKey,
               leading: const SizedBox.shrink(),
-              label: 'AI 助手',
+              label: 'AI助手',
               onTap: () {},
             ),
             HomeSidebarFooterRow(
@@ -1243,7 +1243,7 @@ void main() {
                           key: homeSidebarAiKey,
                           selected: !settingsSelected,
                           leading: const SizedBox.shrink(),
-                          label: 'AI 助手',
+                          label: 'AI助手',
                           onTap: () {},
                         ),
                         HomeSidebarFooterRow(
@@ -1521,7 +1521,7 @@ void main() {
             HomeSidebarFooterRow(
               key: homeSidebarAiKey,
               leading: const Icon(Icons.auto_awesome_outlined, size: 18),
-              label: 'AI 助手',
+              label: 'AI助手',
               onTap: () {},
             ),
             HomeSidebarFooterRow(
@@ -1592,7 +1592,7 @@ void main() {
                   size: 18,
                   color: expected,
                 ),
-                label: 'AI 助手',
+                label: 'AI助手',
                 onTap: () {},
                 iconColor: expected,
               ),
@@ -1842,7 +1842,7 @@ void main() {
               HomeSidebarFooterRow(
                 key: homeSidebarAiKey,
                 leading: const Icon(Icons.auto_awesome_outlined, size: 18),
-                label: 'AI 助手',
+                label: 'AI助手',
                 onTap: () {},
                 accent: accent.cardAccent,
               ),
@@ -1948,7 +1948,7 @@ void main() {
             HomeSidebarFooterRow(
               key: homeSidebarAiKey,
               leading: const Icon(Icons.auto_awesome_outlined, size: 18),
-              label: 'AI 助手',
+              label: 'AI助手',
               onTap: () {},
             ),
           ],
@@ -1971,7 +1971,7 @@ void main() {
       expect(find.text('课程'), findsNothing);
       expect(find.text(homeSidebarOverviewTitle), findsNothing);
       expect(find.text('教务系统'), findsNothing, reason: '分组标题改成一条分隔线');
-      expect(find.text('AI 助手'), findsNothing);
+      expect(find.text('AI助手'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -2322,7 +2322,7 @@ void main() {
       );
       // AI 那一行要在底部固定区里（不是顶部）—— 顶部的行用 `homeSidebarItem-*` 这种
       // 目录行 Key，`homeSidebarAiKey` 只可能来自底部那段 `footer:`。
-      expect(src, contains("label: 'AI 助手'"), reason: 'AI 助手行的文案');
+      expect(src, contains("label: 'AI助手'"), reason: 'AI 助手行的文案');
 
       // 2026-10-09：首页顶栏整条撤了（品牌与三键都归全局窗口标题栏）——
       // 宫格视图的设置 / 头像改为经「标题栏动作插槽」发布，侧栏视图下**不发布**

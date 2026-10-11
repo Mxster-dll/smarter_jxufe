@@ -268,7 +268,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     return Scaffold(
       appBar: paneAppBar(
         context,
-        title: const Text('AI 助手'),
+        title: const Text('AI助手'),
         actions: [
           if (controller.messages.isNotEmpty)
             IconButton(

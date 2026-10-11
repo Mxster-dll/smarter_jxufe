@@ -426,7 +426,7 @@ class _ClassroomFreeScreenState extends ConsumerState<ClassroomFreeScreen>
     return Scaffold(
       appBar: paneAppBar(
         context,
-        title: const Text('找空闲教室'),
+        title: const Text('空闲教室'),
         actions: _headerActions(),
         settingsSections: const [
           SettingsSection.imsSession,
@@ -478,7 +478,7 @@ class _ClassroomFreeScreenState extends ConsumerState<ClassroomFreeScreen>
           children: [
             geCardTitle(
               context,
-              text: '找空闲教室',
+              text: '空闲教室',
               accent: fp(context).publicQuery,
             ),
             const SizedBox(height: 10),

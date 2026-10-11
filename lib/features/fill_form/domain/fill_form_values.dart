@@ -145,7 +145,9 @@ String? labelValueFor(String label, {String group = '', required FillFormData d}
   if (t == '体测成绩') {
     return d.manual.tMian ? '60（免测）' : ffNum(d.manual.tScore);
   }
-  if (t == '志愿服务时长' || t == '志愿时长') return ffNum(d.volunteerHours);
+  // ⚠ 兼容两个名字：模板里可能写新显示名「志愿时长」（2026-10-11 起）或旧名
+  // 「志愿服务时长」—— 两个都得认，否则旧模板会匹配不上。
+  if (t == '志愿时长' || t == '志愿服务时长') return ffNum(d.volunteerHours);
 
   // ---- 材料清单里的「总分」 ----
   if (t == '总分' || t == '合计分') return ffNum(ffMaterialTotal(d.materials));

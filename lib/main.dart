@@ -124,7 +124,7 @@ void _installServiceScreens() {
   registerServiceScreen(kServiceStudentInfo, () => const StudentInfoScreen(), label: '我的');
   // 侧栏底部固定区的「AI 助手」（2026-10-11）：从**顶部固定项**移到底部，
   // 且**在右栏内嵌打开** —— 和「设置」同一条通道，所以这里注册它即可。
-  registerServiceScreen(kServiceAi, () => const AiChatScreen(), label: 'AI 助手');
+  registerServiceScreen(kServiceAi, () => const AiChatScreen(), label: 'AI助手');
   // 移动端底部导航栏的两格（2026-10-11）：成绩与智慧江财。
   // ⚠ 成绩走 IMS 宿主（`ImsSplashScreen(initialTab: grade)`）而不是裸 `GradesScreen`：
   // 教务会话要先换票、失败还要有出路，宿主页已经在做这件事（§12）。

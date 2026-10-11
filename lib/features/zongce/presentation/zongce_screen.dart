@@ -1119,7 +1119,7 @@ class _ZongceScreenState extends ConsumerState<ZongceScreen> {
         zcSubRow(
           context,
           null,
-          '志愿服务时长',
+          '志愿时长',
           tipKey: 'l-3-1',
           trailing: zcTapNumberOpt(
             context,

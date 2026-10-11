@@ -447,7 +447,7 @@ void main() {
       final c = await _container(box);
       await _pump(tester, c);
 
-      expect(find.text('AA 算账'), findsOneWidget);
+      expect(find.text('AA算账'), findsOneWidget);
       expect(find.textContaining('还没有成员'), findsOneWidget);
       expect(find.byKey(const Key('aaEmptyAddMember')), findsOneWidget);
       expect(find.byTooltip('添加开销'), findsOneWidget);

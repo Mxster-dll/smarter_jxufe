@@ -224,7 +224,7 @@ void main() {
       await tester.tap(find.byIcon(Icons.auto_awesome));
       await tester.pumpAndSettle();
       // 进入对话页后悬浮球自己隐藏（不叠重复入口）
-      expect(find.text('AI 助手'), findsWidgets);
+      expect(find.text('AI助手'), findsWidgets);
     });
 
     testWidgets('关闭时不渲染（设置里的开关必须真的生效）', (tester) async {
@@ -256,7 +256,7 @@ void main() {
       await tester.pump();
 
       // 标题（`geCardTitle` 的文本）与卡片内容都要在
-      expect(find.text('AI 助手'), findsWidgets);
+      expect(find.text('AI助手'), findsWidgets);
       expect(find.text('全局悬浮球'), findsOneWidget);
       expect(find.text('开始对话'), findsOneWidget);
     });
@@ -265,7 +265,7 @@ void main() {
       final values = SettingsSection.values;
       expect(values.indexOf(SettingsSection.aiAssistant), 1);
       expect(values.first, SettingsSection.appearance);
-      expect(SettingsSection.aiAssistant.label, 'AI 助手');
+      expect(SettingsSection.aiAssistant.label, 'AI助手');
     });
   });
 

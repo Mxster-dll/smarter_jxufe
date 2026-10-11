@@ -868,6 +868,9 @@ void main() {
       expect(text, contains('89.21'));
       expect(text, contains('76'));
       expect(text, contains('优秀学生干部'));
+      // ⚠ 这是**成段文字**里的措辞（`fill_form_prose.dart` 的
+      // 「本学年认定志愿服务时长 X 小时」），**不是功能显示名** ——
+      // 2026-10-11 那次改名不该动它（改了会让句子读着生硬）。
       expect(text, contains('志愿服务时长'));
       expect(text, contains('示范带头作用'), reason: '有荣誉 + 等次优秀 → 允许的那句评价');
     });

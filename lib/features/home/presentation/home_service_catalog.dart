@@ -134,7 +134,7 @@ List<HomeServiceEntry> homeServiceEntries({
     // **宫格不动**（用户明确「对宫格不动」）：仍按目录顺序排第一格。
     entry(
       Icons.auto_awesome_outlined,
-      'AI 助手',
+      'AI助手',
       '用对话查成绩 / 课表 / 校规，也能改设置',
       HomeServiceGroup.info,
       f.cardAccent,
@@ -215,7 +215,7 @@ List<HomeServiceEntry> homeServiceEntries({
     ),
     entry(
       Icons.volunteer_activism,
-      '志愿服务时长',
+      '志愿时长',
       '查看学生志愿活动时长统计',
       HomeServiceGroup.campus,
       f.volunteer,
@@ -223,7 +223,7 @@ List<HomeServiceEntry> homeServiceEntries({
     ),
     entry(
       Icons.school_outlined,
-      '第二课堂学分',
+      '第二课堂',
       '成绩单与学分预警 · 毕业达标进度',
       HomeServiceGroup.study,
       f.secondClass,
@@ -263,7 +263,7 @@ List<HomeServiceEntry> homeServiceEntries({
     ),
     entry(
       Icons.insights,
-      '学生个人数据中心',
+      '数据中心',
       '学业成绩 · 消费 · 图书 · 校园卡全景',
       HomeServiceGroup.info,
       f.dataCenter,
@@ -304,7 +304,7 @@ List<HomeServiceEntry> homeServiceEntries({
     // AA 算账（用户 2026-09-19 立项）：纯本地记账，与教务无关，归「校园生活」。
     entry(
       Icons.receipt_long_outlined,
-      'AA 算账',
+      'AA算账',
       '聚餐 / 出行分摊 · 自动算出谁该给谁转多少钱',
       HomeServiceGroup.campus,
       f.aaAccount,
@@ -384,7 +384,7 @@ List<HomeServiceEntry> homeServiceEntries({
     // 公共查询页也留了一张入口卡；「多班对照找无课时间」仍走公共查询页那张卡。
     entry(
       Icons.meeting_room_outlined,
-      '找空闲教室',
+      '空闲教室',
       '按时间挑教室 · 按教室看整学期空闲时段',
       HomeServiceGroup.ims,
       f.publicQuery,
