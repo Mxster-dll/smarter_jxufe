@@ -1,4 +1,4 @@
-﻿/// 主页布局偏好的持久化（Hive `homePrefs` 单 key）。
+/// 主页布局偏好的持久化（Hive `homePrefs` 单 key）。
 ///
 /// 与 `my_campus_prefs.dart` / `calendar_prefs.dart` 同款：`ChangeNotifier`
 /// 而非 `AsyncNotifier` —— 设置页改完要**立刻**反映到主页（切换布局不该等
@@ -17,6 +17,7 @@ import 'package:smarter_jxufe/features/home/domain/home_card_radius.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_shadow.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_style.dart';
 import 'package:smarter_jxufe/features/home/domain/home_layout.dart';
+import 'package:smarter_jxufe/features/home/domain/home_sidebar_side.dart';
 
 /// 存储 box 名（与 `myCampusPrefs`、`schoolCalendarPrefs` 等分开）。
 const homePrefsBoxName = 'homePrefs';
@@ -34,7 +35,8 @@ const homeCardStyleKey = 'homeCardStyle';
 
 /// 卡片间距系数 key（值为十进制整数文本，单位逻辑像素；缺省 [kCardGapDefault]）。
 ///
-/// 用户 2026-10-09 三轮口径：「卡片与卡片之间的距离为 **2a**、卡片与窗口之间`r`n/// （**十七轮改成 `a`**：卡片间距与窗口边距同值，见 `cardGapMetricsOf`）
+/// 用户 2026-10-09 三轮口径：「卡片与卡片之间的距离为 **2a**、卡片与窗口之间
+/// （**十七轮改成 `a`**：卡片间距与窗口边距同值，见 `cardGapMetricsOf`）
 /// （卡片与标题栏之间的距离不受此限制）的距离为 **a**，然后 a 可以通过设置调」。
 /// 阈值与派生量（边距 / 卡片间距 / 外围补白）见
 /// `features/home/domain/home_card_gap.dart` 的 [cardGapMetricsOf]。
@@ -63,12 +65,23 @@ const homeSidebarCardShadowKey = 'homeSidebarCardShadow';
 /// 与侧栏那个**各自独立**（用户当面选定的口径：两块各自的开关）。
 const homeContentCardShadowKey = 'homeContentCardShadow';
 
+/// **侧栏贴哪一边** key（值为 [HomeSidebarSide.name]，缺省 = **left**）。
+///
+/// 用户 2026-10-11：「我希望可以设置侧边栏的位置在上下左右，其中在上下时，
+/// 文本改成竖向显示」。
+///
+/// ⚠ 兜底必须是 `left`（见 [HomeSidebarSide.fromName]）：这个 key 是**新加的**，
+/// 老用户盘上没有它 —— 收到 null 要还原成他们一直看的样子（左侧），
+/// 不能落到 `values.first`（那是 top）。
+const homeSidebarSideKey = 'homeSidebarSide';
+
 /// 主页布局偏好存储（内存缓存 + Hive 落盘）。
 ///
 /// 落盘「尽力而为」：Hive 打开失败时仅本次会话生效，不抛异常、不影响界面。
 /// 混入 [BoxReloadWatcher]：**外部写入**（云同步「从云端恢复」）也要反映到界面。
 class HomeLayoutStore extends ChangeNotifier with BoxReloadWatcher {
   HomeLayout _layout = HomeLayout.grid;
+  HomeSidebarSide _sidebarSide = HomeSidebarSide.left;
   HomeCardStyle _cardStyle = HomeCardStyle.none;
   double _cardGap = kCardGapDefault;
   double _cardRadius = kCardRadiusDefault;
@@ -80,6 +93,9 @@ class HomeLayoutStore extends ChangeNotifier with BoxReloadWatcher {
 
   /// 当前布局（默认宫格）。
   HomeLayout get layout => _layout;
+
+  /// 侧栏贴在**哪一边**（默认 [HomeSidebarSide.left] = 改造前的形态）。
+  HomeSidebarSide get sidebarSide => _sidebarSide;
 
   /// 当前卡片形态（默认 `HomeCardStyle.none` = 两块都通栏平铺）。
   HomeCardStyle get cardStyle => _cardStyle;
@@ -125,6 +141,7 @@ class HomeLayoutStore extends ChangeNotifier with BoxReloadWatcher {
   /// 结论：**改默认值就只改常量，别迁移**；用户要新默认按一下「恢复默认」。
   void _readFromBox(Box<String> box) {
     final parsed = HomeLayout.fromName(box.get(homeLayoutPrefsKey));
+    final parsedSide = HomeSidebarSide.fromName(box.get(homeSidebarSideKey));
     final parsedCard = HomeCardStyle.fromName(box.get(homeCardStyleKey));
     final parsedGap = parseCardGap(box.get(homeCardGapKey));
     final parsedRadius = parseCardRadius(box.get(homeCardRadiusKey));
@@ -138,6 +155,7 @@ class HomeLayoutStore extends ChangeNotifier with BoxReloadWatcher {
         box.get(homeContentCardShadowKey) == 'true';
 
     if (parsed == _layout &&
+        parsedSide == _sidebarSide &&
         parsedCard == _cardStyle &&
         parsedGap == _cardGap &&
         parsedRadius == _cardRadius &&
@@ -147,6 +165,7 @@ class HomeLayoutStore extends ChangeNotifier with BoxReloadWatcher {
       return;
     }
     _layout = parsed;
+    _sidebarSide = parsedSide;
     _cardStyle = parsedCard;
     _cardGap = parsedGap;
     _cardRadius = parsedRadius;
@@ -163,6 +182,15 @@ class HomeLayoutStore extends ChangeNotifier with BoxReloadWatcher {
     _layout = next;
     notifyListeners();
     await _write(homeLayoutPrefsKey, next.name);
+  }
+
+  /// 写入侧栏贴哪一边。绝不抛异常。
+  Future<void> saveSidebarSide(HomeSidebarSide next) async {
+    await ensureLoaded();
+    if (next == _sidebarSide) return;
+    _sidebarSide = next;
+    notifyListeners();
+    await _write(homeSidebarSideKey, next.name);
   }
 
   /// 写入新的卡片形态。绝不抛异常。
