@@ -101,6 +101,43 @@ void main() {
     );
   });
 
+  test('★ 横置竖排：文字容量只能有**一个**出处（否则必定截字）', () {
+    // 用户 2026-10-11：「各功能的文本都显示不全」+「折叠时，固定区也有 ui 报错」。
+    //
+    // 两个 bug 同一个根：竖排的容量 = 行 × 列，而**三处各推一套**——
+    // `computeHorizontalWidth`（按固定区那 140 高）、`_VerticalLabel`（按自己收到的高，
+    // 它看不到上方图标占掉的像素）、`_iconAndLabel`（又一份约束）。
+    // 对不上的后果：外层说放得下、内层却截了字（`数据一览` → `数/据…`），
+    // 或者内层以为还有地方、画出来 `RenderFlex overflowed`。
+    final src = read('lib/features/home/presentation/home_sidebar.dart');
+    expect(
+      src,
+      contains('({int rows, int cols}) _horizontalCapacity(int charCount)'),
+      reason: '★ 容量要有一个**文件级**的唯一实现（三种调用点共用）',
+    );
+    expect(
+      src,
+      contains('_horizontalCapacity(glyphs.length)'),
+      reason: '★ `computeHorizontalWidth`（算格宽）必须用它',
+    );
+    expect(
+      src,
+      contains('rows: cap.rows,'),
+      reason: '★ 目录行那支必须把容量**传进去**（`_VerticalLabel` 自己推的那套看不到图标）',
+    );
+    expect(
+      src,
+      contains('rows: _horizontalCapacity('),
+      reason: '★ 固定区那支同样要传',
+    );
+    // ⚠ `_VerticalLabel` 不许只按自己的高推 —— 那正是"内层看到 57 高、判 2 行"的来源。
+    expect(
+      src,
+      contains('this.rows ??'),
+      reason: '★ 容量优先取调用方给的，拿不到才退回"按自己的约束推"',
+    );
+  });
+
   test('★ 横置固定区：两格**并排**（一行两列）、线要竖、格要收到内容高', () {
     final src = read('lib/features/home/presentation/home_sidebar.dart');
     // ⚠ 用户 2026-10-11：「固定区现在怎么还是一列两行，横着时，应该改为一行两列」——

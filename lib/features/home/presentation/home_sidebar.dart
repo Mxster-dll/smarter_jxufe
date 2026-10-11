@@ -114,6 +114,25 @@ Color _pillBorderColor(BuildContext context, Color accent) {
   return AppColors.hairline(context, 0.4);
 }
 
+/// 横置时图标位的边长 —— **就是图标自己的 18**（不留额外白）。
+///
+/// ⚠ 竖置那边是 30（要给**头像外径 30** 留位），横置这两格只有 18 的图标，
+/// 照抄那个数就会左右各多出 6 的白（用户读到的就是「很不贴」）。
+const double _hIconBoxSize = 18;
+
+/// 横置时图标与文字之间的缝。
+const double _hIconGapSize = 2;
+
+/// 横置时竖排**一行**字实际占多高。
+///
+/// ⚠ **估大了和估小了都出事**（两轮 bug 都栽在这个数上）：
+/// - 估**小**（19）：收起态那 8 高的余量被判成"还放得下 1 行" → `RenderFlex overflowed`；
+/// - 估**大**（22）：行数少判 → 要更多列 → 超宽 → 还是截字。
+///
+/// 取 **20**：13.5 号字一行实测约 19，20 留一点余量。
+const double _verticalLineHeight = 20;
+
+
 /// 侧栏底部固定区的一行：左内边距 / 行高与上方服务行同口径（图标或头像 + 标签）。
 ///
 /// [selected] 与目录行同一套选中观感（**圆角胶囊高亮** + 字重）——侧栏底部这两行
@@ -219,31 +238,60 @@ class HomeSidebarFooterRow extends StatelessWidget {
           // 文字行数由 [_VerticalLabel] 按可用高自适应），所以这里能直接判常量、
           // 把 `LayoutBuilder` 让给需要自适应的地方。
           child: horizontal
-              ? Column(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    // ⚠ 图标位**就是图标自己的边长**（[_hIconBox] = 18），
-                    // 不再套竖置那个"给头像留的 30" —— 否则左右各白 6（用户：「很不贴」）。
-                    SizedBox(
-                      width: _hIconBox,
-                      height: _hIconBox,
-                      child: Center(child: iconWidget),
-                    ),
-                    const SizedBox(height: _hIconGap),
-                    Flexible(
-                      child: _VerticalLabel(
-                        text: label,
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          color: scheme.onSurface,
-                          fontWeight: selected
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                        ),
+              // ⚠⚠ **横置这一格的高度必须"跟着可用高走"，不能写死**
+              // （2026-10-11 · 用户报「折叠时，固定区也有 ui 报错」）：
+              // 收起态的横轨只有 [kSidebarCollapsedExtent] 40 高，而展开态那一格是 140 ——
+              // 写死 140 塞进 40 里就是 `RenderFlex overflowed by 11 pixels`（实测）。
+              // 用 `LayoutBuilder` 夹一下：放得下就按目标高（140），放不下就按可用高。
+              ? LayoutBuilder(
+                  builder: (context, constraints) {
+                    final want =
+                        HomeSidebar.horizontalFooterCellHeight;
+                    final room = constraints.maxHeight;
+                    final h = room.isFinite
+                        ? (room < want ? room : want)
+                        : want;
+                    return SizedBox(
+                      height: h,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          // ⚠ 图标位**就是图标自己的边长**（[_hIconBoxSize] = 18），
+                          // 不再套竖置那个"给头像留的 30" —— 否则左右各白 6（用户：「很不贴」）。
+                          SizedBox(
+                            width: _hIconBoxSize,
+                            height: _hIconBoxSize,
+                            child: Center(child: iconWidget),
+                          ),
+                          const SizedBox(height: _hIconGapSize),
+                          Flexible(
+                            child: _VerticalLabel(
+                              text: label,
+                              // ⚠ 容量**由外面给**（同一份口径），别让本件自己再推一套
+                              rows: _horizontalCapacity(
+                                label.characters
+                                    .where((c) => c.trim().isNotEmpty)
+                                    .length,
+                              ).rows,
+                              cols: _horizontalCapacity(
+                                label.characters
+                                    .where((c) => c.trim().isNotEmpty)
+                                    .length,
+                              ).cols,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                color: scheme.onSurface,
+                                fontWeight: selected
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
+                    );
+                  },
                 )
               : LayoutBuilder(
                   builder: (context, constraints) {
@@ -311,44 +359,74 @@ class HomeSidebarFooterRow extends StatelessWidget {
   /// 直接问 `TextPainter`，比估常量准，也不受"有几个字、字多宽"影响。
   double computeHorizontalWidth(BuildContext context) {
     if (!horizontal) return 0;
-    // ⚠ **去掉空白字符再量**：竖排是逐字换行，「AI 助手」中间那个空格会**独占一列**
-    // （实测它让每格多出 14 宽），而 `_VerticalLabel` 里画出来也只是一个空行 ——
-    // 纯浪费。取"非空白字符里最宽的那个"。
     final glyphs = label.characters.where((c) => c.trim().isNotEmpty).toList();
-    if (glyphs.isEmpty) return _hIconBox + HomeSidebar.pillHorizontalPadding * 2;
-    final style = TextStyle(
-      fontSize: 13.5,
-      // ⚠ 量宽只看字号（字重/颜色不影响），但保持同一份 `style` 更稳。
-      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-    );
+    if (glyphs.isEmpty) return _hIconBoxSize + HomeSidebar.pillHorizontalPadding * 2;
     var widest = 0.0;
     for (final ch in glyphs) {
       final painter = TextPainter(
-        text: TextSpan(text: ch, style: style),
+        text: TextSpan(text: ch, style: _labelStyle),
         textDirection: Directionality.of(context),
       )..layout();
       if (painter.width > widest) widest = painter.width;
     }
-    // ⚠⚠ **每一项都要贴住实际尺寸**（2026-10-11 · 用户：「感觉很不贴」）。
-    // 一开始这一格直接用竖置那套"图标位 30 + 缝 10"（那是给**头像外径 30** 定的），
-    // 而横置这两格装的是 **18 的图标** → 左右各白 6；缝 10 也偏大。
-    // 现在：图标位 = 图标本身 18、缝 2、文字列 = 最宽那个字，胶囊内边距仍用
-    // 全局那套 `pillHorizontalPadding 6`（保持一致，别再另立一套）。
-    return _hIconBox +
-        _hIconGap +
-        widest +
+    final cap = _horizontalCapacity(glyphs.length);
+    return _hIconBoxSize +
+        _hIconGapSize +
+        widest * cap.cols +
         HomeSidebar.pillHorizontalPadding * 2;
   }
+
+  /// 标签用的字面样式（量宽与画出来必须是同一份，否则量了也白量）。
+  TextStyle get _labelStyle => TextStyle(
+    fontSize: 13.5,
+    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+  );
 
   /// 横置时图标位的边长 —— **就是图标自己的 18**（不留额外白）。
   ///
   /// ⚠ 竖置那边是 30（要给**头像外径 30** 留位），横置这两格只有 18 的图标，
   /// 照抄那个数就会左右各多出 6 的白（用户读到的就是「很不贴」）。
-  static const double _hIconBox = 18;
+
 
   /// 横置时图标与文字之间的缝。
-  static const double _hIconGap = 2;
+
 }
+
+/// 横置时**竖排文字放得下几行几列** —— 全侧栏**唯一**的出处。
+///
+/// ## ⚠ 为什么必须只有一处（2026-10-11 · 用户：「各功能的文本都显示不全」）
+///
+/// 竖排的容量 = 行 × 列，而这两者**互相牵制**（行少了就要折列、列多了就超宽）。
+/// 之前三处各推一套：
+/// - `HomeSidebarFooterRow.computeHorizontalWidth` 按"固定区那 140 高"推行数；
+/// - `_VerticalLabel` 按**自己收到的高**推（它**看不到**上方图标占掉的几十像素）；
+/// - `_HomeSidebarState._iconAndLabel` 又按另一份约束推。
+///
+/// 结果就是"外层说放得下、内层却截了字"：目录行的实际可用高只有
+/// `kSidebarHorizontalRowHeight 92 − 图标 18 − 缝 2 − 胶囊上下内边距 12 = 60`，
+/// 而内层只看到 57 → 判 2 行 → 4 字标题被截成 `数/据…`。
+///
+/// 现在统一按**行高那一档**（最小的那个）算，宁可多折一列，也不让两边对不上。
+({int rows, int cols}) _horizontalCapacity(int charCount) {
+  const labelH =
+      kSidebarHorizontalRowHeight -
+      _hIconBoxSizeSize -
+      _hIconGapSizeSize -
+      HomeSidebar.pillHorizontalPadding * 2;
+  final rows = (labelH / _verticalLineHeight).floor().clamp(1, 8);
+  final cols = ((charCount + rows - 1) ~/ rows).clamp(1, charCount);
+  return (rows: rows, cols: cols);
+}
+
+/// 横置时图标位的边长 —— **就是图标自己的 18**（不留额外白）。
+///
+/// ⚠ 竖置那边是 30（要给**头像外径 30** 留位），横置这两格只有 18 的图标，
+/// 照抄那个数就会左右各多出 6 的白（用户读到的就是「很不贴」）。
+const double _hIconBoxSizeSize = 18;
+
+/// 横置时图标与文字之间的缝。
+const double _hIconGapSizeSize = 2;
+
 
 /// 左侧导航栏。
 class HomeSidebar extends StatefulWidget {
@@ -1673,10 +1751,19 @@ class _HomeSidebarState extends State<HomeSidebar>
     // 会出现 `room = 20` 那种帧，放不下就只画图标 —— 与竖置那条完全同一套口径，
     // 免得两个方向各有一套"什么时候丢文字"的规则。
     if (widget.side.isHorizontal) {
+      // ⚠⚠ **容量由外面算好给进去**（2026-10-11 · 用户：「各功能的文本都显示不全」）：
+      // 之前让 `_VerticalLabel` 按**自己收到的高**推，而那个高是"整个胶囊的内高"
+      // 再减去图标与缝之后剩下的 —— 它自己**看不到**图标那几十像素，
+      // 于是推出来的行数比实际多，4 字标题就变成 `数/据/一…`。
+      // 现在用同一份口径 [_horizontalCapacity] 一次算清（与 `computeHorizontalWidth` 共用），
+      // 行数/列数**只有一个出处**。
+      final glyphs = label.characters.where((c) => c.trim().isNotEmpty).length;
+      final cap = _horizontalCapacity(glyphs);
       return LayoutBuilder(
         builder: (context, constraints) {
           final room = constraints.maxHeight;
-          if (!room.isFinite || room < iconSize + 2 + minLabelWidth) {
+          if (!room.isFinite ||
+              room < iconSize + 2 + cap.rows * _verticalLineHeight) {
             return Center(child: iconBox);
           }
           return Column(
@@ -1685,7 +1772,14 @@ class _HomeSidebarState extends State<HomeSidebar>
             children: [
               iconBox,
               const SizedBox(height: 2),
-              Flexible(child: _VerticalLabel(text: label, style: style)),
+              Flexible(
+                child: _VerticalLabel(
+                  text: label,
+                  style: style,
+                  rows: cap.rows,
+                  cols: cap.cols,
+                ),
+              ),
             ],
           );
         },
@@ -1785,58 +1879,128 @@ class _HomeSidebarState extends State<HomeSidebar>
 /// ⚠ 逐字拆只对**中日韩**合适；拉丁字母会变成一列单字母（"AI" 还能读，
 /// "JP" 这种缩写就读不出来了）。本项目侧栏文案本来就是中文标题，故固定按字拆。
 class _VerticalLabel extends StatelessWidget {
-  const _VerticalLabel({required this.text, required this.style});
+  const _VerticalLabel({
+    required this.text,
+    required this.style,
+    this.rows,
+    this.cols,
+  });
 
   final String text;
   final TextStyle style;
 
-  /// 一行字大约占多高（字号 + 行距）。用来算"这一格放得下几个字"。
-  static const double _lineHeight = 19;
+  /// 由调用方指定"放得下几行"与"一行几个字"。
+  ///
+  /// ⚠⚠ **一定要传**（2026-10-11 反复踩）：不传时本件按**自己收到的约束**推，
+  /// 而调用方（[HomeSidebarFooterRow.computeHorizontalWidth]）按**行高常量**推 ——
+  /// 两处会算出不同的行数，于是"外层以为放得下、内层却截了字"。
+  /// 实测：目录行那 57 高让内层判 2 行，外层按 92 行高判 3 行 →
+  /// `数据一览` 显示成 `数/据…`（用户报的「各功能的文本都显示不全」）。
+  /// 传进来之后**容量只有一个出处**。
+  final int? rows;
+  final int? cols;
 
-  /// 一个竖排字理论上最宽多少（只作**上限**，不是排版宽度）。
+  /// 一行字实际占多高（用来算"这一格放得下几行"）。
+  ///
+  /// ⚠ **估大了和估小了都出事**（2026-10-11 · 两个 bug 都栽在这个数上）：
+  /// - 估**小**（19）：收起态那 8 高的余量被判成"还放得下 1 行"，画出来就是
+  ///   `RenderFlex overflowed by 11 pixels`（用户报的「折叠时固定区有 ui 报错」）；
+  /// - 估**大**（22）：展开态那 90 高的文字区只判到 **4** 行……
+  ///   看似够，但它同时决定 [HomeSidebarFooterRow.computeHorizontalWidth] 算几列 ——
+  ///   行数少了就要更多列，列一多就超宽，最后还是截字
+  ///   （用户报的「各功能的文本都显示不全」）。
+  ///
+  /// 取 **20**：13.5 号字一行实测约 19，20 留一点余量，又正好让 90 高放下 **4 行**
+  /// （`(90/20).floor() == 4`）—— 与最长的 4 字标题对齐。
+  static const double _lineHeight = 20;
+
+  /// 一个竖排字的宽度上限（**只用来夹住外面那层 `SizedBox` 的宽**）。
+  ///
+  /// ⚠ 别拿它算列数 —— 真实字宽随内容变（中文 ≈ 13.5、拉丁更窄），估大了会**低算列数**
+  /// （用户报的「各功能的文本都显示不全」就是这么来的）。列数一律问 [_glyphWidth]。
   static const double _maxGlyphWidth = 16;
+
+  /// 这个标签里**最宽那个字**的实际宽度（用 `TextPainter` 量，不估）。
+  double _glyphWidth(BuildContext context) {
+    var widest = 0.0;
+    for (final ch in text.characters) {
+      if (ch.trim().isEmpty) continue;
+      final p = TextPainter(
+        text: TextSpan(text: ch, style: style),
+        textDirection: Directionality.of(context),
+      )..layout();
+      if (p.width > widest) widest = p.width;
+    }
+    return widest;
+  }
 
   @override
   Widget build(BuildContext context) {
-    // ⚠⚠ **按可用高度自适应行数**，不写死"最多几个字"（2026-10-11 实测两次）：
-    // 写死 3 字时，那一格给文字的高只剩 **44.5**（行高 85 − 图标 18 − 缝 2 −
-    // 上下内缩 8 − 胶囊内留白 12），3 行要 ~57 → `RenderFlex overflowed by 13 pixels`。
-    // 而"剩多少"取决于方向、行高、有没有图标…**提前算不准**，索性问布局要。
+    // ⚠⚠ **容量只在一个地方算**（2026-10-11 · 用户报「各功能的文本都显示不全」）：
+    // 行数/列数优先取调用方给的（[rows] / [cols]），拿不到才退回"按自己的约束推"。
+    // 两处各推一套时必然对不上 —— 实测目录行那 57 高让内层判 2 行，外层按行高 92 判 3 行，
+    // `数据一览` 就显示成 `数/据…`。
     return LayoutBuilder(
       builder: (context, constraints) {
-        final room = constraints.maxHeight;
-        // 量不到上限（无界）时按 3 行画；否则按放得下的行数（至少 1 行）。
-        final fit = room.isFinite
-            ? (room / _lineHeight).floor().clamp(1, 8)
-            : 3;
-        final chars = text.characters.take(fit).toList();
+        final width = constraints.maxWidth;
+        final height = constraints.maxHeight;
+        // ⚠ 列数按**实测字宽**算（别用常量估：估 16 而实际 13.5 就会低算列数）。
+        final glyph = _glyphWidth(context);
+        final cols =
+            this.cols ??
+            ((width.isFinite && glyph > 0)
+                ? (width / glyph).floor().clamp(1, 4)
+                : 1);
+        // ⚠ 行数：`height` 已经是"留给文字的那部分"（调用方扣过图标/缝/内边距）。
+        final rows =
+            this.rows ??
+            (height.isFinite
+                ? (height / _lineHeight).floor().clamp(1, 16)
+                : 3);
+        final capacity = rows * cols;
+        final chars = text.characters.take(capacity).toList();
         final clipped = text.characters.length > chars.length;
-        // ⚠ 外面这层 `ClipRect` 是第二道保险：`Column` 的自然高度**不服从**父级上限，
-        // 万一还算多了，裁掉比溢出好（那一格本来就只该露出一部分字）。
+        // ⚠⚠ **放不下就一个字都不画**（2026-10-11 · 用户报「折叠时，固定区也有 ui 报错」）：
+        // 收起态的横轨只有 40 高，扣掉图标 18 + 缝 2 + 上下内边距 12，留给文字只有 **8**，
+        // 而一行 13.5 号字本身就要 ~19 —— 这时候画哪一个字都会溢出。
+        // 宁可只留图标（`ClipRect` 挡不住 `RenderFlex overflowed` 那条断言）。
+        if (rows < 1 || (!height.isFinite ? false : height < _lineHeight)) {
+          return const SizedBox.shrink();
+        }
+        // ⚠ 外面这层 `ClipRect` 是第二道保险：`Column`/`Row` 的自然尺寸**不服从**
+        // 父级上限，万一还算多了，裁掉比溢出好。
         // ⚠ **宽度也要夹**（2026-10-11 实测）：不夹的话这些 `Text` 会按自己的自然宽
         // 铺出去、**画到格子外面**（实测「AI 助手」那几个字落在 x≈1290，
-        // 而侧栏右边界只有 1091）—— 用户读到的就是「展开后文字显示不全」。
+        // 而侧栏右边界只有 1091）。
         return ClipRect(
           child: SizedBox(
-            // 上限 = 一个竖排字的宽 × 3；但**不许超过**父级给的宽。
-            width: constraints.maxWidth.isFinite
-                ? constraints.maxWidth.clamp(0.0, _maxGlyphWidth * 3)
+            width: width.isFinite
+                ? width.clamp(0.0, _maxGlyphWidth * 4)
                 : null,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                for (var i = 0; i < chars.length; i++)
-                  Text(
-                    // 截断标记挂在**最后一个字**上，比多占一行省地方。
-                    i == chars.length - 1 && clipped ? '${chars[i]}…' : chars[i],
-                    style: style,
-                    // ⚠⚠ **`start` 而不是 `center`**（2026-10-11 · 用户：「感觉很不贴」）：
-                    // 文字列比"最宽那个字"宽出来的那点白白（本格 45 − 内容 33.5 ≈ 11.5）
-                    // 如果居中，就会**左右各分一半** —— 画出来就是"文字飘在胶囊中间"。
-                    // 靠左对齐之后，白只在右侧一小条；外面那一层的 `Center` 会把
-                    // 整格（图标 + 文字）摆正。
-                    textAlign: TextAlign.start,
+                for (var i = 0; i < chars.length; i += cols)
+                  SizedBox(
+                    // ⚠ **每一行都夹住高**：不夹的话 `Row` 里那个 `Text` 的自然高
+                    // 会顶破 `Column`（就是上面那条断言的来源）。
+                    height: _lineHeight,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        for (var j = i; j < i + cols && j < chars.length; j++)
+                          Text(
+                            // 截断标记挂在**最后一个字**上，比多占一行省地方。
+                            j == chars.length - 1 && clipped
+                                ? '${chars[j]}…'
+                                : chars[j],
+                            style: style,
+                            textAlign: TextAlign.start,
+                          ),
+                      ],
+                    ),
                   ),
               ],
             ),
