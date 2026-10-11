@@ -38,6 +38,9 @@
 /// ⚠ **收起后仍然是卡片**（十八轮）：[card] 与 [collapsed] **互不影响**。
 library;
 
+// ⚠ `gestures.dart` 是**为横置的滚轮**加的（`PointerScrollEvent`）——
+// `material.dart` 不再导出它（2026-10-11 实测：不 import 就 `undefined`）。
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import 'package:smarter_jxufe/design/app_card.dart';
@@ -472,12 +475,15 @@ class HomeSidebar extends StatefulWidget {
   /// 横置时**一格**固定区格子的宽（两格并排时用）。
   ///
   /// 口径 = 一格高亮胶囊的宽：左右内边距 `pillHorizontalPadding 6`×2
-  /// + 图标 30 + 缝 10 + 文字（一个竖排字 ≈ 16）。
-  /// 12 + 30 + 10 + 16 = 68。
+  /// + 图标 30 + 缝 10 + 文字（一个竖排字 ≈ 14）= 66。
   ///
-  /// ⚠ 这个数**偏紧**是故意的（用户 2026-10-11：「右侧固定区右侧还有大量的空间」）：
-  /// 之前按 3 个字算成 100，而实测内容只占 38 —— 每格左右各留了 31 的白。
-  static const double horizontalFooterCellWidth = 68;
+  /// ⚠⚠ **这个数是缩小过两轮的**（用户 2026-10-11：「右侧固定区占用宽度太宽」）：
+  /// 一开始按 3 个竖排字算成 100 → 实测内容只占 38，每格左右各留 31 的白；
+  /// 再收到 68 仍然偏宽。现在按"图标 30 + 一个竖排字"给。
+  ///
+  /// ⚠ 关键口径：竖排文字**只有 1 个字宽**（[_VerticalLabel] 是逐字换行、不是横排一行），
+  /// 所以横置时格宽**天然就该窄**，别拿横排"图标 + 整串文字"的宽度来算。
+  static const double horizontalFooterCellWidth = 46;
 
   /// 横置时竖排文字最多画几个（**只用来算宽度**，实际行数由可用高决定）。
   static const int horizontalFooterMaxChars = 3;
@@ -545,6 +551,25 @@ class _HomeSidebarState extends State<HomeSidebar>
 
   /// 滚动区的测量锚点（高亮框画在**滚动区**的坐标系里，见 [_measure]）。
   static const Key _measureScrollKey = Key('homeSidebar_scrollAnchor');
+
+  /// 本栏滚动区的控制器 —— **只为横置的滚轮**（用户 2026-10-11：
+  /// 「我希望横过来时仍能响应鼠标滚动」）。
+  ///
+  /// ## ⚠ 为什么非得自己持一个（2026-10-11 · 连试三条路都失败，实测记录）
+  ///
+  /// `ListView` 的滚轮**只认自己的主排轴**：横置列表对垂直滚轮完全无反应
+  /// （滚轮给 `dy`，列表要 `dx`）。要自己接就得拿到那个 `ScrollPosition`，
+  /// 而它并不好拿：
+  ///
+  /// | 写法 | 结果 |
+  /// |---|---|
+  /// | `Scrollable.maybeOf(context)`（`build` 里） | `null` —— 那个 context 在 `Scrollable` **之上** |
+  /// | 外面再套 `Builder` 取子 context | 仍然 `null`（探针：`pos=null`） |
+  /// | `NotificationListener` 里缓存 | **鸡生蛋**：通知只在滚动之后才有，而它永远滚不动 |
+  ///
+  /// ✅ 自己 `ScrollController` 最直接：`position` 在挂上列表后随取随用，
+  /// 也不依赖任何查找。
+  final ScrollController _scrollController = ScrollController();
 
   /// 每一行自己的测量锚点（`GlobalKey` + `currentContext` 取 RenderBox）。
   ///
@@ -732,6 +757,7 @@ class _HomeSidebarState extends State<HomeSidebar>
   @override
   void dispose() {
     _anim.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -1188,30 +1214,76 @@ class _HomeSidebarState extends State<HomeSidebar>
                 });
                 return false;
               },
-              child: ListView(
-                scrollDirection: horizontal ? Axis.horizontal : Axis.vertical,
-                padding: horizontal
-                    ? const EdgeInsets.only(right: 12)
-                    : const EdgeInsets.only(bottom: 12),
-                children: [
-                  // ⚠ 横置时整条列表要**包成一行**（`ListView.children` 恒为竖排）。
-                  //
-                  // ⚠⚠ **居中要用 `Align` + `heightFactor`，不能用 `Center`**
-                  // （2026-10-11 实测 · 用户报「切到下方后窗口里什么都没有」）：
-                  // `Center` 会给子级**无界宽**，而这一行是一排 `Expanded`
-                  // （都需要有界宽）→ 直接
-                  // `BoxConstraints forces an infinite width` 断言 → **整页什么都不画**。
-                  // `Align(heightFactor: 1)` 是"高度收成子级大小"的居中 ——
-                  // 它**把宽度约束原样传下去**，所以 `Expanded` 拿到的还是有界宽。
-                  if (horizontal)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      heightFactor: 1,
-                      child: Row(children: _listChildren(context, scheme)),
-                    )
-                  else
-                    ..._listChildren(context, scheme),
-                ],
+              // ⚠⚠ **横置时必须自己把滚轮接到横轴上**（用户 2026-10-11：
+              // 「我希望横过来时仍能响应鼠标滚动」）：
+              // `ListView` 的滚轮只认**自己的主排轴** —— 横置列表对垂直滚轮
+              // **完全无反应**（滚轮给的是 `dy`，而列表要的是 `dx`）。
+              // 竖置那一支**原样不动**（它本来就认滚轮）。
+              //
+              // ⚠⚠ 这里必须再套一个 `Builder`：`Listener` 的 `context` 仍在 `Scrollable`
+              // **之上**，`Scrollable.maybeOf` 取不到本列表自己那个（实测滚轮毫无反应）。
+              // 在 `Builder` 里取才拿得到能 `jumpTo` 的 `ScrollPosition`。
+              child: Builder(
+                builder: (scrollContext) {
+                  final list = ListView(
+                    // ⚠ 自己持的 controller：横置的滚轮要靠它的 `position`
+                    // （三条"现取 position"的路都失败了，见 [_scrollController]）。
+                    controller: _scrollController,
+                    scrollDirection: horizontal
+                        ? Axis.horizontal
+                        : Axis.vertical,
+                    padding: horizontal
+                        ? const EdgeInsets.only(right: 12)
+                        : const EdgeInsets.only(bottom: 12),
+                    children: [
+                      // ⚠ 横置时整条列表要**包成一行**（`ListView.children` 恒为竖排）。
+                      //
+                      // ⚠⚠ **居中要用 `Align` + `heightFactor`，不能用 `Center`**
+                      // （2026-10-11 实测 · 用户报「切到下方后窗口里什么都没有」）：
+                      // `Center` 会给子级**无界宽**，而这一行是一排 `Expanded`
+                      // （都需要有界宽）→ 直接
+                      // `BoxConstraints forces an infinite width` 断言 → **整页什么都不画**。
+                      // `Align(heightFactor: 1)` 是"高度收成子级大小"的居中 ——
+                      // 它**把宽度约束原样传下去**，所以 `Expanded` 拿到的还是有界宽。
+                      if (horizontal)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          heightFactor: 1,
+                          child: Row(children: _listChildren(context, scheme)),
+                        )
+                      else
+                        ..._listChildren(context, scheme),
+                    ],
+                  );
+                  // ⚠ **两个方向分开写**（2026-10-11）：竖置那一支**逐字不动**给它
+                  // 原来的 `ListView`（它本来就认滚轮）；只有横置才包这一层 `Listener`。
+                  // 一开始写成"一个 `Listener` + 三元表达式挂 `onPointerSignal`"，
+                  // 既不直观、也让"竖置是否被改动"变得难判。
+                  if (!horizontal) return list;
+                  return Listener(
+                    // ⚠ `opaque`：`Listener` 默认 `deferToChild`，子级不认这个信号时
+                    // 它自己也不参与命中。
+                    behavior: HitTestBehavior.opaque,
+                    onPointerSignal: (event) {
+                      if (event is! PointerScrollEvent) return;
+                      // ⚠ 用**自己持的** controller（见 [_scrollController]）——
+                      // `Scrollable.maybeOf` 在这个位置实测取到 `null`。
+                      if (!_scrollController.hasClients) return;
+                      final position = _scrollController.position;
+                      // 滚轮向下（dy > 0）= 内容往右走，与竖置"向下滚 = 内容往上走"
+                      // 同一套直觉。
+                      final delta = event.scrollDelta.dy;
+                      if (delta == 0) return;
+                      position.jumpTo(
+                        (position.pixels + delta).clamp(
+                          position.minScrollExtent,
+                          position.maxScrollExtent,
+                        ),
+                      );
+                    },
+                    child: list,
+                  );
+                },
               ),
             ),
           ),

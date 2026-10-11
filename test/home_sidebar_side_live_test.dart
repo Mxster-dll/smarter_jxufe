@@ -52,6 +52,43 @@ void main() {
     );
   });
 
+  test('★ 横置侧栏：滚轮要自己接到横轴上', () {
+    // 用户 2026-10-11：「我希望横过来时仍能响应鼠标滚动」。
+    //
+    // ⚠ `ListView` 的滚轮**只认自己的主排轴** —— 横置列表对垂直滚轮完全没有反应
+    // （滚轮给的是 `dy`，列表要的是 `dx`）。所以必须自己接。
+    final src = read('lib/features/home/presentation/home_sidebar.dart');
+    expect(
+      src,
+      contains('onPointerSignal:'),
+      reason: '★ 横置要自己处理滚轮信号（框架不会替横置列表把 dy 转成 dx）',
+    );
+    expect(
+      src,
+      contains('controller: _scrollController,'),
+      reason: '★ 要挂自己持的 `ScrollController` —— 三条"现取 position"的路都失败过'
+          '（`Scrollable.maybeOf` 取到 null、`Builder` 里也 null、'
+          '`NotificationListener` 是鸡生蛋），见该字段的注释',
+    );
+    expect(
+      src,
+      contains('if (event is! PointerScrollEvent) return;'),
+      reason: '★ 只认滚动信号（别把 hover / 点击也吃进来）',
+    );
+    // ⚠ 竖置那一支必须**原样**用裸 `ListView`：它本来就认滚轮，包一层反而多事。
+    expect(
+      src,
+      contains('if (!horizontal) return list;'),
+      reason: '★ 竖置分支要原样返回 `ListView`（不许也被 `Listener` 包住）',
+    );
+    // 滚轮方向：向下（dy > 0）= 内容往右，与竖置"向下滚 = 内容往上"同一套直觉。
+    expect(
+      src,
+      contains('final delta = event.scrollDelta.dy;'),
+      reason: '★ 取的是 `dy`（鼠标滚轮只有 dy；横置要把它当横轴增量用）',
+    );
+  });
+
   test('★ 横置固定区：两格**并排**（一行两列）、线要竖、格要收到内容高', () {
     final src = read('lib/features/home/presentation/home_sidebar.dart');
     expect(
