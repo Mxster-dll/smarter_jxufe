@@ -1,4 +1,4 @@
-﻿/// 页面之间的「跳转缝」（2026-09-20 立 · 架构审查 ⑦）。
+/// 页面之间的「跳转缝」（2026-09-20 立 · 架构审查 ⑦）。
 ///
 /// **为什么要它**：feature 之间直接 `import` 别家的 **presentation** 页面去 push，会造出
 /// 双向依赖环 —— 实测有两条这样的反向边：`features/zongce` 为了「去材料库」import 了
@@ -16,6 +16,8 @@
 library;
 
 import 'package:flutter/material.dart';
+
+import 'package:smarter_jxufe/core/navigation/navigator_key.dart';
 
 /// 目标页构造器（无参，页面自己从 Riverpod 取数）。
 typedef ServiceScreenBuilder = Widget Function();
@@ -49,7 +51,26 @@ const String kServiceDataCenter = 'dataCenter';
 ///
 /// 2026-10-09 五轮加：侧栏视图下它和设置一样**内嵌在右栏**显示（不再 push 子页面），
 /// 而 `home` 不许直接 import 别家页面 —— 所以走这里取 builder。
+///
+/// ⚠ 2026-10-11 起**侧栏底部不再有它的入口**（用户：「把"我的"移入设置页顶部置顶卡片」）
+/// —— 入口搬到设置页那张置顶卡，这个 id 留着给那张卡用（`dashboardPush` 取它）。
 const String kServiceStudentInfo = 'studentInfo';
+
+/// 内置 AI 助手（侧栏底部固定区那一行）。
+///
+/// 2026-10-11 加：AI 从**顶部固定项**移到底部固定区，且**点它在右栏内嵌打开**
+/// （用户当面选定「在内容区打开」）—— 与「设置」走同一套 `_selectFooter`，
+/// 所以 `home_screen` 只按 id 取 builder，不需要新机制。
+const String kServiceAi = 'ai';
+
+/// 成绩（移动端底部导航栏的默认第二格，2026-10-11 加）。
+///
+/// ⚠ 落点是 **IMS 宿主**（`ImsSplashScreen(initialTab: grade)`）而不是裸 `GradesScreen`：
+/// 教务会话要先换票，失败还要给出路，宿主页已经在做这件事（§12）。
+const String kServiceGrades = 'grades';
+
+/// 智慧江财（ehall 综合服务门户；移动端底部导航栏的默认第三格，2026-10-11 加）。
+const String kServiceEhall = 'ehall';
 
 final Map<String, ServiceScreenBuilder> _builders = <String, ServiceScreenBuilder>{};
 
@@ -116,15 +137,45 @@ bool openServiceScreen(BuildContext context, String id) {
   return true;
 }
 
-/// 无 `BuildContext` 版（**路由历史的回放**用：`restore()` 里手里只有 Navigator）。
+/// 取「当下可用的 Navigator」。
 ///
-/// 没注入 Navigator（单测常常只 pump 一个页面、不走组装根）→ 静默返回 false，
-/// 与「未注册」同口径，不抛异常。
+/// ⚠⚠ 必须**带兜底**（2026-10-11 实测 · 用户报的「底栏按不动」的真凶）：
+/// 组装根注入的那一发是在 `SmarterJxUFE.build` 里调的 `attachServiceNavigator(navigatorKey.currentState)`
+/// —— 而**首次 build 时 `currentState` 还是 null**（Navigator 还没建）→ `_navigator` 长期是 null，
+/// 于是 `openServiceScreenById` 静默返回 false。页面里自己 push 的入口看不见这个毛病
+/// （它们走 `Navigator.of(context)`），**只有跳转缝这条路会中招**（底栏正是只走缝）。
+/// 真机探针实测：注册表齐全、`有Navigator=false`、点一次什么都不发生。
+///
+/// 兜底直接读 `navigatorKey.currentState`（同一棵树里的全局 key，调用时才是准的）。
+NavigatorState? _resolveNavigator() =>
+    _navigator ?? navigatorKey.currentState;
+
+/// 无 `BuildContext` 版（**路由历史的回放** / **底部导航栏**用：两者都在 Navigator 之上，
+/// 手里没有页面 context）。
+///
+/// 没注入 Navigator 且全局 key 也没就绪（单测常常只 pump 一个页面、不走组装根）→
+/// 静默返回 false，与「未注册」同口径，不抛异常。
 bool openServiceScreenById(String id) {
   final builder = _builders[id];
-  final navigator = _navigator;
+  final navigator = _resolveNavigator();
   if (builder == null || navigator == null) return false;
   navigator.push(MaterialPageRoute(builder: (_) => builder()));
+  _recordHistory(id);
+  return true;
+}
+
+/// 无 `BuildContext` 版的「清栈后打开」——**底部导航栏点「主页」走它**。
+///
+/// 为什么不用 [resetToServiceScreen]：那个要 `BuildContext`，而底栏在 Navigator 之上
+/// （拿不到路由 context）。语义与之逐字一致：未注册 / 没拿到 Navigator 时什么都不做。
+bool resetServiceScreenById(String id) {
+  final builder = _builders[id];
+  final navigator = _resolveNavigator();
+  if (builder == null || navigator == null) return false;
+  navigator.pushAndRemoveUntil(
+    MaterialPageRoute(builder: (_) => builder()),
+    (route) => route.isFirst,
+  );
   _recordHistory(id);
   return true;
 }

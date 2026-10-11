@@ -10,6 +10,8 @@ import 'package:smarter_jxufe/features/school_calendar/data/providers/calendar_p
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_mark.dart';
 import 'package:smarter_jxufe/features/settings/presentation/settings_screen.dart';
 
+import 'helpers/hive_test_helper.dart';
+
 /// 设置页「校历」节 + 「平台标识」节：渲染正确、改动即时落到偏好 store。
 ///
 /// 偏好入口按项目约定统一收拢在 `settings_screen.dart`（校历页只留跳转）。
@@ -17,12 +19,15 @@ import 'package:smarter_jxufe/features/settings/presentation/settings_screen.dar
 /// ⚠️ 必须 `Hive.init`：设置页的偏好 store（校历 / 我的校区 / 平台标识 GUID）
 /// 都会 `Hive.openBox`，未初始化时 `HiveImpl._openBox` 会把错误 complete 到一条
 /// 无人监听的 future → zone 级未处理异常直接把测试判失败（2026-09-11 实测）。
+/// 另外补一句 `disableBottomNavPersistence()`：底栏偏好是后加的 store，
+/// 它的 `.timeout` 兜底会在收尾留一个 Pending timer（见 helper 的注释）。
 void main() {
   late CalendarPrefsStore prefsStore;
 
   setUpAll(() async {
     final dir = Directory.systemTemp.createTempSync('settings_section_test');
     Hive.init(dir.path);
+    disableBottomNavPersistence();
     await Hive.openBox<String>('schoolCalendarPrefs');
     await Hive.openBox<String>('myCampusPrefs');
     await Hive.openBox<String>('wxPlatform');
@@ -51,8 +56,10 @@ void main() {
   ///
   /// 2026-09-22：设置页新增「上课提醒」节（排在「课表」之后），下面几节整体下移
   /// → 视口 2600 → 3400，否则「平台标识」节落在懒构建区外、`find.text` 找不到。
+  /// 2026-10-11：再加「底部导航」节（排在「主页布局」之后、且卡片较高：8 个 chip
+  /// 会换行 + 3 行调序 + 2 行圆钮）→ 3400 不够，直接给到 6000。
   Future<void> pumpSettings(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1000, 3400);
+    tester.view.physicalSize = const Size(1000, 6000);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(app());

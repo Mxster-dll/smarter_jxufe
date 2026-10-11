@@ -28,11 +28,16 @@ import 'package:smarter_jxufe/design/settings_section.dart';
 import 'package:smarter_jxufe/design/settings_entry.dart';
 import 'package:smarter_jxufe/features/settings/presentation/settings_screen.dart';
 
+import 'helpers/hive_test_helper.dart';
+
 /// 设置页会读若干 Hive 偏好 box（校区 / 校历 / 入馆教育 / 主页布局），
 /// 测试里必须真初始化一个临时目录，否则 `HiveError` 会以未处理异步异常冒出来。
 Future<Directory> _initHive() async {
   final dir = Directory.systemTemp.createTempSync('settings_entry_test');
   Hive.init(dir.path);
+  // 底栏偏好（后加的 store）**不真开 box**：它的 `.timeout` 兜底会在收尾留一个
+  // Pending timer，而失败信息会误指向本文件的用例（见 helper 的注释）。
+  disableBottomNavPersistence();
   for (final name in const [
     'myCampusPrefs',
     'schoolCalendarPrefs',
@@ -137,7 +142,12 @@ void main() {
     await tester.pumpWidget(_app(const SettingsScreen()));
     await tester.pumpAndSettle();
 
-    expect(find.text('设置'), findsOneWidget);
+    // AppBar 标题。（⚠ 不能用 `findsOneWidget` 数「设置」这两个字：底栏那张卡的
+    // 「右侧圆钮」当前值默认就是「设置」→ 全页会出现两次。所以钉在 AppBar 之内。）
+    expect(
+      find.descendant(of: find.byType(AppBar), matching: find.text('设置')),
+      findsOneWidget,
+    );
     for (final s in SettingsSection.values) {
       expect(find.text(s.label), findsWidgets, reason: '缺少「${s.label}」节');
     }

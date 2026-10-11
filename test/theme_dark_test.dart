@@ -31,6 +31,8 @@ import 'package:smarter_jxufe/features/settings/data/theme_prefs.dart';
 import 'package:smarter_jxufe/design/settings_section.dart';
 import 'package:smarter_jxufe/features/settings/presentation/settings_screen.dart';
 
+import 'helpers/hive_test_helper.dart';
+
 /// 0xAARRGGBB 里取出 RGB 三元组（忽略 alpha，与预览的 `hex2rgb` 同口径）。
 (int, int, int) _rgb(Color c) => (
   (c.r * 255).round(),
@@ -61,6 +63,9 @@ double _contrast(Color a, Color b) {
 Future<Directory> _initHive() async {
   final dir = Directory.systemTemp.createTempSync('theme_dark_test');
   Hive.init(dir.path);
+  // 底栏偏好（后加的 store）**不真开 box**：它的 `.timeout` 兜底会在收尾留一个
+  // Pending timer，失败信息会误指向本文件的用例（见 helper 的注释）。
+  disableBottomNavPersistence();
   return dir;
 }
 

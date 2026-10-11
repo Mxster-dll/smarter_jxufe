@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/core/navigation/bottom_nav_claim.dart';
+import 'package:smarter_jxufe/design/bottom_nav_destinations.dart';
 import 'package:smarter_jxufe/features/ims/auth/data/providers/ims_session_provider.dart';
 import 'package:smarter_jxufe/features/ims/menu/domain/ims_tab.dart';
 import 'package:smarter_jxufe/features/ims/menu/presentation/ims_menu_screen.dart';
@@ -92,11 +94,24 @@ class _ImsSplashScreenState extends ConsumerState<ImsSplashScreen> {
     return ImsTabContainer(initialTab: initialTab);
   }
 
+  /// 本页对应底栏哪一格（`null` = 没有对应条目：IMS 菜单页与失败页）。
+  ///
+  /// 只有「底栏能直达的那两项」有 id —— 用户在底栏点「成绩」进来的就是本页，
+  /// 不声明的话底栏一格都不亮（底栏在 Navigator 之上，认不出本页是谁）。
+  String? get _bottomNavId => switch (widget.initialTab) {
+    ImsTab.grade => 'grades',
+    ImsTab.schedule => 'schedule',
+    _ => null,
+  };
+
   @override
   Widget build(BuildContext context) {
     final error = _error;
     if (error != null) return _buildFailure(context, error);
-    if (_ready) return _target();
+    if (_ready) {
+      // 「我在底栏的成绩 / 课表这一格上」（声明口径见 `core/navigation/bottom_nav_claim.dart`）。
+      return BottomNavClaim(id: _bottomNavId, child: _target());
+    }
     return Scaffold(
       body: Center(
         child: Column(
@@ -115,7 +130,13 @@ class _ImsSplashScreenState extends ConsumerState<ImsSplashScreen> {
   Widget _buildFailure(BuildContext context, String error) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: paneAppBar(context, title: const Text('教务会话')),
+      appBar: paneAppBar(
+        context,
+        title: const Text('教务会话'),
+        // 底栏「成绩」进来的就是本页 → 齿轮里带上「底部导航」那一节
+        // （清单唯一出处 = `design/bottom_nav_destinations.dart`）。
+        settingsSections: bottomNavSettingsSections,
+      ),
       body: Padding(
         padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
         child: Column(

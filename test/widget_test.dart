@@ -17,6 +17,8 @@ import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/features/splash/presentation/splash_screen.dart';
 import 'package:smarter_jxufe/main.dart';
 
+import 'helpers/hive_test_helper.dart';
+
 void main() {
   late Directory hiveDir;
 
@@ -24,9 +26,13 @@ void main() {
   // `ThemeModeStore.ensureLoaded()` → `Hive.openBox`。Hive 未初始化时那条路径
   // **虽然被 store 自己 try/catch 吞掉了**（实测 ensureLoaded 既不同步抛也不异步抛），
   // 但 Hive 还会把同一条 HiveError 报给 zone → 测试判失败。
+  //
+  // 底栏偏好那套再补一条：它是后加的 store、`_openBoxQuietly` 里带 `.timeout` 兜底，
+  // 少了这一句会在收尾留一个 Pending timer（失败信息指向本用例、真因在别处）。
   setUpAll(() async {
     hiveDir = Directory.systemTemp.createTempSync('widget_test');
     Hive.init(hiveDir.path);
+    disableBottomNavPersistence();
   });
 
   tearDownAll(() async {

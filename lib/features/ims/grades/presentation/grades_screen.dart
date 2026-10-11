@@ -585,8 +585,6 @@ class _GradesScreenState extends ConsumerState<GradesScreen> {
       wrapGroup([
         if (showPicker)
           AcademicYearPicker(
-            startYear: 2018,
-            endYear: 2030,
             initialYear: state.academicYear,
             onChanged: vm.setAcademicYear,
             onHoverChanged: (v) => setState(() => _pickerHovered = v),

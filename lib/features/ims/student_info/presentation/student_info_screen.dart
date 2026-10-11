@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/core/navigation/bottom_nav_claim.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/design/breakpoints.dart';
@@ -46,13 +47,18 @@ class StudentInfoScreen extends ConsumerWidget {
     );
 
     if (showAppBar) {
-      return Scaffold(
-        appBar: paneAppBar(
-          context,
-          title: const Text('我的'),
-          centerTitle: true,
+      // 「我在底栏的『我的』这一格上」（声明口径见 `bottom_nav_claim.dart`）。
+      // 内嵌模式（侧栏右栏那一格，`showAppBar == false`）不声明：那时底栏本就不显示。
+      return BottomNavClaim(
+        id: 'studentInfo',
+        child: Scaffold(
+          appBar: paneAppBar(
+            context,
+            title: const Text('我的'),
+            centerTitle: true,
+          ),
+          body: body,
         ),
-        body: body,
       );
     }
     return body;

@@ -13,9 +13,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/core/navigation/bottom_nav_claim.dart';
 import 'package:smarter_jxufe/core/web/external_url.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
+import 'package:smarter_jxufe/design/bottom_nav_bar.dart' show bottomNavReservedInset;
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/ai/data/ai_chat_controller.dart';
 import 'package:smarter_jxufe/features/ai/data/ai_settings_store.dart';
@@ -94,7 +96,18 @@ class _CopyButton extends StatelessWidget {
 }
 
 class AiChatScreen extends ConsumerStatefulWidget {
-  const AiChatScreen({super.key});
+  const AiChatScreen({super.key, this.slot});
+
+  /// 底栏圆钮槽位（`'left'` / `'right'`）—— 由**从底栏圆钮进来的那条路**传
+  /// （`main.dart` 的 `registerBottomNavAction(kBottomNavAi, …)`）。
+  ///
+  /// ⚠ 为什么需要它（2026-10-11 实测 · 用户报「左右圆没有正常变色」）：
+  /// 圆钮的高亮靠「打开的那一页**声明槽位**」（`BottomNavClaim(slot: …)`），
+  /// 而本页原来**一个声明都没有** → 它的路由上永远是空的 → `activeSlot` 恒为 null →
+  /// **左右圆钮永远不变色**（中间三格能变是因为它们各自 `claim(id: …)`）。
+  /// 从别处进来的（悬浮球 / 首页宫格 / 设置页入口）不传 `slot` —— 那几条路本来就不经过底栏，
+  /// 不该点亮任何一颗圆钮。
+  final String? slot;
 
   @override
   ConsumerState<AiChatScreen> createState() => _AiChatScreenState();
@@ -231,6 +244,27 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     final ready = ref.watch(aiReadyProvider);
     final scheme = Theme.of(context).colorScheme;
 
+    // 从底栏圆钮进来时声明槽位（不传 `slot` 时不声明 —— 那几条路不经过底栏）。
+    // ⚠ 用官方入口 `BottomNavClaim`，不要自己往 controller 里塞：声明件的
+    // 「延时补报 + dispose 撤回」那套保护是必须的（见 §47.7.2 / §47.9.5）。
+    if (widget.slot != null) {
+      return BottomNavClaim(
+        slot: widget.slot,
+        // 已经写死 `slot` 了，就别再吃掉一次性的来源记录
+        // （否则真正该认领它的那一页拿不到，见 `consumeOriginSlot` 的注释）。
+        consumeOriginSlot: false,
+        child: _buildScaffold(context, controller, ready, scheme),
+      );
+    }
+    return _buildScaffold(context, controller, ready, scheme);
+  }
+
+  Widget _buildScaffold(
+    BuildContext context,
+    AiChatController controller,
+    bool ready,
+    ColorScheme scheme,
+  ) {
     return Scaffold(
       appBar: paneAppBar(
         context,
@@ -828,11 +862,13 @@ class _Composer extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Container(
+      // `bottomNavReservedInset` = 窄屏那条悬浮底栏遮住的高度（宽屏恒 0）——
+      // 不留白的话输入框会被胶囊压在下面（用户 2026-10-11 的底栏是浮在内容上的）。
       padding: EdgeInsets.fromLTRB(
         12,
         8,
         12,
-        8 + MediaQuery.of(context).padding.bottom,
+        8 + bottomNavReservedInset(context),
       ),
       decoration: BoxDecoration(
         color: appCardColorOf(scheme),

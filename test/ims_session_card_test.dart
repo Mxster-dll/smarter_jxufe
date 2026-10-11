@@ -91,7 +91,9 @@ void main() {
   );
 
   Future<void> pumpSettings(WidgetTester tester, ImsSession session) async {
-    tester.view.physicalSize = const Size(1000, 3400);
+    // ⚠ 视口要够高：设置页是懒构建的 ListView，「教务会话」节排在很后面
+    // （2026-10-11 又插进了「底部导航」节、卡片还高）——太矮时它根本不在树上。
+    tester.view.physicalSize = const Size(1000, 6000);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(app(session));

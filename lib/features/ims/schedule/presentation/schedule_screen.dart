@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:smarter_jxufe/core/navigation/bottom_nav_claim.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/ims/data/ims_exception.dart';
@@ -532,7 +533,7 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
         oneRow: oneRow,
         compact: compact,
       );
-      return Scaffold(
+      final page = Scaffold(
         // 本页导航栏里装的**就是**学期 / 周次选择器（不是「课表」标题）。侧栏内嵌
         // 模式（面板首路由）下整条导航栏不画，选择器与两个按钮一起下沉到内容首行
         // —— 用户 2026-09-16 裁定：面板顶部不留 chrome（见 §19）。
@@ -558,6 +559,8 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
           child: _wrapRefresh(compact, body),
         ),
       );
+      // 「我在底栏的课表这一格上」（声明口径见 `bottom_nav_claim.dart`）。
+      return BottomNavClaim(id: 'schedule', child: page);
     }
     return body;
   }

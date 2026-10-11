@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:smarter_jxufe/core/navigation/bottom_nav_claim.dart';
 import 'package:smarter_jxufe/design/section_title.dart';
 import 'package:uuid/uuid.dart';
 
@@ -34,14 +35,18 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
   // ---------- 主体 ----------
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: paneAppBar(context, title: const Text('材料库'), centerTitle: false),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _addMaterial,
-        icon: const Icon(Icons.add),
-        label: const Text('添加材料'),
+    // 「我在底栏的材料库这一格上」（声明口径见 `core/navigation/bottom_nav_claim.dart`）。
+    return BottomNavClaim(
+      id: 'materials',
+      child: Scaffold(
+        appBar: paneAppBar(context, title: const Text('材料库'), centerTitle: false),
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: _addMaterial,
+          icon: const Icon(Icons.add),
+          label: const Text('添加材料'),
+        ),
+        body: _buildBody(context),
       ),
-      body: _buildBody(context),
     );
   }
 
