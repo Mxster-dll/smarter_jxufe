@@ -1,10 +1,30 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+/// 学年选择器的年份范围（**唯一出处**，用户 2026-10-11：「校历页顶部使用我们的通用学年选择器」
+/// + 「把学年选择器的使用写入项目 agent.md」）。
+///
+/// 口径 = 校历 / 学期数据的可信边界：**不早于 2018、不晚于 2030**（教务系统里能查到的
+/// 学期码范围）。页面**不要再各写一份** `2018` / `2030`（收敛前：成绩页硬编码两个字面量、
+/// 课表页在 `ScheduleTitleBar.firstYear/lastYear` 里另存了一份）；需要按学籍裁剪时用
+/// `schoolTermPickerRange(...)`（domain）算出「入学年份 ~ 当前学年」，再**夹进**这个范围。
+const int kAcademicYearMin = 2018;
+const int kAcademicYearMax = 2030;
+
 /// 横向滑动学年选择器。
 ///
 /// 组件尺寸等于高亮框尺寸（默认 122×44，[compact] 时约 100×34），年份溢出到组件外。
 /// [hovered] 由父级注入，控制是否展开完整交互。
+///
+/// 用法（全应用统一，**别自己拼「◀ 2026-2027 ▶」**）：
+/// ```dart
+/// AcademicYearPicker(
+///   compact: narrow,                       // 窄屏（< Breakpoints.narrow）传 true
+///   initialYear: _xn,                      // 选中学年 = 起始年（2026 → 2026-2027）
+///   onChanged: (y) => setState(() => _xn = y),
+/// )
+/// ```
+/// [startYear] / [endYear] **默认就是上面那两个常量，通常不用传**（成绩页曾各写一份）。
 class AcademicYearPicker extends StatefulWidget {
   final int startYear;
   final int endYear;
@@ -17,8 +37,8 @@ class AcademicYearPicker extends StatefulWidget {
 
   const AcademicYearPicker({
     super.key,
-    required this.startYear,
-    required this.endYear,
+    this.startYear = kAcademicYearMin,
+    this.endYear = kAcademicYearMax,
     this.initialYear = 2025,
     this.onChanged,
     this.onHoverChanged,

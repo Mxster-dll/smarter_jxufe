@@ -273,6 +273,13 @@ enum SchoolBreakKind {
   summer,
 }
 
+/// 假期展示名：`寒假` / `暑假`（[SchoolBreak.label] 的**唯一实现**）。
+///
+/// 单独拿出来是因为「学年 5 槽位骨架」（`school_time_timeline.dart` 的
+/// `schoolTimelineSlots`）需要在**没有实例**的情况下拿到假期名。
+String schoolBreakName(SchoolBreakKind kind) =>
+    kind == SchoolBreakKind.winter ? '寒假' : '暑假';
+
 /// 一个假期窗口。`end` 为 null = 结束日未知（下一学段未公布 / 跨度不合理）。
 class SchoolBreak {
   const SchoolBreak({
@@ -294,8 +301,7 @@ class SchoolBreak {
   final bool certain;
 
   /// 展示名：寒假 / 暑假。
-  String get label =>
-      kind == SchoolBreakKind.winter ? '寒假' : '暑假';
+  String get label => schoolBreakName(kind);
 
   /// 天数（[end] 未知 → null）。
   int? get days =>

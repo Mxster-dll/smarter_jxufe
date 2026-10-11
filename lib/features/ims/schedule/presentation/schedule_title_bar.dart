@@ -312,9 +312,10 @@ class ScheduleTitleBar extends StatelessWidget {
   /// 兼容旧调用点的默认值（= 返回键 + 2 个按钮）。
   static const double chromeWidth = 56.0 + actionWidth * 2;
 
-  /// 可选的学年范围。
-  static const int firstYear = 2018;
-  static const int lastYear = 2030;
+  /// 可选的学年范围 —— **转发** `AcademicYearPicker` 的共享常量（2026-10-11 收敛：
+  /// 这里原先是第二份 2018 / 2030，成绩页还有第三份字面量）。
+  static const int firstYear = kAcademicYearMin;
+  static const int lastYear = kAcademicYearMax;
 
   int get _xq => int.tryParse(selectedSemester) ?? 0;
 

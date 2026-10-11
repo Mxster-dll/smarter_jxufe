@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/design/app_theme.dart';
+import 'package:smarter_jxufe/design/breakpoints.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
 import 'package:smarter_jxufe/features/platform_guid/presentation/guid_guide_screen.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/datasources/wxcal_remote_datasource.dart'
@@ -17,7 +18,9 @@ import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_semester.dar
 import 'package:smarter_jxufe/features/school_calendar/domain/school_time_timeline.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/teaching_week.dart';
 import 'package:smarter_jxufe/features/school_calendar/presentation/calendar_day_sheet.dart';
+import 'package:smarter_jxufe/features/school_calendar/presentation/widgets/calendar_month_card.dart';
 import 'package:smarter_jxufe/features/school_calendar/presentation/widgets/school_year_timeline.dart';
+import 'package:smarter_jxufe/shared/widgets/academic_year_picker.dart';
 import 'package:smarter_jxufe/design/settings_section.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
@@ -37,6 +40,11 @@ class SchoolCalendarScreen extends ConsumerStatefulWidget {
 class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
   late int _xn;
   late int _xq;
+
+  /// 日历卡当前显示的月份在 `calendar.months` 里的下标（用户 2026-10-11：
+  /// 「日历卡片换成只有一张可以切换的」→ 月份状态收在页面这一层，
+  /// 换学年 / 换学段时跟着重置）。null = 还没定过 → 默认落在「今天」那个月。
+  int? _monthIndex;
 
   @override
   void initState() {
@@ -101,9 +109,14 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
 
   // ---------- 学年 / 学段切换 ----------
 
+  /// 顶部切换条：**学年 = 通用 `AcademicYearPicker`**（用户 2026-10-11：「校历页顶部使用
+  /// 我们的通用学年选择器」），学段仍是三个 `ChoiceChip`。
+  ///
+  /// ⚠ 别再自己拼「◀ 2026-2027学年 ▶」那对 `IconButton`（收敛前就是那样，源码守卫盯着）：
+  /// 通用件自带横向拖动 / 滚轮切换 / hover 展开邻年 / 触摸可用，且年份范围只有一份
+  /// （`kAcademicYearMin` / `kAcademicYearMax`，口径见 §33.1 与 AGENTS.md §3）。
   Widget _buildTermSwitcher(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
 
     return Container(
       width: double.infinity,
@@ -111,27 +124,21 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
       padding: const EdgeInsets.fromLTRB(8, 2, 8, 10),
       child: Column(
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              IconButton(
-                icon: const Icon(Icons.chevron_left),
-                tooltip: '上一学年',
-                onPressed: () => setState(() => _xn -= 1),
-              ),
-              Text(
-                xnDisplayName(_xn),
-                style: textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.5,
+          LayoutBuilder(
+            builder: (context, constraints) => Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                AcademicYearPicker(
+                  // 窄屏（手机）用紧凑档：字号与高度一并收紧。
+                  compact: constraints.maxWidth < Breakpoints.narrow,
+                  initialYear: _xn,
+                  onChanged: (year) => setState(() {
+                _xn = year;
+                _monthIndex = null; // 月份表换了 → 回到「今天」那个月
+              }),
                 ),
-              ),
-              IconButton(
-                icon: const Icon(Icons.chevron_right),
-                tooltip: '下一学年',
-                onPressed: () => setState(() => _xn += 1),
-              ),
-            ],
+              ],
+            ),
           ),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -216,35 +223,70 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
     CalendarBadgeStyle badgeStyle,
   ) {
     final now = DateTime.now();
+    // 月份状态：第一次画 = 「今天」那个月（真实日历软件都这样），否则保持用户翻到的那个月；
+    // 换学年 / 换学段后月份表变了 → `_monthIndex` 由 `_resetMonthTo` 重置。
+    final months = calendar.months;
+    if (months.isEmpty) return const SizedBox.shrink();
+    var index = _monthIndex ?? _todayMonthIndex(months, now);
+    if (index < 0 || index >= months.length) index = 0;
+    final subtitle = _calendarCardSubtitle(now);
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
       children: [
-        _buildKeyDatesCard(context, calendar),
+        // 顺序 = 时间线 → **日历视图** → 官方安排（文本）—— 用户 2026-10-11：
+        // 「把校历页的日历视图放到时间线下方，把文本的『官方安排』卡片放到日历视图下方」。
+        _buildSchoolYearCard(context, calendar, wxArrangements),
         const SizedBox(height: 10),
-        _buildSchoolYearCard(context, calendar.xn),
-        _buildOfficialCard(context, wxArrangements, guid),
-        const SizedBox(height: 10),
-        for (final month in calendar.months) ...[
-          _MonthCard(
-            month: month,
+        // 日历视图 = **一张可切换的月历卡**（同日要求；形态与带位见 calendar_month_card.dart）。
+        _WhiteCard(
+          child: CalendarMonthCard(
+            months: months,
+            index: index,
             now: now,
             marks: markIndex,
             style: badgeStyle,
+            subtitle: subtitle,
+            onIndexChanged: (i) => setState(() => _monthIndex = i),
             onTapDay: (mark) => showCalendarDaySheet(
               context,
               mark: mark,
               termTitle: calendar.title,
             ),
           ),
-          const SizedBox(height: 10),
-        ],
+        ),
+        const SizedBox(height: 10),
+        _buildOfficialCard(context, wxArrangements, guid),
+        const SizedBox(height: 10),
         if (calendar.notes.isNotEmpty) _buildNotesCard(context, calendar.notes),
         if (badgeStyle != CalendarBadgeStyle.cornerTag)
           const SizedBox(height: 4),
         _buildBadgeLegend(context),
       ],
     );
+  }
+
+  /// 「今天」在哪个月（找不到 → 0）。
+  int _todayMonthIndex(List<CalendarMonth> months, DateTime now) {
+    final i = months.indexWhere(
+      (m) => m.year == now.year && m.month == now.month,
+    );
+    return i < 0 ? 0 : i;
+  }
+
+  /// 日历卡头部右侧的上下文：教学周 + 学段名（拿不到就不写）。
+  String? _calendarCardSubtitle(DateTime now) {
+    final parts = <String>[];
+    final tw = resolveTeachingWeek(
+      now,
+      terms: ref.read(offlineSemesterTermsProvider),
+    );
+    if (tw != null && tw.term.matches(xn: _xn, xq: _xq)) {
+      parts.add('第 ${tw.week} 教学周');
+    }
+    final xqName = xqDisplayName(_xq);
+    if (xqName.isNotEmpty) parts.add(xqName);
+    return parts.isEmpty ? null : parts.join(' · ');
   }
 
   /// 角标图例（假 / 班 / 其它事件）。
@@ -292,97 +334,51 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
     );
   }
 
-  /// 备注里的「学期开始/结束、假期开始/结束」等日期行。
-  Widget _buildKeyDatesCard(BuildContext context, SchoolCalendar calendar) {
-    final dateRows = <({String label, String value})>[];
-    final extras = <String>[];
-    for (final line in calendar.notes) {
-      final idx = line.indexOf('：');
-      if (idx <= 0) {
-        extras.add(line);
-        continue;
-      }
-      final label = line.substring(0, idx).trim();
-      final value = line.substring(idx + 1).trim();
-      if (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) {
-        dateRows.add((label: label, value: value));
-      } else {
-        extras.add(line);
-      }
-    }
-    if (dateRows.isEmpty && extras.isEmpty) return const SizedBox.shrink();
-
-    final textTheme = Theme.of(context).textTheme;
-    final scheme = Theme.of(context).colorScheme;
-    final widgets = <Widget>[];
-    for (final row in dateRows) {
-      widgets.add(
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 5),
-          child: Row(
-            children: [
-              Icon(Icons.event_outlined, size: 18, color: scheme.primary),
-              const SizedBox(width: 8),
-              SizedBox(
-                width: 92,
-                child: Text(
-                  row.label,
-                  style: textTheme.bodyMedium?.copyWith(color: AppColors.textMuted(context)),
-                ),
-              ),
-              Text(
-                row.value,
-                style: textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-    for (final extra in extras) {
-      widgets.add(
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 3),
-          child: Text(
-            extra,
-            style: textTheme.bodySmall?.copyWith(color: AppColors.textMuted(context)),
-          ),
-        ),
-      );
-    }
-
-    return _WhiteCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _SectionTitle(icon: Icons.date_range_outlined, title: '关键日期'),
-          const SizedBox(height: 4),
-          ...widgets,
-        ],
-      ),
-    );
-  }
-
-  /// 学年时间线卡（2026-09-27 · 学校时间轴；**2026-10-09 改为一根单轴时间线**）。
+  /// 学年时间线卡（2026-09-27 立 · 2026-10-09 改一根单轴 · 2026-10-10 并入「关键日期」
+  /// · **2026-10-11 简化：5 段 + 大事点**）。
   ///
-  /// 与「关键日期」的分工：那一张**原样**列当前学段备注里的四行日期（含教务在
-  /// 未公布学段编的占位值，如 2026 学年寒假只给 4 天）；这一张把整学年拼成
-  /// **一条轴** —— 学段 / 假期是轴上的段，长度 ∝ 真实天数：
-  /// - 轴 = `SchoolYear`（学年 = `[xn] 第一学期第一天 ~ [xn+1] 第一学期第一天 − 1 天`，
-  ///   下学年未公布时退回固定窗口 09-01~08-31，只在轴上体现，**不猜结束时写进文案**）；
-  /// - 段的抽取与「待公布」判定全在 `domain/school_time_timeline.dart`（纯函数，可单测）；
-  /// - 假期结束日派生自「下一学段起点 − 1 天」，教务给的跨度短于下限（寒 14 / 暑 21 天）
-  ///   判为占位 → 该段画成虚线（`isOpen`），绝不画到假日期上。
+  /// 用户 2026-10-11 原话：「现在的时间线太复杂，我希望一个就显示 5 段，三个学期和两个
+  /// 假期，然后用时间点的方式在上面显示大事」。于是轴上只剩两层：
+  /// - **段**（`SchoolTimelineSegment`）：3 学期（第一学期 / 第二学期 / 第二阶段）+
+  ///   2 假期（寒假 / 暑假）里**已公布**的那些 —— 长度 ∝ 真实天数；教务编的占位值不画
+  ///   （含「占位链」：前一段假期不可信则后面整条链不画，见 `domain/school_time_timeline.dart`）；
+  /// - **大事点**（`SchoolTimelineEvent`）：小程序「官方安排」的条目，画成轴下小圆点，
+  ///   **跨天的大事才配文字**（单日事件只画点，详情看下面那张「官方安排」卡）。
+  ///   事件在数据里按人群重复三遍（教职工 / 本科 / 研究生）→ `schoolTimelineEvents`
+  ///   按看客的培养层次过滤 + 去重。
   ///
-  /// 取不到数据（离线 / 该学年未收录）时整卡不画 —— 上学段信息仍由「关键日期」覆盖。
-  Widget _buildSchoolYearCard(BuildContext context, int xn) {
+  /// 删掉的东西（都是上一版被嫌复杂的部件）：月份刻度带、关键日期刻度带（含折线引线）、
+  /// 「今天」胶囊（周次改由本卡的标题行交代）、待公布段的淡出。
+  ///
+  /// 轴 = `SchoolYear`（学年 = `[xn] 第一学期第一天 ~ [xn+1] 第一学期第一天 − 1 天`，
+  /// 下学年未公布时退回固定窗口 09-01~08-31，只在轴上体现，**不猜结束时写进文案**）。
+  /// 取不到数据（离线 / 该学年未收录）时整卡不画。
+  Widget _buildSchoolYearCard(
+    BuildContext context,
+    SchoolCalendar calendar,
+    AsyncValue<List<WxSemesterArrangement>> wxArrangements,
+  ) {
+    final xn = calendar.xn;
     final table = ref.watch(schoolTimeTableProvider(xn)).valueOrNull;
     if (table == null) return const SizedBox.shrink();
     final year = table.yearOf(xn);
-    final segments = schoolTimelineSegments(table, xn);
-    if (!year.isKnown && segments.isEmpty) return const SizedBox.shrink();
+    // 轴 + **固定 5 个槽位**（3 学期 + 2 假期）：已公布的写真实起止，未公布的画虚线 +
+    // 只标「待公布」（位置示意）—— 用户 2026-10-11 二轮「怎么只有两段」。
+    final axis = schoolTimelineAxis(table, xn);
+    final slots = schoolTimelineSlots(table: table, xn: xn, axis: axis);
+    if (!year.isKnown && slots.isEmpty) return const SizedBox.shrink();
+
+    // 大事：当前学段的小程序官方安排（同一份数据也渲染在下面的「官方安排」卡里），
+    // 按看客的培养层次过滤（本科 / 研究生 / 未知 → 不过滤）+ 去重。
+    final term = WxcalRepository.findByTerm(
+      wxArrangements.valueOrNull ?? const [],
+      xn: xn,
+      xq: _xq,
+    );
+    final events = schoolTimelineEvents(
+      term?.events ?? const [],
+      audience: ref.watch(calendarViewerProvider).valueOrNull?.trainLevel,
+    );
 
     // 今天：只在「看的就是当下这个学年」时给周次说明（历史 / 未来学年没有意义）。
     final now = DateTime.now();
@@ -391,8 +387,8 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
       terms: ref.watch(offlineSemesterTermsProvider),
     );
     final todayNote = tw != null && tw.term.matches(xn: xn, xq: _xq)
-        ? '第 ${tw.week} 教学周'
-        : null;
+        ? ' · 今天第 ${tw.week} 教学周'
+        : '';
 
     final textTheme = Theme.of(context).textTheme;
     return Padding(
@@ -406,7 +402,7 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
             Padding(
               padding: const EdgeInsets.only(bottom: 2),
               child: Text(
-                '${year.label} · ${year.rangeText}',
+                '${year.label} · ${year.rangeText}$todayNote',
                 style: textTheme.bodySmall?.copyWith(
                   color: AppColors.textMuted(context),
                 ),
@@ -414,10 +410,10 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
             ),
             const SizedBox(height: 4),
             SchoolYearTimeline(
-              axis: schoolTimelineAxis(table, xn),
-              segments: segments,
+              axis: axis,
+              slots: slots,
+              events: events,
               today: year.contains(now) ? now : null,
-              todayNote: todayNote,
             ),
           ],
         ),
@@ -858,233 +854,6 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
               ),
             ),
         ],
-      ),
-    );
-  }
-}
-
-/// 单个月的月历卡。
-class _MonthCard extends StatelessWidget {
-  final CalendarMonth month;
-  final DateTime now;
-
-  /// 「假/班」判定索引（由官方安排构建，缺失时仍可做校历兜底）。
-  final CalendarMarkIndex marks;
-
-  /// 角标风格（用户设置在「显示设置」里切换）。
-  final CalendarBadgeStyle style;
-
-  /// 点某一天 → 弹当日安排详情。
-  final void Function(CalendarDayMark mark) onTapDay;
-
-  const _MonthCard({
-    required this.month,
-    required this.now,
-    required this.marks,
-    required this.style,
-    required this.onTapDay,
-  });
-
-  /// 日期行高：角标排在数字下方时需要更高（今天圆 22 + 角标）。
-  double get _rowHeight => style.isTall ? 40 : 32;
-
-  @override
-  Widget build(BuildContext context) {
-    return _WhiteCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _SectionTitle(
-            icon: Icons.calendar_month_outlined,
-            title: '${month.year}年${month.month}月',
-          ),
-          const SizedBox(height: 8),
-          // 周几表头（周次列占位）。
-          _buildRow(
-            leading: const SizedBox(width: 38),
-            height: 32,
-            cells: List.generate(
-              7,
-              (i) => _dayCell(
-                context,
-                text: const ['一', '二', '三', '四', '五', '六', '日'][i],
-                isHeader: true,
-                isWeekend: i >= 5,
-              ),
-            ),
-          ),
-          const Divider(height: 1, thickness: 0.5),
-          for (final row in month.rows) _buildWeekRow(context, row),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildWeekRow(BuildContext context, CalendarWeekRow row) {
-    final scheme = Theme.of(context).colorScheme;
-    final weekNo = row.weekNo?.trim() ?? '';
-    return _buildRow(
-      height: _rowHeight,
-      leading: Container(
-        width: 38,
-        alignment: Alignment.center,
-        child: weekNo.isEmpty
-            ? null
-            : Container(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                decoration: BoxDecoration(
-                  color: AppColors.tint(context, scheme.primary, 0.10),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  '第$weekNo周',
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                    color: scheme.primary,
-                  ),
-                ),
-              ),
-      ),
-      cells: List.generate(7, (i) {
-        final day = i < row.days.length ? row.days[i] : null;
-        if (day == null) return _dayCell(context, text: '');
-        final date = DateTime(month.year, month.month, day);
-        final mark = marks.markOf(date, calendarKind: row.kindAt(i));
-        final isToday =
-            isCurrentMonth &&
-            day == now.day &&
-            month.year == now.year &&
-            month.month == now.month;
-        return _dayCell(
-          context,
-          text: '$day',
-          isToday: isToday,
-          isWeekend: i >= 5,
-          bold: i < 5,
-          mark: mark,
-        );
-      }),
-    );
-  }
-
-  bool get isCurrentMonth {
-    return month.year == now.year && month.month == now.month;
-  }
-
-  Widget _buildRow({
-    required Widget leading,
-    required List<Widget> cells,
-    required double height,
-  }) {
-    return SizedBox(
-      height: height,
-      child: Row(
-        children: [
-          leading,
-          for (final cell in cells)
-            Expanded(
-              child: SizedBox(height: height, child: cell),
-            ),
-        ],
-      ),
-    );
-  }
-
-  /// 单格内容（表头/日期数字/今天高亮/「假·班」角标）。
-  ///
-  /// 角标风格：
-  /// - [CalendarBadgeStyle.underNumber] 数字下方小字；
-  /// - [CalendarBadgeStyle.cornerTag] 右上角迷你胶囊（行高不变）；
-  /// - [CalendarBadgeStyle.filledCell] 整格淡色底 + 数字下方小字。
-  Widget _dayCell(
-    BuildContext context, {
-    required String text,
-    bool isHeader = false,
-    bool isWeekend = false,
-    bool isToday = false,
-    bool bold = false,
-    CalendarDayMark? mark,
-  }) {
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    if (isHeader) {
-      return Center(
-        child: Text(
-          text,
-          style: textTheme.bodySmall?.copyWith(
-            color: AppColors.textMuted(context),
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      );
-    }
-    if (text.isEmpty) return const SizedBox.shrink();
-
-    // 周末数字比工作日淡（原 grey400 vs black87 → 次级文字 vs 正文）。
-    final color = isWeekend
-        ? AppColors.textMuted(context)
-        : AppColors.textBase(context);
-    // 今天 = 画在**主题色实心圆**上的字。⚠ 这不是「固定彩色底」：`scheme.primary`
-    // 深色下是提亮后的亮红 #F2555A，写死白字只有 3.38:1（读不了）→ 必须用 onPrimary
-    // （深色下 = #1A1A1A 深字；浅色下 onPrimary 就是纯白，与原值逐像素相同）。
-    final dayStyle = textTheme.bodySmall?.copyWith(
-      color: isToday ? scheme.onPrimary : color,
-      fontWeight: bold || isToday ? FontWeight.w600 : FontWeight.w400,
-    );
-    final number = isToday
-        ? Container(
-            width: style.isTall ? 21 : 22,
-            height: style.isTall ? 21 : 22,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: scheme.primary,
-              shape: BoxShape.circle,
-            ),
-            child: Text(text, style: dayStyle),
-          )
-        : Text(text, style: dayStyle);
-
-    final hasMark = mark != null && mark.hasBadge;
-    final badge = hasMark ? calendarBadge(context, mark, style) : null;
-
-    Widget content;
-    if (!hasMark) {
-      content = Center(child: number);
-    } else if (style == CalendarBadgeStyle.cornerTag) {
-      content = Stack(
-        fit: StackFit.expand,
-        children: [
-          Center(child: number),
-          Positioned(top: 0, right: 2, child: badge!),
-        ],
-      );
-    } else {
-      content = Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [number, const SizedBox(height: 1), badge!],
-        ),
-      );
-    }
-
-    // 整格淡色底：假期淡红、补课淡绿、其它淡蓝灰。
-    final fill = (style == CalendarBadgeStyle.filledCell && hasMark)
-        ? AppColors.tint(context, calendarMarkColor(context, mark.kind), 0.09)
-        : null;
-
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: mark == null ? null : () => onTapDay(mark),
-      child: Container(
-        margin: EdgeInsets.symmetric(horizontal: fill == null ? 0 : 1.5),
-        decoration: fill == null
-            ? null
-            : BoxDecoration(
-                color: fill,
-                borderRadius: BorderRadius.circular(9),
-              ),
-        child: content,
       ),
     );
   }
