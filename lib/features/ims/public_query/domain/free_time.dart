@@ -12,76 +12,32 @@
 library;
 
 import '../../schedule/domain/class_time.dart';
+import 'package:smarter_jxufe/domain/entities/schedule_slot.dart';
 
-/// 一次上课占用（一个班、一门课的一条时间安排）。
-class ScheduleSlot {
-  /// 星期，1 = 周一 … 7 = 周日。
-  final int weekday;
+/// `ScheduleSlot` 2026-10-11 已上提到实体层
+/// `lib/domain/entities/schedule_slot.dart`（它被教室占用 / 我的课表 / 多班对照三处共用）。
+/// 这里 `export` 转发 → 既有 `import '.../free_time.dart';` 一处不改。
+export 'package:smarter_jxufe/domain/entities/schedule_slot.dart';
 
-  /// 起始节次、结束节次（含），1 起。
-  final int startPeriod;
-  final int endPeriod;
-
-  /// 生效周次区间（含），1 起。
-  final int startWeek;
-  final int endWeek;
-
-  /// 单双周。教务「1-16周(单)」这类安排必须带上，否则第 2 周会被误判成占用。
-  final WeekParity parity;
-
-  /// 展示用：课程名 / 归属（班级、教师、教室…）。
-  final String courseName;
-  final String owner;
-
-  const ScheduleSlot({
-    required this.weekday,
-    required this.startPeriod,
-    required this.endPeriod,
-    this.startWeek = 1,
-    this.endWeek = 30,
-    this.parity = WeekParity.every,
-    this.courseName = '',
-    this.owner = '',
-  });
-
-  /// 由既有课表模型 [ClassTime] 转换（学生课表与公共查询共用同一套时间格式）。
-  factory ScheduleSlot.fromClassTime(
-    ClassTime time, {
-    String owner = '',
-    String courseName = '',
-  }) => ScheduleSlot(
-    weekday: time.dayOfWeek.dayIndex,
-    startPeriod: time.startPeriod,
-    endPeriod: time.endPeriod,
-    startWeek: time.startWeek,
-    endWeek: time.endWeek,
-    parity: time.weekParity,
-    courseName: courseName,
-    owner: owner,
-  );
-
-  /// 该槽在第 [week] 教学周是否生效（含单双周判定）。
-  bool coversWeek(int week) {
-    if (week < startWeek || week > endWeek) return false;
-    return switch (parity) {
-      WeekParity.every => true,
-      WeekParity.odd => week.isOdd,
-      WeekParity.even => week.isEven,
-    };
-  }
-
-  /// 该槽在第 [week] 周的星期 [weekday]、第 [period] 节是否占用。
-  bool occupies(int weekday, int period, {required int week}) =>
-      this.weekday == weekday &&
-      coversWeek(week) &&
-      period >= startPeriod &&
-      period <= endPeriod;
-
-  @override
-  String toString() =>
-      'ScheduleSlot(周$weekday $startPeriod-$endPeriod 节, '
-      '$startWeek-$endWeek 周${parity.displayName}, $owner/$courseName)';
-}
+/// 课表模型 [ClassTime] → 占用槽 [ScheduleSlot]。
+///
+/// ⚠ **这个转换刻意留在 feature 侧**：`ClassTime` 属于 `features/ims/schedule/`，
+/// 而实体层只许依赖 `lib/domain/` 内部（见 `test/core_conventions_test.dart` 的实体层守卫）。
+/// （原文是 `ScheduleSlot.fromClassTime` 工厂，随实体上提一起搬到这里。）
+ScheduleSlot scheduleSlotOfClassTime(
+  ClassTime time, {
+  String owner = '',
+  String courseName = '',
+}) => ScheduleSlot(
+  weekday: time.dayOfWeek.dayIndex,
+  startPeriod: time.startPeriod,
+  endPeriod: time.endPeriod,
+  startWeek: time.startWeek,
+  endWeek: time.endWeek,
+  parity: time.weekParity,
+  courseName: courseName,
+  owner: owner,
+);
 
 /// 把一批 [ClassTime] 批量转成占用槽（同一门课/同一对象的多个时间安排）。
 List<ScheduleSlot> slotsFromClassTimes(
@@ -90,7 +46,7 @@ List<ScheduleSlot> slotsFromClassTimes(
   String courseName = '',
 }) => [
   for (final t in times)
-    ScheduleSlot.fromClassTime(t, owner: owner, courseName: courseName),
+    scheduleSlotOfClassTime(t, owner: owner, courseName: courseName),
 ];
 
 /// 一段「全部对照对象都空」的连续时段。

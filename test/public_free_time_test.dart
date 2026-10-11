@@ -264,7 +264,7 @@ void main() {
       );
     });
 
-    test('ScheduleSlot.fromClassTime 逐字段映射', () {
+    test('scheduleSlotOfClassTime 逐字段映射', () {
       const t = ClassTime(
         startWeek: 2,
         endWeek: 17,
@@ -276,7 +276,7 @@ void main() {
         capacity: 70,
         campus: '蛟桥园校区',
       );
-      final slot = ScheduleSlot.fromClassTime(t, owner: '软件231', courseName: '数据结构');
+      final slot = scheduleSlotOfClassTime(t, owner: '软件231', courseName: '数据结构');
       expect(slot.weekday, 3);
       expect(slot.startPeriod, 3);
       expect(slot.endPeriod, 4);

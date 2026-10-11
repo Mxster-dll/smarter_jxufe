@@ -4,6 +4,15 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+// ⚠ 与 `classroom_free_test.dart` 同口径：实体定义在 `lib/domain/entities/`，
+// 这里**刻意直接 import 实体层**（而非只吃 `classroom_free.dart` 的转发），
+// 让「这个 widget 契约属于实体层」在 import 表上就看得见。
+// ignore: unnecessary_import
+import 'package:smarter_jxufe/domain/entities/classroom.dart';
+// ignore: unnecessary_import
+import 'package:smarter_jxufe/domain/entities/classroom_occupancy.dart';
+// ignore: unnecessary_import
+import 'package:smarter_jxufe/domain/entities/schedule_slot.dart';
 import 'package:smarter_jxufe/features/ims/public_query/domain/classroom_free.dart';
 import 'package:smarter_jxufe/features/ims/public_query/domain/free_time.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_time.dart';
@@ -11,11 +20,13 @@ import 'package:smarter_jxufe/features/ims/public_query/presentation/classroom_f
 
 ClassroomOccupancy _room(String name, {List<ScheduleSlot> slots = const []}) =>
     ClassroomOccupancy(
-      code: 'c-$name',
-      name: name,
+      classroom: ClassroomInfo(
+        code: 'c-$name',
+        name: name,
+        kind: '一般教室',
+        capacity: 60,
+      ),
       building: '三教楼',
-      kind: '一般教室',
-      capacity: 60,
       slots: slots,
     );
 
@@ -299,7 +310,9 @@ void main() {
       await _pump(
         tester,
         const ClassroomRoomFreeView(
-          room: ClassroomOccupancy(name: 'A999'),
+          room: ClassroomOccupancy(
+            classroom: ClassroomInfo(code: '', name: 'A999'),
+          ),
           week: 1,
           lastWeek: 3,
           commonWindows: [],

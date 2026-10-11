@@ -18,6 +18,19 @@
 library;
 
 import 'package:flutter/foundation.dart';
+import 'package:smarter_jxufe/domain/entities/classroom.dart';
+
+/// 名称归一化：剥掉开头的 `[码]` 前缀（与 `PublicQueryOption.displayName` 同口径）、
+/// 去掉**全部空白**、全角括号转半角、转小写。
+///
+/// ⚠ **2026-10-11 起定义搬去实体层** = `lib/domain/entities/classroom.dart` 的
+/// `normalizePublicQueryName`（教室实体要用它当归一键，而实体层不许 import feature）。
+/// 文本口径一个字没改，这里 `import` 供本文件用、`export` 供既有调用方用
+/// → 既有 import 一处不改。
+///
+/// 教务名称带字间空格（如「本 科 生」）与全角括号，学籍侧也可能有尾随空格。
+export 'package:smarter_jxufe/domain/entities/classroom.dart'
+    show normalizePublicQueryName;
 
 import 'package:smarter_jxufe/features/ims/public_query/domain/public_query.dart';
 
@@ -96,17 +109,6 @@ class PublicQueryAccountDefaults {
       'PublicQueryAccountDefaults(grade=$grade, campus=${campus?.code}, '
       'college=${college?.code}, major=${major?.code}, klass=${klass?.code})';
 }
-
-/// 名称归一化：剥掉开头的 `[码]` 前缀（与 [PublicQueryOption.displayName] 同口径）、
-/// 去掉**全部空白**、全角括号转半角、转小写。
-///
-/// 教务名称带字间空格（如「本 科 生」）与全角括号，学籍侧也可能有尾随空格。
-String normalizePublicQueryName(String value) => value
-    .replaceFirst(RegExp(r'^\s*\[[^\]]*\]'), '')
-    .replaceAll(RegExp(r'\s+'), '')
-    .replaceAll('（', '(')
-    .replaceAll('）', ')')
-    .toLowerCase();
 
 /// 在候选项里按显示名找最匹配的一项：**精确 > 前缀 > 包含**，同级取更短的名字
 /// （更接近原名，避免「计算机科学与技术」命中带长后缀的班/专业）。

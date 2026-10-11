@@ -31,10 +31,26 @@ library;
 
 import 'free_time.dart';
 import 'public_query.dart';
-import 'public_query_defaults.dart';
 import 'public_timetable.dart';
+import 'package:smarter_jxufe/domain/entities/classroom.dart';
+import 'package:smarter_jxufe/domain/entities/classroom_aliases.dart';
+import 'package:smarter_jxufe/domain/entities/classroom_occupancy.dart';
 import '../../schedule/domain/period_time.dart';
 import '../../schedule/domain/schedule_gap_rows.dart';
+
+/// 教室实体（`ClassroomInfo` / 归一键 / `isPhysicalClassroom` / 命名解析）
+/// 2026-10-11 已上提到实体层 `lib/domain/entities/classroom.dart`。
+/// 这里 `export` 转发 → 既有 `import '.../classroom_free.dart';` 一处不改。
+export 'package:smarter_jxufe/domain/entities/classroom.dart';
+
+/// 教室**占用** 2026-10-11 已上提到实体层
+/// `lib/domain/entities/classroom_occupancy.dart`（现在是「实体 + 占用槽」的组合，
+/// 四个身份属性走 getter 转发，既有读点一处不改）。同样 `export` 转发。
+export 'package:smarter_jxufe/domain/entities/classroom_occupancy.dart';
+
+/// 教室**别名表**（「同一间教室的不同名字」的登记表）2026-10-11 第二轮立，
+/// 住在 `lib/domain/entities/classroom_aliases.dart`。同样 `export` 转发。
+export 'package:smarter_jxufe/domain/entities/classroom_aliases.dart';
 
 /// 一个学期按 **20 个教学周** 展示（与公共查询页「多班对照」的周次下拉同口径：
 /// 江财一学期 18–20 周，周次选择器一律给到 20）。
@@ -56,30 +72,45 @@ const List<(String label, int start, int end)> kClassroomFreePeriodPresets = [
   ('10-12 节', 10, 12),
 ];
 
-/// 教室类型/名称里带这些词的不是**实体教室**：教务把「线上教学」「不排教室」
-/// 这类虚拟条目也塞进了教室清单（实测麦庐园 405 条里就有「线上教学 1000 座 ·
-/// 不排教室」）。「找空闲教室」里直接跳过，免得推荐一间上不了的「教室」。
-const List<String> kNonPhysicalClassroomKinds = ['不排教室', '线上教学'];
-
-/// 是不是可以真的去上课的教室（见 [kNonPhysicalClassroomKinds]）。
-bool isPhysicalClassroom(ClassroomInfo info) => !kNonPhysicalClassroomKinds.any(
-  (k) => info.kind.contains(k) || info.name.contains(k),
-);
-
 /// 按名称在教室清单里找同一间教室。
 ///
 /// 先比**归一化后的全等名**（`蛟北区G301` ↔ `蛟北区G301[69][公共实验室]`），
 /// 再退化为**互相包含**（报表与清单偶尔差一个后缀/前缀）。
 /// 找不到返回 null —— 调用方据此给「换一间」的提示，**不要**拿名字去当教室码发请求。
+///
+/// ⚠ 这是**「三来源同一性」的现口径**（课表裸串 / 下拉带元信息 / 报表描述块）。
+///
+/// ## 三级顺序（2026-10-11 第二轮加了第 ① 级）
+///
+/// 1. **别名表**（[aliases]，用户登过一次的对照）—— 精确命中，**不信任何猜测**；
+/// 2. 归一化**全等**；
+/// 3. **互相包含**（前两级之外唯一的「猜」，保守）。
+///
+/// 别名表必须排第一：用户明确确认过的东西**不许被后面的猜测推翻**。
+/// [aliases] 默认空表 → **不传时行为与本轮之前逐字一致**（既有调用点与测试零改动）。
 ClassroomInfo? classroomInfoNamed(
   Iterable<ClassroomInfo> rooms,
-  String name,
-) {
+  String name, {
+  ClassroomAliasTable aliases = const ClassroomAliasTable.empty(),
+}) {
   final key = normalizePublicQueryName(name);
   if (key.isEmpty) return null;
+
+  // ① 用户登记过的对照。表里存的是**实体快照**；清单里若有活对象认得出同一间，
+  //    优先还活的 —— 快照会陈旧（见 classroom_aliases.dart 文件头的「快照只是兜底」）。
+  final remembered = aliases.resolve(key);
+  if (remembered != null) {
+    for (final room in rooms) {
+      if (room == remembered) return room;
+    }
+    return remembered;
+  }
+
+  // ② 全等。
   for (final room in rooms) {
     if (room.matchKey == key) return room;
   }
+  // ③ 互相包含。
   for (final room in rooms) {
     final other = room.matchKey;
     if (other.isEmpty) continue;
@@ -88,66 +119,12 @@ ClassroomInfo? classroomInfoNamed(
   return null;
 }
 
-/// 教室名称里的元信息：`蛟三教3101[40][一般教室]` → 名称 / 容量 / 类型。
-///
-/// 教务下拉（`MsSchoolArea_LF_JS`）给的就是这个格式；缺段（如只有 `[一般教室]`）
-/// 也要能解析，`[` 之后按顺序认「纯数字 = 容量、其余 = 类型」。
-({String name, int capacity, String kind}) parseClassroomName(String raw) {
-  final trimmed = raw.trim();
-  final start = trimmed.indexOf('[');
-  if (start <= 0) return (name: trimmed, capacity: 0, kind: '');
-  final name = trimmed.substring(0, start).trim();
-  final groups = RegExp(
-    r'\[([^\]]*)\]',
-  ).allMatches(trimmed.substring(start)).map((m) => m.group(1)!.trim());
-  var capacity = 0;
-  final kinds = <String>[];
-  for (final g in groups) {
-    if (g.isEmpty) continue;
-    final digits = g.replaceAll(RegExp(r'[^0-9]'), '');
-    final n = digits.isEmpty ? null : int.tryParse(digits);
-    if (capacity == 0 && n != null && n > 0) {
-      capacity = n;
-    } else {
-      kinds.add(g);
-    }
-  }
-  return (name: name, capacity: capacity, kind: kinds.join(' · '));
-}
-
-/// 一间教室的静态信息（教务教室下拉的一项）。
-class ClassroomInfo {
-  final String code;
-  final String name;
-
-  /// 容量（`[40]`）；解析不到 = 0（界面不显示）。
-  final int capacity;
-
-  /// 教室类型（`[一般教室]`）；解析不到 = 空串。
-  final String kind;
-
-  const ClassroomInfo({
-    required this.code,
-    required this.name,
-    this.capacity = 0,
-    this.kind = '',
-  });
-
-  /// 与课表报表里的教室名对齐用的键（去空白、全角括号转半角、小写）。
-  String get matchKey => normalizePublicQueryName(name);
-
-  /// `蛟三教3101 · 40 座 · 一般教室`。
-  String get label => [
-    name,
-    if (capacity > 0) '$capacity 座',
-    if (kind.isNotEmpty) kind,
-  ].join(' · ');
-
-  @override
-  String toString() => 'ClassroomInfo($code, $name)';
-}
-
 /// 教务教室下拉的一项 → [ClassroomInfo]（名称为空时返回 `null`）。
+///
+/// ⚠ 留在 feature 侧（没跟实体一起上提）：入参 [PublicQueryOption] 是
+/// **教务下拉的接口形状**（`{code, name}` + `[码]` 前缀 + `displayName`），
+/// 属于取数层，不是实体。实体（`lib/domain/entities/classroom.dart`）只认
+/// 「名字 + 码 + 容量 + 类型」。
 ClassroomInfo? parseClassroomInfo(PublicQueryOption option) {
   final parsed = parseClassroomName(option.displayName);
   if (parsed.name.isEmpty) return null;
@@ -170,86 +147,6 @@ List<ClassroomInfo> parseClassroomInfos(Iterable<PublicQueryOption> options) {
     result.add(info);
   }
   return result;
-}
-
-/// 一间教室的**整学期占用**（槽来自教室课表报表）。
-///
-/// `slots` 为空 = 整学期都没排课（一直空闲）。
-class ClassroomOccupancy {
-  /// 教室码（来自下拉清单；只出现在报表里的教室为 `''`）。
-  final String code;
-
-  /// 教室名（与报表描述块的 `教室：xxx` 同字面）。
-  final String name;
-
-  /// 楼房名（报表的 `楼房` 字段优先，其次为空）。
-  final String building;
-
-  /// 教室类型（报表的 `教室类型` 字段优先，其次取下拉名里的 `[...]`）。
-  final String kind;
-
-  /// 容量（只有下拉清单里有；0 = 未知）。
-  final int capacity;
-
-  final List<ScheduleSlot> slots;
-
-  const ClassroomOccupancy({
-    this.code = '',
-    required this.name,
-    this.building = '',
-    this.kind = '',
-    this.capacity = 0,
-    this.slots = const [],
-  });
-
-  String get matchKey => normalizePublicQueryName(name);
-
-  /// `蛟北区G301 · 69 座 · 公共实验室`。
-  String get label => [
-    name,
-    if (capacity > 0) '$capacity 座',
-    if (kind.isNotEmpty) kind,
-  ].join(' · ');
-
-  /// 第 [period] 节是否被占（含单双周与周次区间判定）。
-  bool busyAt({
-    required int week,
-    required int weekday,
-    required int period,
-  }) {
-    for (final s in slots) {
-      if (s.occupies(weekday, period, week: week)) return true;
-    }
-    return false;
-  }
-
-  /// `[startPeriod, endPeriod]` 整段是否**全部**空闲（任一节被占即 false）。
-  bool freeIn({
-    required int week,
-    required int weekday,
-    required int startPeriod,
-    required int endPeriod,
-  }) {
-    for (var p = startPeriod; p <= endPeriod; p++) {
-      if (busyAt(week: week, weekday: weekday, period: p)) return false;
-    }
-    return true;
-  }
-
-  /// 占用某格的课程名（用于「为什么这间不行」）。
-  String occupyingCourse({
-    required int week,
-    required int weekday,
-    required int period,
-  }) {
-    for (final s in slots) {
-      if (s.occupies(weekday, period, week: week)) return s.courseName;
-    }
-    return '';
-  }
-
-  @override
-  String toString() => 'ClassroomOccupancy($name, ${slots.length} 槽)';
 }
 
 /// 课表报表 + 教室清单 → 每间教室的占用。
@@ -291,11 +188,14 @@ List<ClassroomOccupancy> classroomOccupanciesOf({
     final reportKind = kindByKey[key] ?? '';
     result.add(
       ClassroomOccupancy(
-        code: info.code,
-        name: info.name,
+        classroom: ClassroomInfo(
+          code: info.code,
+          name: info.name,
+          // 报表给的教室类型优先，没有才用下拉名里的。
+          kind: reportKind.isEmpty ? info.kind : reportKind,
+          capacity: info.capacity,
+        ),
         building: buildingByKey[key] ?? '',
-        kind: reportKind.isEmpty ? info.kind : reportKind,
-        capacity: info.capacity,
         slots: slotsByKey[key] ?? const [],
       ),
     );
@@ -304,9 +204,13 @@ List<ClassroomOccupancy> classroomOccupanciesOf({
     if (used.contains(key)) continue;
     result.add(
       ClassroomOccupancy(
-        name: nameByKey[key] ?? key,
+        // 报表里出现的教室**只有名字**（没有教室码/容量）→ `code` 留空串。
+        classroom: ClassroomInfo(
+          code: '',
+          name: nameByKey[key] ?? key,
+          kind: kindByKey[key] ?? '',
+        ),
         building: buildingByKey[key] ?? '',
-        kind: kindByKey[key] ?? '',
         slots: slotsByKey[key]!,
       ),
     );

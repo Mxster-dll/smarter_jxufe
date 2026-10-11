@@ -8,6 +8,16 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+// ⚠ 这三条 `domain/entities/...` 的 import 在 `classroom_free.dart` 的转发之下
+// **技术上确实冗余**，但**刻意留着**：教室实体的定义**就在 lib/domain/entities/**，
+// 测试要钉的是「实体层自己的契约」，而不是「feature 转发出来的那份」。
+// 守卫判据同时盯着两边（见本文件末尾「实体层」组），删掉这三行会让契约来源变模糊。
+// ignore: unnecessary_import
+import 'package:smarter_jxufe/domain/entities/classroom.dart';
+// ignore: unnecessary_import
+import 'package:smarter_jxufe/domain/entities/classroom_occupancy.dart';
+// ignore: unnecessary_import
+import 'package:smarter_jxufe/domain/entities/schedule_slot.dart';
 import 'package:smarter_jxufe/features/ims/public_query/domain/classroom_free.dart';
 import 'package:smarter_jxufe/features/ims/public_query/domain/free_time.dart';
 import 'package:smarter_jxufe/features/ims/public_query/domain/public_query.dart';
@@ -228,7 +238,7 @@ void main() {
 
     test('跨节次区间：只要有一节被占就算占用', () {
       final room = ClassroomOccupancy(
-        name: '测试教室',
+        classroom: const ClassroomInfo(code: '', name: '测试教室'),
         slots: [_slot(weekday: 3, startPeriod: 4, endPeriod: 5)],
       );
       expect(
@@ -248,13 +258,20 @@ void main() {
 
     test('排序：全空的在前，其次空的天数多，同输入顺序确定', () {
       final rooms = [
-        ClassroomOccupancy(code: 'a', name: 'B教室', capacity: 10, slots: [
-          _slot(weekday: 1, startPeriod: 1, endPeriod: 2),
-        ]),
         ClassroomOccupancy(
-          code: 'b',
-          name: 'A教室',
-          capacity: 20,
+          classroom: const ClassroomInfo(
+            code: 'a',
+            name: 'B教室',
+            capacity: 10,
+          ),
+          slots: [_slot(weekday: 1, startPeriod: 1, endPeriod: 2)],
+        ),
+        ClassroomOccupancy(
+          classroom: const ClassroomInfo(
+            code: 'b',
+            name: 'A教室',
+            capacity: 20,
+          ),
           slots: const [],
         ),
       ];
@@ -351,7 +368,9 @@ void main() {
     });
 
     test('整学期没排课的教室：所有周都空', () {
-      const room = ClassroomOccupancy(name: '蛟三教3101', capacity: 40);
+      const room = ClassroomOccupancy(
+        classroom: ClassroomInfo(code: '', name: '蛟三教3101', capacity: 40),
+      );
       final windows = roomFreeWindows(room: room, week: 7);
       expect(windows.length, 3 * 7, reason: '三个半日块 × 七天');
       expect(
@@ -362,7 +381,7 @@ void main() {
 
     test('minPeriods 能过滤掉零碎空档', () {
       final room = ClassroomOccupancy(
-        name: '测试教室',
+        classroom: const ClassroomInfo(code: '', name: '测试教室'),
         slots: [
           _slot(weekday: 1, startPeriod: 1, endPeriod: 4),
           _slot(weekday: 1, startPeriod: 6, endPeriod: 12),
@@ -383,11 +402,11 @@ void main() {
       expect(
         classroomTermWeeksOf([
           ClassroomOccupancy(
-            name: 'a',
+            classroom: const ClassroomInfo(code: '', name: 'a'),
             slots: [_slot(weekday: 1, startPeriod: 1, endPeriod: 2, endWeek: 17)],
           ),
           ClassroomOccupancy(
-            name: 'b',
+            classroom: const ClassroomInfo(code: '', name: 'b'),
             slots: [_slot(weekday: 1, startPeriod: 1, endPeriod: 2, endWeek: 30)],
           ),
         ]),
@@ -478,7 +497,7 @@ void main() {
 
     test('自动选出的那一段直接喂给 freeClassroomsAt（段内每节都要空）', () {
       final room = ClassroomOccupancy(
-        name: '测试楼301',
+        classroom: const ClassroomInfo(code: '', name: '测试楼301'),
         slots: [
           _slot(weekday: 3, startPeriod: 3, endPeriod: 5, courseName: '数据库'),
         ],
@@ -735,10 +754,167 @@ void main() {
     });
   });
 
+  // ---------------- 实体层（2026-10-11 立 · 用户「做起来吧」） ----------------
+  //
+  // 教室实体 + 占用搬到 `lib/domain/entities/`。这一组守的是**这层的地基性质**：
+  // 它是「学校业务概念的纯模型」，以后教师 / 课程 / 学生三族照同一套搬进来，
+  // 所以三条红线必须是源码型的（半年前没人记得住），而不是只写进文档。
+  group('实体层（lib/domain）：唯一实现 + 纯洁性', () {
+    // `lib/domain/` 下的全部 .dart。
+    List<File> domainFiles() => Directory('lib/domain')
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.dart'))
+        .toList();
+
+    /// 跳掉注释行后的源码（避免「文件头注释里提到了旧路径」被误判）。
+    String codeOf(File f) =>
+        f.readAsStringSync().split('\n').map((l) => l.split('//').first).join('\n');
+
+    test('lib/domain/ 只有实体文件，且每个都非空', () {
+      final files = domainFiles();
+      expect(files, isNotEmpty, reason: '实体层必须存在');
+      for (final f in files) {
+        expect(codeOf(f).trim(), isNotEmpty, reason: f.path);
+      }
+    });
+
+    test('★ 实体层绝对纯洁：不许 import flutter / features / core / design', () {
+      // 判据 = 「不许出现 package:flutter*」+「不许出现 features/ 或 lib/core」。
+      // 允许的是：`dart:core` 隐式、以及 `lib/domain/` 内部互相 import。
+      final bad = <String>[];
+      for (final f in domainFiles()) {
+        final code = codeOf(f);
+        for (final needle in [
+          'package:flutter',
+          'features/',
+          'core/',
+          'design/',
+          'dart:io',
+          'dart:ui',
+        ]) {
+          if (code.contains(needle)) {
+            bad.add('${f.path} → $needle');
+          }
+        }
+      }
+      expect(
+        bad,
+        isEmpty,
+        reason: '实体层只许依赖 lib/domain/ 内部：取数（Dio / JSESSIONID / provider）'
+            '一律留在 features/*/data/，别把它拖进来',
+      );
+    });
+
+    test('★ 四类定义只有一处：教室 / 占用 / 周次奇偶 / 占用槽', () {
+      // 判据按**定义行**数（`class X` / `enum X`），不是子串 ——
+      // 转发说明里必然会出现这些名字，子串统计会自证自话。
+      const defs = <String, String>{
+        'class ClassroomInfo': 'lib/domain/entities/classroom.dart',
+        'class ClassroomOccupancy': 'lib/domain/entities/classroom_occupancy.dart',
+        'class ScheduleSlot': 'lib/domain/entities/schedule_slot.dart',
+        'enum WeekParity': 'lib/domain/entities/week_parity.dart',
+        'String normalizePublicQueryName(': 'lib/domain/entities/classroom.dart',
+        '({String name, int capacity, String kind}) parseClassroomName(':
+            'lib/domain/entities/classroom.dart',
+        'bool isPhysicalClassroom(': 'lib/domain/entities/classroom.dart',
+      };
+      final hits = <String, List<String>>{for (final k in defs.keys) k: []};
+      for (final f in Directory('lib')
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.dart'))) {
+        final code = codeOf(f);
+        for (final k in defs.keys) {
+          if (code.contains(k)) hits[k]!.add(f.path.replaceAll(r'\', '/'));
+        }
+      }
+      for (final e in defs.entries) {
+        expect(
+          hits[e.key],
+          [e.value],
+          reason: '「${e.key}」的定义只许在 ${e.value} 一处；'
+              '转发请用 `export`，别把实现抄第二份',
+        );
+      }
+    });
+
+    test('实体层与 feature 侧是同一个类型（转发没有造出新类型）', () {
+      // 若哪天有人在 public_query 里又写一个同名 class，这里会因为
+      // 「定义只有一处」那条先红；这条守的是**运行时同一性**：实体层造出来的
+      // 教室对象必须能被 feature 侧的函数直接吃。
+      const info = ClassroomInfo(code: '1009999', name: '蛟三教3101');
+      expect(info.matchKey, normalizePublicQueryName('蛟三教3101'));
+      expect(classroomInfoNamed([info], '蛟三教3101')?.code, '1009999');
+      expect(isPhysicalClassroom(info), isTrue);
+    });
+
+    test('值语义：有码认码、没码认归一键（都是**全等**）', () {
+      const a = ClassroomInfo(code: '1000752', name: '蛟北区G301');
+      const b = ClassroomInfo(code: '1000752', name: '蛟北区G301[69][公共实验室]');
+      const c = ClassroomInfo(code: '', name: '蛟北区G301');
+      const d = ClassroomInfo(code: '', name: ' 蛟北区G301 ');
+      const e = ClassroomInfo(code: '', name: '蛟北区G301[69][公共实验室]');
+
+      expect(a, b, reason: '都有码 → 认码（名字带不带元信息不影响）');
+      expect(c, d, reason: '都没码 → 认归一键（去空白后全等）');
+
+      // ⚠ 归一键**只剥开头的 `[码]` 前缀**、不剥尾巴的 `[69][公共实验室]`
+      //   → 所以「裸名」与「带元信息的名」在 `==` 下**不是同一个**。
+      //   这不是缺陷：`==` 是**全等语义**（别名表的去重键就是这么用的）；
+      //   「裸名 ↔ 带尾巴」靠的是 `classroomInfoNamed` 的第二级（互相包含）。
+      //   两者是**同一件事的两档**，别把模糊匹配偷偷塞进 `==`。
+      expect(c == e, isFalse, reason: '== 是全等，不做互相包含');
+      expect(
+        classroomInfoNamed(const [e], '蛟北区G301')?.name,
+        '蛟北区G301[69][公共实验室]',
+        reason: '互相包含那一档在 classroomInfoNamed 里，不在 == 里',
+      );
+
+      // ★ 不变量：任何对象恒等于自身。曾经这里是 false ——
+      //   空码 + 空归一键（名字全是空白）会走到「归一键不等 → 返回 false」，
+      //   于是 `a == a` 为假，`Set` / `contains` 立刻出错。
+      const empty = ClassroomInfo(code: '', name: '');
+      const blank = ClassroomInfo(code: '', name: '   ');
+      expect(empty == empty, isTrue, reason: '恒等于自身');
+      expect(empty, blank, reason: '归一键都为空 → 退回**去空白**的字面相等（都是空名）');
+      expect({empty, blank}, hasLength(1), reason: '空名去重不能炸');
+      expect(
+        empty.hashCode,
+        blank.hashCode,
+        reason: '== 为真的两个对象 hashCode 必须相等',
+      );
+      // 自反性对每一种输入都要成立（哪怕它是脏数据）。
+      for (final r in [a, b, c, d, e, empty, blank]) {
+        expect(r == r, isTrue, reason: r.toString());
+        expect(r.hashCode, r.hashCode);
+      }
+    });
+
+    test('占用真持有实体：四个身份属性走 getter，读点不用改', () {
+      const room = ClassroomOccupancy(
+        classroom: ClassroomInfo(
+          code: '1000752',
+          name: '蛟北区G301',
+          capacity: 69,
+          kind: '公共实验室',
+        ),
+        building: '蛟北区综合楼',
+      );
+      expect(room.code, '1000752');
+      expect(room.name, '蛟北区G301');
+      expect(room.capacity, 69);
+      expect(room.kind, '公共实验室');
+      expect(room.matchKey, room.classroom.matchKey);
+      expect(room.building, '蛟北区综合楼');
+      expect(room.toString(), contains('蛟北区G301'));
+    });
+  });
+
   group('节次多选（用户 2026-09-19：「时间我希望可以多选」）', () {
     /// 手工造一间教室：周三 3-5 有课、周五整天空。
     final room = ClassroomOccupancy(
-      name: '测试楼301',
+      classroom: const ClassroomInfo(code: '', name: '测试楼301'),
       slots: [_slot(weekday: 3, startPeriod: 3, endPeriod: 5, courseName: '数据库')],
     );
 

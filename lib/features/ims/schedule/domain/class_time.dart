@@ -1,32 +1,21 @@
-/// 周次奇偶性
-enum WeekParity {
-  /// 每周
-  every,
+/// 单次上课时间地点
+///
+/// 解析自"上课时间地点"列中的一条记录，格式如：
+/// `1-16周(单) 一[6-8] 麦三教3407(70)(麦庐园校区)`
+library;
 
-  /// 单周
-  odd,
+/// `WeekParity`（周次奇偶性）2026-10-11 已上提到实体层
+/// `lib/domain/entities/week_parity.dart`（占用槽 `ScheduleSlot` 要用它，
+/// 而实体层不许 import feature）。这里 `export` 转发 → 既有 import 一处不改。
+///
+/// ⚠ `export` **只转发给别人用，不会把名字引进本文件作用域** —— 本文件下面
+/// （`final WeekParity weekParity` / `switch (weekParity)` / `WeekParity.values`）
+/// 要用它，所以**必须同时 import**。漏了这行会报一片
+/// 「`WeekParity` isn't a type / Not a constant expression」并让整个 kernel 编译失败
+/// （2026-10-11 实测：整个 `flutter build windows` 卡在 `kernel_snapshot_program failed`）。
+import 'package:smarter_jxufe/domain/entities/week_parity.dart';
 
-  /// 双周
-  even;
-
-  /// 从中文括号内文字解析："单"→odd、"双"→even、null→every
-  static WeekParity fromChinese(String? text) {
-    if (text == '单') return WeekParity.odd;
-    if (text == '双') return WeekParity.even;
-    return WeekParity.every;
-  }
-
-  String get displayName {
-    switch (this) {
-      case WeekParity.odd:
-        return '单周';
-      case WeekParity.even:
-        return '双周';
-      case WeekParity.every:
-        return '';
-    }
-  }
-}
+export 'package:smarter_jxufe/domain/entities/week_parity.dart';
 
 /// 一周中的星期几（1=周一，7=周日）
 enum DayOfWeek {

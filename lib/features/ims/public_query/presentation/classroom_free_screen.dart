@@ -1424,7 +1424,15 @@ class _ClassroomFreeScreenState extends ConsumerState<ClassroomFreeScreen>
     final room = parsed.firstWhere(
       (o) => o.slots.isNotEmpty,
       orElse: () => parsed.isEmpty
-          ? ClassroomOccupancy(name: info.name, kind: info.kind, capacity: info.capacity)
+          ? ClassroomOccupancy(
+              // 报表里这间教室一条槽都没有 → 只拿得到身份与静态属性。
+              classroom: ClassroomInfo(
+                code: info.code,
+                name: info.name,
+                kind: info.kind,
+                capacity: info.capacity,
+              ),
+            )
           : parsed.first,
     );
     final common = roomCommonFreeWindows(
