@@ -1924,44 +1924,71 @@ void main() {
         );
       }
 
-      double lag() =>
-          tester.getRect(find.byKey(const Key('homeSidebarFlyingPill'))).top -
-          tester.getRect(find.byKey(const Key('homeSidebarItem-条目20'))).top -
-          HomeSidebar.pillVerticalInset;
-
       await pumpCollapsed(false);
       await tester.pumpAndSettle();
 
-      // **收起**：整个补间期间落后都必须 ≈ 0 —— 这正是"同步移动变形"。
+      /// 那一刻框画在哪（没画 = null）。
+      double? lagNow() {
+        final pill = find.byKey(const Key('homeSidebarFlyingPill'));
+        if (pill.evaluate().isEmpty) return null;
+        return tester.getRect(pill).top -
+            tester.getRect(find.byKey(const Key('homeSidebarItem-条目20'))).top -
+            HomeSidebar.pillVerticalInset;
+      }
+
+      // ⚠ **过渡头一帧框是"不画"的**（2026-10-10 二轮 · `_geometrySettling`）：
+      // 那一帧 `_pillVertical` 还是上一帧量到的旧几何，画出来就是"错位一帧、
+      // 下一帧弹回"——用户读到的正是「闪动一下」。所以判据是：
+      // **要么不画，要么画得就贴合**（不许"画着、但错位"）。
+      void expectNeverWrong(String phase) {
+        final lag = lagNow();
+        if (lag == null) return; // 头一帧不画 = 允许
+        expect(
+          lag.abs(),
+          lessThan(1.0),
+          reason: '★ $phase：框画出来就必须贴合（实测落后 $lag）—— '
+              '"画着但错位、下一帧弹回"就是"闪动一下"',
+        );
+      }
+
+      // **收起**：整个补间期间"要么不画、要么贴合"。
       await pumpCollapsed(true);
       for (var i = 0; i < 12; i++) {
         await tester.pump(const Duration(milliseconds: 16));
+        expectNeverWrong('收起第 $i 帧');
+        // ⚠ 不画那几帧**行自己的选中胶囊必须还在**（那是行内画的、与几何补间无关）——
+        // 否则观感就是"高亮整个消失"，比闪一下更糟。
+        final rowPill = tester
+            .widgetList<Container>(
+              find.ancestor(
+                of: find.byKey(const Key('homeSidebarItem-条目20')),
+                matching: find.byType(Container),
+              ),
+            )
+            .where((c) => c.decoration is BoxDecoration)
+            .map((c) => c.decoration! as BoxDecoration)
+            .where((d) => d.color != null);
         expect(
-          lag().abs(),
-          lessThan(1.0),
-          reason: '★ 收起第 $i 帧框就落后了（实测 ${lag()}）—— '
-              '"先留在原地再飞"就是这个：贴合那一步不许补间',
+          rowPill,
+          isNotEmpty,
+          reason: '★ 收起第 $i 帧：飞行框可以不画，但行内的高亮胶囊要在（否则"高亮没了"）',
         );
       }
       await tester.pumpAndSettle();
-      expect(lag().abs(), lessThan(0.5), reason: '收起终态也要贴合');
+      expect(lagNow(), isNotNull, reason: '收完之后框要画出来');
+      expect(lagNow()!.abs(), lessThan(0.5), reason: '收起终态也要贴合');
 
-      // **展开**：⚠ 首帧允许一次跳变 —— 行的位置在 `AnimatedContainer` 的**首帧**
-      // 就会突变一下（宽度补间的起点），量到的是量之前那一帧；实测首帧 48px、
-      // 第 2 帧 16px、**第 3 帧起归零**。所以从第 3 帧开始要求贴合。
+      // **展开**：同上。
+      // ⚠ 旧版曾给"首帧 48px"开豁免（那时是"画在旧位置、下一帧弹回"）；
+      // 现在是**不画**那一帧，所以不必再豁免 —— 判据反而更严了。
       await pumpCollapsed(false);
       for (var i = 0; i < 12; i++) {
         await tester.pump(const Duration(milliseconds: 16));
-        if (i >= 2) {
-          expect(
-            lag().abs(),
-            lessThan(1.0),
-            reason: '★ 展开第 $i 帧框还落后（实测 ${lag()}）',
-          );
-        }
+        expectNeverWrong('展开第 $i 帧');
       }
       await tester.pumpAndSettle();
-      expect(lag().abs(), lessThan(0.5), reason: '展开终态也要贴合');
+      expect(lagNow(), isNotNull, reason: '展开之后框要画出来');
+      expect(lagNow()!.abs(), lessThan(0.5), reason: '展开终态也要贴合');
     });
 
     testWidgets('★ 展开 / 收起之后，框必须落在选中行上（不许恒错一截）', (tester) async {

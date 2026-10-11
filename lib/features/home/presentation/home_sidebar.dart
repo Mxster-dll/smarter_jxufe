@@ -424,7 +424,12 @@ class _HomeSidebarState extends State<HomeSidebar>
   late final AnimationController _anim;
 
   /// 侧栏的测量锚点。
-  static const Key _measureBarKey = Key('homeSidebar_pillAnchor');
+  ///
+  /// ⚠ **必须是 `GlobalKey`**（2026-10-11 改）：`_geometrySettled` 要在 build 期直接取
+  /// 它的宽度（判断栏宽补间到没到位）。普通 `Key` 只能靠 `_ctxOfKey` 自上而下遍历去找，
+  /// 而那个查找实测**在这一帧不可靠** —— 会误判成"已稳定"，于是展开第 0 帧照样把框
+  /// 画在错位置上（落后 48.0，被守卫抓到）。GlobalKey 直接给 RenderBox。
+  final GlobalKey _measureBarKey = GlobalKey();
 
   /// 滚动区的测量锚点（高亮框画在**滚动区**的坐标系里，见 [_measure]）。
   static const Key _measureScrollKey = Key('homeSidebar_scrollAnchor');
@@ -493,6 +498,12 @@ class _HomeSidebarState extends State<HomeSidebar>
         old.overviewSelected != widget.overviewSelected ||
         old.footerSelected != widget.footerSelected ||
         old.settingsSelected != widget.settingsSelected;
+    // ⚠ `collapsed` 翻转 = `AnimatedContainer` 开始补间 → 这一帧起先不画框
+    // （见 [_geometrySettled]）。
+    if (old.collapsed != widget.collapsed) {
+      _collapsedChanged = true;
+      _settleFrames = 1;
+    }
     if (selectionChanged) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -527,19 +538,84 @@ class _HomeSidebarState extends State<HomeSidebar>
   ///
   /// ⚠ 与「换选中项要飞」不冲突：那条走的是 `didUpdateWidget`（**用户切换意图**），
   /// 仍是 `animate: true`。这里只是**外部几何自己变了**，不是选中项变了。
+  ///
+  /// ## ⚠⚠ 为什么用「先隐一帧」而不是「帧首回调」（2026-10-11 二轮 · 实测两次）
+  ///
+  /// 用户二轮：「**会闪动一下**」。逐帧实测根因 = **绘制比测量晚一帧**：
+  /// ```
+  /// M next=864  →  M next=816  →  画出来 864      ← 帧末回调里 setState 已错过本帧绘制
+  /// M next=816  →  M next=800  →  画出来 816
+  /// ```
+  /// 展开第一步因此是「先画在旧位置(864) → 下一帧弹回(816)」—— 那 48px 的来回就是"闪动"。
+  ///
+  /// 试过改用 `scheduleFrameCallback`（帧首，理论上同一帧内 `setState` 还赶得上重建）
+  /// —— **行不通**：它只许在"帧处理中"调用，而这里是在 `didUpdateWidget`（build 期）
+  /// 触发的 → 直接犯断言（实测：`setState() or markNeedsBuild() called during build`
+  /// 同级的那条 `_remeasureUntilStable` 栈）。
+  ///
+  /// 所以改成：**几何还在补间的那几帧干脆不画框**（[_geometrySettled]），量到新几何后再出现。
+  /// 一行行自己的选中胶囊照旧亮着（那是行内画的，与几何补间无关），所以不会"整块高亮消失"。
   void _remeasureUntilStable() {
     if (!mounted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final next = _measure();
-      if (next == null) return;
-      final drawn = _rectNow;
-      if (drawn != next) {
-        _retarget(animate: false);
-        _remeasureUntilStable();
+      final more = _remeasureStableOnce();
+      // ⚠ 稳定了就**把"不画"的窗口收掉**（下一帧起照常画）。
+      // ⚠ 判据放在这里（帧末）而不是 build 期：`more` 只有量过一次才知道。
+      // 若一直不稳定（过渡期间滚动通知会持续打这条循环），就一直隐着 —— 那是对的，
+      // 反正那几帧框本来就不该出现在错位置上。
+      if (!more && (_collapsedChanged || _settleFrames != 0)) {
+        setState(() {
+          _collapsedChanged = false;
+          _settleFrames = 0;
+        });
       }
+      if (more) _remeasureUntilStable();
     });
   }
+
+  /// 量一次并按需贴合；返回 **true = 还没稳定、要再排一帧**。
+  ///
+  /// ⚠ 收敛判据必须是 **`_rectNow`（此刻实际画出来的）** 与量到的值一致，
+  /// **不能拿 `_target` 比它**：收起 → 展开时 `_target` 还停在**收起态**算出来的那个值，
+  /// 于是"量到的 != 目标"第一帧就不成立 → 立刻退出，框卡在中间（实测 −15px 的平段）。
+  bool _remeasureStableOnce() {
+    final next = _measure();
+    if (next == null) return false;
+    if (_rectNow == next) return false;
+    _retarget(animate: false);
+    return true;
+  }
+
+  /// 此刻侧栏宽度是不是已经**到了收起 / 展开的那一端**（= 几何不再补间）。
+  ///
+  /// 用来决定"这一帧能不能画框"（见 [_remeasureUntilStable] 的说明）。
+  ///
+  /// ## ⚠⚠ 三轮试错的结论（2026-10-11 · 都实测过）
+  ///
+  /// 1. **"隐 N 帧"的计数器**：需要一个"什么时候收手"的信号，当时用的是
+  ///    `_remeasureStableOnce()` 的返回值（还没稳定）—— 那个信号**在整个补间期间恒为
+  ///    true**（滚动通知每帧都在打循环、行也每帧在挪），计数器**清不掉**，实测框连着
+  ///    10 帧一次都没画。
+  /// 2. **按"栏宽到没到两端"判**：判据本身没错，但**读宽度的时机错了** ——
+  ///    这个 getter 在 **build 期**求值，那时 `RenderBox` 还是**上一帧的布局**：
+  ///    展开的第一帧读到的是"宽度 = 40"（收起端点）→ 判成"已稳定"→ 照画在旧位置
+  ///    （实测落后 48.0，被守卫抓到）。
+  /// 3. **现在的判据 = widget 属性 [_collapsedChanged]**：`AnimatedContainer` 的补间
+  ///    是由 `collapsed` **翻转**触发的，所以"翻转了、还没稳定"正是要隐的窗口 ——
+  ///    而这些信息在 **build 期就能拿到**，不依赖布局。
+  bool get _geometrySettled => !_collapsedChanged && _settleFrames == 0;
+
+  /// 本帧 `collapsed` 是否**相对上一帧翻转**了（= `AnimatedContainer` 刚开始补间）。
+  ///
+  /// ⚠ 见 [_geometrySettled] 的三轮试错说明：这个信号在 **build 期**就准确，
+  /// 不依赖布局（读 `RenderBox` 只能拿到上一帧的）。
+  bool _collapsedChanged = false;
+
+  /// 贴合循环中"几何还没稳定"（量到的 ≠ 画出来的）的帧数计数。
+  ///
+  /// 与 [_collapsedChanged] 一起构成"这一帧能不能画框"的判据（见 [_geometrySettled]）。
+  int _settleFrames = 0;
 
   @override
   void dispose() {
@@ -860,7 +936,13 @@ class _HomeSidebarState extends State<HomeSidebar>
                 // 左上角。目标落在底部固定区时，量出来的 top 会**超出滚动区高度** ——
                 // 那正是我们要的：框往那个方向飞出去、被滚动区裁掉，交接给底部那一行
                 // 自己的高亮；而不是"啪"地整个消失（用户报的「位置会闪动」）。
-                if (_pillVertical != null)
+                //
+                // ⚠⚠ **`_geometrySettled`**（2026-10-11 二轮）：侧栏宽度补间的头一帧
+                // 先不画 —— 那时 `_pillVertical` 还是上一帧量到的旧几何，
+                // 画出来就会"错位一帧、下一帧弹回"，用户读到的正是「闪动一下」。
+                // 一行的选中胶囊是**行内**画的（与几何补间无关），照旧亮着，
+                // 所以这一帧不会显得"高亮整个没了"。
+                if (_pillVertical != null && _geometrySettled)
                   Positioned.fill(
                     child: IgnorePointer(
                       child: Stack(
