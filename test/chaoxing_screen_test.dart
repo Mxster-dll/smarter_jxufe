@@ -144,9 +144,22 @@ ChaoxingSnapshot _snapshot() => ChaoxingSnapshot(
   fetchedAt: DateTime(2026, 9, 19, 20, 30),
 );
 
+/// 守卫用的主题：**把 splash 换成 `InkRipple`**。
+///
+/// ⚠ 为什么必须显式换（2026-10-11 实测）：测试环境里 `defaultTargetPlatform` 是 Android，
+/// M3 默认 splash = `InkSparkle`，它要异步加载 GPU 着色器 `shaders/ink_sparkle.frag`；
+/// 用例顺序一变，那次加载就可能落在**已经结束的用例**的 zone 里 → 下一个 pump 的用例报
+/// `Exception: Asset 'shaders/ink_sparkle.frag' not found`（单独跑必过，全文件跑偶发）。
+/// 与本页改版无关，属于测试装置对 GPU 资源的依赖 —— splash 工厂不影响任何断言，故换掉。
+final ThemeData _guardTheme = ThemeData(splashFactory: InkRipple.splashFactory);
+
 Widget _app(Widget home, ChaoxingController controller) => ProviderScope(
   overrides: [chaoxingControllerProvider.overrideWith(() => controller)],
-  child: MaterialApp(navigatorObservers: [appRouteObserver], home: home),
+  child: MaterialApp(
+    navigatorObservers: [appRouteObserver],
+    theme: _guardTheme,
+    home: home,
+  ),
 );
 
 /// **只在弹窗里**找文案：列表行与弹窗经常同文案（标题、状态、课程名都会重复）。
@@ -272,7 +285,7 @@ void main() {
   });
 
   group('主页', () {
-    testWidgets('四个区块都渲染，概览三个数与角标口径一致', (tester) async {
+    testWidgets('概览四区块都渲染，指标卡六个数与角标口径一致', (tester) async {
       // 主页是长滚动页：默认 800×600 视口下第四个区块根本不会被 build
       // （ListView 惰性构建），所以先把视口放大再断言。
       // ⚠ `physicalSize` 是**物理像素**，测试默认 dpr = 3 → 必须同时把 dpr 设成 1，
@@ -287,22 +300,46 @@ void main() {
 
       expect(find.text('学习通'), findsOneWidget);
 
-      // 概览三格（Key 是页面自己定的口径）
+      // 指标卡六个数（Key 是页面自己定的口径；2026-10-11 Fluent 改造后
+      // 「进行中 / 已确认未签」进了签到卡的 footer，Key 不变）
       expect(find.byKey(const Key('chaoxingTodoCount')), findsOneWidget);
       expect(find.byKey(const Key('chaoxingUnreadCount')), findsOneWidget);
       expect(find.byKey(const Key('chaoxingCourseCount')), findsOneWidget);
+      expect(find.byKey(const Key('chaoxingSignCount')), findsOneWidget);
+      expect(find.byKey(const Key('chaoxingOpenSignCount')), findsOneWidget);
+      expect(find.byKey(const Key('chaoxingAbsentSignCount')), findsOneWidget);
       expect(find.text('1'), findsWidgets, reason: '待做 1 / 未读 1 / 课程 1');
 
-      // 四个区块标题
+      // 分类条：五个档位都在
+      for (final label in ['概览', '作业', '通知', '签到', '课程']) {
+        expect(find.text(label), findsOneWidget, reason: '分类条要有「$label」');
+      }
+
+      // 概览 = 待做作业 / 最近完成 / 通知 / 签到（**不含「我的课程」** ——
+      // 课程不是待办项，2026-10-11 Fluent 改造把它移进「课程」分类）
       expect(find.textContaining('待做作业'), findsWidgets);
       expect(find.textContaining('最近完成'), findsWidgets);
       expect(find.textContaining('通知'), findsWidgets);
-      expect(find.textContaining('我的课程'), findsWidgets);
+      expect(find.text('签到记录'), findsOneWidget);
+      expect(find.textContaining('我的课程'), findsNothing);
 
       // 内容行
       expect(find.text('第一章 行列式'), findsOneWidget);
       expect(find.text('关于期中考试安排的通知'), findsOneWidget);
       expect(find.textContaining('线性代数(工)'), findsWidgets);
+
+      // 切到「课程」分类 → 我的课程与课程行走的是同一个组件
+      await tester.tap(find.text('课程'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('我的课程'), findsWidgets);
+      expect(find.textContaining('线性代数(工)'), findsWidgets);
+      // ⚠ 判据用「查看全部作业」而不是 `textContaining('待做作业')`：后者会命中
+      // 常驻头部的指标卡标签（指标卡在所有分类下都在）。
+      expect(
+        find.text('查看全部作业'),
+        findsNothing,
+        reason: '分类页只画这一类（作业区块整块不在）',
+      );
 
       expect(tester.takeException(), isNull);
     });
@@ -497,6 +534,13 @@ void main() {
       // 口径（2026-09-20 收敛，AGENTS.md §3「能 await push 就 await push，并撤掉
       // subscribeRoute」）：本页只保留 `push().then(刷新)` **一条**「返回即刷新」路径。
       // 从前它与 `RouteAware.didPopNext` 并存 → 同一次返回触发两次自动刷新。
+      // ⚠ 视口要放大（同本组其它用例）：2026-10-11 Fluent 改造后指标卡更高，
+      // 默认 800×600 下「查看全部作业」落在视口外 → `find.text` 默认跳过视口外 widget，
+      // 会报「Found 0 widgets」（它在树里，`skipOffstage: false` 才找得到）。
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1000, 2400);
+      addTearDown(tester.view.reset);
+
       final controller = _FakeController(_snapshot());
       await tester.pumpWidget(_app(const ChaoxingScreen(), controller));
       await tester.pumpAndSettle();

@@ -1,14 +1,17 @@
 /// 学习通 · 全部作业（二级页）。
 ///
-/// 主页只铺前几条，其余在这里看全：顶部一排筛选（全部 / 待做 / 待批阅 / 已完成），
+/// 主页只铺前几条，其余在这里看全：顶部分类条（全部 / 待做 / 待批阅 / 已完成，各带条数），
 /// 排序口径 = 待做按截止升序在前 → 待批阅 → 已完成按截止倒序（`ChaoxingSnapshot`
 /// 已提供派生列表，页面不再自己排）。
+///
+/// 2026-10-11 起整页 Fluent（§13）：筛选档由 `ChoiceChip` 换成 `FluentSelectorBar`
+/// （WinUI `SelectorBar` 语法，**不用药丸**），列表走 `FluentPageBackground` + `FluentDivider`。
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:smarter_jxufe/design/app_theme.dart';
+import 'package:smarter_jxufe/design/fluent/fluent.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
@@ -49,48 +52,63 @@ class _ChaoxingWorksScreenState extends ConsumerState<ChaoxingWorksScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('全部作业'), centerTitle: true),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-            child: Wrap(
-              spacing: 8,
-              children: [
-                for (final f in ChaoxingWorkFilter.values)
-                  ChoiceChip(
-                    label: Text('${f.label}（${_filtered(snapshot, f).length}）'),
-                    selected: _filter == f,
-                    onSelected: (_) => setState(() => _filter = f),
-                  ),
-              ],
+      body: FluentPageBackground(
+        maxContentWidth: 1000,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                FluentSpacing.lg,
+                FluentSpacing.sm,
+                FluentSpacing.lg,
+                0,
+              ),
+              child: FluentSelectorBar(
+                items: [
+                  for (final f in ChaoxingWorkFilter.values)
+                    '${f.label}（${_filtered(snapshot, f).length}）',
+                ],
+                selectedIndex: _filter.index,
+                onChanged: (i) =>
+                    setState(() => _filter = ChaoxingWorkFilter.values[i]),
+              ),
             ),
-          ),
-          Expanded(
-            child: works.isEmpty
-                ? const Center(
-                    child: ChaoxingEmptyHint(text: '这一档里没有作业', icon: Icons.assignment_outlined),
-                  )
-                : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(20, 6, 20, 32),
-                    itemCount: works.length,
-                    separatorBuilder: (_, _) => Divider(
-                      height: 1,
-                      color: AppColors.stroke(context),
+            Expanded(
+              child: works.isEmpty
+                  ? const Center(
+                      child: ChaoxingEmptyHint(
+                        text: '这一档里没有作业',
+                        icon: Icons.assignment_outlined,
+                      ),
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(
+                        FluentSpacing.lg,
+                        FluentSpacing.sm,
+                        FluentSpacing.lg,
+                        32,
+                      ),
+                      itemCount: works.length,
+                      separatorBuilder: (_, _) => const FluentDivider(
+                        indent: FluentSpacing.md,
+                        endIndent: FluentSpacing.md,
+                      ),
+                      itemBuilder: (context, i) {
+                        final work = works[i];
+                        return ChaoxingWorkRow(
+                          work: work,
+                          now: now,
+                          // 同一门课的相邻条目只显示一次课程名，避免整页重复。
+                          showCourse:
+                              i == 0 || works[i - 1].courseId != work.courseId,
+                          onTap: () =>
+                              showChaoxingWorkDetail(context, work, now: now),
+                        );
+                      },
                     ),
-                    itemBuilder: (context, i) {
-                      final work = works[i];
-                      return ChaoxingWorkRow(
-                        work: work,
-                        now: now,
-                        // 同一门课的相邻条目只显示一次课程名，避免整页重复。
-                        showCourse: i == 0 || works[i - 1].courseId != work.courseId,
-                        onTap: () =>
-                            showChaoxingWorkDetail(context, work, now: now),
-                      );
-                    },
-                  ),
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }

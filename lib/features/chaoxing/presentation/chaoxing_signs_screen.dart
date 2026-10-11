@@ -11,6 +11,10 @@
 /// ⚠ 学习通有请求配额（实测 ≈60 个/窗口就回验证码页），所以两个手动动作都要
 /// 先弹确认、跑的时候显示进度、撞风控立刻收手（仓库层已实现），并把
 /// 「已拿到的照算」如实说 —— 详见 `docs/agents/30` 与 `chaoxing_limits.dart`。
+///
+/// 2026-10-11 起整页 Fluent（§13）：动作卡与按课分组的卡片都是 `ChaoxingSectionCard`
+/// （内部 `FluentCard`），两个手动动作换成 `FluentButton`（主/次分明），
+/// 进度条换成 `FluentProgressBar`。**键与文案一个都没动**（守卫钉着）。
 library;
 
 import 'dart:async';
@@ -19,8 +23,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/navigation/page_auto_refresh.dart';
-import 'package:smarter_jxufe/design/app_card.dart';
-import 'package:smarter_jxufe/design/app_theme.dart';
+import 'package:smarter_jxufe/design/fluent/fluent.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_repository.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
@@ -133,38 +136,46 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('全部签到')),
       body: PaneBody(
-        padding: const EdgeInsets.fromLTRB(24, 2, 24, 2),
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(0, 8, 0, 48),
-          children: [
-            _buildActionsCard(snapshot, busy, progress),
-            const SizedBox(height: 12),
-            if (snapshot.signs.isEmpty)
-              ChaoxingSectionCard(
-                title: '签到记录',
-                children: [
-                  ChaoxingEmptyHint(
-                    text: snapshot.failedSignCourseKeys.isEmpty
-                        ? '还没有签到记录 —— 学习通里这门/这些课还没有签到活动，'
-                              '或者本轮还没扫到（切到主页下拉刷新一次）。'
-                        : '签到记录没取到：${snapshot.failedSignCourseKeys.length} 门课失败'
-                              '（可能是请求太密触发了学习通的安全验证，'
-                              '过一两分钟再试）。',
-                    icon: Icons.how_to_reg_outlined,
+        padding: EdgeInsets.zero,
+        child: FluentPageBackground(
+          maxContentWidth: 1000,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(
+              FluentSpacing.lg,
+              FluentSpacing.md,
+              FluentSpacing.lg,
+              48,
+            ),
+            children: [
+              _buildActionsCard(snapshot, busy, progress),
+              const SizedBox(height: FluentSpacing.md),
+              if (snapshot.signs.isEmpty)
+                ChaoxingSectionCard(
+                  title: '签到记录',
+                  children: [
+                    ChaoxingEmptyHint(
+                      text: snapshot.failedSignCourseKeys.isEmpty
+                          ? '还没有签到记录 —— 学习通里这门/这些课还没有签到活动，'
+                                '或者本轮还没扫到（切到主页下拉刷新一次）。'
+                          : '签到记录没取到：${snapshot.failedSignCourseKeys.length} 门课失败'
+                                '（可能是请求太密触发了学习通的安全验证，'
+                                '过一两分钟再试）。',
+                      icon: Icons.how_to_reg_outlined,
+                    ),
+                  ],
+                )
+              else
+                for (final entry in byCourse.entries) ...[
+                  _buildCourseCard(
+                    courseNames[entry.key] ?? entry.value.first.courseName,
+                    entry.key,
+                    entry.value,
+                    snapshot,
                   ),
+                  const SizedBox(height: FluentSpacing.md),
                 ],
-              )
-            else
-              for (final entry in byCourse.entries) ...[
-                _buildCourseCard(
-                  courseNames[entry.key] ?? entry.value.first.courseName,
-                  entry.key,
-                  entry.value,
-                  snapshot,
-                ),
-                const SizedBox(height: 12),
-              ],
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -175,62 +186,56 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
     bool busy,
     ChaoxingProgress? progress,
   ) {
+    final p = fluent(context);
     final unknown = snapshot.unknownSignStatusCount;
-    final muted = AppColors.textMuted(context);
+    final caption = FluentType.caption.copyWith(color: p.textTertiary);
     return ChaoxingSectionCard(
       title: '签到',
       trailing: Text(
         chaoxingSignSummary(snapshot, _now),
-        style: TextStyle(fontSize: 12, color: muted),
+        style: FluentType.caption.copyWith(color: p.textSecondary),
       ),
       children: [
         Text(
           '签到清单是 1 个请求/课；「我的状态」（已签 / 未签 / 迟到…）学习通只在'
           '每个活动的详情页给，所以默认不查 —— 点开某条会顺手查（1 个请求），'
           '也可以用下面的按钮一次补全。',
-          style: TextStyle(fontSize: 12, height: 1.45, color: muted),
+          style: FluentType.caption.copyWith(height: 1.45, color: p.textTertiary),
         ),
         if (busy) ...[
-          const SizedBox(height: 10),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: LinearProgressIndicator(
-              value: progress == null || progress.fraction == 0
-                  ? null
-                  : progress.fraction,
-              minHeight: 4,
-            ),
-          ),
-          const SizedBox(height: 6),
+          const SizedBox(height: FluentSpacing.sm),
+          FluentProgressBar(value: progress?.fraction ?? 0, height: 4),
+          const SizedBox(height: FluentSpacing.xs),
           Text(
             '正在更新签到 ${progress?.done ?? 0}/${progress?.total ?? 0} 步'
             '（撞上学习通安全验证会自动停下，已拿到的照算）',
-            style: TextStyle(fontSize: 12, color: muted),
+            style: caption,
           ),
         ],
-        const SizedBox(height: 4),
+        const SizedBox(height: FluentSpacing.sm),
         Wrap(
-          spacing: 8,
-          runSpacing: 4,
+          spacing: FluentSpacing.sm,
+          runSpacing: FluentSpacing.xs,
           children: [
-            FilledButton.tonal(
+            FluentButton(
               key: const Key('chaoxingSignFillStatus'),
+              label: unknown > 0 ? '补全全部状态（$unknown 条）' : '补全全部状态',
+              accent: true,
               onPressed: busy ? null : () => _fullUpdate(allCourses: false),
-              child: Text(unknown > 0 ? '补全全部状态（$unknown 条）' : '补全全部状态'),
             ),
-            OutlinedButton(
+            FluentButton(
               key: const Key('chaoxingSignFullUpdate'),
+              label: '含往期课程一起更新',
               onPressed: busy ? null : () => _fullUpdate(allCourses: true),
-              child: const Text('含往期课程一起更新'),
             ),
           ],
         ),
         if (snapshot.throttled) ...[
-          const SizedBox(height: 6),
+          const SizedBox(height: FluentSpacing.sm),
           Text(
             '上一轮撞上了学习通的安全验证（限流），本轮沿用了上次数据 ——'
             '过一两分钟再试更稳。',
-            style: TextStyle(fontSize: 12, color: AppColors.critical(context)),
+            style: FluentType.caption.copyWith(color: p.critical),
           ),
         ],
       ],
@@ -243,6 +248,7 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
     List<ChaoxingSign> signs,
     ChaoxingSnapshot snapshot,
   ) {
+    final p = fluent(context);
     final failed = snapshot.failedSignCourseKeys.any(
       (k) => k.split('/').first == courseId,
     );
@@ -252,10 +258,10 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
       children: [
         if (failed)
           Padding(
-            padding: const EdgeInsets.only(bottom: 6),
+            padding: const EdgeInsets.only(bottom: FluentSpacing.xs),
             child: Text(
               '这门课的签到清单本轮没取到，显示的是上次数据。',
-              style: TextStyle(fontSize: 12, color: AppColors.critical(context)),
+              style: FluentType.caption.copyWith(color: p.critical),
             ),
           ),
         for (final sign in signs)
@@ -274,19 +280,8 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
     );
   }
 
-  Widget _countChip(String text) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-    decoration: BoxDecoration(
-      color: AppColors.tint(context, appCardAccent(context), 0.09),
-      borderRadius: BorderRadius.circular(999),
-    ),
-    child: Text(
-      text,
-      style: TextStyle(
-        fontSize: 11.5,
-        fontWeight: FontWeight.w700,
-        color: appCardAccent(context),
-      ),
-    ),
-  );
+  Widget _countChip(String text) {
+    final p = fluent(context);
+    return FluentTag(text: text, tone: p.accent, background: p.accentSubtle);
+  }
 }

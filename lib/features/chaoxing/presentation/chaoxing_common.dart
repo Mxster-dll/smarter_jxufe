@@ -1,24 +1,29 @@
-/// 学习通模块的共用小件（状态胶囊 / 作业行 / 通知行 / 课程行 / 区块卡）。
+/// 学习通模块的共用小件（状态标签 / 作业行 / 通知行 / 课程行 / 区块卡）。
 ///
-/// 口径：
-/// - 卡片形状一律 `appCardShape(context)`（§16 全应用统一「综测评测结果卡」形态）；
-/// - 区块标题一律 `geCardTitle`（3px 竖条 + 主题红）；
-/// - 状态色是**语义色**（待做过期 = 警示红、待批阅 = 信息蓝、完成 = 灰），
-///   不是装饰性强调色，因此不受「单色强调一律改主题红」约束。
+/// 口径（2026-10-11 起 = **Fluent**，用户 `/fluent-design` 立项「重构学习通页」）：
+/// - 卡片一律 `FluentCard`（填充 + 1px 描边 + 8 圆角，静止态不投影）；
+/// - 区块标题行 = 14/600（BodyStrong，`FluentType.bodyStrong`）+ 右侧计数/动作
+///   —— **不用** `FluentSectionHeader`（那是 20/600 的**页面级**分节标题，卡片里太重）；
+/// - 行件 = `FluentTappableRow`（hover `controlSecondary` / pressed `controlTertiary`、
+///   4px 圆角、触摸可用）；点开详情的提示仍是 `Icons.chevron_right`（守卫钉着）；
+/// - 状态标签 = `FluentTag`（4px 圆角 + 语义色淡底）—— **不再是 999 药丸**：
+///   Fluent 只有两档圆角（控件 4 / 浮层 8，见 `docs/agents/13` 硬约束）；
+/// - 状态色是**语义色**（待做 = accent「要你动手」、待批阅 = 中性「等老师」、
+///   已完成 = success、已过期 = critical），不是装饰性强调色；
+/// - 间距一律 4 的倍数（`FluentSpacing`），字重只用 400 / 600。
 library;
 
 import 'package:flutter/material.dart';
 
-import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
+import 'package:smarter_jxufe/design/fluent/fluent.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
-import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 
-/// 区块卡：`geCardTitle` + 内容，外面套统一卡片形态。
+/// 区块卡：Fluent 标题行 + 内容，外面套 `FluentCard`。
 class ChaoxingSectionCard extends StatelessWidget {
   const ChaoxingSectionCard({
     super.key,
@@ -32,7 +37,7 @@ class ChaoxingSectionCard extends StatelessWidget {
   final String title;
   final List<Widget> children;
 
-  /// 标题行右侧的小字/胶囊（如「12 条」）。
+  /// 标题行右侧的小字/标签（如「12 条」）。
   final Widget? trailing;
 
   /// 非空时在卡片底部出一行「查看全部（N）」。
@@ -41,33 +46,56 @@ class ChaoxingSectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      elevation: 0,
-      shape: appCardShape(context),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            geCardTitle(context, text: title, trailing: trailing),
-            const SizedBox(height: 6),
-            ...children,
-            if (onSeeAll != null)
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: onSeeAll,
-                  child: Text(seeAllLabel),
+    final p = fluent(context);
+    return FluentCard(
+      padding: const EdgeInsets.fromLTRB(
+        FluentSpacing.md,
+        FluentSpacing.lg,
+        FluentSpacing.md,
+        FluentSpacing.sm,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              // 3px 校红竖条（与全应用节标题同一语法，但字号按卡片档收小）。
+              Container(width: 3, height: 14, color: p.accent),
+              const SizedBox(width: FluentSpacing.sm),
+              Expanded(
+                child: Text(
+                  title,
+                  style: FluentType.bodyStrong.copyWith(color: p.textPrimary),
                 ),
               ),
-          ],
-        ),
+              ?trailing,
+            ],
+          ),
+          const SizedBox(height: FluentSpacing.sm),
+          ...children,
+          if (onSeeAll != null)
+            Align(
+              alignment: Alignment.centerRight,
+              child: Padding(
+                padding: const EdgeInsets.only(top: FluentSpacing.xs),
+                child: FluentButton(
+                  label: seeAllLabel,
+                  dense: true,
+                  onPressed: onSeeAll,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
 }
 
-/// 作业状态胶囊（待做 / 已过期 / 待批阅 / 已完成 N 分）。
+/// 作业状态标签（待做 / 已过期 / 待批阅 / 已完成 N 分）。
+///
+/// 语义（Fluent 语义色，不是装饰色）：
+/// 已过期 → critical；**待做 → accent（要你动手）**；待批阅 → 中性（等老师，不用你管）；
+/// 已完成 / 未知 → 中性。
 class ChaoxingWorkStatusChip extends StatelessWidget {
   const ChaoxingWorkStatusChip({super.key, required this.work, required this.now});
 
@@ -76,34 +104,29 @@ class ChaoxingWorkStatusChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = fluent(context);
     final overdue = work.isOverdueAt(now);
-    final scheme = Theme.of(context).colorScheme;
     final Color fg;
+    final Color bg;
     if (overdue) {
-      fg = AppColors.critical(context);
+      fg = p.critical;
+      bg = p.criticalBg;
     } else {
       switch (work.status) {
         case ChaoxingWorkStatus.todo:
-          fg = scheme.primary;
+          fg = p.accent;
+          bg = p.accentSubtle;
         case ChaoxingWorkStatus.pendingReview:
-          fg = AppColors.info(context);
+          fg = p.textSecondary;
+          bg = p.neutralBg;
         case ChaoxingWorkStatus.done:
         case ChaoxingWorkStatus.unknown:
-          fg = AppColors.textMuted(context);
+          fg = p.textTertiary;
+          bg = p.neutralBg;
       }
     }
     final label = overdue ? '已过期' : chaoxingWorkStatusText(work);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: AppColors.tint(context, fg, 0.10),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: fg),
-      ),
-    );
+    return FluentTag(text: label, tone: fg, background: bg);
   }
 }
 
@@ -140,31 +163,30 @@ class ChaoxingWorkRow extends StatelessWidget {
       if (showCourse) work.courseName,
       '截止 ${chaoxingDueText(work.dueAt)}',
     ].join(' · ');
-    return InkWell(
+    return FluentTappableRow(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 7),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: _body(context, overdue, meta)),
-            if (onTap != null)
-              Padding(
-                padding: const EdgeInsets.only(left: 6, top: 4),
-                child: Icon(
-                  Icons.chevron_right,
-                  size: 18,
-                  color: AppColors.textMuted(context),
-                ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: _body(context, overdue, meta)),
+          if (onTap != null) ...[
+            const SizedBox(width: FluentSpacing.xs),
+            Padding(
+              padding: const EdgeInsets.only(top: FluentSpacing.xs),
+              child: Icon(
+                Icons.chevron_right,
+                size: 18,
+                color: fluent(context).textTertiary,
               ),
+            ),
           ],
-        ),
+        ],
       ),
     );
   }
 
   Widget _body(BuildContext context, bool overdue, String meta) {
+    final p = fluent(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -176,16 +198,16 @@ class ChaoxingWorkRow extends StatelessWidget {
                 work.title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                style: FluentType.bodyStrong.copyWith(color: p.textPrimary),
               ),
             ),
             if (showStatusChip) ...[
-              const SizedBox(width: 8),
+              const SizedBox(width: FluentSpacing.sm),
               ChaoxingWorkStatusChip(work: work, now: now),
             ],
           ],
         ),
-        const SizedBox(height: 3),
+        const SizedBox(height: FluentSpacing.xs),
         Row(
           children: [
             Expanded(
@@ -193,18 +215,15 @@ class ChaoxingWorkRow extends StatelessWidget {
                 meta,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: AppColors.textMuted(context)),
+                style: FluentType.caption.copyWith(color: p.textTertiary),
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: FluentSpacing.sm),
             Text(
               chaoxingCountdownText(work.dueAt, now),
-              style: TextStyle(
-                fontSize: 12,
+              style: FluentType.caption.copyWith(
                 fontWeight: FontWeight.w600,
-                color: overdue
-                    ? AppColors.critical(context)
-                    : Theme.of(context).colorScheme.primary,
+                color: overdue ? p.critical : p.accent,
               ),
             ),
           ],
@@ -377,109 +396,81 @@ class ChaoxingNoticeRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = fluent(context);
     final sender = notice.sender.trim().isEmpty ? '学习通' : notice.sender;
     final snippet = chaoxingNoticeSnippet(notice.content, max: snippetLength);
-    return InkWell(
+    return FluentTappableRow(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 6, right: 8),
-              child: Container(
-                width: 7,
-                height: 7,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: notice.read
-                      ? Colors.transparent
-                      : AppColors.critical(context),
-                ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 未读圆点：Fluent 的 attention dot（读过的画成透明占位，保持左对齐不跳）。
+          Padding(
+            padding: const EdgeInsets.only(top: 6, right: FluentSpacing.sm),
+            child: Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: notice.read ? Colors.transparent : p.critical,
               ),
             ),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      if (notice.top) ...[
-                        Container(
-                          margin: const EdgeInsets.only(right: 6),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.tint(
-                              context,
-                              Theme.of(context).colorScheme.primary,
-                              0.10,
-                            ),
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            '置顶',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              color: Theme.of(context).colorScheme.primary,
-                            ),
-                          ),
-                        ),
-                      ],
-                      Expanded(
-                        child: Text(
-                          notice.title.isEmpty ? '（无标题）' : notice.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight:
-                                notice.read ? FontWeight.w500 : FontWeight.w700,
-                          ),
-                        ),
-                      ),
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    if (notice.top) ...[
+                      FluentTag(text: '置顶', tone: p.accent),
+                      const SizedBox(width: FluentSpacing.sm),
                     ],
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    '$sender · ${chaoxingTimeText(notice.sentAt, now)}',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AppColors.textMuted(context),
-                    ),
-                  ),
-                  if (snippet.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      snippet,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        height: 1.35,
-                        color: AppColors.textMuted(context),
+                    Expanded(
+                      child: Text(
+                        notice.title.isEmpty ? '（无标题）' : notice.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: (notice.read
+                                ? FluentType.body
+                                : FluentType.bodyStrong)
+                            .copyWith(color: p.textPrimary),
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: FluentSpacing.xs),
+                Text(
+                  '$sender · ${chaoxingTimeText(notice.sentAt, now)}',
+                  style: FluentType.caption.copyWith(color: p.textTertiary),
+                ),
+                if (snippet.isNotEmpty) ...[
+                  const SizedBox(height: FluentSpacing.xs),
+                  Text(
+                    snippet,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: FluentType.caption.copyWith(
+                      height: 1.35,
+                      color: p.textSecondary,
+                    ),
+                  ),
                 ],
+              ],
+            ),
+          ),
+          if (onTap != null) ...[
+            const SizedBox(width: FluentSpacing.xs),
+            Padding(
+              padding: const EdgeInsets.only(top: FluentSpacing.xs),
+              child: Icon(
+                Icons.chevron_right,
+                size: 18,
+                color: p.textTertiary,
               ),
             ),
-            if (onTap != null)
-              Padding(
-                padding: const EdgeInsets.only(left: 6, top: 4),
-                child: Icon(
-                  Icons.chevron_right,
-                  size: 18,
-                  color: AppColors.textMuted(context),
-                ),
-              ),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -507,9 +498,13 @@ class ChaoxingCourseRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = fluent(context);
     final term = course.termLabel;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7),
+      padding: const EdgeInsets.symmetric(
+        horizontal: FluentSpacing.md,
+        vertical: FluentSpacing.sm,
+      ),
       child: Row(
         children: [
           Expanded(
@@ -520,33 +515,30 @@ class ChaoxingCourseRow extends StatelessWidget {
                   course.displayName,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                  style: FluentType.bodyStrong.copyWith(color: p.textPrimary),
                 ),
-                const SizedBox(height: 3),
+                const SizedBox(height: FluentSpacing.xs),
                 Text(
                   workCount == 0
                       ? '无作业记录'
                       : '作业 $workCount 条${todoCount > 0 ? ' · 待做 $todoCount 条' : ''}',
-                  style: TextStyle(fontSize: 12, color: AppColors.textMuted(context)),
+                  style: FluentType.caption.copyWith(color: p.textTertiary),
                 ),
                 if (note.isNotEmpty) ...[
-                  const SizedBox(height: 2),
+                  const SizedBox(height: FluentSpacing.xs),
                   Text(
                     note,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: AppColors.textMuted(context),
-                    ),
+                    style: FluentType.caption.copyWith(color: p.textTertiary),
                   ),
                 ],
               ],
             ),
           ),
           if (term.isNotEmpty) ...[
-            const SizedBox(width: 8),
+            const SizedBox(width: FluentSpacing.sm),
             Text(
               term,
-              style: TextStyle(fontSize: 11.5, color: AppColors.textMuted(context)),
+              style: FluentType.caption.copyWith(color: p.textTertiary),
             ),
           ],
         ],
@@ -564,28 +556,35 @@ class ChaoxingEmptyHint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final muted = AppColors.textMuted(context);
+    final p = fluent(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 22),
+      padding: const EdgeInsets.symmetric(vertical: FluentSpacing.xl),
       child: Column(
         children: [
-          Icon(icon, size: 28, color: muted),
-          const SizedBox(height: 8),
-          Text(text, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: muted)),
+          Icon(icon, size: 28, color: p.textTertiary),
+          const SizedBox(height: FluentSpacing.sm),
+          Text(
+            text,
+            textAlign: TextAlign.center,
+            style: FluentType.caption.copyWith(
+              height: 1.4,
+              color: p.textTertiary,
+            ),
+          ),
         ],
       ),
     );
   }
 }
 
-/// 签到「我的状态」胶囊。
+/// 签到「我的状态」标签。
 ///
 /// ⚠ 三档不能混：
-/// - `statusLoaded == false` → **灰字「状态未知」**（清单接口不给状态，还没查而已，
+/// - `statusLoaded == false` → **灰标签「状态未知」**（清单接口不给状态，还没查而已，
 ///   说成「未签」就是骗人 —— 见 `domain/chaoxing_sign.dart`）；
-/// - 签上了（已签 / 代签）→ 绿（`AppColors.success`）；
-/// - 没签上（未签 / 缺勤 / 已过期）→ 红（`AppColors.critical`）；
-/// - 其余（请假 / 病假 / 事假 / 迟到 / 早退）→ 橙（`AppColors.info`），都是「有情况」。
+/// - 签上了（已签 / 代签）→ 绿（Fluent `success`）；
+/// - 没签上（未签 / 缺勤 / 已过期）→ 红（Fluent `critical`）；
+/// - 其余（请假 / 病假 / 事假 / 迟到 / 早退）→ 警示黄（Fluent `cautionDeep`），都是「有情况」。
 class ChaoxingSignStatusChip extends StatelessWidget {
   const ChaoxingSignStatusChip({super.key, required this.sign});
 
@@ -593,27 +592,24 @@ class ChaoxingSignStatusChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = fluent(context);
     final Color fg;
+    final Color bg;
     if (!sign.statusLoaded) {
-      fg = AppColors.textMuted(context);
+      fg = p.textTertiary;
+      bg = p.neutralBg;
     } else if (sign.status.isSigned) {
-      fg = AppColors.success(context);
+      fg = p.success;
+      bg = p.successBg;
     } else if (sign.status.isAbsent) {
-      fg = AppColors.critical(context);
+      fg = p.critical;
+      bg = p.criticalBg;
     } else {
-      fg = AppColors.info(context);
+      // 请假 / 迟到 / 早退…都是「有情况」→ 警示黄（WinUI caution 的深色档）。
+      fg = p.cautionDeep;
+      bg = p.cautionBg;
     }
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: AppColors.tint(context, fg, 0.10),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        chaoxingSignStatusText(sign),
-        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: fg),
-      ),
-    );
+    return FluentTag(text: chaoxingSignStatusText(sign), tone: fg, background: bg);
   }
 }
 
@@ -637,90 +633,81 @@ class ChaoxingSignRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = fluent(context);
     final open = sign.isOpenAt(now);
     final meta = <String>[
       if (showCourse) sign.courseName,
       chaoxingSignTimeText(sign.startAt, sign.endAt),
       if (sign.attendCount > 0) '签到 ${sign.attendCount} 人',
     ].where((s) => s.trim().isNotEmpty).join(' · ');
-    return InkWell(
+    return FluentTappableRow(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 7),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          sign.typeName.isEmpty ? '签到' : sign.typeName,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                          ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        sign.typeName.isEmpty ? '签到' : sign.typeName,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: FluentType.bodyStrong.copyWith(
+                          color: p.textPrimary,
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      ChaoxingSignStatusChip(sign: sign),
-                    ],
-                  ),
-                  const SizedBox(height: 3),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          meta,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textMuted(context),
-                          ),
-                        ),
+                    ),
+                    const SizedBox(width: FluentSpacing.sm),
+                    ChaoxingSignStatusChip(sign: sign),
+                  ],
+                ),
+                const SizedBox(height: FluentSpacing.xs),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        meta,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: FluentType.caption.copyWith(color: p.textTertiary),
                       ),
-                      const SizedBox(width: 8),
-                      if (open)
-                        Text(
-                          '进行中',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: Theme.of(context).colorScheme.primary,
-                          ),
-                        )
-                      else if (sign.signedAt != null)
-                        Text(
-                          chaoxingSignSignedAtText(sign),
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textMuted(context),
-                          ),
+                    ),
+                    const SizedBox(width: FluentSpacing.sm),
+                    if (open)
+                      Text(
+                        '进行中',
+                        style: FluentType.caption.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: p.accent,
                         ),
-                    ],
-                  ),
-                ],
+                      )
+                    else if (sign.signedAt != null)
+                      Text(
+                        chaoxingSignSignedAtText(sign),
+                        style: FluentType.caption.copyWith(color: p.textTertiary),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          if (onTap != null) ...[
+            const SizedBox(width: FluentSpacing.xs),
+            Padding(
+              padding: const EdgeInsets.only(top: FluentSpacing.xs),
+              child: Icon(
+                Icons.chevron_right,
+                size: 18,
+                color: p.textTertiary,
               ),
             ),
-            if (onTap != null)
-              Padding(
-                padding: const EdgeInsets.only(left: 6, top: 4),
-                child: Icon(
-                  Icons.chevron_right,
-                  size: 18,
-                  color: AppColors.textMuted(context),
-                ),
-              ),
           ],
-        ),
+        ],
       ),
     );
   }
