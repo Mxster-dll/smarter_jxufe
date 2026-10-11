@@ -52,26 +52,31 @@ void main() {
     );
   });
 
-  test('★ 横置固定区：线要竖、格要收到内容宽', () {
+  test('★ 横置固定区：两格**并排**（一行两列）、线要竖、格要收到内容高', () {
     final src = read('lib/features/home/presentation/home_sidebar.dart');
-    // 分隔线：横置 = 宽 1 的**竖线**（高由 `stretch` 给）。
     expect(
       src,
       contains('horizontalFooterWidth'),
-      reason: '★ 固定区的宽走常量（96），别写魔法数字',
+      reason: '★ 固定区的宽走常量（= 两格 + 缝），别写魔法数字',
     );
-    // ⚠ 这两条是"踩过就别再回去"的口诀：`stretch` 在横置时会把 `width: 1` 撑成满宽、
-    // 同时那条线在主轴（高）上塌成 0 —— 实测 `(550,395,1091,395) 541x0`。
+    // ⚠ 用户 2026-10-11：「固定区现在怎么还是一列两行，横着时，应该改为一行两列」——
+    // 横置时本栏自己就是"一行格"，固定区那几格当然也要**并排**（`Row`）。
     expect(
       src,
-      contains('crossAxisAlignment: horizontal\n          ? CrossAxisAlignment.center\n          : footer.crossAxisAlignment,'),
-      reason: '★ 横置时 `_footerWithAnchors` 必须把调用方那个 `stretch` 换成 `center`，'
-          '否则它在宽上要求撑满 → 无限宽断言',
+      contains('// ⚠⚠ 横置时**整个容器换轴**'),
+      reason: '★ 横置分支必须是 `Row`（并排），不是继续用竖置那个 `Column`',
     );
     expect(
       src,
-      contains('mainAxisSize: horizontal ? MainAxisSize.min : footer.mainAxisSize,'),
-      reason: '★ 横置时固定区收到内容宽（`stretch` 配 `min` 是自相矛盾的）',
+      contains('key: i == 0 ? _aiAnchor : _settingsAnchor,'),
+      reason: '★ 两格仍要各自套测量锚点（高亮框要能飞到它们身上）',
+    );
+    // ⚠ 高度：外层 `Row` 是 `stretch`，这一格会被拉成整格那么高（实测 `38x300`）——
+    // 必须在横向版那一行里夹一个高。
+    expect(
+      src,
+      contains('height: horizontal ? 114 : null,'),
+      reason: '★ 横置时胶囊的高要夹住（不然被拉满整条横幅，实测 38x300）',
     );
   });
 

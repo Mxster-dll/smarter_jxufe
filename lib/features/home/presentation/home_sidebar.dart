@@ -189,6 +189,10 @@ class HomeSidebarFooterRow extends StatelessWidget {
         child: AnimatedContainer(
           duration: HomeSidebar.pillDuration,
           curve: Curves.easeOutCubic,
+          // ⚠ 横置时**高度收到内容**（2026-10-11）：外层那一格是 300 高的横幅，
+          // 不夹一下的话胶囊会被拉到整格那么高（实测 `38x300`），
+          // 而它本该只有"图标 + 几个竖排字"那么高。
+          height: horizontal ? 114 : null,
           decoration: sidebarPillDecoration(
             context,
             accentColor,
@@ -447,15 +451,28 @@ class HomeSidebar extends StatefulWidget {
 
   /// **横置**时底部固定区那一格的宽度（逻辑像素）。
   ///
-  /// ⚠ 必须是个**确定的数**（2026-10-11 踩了两次）：
-  /// - 用 `Expanded` → 它强行占掉半条横幅（用户报的「固定区显示不对」就是这个：
-  ///   一大块空白 + 右边两个小格）；
-  /// - 用 `Flexible`（fit loose）→ 外层 `Row` 要算**内在宽度**，而这一格在
-  ///   `stretch` 里内在宽无解 → `BoxConstraints forces an infinite width` 断言。
+  /// ## ⚠ 为什么是"算出来的定宽"而不是自适应（2026-10-11 试过三种都失败）
   ///
-  /// 取值口径：一格高亮胶囊的宽度 = 左右内边距 6×2 + 图标 18 + 缝 10 + 文字「AI 助手」
-  /// （4 字 × 13.5 ≈ 54）≈ 94，取 96 留一点余量。
-  static const double horizontalFooterWidth = 96;
+  /// - `Expanded` → 强行占掉半条横幅（用户报的「固定区显示不对」）；
+  /// - `Flexible`（fit loose）→ 外层 `Row` 要算**内在宽度**，而这一格里面是
+  ///   `stretch` 的 `Column`，内在宽无解 → `BoxConstraints forces an infinite width`；
+  /// - `IntrinsicWidth` → 这一格里用了 `LayoutBuilder`（竖排按可用高自适应行数，
+  ///   见 [_VerticalLabel]），而 `LayoutBuilder` **不支持内在尺寸** →
+  ///   `_RenderLayoutBuilder does not support returning intrinsic dimensions`。
+  ///
+  /// 所以按口径**算**出来：横置时两格**并排**（用户：「横着时，应该改为一行两列」），
+  /// 这一格的总宽 = 两格 + 中间那道缝。
+  static const double horizontalFooterWidth = horizontalFooterCellWidth * 2 + 8;
+
+  /// 横置时**一格**固定区格子的宽（两格并排时用）。
+  ///
+  /// 口径 = 一格高亮胶囊的宽：左右内边距 `pillHorizontalPadding 6`×2
+  /// + 图标 30 + 缝 10 + 文字（[horizontalFooterMaxChars] 个竖排字 ≈ 16 一个）。
+  /// ≈ 12 + 30 + 10 + 48 = 100。
+  static const double horizontalFooterCellWidth = 100;
+
+  /// 横置时竖排文字最多画几个（**只用来算宽度**，实际行数由可用高决定）。
+  static const int horizontalFooterMaxChars = 3;
 
   /// 收起态的宽度 = **刚好装下一个图标 + 高亮胶囊的左右留白**
   /// （`pillInset 4` + `pillHorizontalPadding 6` + 图标 18 + 6 + 4 = 38 → 取 40）。
@@ -725,19 +742,37 @@ class _HomeSidebarState extends State<HomeSidebar>
       return KeyedSubtree(key: _aiAnchor, child: footer);
     }
     final children = footer.children;
+    if (horizontal) {
+      // ⚠⚠ 横置时**整个容器换轴**（2026-10-11 用户：「横着时，应该改为一行两列」）：
+      // 竖置那个 `Column` 是本栏"一列行"的排法，横置时本栏自己就是**一行格** ——
+      // 固定区那几格当然也要**并排**（`Row`），不是继续叠着。
+      // 只把每一格换成 `horizontal: true`（图标在上、文字逐字竖排）而容器仍用
+      // `Column`，就得到"一列两行" —— 用户报的正是这个。
+      return Row(
+        key: footer.key,
+        mainAxisAlignment: footer.mainAxisAlignment,
+        // center：让每格在**高**上居中（`stretch` 会把它们拉满、也不给内在宽）。
+        crossAxisAlignment: CrossAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        textDirection: footer.textDirection,
+        verticalDirection: footer.verticalDirection,
+        textBaseline: footer.textBaseline,
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) const SizedBox(width: HomeSidebar.pillInset * 2),
+            KeyedSubtree(
+              key: i == 0 ? _aiAnchor : _settingsAnchor,
+              child: children[i],
+            ),
+          ],
+        ],
+      );
+    }
     return Column(
       key: footer.key,
       mainAxisAlignment: footer.mainAxisAlignment,
-      // ⚠⚠ 横置时**必须把调用方那个 `stretch` 换成 `center`**
-      // （2026-10-11 · 第三次踩同一个坑）：`home_screen` 给的 footer 是
-      // `crossAxisAlignment: stretch` 的 `Column`，竖置下没问题（交叉轴是宽、本来有界），
-      // 但横置时它在**宽**上要求撑满 → 外面只有 `SizedBox(width: 96)` 这种约束时
-      // 直接 `BoxConstraints forces an infinite width` 断言。
-      crossAxisAlignment: horizontal
-          ? CrossAxisAlignment.center
-          : footer.crossAxisAlignment,
-      // 同上：横置时收到内容宽（`stretch` 配 `min` 是自相矛盾的）。
-      mainAxisSize: horizontal ? MainAxisSize.min : footer.mainAxisSize,
+      crossAxisAlignment: footer.crossAxisAlignment,
+      mainAxisSize: footer.mainAxisSize,
       textDirection: footer.textDirection,
       verticalDirection: footer.verticalDirection,
       textBaseline: footer.textBaseline,
@@ -1036,12 +1071,23 @@ class _HomeSidebarState extends State<HomeSidebar>
                 //   `BoxConstraints forces an infinite width` 断言。
                 // 一个固定的宽最省事、也最稳：两格叠着（AI 上、设置下），
                 // 宽度取高亮胶囊那一行的宽度口径（图标 30 + 缝 + 文字）。
-                Expanded(child: _scrollCell(context, scheme)),
-                if (_footerCell(context) case final cell?)
-                  SizedBox(
-                    width: HomeSidebar.horizontalFooterWidth,
-                    child: cell,
-                  ),
+                  Expanded(child: _scrollCell(context, scheme)),
+                  if (_footerCell(context) case final cell?)
+                    // ⚠ **定宽**（不是 `Expanded`/`Flexible`/`IntrinsicWidth`）——
+                    // 三种自适应都试过、都失败，原因逐条写在
+                    // [HomeSidebar.horizontalFooterWidth] 的注释里。
+                    // 宽 = 两格并排 + 中间那道缝。
+                    //
+                    // ⚠⚠ 外面还要套 `Center`：外层 `Row` 的 `crossAxisAlignment` 是
+                    // `stretch`，会给这一格**紧高**（实测两格被拉成 `38x300`，
+                    // 而内容只有 ~114 高）。`Center` 把紧约束松成 `0..300`，
+                    // 于是这一格按内容取高、再在 300 里居中。
+                    Center(
+                      child: SizedBox(
+                        width: HomeSidebar.horizontalFooterWidth,
+                        child: cell,
+                      ),
+                    ),
               ],
             )
           else
@@ -1234,23 +1280,27 @@ class _HomeSidebarState extends State<HomeSidebar>
     //
     // 横置的正确形状：
     // - **线是竖的**：宽 1、高撑满这一格（`stretch` 主轴拉伸）；
-    // - **固定区收到内容宽**：`Flexible(fit: loose)` 在 `_mainCells` 里 + 这里
-    //   `MainAxisSize.min`，别去占满给的那半条横幅；
-    // - 主轴上别加 `mainAxisAlignment.center`（两行会挤到中间、线也跟着短一截）。
+    // - **固定区收到内容宽**：`IntrinsicWidth` 在 `_mainCells` 里包着它，
+    //   这一格自己 `MainAxisSize.min` —— 别去占满给的那半条横幅；
+    // - 主轴上别加 `mainAxisAlignment.center`（两格会挤到中间、线也跟着短一截）。
+    //
+    // ⚠⚠ **两格的高度由 `crossAxisAlignment.center` 定住**（2026-10-11 实测）：
+    // 用 `stretch` 时它们会被拉到**整格那么高**（实测 `38x300`）——
+    // 一格本该只有"图标 + 几个竖排字"那么高。改成 `center` 之后是自然高。
     if (horizontal) {
       return Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+        crossAxisAlignment: CrossAxisAlignment.center,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Padding(
-            padding: inset,
-            child: SizedBox(
-              key: const Key('homeSidebarFooterDivider'),
-              // 宽 1；高出 `stretch` 给 —— 不给高就会塌成 0。
-              width: 1,
-              child: ColoredBox(color: AppColors.hairline(context)),
-            ),
+          // 竖线：高要"撑满这一格"，但那只在 `stretch` 下才成立 ——
+          // 现在交叉轴是 `center`，所以显式给它 `double.infinity`（有界高来自外层）。
+          SizedBox(
+            key: const Key('homeSidebarFooterDivider'),
+            width: 1,
+            height: double.infinity,
+            child: ColoredBox(color: AppColors.hairline(context)),
           ),
+          const SizedBox(width: HomeSidebar.pillInset * 2),
           // ⚠ 外面这层 `ClipRect` 是给**收起动画**用的：那 200ms 里文本还在画、
           // 轨道已经收窄 → 不裁就是 `RenderFlex overflowed`。
           ClipRect(
@@ -1268,9 +1318,11 @@ class _HomeSidebarState extends State<HomeSidebar>
         ],
       );
     }
-    // ⚠ 竖置这一份**不套 `Expanded`** —— 外面 `_mainCells` 那个 `Column` 里
-    // 已经用 `Expanded(child: _footerCell(...))` 包过一层了（靠它把固定区压到底边）。
-    // 这里再套一层就是"嵌套 `Expanded`"，直接犯断言（实测：一加这两条就红）。
+    // ⚠ 竖置这一份**不套 `Expanded`**（也不给分隔线显式内缩 —— 内缩由外层那层
+    // `Padding(padding: inset)` 统一给，两种方向各一套；横置那支的缩进在它自己的
+    // `Row` 里）。外面 `_mainCells` 那个 `Column` 已经用 `Expanded` 包过一层，
+    // 靠它把固定区压到底边；这里再套一层就是"嵌套 `Expanded`"，直接犯断言
+    // （实测：一加这两条就红）。
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
