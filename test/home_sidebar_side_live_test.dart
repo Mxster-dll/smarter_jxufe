@@ -122,8 +122,9 @@ void main() {
     );
     expect(
       src,
-      contains('rows: cap.rows,'),
-      reason: '★ 目录行那支必须把容量**传进去**（`_VerticalLabel` 自己推的那套看不到图标）',
+      contains('rows: fitRows,'),
+      reason: '★ 目录行那支必须把容量**传进去**（`_VerticalLabel` 自己推的那套看不到图标）；'
+          '`fitRows` = 容量行数与"这一格实际放得下几行"取小（收起态只画图标那条兜底）',
     );
     expect(
       src,
@@ -135,6 +136,35 @@ void main() {
       src,
       contains('this.rows ??'),
       reason: '★ 容量优先取调用方给的，拿不到才退回"按自己的约束推"',
+    );
+  });
+
+  test('★ 横置：图标必须**钉在同一个 y 上**（成一条直线）', () {
+    // 用户 2026-10-11：「图标对齐（成一条直线）」→ 又说「没有做到顶端对齐」。
+    //
+    // 走过两版错解，都写进注释了：
+    // - `center`（整块居中）：2 字条目的"图标 + 文字"比 4 字的矮 40，居中就把图标
+    //   抬高 20 → 实测图标顶 `[22,22,42,22,22,42]`（参差）；
+    // - `start`（整块贴顶）：内容高随字数变，只是把参差换个方向。
+    //
+    // 正解 = 图标"钉住"：上面垫一个**固定高度**的占位（与文字行数无关），文字跟在下面。
+    final src = read('lib/features/home/presentation/home_sidebar.dart');
+    expect(
+      src,
+      contains('const double _hIconTopInset = 12;'),
+      reason: '★ 图标上方的固定留白（钉住图标的那个占位）',
+    );
+    expect(
+      src,
+      contains('const SizedBox(height: _hIconTopInset),'),
+      reason: '★ 目录行与固定区**都要**垫它，两者的图标才会落在同一条线上',
+    );
+    // ⚠ `Column` 必须是默认的 `max` + `start`：`min` 会让整块贴底，占位顶不上去
+    // （实测图标顶 29 而不是 18）。所以这一支**不许**出现 `mainAxisSize: min`。
+    expect(
+      src,
+      contains('mainAxisAlignment: MainAxisAlignment.start,'),
+      reason: '★ 从格子顶端往下排，占位才有意义',
     );
   });
 

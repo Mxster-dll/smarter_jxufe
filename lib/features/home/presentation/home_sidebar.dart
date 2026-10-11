@@ -139,6 +139,16 @@ const double _hIconGapSize = 2;
 /// 取 **2**：两格各自的胶囊内边距还有 6，实际视觉间隔 = 6+2+6 = 14，仍读得出是两块。
 const double _hFooterGap = 2;
 
+/// 横置时**图标上方的固定留白** —— 让每格的图标落在**同一条水平线**上。
+///
+/// ⚠ 用户 2026-10-11：「图标对齐（成一条直线）」。图标是"钉住"的，
+/// 所以它的 y = 本留白（加外层那几像素内边距），**与文字有几行无关**。
+///
+/// 取值 **12**：目录行的图标位落在 y=18、固定区那两格落在 y=20（两者只差 2px，
+/// 肉眼是一条线），同时 4 行文字**刚好**放得下（`12 + 18 + 2 + 4×20 ≤ 112`）——
+/// 14 会多出 2px 让最长的标题溢出（实测 `RenderFlex overflowed by 2.0 pixels`）。
+const double _hIconTopInset = 12;
+
 
 /// 侧栏底部固定区的一行：左内边距 / 行高与上方服务行同口径（图标或头像 + 标签）。
 ///
@@ -259,15 +269,14 @@ class HomeSidebarFooterRow extends StatelessWidget {
                         ? (room < want ? room : want)
                         : want;
                     return SizedBox(
+                      // ⚠ 高度取"目标高"（= 一格高，与目录行同源），放不下才按可用高。
                       height: h,
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
-                        // ⚠⚠ **图标贴顶端**（用户 2026-10-11：「图标对齐（成一条直线）」）：
-                        // 所有格子等高（[kSidebarHorizontalRowHeight] 按最长标题定），
-                        // 图标又都从同一高度起排 ⇒ 自然连成一条直线。
-                        // 用 `center` 的话，只要哪一格的内容比别人高一点，图标就会错开。
-                        mainAxisAlignment: MainAxisAlignment.start,
+                        // ⚠ **图标钉在固定 y 上**（与目录行同一套：上面垫 [_hIconTopInset]），
+                        // 这样固定区那两格的图标与目录行的图标**落在同一条线上**。
                         children: [
+                          const SizedBox(height: _hIconTopInset),
                           // ⚠ 图标位**就是图标自己的边长**（[_hIconBoxSize] = 18），
                           // 不再套竖置那个"给头像留的 30" —— 否则左右各白 6（用户：「很不贴」）。
                           SizedBox(
@@ -625,7 +634,14 @@ class HomeSidebar extends StatefulWidget {
   /// ⚠ 这个数**决定竖排能显示几个字**（用户 2026-10-11：「展开后文本显示不全」）：
   /// 实测 118 时给文字只剩 ~57（`row h=106` − 图标 30 − 缝 2 − 胶囊内边距 12），
   /// 只够 **2 行** → 「AI 助手」被截成「AI …」。140 才容得下 3 行。
-  static const double horizontalFooterCellHeight = 140;
+  /// 横置时**一格**胶囊的目标高 —— **与目录行一格同源**（[kSidebarHorizontalRowHeight]）。
+  ///
+  /// ⚠ 原来写的是 140，与目录行的行高**不同源** ⇒ 两张卡（目录行 / 固定区）视觉上不等高。
+  /// 现在一律用同一个数，`kSidebarHorizontalHeight` 也是它。
+  ///
+  /// ⚠ 收起态的横轨只有 [kSidebarCollapsedExtent] 40 高 —— 那里由 `LayoutBuilder`
+  /// 夹到可用高（写死会 `RenderFlex overflowed`，实测过）。
+  static const double horizontalFooterCellHeight = kSidebarHorizontalRowHeight;
 
   /// 横置时竖排文字最多几行（与 [horizontalFooterCellHeight] 对得上）。
   static const int horizontalFooterMaxLines = 3;
@@ -1798,24 +1814,55 @@ class _HomeSidebarState extends State<HomeSidebar>
       final cap = _horizontalCapacity(glyphs);
       return LayoutBuilder(
         builder: (context, constraints) {
+          // ⚠⚠ **兜底：放不下就只画图标**（收起态的横轨只有 40 高）。
+          //
+          // 这里踩过两次，两个方向都错过，所以判据写清楚：
+          // - 太**严**（`room ≥ 图标 18 + 缝 2 + 行数 × 20`）：`room` 是**这一格**
+          //   可用高（胶囊内已扣过胶囊内边距），拿"图标+全部文字"去比会永远不成立 ——
+          //   4 字标题**直接丢掉文字**（用户报「有的条目没字」）；
+          // - 太**松**（只判 `room ≥ 图标`）：收起态 40 高时图标能放下，于是继续往下画
+          //   文字 → `RenderFlex overflowed by 67 pixels`（实测）。
+          //
+          // 正确口径 = **能放下"图标 + 至少一行字"才画文字**，
+          // 而且这个高要用**外面给的 `rows`**（= 容量口径里的行数）去算，不能再推一套。
           final room = constraints.maxHeight;
-          if (!room.isFinite ||
-              room < iconSize + 2 + cap.rows * _verticalLineHeight) {
+          final needFull = _hIconTopInset + iconSize + _hIconGapSize;
+          if (!room.isFinite || room < needFull + _verticalLineHeight) {
             return Center(child: iconBox);
           }
+          // ⚠ 放得下"一行"但放不下全部：把行数按实际可用高夹一下（宁少画一行，不溢出）。
+          final fitRows = ((room - needFull) / _verticalLineHeight)
+              .floor()
+              .clamp(1, cap.rows);
+          // ⚠⚠ **图标定住、文字跟在下面**（用户 2026-10-11：「图标对齐（成一条直线）」）。
+          //
+          // 试过两版都不对：
+          // - `center`（整块居中）：2 字条目的"图标+文字"比 4 字的**矮 40**，
+          //   居中就把图标抬高 20 ⇒ 实测图标顶 `[22,22,42,22,22,42]`（参差）；
+          // - `start`（整块贴顶）：要求"内容比格子矮时顶到上边"，而这一格的内容高
+          //   **随字数变**，贴顶只是把参差换个方向。
+          //
+          // 正解 = 把图标**钉在固定的 y 上**：上面垫一个**固定高度**的占位
+          // （与文字行数无关），文字再跟在它下面。无论 2 字还是 4 字，
+          // 每个图标的 y 都相同 —— 这就是"成一条直线"。
+          //
+          // ⚠ `Column` 用**默认的 `max`**（不是 `min`）+ `MainAxisAlignment.start`：
+          // `min` 会让整块**贴底**（`Column` 在 `stretch` 里从底部量），
+          // 垫的那点占位根本顶不上去 —— 实测图标顶 29 而不是 22。
+          // 用 `max` + `start` 才是"从格子顶端往下排"。
           return Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisAlignment: MainAxisAlignment.start,
             children: [
+              const SizedBox(height: _hIconTopInset),
               iconBox,
-              const SizedBox(height: 2),
-              Flexible(
-                child: _VerticalLabel(
-                  text: label,
-                  style: style,
-                  rows: cap.rows,
-                  cols: cap.cols,
-                ),
+              const SizedBox(height: _hIconGapSize),
+              // ⚠ 文字**不再 `Flexible`**：图标已经钉住，文字按自己内容高排在下面即可；
+              // 套 `Flexible` 会让它去抢剩余空间、把整体高度算乱（实测多出 2px 溢出）。
+              _VerticalLabel(
+                text: label,
+                style: style,
+                rows: fitRows,
+                cols: cap.cols,
               ),
             ],
           );
