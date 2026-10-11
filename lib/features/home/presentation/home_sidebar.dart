@@ -114,14 +114,6 @@ Color _pillBorderColor(BuildContext context, Color accent) {
   return AppColors.hairline(context, 0.4);
 }
 
-/// 横置时图标位的边长 —— **就是图标自己的 18**（不留额外白）。
-///
-/// ⚠ 竖置那边是 30（要给**头像外径 30** 留位），横置这两格只有 18 的图标，
-/// 照抄那个数就会左右各多出 6 的白（用户读到的就是「很不贴」）。
-const double _hIconBoxSize = 18;
-
-/// 横置时图标与文字之间的缝。
-const double _hIconGapSize = 2;
 
 /// 横置时竖排**一行**字实际占多高。
 ///
@@ -131,6 +123,21 @@ const double _hIconGapSize = 2;
 ///
 /// 取 **20**：13.5 号字一行实测约 19，20 留一点余量。
 const double _verticalLineHeight = 20;
+
+/// 横置时图标位的边长 —— **就是图标自己的 18**（不留额外白）。
+///
+/// ⚠ 竖置那边是 30（要给**头像外径 30** 留位），横置这两格只有 18 的图标，
+/// 照抄那个数就会左右各多出 6 的白（用户读到的就是「很不贴」）。
+const double _hIconBoxSize = 18;
+
+/// 横置时图标与文字之间的缝。
+const double _hIconGapSize = 2;
+
+/// 横置时固定区**两格之间**的缝（用户 2026-10-11：「我希望固定区两项的间距应该缩小」）。
+///
+/// ⚠ 原来是 `pillInset × 2 = 8`；横置这两格本来就窄（内容各约 33），缝占 8 很扎眼。
+/// 取 **2**：两格各自的胶囊内边距还有 6，实际视觉间隔 = 6+2+6 = 14，仍读得出是两块。
+const double _hFooterGap = 2;
 
 
 /// 侧栏底部固定区的一行：左内边距 / 行高与上方服务行同口径（图标或头像 + 标签）。
@@ -255,7 +262,11 @@ class HomeSidebarFooterRow extends StatelessWidget {
                       height: h,
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
-                        mainAxisAlignment: MainAxisAlignment.center,
+                        // ⚠⚠ **图标贴顶端**（用户 2026-10-11：「图标对齐（成一条直线）」）：
+                        // 所有格子等高（[kSidebarHorizontalRowHeight] 按最长标题定），
+                        // 图标又都从同一高度起排 ⇒ 自然连成一条直线。
+                        // 用 `center` 的话，只要哪一格的内容比别人高一点，图标就会错开。
+                        mainAxisAlignment: MainAxisAlignment.start,
                         children: [
                           // ⚠ 图标位**就是图标自己的边长**（[_hIconBoxSize] = 18），
                           // 不再套竖置那个"给头像留的 30" —— 否则左右各白 6（用户：「很不贴」）。
@@ -410,22 +421,18 @@ class HomeSidebarFooterRow extends StatelessWidget {
 ({int rows, int cols}) _horizontalCapacity(int charCount) {
   const labelH =
       kSidebarHorizontalRowHeight -
-      _hIconBoxSizeSize -
-      _hIconGapSizeSize -
+      _hIconBoxSize -
+      _hIconGapSize -
       HomeSidebar.pillHorizontalPadding * 2;
   final rows = (labelH / _verticalLineHeight).floor().clamp(1, 8);
-  final cols = ((charCount + rows - 1) ~/ rows).clamp(1, charCount);
-  return (rows: rows, cols: cols);
+  // ⚠⚠ **永远单列**（用户 2026-10-11：「文本应该是单列」）：
+  // 格子高是按"最长标题（4 个汉字）"撑够的，单列一定放得下 ——
+  // 折列会让文字拐到第二列去，那就不是竖排了。
+  // 只有超过 4 字（当前侧栏文案没有）才留个折列的兜底，免得又出现截字。
+  final need = ((charCount + rows - 1) ~/ rows).clamp(1, charCount);
+  return (rows: rows, cols: need);
 }
 
-/// 横置时图标位的边长 —— **就是图标自己的 18**（不留额外白）。
-///
-/// ⚠ 竖置那边是 30（要给**头像外径 30** 留位），横置这两格只有 18 的图标，
-/// 照抄那个数就会左右各多出 6 的白（用户读到的就是「很不贴」）。
-const double _hIconBoxSizeSize = 18;
-
-/// 横置时图标与文字之间的缝。
-const double _hIconGapSizeSize = 2;
 
 
 /// 左侧导航栏。
@@ -764,6 +771,11 @@ class _HomeSidebarState extends State<HomeSidebar>
     // （见 [_geometrySettled]）。
     if (old.collapsed != widget.collapsed) {
       _collapsedChanged = true;
+      // ⚠ 抑制窗口**只盖第一帧**：这一帧量到的是**上一帧的几何**，画出来必然错位。
+      // 从第二帧起就交给"逐帧贴合"（[_remeasureUntilStable]）——
+      // 它每帧重量一次并就地平移，所以收起 / 展开全程**既画着、又贴着**。
+      // ⚠ 别再把它调大：调大等于整个补间都不画框（实测 8 帧时收起/展开全程"隐"），
+      // 那既丢了"框跟着行一起收"的观感，也会打掉竖置那条"宽度跟着补间"的守卫。
       _settleFrames = 1;
     }
     if (selectionChanged) {
@@ -843,8 +855,29 @@ class _HomeSidebarState extends State<HomeSidebar>
   /// 于是"量到的 != 目标"第一帧就不成立 → 立刻退出，框卡在中间（实测 −15px 的平段）。
   bool _remeasureStableOnce() {
     final next = _measure();
-    if (next == null) return false;
-    if (_rectNow == next) return false;
+    // ⚠⚠ **"量到 null / 量到相等"也必须算"这一帧量过了"**（2026-10-11 ·
+    // 用户报「展开侧边栏时，高亮框位置会错乱」）：
+    // 原来这两条都是**提前 return false**，而"把 `_collapsedChanged` 复位"那段代码
+    // 在函数**末尾** —— 于是"一量就相等"的那种情形（收起时几何几乎不变，
+    // 探针实测第一帧就 `next == now`）**永远走不到复位那一步**，
+    // `_collapsedChanged` 一直是 true ⇒ [`_geometrySettled`] 恒 false ⇒ **框一直不画**。
+    // 现在把复位逻辑提到前面：只要**几何已经一致**（含"量不到"这种无几何可跟的情况），
+    // 就认为这次补间已经贴合完毕。
+    final settled = next == null || _rectNow == next;
+    if (settled) {
+      if (_collapsedChanged || _settleFrames != 0) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          if (_collapsedChanged || _settleFrames != 0) {
+            setState(() {
+              _collapsedChanged = false;
+              _settleFrames = 0;
+            });
+          }
+        });
+      }
+      return false;
+    }
     _retarget(animate: false);
     return true;
   }
@@ -934,7 +967,11 @@ class _HomeSidebarState extends State<HomeSidebar>
         textBaseline: footer.textBaseline,
         children: [
           for (var i = 0; i < children.length; i++) ...[
-            if (i > 0) const SizedBox(width: HomeSidebar.pillInset * 2),
+            // ⚠ **两格之间的缝**（用户 2026-10-11：「我希望固定区两项的间距应该缩小」）：
+            // 原来是 `pillInset × 2 = 8`，看着松散；横置这两格本来就窄（内容各 ~33），
+            // 缝占 8 就很扎眼。收到 **2** —— 两格的胶囊各自还有 6 的内边距，
+            // 实际视觉间隔 = 6+2+6 = 14，仍然读得出是两块。
+            if (i > 0) const SizedBox(width: _hFooterGap),
             // ⚠⚠ **每格按内容算宽**（2026-10-11 · 用户：「我感觉固定区还是很宽，
             // 为什么不能适应宽度」）：之前每格是常量估的（100 → 68 → 46），
             // 估一次偏一次；`IntrinsicWidth` 又被 `LayoutBuilder` 挡着。
