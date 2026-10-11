@@ -9,6 +9,7 @@ import 'package:smarter_jxufe/design/card_frame.dart';
 import 'package:smarter_jxufe/features/home/domain/home_layout.dart';
 import 'package:smarter_jxufe/features/home/presentation/home_service_catalog.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
+import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/home/presentation/home_sidebar.dart';
 
 /// 左侧导航栏守卫。
@@ -1400,6 +1401,78 @@ void main() {
       expect(find.byKey(homeSidebarToggleKey), findsNothing,
           reason: '侧栏里不再自带展开 / 收起按钮（已挪到标题栏）');
       expect(toggles, 0, reason: '没有按钮可点');
+    });
+
+    testWidgets('★ 底部两行的图标拿**功能特征色**，不是正文色（深/浅各一遍）', (tester) async {
+      // 用户 2026-10-11：「为什么底部悬停的两个功能图标没有颜色，而是白色」。
+      //
+      // 真因：那两行的 `leading` 图标**写死了 `scheme.onSurface`**（正文色）——
+      // 深色主题下就是**白**、浅色下是深灰，与上方目录行 /「数据一览」那套
+      // 「图标拿 accent」的语言不一致。
+      //
+      // ⚠ 判据要**逐色比**，不能只判 `isNotNull`（正文色也是个颜色，只判非空这条会白跑）。
+      // ⚠ 也不能拿 `feature_palette` 的 const `FeaturePalette.cardAccent` 比：
+      // 正确写法是 `fp(context).cardAccent`（**随明暗分档**，深色提亮成 `#F2555A`）。
+      // 所以这里用 `FeatureColors.forBrightness(brightness).cardAccent` 算期望值。
+      for (final brightness in [Brightness.light, Brightness.dark]) {
+        final expected = FeatureColors.forBrightness(brightness).cardAccent;
+        await pumpSidebar(
+          tester,
+          stubEntries(),
+          brightness: brightness,
+          footer: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              HomeSidebarFooterRow(
+                key: homeSidebarAiKey,
+                leading: Icon(
+                  Icons.auto_awesome_outlined,
+                  size: 18,
+                  color: expected,
+                ),
+                label: 'AI 助手',
+                onTap: () {},
+                iconColor: expected,
+              ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final where = '（$brightness）';
+        // `iconColor` 生效 = 那一行里 `IconTheme` 的 color 就是它。
+        final theme = tester.widget<IconTheme>(
+          find
+              .descendant(
+                of: find.byKey(homeSidebarAiKey),
+                matching: find.byType(IconTheme),
+              )
+              .first,
+        );
+        expect(
+          theme.data.color,
+          expected,
+          reason: '★ 图标必须拿特征色，不许跟随正文色 —— $where'
+              '（正文色实测 ${Theme.of(tester.element(find.byKey(homeSidebarAiKey))).colorScheme.onSurface}）',
+        );
+        expect(
+          theme.data.color,
+          isNot(
+            Theme.of(
+              tester.element(find.byKey(homeSidebarAiKey)),
+            ).colorScheme.onSurface,
+          ),
+          reason: '★ 尤其不许等于 `onSurface`（深色下那是白色，就是用户看到的现象）$where',
+        );
+        // 图标真的按这个色画（`Icon.color` 为 null = 跟随 IconTheme，也是对的）。
+        final icon = tester.widget<Icon>(
+          find.descendant(
+            of: find.byKey(homeSidebarAiKey),
+            matching: find.byIcon(Icons.auto_awesome_outlined),
+          ),
+        );
+        expect(icon.color ?? theme.data.color, expected, reason: where);
+      }
     });
 
     testWidgets('收起态：只剩图标 + 胶囊，文本全不画（2026-10-09 十一轮口径）', (tester) async {

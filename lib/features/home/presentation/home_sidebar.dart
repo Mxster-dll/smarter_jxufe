@@ -129,6 +129,15 @@ class HomeSidebarFooterRow extends StatelessWidget {
   /// 选中胶囊的强调色（默认主题色，与「目录行 / 数据一览」同口径）。
   final Color? accent;
 
+  /// 图标色（`null` = 跟随正文色 `scheme.onSurface`）。
+  ///
+  /// ⚠ 2026-10-11 加（用户：「为什么底部悬停的两个功能图标没有颜色，而是白色」）：
+  /// 这两行的图标原来**写死跟随正文色** —— 深色主题下就是**白**、浅色下是深灰，
+  /// 与上方目录行 /「数据一览」那套「**图标拿功能特征色**」的语言不一致
+  /// （目录行见 [_HomeSidebarState._row] 的 `Icon(item.icon, color: item.accent)`）。
+  /// 现在由调用方把特征色传进来，两处终于同一套。
+  final Color? iconColor;
+
   const HomeSidebarFooterRow({
     super.key,
     required this.leading,
@@ -136,12 +145,23 @@ class HomeSidebarFooterRow extends StatelessWidget {
     required this.onTap,
     this.selected = false,
     this.accent,
+    this.iconColor,
   });
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final accentColor = accent ?? scheme.primary;
+    // 图标色：显式给了就用它，否则跟随正文色（与改动前逐值一致 —— 旧调用点不受影响）。
+    //
+    // ⚠ 用 `IconTheme` 包住 `leading` 而不是让调用方自己给 `Icon(color:)`：
+    // `leading` 是个 `Widget`（可能不是裸 `Icon`），包一层能**同时**管住
+    // 「窄轨只画图标」与「宽态图标 + 文字」两条分支 —— 下面那两处 `leading` 引用
+    // 都不用改，将来换成别的图标件也自动生效。
+    final iconWidget = IconTheme.merge(
+      data: IconThemeData(color: iconColor ?? scheme.onSurface),
+      child: leading,
+    );
     return InkWell(
       onTap: onTap,
       child: Container(
@@ -169,14 +189,14 @@ class HomeSidebarFooterRow extends StatelessWidget {
           child: LayoutBuilder(
             builder: (context, constraints) {
               final room = constraints.maxWidth;
-              if (!room.isFinite || room < 30 + 10 + 24) return leading;
+              if (!room.isFinite || room < 30 + 10 + 24) return iconWidget;
               final labelWidth = (room - 30 - 10).clamp(0.0, double.infinity);
               return Row(
                 children: [
                   SizedBox(
                     width: 30,
                     height: 30,
-                    child: Center(child: leading),
+                    child: Center(child: iconWidget),
                   ),
                   const SizedBox(width: 10),
                   SizedBox(

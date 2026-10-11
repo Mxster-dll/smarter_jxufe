@@ -11,6 +11,7 @@ import 'package:smarter_jxufe/core/navigation/service_nav.dart';
 import 'package:smarter_jxufe/core/window/window_title_bar_actions.dart';
 import 'package:smarter_jxufe/design/app_page_transitions.dart';
 import 'package:smarter_jxufe/design/card_frame.dart';
+import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/design/settings_entry.dart';
 import 'package:smarter_jxufe/features/home/data/home_edit_mode.dart';
 import 'package:smarter_jxufe/features/home/data/home_grid_prefs.dart';
@@ -349,27 +350,41 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   // AI 助手（2026-10-11 从**顶部固定项**移到这里，用户原话：
                   // 「把 ai 功能从顶部移动到底部固定区」+「侧边栏顶部不留 AI 了」）。
                   // 点它 = 在右侧内容区打开（与「设置」同一套 `_selectFooter` 通道）。
+                  //
+                  // ⚠ 图标色 = **功能特征色**（用户 2026-10-11：「为什么底部悬停的两个
+                  // 功能图标没有颜色，而是白色」→ 选定「用各功能的特征色」）：
+                  // 原来这里给的是 `scheme.onSurface`（正文色）—— 深色下就是白、浅色下是
+                  // 深灰，与上方目录行 /「数据一览」那套「图标拿 accent」的语言不一致。
+                  // AI 在服务目录里那条用的就是 `f.cardAccent`，这里取同一个值。
+                  // ⚠ 取 `fp(context).cardAccent`（**随明暗分档**）而不是那个 const：
+                  // 深色下要自动提亮成亮红 `#F2555A`，直接写 const 会是一支暗红。
+                  // `fp()` 已在别处用过（本仓取功能色的标准写法）。
                   HomeSidebarFooterRow(
                     key: homeSidebarAiKey,
                     leading: Icon(
                       Icons.auto_awesome_outlined,
                       size: 18,
-                      color: Theme.of(context).colorScheme.onSurface,
+                      color: fp(context).cardAccent,
                     ),
                     label: 'AI 助手',
                     selected: footer == HomeSidebarFooter.ai,
                     onTap: () => _selectFooter(HomeSidebarFooter.ai),
+                    iconColor: fp(context).cardAccent,
                   ),
                   HomeSidebarFooterRow(
                     key: homeSidebarSettingsKey,
                     leading: Icon(
                       Icons.settings_outlined,
                       size: 18,
-                      color: Theme.of(context).colorScheme.onSurface,
+                      color: fp(context).cardAccent,
                     ),
                     label: '设置',
                     selected: footer == HomeSidebarFooter.settings,
                     onTap: () => _selectFooter(HomeSidebarFooter.settings),
+                    // ⚠ 「设置」在 `FeatureColors` 里**没有专属档**（设置不在服务目录里），
+                    // 所以与 AI 同取主题红 —— 也就与「数据一览」的图标色（`scheme.primary`）
+                    // 同一档，底部三行观感统一。
+                    iconColor: fp(context).cardAccent,
                   ),
                 ],
               ),
