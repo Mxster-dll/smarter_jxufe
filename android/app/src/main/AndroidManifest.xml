@@ -341,6 +341,14 @@
             android:name=".widget.WidgetRefreshJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- 学习通通知轮询（2026-10-11 加 · AGENTS.md §46）：每 15 分钟拉起一个
+             headless FlutterEngine 跑 `chaoxingNoticePollMain`，有新通知就在**原生侧**
+             发一条系统通知。同样只需要 BIND_JOB_SERVICE 这一个强制权限
+             （RECEIVE_BOOT_COMPLETED 已在文件顶部声明，供 setPersisted 用）。 -->
+        <service
+            android:name=".notice.NoticePollJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

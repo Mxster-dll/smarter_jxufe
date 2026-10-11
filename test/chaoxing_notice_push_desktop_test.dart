@@ -1,0 +1,201 @@
+/// 桌面端（Windows）那条学习通推送链路的守卫。
+///
+/// 与 `chaoxing_notice_push_test.dart`（纯领域 + Android 原生契约）互补：
+/// 这里跑的是**真实运行期实现** —— `ChaoxingNoticePushDesktopRuntime` 的
+/// 定时轮询主体 + 托盘通知桥（用一个假的 MethodChannel 接住原生调用）。
+///
+/// ⚠ 测试宿主是 Windows，所以 `Platform.isWindows` 为真、`Platform.isAndroid` 为假：
+/// 这正好把「按平台分流」这条分支也测到了（Android 那份在真机上验）。
+library;
+
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
+
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_prefs.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_runtime.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_toast_bridge.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_notice_push_providers.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_push.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+ChaoxingNotice _notice(String id, String title) => ChaoxingNotice(
+  id: id,
+  title: title,
+  content: '正文',
+  sender: '教师甲',
+  sentAt: DateTime(2026, 10, 11, 9),
+);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late Directory tempDir;
+  late List<MethodCall> toastCalls;
+  late List<ChaoxingNotice> notices;
+
+  setUpAll(() async {
+    tempDir = Directory.systemTemp.createTempSync('chaoxing_push_desktop');
+    Hive.init(tempDir.path);
+    await Hive.openBox<String>(chaoxingPrefsBoxName);
+  });
+
+  tearDownAll(() async {
+    await Hive.close();
+  });
+
+  setUp(() async {
+    toastCalls = <MethodCall>[];
+    notices = <ChaoxingNotice>[];
+    // ⚠ 账本落在同一个 Hive box 里：**每个用例都要从空账本开始**，否则上一个用例
+    // 播下的种会让「首轮只播种」这类断言直接失真（实测踩过）。
+    await Hive.box<String>(chaoxingPrefsBoxName).clear();
+    // 截住托盘通知桥：桌面上「有没有真的弹出去」在这里看得见。
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(ChaoxingNoticeToastBridge.channel, (
+          call,
+        ) async {
+          toastCalls.add(call);
+          return true;
+        });
+  });
+
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(ChaoxingNoticeToastBridge.channel, null);
+  });
+
+  ProviderContainer container() => ProviderContainer(
+    overrides: [
+      currentAccountProvider.overrideWith((ref) => '2202500001'),
+      chaoxingNoticePushPrefsStoreProvider.overrideWith(
+        (ref) => ChaoxingNoticePushPrefsStore(
+          initial: const ChaoxingNoticePushConfig(enabled: true),
+        ),
+      ),
+      chaoxingNoticeFetcherProvider.overrideWithValue(() async => notices),
+    ],
+  );
+
+  List<MethodCall> notifyCalls() =>
+      toastCalls.where((c) => c.method == 'notify').toList();
+
+  test('平台分流：Windows 宿主拿到的不是「系统后台任务」那份实现', () {
+    final c = container();
+    addTearDown(c.dispose);
+    final runtime = c.read(chaoxingNoticePushRuntimeProvider);
+    expect(runtime, isA<ChaoxingNoticePushDesktopRuntime>());
+    expect(
+      runtime.runsInBackground,
+      isFalse,
+      reason: '桌面端没有系统排程：靠 App 运行期间的定时器，界面文案据此如实说',
+    );
+  });
+
+  test('★ 首轮只播种：第一次检查一条都不弹，但账本记下了', () async {
+    notices = [_notice('n1', '通知一'), _notice('n2', '通知二')];
+    final c = container();
+    addTearDown(c.dispose);
+    final runtime =
+        c.read(chaoxingNoticePushRuntimeProvider) as ChaoxingNoticePushDesktopRuntime;
+
+    final pushed = await runtime.tick(force: true);
+
+    expect(pushed, 0);
+    expect(notifyCalls(), isEmpty, reason: '一开开关就弹一屏历史通知是最糟的体验');
+    final state = await runtime.readState();
+    expect(state.seeded, isTrue);
+    expect(state.seenIds, containsAll(<String>['n1', 'n2']));
+    expect(state.lastResult, contains('首次检查只记账'));
+  });
+
+  test('★ 第二轮只弹账本里没有的那条，且同一批不会再弹第二次', () async {
+    notices = [_notice('n1', '通知一')];
+    final c = container();
+    addTearDown(c.dispose);
+    final runtime =
+        c.read(chaoxingNoticePushRuntimeProvider) as ChaoxingNoticePushDesktopRuntime;
+    await runtime.tick(force: true); // 播种
+    expect(notifyCalls(), isEmpty);
+
+    notices = [_notice('n2', '新通知'), _notice('n1', '通知一')];
+    final pushed = await runtime.tick(force: true);
+
+    expect(pushed, 1);
+    final calls = notifyCalls();
+    expect(calls, hasLength(1));
+    expect((calls.single.arguments as Map)['title'], '新通知');
+    expect(
+      (calls.single.arguments as Map)['body'],
+      contains('教师甲'),
+      reason: '正文 = 发件人 · 时间 + 摘要',
+    );
+
+    // 同一批再来一次：账本已经记下了，不该重复打扰。
+    expect(await runtime.tick(force: true), 0);
+    expect(notifyCalls(), hasLength(1));
+  });
+
+  test('一次攒下太多条时并成一条汇总（超过单发上限的部分）', () async {
+    notices = [_notice('n1', '种子')];
+    final c = container();
+    addTearDown(c.dispose);
+    final runtime =
+        c.read(chaoxingNoticePushRuntimeProvider) as ChaoxingNoticePushDesktopRuntime;
+    await runtime.tick(force: true);
+
+    notices = [for (var i = 0; i < 9; i++) _notice('n9$i', '通知$i')];
+    final pushed = await runtime.tick(force: true);
+
+    expect(pushed, 9);
+    expect(
+      notifyCalls(),
+      hasLength(chaoxingNoticePushMaxPerRun + 1),
+      reason: '单发最多 $chaoxingNoticePushMaxPerRun 条 + 1 条汇总',
+    );
+    expect(
+      (notifyCalls().last.arguments as Map)['title'],
+      contains('还有'),
+    );
+  });
+
+  test('取数失败（返回 null）时如实记账，不把「没取到」当成「没有新通知」', () async {
+    // 假取数口返回 null = 风控 / 会话失效 / 网络失败（真实实现里就是这一档）。
+    final failing = ProviderContainer(
+      overrides: [
+        currentAccountProvider.overrideWith((ref) => '2202500001'),
+        chaoxingNoticePushPrefsStoreProvider.overrideWith(
+          (ref) => ChaoxingNoticePushPrefsStore(
+            initial: const ChaoxingNoticePushConfig(enabled: true),
+          ),
+        ),
+        chaoxingNoticeFetcherProvider.overrideWithValue(() async => null),
+      ],
+    );
+    addTearDown(failing.dispose);
+    final runtime =
+        failing.read(chaoxingNoticePushRuntimeProvider)
+            as ChaoxingNoticePushDesktopRuntime;
+
+    expect(await runtime.tick(force: true), 0);
+    expect(notifyCalls(), isEmpty);
+    final state = await runtime.readState();
+    expect(state.lastResult, contains('没取到'));
+    expect(state.seeded, isFalse, reason: '没取到就不该播种（否则新通知会被静默吞掉）');
+  });
+
+  test('发送测试通知：弹一条、不改账本', () async {
+    final c = container();
+    addTearDown(c.dispose);
+    final runtime = c.read(chaoxingNoticePushRuntimeProvider);
+
+    expect(await runtime.presentTest(), isTrue);
+    expect(notifyCalls(), hasLength(1));
+    expect((notifyCalls().single.arguments as Map)['title'], contains('测试'));
+    expect((await runtime.readState()).lastCheckAt, isNull);
+  });
+}

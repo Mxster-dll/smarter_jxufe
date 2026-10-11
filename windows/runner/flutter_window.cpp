@@ -39,6 +39,13 @@ bool FlutterWindow::OnCreate() {
   // （实测：客户区比窗口小 22×56）。
   chrome_->ApplyCustomFrame();
 
+  // 学习通消息推送的桌面投递件（托盘图标 + 气泡通知）：与标题栏一样挂在**顶层窗口**
+  // 的消息循环上（托盘回调消息发到 top_level 的 WndProc，见 `NoticeToast::HandleMessage`）。
+  // ⚠ 与 §1.3 停用的 `flutter_local_notifications` 无关：那条路是插件自己的 WinRT +
+  // 注册表 + COM 激活器，本类只依赖 `Shell_NotifyIcon`（未打包应用直接可用）。
+  toast_ = std::make_unique<NoticeToast>(GetHandle(),
+                                         flutter_controller_->engine()->messenger());
+
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
   });
@@ -54,6 +61,8 @@ bool FlutterWindow::OnCreate() {
 void FlutterWindow::OnDestroy() {
   // 先摘子窗口子类化，再销毁引擎（子窗口销毁后 RemoveWindowSubclass 就没意义了）。
   chrome_ = nullptr;
+  // 托盘图标也要在窗口销毁前摘掉，否则会在托盘区留下一个点不动的幽灵图标。
+  toast_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -73,6 +82,16 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
         chrome_->HandleMessage(hwnd, message, wparam, lparam);
     if (chrome_result) {
       return *chrome_result;
+    }
+  }
+
+  // 学习通推送的托盘通知：托盘回调消息（WM_APP+21）只可能来自系统，
+  // 拦在这里做「点图标 → 拉到前台 + 通知 Dart 跳学习通页」。
+  if (toast_) {
+    std::optional<LRESULT> toast_result =
+        toast_->HandleMessage(hwnd, message, wparam, lparam);
+    if (toast_result) {
+      return *toast_result;
     }
   }
 

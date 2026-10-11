@@ -164,6 +164,17 @@ class SettingsScreen extends ConsumerWidget {
         title: geCardTitle(context, text: '桌面小组件', accent: fp(context).cardAccent),
         card: const SettingsHomeWidgetCard(),
       ),
+      // 学习通消息推送（后台轮询 + 本地通知 · 2026-10-11 立 · 详见 §46）。
+      // ⚠ 排在最后：它是「后台常驻」类偏好，与桌面小组件同族。
+      (
+        section: SettingsSection.chaoxingNotice,
+        title: geCardTitle(
+          context,
+          text: '学习通推送',
+          accent: fp(context).cardAccent,
+        ),
+        card: const SettingsChaoxingNoticeCard(),
+      ),
     ];
     final visible = [
       for (final b in blocks)

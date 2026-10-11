@@ -1,16 +1,22 @@
 import 'package:flutter/material.dart';
 
 import 'package:smarter_jxufe/core/navigation/navigator_key.dart';
+import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_screen.dart';
 import 'package:smarter_jxufe/features/electricity/presentation/electricity_screen.dart';
 import 'package:smarter_jxufe/features/home_widget/data/home_widget_bridge.dart';
 import 'package:smarter_jxufe/features/ims/menu/domain/ims_tab.dart';
 import 'package:smarter_jxufe/features/ims/splash/presentation/ims_splash_screen.dart';
 
-/// 「点桌面小组件 → 打开 App 对应页面」的路由处理。
+/// 「点桌面小组件 / 点学习通通知 → 打开 App 对应页面」的路由处理。
 ///
 /// 冷启动：原生把目标路由写进本地存储，[consumePendingRoute] 取一次并清空；
 /// 热启动（App 已在后台）：原生通过通道回调 `routeChanged`，[install] 注册的
 /// 处理器直接跳转（MainActivity 为 singleTop，走 onNewIntent）。
+///
+/// ⚠ **两个原生来源共用这一份路由表**：桌面小组件（`MetricWidgetRenderer` 写入
+/// `dashboard` / `electricity` / `grades`）与学习通通知（`NoticePushBridge` 写入
+/// `chaoxing`）。新增路由值必须同时改这里与对应的原生写入点，否则点了没反应
+/// （未知路由是静默 no-op，不会报错）。
 class HomeWidgetLauncher {
   HomeWidgetLauncher._();
 
@@ -21,6 +27,8 @@ class HomeWidgetLauncher {
     final Widget? screen = switch (route) {
       'electricity' => const ElectricityScreen(),
       'grades' => ImsSplashScreen(initialTab: ImsTab.grade),
+      // 学习通通知点开 → 学习通主页（通知、作业、签到都在这一页的区块里）。
+      'chaoxing' => const ChaoxingScreen(),
       // 仪表盘小组件点开就是首页（冷启动本来就落在首页，热启动只需把 App 唤到前台）。
       'dashboard' => null,
       _ => null,

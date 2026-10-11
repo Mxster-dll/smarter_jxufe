@@ -16,6 +16,13 @@ enum SettingsSection {
   campus('校区'),
   scope('生效范围'),
   homeLayout('主页布局'),
+
+  /// 底部导航栏（窄屏那条悬浮胶囊 + 左右两颗圆钮）—— 2026-10-11 立，
+  /// 见 `docs/agents/47-移动端底部导航栏（悬浮毛玻璃胶囊）.md`。
+  ///
+  /// ⚠ 紧挨「主页布局」：两者都是「导航长什么样」，分开会让用户以为要翻两页找。
+  bottomNav('底部导航'),
+
   calendar('校历'),
   /// 课表显示（周六 / 周日）——课表页齿轮进本节（用户 2026-09-17 要求）。
   schedule('课表'),
@@ -31,7 +38,12 @@ enum SettingsSection {
   /// 公共查询（找空闲教室 / 找无课时间）的默认值入口 —— 默认教学楼在这里设。
   publicQuery('公共查询'),
   cloudSync('云同步'),
-  homeWidget('桌面小组件');
+  homeWidget('桌面小组件'),
+
+  /// 学习通消息推送（后台每 15 分钟轮询通知收件箱 → 系统通知）—— 2026-10-11 立，
+  /// 见 `docs/agents/46-学习通消息推送（后台轮询·本地通知）.md`。
+  /// ⚠ 新成员**只能追加在末尾**：`test/ai_ui_test.dart` 钉着前两个成员的位置。
+  chaoxingNotice('学习通推送');
 
   const SettingsSection(this.label);
 

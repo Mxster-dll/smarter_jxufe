@@ -1,0 +1,81 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+/// Flutter ↔ 原生的**桌面通知投递桥**（Windows：托盘图标 + 气泡通知）。
+///
+/// 通道 `smarter_jxufe/notice_toast`，原生实现 = `windows/runner/notice_toast.cpp`。
+///
+/// 为什么不用 `flutter_local_notifications` 的 Windows 实现：它的原生 `initialize()`
+/// 要写注册表 `HKCU\Software\Classes\AppUserModelId\…` 再 `CoRegisterClassObject`
+/// 注册本地 COM 激活器 —— 本仓实测两种失败形态：沙箱拦注册表写入时整个进程
+/// `abort`（2026-10-07，§1.3），放开写入后卡死在下一步（2026-10-11 探针：
+/// `init()` 永不返回、窗口永远不出现）。所以桌面走自研桥（本仓家法）。
+///
+/// Dart → 原生：
+/// - `configure{enabled, tooltip}`：加/删托盘图标（「学习通推送」开着时存在，
+///   与 Android 的常驻通知语义接近）；
+/// - `notify{title, body}`：弹一条气泡（Win10/11 渲染成通知横幅并留在通知中心）。
+///
+/// 原生 → Dart：`clicked`（用户点了托盘图标）→ 宿主把窗口拉到前台后跳到学习通页。
+///
+/// 非 Windows 平台一律静默降级成空值（与 `HomeWidgetBridge` 同口径）。
+class ChaoxingNoticeToastBridge {
+  ChaoxingNoticeToastBridge._();
+
+  static const MethodChannel channel = MethodChannel(
+    'smarter_jxufe/notice_toast',
+  );
+
+  static const Duration _timeout = Duration(seconds: 5);
+
+  static bool get isSupported => !kIsWeb && Platform.isWindows;
+
+  /// 加/删托盘图标。返回**调用之后图标是否在托盘上**。
+  static Future<bool> configure({
+    required bool enabled,
+    String tooltip = '智慧er江财 · 学习通推送已开启',
+  }) async {
+    if (!isSupported) return false;
+    try {
+      final ok = await channel
+          .invokeMethod<bool>('configure', {
+            'enabled': enabled,
+            'tooltip': tooltip,
+          })
+          .timeout(_timeout);
+      return ok ?? false;
+    } catch (e) {
+      debugPrint('[chaoxing_push] 托盘通知配置失败: $e');
+      return false;
+    }
+  }
+
+  /// 弹一条气泡。图标不在托盘上时原生返回 false（气泡依附于图标）。
+  static Future<bool> notify({
+    required String title,
+    required String body,
+  }) async {
+    if (!isSupported) return false;
+    try {
+      final ok = await channel
+          .invokeMethod<bool>('notify', {'title': title, 'body': body})
+          .timeout(_timeout);
+      return ok ?? false;
+    } catch (e) {
+      debugPrint('[chaoxing_push] 托盘通知发送失败: $e');
+      return false;
+    }
+  }
+
+  /// 注册「点了托盘图标」的回调（宿主在 `main.dart` 里接到路由上）。
+  static void installClickHandler(Future<void> Function() onTap) {
+    if (!isSupported) return;
+    channel.setMethodCallHandler((call) async {
+      if (call.method != 'clicked') return null;
+      await onTap();
+      return null;
+    });
+  }
+}

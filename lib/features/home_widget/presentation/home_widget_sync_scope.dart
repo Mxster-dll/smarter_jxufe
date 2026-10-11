@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_sync.dart';
 import 'package:smarter_jxufe/features/home_widget/data/home_widget_sync.dart';
 import 'package:smarter_jxufe/features/home_widget/presentation/home_widget_launcher.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/class_reminder_sync.dart';
@@ -67,7 +68,19 @@ class _HomeWidgetSyncScopeState extends ConsumerState<HomeWidgetSyncScope>
     unawaited(_syncLibraryCloud());
     final sync = ref.read(homeWidgetSyncProvider);
     await sync.pushAuthSnapshot();
+    // 学习通消息推送（后台每 15 分钟轮询通知）的排程同步：排在认证快照**之后**
+    // ——后台那趟要读快照里的 TGC，首帧就把排程挂上时它已经就位了。
+    unawaited(_syncChaoxingNoticePush());
     await sync.syncAll(force: initial);
+  }
+
+  /// 学习通消息推送的排程同步（幂等；平台门控与开关判断都在 sync 里）。
+  Future<void> _syncChaoxingNoticePush() async {
+    try {
+      await ref.read(chaoxingNoticePushSyncProvider).syncNow();
+    } catch (e) {
+      debugPrint('[chaoxing_push] 排程同步失败：$e');
+    }
   }
 
   /// 云同步的自动触发点；失败只打日志（同步坏了不该影响首页任何功能）。

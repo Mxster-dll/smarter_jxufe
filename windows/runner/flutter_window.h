@@ -6,6 +6,7 @@
 
 #include <memory>
 
+#include "notice_toast.h"
 #include "win32_window.h"
 #include "window_chrome.h"
 
@@ -33,6 +34,10 @@ class FlutterWindow : public Win32Window {
   // 自绘标题栏的原生侧（隐藏系统标题栏 + 三键命中测试 + 拖动 / 贴靠 / 缩放）。
   // 口径见 `docs/agents/42-….md`。
   std::unique_ptr<WindowChrome> chrome_;
+
+  // 学习通消息推送的桌面投递件（托盘图标 + 气泡通知）。
+  // 口径见 `docs/agents/46-学习通消息推送（后台轮询·本地通知）.md`。
+  std::unique_ptr<NoticeToast> toast_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_
