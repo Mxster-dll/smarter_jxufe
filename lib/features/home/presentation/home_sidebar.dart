@@ -189,10 +189,11 @@ class HomeSidebarFooterRow extends StatelessWidget {
         child: AnimatedContainer(
           duration: HomeSidebar.pillDuration,
           curve: Curves.easeOutCubic,
-          // ⚠ 横置时**高度收到内容**（2026-10-11）：外层那一格是 300 高的横幅，
-          // 不夹一下的话胶囊会被拉到整格那么高（实测 `38x300`），
-          // 而它本该只有"图标 + 几个竖排字"那么高。
-          height: horizontal ? 114 : null,
+          // ⚠ 横置时**高度夹到内容**（2026-10-11）：外层那一格是 300 高的横幅，
+          // 不夹的话胶囊会被拉到整格那么高（实测 `38x300`）。
+          // 高 118 是按"图标 30 + 缝 2 + 3 行竖排文字（3×17.5≈53）+ 上下内边距 12"
+          // 算的 —— 见 [horizontalFooterMaxLines]。
+          height: horizontal ? HomeSidebar.horizontalFooterCellHeight : null,
           decoration: sidebarPillDecoration(
             context,
             accentColor,
@@ -461,18 +462,35 @@ class HomeSidebar extends StatefulWidget {
   ///   `_RenderLayoutBuilder does not support returning intrinsic dimensions`。
   ///
   /// 所以按口径**算**出来：横置时两格**并排**（用户：「横着时，应该改为一行两列」），
-  /// 这一格的总宽 = 两格 + 中间那道缝。
-  static const double horizontalFooterWidth = horizontalFooterCellWidth * 2 + 8;
+  /// 这一格的总宽 = 竖线 1 + 线右缝 + 两格 + 中间那道缝 + 左右内边距。
+  ///
+  /// ⚠ 口径要与 `_footerCell` 的横置分支**逐项对得上**（各项都在那里）：
+  /// `pillInset`(4) 左右内边距 ×2 + 线 1 + 线右缝 8 + 两格 + 格间缝 8。
+  static const double horizontalFooterWidth =
+      horizontalFooterCellWidth * 2 + 8 * 2 + 1 + 4 * 2;
 
   /// 横置时**一格**固定区格子的宽（两格并排时用）。
   ///
   /// 口径 = 一格高亮胶囊的宽：左右内边距 `pillHorizontalPadding 6`×2
-  /// + 图标 30 + 缝 10 + 文字（[horizontalFooterMaxChars] 个竖排字 ≈ 16 一个）。
-  /// ≈ 12 + 30 + 10 + 48 = 100。
-  static const double horizontalFooterCellWidth = 100;
+  /// + 图标 30 + 缝 10 + 文字（一个竖排字 ≈ 16）。
+  /// 12 + 30 + 10 + 16 = 68。
+  ///
+  /// ⚠ 这个数**偏紧**是故意的（用户 2026-10-11：「右侧固定区右侧还有大量的空间」）：
+  /// 之前按 3 个字算成 100，而实测内容只占 38 —— 每格左右各留了 31 的白。
+  static const double horizontalFooterCellWidth = 68;
 
   /// 横置时竖排文字最多画几个（**只用来算宽度**，实际行数由可用高决定）。
   static const int horizontalFooterMaxChars = 3;
+
+  /// 横置时胶囊的高：图标 30 + 缝 2 + [horizontalFooterMaxLines] 行字 + 上下内边距 12。
+  ///
+  /// ⚠ 这个数**决定竖排能显示几个字**（用户 2026-10-11：「展开后文本显示不全」）：
+  /// 实测 118 时给文字只剩 ~57（`row h=106` − 图标 30 − 缝 2 − 胶囊内边距 12），
+  /// 只够 **2 行** → 「AI 助手」被截成「AI …」。140 才容得下 3 行。
+  static const double horizontalFooterCellHeight = 140;
+
+  /// 横置时竖排文字最多几行（与 [horizontalFooterCellHeight] 对得上）。
+  static const int horizontalFooterMaxLines = 3;
 
   /// 收起态的宽度 = **刚好装下一个图标 + 高亮胶囊的左右留白**
   /// （`pillInset 4` + `pillHorizontalPadding 6` + 图标 18 + 6 + 4 = 38 → 取 40）。
@@ -750,19 +768,26 @@ class _HomeSidebarState extends State<HomeSidebar>
       // `Column`，就得到"一列两行" —— 用户报的正是这个。
       return Row(
         key: footer.key,
-        mainAxisAlignment: footer.mainAxisAlignment,
         // center：让每格在**高**上居中（`stretch` 会把它们拉满、也不给内在宽）。
         crossAxisAlignment: CrossAxisAlignment.center,
-        mainAxisSize: MainAxisSize.min,
+        // ⚠ 占满（默认 `max`）—— `min` 会把外面给的宽丢掉，见 `_footerCell` 那段注释。
+        mainAxisAlignment: MainAxisAlignment.end,
+        mainAxisSize: MainAxisSize.max,
         textDirection: footer.textDirection,
         verticalDirection: footer.verticalDirection,
         textBaseline: footer.textBaseline,
         children: [
           for (var i = 0; i < children.length; i++) ...[
             if (i > 0) const SizedBox(width: HomeSidebar.pillInset * 2),
-            KeyedSubtree(
-              key: i == 0 ? _aiAnchor : _settingsAnchor,
-              child: children[i],
+            // ⚠⚠ **每格显式定宽**：外层给的是"整块"的宽，摊到每一格上要自己说 ——
+            // 不定宽的话每一格按内容取宽，竖排文字拿不到稳定的宽（实测两行
+            // 只拿到 38 = 左右内边距，文字被裁）。
+            SizedBox(
+              width: HomeSidebar.horizontalFooterCellWidth,
+              child: KeyedSubtree(
+                key: i == 0 ? _aiAnchor : _settingsAnchor,
+                child: children[i],
+              ),
             ),
           ],
         ],
@@ -1076,13 +1101,15 @@ class _HomeSidebarState extends State<HomeSidebar>
                     // ⚠ **定宽**（不是 `Expanded`/`Flexible`/`IntrinsicWidth`）——
                     // 三种自适应都试过、都失败，原因逐条写在
                     // [HomeSidebar.horizontalFooterWidth] 的注释里。
-                    // 宽 = 两格并排 + 中间那道缝。
+                    // 宽 = 竖线 + 缝 + 两格 + 格间缝 + 左右内边距。
                     //
-                    // ⚠⚠ 外面还要套 `Center`：外层 `Row` 的 `crossAxisAlignment` 是
-                    // `stretch`，会给这一格**紧高**（实测两格被拉成 `38x300`，
-                    // 而内容只有 ~114 高）。`Center` 把紧约束松成 `0..300`，
-                    // 于是这一格按内容取高、再在 300 里居中。
-                    Center(
+                    // ⚠⚠ 外面套 `Align(alignment: Alignment.centerRight)`：
+                    // 外层 `Row` 是 `stretch`，会给这一格**紧高**（实测两格被拉成
+                    // `38x300`）；`Align` 把紧约束松成 `0..300`，于是这一格按内容取高。
+                    // **并且贴右**（用户 2026-10-11：「右侧固定区右侧还有大量的空间」）
+                    // —— 与竖置那边"固定区恒贴侧栏底边"同一个口径：它就该贴住窗口边。
+                    Align(
+                      alignment: Alignment.centerRight,
                       child: SizedBox(
                         width: HomeSidebar.horizontalFooterWidth,
                         child: cell,
@@ -1290,7 +1317,12 @@ class _HomeSidebarState extends State<HomeSidebar>
     if (horizontal) {
       return Row(
         crossAxisAlignment: CrossAxisAlignment.center,
-        mainAxisSize: MainAxisSize.min,
+        // ⚠⚠ **不能是 `MainAxisSize.min`**（2026-10-11 实测）：`min` 会让这一行
+        // **按子级的自然宽**排，外面给的 161 宽就传不到子级 —— 两行拿到的是
+        // **无界宽**（探针实测 `row w=Infinity`），于是文字按自然宽铺、被裁掉，
+        // 同时整块又不占满、贴不到窗口右边。
+        // 用默认的 `max` + `MainAxisAlignment.end`：占满、并把内容推到最右。
+        mainAxisAlignment: MainAxisAlignment.end,
         children: [
           // 竖线：高要"撑满这一格"，但那只在 `stretch` 下才成立 ——
           // 现在交叉轴是 `center`，所以显式给它 `double.infinity`（有界高来自外层）。
@@ -1300,6 +1332,8 @@ class _HomeSidebarState extends State<HomeSidebar>
             height: double.infinity,
             child: ColoredBox(color: AppColors.hairline(context)),
           ),
+          // ⚠ 线右缝 + 两格之间的缝都用同一个口径（[HomeSidebar.pillInset] ×2），
+          // 这样 `horizontalFooterWidth` 那个算式能逐项对上。
           const SizedBox(width: HomeSidebar.pillInset * 2),
           // ⚠ 外面这层 `ClipRect` 是给**收起动画**用的：那 200ms 里文本还在画、
           // 轨道已经收窄 → 不裁就是 `RenderFlex overflowed`。
@@ -1657,19 +1691,28 @@ class _VerticalLabel extends StatelessWidget {
         final clipped = text.characters.length > chars.length;
         // ⚠ 外面这层 `ClipRect` 是第二道保险：`Column` 的自然高度**不服从**父级上限，
         // 万一还算多了，裁掉比溢出好（那一格本来就只该露出一部分字）。
+        // ⚠ **宽度也要夹**（2026-10-11 实测）：不夹的话这些 `Text` 会按自己的自然宽
+        // 铺出去、**画到格子外面**（实测「AI 助手」那几个字落在 x≈1290，
+        // 而侧栏右边界只有 1091）—— 用户读到的就是「展开后文本显示不全」。
         return ClipRect(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              for (var i = 0; i < chars.length; i++)
-                Text(
-                  // 截断标记挂在**最后一个字**上，比多占一行省地方。
-                  i == chars.length - 1 && clipped ? '${chars[i]}…' : chars[i],
-                  style: style,
-                  textAlign: TextAlign.center,
-                ),
-            ],
+          child: SizedBox(
+            // 一个竖排字 ≈ 16 宽；给足 3 个字的余量，但**不许超过**父级给的宽。
+            width: constraints.maxWidth.isFinite
+                ? (constraints.maxWidth).clamp(0.0, 16.0 * 3)
+                : null,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (var i = 0; i < chars.length; i++)
+                  Text(
+                    // 截断标记挂在**最后一个字**上，比多占一行省地方。
+                    i == chars.length - 1 && clipped ? '${chars[i]}…' : chars[i],
+                    style: style,
+                    textAlign: TextAlign.center,
+                  ),
+              ],
+            ),
           ),
         );
       },

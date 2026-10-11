@@ -72,11 +72,32 @@ void main() {
       reason: '★ 两格仍要各自套测量锚点（高亮框要能飞到它们身上）',
     );
     // ⚠ 高度：外层 `Row` 是 `stretch`，这一格会被拉成整格那么高（实测 `38x300`）——
-    // 必须在横向版那一行里夹一个高。
+    // 必须在横向版那一行里夹一个高，且**高要够放 3 行竖排字**
+    // （用户 2026-10-11：「展开后文本显示不全」—— 118 时只够 2 行，「AI 助手」被截成「AI …」）。
     expect(
       src,
-      contains('height: horizontal ? 114 : null,'),
+      contains('height: horizontal ? HomeSidebar.horizontalFooterCellHeight : null,'),
       reason: '★ 横置时胶囊的高要夹住（不然被拉满整条横幅，实测 38x300）',
+    );
+    // ⚠ 每格必须**显式定宽**：外层给的是"整块"的宽，不定宽时每格按内容取宽，
+    // 竖排文字拿不到稳定的宽（实测只拿到 38 = 左右内边距，文字被裁）。
+    expect(
+      src,
+      contains('width: HomeSidebar.horizontalFooterCellWidth,'),
+      reason: '★ 横置时每一格要显式定宽',
+    );
+    // ⚠ 那一行**不能是 `MainAxisSize.min`**：`min` 会让它按子级自然宽排，
+    // 外面给的宽传不下去（探针实测 `row w=Infinity`），文字按自然宽铺、被裁，
+    // 整块也贴不到窗口右边（用户：「右侧固定区右侧还有大量的空间」）。
+    expect(
+      src,
+      contains('mainAxisAlignment: MainAxisAlignment.end,'),
+      reason: '★ 横置固定区要占满并贴右',
+    );
+    expect(
+      src.contains('mainAxisSize: MainAxisSize.min,\n        textDirection: footer.textDirection,'),
+      isFalse,
+      reason: '★ 横置那一行不许退回 `MainAxisSize.min`',
     );
   });
 
