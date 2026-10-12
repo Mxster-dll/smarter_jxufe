@@ -11,11 +11,13 @@ import 'package:smarter_jxufe/core/navigation/service_nav.dart';
 import 'package:smarter_jxufe/core/window/window_title_bar_actions.dart';
 import 'package:smarter_jxufe/design/app_page_transitions.dart';
 import 'package:smarter_jxufe/design/card_frame.dart';
+import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/design/settings_entry.dart';
 import 'package:smarter_jxufe/features/home/data/home_edit_mode.dart';
 import 'package:smarter_jxufe/features/home/data/home_grid_prefs.dart';
 import 'package:smarter_jxufe/features/home/data/home_layout_prefs.dart';
+import 'package:smarter_jxufe/features/home/data/sidebar_visibility.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_gap.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_style.dart';
 import 'package:smarter_jxufe/features/home/domain/home_layout.dart';
@@ -78,16 +80,45 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   /// 时，窄窗口里自动收起之后**点展开也展不开** ✗（自动那半立刻又把它按住）。
   /// 现在 `false` 表示「用户明确要展开」，**压过自动** ✓；用户再点一下就是 `true`（手动收起，
   /// 宽度变宽也不弹开 ✓）。
-  bool? _sidebarManual;
+
 
   /// 手动切换侧栏时自增 —— 标题栏那枚开关是**经插槽发布**的，而插槽只在可见性变化时
   /// 通知 ✗，所以不 tick 一下的话，点了开关图标不会跟着变（用户 2026-10-10：「我点击的
   /// 时候也要切换」）。发布的 builder 里裹一层 `ValueListenableBuilder` 听它。
   final ValueNotifier<int> _toggleTick = ValueNotifier<int>(0);
 
+  /// 侧栏此刻是不是收起 —— **唯一口径**。
+  ///
+  /// ⚠ 2026-10-11：用户表态那一位搬到了共享层（[sidebarVisibilityController]）——
+  /// 因为手机端**按钮在顶栏、被开合的侧栏在 body**，两处不在同一棵子树里，
+  /// 状态留在本 State 里顶栏那枚按钮**改不动它**（见那个文件的注释）。
+  ///
+  /// 语义与改造前**逐值一致**：
+  /// - 用户表过态 → 听他的（`true` 收起 / `false` 展开，`false` 压过自动）；
+  /// - 没表过态 → **跟随自动**（窄于 900 且设置页开关为开 → 收起）。
+  ///
+  /// ⚠ **手机端没表过态时默认收起**（用户 2026-10-11：「我希望默认收起」）——
+  /// 手机屏幕本来就放不下 232 宽的侧栏，展开态只该由用户主动点出来。
+  /// 用户一旦点过（不论展开还是收起）就以他为准，不再回落这个默认。
+  bool get _sidebarCollapsed {
+    final manual = ref.watch(sidebarVisibilityProvider).manual;
+    if (manual != null) return manual;
+    if (!_desktopNow) return true;
+    return _autoCollapsedNow;
+  }
+
+  /// 此刻是不是桌面平台（与 [homeUsesSidebarLayout] 收到的那一位同源）。
+  bool get _desktopNow => switch (Theme.of(context).platform) {
+    TargetPlatform.windows ||
+    TargetPlatform.macOS ||
+    TargetPlatform.linux => true,
+    _ => false,
+  };
+
   /// 「窄窗口自动收起」本次跨线是否已处理过（见 build 里的注释）。
   /// 「窄窗口自动收起」的**派生**结果（每次 build 重新算，不锁存；见 build 里的注释）。
   bool _autoCollapsedNow = false;
+
 
   /// 标题栏那枚侧栏开关现在发不发布（避免每帧 notify 祖先）。
   bool? _sidebarToggleShown;
@@ -122,8 +153,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final cardRadius = layoutStore.cardRadius;
     final gridStore = ref.watch(homeGridStoreProvider);
     final desktop = homeDesktopPlatform(Theme.of(context).platform.name);
+    // ⚠⚠ **这条顶栏必须在这里先算好**（2026-10-11 踩过）：`Scaffold(appBar: …)` 在
+    // **外层**，而"手机端 + 侧栏存在"的第一版判据我写在 `_buildSidebarBody` 里、
+    // 赋值给一个字段 —— 那个字段在**更早**就被 Scaffold 读走了 → 恒为 null
+    // → 手机上顶栏根本不画（实测 `AppBar=无`、按钮也找不到）。
+    // 现在判据只用"平台 + 用户设置"（都不依赖宽度），可以在外层定下来。
+    final mobileBar = !desktop && layout == HomeLayout.sidebar
+        ? _buildMobileAppBar(context)
+        : null;
 
     return Scaffold(
+      // ⚠ 手机端必须有一条顶栏，那枚"展开/收起侧栏"的按钮才放得下；
+      // 桌面端传 null（走全局自绘标题栏，见 `_publishSidebarToggle`）。
+      appBar: mobileBar,
       // 底部**不**留 SafeArea 内边距：Android 已铺满整屏（edge-to-edge），
       // 若在这里避开导航栏，导航栏那一条只会露出 Scaffold 的白底（用户
       // 2026-09-16：「主页宫格底部只显示白色而不是内容」）。不避开后磁贴
@@ -150,6 +192,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             // 通过动作插槽交给它。侧栏视图下这两个入口仍在侧栏底部固定区（§3 口径），
             // 所以那条不发布动作。二级页盖上来时（本路由不再是当前路由）也收回 ——
             // 那些页面自己的 AppBar 里有齿轮，标题栏再挂一个会同时出现两个。
+            //
+            // ⚠⚠ **2026-10-11：手机端这里要自己画一条顶栏**（用户：「唯一的改变就是把
+            // **展开按钮放到导航栏里**」）。原因：那条全局标题栏**只在 Windows 画**
+            // （`windowTitleBarSupported` 判 `Theme.platform == windows`），而首页自己的
+            // `Scaffold` 原来没有 `appBar` → **手机上首页顶部是空的**，按钮无处可放。
+            // 现在：**手机端（非桌面）且侧栏存在时**补一条 `paneAppBar`，
+            // 按钮插在 leading 动作簇**最左**（`☰ 头像 设置`）。
+            // 桌面端一个字不改 —— 仍走上面那条全局标题栏插槽。
+
             _queueTitleBarActions(
               visible:
                   !useSidebar && (ModalRoute.of(context)?.isCurrent ?? true),
@@ -181,6 +232,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     layoutStore.contentCardShadow,
                     // 侧栏贴哪一边（用户 2026-10-11：「位置在上下左右」）。
                     layoutStore.sidebarSide,
+                    // 手机端要不要走抽屉形态（见 `homeSidebarAsOverlay`）。
+                    desktop,
                   )
                 // 宫格视图 = 窄屏唯一的形态：声明「我在底栏的主页这一格上」。
                 // （侧栏视图不声明 —— 那时底栏本来就不显示，见 `bottomNavVisibleFor`。）
@@ -191,6 +244,72 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           },
         ),
       ),
+    );
+  }
+
+  /// 手机端首页那条顶栏（**桌面端不用它** —— 桌面走全局自绘标题栏）。
+  ///
+  /// 用户 2026-10-11：「唯一的改变就是把**展开按钮放到导航栏里**」。
+  ///
+  /// ⚠ 用统一的 [paneAppBar] 造（不是裸 `AppBar`）：
+  /// - 窄屏排布、动作簇左置、全局设置按钮那些口径都收在那一处，别在这里另拼一套；
+  /// - `actions` 传首页那份动作簇（宫格视图的设置 / 头像）—— 与全局标题栏同源
+  ///   （[_buildTitleBarActions]），所以手机上不会出现"少了一个入口"。
+  ///
+  /// ⚠ `leading` 传的是 `Row`：`paneAppBar` 的窄屏分支在 `leading == null` 时
+  /// 才自己拼动作簇；我们要**在动作簇最左再加一枚**，所以自己拼一份传进去
+  /// （顺序 = `☰ 头像 设置`，用户要的"放到导航栏里"）。
+  ///
+  /// ⚠⚠ **品牌那一行必须自己夹住宽度**（2026-10-11 实测 `RenderFlex overflowed
+  /// by 58 pixels on the right`）：`AppBar` 的 `title` 默认独占剩余宽，而
+  /// `leading` 一旦变宽（30 + 动作簇），400 宽的手机上"logo + 应用名"就顶出去了。
+  /// 用 `Flexible` + `TextOverflow.ellipsis` 兜住 —— 名字长了也不会溢出。
+  PreferredSizeWidget? _buildMobileAppBar(BuildContext context) {
+    final theme = Theme.of(context);
+    return paneAppBar(
+      context,
+      // 品牌：与全局标题栏同款（logo + 应用名），但**必须可收缩**。
+      title: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Image.asset(
+            // ⚠ 路径必须与全局标题栏那一处（`window_title_bar.dart` 的品牌位）**同值**：
+            // 我第一版写成 `assets/images/logo.png` —— 那是个**不存在的路径**，
+            // 图片加载失败会让 `Row` 量到无界宽 → `RenderFlex overflowed by 738 pixels`
+            // （实测），而报错头是 `IMAGE RESOURCE SERVICE`，很容易被误当成布局问题。
+            'assets/images/brand/logo.png',
+            width: 22,
+            height: 22,
+            filterQuality: FilterQuality.medium,
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              '智慧er江财',
+              style: theme.textTheme.titleMedium,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+      leading: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // ☰ / 侧栏图标：**复用 PC 那枚同一个 builder**（key 也同一个，
+          // 所以守卫按 `homeSidebarTitleBarToggleKey` 一条就能覆盖两个平台）。
+          _buildSidebarToggle(context),
+          // ⚠ 动作簇跟在后面 —— 与 `paneAppBar` 窄屏分支的顺序口径一致
+          // （`home_screen.dart` 的 `_buildTitleBarActions` 是唯一出处）。
+          Builder(builder: _buildTitleBarActions),
+        ],
+      ),
+      // ⚠⚠ **`leadingWidth` 必须自己给**（2026-10-11 · 实测 `overflowed by 58 pixels`）：
+      // `paneAppBar` 只在它自己拼动作簇（`leading == null`）时才设这个宽
+      // （`leadingWidth: 40.0 + 40.0 * cluster.length`）—— 我们传了 `leading`，
+      // 于是它落到 `AppBar` 的默认 56 宽，装不下「☰(30) + 头像(26) + 缝 + 设置(32)」。
+      // 口径照抄它那一套：**每枚 40**（含 ☰ 这一枚）。
+      leadingWidth: 40.0 + 40.0 * 3,
     );
   }
 
@@ -280,6 +399,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     bool sidebarCardShadow,
     bool contentCardShadow,
     HomeSidebarSide side,
+    bool desktop,
   ) {
     final footer = _selectedFooter;
     final selected = footer == null ? _selectedEntry(entries) : null;
@@ -293,12 +413,40 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final horizontal = side.isHorizontal;
     // 间距口径：卡片↔卡片 = a、卡片↔窗口左/右/底边 = a（十七轮起同值；顶边贴标题栏不受限）。
     final gap = cardGapMetricsOf(cardGap);
+    // ⚠⚠ **手机端贴左右 = 抽屉**（用户 2026-10-11：「当在左右时，显示为抽屉，
+    // 在上下就像 PC 端一样显示」）。判据只此一处出处 = `homeSidebarAsOverlay`。
+    final asOverlay = homeSidebarAsOverlay(side: side, desktop: desktop);
     return CardFrameBackdrop(
       // 卡片背后露出来的那层窗口背景 = **标题栏色**（用户 2026-10-09 八轮：
       // 「我希望卡片后露出来的窗口背景色要与标题栏一致」）—— 之前露的是页面底，
       // 深色下它就是 #121212、比标题栏 #1A1A1A 更深，卡片四周会有一圈突兀的深带子。
       visible: sidebarCard || contentCard,
-      child: _sidebarLayout(
+      child: asOverlay
+          // ---------------- 手机端：窄轨内联 + 抽屉盖在内容上 ----------------
+          //
+          // 「甲 + 漏」（用户 2026-10-11 定稿）：抽屉**默认关着**；开着时
+          // **左边仍留那一列窄轨**（40）—— 抽屉从窄轨右侧起画，盖住内容。
+          ? _overlaySidebarLayout(
+              context,
+              entries: entries,
+              cardRadius: cardRadius,
+              sidebarCardShadow: sidebarCardShadow,
+              sidebarCard: sidebarCard,
+              side: side,
+              content: _buildPane(
+                context,
+                contentCard: contentCard,
+                cardRadius: cardRadius,
+                contentCardShadow: contentCardShadow,
+                paneKey: paneKey,
+                footer: footer,
+                selected: selected,
+                side: side,
+                gap: gap,
+                horizontal: horizontal,
+              ),
+            )
+          : _sidebarLayout(
         context,
         side: side,
         gap: gap,
@@ -312,41 +460,65 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           sidebarCard,
           side,
         ),
-        content: Padding(
-          // ⚠⚠ **内容卡的间距账要按方向补全**（2026-10-11 用户报：
-          // 「内容卡片距离窗口左界怎么完全没有边距，要应用设置里的」）。
-          //
-          // 原来只按"贴窗口那一侧"给了一条（竖置给右、横置给左/上），
-          // 横置时就漏掉了**左右两条边** —— 那两张卡一路铺到窗口边上。
-          //
-          // 规则（与竖置那套**改造前逐值一致**）：
-          // - 竖置：右 + 下（顶边贴标题栏恒 0）；
-          // - 横置：**左右两边恒留 a**，再按侧栏在哪一边补 下/上。
-          padding: EdgeInsets.only(
-            right: contentCard ? gap.edge : 0,
-            left: horizontal ? (contentCard ? gap.edge : 0) : 0,
-            top: horizontal && !side.isTrailing ? (contentCard ? gap.edge : 0) : 0,
-            bottom: horizontal
-                ? (side.isTrailing ? (contentCard ? gap.edge : 0) : 0)
-                : (contentCard ? gap.edge : 0),
-          ),
-          child: CardFrame(
-            card: contentCard,
-            radius: cardRadius,
-            // 内容卡片的阴影：**可关**（用户 2026-10-10 三十六轮
-            // 「我希望侧边栏内容卡片的阴影是可选」，默认关）。
-            shadow: contentCardShadow,
-            // 滑入的内容按卡片的圆角裁掉（内嵌页的 Scaffold 会自己铺满整块）。
-            child: _paneSwitcher(
-              paneKey: paneKey,
-              footer: footer,
-              selected: selected,
-            ),
-          ),
+        content: _buildPane(
+          context,
+          contentCard: contentCard,
+          cardRadius: cardRadius,
+          contentCardShadow: contentCardShadow,
+          paneKey: paneKey,
+          footer: footer,
+          selected: selected,
+          side: side,
+          gap: gap,
+          horizontal: horizontal,
         ),
       ),
     );
   }
+
+  /// 内容区那一格（卡片 + 内嵌面板 + 贴窗口那几条边距）。
+  ///
+  /// ⚠ 抽出来是因为**手机端的抽屉分支也要同一份**（它不走 [_sidebarLayout]）——
+  /// 两处若各写一遍，间距账迟早会漂。
+  Widget _buildPane(
+    BuildContext context, {
+    required bool contentCard,
+    required double cardRadius,
+    required bool contentCardShadow,
+    required String paneKey,
+    required HomeSidebarFooter? footer,
+    required HomeServiceEntry? selected,
+    required HomeSidebarSide side,
+    required CardGapMetrics gap,
+    required bool horizontal,
+  }) => Padding(
+    // ⚠⚠ **内容卡的间距账要按方向补全**（2026-10-11 用户报：
+    // 「内容卡片距离窗口左界怎么完全没有边距，要应用设置里的」）。
+    //
+    // 原来只按"贴窗口那一侧"给了一条（竖置给右、横置给左/上），
+    // 横置时就漏掉了**左右两条边** —— 那两张卡一路铺到窗口边上。
+    //
+    // 规则（与竖置那套**改造前逐值一致**）：
+    // - 竖置：右 + 下（顶边贴标题栏恒 0）；
+    // - 横置：**左右两边恒留 a**，再按侧栏在哪一边补 下/上。
+    padding: EdgeInsets.only(
+      right: contentCard ? gap.edge : 0,
+      left: horizontal ? (contentCard ? gap.edge : 0) : 0,
+      top: horizontal && !side.isTrailing ? (contentCard ? gap.edge : 0) : 0,
+      bottom: horizontal
+          ? (side.isTrailing ? (contentCard ? gap.edge : 0) : 0)
+          : (contentCard ? gap.edge : 0),
+    ),
+    child: CardFrame(
+      card: contentCard,
+      radius: cardRadius,
+      // 内容卡片的阴影：**可关**（用户 2026-10-10 三十六轮
+      // 「我希望侧边栏内容卡片的阴影是可选」，默认关）。
+      shadow: contentCardShadow,
+      // 滑入的内容按卡片的圆角裁掉（内嵌页的 Scaffold 会自己铺满整块）。
+      child: _paneSwitcher(paneKey: paneKey, footer: footer, selected: selected),
+    ),
+  );
 
   /// 主排轴：侧栏 + 那道缝 + 内容区（**方向化** —— 用户 2026-10-11：
   /// 「我希望可以设置侧边栏的位置在上下左右」）。
@@ -366,6 +538,92 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   /// ⚠ 「侧栏另一条边也要留」是用户 2026-10-09 二十三轮的教训（当时只留了左边 →
   /// 侧栏卡片一路铺到窗口底边、和内容卡**下边不齐**，被读成"没应用间距设置"）。
   /// 方向化之后这条仍然成立：竖置留**下**边、横置留**另一条侧边**。
+  ///
+  /// ---------------------------------------------------------------------------
+  /// ## 手机端：窄轨内联 + 抽屉盖在内容上（用户 2026-10-11「甲 + 漏」）
+  /// ---------------------------------------------------------------------------
+  ///
+  /// 用户原话：「**直接复用我们电脑端的侧边栏**就好了，只不过电脑端的侧边栏会**挤占**
+  /// 内容区，手机端侧边栏**抽出来盖在内容区上方**就是了」+ 追问后定稿
+  /// 「甲（只手机改默认收起）+ **漏**（抽屉开着时左边仍留那一列窄轨）」。
+  ///
+  /// 于是画两层：
+  /// - **窄轨**（[kSidebarCollapsedExtent] 40）**内联**在最左，占据布局 —— 那一列图标
+  ///   一直都看得见、点得到（"漏"）；
+  /// - **抽屉**（展开的完整侧栏）**盖在内容之上**，从窄轨右侧起画（所以不会盖住那列
+  ///   图标），左侧带一层可点的遮罩（点它 = 收起）。
+  ///
+  /// ⚠ **两处都是同一个 `HomeSidebar`**（同一份目录 / 选中态 / 底部固定区），
+  /// 只是一个 `forcedCollapsed: true`、一个不强制 —— 不另造一套导航。
+  ///
+  /// ⚠ 抽屉默认**关着**（用户：「我希望默认收起」）。
+  Widget _overlaySidebarLayout(
+    BuildContext context, {
+    required List<HomeServiceEntry> entries,
+    required double cardRadius,
+    required bool sidebarCardShadow,
+    required bool sidebarCard,
+    required HomeSidebarSide side,
+    required Widget content,
+  }) {
+    final rail = _buildSidebar(
+      context,
+      entries,
+      cardRadius,
+      sidebarCardShadow,
+      sidebarCard,
+      side,
+      forcedCollapsed: true,
+    );
+    final drawerOpen = !(ref.watch(sidebarVisibilityProvider).manual ?? true);
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // 窄轨：贴左恒（抽屉也从左边抽，两者同一侧）。
+              rail,
+              Expanded(child: content),
+            ],
+          ),
+        ),
+        if (drawerOpen) ...[
+          // 遮罩：点它 = 收起。
+          Positioned.fill(
+            child: GestureDetector(
+              key: const Key('homeSidebarDrawerScrim'),
+              behavior: HitTestBehavior.opaque,
+              onTap: () =>
+                  ref.read(sidebarVisibilityProvider).setCollapsed(true),
+              child: const ColoredBox(color: kScrimColor),
+            ),
+          ),
+          // 抽屉本体：**从窄轨右侧起画**（"漏" = 那列图标不被盖住）。
+          Positioned(
+            left: kSidebarCollapsedExtent,
+            top: 0,
+            bottom: 0,
+            width: HomeSidebar.overlayWidth,
+            child: Material(
+              // ⚠ 抽屉里**必须自带 `Material`**：缺了它 `Text` 会落回
+              // 「红字 + 黄色下划线」的兜底样式（§47.7.3 踩过同一个坑）。
+              color: Colors.transparent,
+              child: _buildSidebar(
+                context,
+                entries,
+                cardRadius,
+                sidebarCardShadow,
+                sidebarCard,
+                side,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   Widget _sidebarLayout(
     BuildContext context, {
     required HomeSidebarSide side,
@@ -449,11 +707,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     double cardRadius,
     bool sidebarCardShadow,
     bool sidebarCard,
-    HomeSidebarSide side,
-  ) {
+    HomeSidebarSide side, {
+    /// 强制按"收起"画（手机端那条**内联窄轨**用；见 [_overlaySidebarLayout]）。
+    bool forcedCollapsed = false,
+  }) {
     final footer = _selectedFooter;
     final selected = footer == null ? _selectedEntry(entries) : null;
-    final collapsed = _sidebarManual ?? _autoCollapsedNow;
+    final collapsed = forcedCollapsed || _sidebarCollapsed;
     return HomeSidebar(
               entries: entries,
               side: side,
@@ -464,12 +724,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               // 侧栏卡片的阴影：**可关**（用户 2026-10-10 三十六轮，默认关）。
               cardShadow: sidebarCardShadow,
               collapsed: collapsed,
-              onToggleCollapsed: () =>
-                  // 翻转的是**当前实际状态**，并记为手动意愿（点击即表态，压过自动）。
-          setState(() {
-            _sidebarManual = !collapsed;
-            _toggleTick.value++;
-          }),
+              onToggleCollapsed: () {
+                // 翻转的是**当前实际状态**，并记为手动意愿（点击即表态，压过自动）。
+                // ⚠ 2026-10-11：状态放到共享层（手机端顶栏那枚按钮要能改同一个值），
+                // 所以这里不再 `setState` —— 那条 provider 会通知两处重建。
+                ref
+                    .read(sidebarVisibilityProvider)
+                    .toggle(currentlyCollapsed: collapsed);
+                _toggleTick.value++;
+              },
               width: homeSidebarWidth,
               selectedTitle: selected?.title,
               // 底部固定区选中时「数据一览」不许跟着高亮（它不是 null 就等于概览）。
@@ -780,9 +1043,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   /// 标题栏里那枚「展开 / 收起侧边栏」。
   ///
-  /// ⚠ `context` 是标题栏的（在 Navigator 之上）—— 状态一律改本 State，先判 `mounted`。
+  /// ⚠ `context` 是标题栏的（在 Navigator 之上）—— 一律走 `ref` 与 `_toggleTick`，
+  /// 不要 `setState`（那个 context 与本 State 不同源）。
+  ///
+  /// ⚠ 2026-10-11：手机端顶栏那枚按钮**复用这个 builder**（见 `_buildMobileAppBar`），
+  /// 所以这里的 `key` 在手机上也是同一个 —— 守卫按 key 找得到，一条就够。
   Widget _buildSidebarToggle(BuildContext context) {
-    final collapsed = _sidebarManual ?? _autoCollapsedNow;
+    final collapsed = _sidebarCollapsed;
     return IconButton(
       key: homeSidebarTitleBarToggleKey,
       tooltip: collapsed ? '展开侧边栏' : '收起侧边栏',
@@ -807,12 +1074,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       visualDensity: VisualDensity.compact,
       style: kTitleBarIconButtonStyle,
       onPressed: () {
-        if (!mounted) return;
         // ⚠ 取**当下**的实际状态（闭包捕获的 `collapsed` 是外层旧值 → 「点展开后再也收不起来」）。
-        setState(() {
-          _sidebarManual = !(_sidebarManual ?? _autoCollapsedNow);
-          _toggleTick.value++;
-        });
+        ref
+            .read(sidebarVisibilityProvider)
+            .toggle(currentlyCollapsed: _sidebarCollapsed);
+        _toggleTick.value++;
       },
     );
   }

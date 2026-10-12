@@ -1015,10 +1015,24 @@ void main() {
         isFalse,
         reason: '顶栏整条撤了：品牌在 WindowTitleBar，动作走插槽',
       );
+      // ⚠ 2026-10-11 改判据（手机端菜单栏那一轮）：
+      // 原来这里钉的是"首页**一个字都不许**写应用名"。现在**手机上必须写** ——
+      // 全局自绘标题栏**只在 Windows 画**（`windowTitleBarSupported`），
+      // 而首页的 `Scaffold` 原来没有 `appBar` ⇒ 手机上首页顶部是空的，
+      // 用户要的「展开按钮放到导航栏里」无处可放，于是补了一条 `_buildMobileAppBar`。
+      //
+      // ⚠ 但**"别在首页再写一遍"这条精神仍然有效**，所以判据改成：
+      // 应用名在首页**只许出现一次**，且那一处**必须在 `_buildMobileAppBar` 里**
+      // （= 它只属于移动端分支；桌面端仍由 WindowTitleBar 画）。
       expect(
-        src.contains('智慧er江财'),
-        isFalse,
-        reason: '应用名只在标题栏里出现一次（别在首页再写一遍）',
+        '智慧er江财'.allMatches(src).length,
+        1,
+        reason: '应用名在首页只许出现一次（手机顶栏那一处）；桌面端仍由 WindowTitleBar 画',
+      );
+      expect(
+        src.indexOf('智慧er江财'),
+        greaterThan(src.indexOf('PreferredSizeWidget? _buildMobileAppBar')),
+        reason: '那一处必须在 `_buildMobileAppBar` 里（移动端专用分支），别写进 body',
       );
       expect(src, contains('windowTitleBarActionsProvider'));
       expect(src, contains('_queueTitleBarActions'));

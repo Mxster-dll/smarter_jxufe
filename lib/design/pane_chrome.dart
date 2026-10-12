@@ -84,6 +84,16 @@ class PaneScope extends InheritedWidget {
 /// 本页是否被内嵌在侧栏右侧面板里。
 bool paneEmbedded(BuildContext context) => PaneScope.of(context);
 
+/// 抽屉 / 弹层背后那层**遮罩**的颜色。
+///
+/// ⚠ 2026-10-11 加：色值**唯一出处 = `lib/design/`**（守卫扫 `lib/features/` 与
+/// `lib/shared/`，页面里写 `Color(0x…)` 一律打红 —— 改一次主题就得全仓搜十六进制）。
+/// 主页那个手机端抽屉的遮罩要用它，所以放这里而不是页面里。
+///
+/// 取值 = 黑 40%：够压暗内容、又不至于把底下的卡片读没（Material 的模态遮罩惯例是
+/// `Colors.black54`，这里略淡一档 —— 抽屉不是模态对话框，底下还要看得见）。
+const Color kScrimColor = Color(0x66000000);
+
 /// 本页是不是面板的**首路由**（内嵌的服务主页）。
 ///
 /// false = 整页模式（宫格 push / 独立页面），或面板内的二级页 —— 两种情况都照旧画
@@ -115,6 +125,15 @@ PreferredSizeWidget? paneAppBar(
   List<SettingsSection> settingsSections = const <SettingsSection>[],
   bool? centerTitle,
   Widget? leading,
+  /// 自定义 `leading` 时**必须一起给**（否则落到 `AppBar` 默认的 56 宽）。
+  ///
+  /// ⚠ 2026-10-11 加（手机端首页那枚「展开/收起侧栏」）：那个调用点自己拼了
+  /// `leading`（`☰ + 头像 + 设置`），而下面那条窄屏分支只在**它自己拼动作簇**时
+  /// 才算 `leadingWidth`（每枚 40）—— 传了 `leading` 就没人算，于是 56 宽的槽装不下
+  /// 三枚，实测 `RenderFlex overflowed by 58 pixels`。
+  ///
+  /// **不传 = 逐值不变**（旧调用点一个都没动）。
+  double? leadingWidth,
   PreferredSizeWidget? bottom,
   double? toolbarHeight,
   double? titleSpacing,
@@ -156,7 +175,7 @@ PreferredSizeWidget? paneAppBar(
       // 移动端右侧不再放动作（都去了左边）。
       actions: const <Widget>[],
       // `leading` 默认只给 56 宽，塞不下「头像 + 设置」→ 按枚数放宽（每枚 40）。
-      leadingWidth: leading == null ? 40.0 + 40.0 * cluster.length : null,
+      leadingWidth: leading == null ? 40.0 + 40.0 * cluster.length : leadingWidth,
       leading: leading ??
           Padding(
             padding: const EdgeInsets.only(left: 4),
@@ -178,6 +197,7 @@ PreferredSizeWidget? paneAppBar(
     ],
     centerTitle: centerTitle,
     leading: leading,
+    leadingWidth: leadingWidth,
     bottom: bottom,
     toolbarHeight: toolbarHeight,
     titleSpacing: titleSpacing,

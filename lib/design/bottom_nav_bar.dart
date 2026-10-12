@@ -79,23 +79,33 @@ double bottomNavItemOffset({
   return index * (each + gap);
 }
 
-/// 底栏此刻该不该显示（**纯计算**，与 `bottom_nav_host.dart` 的判据同源）。
+/// 底栏此刻该不该显示。
 ///
-/// 判据两层（用户 2026-10-11 选了「宽窄屏门控：窄屏才出」）：
-/// 1. **窗口窄于 [Breakpoints.sidebarLayout]** —— 与 `pane_chrome.dart` 判「窄屏顶栏」
-///    用的是同一条线（用户 2026-10-10：「电脑端窄屏显示时，也要使用和移动端一样的
-///    策略」），桌面把窗口拖窄就能看到底栏；
-/// 2. **主页没有在用侧栏视图** —— 侧栏自带一整套左侧导航（含底部固定区），
-///    再叠一条底部导航等于两套导航同屏。侧栏只在「桌面 + 用户选了侧栏 +
-///    宽于 [homeSidebarMinWidth]」时成立，所以跨过 600 这条线时底栏与主页换形态**同时**发生。
+/// ## ⚠⚠ 2026-10-11：**暂时恒不显示**（用户裁定 · 改成菜单栏）
 ///
-/// ⚠ 放在这里（而不是 host 里）是为了让**页面也能同步算出留白**：`onBuild` 里
-/// `controller.bottomInset` 是 post-frame 才更新的，页面拿它会晚一帧（会看到内容跳一下）。
+/// 用户原话：「我希望移动端先**不显示底部导航栏**，改为显示**菜单栏**」→
+/// 追问后定稿：**直接复用电脑端的侧边栏**，贴左右时**抽出来盖在内容区上方**（抽屉），
+/// 贴上下时与 PC 同款内联；「唯一的改变就是把展开按钮放到导航栏里」。
+///
+/// 所以这里**直接 `return false`**，上面那两层判据（窄屏 + 主页没用侧栏）**暂时作废**——
+/// 但**一行代码都没删**：
+/// - 底栏的实现（`bottom_nav_bar.dart` / `bottom_nav_host.dart` / 设置页那一节 /
+///   `bottomNavPrefs`）**原样保留**；
+/// - `test/bottom_nav_test.dart` 那 40 例也照旧跑（它们直接测组件与判据函数，
+///   不依赖"真实组装里是否显示"）。
+///
+/// 想恢复：把下面这行删掉、恢复原来的 `width < Breakpoints.sidebarLayout && !homeUsesSidebar`
+/// 即可（函数的三个参数刻意**保留不改**，就是为了让恢复只是一行）。
 bool bottomNavVisibleFor({
   required bool desktop,
   required double width,
   required bool homeUsesSidebar,
-}) => width < Breakpoints.sidebarLayout && !homeUsesSidebar;
+}) {
+  // 用户 2026-10-11：「移动端先不显示底部导航栏，改为显示菜单栏（＝复用侧边栏）」。
+  if (true) return false;
+  // ignore: dead_code
+  return width < Breakpoints.sidebarLayout && !homeUsesSidebar;
+}
 
 /// 桌面平台判定（与 `home_screen.dart` 同一口径：`Theme.of(context).platform`）。
 bool bottomNavDesktopPlatform(BuildContext context) =>
@@ -153,6 +163,7 @@ class BottomNavBar extends StatelessWidget {
     this.activeId,
     this.activeSlot,
     this.onTap,
+    this.material = BottomNavMaterial.glass,
   });
 
   /// 中心导航条（最多 [kBottomNavMaxItems] 条；空 = 条不画，但圆钮照旧）。
@@ -174,9 +185,17 @@ class BottomNavBar extends StatelessWidget {
   /// 点某一条目（中心条与圆钮共用；参数 = [BottomNavItem.id]）。
   final void Function(String id)? onTap;
 
+  /// 材质模式（默认毛玻璃）。
+  ///
+  /// ⚠ 底栏下方是**平台视图**（WebView 等原生层）时必须是 [BottomNavMaterial.solid]：
+  /// 那种情形下 `BackdropFilter` 取不到背景像素，模糊层会渲染成**黑** ——
+  /// 用户 2026-10-11 报的「智慧江财内嵌网页底部看起来是黑的」就是这个。
+  final BottomNavMaterial material;
+
   @override
   Widget build(BuildContext context) {
     final glass = BottomNavGlass.of(Theme.of(context).brightness);
+    final solid = material == BottomNavMaterial.solid;
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
     // 圆钮的特征色在这里先算好（提到局部变量：字段的 null 提升在闭包里不成立，
     // 直接写 `leftItem == null ? … : leftItem.id` 会报 `unchecked_use_of_nullable_value`）。
@@ -211,6 +230,7 @@ class BottomNavBar extends StatelessWidget {
                   _SideButton(
                     item: leftItem,
                     glass: glass,
+                    solid: solid,
                     slot: 'left',
                     margin: const EdgeInsets.only(right: kBottomNavButtonGap),
                     active: activeSlot == 'left',
@@ -225,6 +245,7 @@ class BottomNavBar extends StatelessWidget {
                     child: _PillBar(
                       items: centerItems,
                       glass: glass,
+                      solid: solid,
                       activeId: activeSlot == null ? activeId : null,
                       onTap: onTap,
                     ),
@@ -232,6 +253,7 @@ class BottomNavBar extends StatelessWidget {
                   _SideButton(
                     item: rightItem,
                     glass: glass,
+                    solid: solid,
                     slot: 'right',
                     margin: const EdgeInsets.only(left: kBottomNavButtonGap),
                     active: activeSlot == 'right',
@@ -257,6 +279,7 @@ class _Glass extends StatelessWidget {
     required this.radius,
     required this.child,
     this.semanticLabel,
+    this.solid = false,
   });
 
   final BottomNavGlass glass;
@@ -264,60 +287,66 @@ class _Glass extends StatelessWidget {
   final Widget child;
   final String? semanticLabel;
 
+  /// **不透明模式**：不做 `BackdropFilter`、底色换成不透明的。
+  ///
+  /// ⚠ 用在「底栏下方是平台视图（WebView 等原生层）」的页面上 —— 那时
+  /// `BackdropFilter` 取不到背景像素、会渲染成黑色（见 `BottomNavMaterial.solid`）。
+  final bool solid;
+
   @override
   Widget build(BuildContext context) {
     final r = BorderRadius.circular(radius);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: glass.background,
+        // 不透明模式下用不透明底：既盖住底下那层取不到像素的模糊，
+        // 也保证文字对比度不会随内容变。
+        color: solid ? glass.solidBackground : glass.background,
         borderRadius: r,
         // 第 1 层描边 = **发丝线**（黑/白 12%）：负责「边界在哪」。
-        border: Border.all(color: glass.border),
+        // ⚠ 不透明模式下**不画**：没有模糊层压着，这根线会显得脏（看着像嵌了一圈灰边）。
+        border: solid ? null : Border.all(color: glass.border),
         boxShadow: glass.shadows,
       ),
       child: ClipRRect(
         borderRadius: r,
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(
-            sigmaX: BottomNavGlass.blurSigma,
-            sigmaY: BottomNavGlass.blurSigma,
-          ),
-          child: Stack(
-            children: [
-              Semantics(
-                label: semanticLabel,
-                container: true,
-                child: child,
-              ),
-              // 第 2 层描边 = **白色半透明光框线**（用户 2026-10-11 要求
-              // 「加白色半透明模拟光的框线」）。
-              //
-              // ⚠ **只画框线本身，不加外扩光晕**（用户 2026-10-11 二轮明确：
-              // 「我不要外扩光晕，我只要你修改框线」）。第一版在这里配了
-              // `BoxShadow(blurRadius: 6)` 想模拟「光糊在边上」，被否掉了 ——
-              // 那会让边缘发虚、看着像描边没对齐。现在就是一根干净的框线。
-              //
-              // ⚠ 为什么不直接把上面那条 `border` 调亮成白色：
-              // ① 浅色主题下白压白看不出来，轮廓会丢 —— 发丝线必须留着；
-              // ② 几何上，`BoxDecoration` 的 border 画在**背景之上、child 之下**，
-              //    而且**圆角 + 四边不同色会直接抛断言**
-              //    （`A borderRadius can only be given on borders with uniform colors`，实测踩过）。
-              //    这里改用「最上层盖一圈 `Border.all`」的 DecoratedBox，
-              //    走完整圆角描边（**四边同色**）、不碰那条断言，也压在所有内容之上。
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: r,
-                      border: Border.all(color: glass.borderLight),
-                    ),
-                  ),
+        child: solid
+            // ⚠ **完全不放 `BackdropFilter`**（而不是「放了但看不见」）：
+            // 在平台视图上它不只是无效，还会让这一块走额外的合成路径。
+            ? _withBorderLight(r, child)
+            : BackdropFilter(
+                filter: ui.ImageFilter.blur(
+                  sigmaX: BottomNavGlass.blurSigma,
+                  sigmaY: BottomNavGlass.blurSigma,
                 ),
+                child: _withBorderLight(r, child),
               ),
-            ],
+      ),
+    );
+  }
+
+  /// 内容 + 最上层那圈**白色半透明光框线**（用户 2026-10-11 要求）。
+  Widget _withBorderLight(BorderRadius r, Widget child) {
+    return Stack(
+      children: [
+        Semantics(label: semanticLabel, container: true, child: child),
+        // 第 2 层描边 = 光框线。
+        // ⚠ **只画框线本身，不加外扩光晕**（用户 2026-10-11 二轮明确：
+        // 「我不要外扩光晕，我只要你修改框线」）。第一版配了
+        // `BoxShadow(blurRadius: 6)` 想模拟「光糊在边上」，被否掉了 ——
+        // 那会让边缘发虚、看着像描边没对齐。
+        // ⚠ 不能改用 `BoxDecoration` 的 `border` 画它：`Border.paint` 有断言
+        // 「A borderRadius can only be given on borders with uniform colors」。
+        Positioned.fill(
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: r,
+                border: Border.all(color: glass.borderLight),
+              ),
+            ),
           ),
         ),
-      ),
+      ],
     );
   }
 }
@@ -327,12 +356,16 @@ class _PillBar extends StatelessWidget {
   const _PillBar({
     required this.items,
     required this.glass,
+    required this.solid,
     required this.activeId,
     required this.onTap,
   });
 
   final List<BottomNavItem> items;
   final BottomNavGlass glass;
+
+  /// 不透明模式（见 [BottomNavMaterial.solid]）—— 透传给 `_Glass`。
+  final bool solid;
   final String? activeId;
   final void Function(String id)? onTap;
 
@@ -354,6 +387,7 @@ class _PillBar extends StatelessWidget {
                     items.length;
           return _Glass(
             glass: glass,
+            solid: solid,
             radius: kBottomNavBarRadius,
             semanticLabel: '底部导航',
             child: Padding(
@@ -521,6 +555,7 @@ class _SideButton extends StatelessWidget {
   const _SideButton({
     required this.item,
     required this.glass,
+    required this.solid,
     required this.slot,
     required this.margin,
     required this.active,
@@ -530,6 +565,10 @@ class _SideButton extends StatelessWidget {
 
   final BottomNavItem? item;
   final BottomNavGlass glass;
+
+  /// 不透明模式（见 [BottomNavMaterial.solid]）—— 透传给 `_Glass`。
+  final bool solid;
+
   final String slot;
   final EdgeInsets margin;
   final bool active;
@@ -567,6 +606,7 @@ class _SideButton extends StatelessWidget {
               ignoring: !shown,
               child: _Glass(
                 glass: glass,
+                solid: solid,
                 radius: kBottomNavBarRadius,
                 semanticLabel: item?.label,
                 child: _SideButtonBody(
