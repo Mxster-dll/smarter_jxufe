@@ -126,26 +126,38 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                   ),
                   const SizedBox(width: 16),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '江西财经大学统一身份认证',
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.textBase(context),
-                          height: 1.2,
+                  // ⚠⚠ **必须包 `Flexible`**（2026-10-12 真机实测）：这一列原来是"按内容取宽"，
+                  // 22 号的「江西财经大学统一身份认证」约 264 宽，加上图标 50 + 缝 16 = 330，
+                  // 而手机上这张卡的可用宽只有 **304.4**（352dp 屏 − 页面左右内边距）
+                  // → `RenderFlex overflowed by 75 pixels on the right`
+                  // （截图里能看到右侧那条黄黑警示带与 `RIGHT OVERFLOWED BY 75 PIXEL`）。
+                  // 桌面窗口宽，撞不上这条；**手机才会**。
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '江西财经大学统一身份认证',
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.textBase(context),
+                            height: 1.2,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                      ),
-                      Text(
-                        'Jiangxi University of Finance and Economics',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textMuted(context),
+                        Text(
+                          'Jiangxi University of Finance and Economics',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.textMuted(context),
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ],
               ),

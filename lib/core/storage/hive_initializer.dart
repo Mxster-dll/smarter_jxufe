@@ -25,7 +25,27 @@ class HiveInitializer {
   static Future<void> init() => _init ??= _run();
 
   static Future<void> _run() async {
-    await Hive.initFlutter(resolveDataDir());
+    // ⚠⚠ **移动端不许传自定义目录**（2026-10-12 修 · 真机黑屏的真因）：
+    // [resolveDataDir] 那套是**为桌面写的** —— 它从「当前工作目录」逐级上溯找
+    // `pubspec.yaml` 来定位仓库根。PC 上 cwd 是仓库内，对；**Android 上 cwd 是 `/`**，
+    // 上溯自然找不到 pubspec，于是回落到 `'${Directory.current.path}/app_data'`
+    // ⇒ 路径成了 **`//app_data`**（根目录下），`Hive.initFlutter` 去建那个目录时：
+    //
+    //     FileSystemException: Creation failed, path = '//app_data'
+    //     (OS Error: Read-only file system, errno = 30)
+    //     #5 ThemeModeStore._load (features/settings/data/theme_prefs.dart:38)
+    //     #6 main (main.dart:235)
+    //
+    // 它发生在 `runApp` **之前** ⇒ **首帧根本没画出来 = 纯黑屏**（真机实测，
+    // 只有状态栏）。桌面完全不受影响（那条路径本来就是给桌面用的）。
+    //
+    // 正解：移动端**不传参数**，让 `Hive.initFlutter()` 用它自己的默认值
+    // （`getApplicationDocumentsDirectory()` = 应用私有目录，Android 上可写）。
+    if (Platform.isAndroid || Platform.isIOS) {
+      await Hive.initFlutter();
+    } else {
+      await Hive.initFlutter(resolveDataDir());
+    }
     _registerAdapters();
   }
 
