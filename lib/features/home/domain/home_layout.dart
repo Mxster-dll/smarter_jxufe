@@ -7,13 +7,16 @@
 /// 免得「什么宽度、什么平台用侧栏」散在 build 里各写一遍。
 library;
 
+import 'package:smarter_jxufe/features/home/domain/home_sidebar_side.dart';
+
 /// 主页布局形态。
 enum HomeLayout {
-  /// 图标磁贴铺满页面（手机端与窄窗口的唯一形态）。
+  /// 图标磁贴铺满页面（默认形态）。
   grid('宫格视图', '图标磁贴铺满页面，适合一览全部功能'),
 
-  /// 左侧固定导航栏 + 右侧数据区（仅电脑端宽窗口生效）。
-  sidebar('左侧导航栏', '左侧按分组列出全部服务，右侧显示数据一览');
+  /// 导航栏 + 内容区。**2026-10-11 起手机端也能用**：
+  /// 贴左右 = 抽屉盖在内容上、贴上下 = 与桌面同款的横置导轨。
+  sidebar('导航栏视图', '按分组列出全部服务，内容区显示数据一览');
 
   const HomeLayout(this.label, this.description);
 
@@ -54,14 +57,42 @@ const double homeSidebarWidth = 232;
 
 /// 是否采用左侧导航栏布局。
 ///
-/// 三个条件同时满足才用侧栏：用户在设置页选了侧栏、当前是桌面平台、
-/// 可用宽度 ≥ [homeSidebarMinWidth]。任一不满足 → 宫格（手机端永远宫格）。
+/// ## 口径（2026-10-11 改动 · 手机端抽屉那一轮）
+///
+/// 用户：「我希望**默认收起**，然后**位置可调**，当在**左右**时显示为**抽屉**，
+/// 在**上下**就像 PC 端一样显示；唯一的改变就是把展开按钮放到导航栏里」。
+///
+/// 于是这条判据**不再要求桌面平台**：
+///
+/// | 平台 | 条件 | 形态 |
+/// |---|---|---|
+/// | 桌面 | 选了侧栏 **且** 宽 ≥ [homeSidebarMinWidth] (600) | **内联**（挤占内容区，与改造前逐值一致） |
+/// | 手机 | 选了侧栏（**不看宽度**） | 贴左右 → **抽屉盖在内容上**；贴上下 → 与 PC 同款内联横轨 |
+///
+/// ⚠ 改动**只在手机侧**：桌面那三个条件一个字没变
+/// （`home_layout_test.dart` 里"桌面宽窗口才用侧栏"那几条照旧绿）。
+/// 600 那条线**只管 PC** —— 手机屏宽普遍 360~430，若也套这条线，
+/// 抽屉就永远出不来（等于白做）。
 bool homeUsesSidebarLayout({
   required HomeLayout layout,
   required bool desktop,
   required double width,
 }) =>
-    layout == HomeLayout.sidebar && desktop && width >= homeSidebarMinWidth;
+    layout == HomeLayout.sidebar &&
+    (desktop ? width >= homeSidebarMinWidth : true);
+
+/// 侧栏此刻该**盖在内容上**（手机端贴左右时的抽屉形态），而不是挤占内容区。
+///
+/// 用户口径见 [homeUsesSidebarLayout]：**只在手机 + 贴左右**时成立。
+/// 贴上下时"就像 PC 端一样显示"（内联横轨），所以这里返回 false。
+///
+/// ⚠ 单独抽成函数（而不是在 `home_screen` 里现算）：
+/// PC 与手机的分支判据只留这一处出处，将来加平板档位也只改这里。
+bool homeSidebarAsOverlay({
+  required HomeSidebarSide side,
+  required bool desktop,
+}) => !desktop && !side.isHorizontal;
+
 
 /// 平台名 → 是否桌面（windows / macOS / linux）。
 bool homeDesktopPlatform(String platformName) {

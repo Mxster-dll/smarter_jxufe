@@ -276,7 +276,17 @@ class HomeSidebarFooterRow extends StatelessWidget {
                         // ⚠ **图标钉在固定 y 上**（与目录行同一套：上面垫 [_hIconTopInset]），
                         // 这样固定区那两格的图标与目录行的图标**落在同一条线上**。
                         children: [
-                          const SizedBox(height: _hIconTopInset),
+                          // ⚠ **图标上那点垫高只在放得下时才加**（与下面"放不下就不画文字"
+                          // 同一套口径）：收起时那一格只有 40 高、内高 32，而
+                          // 「垫高 12 + 图标 18 + 缝 2」正好 32 —— 再加就顶破
+                          // （实测 `RenderFlex overflowed by 2.0 pixels`）。
+                          // 紧的时候**只留图标、居中**，这也是收起态该有的样子。
+                          if (h >=
+                              _hIconTopInset +
+                                  _hIconBoxSize +
+                                  _hIconGapSize +
+                                  _verticalLineHeight)
+                            const SizedBox(height: _hIconTopInset),
                           // ⚠ 图标位**就是图标自己的边长**（[_hIconBoxSize] = 18），
                           // 不再套竖置那个"给头像留的 30" —— 否则左右各白 6（用户：「很不贴」）。
                           SizedBox(
@@ -284,30 +294,41 @@ class HomeSidebarFooterRow extends StatelessWidget {
                             height: _hIconBoxSize,
                             child: Center(child: iconWidget),
                           ),
-                          const SizedBox(height: _hIconGapSize),
-                          Flexible(
-                            child: _VerticalLabel(
-                              text: label,
-                              // ⚠ 容量**由外面给**（同一份口径），别让本件自己再推一套
-                              rows: _horizontalCapacity(
-                                label.characters
-                                    .where((c) => c.trim().isNotEmpty)
-                                    .length,
-                              ).rows,
-                              cols: _horizontalCapacity(
-                                label.characters
-                                    .where((c) => c.trim().isNotEmpty)
-                                    .length,
-                              ).cols,
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                color: scheme.onSurface,
-                                fontWeight: selected
-                                    ? FontWeight.w600
-                                    : FontWeight.w400,
+                          // ⚠⚠ **放不下就别画文字**（2026-10-11 · 收起态实测
+                          // `RenderFlex overflowed by 4.0 pixels`，真凶就是这个 `Column`）：
+                          // 收起时那一格只给 40 高，扣掉图标上留白 12 + 图标 18 + 缝 2
+                          // 只剩 8，而一行字本身要 20 —— 画哪个字都溢出。
+                          // 口径与目录行 `_iconAndLabel` **完全同一套**（放不下只画图标）。
+                          if (h >=
+                              _hIconTopInset +
+                                  _hIconBoxSize +
+                                  _hIconGapSize +
+                                  _verticalLineHeight) ...[
+                            const SizedBox(height: _hIconGapSize),
+                            Flexible(
+                              child: _VerticalLabel(
+                                text: label,
+                                // ⚠ 容量**由外面给**（同一份口径），别让本件自己再推一套
+                                rows: _horizontalCapacity(
+                                  label.characters
+                                      .where((c) => c.trim().isNotEmpty)
+                                      .length,
+                                ).rows,
+                                cols: _horizontalCapacity(
+                                  label.characters
+                                      .where((c) => c.trim().isNotEmpty)
+                                      .length,
+                                ).cols,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  color: scheme.onSurface,
+                                  fontWeight: selected
+                                      ? FontWeight.w600
+                                      : FontWeight.w400,
+                                ),
                               ),
                             ),
-                          ),
+                          ],
                         ],
                       ),
                     );
@@ -604,6 +625,14 @@ class HomeSidebar extends StatefulWidget {
 
   /// 底部固定区单行行高（比服务行略高：头像外径 30）。
   static const double footerRowHeight = 46;
+
+  /// 手机端**抽屉**形态时这一栏的宽度（用户 2026-10-11：
+  /// 「手机端侧边栏**抽出来盖在内容区上方**」）。
+  ///
+  /// ⚠ 比桌面那个 232 略宽、但**不是随便拍的**：抽屉是"盖在内容上"的，
+  /// 还要**让开左边那一列 40 宽的窄轨**（用户要的"漏"），
+  /// 所以在 360 宽的手机上它正好盖住"窄轨右侧的绝大部分"，仍露一条内容作参照。
+  static const double overlayWidth = 300;
 
   /// 横置时**一格**固定区格子的宽 —— **只作兜底**，正常走
   /// [HomeSidebarFooterRow.computeHorizontalWidth]（按内容量）。

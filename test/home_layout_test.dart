@@ -3,11 +3,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_gap.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_style.dart';
 import 'package:smarter_jxufe/features/home/domain/home_layout.dart';
+import 'package:smarter_jxufe/features/home/domain/home_sidebar_side.dart';
 
 /// 主页布局判定守卫（第 1 条：电脑端主页可选宫格视图与左侧导航栏视图）。
 ///
-/// 判定集中在 [homeUsesSidebarLayout]：用户选了侧栏 **且** 桌面平台 **且**
-/// 宽度 ≥ [homeSidebarMinWidth] 才用侧栏，否则一律宫格（手机端永远宫格）。
+/// 判定集中在 [homeUsesSidebarLayout]：
+/// - **桌面**：用户选了侧栏 **且** 宽度 ≥ [homeSidebarMinWidth] 才用侧栏；
+/// - **手机**（2026-10-11 起）：选了侧栏**就用**（不看宽度）——
+///   用户原话「我希望默认收起，然后位置可调，当在左右时显示为抽屉，在上下就像 PC 端一样显示」。
+///   手机屏宽普遍 360~430，若也套 600 那条线，抽屉永远出不来。
 ///
 /// 卡片形态判定（用户 2026-10-09 二轮：「我希望 内容区一个卡片、侧栏一个卡片，然后
 /// 都是在设置了可选的。可以都不显示为卡片样式」）同在本文件：[HomeCardStyle]
@@ -42,20 +46,34 @@ void main() {
         ),
         isFalse,
       );
-    });
-
-    test('非桌面平台 → 宫格（手机端不出现侧栏）', () {
+      // 手机上同理：没选侧栏就没有侧栏。
       expect(
         homeUsesSidebarLayout(
-          layout: HomeLayout.sidebar,
+          layout: HomeLayout.grid,
           desktop: false,
-          width: 1600,
+          width: 400,
         ),
         isFalse,
       );
     });
 
-    test('窄于阈值 → 宫格', () {
+    test('★ 手机端（非桌面平台）：选了侧栏就用 —— **不受 600 那条线限制**', () {
+      // 2026-10-11 改口径（用户要手机端抽屉）。旧口径是"手机端永远宫格"，
+      // 与"贴左右时显示为抽屉"直接冲突 —— 那条已作废。
+      for (final w in [320.0, 400.0, 599.0, 1600.0]) {
+        expect(
+          homeUsesSidebarLayout(
+            layout: HomeLayout.sidebar,
+            desktop: false,
+            width: w,
+          ),
+          isTrue,
+          reason: '手机宽 $w 也要给侧栏（否则抽屉永远出不来）',
+        );
+      }
+    });
+
+    test('窄于阈值 → 宫格（**这条只管 PC**）', () {
       expect(
         homeUsesSidebarLayout(
           layout: HomeLayout.sidebar,
@@ -64,6 +82,37 @@ void main() {
         ),
         isFalse,
       );
+    });
+  });
+
+  group('homeSidebarAsOverlay（手机端左右 → 抽屉）', () {
+    test('★ 手机 + 贴左右 → 盖在内容上；其余一律内联', () {
+      // 用户 2026-10-11：「当在**左右**时，显示为**抽屉**，在**上下**就像 PC 端一样显示」。
+      expect(
+        homeSidebarAsOverlay(side: HomeSidebarSide.left, desktop: false),
+        isTrue,
+      );
+      expect(
+        homeSidebarAsOverlay(side: HomeSidebarSide.right, desktop: false),
+        isTrue,
+      );
+      expect(
+        homeSidebarAsOverlay(side: HomeSidebarSide.top, desktop: false),
+        isFalse,
+        reason: '贴上下时"就像 PC 端一样显示"= 内联横轨，不抽抽屉',
+      );
+      expect(
+        homeSidebarAsOverlay(side: HomeSidebarSide.bottom, desktop: false),
+        isFalse,
+      );
+      // PC 上**永远内联**（挤占内容区）—— 抽屉是手机端独有的形态。
+      for (final s in HomeSidebarSide.values) {
+        expect(
+          homeSidebarAsOverlay(side: s, desktop: true),
+          isFalse,
+          reason: 'PC 上不许变抽屉（${s.name}）',
+        );
+      }
     });
   });
 
