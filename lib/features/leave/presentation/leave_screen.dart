@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
+import 'package:smarter_jxufe/core/navigation/page_auto_refresh.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/section_title.dart';
 import 'package:smarter_jxufe/features/leave/data/providers/leave_providers.dart';
@@ -13,10 +14,11 @@ import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/design/settings_section.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 
-/// 「我的请假」：学生请假申请记录列表（只读，用户拍板本轮范围）。
+/// 「我的请假」：学生请假申请记录列表（只读）。
 ///
 /// 数据源 = 智慧江财小程序「学生请假」流程应用（金智 OA），需已配置平台
-/// GUID（与网费/校历共用同一配置）。发起请假本轮不做。
+/// GUID（与网费/校历共用同一配置）。2026-10-15 已用真实申请校准读取协议；
+/// 发起仍依赖当前 App 无法可靠取得的小程序 JWT 与动态流程上下文。
 class LeaveScreen extends ConsumerStatefulWidget {
   const LeaveScreen({super.key});
 
@@ -25,6 +27,34 @@ class LeaveScreen extends ConsumerStatefulWidget {
 }
 
 class _LeaveScreenState extends ConsumerState<LeaveScreen> {
+  late final PageAutoRefresher _autoRefresh = PageAutoRefresher(
+    onRefresh: _refreshIfLoaded,
+  );
+  DateTime? _updatedAt;
+
+  @override
+  void initState() {
+    super.initState();
+    _autoRefresh.start();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _autoRefresh.subscribeRoute(context);
+  }
+
+  @override
+  void dispose() {
+    _autoRefresh.dispose();
+    super.dispose();
+  }
+
+  void _refreshIfLoaded() {
+    if (!mounted) return;
+    invalidateIfLoaded(ref, leaveListProvider);
+  }
+
   Future<void> _refresh() async {
     ref.invalidate(leaveListProvider);
     await ref.read(leaveListProvider.future);
@@ -35,6 +65,15 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
     final scheme = Theme.of(context).colorScheme;
     final listAsync = ref.watch(leaveListProvider);
     final guid = ref.watch(platformGuidProvider).valueOrNull;
+    ref.listen(leaveListProvider, (previous, next) {
+      if (!next.hasValue ||
+          identical(previous?.valueOrNull, next.valueOrNull)) {
+        return;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _updatedAt = DateTime.now());
+      });
+    });
 
     return Scaffold(
       appBar: paneAppBar(
@@ -52,7 +91,12 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(24, 16, 24, 48),
           children: [
-            _buildSourceRow(context, scheme, guid),
+            _buildSourceRow(
+              context,
+              scheme,
+              guid,
+              refreshing: listAsync.isRefreshing,
+            ),
             const SizedBox(height: 12),
             ...listAsync.when(
               loading: () => const [
@@ -107,17 +151,26 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
   Widget _buildSourceRow(
     BuildContext context,
     ColorScheme scheme,
-    String? guid,
-  ) {
+    String? guid, {
+    required bool refreshing,
+  }) {
     return Row(
       children: [
         Icon(Icons.cloud_done_outlined, size: 16, color: scheme.primary),
         const SizedBox(width: 6),
-        Text(
-          '当前数据源：智慧江财请假流程',
-          style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
+        Expanded(
+          child: Text(
+            refreshing
+                ? '当前数据源：智慧江财请假流程 · 正在更新…'
+                : _updatedAt == null
+                ? '当前数据源：智慧江财请假流程'
+                : '当前数据源：智慧江财请假流程 · 更新于 ${_fmtClock(_updatedAt!)}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
+          ),
         ),
-        const Spacer(),
+        const SizedBox(width: 8),
         TextButton.icon(
           onPressed: _showGuidDialog,
           style: TextButton.styleFrom(
@@ -341,6 +394,11 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
   String _fmtTime(DateTime t) {
     String two(int v) => v.toString().padLeft(2, '0');
     return '${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
+  }
+
+  String _fmtClock(DateTime t) {
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${two(t.hour)}:${two(t.minute)}:${two(t.second)}';
   }
 
   // ---------- GUID 配置对话框（与网费页同款，共享 box） ----------

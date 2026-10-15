@@ -2,7 +2,9 @@
 ///
 /// 数据源为 wxcourse.jxufe.edu.cn 平台 interface 接口，鉴权 = 平台 GUID +
 /// bn 三参数签名（与校历/网费同款，见 wxcal_remote_datasource.bnSignedBody）。
-/// 仅实现「我的请假」记录列表 + 详情只读（用户拍板，发起留待后续）。
+///
+/// 2026-10-15 已用一次真实申请闭环校准列表、详情与审批协议。发起写接口
+/// 仍依赖智慧江财小程序 JWT 和动态流程上下文，当前模块继续保持只读。
 library;
 
 /// 请假列表行（getCurrentActHandProcessFlow · 我参与的流程）。
@@ -56,7 +58,7 @@ class LeaveListRecord {
   factory LeaveListRecord.fromJson(Map<String, dynamic> json) {
     return LeaveListRecord(
       instanceId: '${json['instance_id'] ?? json['id'] ?? ''}',
-      statusFlag: (json['status_flag'] as num?)?.toInt() ?? 100,
+      statusFlag: _toInt(json['status_flag']) ?? 100,
       defDescription: json['def_description']?.toString() ?? '',
       sequenceName: json['sequence_name']?.toString() ?? '',
       formTitle: _stripNamePrefix(
@@ -208,9 +210,13 @@ class LeaveDetailBundle {
   final List<LeaveApprovalStep> approvals;
 }
 
+int? _toInt(dynamic value) {
+  if (value is num) return value.toInt();
+  return int.tryParse(value?.toString() ?? '');
+}
+
 DateTime? _fromMs(dynamic v) {
-  if (v == null) return null;
-  final ms = int.tryParse('$v');
+  final ms = _toInt(v);
   if (ms == null || ms <= 0) return null;
   return DateTime.fromMillisecondsSinceEpoch(ms);
 }

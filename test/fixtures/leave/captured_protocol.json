@@ -1,0 +1,163 @@
+{
+  "provenance": "Synthetic fixture preserving the 2026-10-15 PC WeChat capture shape; contains no real identity, credential, date, phone, reason, or instance value.",
+  "listRequest": {
+    "callback": "callback",
+    "flag": "weixin",
+    "jsonpCallback": "callback",
+    "forwardUrl": "/management/workFlow/myParticipantFlows/list.htm",
+    "wxUsername": "2202500001",
+    "pageNo": 1,
+    "pageSize": 10,
+    "formKeys": "",
+    "startTime": "",
+    "endTime": "",
+    "statusFlag": "",
+    "type": 1,
+    "id": "",
+    "code": ""
+  },
+  "listResponse": {
+    "code": 1,
+    "message": "成功",
+    "result": {
+      "message": "",
+      "page": {
+        "pageNo": 1,
+        "pageSize": 10,
+        "totalCount": 2,
+        "result": [
+          {
+            "status_flag": 0,
+            "def_description": "学生请假申请流程",
+            "sequence_name": "班主任审核",
+            "form_keys": "同学甲-示例事假",
+            "id": "leave-row-001",
+            "end_time": null,
+            "start_time": 1760000000000,
+            "record_id": "leave-record-001",
+            "instance_id": "leave-instance-001",
+            "startor_dept_name": "示例学院",
+            "def_id": "applicationForLeave:1:1298232",
+            "startor_group_name": "本科生",
+            "cur_task_name": "班主任审核",
+            "startor_realname": "同学甲"
+          },
+          {
+            "status_flag": "100",
+            "def_description": "学生请假申请流程",
+            "sequence_name": "流程已结束",
+            "form_keys": "同学甲-示例病假",
+            "id": "leave-row-002",
+            "end_time": "1760172800000",
+            "start_time": "1759913600000",
+            "record_id": "leave-record-002",
+            "instance_id": "leave-instance-002",
+            "startor_dept_name": "示例学院",
+            "def_id": "applicationForLeave:1:1298232",
+            "startor_group_name": "本科生",
+            "cur_task_name": "流程已结束",
+            "startor_realname": "同学甲"
+          }
+        ]
+      },
+      "flowList": [],
+      "statusCode": "200"
+    }
+  },
+  "detailResponse": {
+    "code": 1,
+    "message": "成功",
+    "result": {
+      "result": {
+        "result": [
+          {
+            "instanceId": "leave-instance-001",
+            "id": "leave-detail-001",
+            "leave_status_name": "待审核",
+            "leave_type": "事假",
+            "leave_reason": "示例事由",
+            "leave_start": "2026-01-01",
+            "leave_end": "2026-01-02",
+            "leave_days": "2",
+            "apply_cnname": "同学甲",
+            "apply_username": "2202500001",
+            "apply_dept_name": "示例学院",
+            "class_name": "示例班",
+            "building_dormitory": "示例宿舍1栋101",
+            "leave_nanchang": "是",
+            "class_hours": "",
+            "my_phone": "13800000001",
+            "parent_phone": "13800000002",
+            "leave_file": "",
+            "create_date": "2026年01月01日",
+            "sex": "男"
+          }
+        ]
+      }
+    }
+  },
+  "approvalResponse": {
+    "code": 1,
+    "message": "成功",
+    "result": {
+      "statusCode": 200,
+      "hiList": [
+        {
+          "act_name": "学生申请请假",
+          "sequence_name": "交班主任审核",
+          "comment": "提交申请",
+          "assign_cnname": "同学甲",
+          "assign_dept_name": "示例学院",
+          "oper_time": 1760000000000
+        },
+        {
+          "act_name": "班主任审核",
+          "sequence_name": "交学院分团委审核",
+          "comment": "同意",
+          "assign_cnname": "老师甲",
+          "assign_dept_name": "示例学院",
+          "oper_time": "1760003600000"
+        }
+      ]
+    }
+  },
+  "submitRequestShape": {
+    "flowId": "96",
+    "nextOutNodeId": "flow_1",
+    "nextTaskNodeId": "usertask_1",
+    "curTaskNodeId": "startevent_1",
+    "forwardUrl": "/management/workFlow/instance/submitInstance.htm",
+    "defId": "applicationForLeave:1:1298232",
+    "formKeys": [
+      "apply_username",
+      "apply_cnname",
+      "sex",
+      "apply_dept_name",
+      "class_name",
+      "building_dormitory",
+      "my_phone",
+      "parent_phone",
+      "leave_type",
+      "class_hours",
+      "classHoursName",
+      "leave_file",
+      "leave_nanchang",
+      "leave_start",
+      "leave_end",
+      "leave_days",
+      "leave_reason",
+      "applyDeptCode",
+      "leave_promise"
+    ]
+  },
+  "submitResponse": {
+    "code": 1,
+    "message": "成功",
+    "result": {
+      "message": "操作成功",
+      "forwardUrl": "",
+      "userId": "synthetic-user",
+      "statusCode": 200
+    }
+  }
+}

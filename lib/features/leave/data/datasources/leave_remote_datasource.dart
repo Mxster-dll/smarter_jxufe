@@ -14,13 +14,16 @@ class LeaveApiException extends AppException {
 
 /// 「学生请假」记录数据源（智慧江财小程序 · 金智流程应用）。
 ///
-/// 实测链路（2026-09）：全部走 https://wxcourse.jxufe.edu.cn 的
-/// `/interface/api/interface/*` 聚合接口，请求体 = 业务参数 + 平台注入的
-/// username=平台 GUID + bn_timestamp/bn_nonce/bn_sign（复用
-/// [bnSignedBody]，与校历同款 MD5 签名）。无需 jwtToken/accessKey。
+/// 实测链路（2026-10-15）：只读查询全部走
+/// https://wxcourse.jxufe.edu.cn 的 `/interface/api/interface/*` 聚合接口，
+/// 请求体 = 业务参数 + 平台注入的 username=平台 GUID +
+/// bn_timestamp/bn_nonce/bn_sign（复用 [bnSignedBody]）。
+///
+/// 这里刻意只实现读取。真实发起写接口还需要智慧江财小程序 JWT、动态流程路由
+/// 与下一处理人；这些值不能从现有 App 登录态可靠推导。
 ///
 /// 调用方：
-/// - 列表：getCurrentActHandProcessFlow（我参与的流程，type 1 + id 120 + code 01）
+/// - 列表：getCurrentActHandProcessFlow（我参与的流程，type 1 + 空 id/code）
 /// - 详情：getApplicationForLeaveInfo（按 instanceId 取单条）
 /// - 审批：getHiProcessCommentsFlow（按 instanceId 取审批历史）
 class LeaveRemoteDataSource {
@@ -50,7 +53,7 @@ class LeaveRemoteDataSource {
     required String guid,
     required String wxUsername,
     int pageNo = 1,
-    int pageSize = 20,
+    int pageSize = 10,
   }) async {
     final body = bnSignedBody(
       guid: guid,
@@ -69,12 +72,16 @@ class LeaveRemoteDataSource {
         'endTime': '',
         'statusFlag': '',
         'type': 1,
-        'id': 120,
-        'code': '01',
+        // 2026-10-15 真抓包：列表入口不预选 flowListGroup，二者均为空。
+        // 写成旧静态勘察值 120/01 会改变服务端筛选语义。
+        'id': '',
+        'code': '',
       },
     );
-    final resp = await _dio.post<dynamic>('$_interface/getCurrentActHandProcessFlow',
-        data: body);
+    final resp = await _dio.post<dynamic>(
+      '$_interface/getCurrentActHandProcessFlow',
+      data: body,
+    );
     final root = _unwrap(resp);
     final page = root['page'];
     final rows = (page is Map ? page['result'] : null);
@@ -82,8 +89,9 @@ class LeaveRemoteDataSource {
     final out = <LeaveListRecord>[];
     for (final r in rows) {
       if (r is Map) {
-        out.add(LeaveListRecord.fromJson(
-            r.map((k, v) => MapEntry(k.toString(), v))));
+        out.add(
+          LeaveListRecord.fromJson(r.map((k, v) => MapEntry(k.toString(), v))),
+        );
       }
     }
     // 进行中的流程优先，其次按开始时间倒序。
@@ -116,15 +124,13 @@ class LeaveRemoteDataSource {
       },
     );
     final resp = await _dio.post<dynamic>(
-        '$_interface/getApplicationForLeaveInfo',
-        data: body);
-    final data = _asMap(resp.data);
-    final code = data['code'];
-    if (code != 1 && code != '1') {
-      throw LeaveApiException('请假详情查询失败：${_msg(data, 'code $code')}');
-    }
-    // 三重嵌套：result.result.result[0]
-    final rows = data['result']?['result']?['result'];
+      '$_interface/getApplicationForLeaveInfo',
+      data: body,
+    );
+    final root = _unwrap(resp, operation: '请假详情查询');
+    // 三重嵌套：响应.result.result.result[0]；_unwrap 已拆掉第一层。
+    final inner = _mapOrNull(root['result']);
+    final rows = inner?['result'];
     if (rows is! List || rows.isEmpty) {
       throw const LeaveApiException('请假详情为空（记录不存在或无权查看）');
     }
@@ -133,7 +139,8 @@ class LeaveRemoteDataSource {
       throw const LeaveApiException('请假详情响应格式异常');
     }
     return LeaveDetailInfo.fromJson(
-        row.map((k, v) => MapEntry(k.toString(), v)));
+      row.map((k, v) => MapEntry(k.toString(), v)),
+    );
   }
 
   /// 审批历史。
@@ -150,28 +157,27 @@ class LeaveRemoteDataSource {
         'callback': _callback,
         'flag': _flagCommon,
         'jsonpCallback': 'callback',
-        'forwardUrl':
-            '/management/workFlow/pageModule/dispActHistInfo.htm',
+        'forwardUrl': '/management/workFlow/pageModule/dispActHistInfo.htm',
         'defId': _defId,
         'wxUsername': wxUsername,
         'instanceId': instanceId,
       },
     );
     final resp = await _dio.post<dynamic>(
-        '$_interface/getHiProcessCommentsFlow',
-        data: body);
-    final data = _asMap(resp.data);
-    final code = data['code'];
-    if (code != 1 && code != '1') {
-      throw LeaveApiException('审批记录查询失败：${_msg(data, 'code $code')}');
-    }
-    final list = data['result']?['hiList'];
+      '$_interface/getHiProcessCommentsFlow',
+      data: body,
+    );
+    final root = _unwrap(resp, operation: '审批记录查询');
+    final list = root['hiList'];
     if (list is! List) return const [];
     final out = <LeaveApprovalStep>[];
     for (final r in list) {
       if (r is Map) {
-        out.add(LeaveApprovalStep.fromJson(
-            r.map((k, v) => MapEntry(k.toString(), v))));
+        out.add(
+          LeaveApprovalStep.fromJson(
+            r.map((k, v) => MapEntry(k.toString(), v)),
+          ),
+        );
       }
     }
     out.sort((a, b) {
@@ -183,28 +189,35 @@ class LeaveRemoteDataSource {
     return out;
   }
 
-  /// 校验 code==1 / statusCode==200 并返回 result 体（列表接口）。
-  Map<String, dynamic> _unwrap(Response<dynamic> resp) {
+  /// 校验外层 code==1 与内层 statusCode==200，并返回第一层 result。
+  Map<String, dynamic> _unwrap(
+    Response<dynamic> resp, {
+    String operation = '请假接口',
+  }) {
     final data = _asMap(resp.data);
     final code = data['code'];
     if (code != 1 && code != '1') {
-      throw LeaveApiException('请假接口返回异常：${_msg(data, 'code $code')}');
+      throw LeaveApiException('$operation失败：${_msg(data, 'code $code')}');
     }
-    final result = data['result'];
-    if (result is! Map) {
-      throw const LeaveApiException('请假接口响应缺少 result');
+    final result = _mapOrNull(data['result']);
+    if (result == null) {
+      throw LeaveApiException('$operation失败：响应缺少 result');
     }
     final statusCode = result['statusCode'];
     if (statusCode != null && statusCode != 200 && statusCode != '200') {
-      throw LeaveApiException('请假接口返回状态异常：$statusCode');
+      throw LeaveApiException('$operation失败：statusCode $statusCode');
     }
-    return result.map((k, v) => MapEntry(k.toString(), v));
+    return result;
+  }
+
+  Map<String, dynamic>? _mapOrNull(dynamic data) {
+    if (data is! Map) return null;
+    return data.map((k, v) => MapEntry(k.toString(), v));
   }
 
   Map<String, dynamic> _asMap(dynamic data) {
-    if (data is Map) {
-      return data.map((k, v) => MapEntry(k.toString(), v));
-    }
+    final mapped = _mapOrNull(data);
+    if (mapped != null) return mapped;
     if (data is String && data.isNotEmpty) {
       try {
         final decoded = jsonDecode(data);
