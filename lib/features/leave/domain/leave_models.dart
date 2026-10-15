@@ -3,8 +3,8 @@
 /// 数据源为 wxcourse.jxufe.edu.cn 平台 interface 接口，鉴权 = 平台 GUID +
 /// bn 三参数签名（与校历/网费同款，见 wxcal_remote_datasource.bnSignedBody）。
 ///
-/// 2026-10-15 已用一次真实申请闭环校准列表、详情与审批协议。发起写接口
-/// 仍依赖智慧江财小程序 JWT 和动态流程上下文，当前模块继续保持只读。
+/// 2026-10-15 已用一次真实申请闭环校准列表、详情与审批协议。本文件只放
+/// 读取模型；原生发起的流程会话与草稿模型见 `leave_application.dart`。
 library;
 
 /// 请假列表行（getCurrentActHandProcessFlow · 我参与的流程）。

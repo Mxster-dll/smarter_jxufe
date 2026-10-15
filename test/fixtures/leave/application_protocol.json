@@ -1,0 +1,80 @@
+{
+  "permission": {
+    "code": 1,
+    "message": "成功",
+    "result": {
+      "isHave": true,
+      "statusCode": "200",
+      "message": "",
+      "userId": "synthetic-user"
+    }
+  },
+  "flowUser": {
+    "code": 1,
+    "message": "成功",
+    "result": {
+      "PersonalInfo": {
+        "username": "2202500001",
+        "cnname": "同学甲",
+        "organName": "示例学院",
+        "departmentName": "示例学院下属部门",
+        "mobile": "13800000001"
+      },
+      "userDeptCode": "1143",
+      "userId": "synthetic-user",
+      "statusCode": "200",
+      "message": ""
+    }
+  },
+  "applyNew": {
+    "code": 1,
+    "message": "成功",
+    "result": {
+      "userId": "synthetic-user",
+      "taskMap": {},
+      "nextRouteList": [
+        {
+          "sf": {"id": "flow_1", "name": "交班主任审核"},
+          "fn": {"id": "usertask_1", "name": "班主任审核"},
+          "selectotParaMap": {
+            "processVarName": "aaa",
+            "selType": "radio",
+            "url": "https://wxcourse.jxufe.cn/interface/api/interface/getHeadTeacher"
+          }
+        }
+      ],
+      "statusCode": "200",
+      "message": ""
+    }
+  },
+  "selector": {
+    "code": 1,
+    "message": "成功",
+    "result": {
+      "page": {
+        "pageNo": 1,
+        "pageSize": 20,
+        "totalCount": 1,
+        "result": [
+          {
+            "nextUsername": "teacher001",
+            "nextCnname": "老师甲",
+            "ROWNUM_": 1
+          }
+        ]
+      },
+      "statusCode": "200",
+      "message": ""
+    }
+  },
+  "submit": {
+    "code": 1,
+    "message": "成功",
+    "result": {
+      "message": "操作成功",
+      "forwardUrl": "",
+      "userId": "synthetic-user",
+      "statusCode": 200
+    }
+  }
+}

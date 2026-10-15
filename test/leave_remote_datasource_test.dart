@@ -161,7 +161,7 @@ void main() {
       );
     });
 
-    test('写接口证据只固化协议，不在 App 中暴露未经验证的提交入口', () {
+    test('真提交证据固定流程路由、表单字段与成功判据', () {
       final shape = fixture['submitRequestShape'] as Map<String, dynamic>;
       final response = fixture['submitResponse'] as Map<String, dynamic>;
       final result = response['result'] as Map<String, dynamic>;

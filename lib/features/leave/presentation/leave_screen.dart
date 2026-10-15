@@ -7,6 +7,7 @@ import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/section_title.dart';
 import 'package:smarter_jxufe/features/leave/data/providers/leave_providers.dart';
 import 'package:smarter_jxufe/features/leave/domain/leave_models.dart';
+import 'package:smarter_jxufe/features/leave/presentation/leave_application_screen.dart';
 import 'package:smarter_jxufe/features/leave/presentation/leave_detail_screen.dart';
 import 'package:smarter_jxufe/features/platform_guid/presentation/guid_guide_screen.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
@@ -14,11 +15,11 @@ import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/design/settings_section.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 
-/// 「我的请假」：学生请假申请记录列表（只读）。
+/// 学生请假：原生发起入口 + 申请记录列表。
 ///
 /// 数据源 = 智慧江财小程序「学生请假」流程应用（金智 OA），需已配置平台
-/// GUID（与网费/校历共用同一配置）。2026-10-15 已用真实申请校准读取协议；
-/// 发起仍依赖当前 App 无法可靠取得的小程序 JWT 与动态流程上下文。
+/// GUID（与网费/校历共用同一配置）。2026-10-15 用真实申请校准提交协议，
+/// 并只读验证空 JWT 下的流程准备与班主任 selector 均可用。
 class LeaveScreen extends ConsumerStatefulWidget {
   const LeaveScreen({super.key});
 
@@ -98,6 +99,13 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
               refreshing: listAsync.isRefreshing,
             ),
             const SizedBox(height: 12),
+            FilledButton.icon(
+              key: const Key('leaveStartApplication'),
+              onPressed: _openApplication,
+              icon: const Icon(Icons.add_outlined),
+              label: const Text('发起请假'),
+            ),
+            const SizedBox(height: 16),
             ...listAsync.when(
               loading: () => const [
                 Padding(
@@ -143,6 +151,17 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  Future<void> _openApplication() async {
+    final submitted = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => const LeaveApplicationScreen()),
+    );
+    if (submitted != true || !mounted) return;
+    ref.invalidate(leaveListProvider);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('请假申请已提交，正在刷新记录')),
     );
   }
 
