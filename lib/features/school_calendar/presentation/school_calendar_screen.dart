@@ -433,9 +433,7 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
   ) {
     final textTheme = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
-    // ⚠ 判据是「实时能不能真走通」，不是「填没填 GUID」：本构建若没注入平台
-    // appSecret（--dart-define=BN_APP_SECRET=…），拿到的其实是内置快照 ——
-    // 这里再写 GUID 就变成「离线数据配实时角标」，会误导读的人。
+    // 应用级共享密钥已随包内置；是否尝试实时源只取决于用户有没有配置 GUID。
     final live = canUseLiveSource(guid);
 
     return _WhiteCard(

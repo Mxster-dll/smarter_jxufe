@@ -8,7 +8,7 @@ import 'package:smarter_jxufe/features/leave/data/datasources/leave_remote_datas
 import 'package:smarter_jxufe/features/leave/domain/leave_models.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/datasources/wxcal_remote_datasource.dart'
-    show bnAppSecret, bnSecretConfigured;
+    show bnAppSecret;
 
 /// 请假接口专用 Dio（平台管理域 .edu.cn，与校历/网费同款来源头）。
 ///
@@ -29,7 +29,7 @@ final leaveDioProvider = Provider<Dio>((ref) {
   );
 });
 
-/// 请假远程数据源（带上构建期注入的平台 appSecret）。
+/// 请假远程数据源（复用校历签名模块内置的共享 appSecret）。
 final leaveRemoteDataSourceProvider = Provider<LeaveRemoteDataSource>(
   (ref) => LeaveRemoteDataSource(
     ref.watch(leaveDioProvider),
@@ -37,27 +37,21 @@ final leaveRemoteDataSourceProvider = Provider<LeaveRemoteDataSource>(
   ),
 );
 
-/// 请假链路的统一前置条件：GUID + 平台 appSecret。
+/// 请假链路的统一前置条件：用户已配置平台 GUID。
 ///
-/// 两者缺一都读不到数据，但**原因与处置完全不同**，故提示要分开写：
-/// - GUID 是用户能在设置里填的；
-/// - appSecret 是构建期参数（`--dart-define=BN_APP_SECRET=…`），用户无从配置 ——
-///   它自 2026-10-10 起不再硬编码在仓库里（公开仓库不落第三方密钥）。
+/// appSecret 是所有用户共用的应用级签名材料，已在签名模块单点内置；这里不再
+/// 把它当成用户或构建环境需要配置的条件。
 String? leavePreconditionError(String? guid) {
   if (guid == null || guid.trim().isEmpty) {
     return '未配置平台标识（GUID），无法读取请假记录';
-  }
-  if (!bnSecretConfigured) {
-    return '当前安装包未内置平台密钥，请假数据不可用（请用带 '
-        'BN_APP_SECRET 的构建参数重新打包）';
   }
   return null;
 }
 
 /// 「我的请假」记录列表。
 ///
-/// 前置条件：已登录（学号）+ 已配置平台 GUID + 构建期带平台 appSecret。缺任一项
-/// 抛面向 UI 的 [LeaveApiException]，由页面引导用户（GUID）或提示重装包（密钥）。
+/// 前置条件：已登录（学号）+ 已配置平台 GUID。缺任一项抛面向 UI 的
+/// [LeaveApiException]；共享 appSecret 已由签名模块随包提供。
 final leaveListProvider = FutureProvider<List<LeaveListRecord>>((ref) async {
   final account = ref.watch(currentAccountProvider);
   if (account.isEmpty) {

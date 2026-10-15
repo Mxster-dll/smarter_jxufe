@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:smarter_jxufe/features/leave/data/datasources/leave_remote_datasource.dart';
+import 'package:smarter_jxufe/features/leave/data/providers/leave_providers.dart';
 
 class _FixtureAdapter implements HttpClientAdapter {
   _FixtureAdapter(this.responses);
@@ -54,6 +55,15 @@ void main() {
   final fixture = _fixture();
 
   group('真实抓包协议回放（2026-10-15，全部为合成值）', () {
+    test('共享签名密钥已随包内置，有效 GUID 不再报构建缺密钥', () {
+      expect(leavePreconditionError(null), contains('未配置平台标识'));
+      expect(leavePreconditionError('   '), contains('未配置平台标识'));
+      expect(
+        leavePreconditionError('00000000-0000-4000-8000-000000000000'),
+        isNull,
+      );
+    });
+
     test('列表请求使用真实 pageSize=10、空 id/code，并解析数字字符串', () async {
       final adapter = _FixtureAdapter(<String, dynamic>{
         '/interface/api/interface/getCurrentActHandProcessFlow':

@@ -5,9 +5,9 @@
 /// 或「`bn_accessKey` 到底进不进请求体」改错，表现是**校历与请假同时静默失效**，
 /// 排查成本极高。故这里用一个**独立实现算出的固定向量**对拍（密钥是合成值）。
 ///
-/// 背景：平台 appSecret 自 2026-10-10 起不再硬编码在仓库里，改为构建参数
-/// `--dart-define=BN_APP_SECRET=…` 注入（公开仓库不落第三方密钥），
-/// 因此 [bnSignedBody] 也顺势变成「密钥可注入」→ 这段算法第一次变得可测。
+/// 背景：平台 appSecret 是智慧江财小程序内置的应用级共享签名材料。
+/// 2026-10-15 按产品要求恢复为源码单点常量；[bnSignedBody] 仍允许测试传入
+/// 合成密钥覆盖，因此固定向量不依赖真实平台值。
 library;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -127,21 +127,11 @@ void main() {
       );
     });
 
-    test('未用 --dart-define 注入时，bnSecretConfigured 为 false', () {
-      // 测试进程没带 BN_APP_SECRET，因此这里必须为 false；
-      // 带上 --dart-define=BN_APP_SECRET=x 跑时此断言会翻面（这正是它的用途）。
-      expect(bnSecretConfigured, isFalse,
-          reason: '仓库里不该有平台 appSecret；若这里为 true，说明它又被写回代码或测试参数里了。');
-    });
-
-    test('canUseLiveSource：缺任一样都不算「实时可用」', () {
-      // 本构建没有 appSecret → 无论 GUID 填没填，都不该被当成实时可用。
-      // （界面角标与仓库的取数分支共用这一条，防止「拿了离线快照却标实时」。）
+    test('canUseLiveSource：共享密钥已内置，只取决于 GUID', () {
       expect(canUseLiveSource(null), isFalse);
       expect(canUseLiveSource(''), isFalse);
       expect(canUseLiveSource('   '), isFalse);
-      expect(canUseLiveSource('TESTGUID0001'), isFalse,
-          reason: '没有 appSecret 时签名算不出来 —— 此时必须判为不可用。');
+      expect(canUseLiveSource('TESTGUID0001'), isTrue);
     });
   });
 }

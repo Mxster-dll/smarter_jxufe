@@ -31,10 +31,9 @@ class LeaveRemoteDataSource {
 
   final Dio _dio;
 
-  /// 平台 appSecret（不传则用构建参数 `BN_APP_SECRET`，见校历数据源文件头）。
+  /// 平台 appSecret（不传则使用签名模块内置的共享 [bnAppSecret]）。
   ///
-  /// 与校历共用同一套 bn 签名，因此**同一个密钥**；它不再硬编码在仓库里，
-  /// 缺了就会在 [bnSignedBody] 当场抛错（调用方应据此回退/提示）。
+  /// 与校历共用同一套 bn 签名和同一个应用级密钥；测试可传入合成值覆盖。
   final String? secret;
 
   static const String _host = 'https://wxcourse.jxufe.edu.cn';

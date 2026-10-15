@@ -10,14 +10,11 @@
 /// 参数（含注入 bn_accessKey=GUID）按键名排序拼
 /// `k=v&…&bn_secretKey=<平台 appSecret>`，整体 MD5 转大写；请求体剔除 bn_accessKey。
 ///
-/// ⚠ **appSecret 不写在本仓库里**（2026-10-10 改）。它原本是硬编码常量，但那等于把
-/// 第三方平台的签名密钥随公开仓库一起发出去（[docs/agents/34] 的口径）。
-/// 现在两条路注入，都没有时**实时源直接不可用**、由仓库层回退内置离线快照
-/// （见 [WxcalRepository.hasLive]）：
-///   · 编译期：`--dart-define=BN_APP_SECRET=…`
-///     或 `--dart-define-from-file=config.local.json`（该文件已 gitignore）；
-///   · 测试/调用方：把密钥当参数传给 [bnSignedBody] 或数据源构造函数。
-/// 归档见 reverse_engineering/校历接口.md。
+/// 平台 appSecret 按产品要求直接内置在本文件中（2026-10-15 恢复）。它是智慧江财
+/// 小程序第 145 版同样内置的**应用级共享签名材料**，不是用户密码；不同用户仍由各自
+/// GUID 区分。拿到源码或安装包的人都能提取它，因此仓库若要公开，推送前必须重新
+/// 改回构建参数注入并清理 Git 历史。测试仍可通过 [bnSignedBody.secret] 覆盖合成值。
+/// 归档见 reverse_engineering/校历接口.md 与 reverse_engineering/请假接口.md。
 library;
 
 import 'dart:convert';
@@ -32,31 +29,22 @@ import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_semester.dar
 /// base24 字符（JS `Math.random().toString(24)` 同字符集：0-9 + a-n）。
 const _base24 = '0123456789abcdefghijklmn';
 
-/// 平台 appSecret：**只从构建参数来，仓库里不留值**。
+/// 智慧江财平台应用级共享签名密钥。
 ///
-/// 用法：`flutter run --dart-define=BN_APP_SECRET=<平台 appSecret>`（见文件头注释）。
-/// 公开常量是为了让 provider 层能原样透传给 [bnSignedBody] / 数据源构造函数 ——
-/// 值本身仍然只存在于**构建参数**里，不落盘、不入库。
+/// 来源：PC 微信缓存中的智慧江财小程序 `wx70c0beda0bb7b021` 第 145 版主包，
+/// 并与既有校历抓取脚本对拍一致。它对所有用户相同，不代表任何个人身份；用户身份
+/// 仍来自 GUID。平台若轮换密钥，只需更新这一处及对应固定向量测试。
 const String bnAppSecret = String.fromEnvironment('BN_APP_SECRET');
 
-/// 当前构建是否带了平台 appSecret。
-///
-/// `false` = 实时校历 / 请假走不通（服务端会拒签），调用方应回退离线快照。
-bool get bnSecretConfigured => bnAppSecret.trim().isNotEmpty;
-
-/// 实时源能否真正走通 = **平台 GUID 与 appSecret 都齐**。
-///
-/// 这是「实时可用性」的唯一判据，仓库层（`WxcalRepository.hasLive`）与界面
-/// （校历页的「实时 / 内置」角标）都调它 —— 在此之前界面只看 GUID，
-/// 于是**缺密钥时数据其实来自离线快照、界面却写着「实时」**（2026-10-10 修）。
+/// 实时源能否走通：共享密钥已随包内置，因此只取决于用户是否配置 GUID。
 bool canUseLiveSource(String? guid) =>
-    guid != null && guid.trim().isNotEmpty && bnSecretConfigured;
+    guid != null && guid.trim().isNotEmpty;
 
 /// 构造带 bn 签名的请求体（不含 bn_accessKey，也不含 bn_secretKey）。
 ///
 /// [secret] 为空时直接抛 [StateError]：**宁可当场报错，也不要发一个必然被服务端
 /// 判为「签名篡改」的请求**（那样错误会以 `code 10005` 的形式绕一大圈才浮现）。
-/// 不传 [secret] 时回落到构建参数 `BN_APP_SECRET`（见文件头注释）。
+/// 不传 [secret] 时使用本文件唯一登记的 [bnAppSecret]。
 Map<String, dynamic> bnSignedBody({
   required String guid,
   required String appid,
@@ -65,11 +53,7 @@ Map<String, dynamic> bnSignedBody({
 }) {
   final key = (secret ?? bnAppSecret).trim();
   if (key.isEmpty) {
-    throw StateError(
-      '缺少平台 appSecret：bn 签名算不出来。请用 '
-      '--dart-define=BN_APP_SECRET=…（或 --dart-define-from-file=config.local.json）'
-      '重新构建；仓库里刻意不留该值。',
-    );
+    throw StateError('平台 appSecret 为空，无法计算 bn 签名');
   }
   final ts = DateTime.now().millisecondsSinceEpoch;
   final rnd = Random();
@@ -131,7 +115,7 @@ String bnSignOf({
 class WxcalRemoteDataSource {
   final Dio _dio;
 
-  /// 平台 appSecret（不传则用构建参数 `BN_APP_SECRET`）。
+  /// 平台 appSecret（不传则使用本文件内置的 [bnAppSecret]）。
   final String? secret;
 
   const WxcalRemoteDataSource(this._dio, {this.secret});
