@@ -244,6 +244,10 @@ class _MonthGrid extends StatelessWidget {
     final disabled =
         date.isBefore(_day(firstDate)) || date.isAfter(_day(lastDate));
     final selected = !date.isBefore(start) && !date.isAfter(end);
+    final isStart = date == start;
+    final isEnd = date == end;
+    final roundLeft = isStart || date.weekday == DateTime.monday;
+    final roundRight = isEnd || date.weekday == DateTime.sunday;
     final scheme = Theme.of(context).colorScheme;
     return Semantics(
       button: true,
@@ -251,14 +255,19 @@ class _MonthGrid extends StatelessWidget {
       label: '${date.year}年${date.month}月${date.day}日',
       child: InkWell(
         onTap: disabled ? null : () => onSelected(date),
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.horizontal(
+          left: roundLeft ? const Radius.circular(8) : Radius.zero,
+          right: roundRight ? const Radius.circular(8) : Radius.zero,
+        ),
         child: Container(
           height: 44,
           alignment: Alignment.center,
-          margin: const EdgeInsets.symmetric(vertical: 2),
           decoration: BoxDecoration(
             color: selected ? scheme.primary : null,
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.horizontal(
+              left: roundLeft ? const Radius.circular(8) : Radius.zero,
+              right: roundRight ? const Radius.circular(8) : Radius.zero,
+            ),
           ),
           child: Text(
             '$number',

@@ -156,7 +156,11 @@ class LeaveDraft {
     if (className.trim().isEmpty) errors.add('请填写班级');
     if (dormitory.trim().isEmpty) errors.add('请填写宿舍');
     if (!_phonePattern.hasMatch(phone.trim())) errors.add('请填写正确的本人手机号');
-    if (!_phonePattern.hasMatch(parentPhone.trim())) errors.add('请填写正确的家长手机号');
+    // 官方表单可能返回“联系人+手机号 / 联系人+手机号”的组合串；至少含一枚
+    // 合法手机号即可，提交时保留原串，不能为了校验丢掉第二联系人。
+    if (!_phonePattern.hasMatch(parentPhone.trim())) {
+      errors.add('请填写正确的家长联系电话');
+    }
     if (end.isBefore(DateTime(start.year, start.month, start.day))) {
       errors.add('结束日期不能早于开始日期');
     }
@@ -179,4 +183,4 @@ class LeaveSubmissionReceipt {
   final String message;
 }
 
-final RegExp _phonePattern = RegExp(r'^1[3-9]\d{9}$');
+final RegExp _phonePattern = RegExp(r'1[3-9]\d{9}');

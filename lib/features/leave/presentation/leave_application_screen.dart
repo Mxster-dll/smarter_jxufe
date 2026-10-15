@@ -211,22 +211,24 @@ class _LeaveApplicationScreenState
                 children: [
                   Text('请假信息', style: Theme.of(context).textTheme.titleSmall),
                   const SizedBox(height: 14),
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final width = (constraints.maxWidth - 10) / 2;
-                      return Wrap(
-                        spacing: 10,
-                        runSpacing: 10,
-                        children: [
-                          for (final type in LeaveApplicationType.values)
-                            SizedBox(
-                              width: width,
-                              height: 48,
-                              child: _typeButton(type),
+                  Row(
+                    children: [
+                      for (
+                        var index = 0;
+                        index < LeaveApplicationType.values.length;
+                        index++
+                      ) ...[
+                        if (index > 0) const SizedBox(width: 6),
+                        Expanded(
+                          child: SizedBox(
+                            height: 46,
+                            child: _typeButton(
+                              LeaveApplicationType.values[index],
                             ),
-                        ],
-                      );
-                    },
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                   const SizedBox(height: 16),
                   if (_type == LeaveApplicationType.classLeave) ...[
@@ -342,19 +344,36 @@ class _LeaveApplicationScreenState
       LeaveApplicationType.classLeave => Icons.school_outlined,
       LeaveApplicationType.epidemicArea => Icons.location_off_outlined,
     };
+    final child = FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16),
+          const SizedBox(width: 4),
+          Text(type.label, style: const TextStyle(fontSize: 12)),
+        ],
+      ),
+    );
+    final style = ButtonStyle(
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: 4),
+      ),
+      visualDensity: VisualDensity.compact,
+    );
     if (selected) {
-      return FilledButton.icon(
+      return FilledButton(
         key: Key('leaveType${type.name}'),
+        style: style,
         onPressed: () => setState(() => _type = type),
-        icon: Icon(icon, size: 18),
-        label: Text(type.label),
+        child: child,
       );
     }
-    return OutlinedButton.icon(
+    return OutlinedButton(
       key: Key('leaveType${type.name}'),
+      style: style,
       onPressed: () => setState(() => _type = type),
-      icon: Icon(icon, size: 18),
-      label: Text(type.label),
+      child: child,
     );
   }
 
@@ -550,9 +569,39 @@ class _LeaveApplicationScreenState
                     ),
                   ),
                 if (compressed != null) ...[
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 360),
-                    child: Image.memory(compressed!.bytes, fit: BoxFit.contain),
+                  Semantics(
+                    button: true,
+                    label: '点击查看压缩后大图',
+                    child: InkWell(
+                      key: const Key('leaveCompressedPreview'),
+                      onTap: () => _showLargeImagePreview(
+                        context,
+                        compressed!.bytes,
+                        title: '压缩后材料预览',
+                      ),
+                      borderRadius: BorderRadius.circular(6),
+                      child: Stack(
+                        alignment: Alignment.bottomRight,
+                        children: [
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxHeight: 360),
+                            child: Image.memory(
+                              compressed!.bytes,
+                              fit: BoxFit.contain,
+                            ),
+                          ),
+                          Container(
+                            margin: const EdgeInsets.all(8),
+                            padding: const EdgeInsets.all(5),
+                            decoration: BoxDecoration(
+                              color: Theme.of(context).colorScheme.surface,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: const Icon(Icons.zoom_in, size: 18),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 10),
                   Text(
@@ -619,6 +668,39 @@ class _LeaveApplicationScreenState
       ),
     );
   }
+
+  Future<void> _showLargeImagePreview(
+    BuildContext dialogContext,
+    Uint8List bytes, {
+    required String title,
+  }) => showDialog<void>(
+    context: dialogContext,
+    builder: (previewContext) => Dialog(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 960, maxHeight: 760),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: Text(title),
+              trailing: IconButton(
+                tooltip: '关闭预览',
+                onPressed: () => Navigator.of(previewContext).pop(),
+                icon: const Icon(Icons.close),
+              ),
+            ),
+            Flexible(
+              child: InteractiveViewer(
+                minScale: 0.8,
+                maxScale: 4,
+                child: Image.memory(bytes, fit: BoxFit.contain),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 
   Future<void> _previewMaterial(LeaveApplicationSession session) async {
     final material = _material;

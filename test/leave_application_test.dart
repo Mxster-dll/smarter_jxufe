@@ -409,6 +409,23 @@ void main() {
       expect(invalid.validate(), contains('结束日期不能早于开始日期'));
     });
 
+    test('官方家长联系电话可包含多联系人，只要至少含一个合法手机号', () {
+      final draft = LeaveDraft(
+        type: LeaveApplicationType.personal,
+        sex: '男',
+        className: '示例班',
+        dormitory: '示例宿舍',
+        phone: '13800000001',
+        parentPhone: '父亲 13800000002 / 母亲 13800000003',
+        leavesNanchang: false,
+        start: DateTime(2026, 1, 1),
+        end: DateTime(2026, 1, 1),
+        reason: '示例事由',
+        promised: true,
+      );
+      expect(draft.validate(), isNot(contains('请填写正确的家长联系电话')));
+    });
+
     test('未勾选承诺会拒绝', () {
       expect(_validDraft(promised: false).validate(), contains('请阅读并勾选请假承诺'));
     });
@@ -508,6 +525,18 @@ void main() {
         contains('color: selected ? scheme.primary : null'),
       );
       expect(calendarSource, contains('? scheme.onPrimary'));
+      expect(
+        calendarSource,
+        isNot(contains("margin: const EdgeInsets.symmetric(vertical: 2)")),
+      );
+      expect(
+        calendarSource,
+        contains('left: roundLeft ? const Radius.circular(8)'),
+      );
+      expect(
+        calendarSource,
+        contains('right: roundRight ? const Radius.circular(8)'),
+      );
     });
 
     test('最近草稿 JSON 往返保留类型、日期、内容与材料引用', () {
@@ -563,6 +592,8 @@ void main() {
     expect(source, contains("Key('leaveDateRange')"));
     expect(source, contains('showLeaveDateRangeDialog('));
     expect(source, contains("Key('leaveType\${type.name}')"));
+    expect(source, contains('index < LeaveApplicationType.values.length'));
+    expect(source, isNot(contains('Wrap(')));
     expect(
       source,
       isNot(contains('DropdownButtonFormField<LeaveApplicationType>')),
@@ -570,6 +601,8 @@ void main() {
     expect(source, contains("Key('leaveMaterialUpload')"));
     expect(source, contains("Key('leaveMaterialPreview')"));
     expect(source, contains("Key('leaveMaterialCompress')"));
+    expect(source, contains("Key('leaveCompressedPreview')"));
+    expect(source, contains('_showLargeImagePreview('));
     expect(source, contains("Key('leaveDraftKeep')"));
     expect(source, contains("Key('leaveDraftNew')"));
     expect(source, isNot(contains('以上信息由智慧江财官方表单自动填入')));
