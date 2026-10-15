@@ -9,6 +9,7 @@ import 'package:smarter_jxufe/features/leave/data/providers/leave_providers.dart
 import 'package:smarter_jxufe/features/leave/domain/leave_models.dart';
 import 'package:smarter_jxufe/features/leave/presentation/leave_application_screen.dart';
 import 'package:smarter_jxufe/features/leave/presentation/leave_detail_screen.dart';
+import 'package:smarter_jxufe/features/leave/presentation/leave_flowchart_screen.dart';
 import 'package:smarter_jxufe/features/platform_guid/presentation/guid_guide_screen.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
@@ -80,6 +81,16 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
       appBar: paneAppBar(
         context,
         title: const Text('请假'),
+        actions: [
+          IconButton(
+            key: const Key('leaveFlowchart'),
+            tooltip: '查看请假流程图',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const LeaveFlowchartScreen()),
+            ),
+            icon: const Icon(Icons.account_tree_outlined),
+          ),
+        ],
         // 请假记录依赖平台标识（GUID）。
         settingsSections: const [SettingsSection.platformGuid],
         centerTitle: false,
@@ -160,9 +171,9 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
     );
     if (submitted != true || !mounted) return;
     ref.invalidate(leaveListProvider);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('请假申请已提交，正在刷新记录')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('请假申请已提交，正在刷新记录')));
   }
 
   // ---------- 顶部：来源 + 配置入口 ----------
@@ -530,7 +541,7 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
 
   // ---------- 通用小块 ----------
 
-    Widget _sectionTitle(BuildContext context, String text) =>
+  Widget _sectionTitle(BuildContext context, String text) =>
       appSectionTitle(context, text: text);
 
   Widget _errorCard(

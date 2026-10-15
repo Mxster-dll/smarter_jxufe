@@ -456,6 +456,28 @@ void main() {
     });
   });
 
+  test('独立多分支流程图保留原图主要节点、网关和缩放交互', () {
+    final source = File(
+      'lib/features/leave/presentation/leave_flowchart_screen.dart',
+    ).readAsStringSync();
+    for (final node in <String>[
+      '学生申请请假',
+      '班主任审核',
+      '申请人修改',
+      '学院分团委审核',
+      '学院副书记审核',
+      '学院党委书记审核',
+      '学工部（处）审核',
+    ]) {
+      expect(source, contains(node));
+    }
+    expect(source, contains('InteractiveViewer('));
+    expect(
+      RegExp(r'_GatewayNode\(').allMatches(source).length,
+      greaterThanOrEqualTo(3),
+    );
+  });
+
   group('日期范围与草稿', () {
     test('第一次点击建立单日范围，第二次点击扩展结束日期', () {
       final first = selectLeaveRangeDay(
@@ -477,6 +499,15 @@ void main() {
       expect(second.start, DateTime(2026, 2, 10));
       expect(second.end, DateTime(2026, 2, 13));
       expect(second.waitingForEnd, isFalse);
+
+      final calendarSource = File(
+        'lib/features/leave/presentation/leave_date_range_dialog.dart',
+      ).readAsStringSync();
+      expect(
+        calendarSource,
+        contains('color: selected ? scheme.primary : null'),
+      );
+      expect(calendarSource, contains('? scheme.onPrimary'));
     });
 
     test('最近草稿 JSON 往返保留类型、日期、内容与材料引用', () {
