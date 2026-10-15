@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,9 +9,12 @@ import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/features/leave/data/datasources/leave_application_remote_datasource.dart';
+import 'package:smarter_jxufe/features/leave/data/leave_application_draft_store.dart';
+import 'package:smarter_jxufe/features/leave/data/leave_material_compressor.dart';
 import 'package:smarter_jxufe/features/leave/data/providers/leave_application_providers.dart';
 import 'package:smarter_jxufe/features/leave/data/providers/leave_providers.dart';
 import 'package:smarter_jxufe/features/leave/domain/leave_application.dart';
+import 'package:smarter_jxufe/features/leave/presentation/leave_date_range_dialog.dart';
 
 class LeaveApplicationScreen extends ConsumerStatefulWidget {
   const LeaveApplicationScreen({super.key});
@@ -29,6 +35,8 @@ class _LeaveApplicationScreenState
   final _reasonController = TextEditingController();
 
   bool _initialized = false;
+  bool _draftHandled = false;
+  bool _submitted = false;
   bool _submitting = false;
   bool _uploading = false;
   bool _resultUnknown = false;
@@ -38,6 +46,9 @@ class _LeaveApplicationScreenState
   LeaveApplicationType _type = LeaveApplicationType.personal;
   LeaveActor? _actor;
   LeaveMaterial? _material;
+  Uint8List? _materialPreviewBytes;
+  LeaveApplicationDraftStore? _draftStore;
+  String? _draftAccount;
   DateTime _start = _today();
   DateTime _end = _today();
 
@@ -48,6 +59,7 @@ class _LeaveApplicationScreenState
 
   @override
   void dispose() {
+    if (!_submitted && _initialized) unawaited(_saveDraft());
     _classController.dispose();
     _dormController.dispose();
     _phoneController.dispose();
@@ -66,6 +78,73 @@ class _LeaveApplicationScreenState
     _phoneController.text = value.prefill.phone;
     _parentPhoneController.text = value.prefill.parentPhone;
     if (value.session.actors.length == 1) _actor = value.session.actors.single;
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _offerSavedDraft(value),
+    );
+  }
+
+  Future<void> _offerSavedDraft(LeaveApplicationContext value) async {
+    if (_draftHandled || !mounted) return;
+    _draftHandled = true;
+    final store = await ref.read(leaveApplicationDraftStoreProvider.future);
+    _draftStore = store;
+    _draftAccount = value.session.username;
+    final saved = store.read(value.session.username);
+    if (saved == null || !mounted) return;
+    final keep = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('发现上次填写内容'),
+        content: const Text('要继续上次未提交的请假申请，还是新开一份？'),
+        actions: [
+          TextButton(
+            key: const Key('leaveDraftNew'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('新开申请'),
+          ),
+          FilledButton(
+            key: const Key('leaveDraftKeep'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('保留上次填写'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (keep == true) {
+      setState(() {
+        _type = saved.type;
+        _leavesNanchang = saved.leavesNanchang;
+        _start = saved.start;
+        _end = saved.end;
+        _reasonController.text = saved.reason;
+        _promised = saved.promised;
+        _classHoursController.text = saved.classHours;
+        _material = saved.material;
+        _materialPreviewBytes = null;
+      });
+    } else {
+      await store.clear(value.session.username);
+    }
+  }
+
+  Future<void> _saveDraft() async {
+    final account = _draftAccount;
+    final store = _draftStore;
+    if (account == null || store == null) return;
+    await store.save(
+      account,
+      LeaveSavedDraft(
+        type: _type,
+        leavesNanchang: _leavesNanchang,
+        start: _start,
+        end: _end,
+        reason: _reasonController.text,
+        promised: _promised,
+        classHours: _classHoursController.text,
+        material: _material,
+      ),
+    );
   }
 
   @override
@@ -118,14 +197,6 @@ class _LeaveApplicationScreenState
                   _infoRow('宿舍', value.prefill.dormitory),
                   _infoRow('本人电话', value.prefill.phone),
                   _infoRow('家长电话', value.prefill.parentPhone),
-                  const SizedBox(height: 6),
-                  Text(
-                    '以上信息由智慧江财官方表单自动填入。',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
                 ],
               ),
             ),
@@ -140,18 +211,21 @@ class _LeaveApplicationScreenState
                 children: [
                   Text('请假信息', style: Theme.of(context).textTheme.titleSmall),
                   const SizedBox(height: 14),
-                  DropdownButtonFormField<LeaveApplicationType>(
-                    initialValue: _type,
-                    decoration: const InputDecoration(
-                      labelText: '请假类型',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: [
-                      for (final type in LeaveApplicationType.values)
-                        DropdownMenuItem(value: type, child: Text(type.label)),
-                    ],
-                    onChanged: (value) {
-                      if (value != null) setState(() => _type = value);
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final width = (constraints.maxWidth - 10) / 2;
+                      return Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: [
+                          for (final type in LeaveApplicationType.values)
+                            SizedBox(
+                              width: width,
+                              height: 48,
+                              child: _typeButton(type),
+                            ),
+                        ],
+                      );
                     },
                   ),
                   const SizedBox(height: 16),
@@ -260,6 +334,30 @@ class _LeaveApplicationScreenState
     );
   }
 
+  Widget _typeButton(LeaveApplicationType type) {
+    final selected = _type == type;
+    final icon = switch (type) {
+      LeaveApplicationType.personal => Icons.event_busy_outlined,
+      LeaveApplicationType.sick => Icons.medical_information_outlined,
+      LeaveApplicationType.classLeave => Icons.school_outlined,
+      LeaveApplicationType.epidemicArea => Icons.location_off_outlined,
+    };
+    if (selected) {
+      return FilledButton.icon(
+        key: Key('leaveType${type.name}'),
+        onPressed: () => setState(() => _type = type),
+        icon: Icon(icon, size: 18),
+        label: Text(type.label),
+      );
+    }
+    return OutlinedButton.icon(
+      key: Key('leaveType${type.name}'),
+      onPressed: () => setState(() => _type = type),
+      icon: Icon(icon, size: 18),
+      label: Text(type.label),
+    );
+  }
+
   Widget _textField(
     TextEditingController controller, {
     required String label,
@@ -293,13 +391,11 @@ class _LeaveApplicationScreenState
   }
 
   Future<void> _pickDateRange() async {
-    final picked = await showDateRangePicker(
+    final picked = await showLeaveDateRangeDialog(
       context: context,
-      initialDateRange: DateTimeRange(start: _start, end: _end),
+      initialRange: DateTimeRange(start: _start, end: _end),
       firstDate: DateTime.now().subtract(const Duration(days: 1)),
       lastDate: DateTime.now().add(const Duration(days: 365)),
-      helpText: '选择请假起止日期',
-      saveText: '确定',
     );
     if (picked == null || !mounted) return;
     setState(() {
@@ -314,10 +410,11 @@ class _LeaveApplicationScreenState
 
   Widget _materialField(LeaveApplicationSession session) {
     final policy = session.uploadPolicy;
-    final maxMb = policy.maxBytes ~/ (1024 * 1024);
     if (_material != null) {
       return ListTile(
+        key: const Key('leaveMaterialPreview'),
         contentPadding: EdgeInsets.zero,
+        onTap: () => _previewMaterial(session),
         leading: const Icon(Icons.image_outlined),
         title: Text(
           _material!.fileName,
@@ -329,7 +426,10 @@ class _LeaveApplicationScreenState
           tooltip: '移除材料',
           onPressed: _submitting
               ? null
-              : () => setState(() => _material = null),
+              : () => setState(() {
+                  _material = null;
+                  _materialPreviewBytes = null;
+                }),
           icon: const Icon(Icons.close),
         ),
       );
@@ -359,7 +459,7 @@ class _LeaveApplicationScreenState
         ),
         const SizedBox(height: 6),
         Text(
-          '支持 ${policy.extensions.join('/')} · 最多 ${policy.maxFiles} 张 · 单张不超过 $maxMb MB',
+          '支持 ${policy.extensions.join('/')} · 最多 ${policy.maxFiles} 张',
           style: TextStyle(
             fontSize: 12,
             color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -383,20 +483,185 @@ class _LeaveApplicationScreenState
       _showMessage('无法读取所选材料，请重新选择');
       return;
     }
+    var prepared = _PreparedMaterial(fileName: file.name, bytes: bytes);
+    if (bytes.length > session.uploadPolicy.maxBytes) {
+      final compressed = await _resolveOversizeMaterial(
+        fileName: file.name,
+        bytes: bytes,
+        maxBytes: session.uploadPolicy.maxBytes,
+      );
+      if (compressed == null || !mounted) return;
+      prepared = compressed;
+    }
     setState(() => _uploading = true);
     try {
       final gateway = await ref.read(leaveApplicationGatewayProvider.future);
       final material = await gateway.uploadMaterial(
         session: session,
-        fileName: file.name,
-        bytes: bytes,
+        fileName: prepared.fileName,
+        bytes: prepared.bytes,
       );
-      if (mounted) setState(() => _material = material);
+      if (mounted) {
+        setState(() {
+          _material = material;
+          _materialPreviewBytes = prepared.bytes;
+        });
+      }
     } catch (error) {
       if (mounted) _showMessage(friendlyErrorText(error));
     } finally {
       if (mounted) setState(() => _uploading = false);
     }
+  }
+
+  Future<_PreparedMaterial?> _resolveOversizeMaterial({
+    required String fileName,
+    required Uint8List bytes,
+    required int maxBytes,
+  }) {
+    LeaveCompressedMaterial? compressed;
+    Object? compressionError;
+    var compressing = false;
+    return showDialog<_PreparedMaterial>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(compressed == null ? '材料超过上传限制' : '确认压缩后图片'),
+          content: SizedBox(
+            width: 460,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (compressed == null &&
+                    !compressing &&
+                    compressionError == null)
+                  const Text('可以重新选择图片，或由 App 自动压缩后再确认。'),
+                if (compressing) ...[
+                  const CircularProgressIndicator(),
+                  const SizedBox(height: 14),
+                  const Text('正在压缩，请稍候…'),
+                ],
+                if (compressionError != null)
+                  Text(
+                    friendlyErrorText(compressionError!),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                if (compressed != null) ...[
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 360),
+                    child: Image.memory(compressed!.bytes, fit: BoxFit.contain),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    '${compressed!.width} × ${compressed!.height} · ${(compressed!.bytes.length / 1024).ceil()} KB',
+                  ),
+                  const SizedBox(height: 6),
+                  const Text('请确认压缩后的图片内容清晰可用。'),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: compressing
+                  ? null
+                  : () => Navigator.of(dialogContext).pop(),
+              child: const Text('重新上传'),
+            ),
+            if (compressed == null)
+              FilledButton.icon(
+                key: const Key('leaveMaterialCompress'),
+                onPressed: compressing
+                    ? null
+                    : () async {
+                        setDialogState(() {
+                          compressing = true;
+                          compressionError = null;
+                        });
+                        try {
+                          final result = await compressLeaveMaterial(
+                            bytes,
+                            maxBytes: maxBytes,
+                          );
+                          setDialogState(() {
+                            compressed = result;
+                            compressing = false;
+                          });
+                        } catch (error) {
+                          setDialogState(() {
+                            compressionError = error;
+                            compressing = false;
+                          });
+                        }
+                      },
+                icon: const Icon(Icons.compress_outlined),
+                label: const Text('自动压缩'),
+              )
+            else
+              FilledButton(
+                key: const Key('leaveMaterialUseCompressed'),
+                onPressed: () {
+                  final result = compressed!;
+                  Navigator.of(dialogContext).pop(
+                    _PreparedMaterial(
+                      fileName: _replaceExtension(fileName, result.extension),
+                      bytes: result.bytes,
+                    ),
+                  );
+                },
+                child: const Text('使用这张图片'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _previewMaterial(LeaveApplicationSession session) async {
+    final material = _material;
+    if (material == null) return;
+    var bytes = _materialPreviewBytes;
+    if (bytes == null) {
+      try {
+        final gateway = await ref.read(leaveApplicationGatewayProvider.future);
+        bytes = Uint8List.fromList(
+          await gateway.fetchMaterialPreview(
+            session: session,
+            material: material,
+          ),
+        );
+        _materialPreviewBytes = bytes;
+      } catch (error) {
+        if (mounted) _showMessage(friendlyErrorText(error));
+        return;
+      }
+    }
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(material.fileName),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720, maxHeight: 520),
+          child: Image.memory(bytes!, fit: BoxFit.contain),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _replaceExtension(String name, String extension) {
+    final dot = name.lastIndexOf('.');
+    final base = dot > 0 ? name.substring(0, dot) : name;
+    return '$base.$extension';
   }
 
   LeaveDraft _draft() => LeaveDraft(
@@ -480,8 +745,14 @@ class _LeaveApplicationScreenState
         actor: actor,
       );
       ref.invalidate(leaveListProvider);
+      _submitted = receipt.message == '操作成功';
+      final store = _draftStore;
+      final account = _draftAccount;
+      if (_submitted && store != null && account != null) {
+        await store.clear(account);
+      }
       if (!mounted) return;
-      Navigator.of(context).pop(receipt.message == '操作成功');
+      Navigator.of(context).pop(_submitted);
     } on LeaveSubmissionUnknownException catch (error) {
       if (!mounted) return;
       setState(() => _resultUnknown = true);
@@ -538,4 +809,11 @@ class _LeaveApplicationScreenState
     String two(int number) => number.toString().padLeft(2, '0');
     return '${value.year}-${two(value.month)}-${two(value.day)}';
   }
+}
+
+class _PreparedMaterial {
+  const _PreparedMaterial({required this.fileName, required this.bytes});
+
+  final String fileName;
+  final Uint8List bytes;
 }

@@ -5,11 +5,15 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 
 import 'package:smarter_jxufe/features/leave/data/datasources/leave_application_remote_datasource.dart';
 import 'package:smarter_jxufe/features/leave/data/datasources/leave_remote_datasource.dart';
+import 'package:smarter_jxufe/features/leave/data/leave_application_draft_store.dart';
+import 'package:smarter_jxufe/features/leave/data/leave_material_compressor.dart';
 import 'package:smarter_jxufe/features/leave/domain/leave_application.dart';
 import 'package:smarter_jxufe/features/leave/domain/leave_models.dart';
+import 'package:smarter_jxufe/features/leave/presentation/leave_date_range_dialog.dart';
 import 'package:smarter_jxufe/features/leave/presentation/leave_process_lineage.dart';
 
 class _QueueAdapter implements HttpClientAdapter {
@@ -411,7 +415,7 @@ void main() {
   });
 
   group('审批流程图', () {
-    testWidgets('L11 生命史翻译显示四个节点和当前班主任节点', (tester) async {
+    testWidgets('L11 生命史用真实审批记录并把末条操作追加为下一步', (tester) async {
       final approvals = <LeaveApprovalStep>[
         LeaveApprovalStep(
           actName: '学生申请请假',
@@ -429,22 +433,95 @@ void main() {
       );
 
       expect(find.text('学生申请请假'), findsOneWidget);
-      expect(find.text('班主任审核'), findsOneWidget);
-      expect(find.text('学院分团委审核'), findsOneWidget);
-      expect(find.text('学院党委副书记审核'), findsOneWidget);
-      expect(find.text('当前'), findsOneWidget);
+      expect(find.text('操作：交班主任审核'), findsOneWidget);
+      expect(find.text('处理人：同学甲（示例学院）'), findsOneWidget);
+      expect(find.text('下一步'), findsOneWidget);
+      expect(find.text('交班主任审核'), findsOneWidget);
     });
 
-    test('详情页显示每条审批记录的操作字段', () {
-      final source = File(
+    test('详情页只保留合并时间线，时间线显示操作并生成下一步', () {
+      final detail = File(
         'lib/features/leave/presentation/leave_detail_screen.dart',
       ).readAsStringSync();
-      expect(source, contains("'操作：\${step.sequenceName}'"));
+      final lineage = File(
+        'lib/features/leave/presentation/leave_process_lineage.dart',
+      ).readAsStringSync();
       expect(
-        source,
+        detail,
         contains('LeaveProcessLineage(approvals: bundle.approvals)'),
       );
+      expect(detail, isNot(contains('_buildApprovalCard')));
+      expect(lineage, contains("'操作：\${step.sequenceName}'"));
+      expect(lineage, contains("ended ? '流程已结束' : '下一步'"));
     });
+  });
+
+  group('日期范围与草稿', () {
+    test('第一次点击建立单日范围，第二次点击扩展结束日期', () {
+      final first = selectLeaveRangeDay(
+        start: DateTime(2026, 1, 1),
+        end: DateTime(2026, 1, 2),
+        waitingForEnd: false,
+        tapped: DateTime(2026, 2, 10),
+      );
+      expect(first.start, DateTime(2026, 2, 10));
+      expect(first.end, DateTime(2026, 2, 10));
+      expect(first.waitingForEnd, isTrue);
+
+      final second = selectLeaveRangeDay(
+        start: first.start,
+        end: first.end,
+        waitingForEnd: first.waitingForEnd,
+        tapped: DateTime(2026, 2, 13),
+      );
+      expect(second.start, DateTime(2026, 2, 10));
+      expect(second.end, DateTime(2026, 2, 13));
+      expect(second.waitingForEnd, isFalse);
+    });
+
+    test('最近草稿 JSON 往返保留类型、日期、内容与材料引用', () {
+      const material = LeaveMaterial(
+        fileName: '示例材料.png',
+        filePath: '/synthetic/path.png|示例材料.png|synthetic.png',
+        sizeBytes: 1234,
+      );
+      final original = LeaveSavedDraft(
+        type: LeaveApplicationType.sick,
+        leavesNanchang: true,
+        start: DateTime(2026, 2, 10),
+        end: DateTime(2026, 2, 13),
+        reason: '示例事由',
+        promised: true,
+        classHours: '',
+        material: material,
+      );
+      final restored = LeaveSavedDraft.fromJson(original.toJson());
+      expect(restored.type, LeaveApplicationType.sick);
+      expect(restored.start, original.start);
+      expect(restored.end, original.end);
+      expect(restored.reason, original.reason);
+      expect(restored.material?.filePath, material.filePath);
+    });
+  });
+
+  test('合成大图可在后台压到指定上限并生成 JPEG', () async {
+    final image = img.Image(width: 900, height: 900);
+    for (var y = 0; y < image.height; y++) {
+      for (var x = 0; x < image.width; x++) {
+        image.setPixelRgba(
+          x,
+          y,
+          (x * 17 + y * 3) % 256,
+          (x * 7 + y * 13) % 256,
+          (x * 5 + y * 19) % 256,
+          255,
+        );
+      }
+    }
+    final source = Uint8List.fromList(img.encodePng(image));
+    final compressed = await compressLeaveMaterial(source, maxBytes: 120000);
+    expect(compressed.bytes.length, lessThanOrEqualTo(120000));
+    expect(compressed.extension, 'jpg');
   });
 
   test('页面源码保留二次确认、单飞和结果未知锁定', () {
@@ -453,8 +530,19 @@ void main() {
     ).readAsStringSync();
     expect(source, contains("Key('leaveApplicationConfirm')"));
     expect(source, contains("Key('leaveDateRange')"));
-    expect(source, contains('showDateRangePicker('));
+    expect(source, contains('showLeaveDateRangeDialog('));
+    expect(source, contains("Key('leaveType\${type.name}')"));
+    expect(
+      source,
+      isNot(contains('DropdownButtonFormField<LeaveApplicationType>')),
+    );
     expect(source, contains("Key('leaveMaterialUpload')"));
+    expect(source, contains("Key('leaveMaterialPreview')"));
+    expect(source, contains("Key('leaveMaterialCompress')"));
+    expect(source, contains("Key('leaveDraftKeep')"));
+    expect(source, contains("Key('leaveDraftNew')"));
+    expect(source, isNot(contains('以上信息由智慧江财官方表单自动填入')));
+    expect(source, isNot(contains('单张不超过')));
     expect(source, contains('_submitting || _uploading || _resultUnknown'));
     expect(source, contains('提交后无法在本功能中撤回'));
     expect(source, contains('上次提交结果未知，已锁定再次提交'));

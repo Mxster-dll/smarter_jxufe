@@ -1,12 +1,20 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hive_flutter/hive_flutter.dart';
 
 import 'package:smarter_jxufe/core/network/dio_providers.dart';
 import 'package:smarter_jxufe/features/leave/data/datasources/leave_application_remote_datasource.dart';
 import 'package:smarter_jxufe/features/leave/data/datasources/leave_remote_datasource.dart';
+import 'package:smarter_jxufe/features/leave/data/leave_application_draft_store.dart';
 import 'package:smarter_jxufe/features/leave/data/providers/leave_providers.dart';
 import 'package:smarter_jxufe/features/leave/domain/leave_application.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/datasources/wxcal_remote_datasource.dart';
+
+final leaveApplicationDraftStoreProvider =
+    FutureProvider<LeaveApplicationDraftStore>((ref) async {
+      final box = await Hive.openBox<String>(leaveApplicationDraftBoxName);
+      return LeaveApplicationDraftStore(box);
+    });
 
 final leaveApplicationRemoteDataSourceProvider =
     Provider<LeaveApplicationRemoteDataSource>(
@@ -37,6 +45,11 @@ class LeaveApplicationGateway {
     required List<int> bytes,
   }) =>
       remote.uploadMaterial(session: session, fileName: fileName, bytes: bytes);
+
+  Future<List<int>> fetchMaterialPreview({
+    required LeaveApplicationSession session,
+    required LeaveMaterial material,
+  }) => remote.fetchMaterialPreview(session: session, material: material);
 
   Future<LeaveSubmissionReceipt> submit({
     required LeaveApplicationSession session,

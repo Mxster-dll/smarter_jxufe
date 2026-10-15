@@ -78,15 +78,9 @@ class LeaveDetailScreen extends ConsumerWidget {
                   _buildReasonCard(context, scheme, bundle.info),
                 ],
                 const SizedBox(height: 22),
-                _sectionTitle(context, '审批流程'),
+                _sectionTitle(context, '审批进度 · ${bundle.approvals.length} 条记录'),
                 const SizedBox(height: 10),
                 LeaveProcessLineage(approvals: bundle.approvals),
-                if (bundle.approvals.isNotEmpty) ...[
-                  const SizedBox(height: 22),
-                  _sectionTitle(context, '审批记录 · ${bundle.approvals.length}'),
-                  const SizedBox(height: 10),
-                  _buildApprovalCard(context, scheme, bundle.approvals),
-                ],
               ],
             ),
           ],
@@ -277,139 +271,6 @@ class LeaveDetailScreen extends ConsumerWidget {
     );
   }
 
-  // ---------- 审批时间线 ----------
-
-  Widget _buildApprovalCard(
-    BuildContext context,
-    ColorScheme scheme,
-    List<LeaveApprovalStep> approvals,
-  ) {
-    return _whiteCard(
-      context,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-        child: Column(
-          children: [
-            for (var i = 0; i < approvals.length; i++) ...[
-              _buildApprovalRow(
-                context,
-                scheme,
-                approvals[i],
-                i,
-                isLast: i == approvals.length - 1,
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildApprovalRow(
-    BuildContext context,
-    ColorScheme scheme,
-    LeaveApprovalStep step,
-    int index, {
-    required bool isLast,
-  }) {
-    final isDone = step.operTime != null;
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // 时间线列：节点圆点 + 竖线。
-          SizedBox(
-            width: 22,
-            child: Column(
-              children: [
-                Container(
-                  margin: const EdgeInsets.only(top: 3),
-                  width: 12,
-                  height: 12,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: isDone ? scheme.primary : scheme.outlineVariant,
-                  ),
-                  child: isDone
-                      ? Icon(Icons.check, size: 8, color: scheme.onPrimary)
-                      : null,
-                ),
-                if (!isLast)
-                  Expanded(
-                    child: Container(
-                      width: 2,
-                      color: AppColors.hairline(context, 0.6),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Padding(
-              padding: EdgeInsets.only(bottom: isLast ? 0 : 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          step.actName.isEmpty
-                              ? step.sequenceName
-                              : step.actName,
-                          style: const TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      if (step.operTime != null)
-                        Text(
-                          _fmtDate(step.operTime!),
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                    ],
-                  ),
-                  if (step.sequenceName.isNotEmpty) ...[
-                    const SizedBox(height: 3),
-                    Text(
-                      '操作：${step.sequenceName}',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                  if (step.assignName.isNotEmpty) ...[
-                    const SizedBox(height: 3),
-                    Text(
-                      '处理人：${step.assignName}${step.assignDept.isEmpty ? '' : '（${step.assignDept}）'}',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                  if (step.comment.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      '意见：${step.comment}',
-                      style: const TextStyle(fontSize: 12, height: 1.4),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   // ---------- 通用小块 ----------
 
   String _dateRange(LeaveDetailInfo info) {
@@ -480,10 +341,5 @@ class LeaveDetailScreen extends ConsumerWidget {
         ],
       ),
     );
-  }
-
-  String _fmtDate(DateTime t) {
-    String two(int v) => v.toString().padLeft(2, '0');
-    return '${t.year}-${two(t.month)}-${two(t.day)}';
   }
 }

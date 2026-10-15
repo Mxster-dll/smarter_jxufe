@@ -239,6 +239,26 @@ class LeaveApplicationRemoteDataSource {
     );
   }
 
+  Future<List<int>> fetchMaterialPreview({
+    required LeaveApplicationSession session,
+    required LeaveMaterial material,
+  }) async {
+    final filePath = material.filePath.split('|').first;
+    final response = await _dio.get<List<int>>(
+      'https://wxcourse.jxufe.edu.cn/ftp_image/fileUpload/api/file/getImage',
+      queryParameters: <String, dynamic>{
+        'filePath': filePath,
+        'accessKey': session.uploadPolicy.accessKey,
+      },
+      options: Options(responseType: ResponseType.bytes),
+    );
+    final bytes = response.data;
+    if (bytes == null || bytes.isEmpty) {
+      throw const LeaveApiException('请假材料预览加载失败');
+    }
+    return bytes;
+  }
+
   Future<LeaveSubmissionReceipt> submit({
     required String guid,
     required LeaveApplicationSession session,
