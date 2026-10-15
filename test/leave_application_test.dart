@@ -3,11 +3,14 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:smarter_jxufe/features/leave/data/datasources/leave_application_remote_datasource.dart';
 import 'package:smarter_jxufe/features/leave/data/datasources/leave_remote_datasource.dart';
 import 'package:smarter_jxufe/features/leave/domain/leave_application.dart';
+import 'package:smarter_jxufe/features/leave/domain/leave_models.dart';
+import 'package:smarter_jxufe/features/leave/presentation/leave_process_lineage.dart';
 
 class _QueueAdapter implements HttpClientAdapter {
   _QueueAdapter(this.responses);
@@ -56,6 +59,10 @@ Map<String, List<dynamic>> _prepareResponses(
 ) => <String, List<dynamic>>{
   'verifyInitiationPermission': <dynamic>[fixture['permission']],
   'getFlowUserInfo': <dynamic>[fixture['flowUser']],
+  'getUserInfoData': <dynamic>[fixture['platformProfile']],
+  'checkAppAuth': <dynamic>[fixture['checkAppAuth']],
+  'getRespData': <dynamic>[fixture['formDefaults']],
+  'getForm': <dynamic>[fixture['formSchema']],
   'publicInterfaceFlow': <dynamic>[fixture['applyNew'], fixture['selector']],
 };
 
@@ -67,17 +74,28 @@ const _session = LeaveApplicationSession(
   name: '同学甲',
   departmentName: '示例学院',
   departmentCode: '1143',
+  sex: '男',
+  className: '示例班',
+  dormitory: '示例宿舍1栋101',
   mobile: '13800000001',
+  parentPhone: '13800000002',
   operatorUserId: 'synthetic-user',
   nextOutNodeId: 'flow_1',
   nextTaskNodeId: 'usertask_1',
   actors: <LeaveActor>[_actor],
+  uploadPolicy: LeaveUploadPolicy(
+    accessKey: '00000000-0000-4000-8000-000000000001',
+    extensions: <String>['jpg', 'jpeg', 'png', 'gif', 'bmp', 'psd', 'tif'],
+    maxBytes: 20 * 1024 * 1024,
+    maxFiles: 1,
+  ),
 );
 
 LeaveDraft _validDraft({
   LeaveApplicationType type = LeaveApplicationType.personal,
   String classHours = '',
   bool promised = true,
+  LeaveMaterial? material,
 }) => LeaveDraft(
   type: type,
   sex: '男',
@@ -91,6 +109,7 @@ LeaveDraft _validDraft({
   reason: '示例事由',
   promised: promised,
   classHours: classHours,
+  material: material,
 );
 
 void main() {
@@ -107,6 +126,10 @@ void main() {
       expect(adapter.calls.map((call) => call.uri.pathSegments.last), <String>[
         'verifyInitiationPermission',
         'getFlowUserInfo',
+        'getUserInfoData',
+        'checkAppAuth',
+        'getRespData',
+        'getForm',
         'publicInterfaceFlow',
         'publicInterfaceFlow',
       ]);
@@ -114,6 +137,14 @@ void main() {
       expect(session.name, '同学甲');
       expect(session.departmentName, '示例学院', reason: '真提交取 organName');
       expect(session.departmentCode, '1143');
+      expect(session.sex, '男');
+      expect(session.className, '示例班');
+      expect(session.dormitory, '示例宿舍1栋101');
+      expect(session.mobile, '13800000001');
+      expect(session.parentPhone, '13800000002');
+      expect(session.uploadPolicy.maxBytes, 20 * 1024 * 1024);
+      expect(session.uploadPolicy.maxFiles, 1);
+      expect(session.uploadPolicy.extensions, contains('png'));
       expect(session.operatorUserId, 'synthetic-user');
       expect(session.nextOutNodeId, 'flow_1');
       expect(session.nextTaskNodeId, 'usertask_1');
@@ -121,7 +152,12 @@ void main() {
       expect(session.actors.single.name, '老师甲');
       expect(session.actors.single.group, '', reason: '真提交 nextActorGroup 为空串');
 
-      final applyOuter = adapter.calls[2].data as Map<String, dynamic>;
+      final defaultsCall = adapter.calls[4];
+      expect(defaultsCall.contentType, Headers.formUrlEncodedContentType);
+      final defaultsBody = defaultsCall.data as Map<String, dynamic>;
+      expect(defaultsBody['respIds'], 'NzEsNzMsOTgsOTksMTA2LDEyMSwxMjMsMTIy');
+
+      final applyOuter = adapter.calls[6].data as Map<String, dynamic>;
       expect(applyOuter['dataMap'], isA<String>());
       final applyInner = jsonDecode(applyOuter['dataMap'] as String) as Map;
       expect(applyInner['flowId'], '71');
@@ -131,7 +167,7 @@ void main() {
         '/management/workFlow/instance/applyNewInstance.htm',
       );
 
-      final selectorOuter = adapter.calls[3].data as Map<String, dynamic>;
+      final selectorOuter = adapter.calls[7].data as Map<String, dynamic>;
       final selectorInner =
           jsonDecode(selectorOuter['dataMap'] as String) as Map;
       expect(selectorInner['jwtToken'], '');
@@ -164,7 +200,46 @@ void main() {
           ),
         ),
       );
-      expect(adapter.calls, hasLength(3));
+      expect(adapter.calls, hasLength(7));
+    });
+  });
+
+  group('材料上传', () {
+    test('multipart 字段与真抓包一致，并保留三段 filePath 原串', () async {
+      final adapter = _QueueAdapter(<String, List<dynamic>>{
+        'upload': <dynamic>[application['upload']],
+      });
+      final material = await _source(adapter).uploadMaterial(
+        session: _session,
+        fileName: '示例材料.png',
+        bytes: <int>[1, 2, 3, 4],
+      );
+
+      expect(material.fileName, '示例材料.png');
+      expect(material.filePath.split('|'), hasLength(3));
+      final form = adapter.calls.single.data as FormData;
+      final fields = <String, String>{
+        for (final entry in form.fields) entry.key: entry.value,
+      };
+      expect(fields['username'], _account);
+      expect(fields['accessKey'], _session.uploadPolicy.accessKey);
+      expect(fields['path'], '174');
+      expect(fields['type'], '');
+      expect(form.files.single.key, 'file');
+      expect(form.files.single.value.filename, '示例材料.png');
+    });
+
+    test('不支持的格式在网络请求前拒绝', () async {
+      final adapter = _QueueAdapter(<String, List<dynamic>>{});
+      await expectLater(
+        _source(adapter).uploadMaterial(
+          session: _session,
+          fileName: '材料.pdf',
+          bytes: <int>[1],
+        ),
+        throwsA(isA<LeaveApiException>()),
+      );
+      expect(adapter.calls, isEmpty);
     });
   });
 
@@ -208,6 +283,43 @@ void main() {
       expect(inner['leave_nanchang'], '是');
       expect(inner['leave_promise'], '1');
       expect(inner['leave_file'], '');
+    });
+
+    test('任意请假类型都把上传 filePath 原串写入 leave_file', () async {
+      final adapter = _QueueAdapter(<String, List<dynamic>>{
+        'publicInterfaceFlow': <dynamic>[application['submit']],
+      });
+      const material = LeaveMaterial(
+        fileName: '示例材料.png',
+        filePath: '/synthetic/path.png|示例材料.png|synthetic.png',
+        sizeBytes: 4,
+      );
+      await _source(adapter).submit(
+        guid: _guid,
+        session: _session,
+        draft: _validDraft(material: material),
+        actor: _actor,
+      );
+      final outer = adapter.calls.single.data as Map<String, dynamic>;
+      final inner = jsonDecode(outer['dataMap'] as String) as Map;
+      expect(inner['leave_file'], material.filePath);
+    });
+
+    test('官方四种类型齐全，只有病假强制要求材料', () {
+      expect(LeaveApplicationType.values.map((type) => type.label), <String>[
+        '事假',
+        '病假',
+        '课假',
+        '疫情地区',
+      ]);
+      expect(
+        _validDraft(type: LeaveApplicationType.sick).validate(),
+        contains('病假需要上传请假材料'),
+      );
+      expect(
+        _validDraft(type: LeaveApplicationType.epidemicArea).validate(),
+        isNot(contains('病假需要上传请假材料')),
+      );
     });
 
     test('课假必须有节次，事假不会残留课假字段', () async {
@@ -298,12 +410,52 @@ void main() {
     });
   });
 
+  group('审批流程图', () {
+    testWidgets('L11 生命史翻译显示四个节点和当前班主任节点', (tester) async {
+      final approvals = <LeaveApprovalStep>[
+        LeaveApprovalStep(
+          actName: '学生申请请假',
+          sequenceName: '交班主任审核',
+          comment: '',
+          assignName: '同学甲',
+          assignDept: '示例学院',
+          operTime: DateTime(2026, 1, 1),
+        ),
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: LeaveProcessLineage(approvals: approvals)),
+        ),
+      );
+
+      expect(find.text('学生申请请假'), findsOneWidget);
+      expect(find.text('班主任审核'), findsOneWidget);
+      expect(find.text('学院分团委审核'), findsOneWidget);
+      expect(find.text('学院党委副书记审核'), findsOneWidget);
+      expect(find.text('当前'), findsOneWidget);
+    });
+
+    test('详情页显示每条审批记录的操作字段', () {
+      final source = File(
+        'lib/features/leave/presentation/leave_detail_screen.dart',
+      ).readAsStringSync();
+      expect(source, contains("'操作：\${step.sequenceName}'"));
+      expect(
+        source,
+        contains('LeaveProcessLineage(approvals: bundle.approvals)'),
+      );
+    });
+  });
+
   test('页面源码保留二次确认、单飞和结果未知锁定', () {
     final source = File(
       'lib/features/leave/presentation/leave_application_screen.dart',
     ).readAsStringSync();
     expect(source, contains("Key('leaveApplicationConfirm')"));
-    expect(source, contains('_submitting || _resultUnknown'));
+    expect(source, contains("Key('leaveDateRange')"));
+    expect(source, contains('showDateRangePicker('));
+    expect(source, contains("Key('leaveMaterialUpload')"));
+    expect(source, contains('_submitting || _uploading || _resultUnknown'));
     expect(source, contains('提交后无法在本功能中撤回'));
     expect(source, contains('上次提交结果未知，已锁定再次提交'));
   });

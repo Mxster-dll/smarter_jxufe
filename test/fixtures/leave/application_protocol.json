@@ -26,6 +26,59 @@
       "message": ""
     }
   },
+  "platformProfile": {
+    "code": 1,
+    "message": "成功",
+    "result": {
+      "user_id": "2202500001",
+      "cnname": "同学甲",
+      "sex": "男",
+      "classNo": "示例班",
+      "dept_id": "143",
+      "caption": "示例学院"
+    }
+  },
+  "checkAppAuth": {
+    "code": 200,
+    "message": "成功",
+    "result": {
+      "username": "SYNTHETIC_ENCRYPTED_USER=="
+    }
+  },
+  "formDefaults": {
+    "code": 1,
+    "message": "成功",
+    "success": true,
+    "result": {
+      "code": 1,
+      "message": "成功",
+      "success": true,
+      "result": {
+        "71": "2202500001",
+        "73": "同学甲",
+        "98": "男",
+        "99": "示例学院",
+        "106": "示例班",
+        "121": "示例宿舍1栋101",
+        "123": "13800000001",
+        "122": "13800000002"
+      }
+    }
+  },
+  "formSchema": {
+    "code": 1,
+    "message": "成功",
+    "success": true,
+    "result": {
+      "id": 174,
+      "fields": [
+        {
+          "attrName": "leave_file",
+          "attributeConfig": "{\"ftpAccessKey\":\"00000000-0000-4000-8000-000000000001\",\"module\":{\"fileSize\":\"20\",\"fileExt\":\"jpg|jpeg|png|gif|bmp|psd|tif\",\"maxNum\":\"1\"}}"
+        }
+      ]
+    }
+  },
   "applyNew": {
     "code": 1,
     "message": "成功",
@@ -65,6 +118,16 @@
       },
       "statusCode": "200",
       "message": ""
+    }
+  },
+  "upload": {
+    "code": 1,
+    "success": true,
+    "message": "上传成功",
+    "result": {
+      "oldName": "示例材料.png",
+      "newName": "synthetic.png",
+      "filePath": "/synthetic/path.png|示例材料.png|synthetic.png"
     }
   },
   "submit": {

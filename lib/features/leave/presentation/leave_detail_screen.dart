@@ -6,6 +6,7 @@ import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/section_title.dart';
 import 'package:smarter_jxufe/features/leave/data/providers/leave_providers.dart';
 import 'package:smarter_jxufe/features/leave/domain/leave_models.dart';
+import 'package:smarter_jxufe/features/leave/presentation/leave_process_lineage.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 
 /// 请假单详情（只读）：基本信息 + 审批时间线。
@@ -68,11 +69,7 @@ class LeaveDetailScreen extends ConsumerWidget {
                 ),
               ],
               error: (e, _) => [
-                _errorCard(
-                  context,
-                  scheme,
-                  '加载失败：${friendlyErrorText(e)}',
-                ),
+                _errorCard(context, scheme, '加载失败：${friendlyErrorText(e)}'),
               ],
               data: (bundle) => [
                 _buildInfoCard(context, scheme, bundle.info),
@@ -80,9 +77,13 @@ class LeaveDetailScreen extends ConsumerWidget {
                   const SizedBox(height: 12),
                   _buildReasonCard(context, scheme, bundle.info),
                 ],
+                const SizedBox(height: 22),
+                _sectionTitle(context, '审批流程'),
+                const SizedBox(height: 10),
+                LeaveProcessLineage(approvals: bundle.approvals),
                 if (bundle.approvals.isNotEmpty) ...[
                   const SizedBox(height: 22),
-                  _sectionTitle(context, '审批进度 · ${bundle.approvals.length}'),
+                  _sectionTitle(context, '审批记录 · ${bundle.approvals.length}'),
                   const SizedBox(height: 10),
                   _buildApprovalCard(context, scheme, bundle.approvals),
                 ],
@@ -206,6 +207,8 @@ class LeaveDetailScreen extends ConsumerWidget {
                     '家长电话',
                     info.parentPhone,
                   ),
+                if (info.leaveFile.isNotEmpty)
+                  _kvRow(scheme, Icons.attachment_outlined, '请假材料', '已上传'),
               ],
             ),
           ),
@@ -371,6 +374,16 @@ class LeaveDetailScreen extends ConsumerWidget {
                         ),
                     ],
                   ),
+                  if (step.sequenceName.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      '操作：${step.sequenceName}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                   if (step.assignName.isNotEmpty) ...[
                     const SizedBox(height: 3),
                     Text(
@@ -427,7 +440,7 @@ class LeaveDetailScreen extends ConsumerWidget {
     );
   }
 
-    Widget _sectionTitle(BuildContext context, String text) =>
+  Widget _sectionTitle(BuildContext context, String text) =>
       appSectionTitle(context, text: text);
 
   Widget _whiteCard(BuildContext context, {required Widget child}) {

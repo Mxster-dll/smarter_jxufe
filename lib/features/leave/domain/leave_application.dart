@@ -3,11 +3,39 @@ library;
 
 enum LeaveApplicationType {
   personal('事假'),
-  classLeave('课假');
+  sick('病假'),
+  classLeave('课假'),
+  epidemicArea('疫情地区');
 
   const LeaveApplicationType(this.label);
 
   final String label;
+}
+
+class LeaveUploadPolicy {
+  const LeaveUploadPolicy({
+    required this.accessKey,
+    required this.extensions,
+    required this.maxBytes,
+    required this.maxFiles,
+  });
+
+  final String accessKey;
+  final List<String> extensions;
+  final int maxBytes;
+  final int maxFiles;
+}
+
+class LeaveMaterial {
+  const LeaveMaterial({
+    required this.fileName,
+    required this.filePath,
+    required this.sizeBytes,
+  });
+
+  final String fileName;
+  final String filePath;
+  final int sizeBytes;
 }
 
 class LeaveActor {
@@ -32,22 +60,32 @@ class LeaveApplicationSession {
     required this.name,
     required this.departmentName,
     required this.departmentCode,
+    required this.sex,
+    required this.className,
+    required this.dormitory,
     required this.mobile,
+    required this.parentPhone,
     required this.operatorUserId,
     required this.nextOutNodeId,
     required this.nextTaskNodeId,
     required this.actors,
+    required this.uploadPolicy,
   });
 
   final String username;
   final String name;
   final String departmentName;
   final String departmentCode;
+  final String sex;
+  final String className;
+  final String dormitory;
   final String mobile;
+  final String parentPhone;
   final String operatorUserId;
   final String nextOutNodeId;
   final String nextTaskNodeId;
   final List<LeaveActor> actors;
+  final LeaveUploadPolicy uploadPolicy;
 }
 
 class LeaveDraftPrefill {
@@ -88,6 +126,7 @@ class LeaveDraft {
     required this.promised,
     this.classHours = '',
     this.classHoursName = '',
+    this.material,
   });
 
   final LeaveApplicationType type;
@@ -103,6 +142,7 @@ class LeaveDraft {
   final bool promised;
   final String classHours;
   final String classHoursName;
+  final LeaveMaterial? material;
 
   int get days {
     final startDay = DateTime(start.year, start.month, start.day);
@@ -124,6 +164,9 @@ class LeaveDraft {
     if (reason.trim().length > 500) errors.add('请假事由不能超过 500 字');
     if (type == LeaveApplicationType.classLeave && classHours.trim().isEmpty) {
       errors.add('课假必须填写请假节次');
+    }
+    if (type == LeaveApplicationType.sick && material == null) {
+      errors.add('病假需要上传请假材料');
     }
     if (!promised) errors.add('请阅读并勾选请假承诺');
     return errors;

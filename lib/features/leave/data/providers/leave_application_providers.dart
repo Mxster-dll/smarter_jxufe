@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/network/dio_providers.dart';
-import 'package:smarter_jxufe/features/ims/student_info/data/providers/student_info_repository_provider.dart';
 import 'package:smarter_jxufe/features/leave/data/datasources/leave_application_remote_datasource.dart';
 import 'package:smarter_jxufe/features/leave/data/datasources/leave_remote_datasource.dart';
 import 'package:smarter_jxufe/features/leave/data/providers/leave_providers.dart';
@@ -32,6 +31,13 @@ class LeaveApplicationGateway {
   Future<LeaveApplicationSession> prepare() =>
       remote.prepareApplication(guid: guid, wxUsername: account);
 
+  Future<LeaveMaterial> uploadMaterial({
+    required LeaveApplicationSession session,
+    required String fileName,
+    required List<int> bytes,
+  }) =>
+      remote.uploadMaterial(session: session, fileName: fileName, bytes: bytes);
+
   Future<LeaveSubmissionReceipt> submit({
     required LeaveApplicationSession session,
     required LeaveDraft draft,
@@ -56,28 +62,22 @@ final leaveApplicationGatewayProvider = FutureProvider<LeaveApplicationGateway>(
   },
 );
 
-/// 流程准备 + 教务学籍预填。学籍取不到不阻断，用户仍可手动填写。
+/// 流程准备 + 官方动态表单默认值。
+///
+/// 八项申请人信息直接复用校方 `getRespData(formId=174)`，与原小程序同源，
+/// 不再依赖教务缓存是否完整或新鲜。
 final leaveApplicationContextProvider =
     FutureProvider.autoDispose<LeaveApplicationContext>((ref) async {
       final gateway = await ref.watch(leaveApplicationGatewayProvider.future);
       final session = await gateway.prepare();
-      var prefill = LeaveDraftPrefill(phone: session.mobile);
-      try {
-        final repository = await ref.watch(
-          studentInfoRepositoryProvider.future,
-        );
-        final result = await repository.getStudentInfo();
-        result.fold((_) {}, (info) {
-          prefill = LeaveDraftPrefill(
-            sex: info.gender,
-            className: info.className,
-            dormitory: info.dormInfo.isEmpty ? info.dormName : info.dormInfo,
-            phone: info.phone.isEmpty ? session.mobile : info.phone,
-            parentPhone: info.familyContactPhone,
-          );
-        });
-      } catch (_) {
-        // 学籍只负责预填；流程身份已准备成功时不应被它阻断。
-      }
-      return LeaveApplicationContext(session: session, prefill: prefill);
+      return LeaveApplicationContext(
+        session: session,
+        prefill: LeaveDraftPrefill(
+          sex: session.sex,
+          className: session.className,
+          dormitory: session.dormitory,
+          phone: session.mobile,
+          parentPhone: session.parentPhone,
+        ),
+      );
     });

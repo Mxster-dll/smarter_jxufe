@@ -23,6 +23,13 @@ class LeaveApplicationRemoteDataSource {
 
   static const _interface =
       'https://wxcourse.jxufe.edu.cn/interface/api/interface';
+  static const _platformBase =
+      'https://wxcourse.jxufe.edu.cn/platForm/api/littleProgram';
+  static const _formBase =
+      'https://wxcourse.jxufe.edu.cn/universal_form_4/api/newVersion/formInfo';
+  static const _uploadUrl =
+      'https://wxcourse.jxufe.edu.cn/ftp_image/fileUpload/api/file/upload';
+  static const _wrapperAppid = '1617076082728';
   static const _appid = '1617072114687';
   static const _defId = 'applicationForLeave:1:1298232';
   static const _startNodeId = 'startevent_1';
@@ -80,6 +87,15 @@ class LeaveApplicationRemoteDataSource {
     }
     if (applicantName.isEmpty || departmentName.isEmpty) {
       throw const LeaveApiException('流程申请人姓名或学院信息缺失，已停止提交');
+    }
+    final officialForm = await _loadOfficialForm(
+      guid: guid,
+      wxUsername: actualUsername,
+      flowName: applicantName,
+    );
+    if (officialForm.username != actualUsername ||
+        officialForm.name != applicantName) {
+      throw const LeaveApiException('官方表单默认身份与流程身份不一致，已停止提交');
     }
 
     final applyNew = await _publicFlow(
@@ -166,13 +182,60 @@ class LeaveApplicationRemoteDataSource {
     return LeaveApplicationSession(
       username: actualUsername,
       name: applicantName,
-      departmentName: departmentName,
+      departmentName: officialForm.departmentName,
       departmentCode: departmentCode,
-      mobile: _text(personal['mobile']),
+      sex: officialForm.sex,
+      className: officialForm.className,
+      dormitory: officialForm.dormitory,
+      mobile: officialForm.phone,
+      parentPhone: officialForm.parentPhone,
       operatorUserId: operatorUserId,
       nextOutNodeId: nextOutNodeId,
       nextTaskNodeId: nextTaskNodeId,
       actors: List.unmodifiable(actors),
+      uploadPolicy: officialForm.uploadPolicy,
+    );
+  }
+
+  Future<LeaveMaterial> uploadMaterial({
+    required LeaveApplicationSession session,
+    required String fileName,
+    required List<int> bytes,
+  }) async {
+    final extension = fileName.contains('.')
+        ? fileName.split('.').last.toLowerCase()
+        : '';
+    if (!session.uploadPolicy.extensions.contains(extension)) {
+      throw LeaveApiException(
+        '材料格式不支持，请选择 ${session.uploadPolicy.extensions.join('/')} 图片',
+      );
+    }
+    if (bytes.isEmpty) throw const LeaveApiException('所选材料文件为空');
+    if (bytes.length > session.uploadPolicy.maxBytes) {
+      final maxMb = session.uploadPolicy.maxBytes ~/ (1024 * 1024);
+      throw LeaveApiException('请假材料不能超过 $maxMb MB');
+    }
+    final form = FormData.fromMap(<String, dynamic>{
+      'file': MultipartFile.fromBytes(bytes, filename: fileName),
+      'username': session.username,
+      'accessKey': session.uploadPolicy.accessKey,
+      'path': '174',
+      'type': '',
+    });
+    final response = await _dio.post<dynamic>(_uploadUrl, data: form);
+    final data = _decode(response.data);
+    if ((data['code'] != 1 && data['code'] != '1') || data['success'] != true) {
+      throw LeaveApiException(_text(data['message'], fallback: '请假材料上传失败'));
+    }
+    final result = _map(data['result']);
+    final filePath = _text(result['filePath']);
+    if (filePath.isEmpty || filePath.split('|').length != 3) {
+      throw const LeaveApiException('请假材料上传响应缺少有效 filePath');
+    }
+    return LeaveMaterial(
+      fileName: _text(result['oldName'], fallback: fileName),
+      filePath: filePath,
+      sizeBytes: bytes.length,
     );
   }
 
@@ -233,7 +296,7 @@ class LeaveApplicationRemoteDataSource {
                 ? draft.classHours.trim()
                 : draft.classHoursName.trim())
           : '',
-      'leave_file': '',
+      'leave_file': draft.material?.filePath ?? '',
       'leave_nanchang': draft.leavesNanchang ? '是' : '否',
       'leave_start': _formatDate(draft.start),
       'leave_end': _formatDate(draft.end),
@@ -259,6 +322,159 @@ class LeaveApplicationRemoteDataSource {
       );
     }
     return LeaveSubmissionReceipt(message: message);
+  }
+
+  Future<_OfficialLeaveForm> _loadOfficialForm({
+    required String guid,
+    required String wxUsername,
+    required String flowName,
+  }) async {
+    final profileResponse = await _dio.get<dynamic>(
+      '$_platformBase/organizationUser/getUserInfoData',
+      queryParameters: <String, dynamic>{'platformUsername': guid},
+    );
+    final profileRoot = _decode(profileResponse.data);
+    if (profileRoot['code'] != 1 && profileRoot['code'] != '1') {
+      throw const LeaveApiException('无法读取智慧江财申请人资料');
+    }
+    final profile = _map(profileRoot['result']);
+    if (_text(profile['user_id']) != wxUsername) {
+      throw const LeaveApiException('智慧江财资料账号与当前登录账号不一致');
+    }
+
+    final authResponse = await _dio.get<dynamic>(
+      '$_platformBase/application/checkAppAuth',
+      queryParameters: <String, dynamic>{
+        'appid': _wrapperAppid,
+        'platformUsername': guid,
+      },
+    );
+    final authRoot = _decode(authResponse.data);
+    if (authRoot['code'] != 200 && authRoot['code'] != '200') {
+      throw const LeaveApiException('无法获取智慧江财表单身份');
+    }
+    final encryptedUsername = _text(_map(authRoot['result'])['username']);
+    if (encryptedUsername.isEmpty) {
+      throw const LeaveApiException('智慧江财未返回表单加密账号');
+    }
+
+    final parameterMap = <String, dynamic>{
+      'formId': 174,
+      'realName': _text(profile['cnname'], fallback: flowName),
+      'isChangeDomain': 2,
+      'newDeptCode': profile['dept_id'],
+      'domain': null,
+      'classNo': profile['classNo'],
+      'enUsername': encryptedUsername,
+      'jumpFormPageFlag': 'flowIframe',
+      'deptCode': profile['dept_id'],
+      'labelCode': '0',
+      'username': wxUsername,
+    };
+    final formOptions = Options(contentType: Headers.formUrlEncodedContentType);
+    final encodedParameters = jsonEncode(parameterMap);
+    final defaultsResponse = await _dio.post<dynamic>(
+      '$_formBase/getRespData',
+      data: <String, dynamic>{
+        'paramMap': encodedParameters,
+        'respIds': 'NzEsNzMsOTgsOTksMTA2LDEyMSwxMjMsMTIy',
+      },
+      options: formOptions,
+    );
+    final defaultsRoot = _decode(defaultsResponse.data);
+    final defaultsResult = _map(defaultsRoot['result']);
+    if ((defaultsRoot['code'] != 1 && defaultsRoot['code'] != '1') ||
+        (defaultsResult['code'] != 1 && defaultsResult['code'] != '1')) {
+      throw const LeaveApiException('智慧江财申请人默认信息读取失败');
+    }
+    final defaults = _map(defaultsResult['result']);
+    const ids = <String, String>{
+      'username': '71',
+      'name': '73',
+      'sex': '98',
+      'departmentName': '99',
+      'className': '106',
+      'dormitory': '121',
+      'phone': '123',
+      'parentPhone': '122',
+    };
+    for (final entry in ids.entries) {
+      if (_text(defaults[entry.value]).isEmpty) {
+        throw LeaveApiException('智慧江财未返回完整申请人信息：${entry.key}');
+      }
+    }
+
+    final schemaResponse = await _dio.post<dynamic>(
+      '$_formBase/getForm',
+      data: <String, dynamic>{'paramMap': encodedParameters},
+      options: formOptions,
+    );
+    final schemaRoot = _decode(schemaResponse.data);
+    final policy = _findUploadPolicy(schemaRoot);
+    if (policy == null) {
+      throw const LeaveApiException('智慧江财表单缺少请假材料上传配置');
+    }
+    return _OfficialLeaveForm(
+      username: _text(defaults[ids['username']]),
+      name: _text(defaults[ids['name']]),
+      sex: _text(defaults[ids['sex']]),
+      departmentName: _text(defaults[ids['departmentName']]),
+      className: _text(defaults[ids['className']]),
+      dormitory: _text(defaults[ids['dormitory']]),
+      phone: _text(defaults[ids['phone']]),
+      parentPhone: _text(defaults[ids['parentPhone']]),
+      uploadPolicy: policy,
+    );
+  }
+
+  LeaveUploadPolicy? _findUploadPolicy(dynamic value) {
+    if (value is Map) {
+      final mapped = _map(value);
+      if (mapped['attrName'] == 'leave_file') {
+        final rawConfig = mapped['attributeConfig'];
+        final config = rawConfig is String
+            ? _decode(rawConfig)
+            : _map(rawConfig);
+        final module = _map(config['module']);
+        final accessKey = _text(config['ftpAccessKey']);
+        final extensions = _text(module['fileExt'])
+            .split('|')
+            .map((item) => item.trim().toLowerCase())
+            .where((item) => item.isNotEmpty)
+            .toList();
+        final maxMb = int.tryParse(_text(module['fileSize'])) ?? 0;
+        final maxFiles = int.tryParse(_text(module['maxNum'])) ?? 0;
+        if (accessKey.isNotEmpty &&
+            extensions.isNotEmpty &&
+            maxMb > 0 &&
+            maxFiles > 0) {
+          return LeaveUploadPolicy(
+            accessKey: accessKey,
+            extensions: List.unmodifiable(extensions),
+            maxBytes: maxMb * 1024 * 1024,
+            maxFiles: maxFiles,
+          );
+        }
+      }
+      for (final child in mapped.values) {
+        final found = _findUploadPolicy(child);
+        if (found != null) return found;
+      }
+    } else if (value is List) {
+      for (final child in value) {
+        final found = _findUploadPolicy(child);
+        if (found != null) return found;
+      }
+    } else if (value is String &&
+        (value.trimLeft().startsWith('{') ||
+            value.trimLeft().startsWith('['))) {
+      try {
+        return _findUploadPolicy(jsonDecode(value));
+      } catch (_) {
+        return null;
+      }
+    }
+    return null;
   }
 
   Future<Map<String, dynamic>> _publicFlow({
@@ -329,4 +545,28 @@ class LeaveApplicationRemoteDataSource {
     String two(int number) => number.toString().padLeft(2, '0');
     return '${value.year}-${two(value.month)}-${two(value.day)}';
   }
+}
+
+class _OfficialLeaveForm {
+  const _OfficialLeaveForm({
+    required this.username,
+    required this.name,
+    required this.sex,
+    required this.departmentName,
+    required this.className,
+    required this.dormitory,
+    required this.phone,
+    required this.parentPhone,
+    required this.uploadPolicy,
+  });
+
+  final String username;
+  final String name;
+  final String sex;
+  final String departmentName;
+  final String className;
+  final String dormitory;
+  final String phone;
+  final String parentPhone;
+  final LeaveUploadPolicy uploadPolicy;
 }

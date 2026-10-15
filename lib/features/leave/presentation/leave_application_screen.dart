@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -29,12 +30,14 @@ class _LeaveApplicationScreenState
 
   bool _initialized = false;
   bool _submitting = false;
+  bool _uploading = false;
   bool _resultUnknown = false;
   bool _leavesNanchang = false;
   bool _promised = false;
   String _sex = '';
   LeaveApplicationType _type = LeaveApplicationType.personal;
   LeaveActor? _actor;
+  LeaveMaterial? _material;
   DateTime _start = _today();
   DateTime _end = _today();
 
@@ -105,11 +108,24 @@ class _LeaveApplicationScreenState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('申请人', style: Theme.of(context).textTheme.titleSmall),
+                  Text('申请人信息', style: Theme.of(context).textTheme.titleSmall),
                   const SizedBox(height: 10),
                   _infoRow('姓名', session.name),
                   _infoRow('学号', session.username),
+                  _infoRow('性别', value.prefill.sex),
                   _infoRow('学院', session.departmentName),
+                  _infoRow('班级', value.prefill.className),
+                  _infoRow('宿舍', value.prefill.dormitory),
+                  _infoRow('本人电话', value.prefill.phone),
+                  _infoRow('家长电话', value.prefill.parentPhone),
+                  const SizedBox(height: 6),
+                  Text(
+                    '以上信息由智慧江财官方表单自动填入。',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -124,62 +140,21 @@ class _LeaveApplicationScreenState
                 children: [
                   Text('请假信息', style: Theme.of(context).textTheme.titleSmall),
                   const SizedBox(height: 14),
-                  SegmentedButton<LeaveApplicationType>(
-                    segments: const [
-                      ButtonSegment(
-                        value: LeaveApplicationType.personal,
-                        label: Text('事假'),
-                        icon: Icon(Icons.event_busy_outlined),
-                      ),
-                      ButtonSegment(
-                        value: LeaveApplicationType.classLeave,
-                        label: Text('课假'),
-                        icon: Icon(Icons.school_outlined),
-                      ),
-                    ],
-                    selected: {_type},
-                    onSelectionChanged: (values) {
-                      setState(() => _type = values.single);
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '病假需要上传附件，当前原生页尚未接入校方附件协议。',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  DropdownButtonFormField<String>(
-                    initialValue: _sex.isEmpty ? null : _sex,
+                  DropdownButtonFormField<LeaveApplicationType>(
+                    initialValue: _type,
                     decoration: const InputDecoration(
-                      labelText: '性别',
+                      labelText: '请假类型',
                       border: OutlineInputBorder(),
                     ),
-                    items: const [
-                      DropdownMenuItem(value: '男', child: Text('男')),
-                      DropdownMenuItem(value: '女', child: Text('女')),
+                    items: [
+                      for (final type in LeaveApplicationType.values)
+                        DropdownMenuItem(value: type, child: Text(type.label)),
                     ],
-                    onChanged: (value) => _sex = value ?? '',
-                    validator: (value) => value == null ? '请选择性别' : null,
+                    onChanged: (value) {
+                      if (value != null) setState(() => _type = value);
+                    },
                   ),
-                  const SizedBox(height: 12),
-                  _textField(_classController, label: '班级'),
-                  const SizedBox(height: 12),
-                  _textField(_dormController, label: '宿舍'),
-                  const SizedBox(height: 12),
-                  _textField(
-                    _phoneController,
-                    label: '本人手机号',
-                    keyboardType: TextInputType.phone,
-                  ),
-                  const SizedBox(height: 12),
-                  _textField(
-                    _parentPhoneController,
-                    label: '家长手机号',
-                    keyboardType: TextInputType.phone,
-                  ),
+                  const SizedBox(height: 16),
                   if (_type == LeaveApplicationType.classLeave) ...[
                     const SizedBox(height: 12),
                     _textField(
@@ -213,6 +188,8 @@ class _LeaveApplicationScreenState
                         ? '请填写请假事由'
                         : null,
                   ),
+                  const SizedBox(height: 12),
+                  _materialField(session),
                 ],
               ),
             ),
@@ -266,7 +243,7 @@ class _LeaveApplicationScreenState
           const SizedBox(height: 20),
           FilledButton.icon(
             key: const Key('leaveApplicationSubmit'),
-            onPressed: _submitting || _resultUnknown
+            onPressed: _submitting || _uploading || _resultUnknown
                 ? null
                 : () => _confirmAndSubmit(value),
             icon: _submitting
@@ -303,44 +280,123 @@ class _LeaveApplicationScreenState
   }
 
   Widget _dateRow(BuildContext context) {
-    return Row(
+    final days = _end.difference(_start).inDays + 1;
+    return SizedBox(
+      width: double.infinity,
+      child: OutlinedButton.icon(
+        key: const Key('leaveDateRange'),
+        onPressed: _pickDateRange,
+        icon: const Icon(Icons.date_range_outlined, size: 18),
+        label: Text('${_formatDate(_start)} 至 ${_formatDate(_end)} · $days 天'),
+      ),
+    );
+  }
+
+  Future<void> _pickDateRange() async {
+    final picked = await showDateRangePicker(
+      context: context,
+      initialDateRange: DateTimeRange(start: _start, end: _end),
+      firstDate: DateTime.now().subtract(const Duration(days: 1)),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+      helpText: '选择请假起止日期',
+      saveText: '确定',
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _start = DateTime(
+        picked.start.year,
+        picked.start.month,
+        picked.start.day,
+      );
+      _end = DateTime(picked.end.year, picked.end.month, picked.end.day);
+    });
+  }
+
+  Widget _materialField(LeaveApplicationSession session) {
+    final policy = session.uploadPolicy;
+    final maxMb = policy.maxBytes ~/ (1024 * 1024);
+    if (_material != null) {
+      return ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.image_outlined),
+        title: Text(
+          _material!.fileName,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle: Text('${(_material!.sizeBytes / 1024).ceil()} KB · 已上传'),
+        trailing: IconButton(
+          tooltip: '移除材料',
+          onPressed: _submitting
+              ? null
+              : () => setState(() => _material = null),
+          icon: const Icon(Icons.close),
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: OutlinedButton.icon(
-            onPressed: () => _pickDate(start: true),
-            icon: const Icon(Icons.calendar_today_outlined, size: 18),
-            label: Text('开始 ${_formatDate(_start)}'),
+        OutlinedButton.icon(
+          key: const Key('leaveMaterialUpload'),
+          onPressed: _uploading || _submitting
+              ? null
+              : () => _pickAndUploadMaterial(session),
+          icon: _uploading
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.upload_file_outlined),
+          label: Text(
+            _uploading
+                ? '正在上传'
+                : _type == LeaveApplicationType.sick
+                ? '上传请假材料（病假必填）'
+                : '上传请假材料（可选）',
           ),
         ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: OutlinedButton.icon(
-            onPressed: () => _pickDate(start: false),
-            icon: const Icon(Icons.event_available_outlined, size: 18),
-            label: Text('结束 ${_formatDate(_end)}'),
+        const SizedBox(height: 6),
+        Text(
+          '支持 ${policy.extensions.join('/')} · 最多 ${policy.maxFiles} 张 · 单张不超过 $maxMb MB',
+          style: TextStyle(
+            fontSize: 12,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
         ),
       ],
     );
   }
 
-  Future<void> _pickDate({required bool start}) async {
-    final initial = start ? _start : _end;
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: initial,
-      firstDate: DateTime.now().subtract(const Duration(days: 1)),
-      lastDate: DateTime.now().add(const Duration(days: 365)),
+  Future<void> _pickAndUploadMaterial(LeaveApplicationSession session) async {
+    final picked = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: session.uploadPolicy.extensions,
+      allowMultiple: false,
+      withData: true,
     );
-    if (picked == null || !mounted) return;
-    setState(() {
-      if (start) {
-        _start = picked;
-        if (_end.isBefore(_start)) _end = _start;
-      } else {
-        _end = picked;
-      }
-    });
+    if (picked == null || picked.files.isEmpty || !mounted) return;
+    final file = picked.files.single;
+    final bytes = file.bytes;
+    if (bytes == null) {
+      _showMessage('无法读取所选材料，请重新选择');
+      return;
+    }
+    setState(() => _uploading = true);
+    try {
+      final gateway = await ref.read(leaveApplicationGatewayProvider.future);
+      final material = await gateway.uploadMaterial(
+        session: session,
+        fileName: file.name,
+        bytes: bytes,
+      );
+      if (mounted) setState(() => _material = material);
+    } catch (error) {
+      if (mounted) _showMessage(friendlyErrorText(error));
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
   }
 
   LeaveDraft _draft() => LeaveDraft(
@@ -356,6 +412,7 @@ class _LeaveApplicationScreenState
     reason: _reasonController.text,
     promised: _promised,
     classHours: _classHoursController.text,
+    material: _material,
   );
 
   Future<void> _confirmAndSubmit(LeaveApplicationContext value) async {
@@ -391,6 +448,7 @@ class _LeaveApplicationScreenState
               _confirmRow('课假节次', draft.classHours),
             _confirmRow('班主任', actor.name),
             _confirmRow('事由', draft.reason),
+            _confirmRow('请假材料', draft.material?.fileName ?? '未上传'),
             const SizedBox(height: 10),
             Text(
               '提交后无法在本功能中撤回，请确认全部信息无误。',
