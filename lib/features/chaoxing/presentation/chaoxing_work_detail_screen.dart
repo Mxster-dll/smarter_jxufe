@@ -170,6 +170,20 @@ class _ChaoxingWorkDetailScreenState extends State<ChaoxingWorkDetailScreen> {
                 color: p.textTertiary,
               ),
             ),
+            const SizedBox(height: FluentSpacing.sm),
+            // 用户 2026-10-17 问「为什么作业界面看不到具体的题目」——把原因写在页面上，
+            // 别让人以为是我们漏画了（实测口径见 `reverse_engineering/学习通接口.md` §12）：
+            // 列表接口（`getAllWork`）**只有**行内那几个字段，题干在另一个页面
+            // （`/mooc-ans/work/doHomeWorkNew`）；而且学习通对不少作业挂着
+            // 「章节任务点未达标」的门控 —— 任务点没做完，连它自己都不给开。
+            FluentInfoBar(
+              severity: FluentInfoSeverity.informational,
+              title: '这里为什么没有题目',
+              message:
+                  '题目不在作业列表接口里，本页只显示作业的元信息（状态 / 起止时间 / 分数）。'
+                  '学习通把题干放在作业页，且部分作业要求「先完成章节任务点」才允许打开 —— '
+                  '这两种情况都要到学习通里看。',
+            ),
           ],
         ),
       ),

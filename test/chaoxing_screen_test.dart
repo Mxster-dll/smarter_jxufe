@@ -719,6 +719,9 @@ void main() {
       expect(find.byKey(const Key('chaoxingSubmitButton')), findsOneWidget);
       expect(find.text('仅界面预览'), findsOneWidget);
       expect(find.textContaining('只做了界面'), findsOneWidget);
+      // 「为什么没有题目」要写在页面上（用户 2026-10-17 问过；口径见接口档 §12）
+      expect(find.text('这里为什么没有题目'), findsOneWidget);
+      expect(find.textContaining('题目不在作业列表接口里'), findsOneWidget);
 
       await tester.enterText(find.byType(TextField), '我的作业内容');
       await tester.tap(find.byKey(const Key('chaoxingSubmitPickFile')));
