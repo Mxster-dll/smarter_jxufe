@@ -1,0 +1,899 @@
+{
+ "source": {
+  "title": "江财校园百科",
+  "platform": "腾讯文档（智能文档 / smartcanvas）",
+  "capturedAt": "2026-10-11",
+  "note": "按页面逐页抓取后转写为 Markdown；图片已本地化。原始文档的分享链接与任何凭据均未收录。"
+ },
+ "root": {
+  "id": "fHUmkPJ0gOKheV8HP1bfiZ",
+  "title": "江财校园百科",
+  "icon": "📕",
+  "content": null,
+  "children": [
+   {
+    "id": "I2egGz8nOdgMoeo2EdE07s",
+    "title": "官方QQ频道及其他新媒体平台",
+    "icon": "🏡",
+    "content": "content/官方QQ频道及其他新媒体平台-I2egGz.md",
+    "children": [
+     {
+      "id": "YSgzqya0bkq5Mt7szt9Ccw",
+      "title": "新媒体部门介绍",
+      "icon": "👜",
+      "content": "content/新媒体部门介绍-YSgzqy.md",
+      "children": [
+       {
+        "id": "PmGdapfZMlT6lcW8GwHFwe",
+        "title": "频道运营部",
+        "icon": "🖥️",
+        "content": "content/频道运营部-PmGdap.md",
+        "children": []
+       },
+       {
+        "id": "OV0UguIcs0oUCygFxahDdE",
+        "title": "微博部",
+        "icon": "🪂",
+        "content": "content/微博部-OV0Ugu.md",
+        "children": []
+       },
+       {
+        "id": "gb2zoRlo9I6CwMM43cRVnf",
+        "title": "微信部",
+        "icon": "💡",
+        "content": "content/微信部-gb2zoR.md",
+        "children": []
+       },
+       {
+        "id": "Y7tZKfdi6ExxtcZZQuuB1p",
+        "title": "美编部",
+        "icon": "🎨",
+        "content": "content/美编部-Y7tZKf.md",
+        "children": []
+       },
+       {
+        "id": "GsC3RYV6FQT83yCeHiQlTN",
+        "title": "像素工作室（mc部）",
+        "icon": "",
+        "content": "content/像素工作室（mc部）-GsC3RY.md",
+        "children": []
+       }
+      ]
+     },
+     {
+      "id": "H1kWT2DGyIu7xowcWez6O6",
+      "title": "新媒体招新",
+      "icon": "🙋‍♂️",
+      "content": "content/新媒体招新-H1kWT2.md",
+      "children": []
+     },
+     {
+      "id": "sr1DTpncTbtvNCsqFT3mLv",
+      "title": "新媒体所获成就",
+      "icon": "📝",
+      "content": "content/新媒体所获成就-sr1DTp.md",
+      "children": []
+     },
+     {
+      "id": "NjERBOBJhutwZmxauKr1Y7",
+      "title": "新版校徽LOGO物料",
+      "icon": "✨",
+      "content": "content/新版校徽LOGO物料-NjERBO.md",
+      "children": []
+     }
+    ]
+   },
+   {
+    "id": "DczIllugeH6KdItwtJ2B0Q",
+    "title": "常用功能",
+    "icon": "❗",
+    "content": "content/常用功能-DczIll.md",
+    "children": [
+     {
+      "id": "hI1r01cw3qH93vhgs67CvB",
+      "title": "校历表",
+      "icon": "📆",
+      "content": "content/校历表-hI1r01.md",
+      "children": []
+     },
+     {
+      "id": "AgJM1OJIV73DRQDnqBinoM",
+      "title": "校内地图",
+      "icon": "🗺️",
+      "content": "content/校内地图-AgJM1O.md",
+      "children": []
+     },
+     {
+      "id": "TrOmgmbtXUOCcXzHxv1TpP",
+      "title": "智慧江财",
+      "icon": "📱",
+      "content": "content/智慧江财-TrOmgm.md",
+      "children": []
+     },
+     {
+      "id": "CRK1EB1s091nlKTto5ZEWE",
+      "title": "办事电话簿",
+      "icon": "",
+      "content": "content/办事电话簿-CRK1EB.md",
+      "children": []
+     }
+    ]
+   },
+   {
+    "id": "8kCFV7usZRJmjRlmqwLRY0",
+    "title": "新生报到篇",
+    "icon": "🎒",
+    "content": "content/新生报到篇-8kCFV7.md",
+    "children": [
+     {
+      "id": "qEhdTz1D7be3IGNgQW7qlF",
+      "title": "学院/专业介绍篇",
+      "icon": "📚",
+      "content": "content/学院_专业介绍篇-qEhdTz.md",
+      "children": []
+     },
+     {
+      "id": "0g7Isv55aG7Nny4bJndULh",
+      "title": "军训",
+      "icon": "🎖️",
+      "content": "content/军训-0g7Isv.md",
+      "children": []
+     },
+     {
+      "id": "q6q1URCR0tYfrTCTbKqT54",
+      "title": "新生避雷小贴士",
+      "icon": "",
+      "content": "content/新生避雷小贴士-q6q1UR.md",
+      "children": []
+     },
+     {
+      "id": "3YOrM08AkkAvZIaP7uehJc",
+      "title": "开学必备清单",
+      "icon": "",
+      "content": "content/开学必备清单-3YOrM0.md",
+      "children": []
+     },
+     {
+      "id": "SXt6l3uHwsAXR347Kasfg4",
+      "title": "到校交通指南",
+      "icon": "🚌",
+      "content": "content/到校交通指南-SXt6l3.md",
+      "children": []
+     },
+     {
+      "id": "tGGN95ZuAdazlHcz7gPGC2",
+      "title": "智慧团建",
+      "icon": "🇨🇳",
+      "content": "content/智慧团建-tGGN95.md",
+      "children": []
+     },
+     {
+      "id": "SR2PVHSIQOQUf6yn1hQ7j5",
+      "title": "迎新网账号",
+      "icon": "",
+      "content": "content/迎新网账号-SR2PVH.md",
+      "children": []
+     },
+     {
+      "id": "Tslk8rM2ZIfKP5vQjM9TY1",
+      "title": "学费项目、标准",
+      "icon": "💳",
+      "content": "content/学费项目、标准-Tslk8r.md",
+      "children": []
+     }
+    ]
+   },
+   {
+    "id": "UNqwcMmrjGjWSC980YUVXv",
+    "title": "校内生活指南",
+    "icon": "🏫",
+    "content": null,
+    "children": [
+     {
+      "id": "I2vcMyS0t2HeX08nCtiUEO",
+      "title": "江财生活",
+      "icon": "🌈",
+      "content": null,
+      "children": [
+       {
+        "id": "ktpJYybbK8D4UWCh77eHy6",
+        "title": "学生证的补办",
+        "icon": "",
+        "content": "content/学生证的补办-ktpJYy.md",
+        "children": []
+       },
+       {
+        "id": "UALsSIqFjg9O3TuRxAUC53",
+        "title": "校园卡办理/补办",
+        "icon": "🏫",
+        "content": "content/校园卡办理_补办-UALsSI.md",
+        "children": [
+         {
+          "id": "c6DEnkMx4yUyoXQM4BwFSw",
+          "title": "实体版校园卡",
+          "icon": "🪪",
+          "content": "content/实体版校园卡-c6DEnk.md",
+          "children": []
+         },
+         {
+          "id": "2MsqpouWXwlD8pubo2iYSy",
+          "title": "电子版校园卡",
+          "icon": "📱",
+          "content": "content/电子版校园卡-2Msqpo.md",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "spFeF7BKQ8pltvINTBoZw0",
+        "title": "包裹快递",
+        "icon": "📦",
+        "content": "content/包裹快递-spFeF7.md",
+        "children": [
+         {
+          "id": "MK63kCnA6FX9CsRFX81eax",
+          "title": "麦庐园",
+          "icon": "📦",
+          "content": "content/麦庐园-MK63kC.md",
+          "children": []
+         },
+         {
+          "id": "O3fAfjRU1qlSIPm88JqAbS",
+          "title": "蛟桥园",
+          "icon": "📦",
+          "content": "content/蛟桥园-O3fAfj.md",
+          "children": []
+         },
+         {
+          "id": "Pus4a2eCeV7qPMAAv4KGzl",
+          "title": "枫林园",
+          "icon": "📦",
+          "content": "content/枫林园-Pus4a2.md",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "iBNKsCvHTF8tTy3NZEZiJ2",
+        "title": "社团与学生会",
+        "icon": "🎒",
+        "content": "content/社团与学生会-iBNKsC.md",
+        "children": [
+         {
+          "id": "c4EqpTiYmBZUFwaDFkCHp3",
+          "title": "大学生通讯社（大学生传媒联盟）",
+          "icon": "😉",
+          "content": "content/大学生通讯社（大学生传媒联盟）-c4EqpT.md",
+          "children": []
+         },
+         {
+          "id": "Xzr87zN6sLe86U4MAnCPfO",
+          "title": "社团",
+          "icon": "🤗",
+          "content": "content/社团-Xzr87z.md",
+          "children": []
+         },
+         {
+          "id": "9oHdi1eCQhYfz5Al4Of9Ge",
+          "title": "学生会",
+          "icon": "",
+          "content": "content/学生会-9oHdi1.md",
+          "children": []
+         },
+         {
+          "id": "8JykWKPJA0OciiXGC8QeNM",
+          "title": "校大自委",
+          "icon": "😊",
+          "content": "content/校大自委-8JykWK.md",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "cIUK3mCym4AdnVcN6NDhvo",
+        "title": "心理咨询",
+        "icon": "",
+        "content": "content/心理咨询-cIUK3m.md",
+        "children": []
+       },
+       {
+        "id": "ye55jMa2BWPD3WstQJ2nSU",
+        "title": "自助银行",
+        "icon": "🏦",
+        "content": null,
+        "children": [
+         {
+          "id": "63LRDkMxTJULhxYuYBH49u",
+          "title": "蛟桥园",
+          "icon": "🏦",
+          "content": "content/蛟桥园_2-63LRDk.md",
+          "children": []
+         },
+         {
+          "id": "L4yRNbSxJoEBMN9ROaHAhn",
+          "title": "麦庐园",
+          "icon": "🏦",
+          "content": "content/麦庐园_2-L4yRNb.md",
+          "children": []
+         },
+         {
+          "id": "BVaadCznTjF8OHkCOlFJv9",
+          "title": "枫林园",
+          "icon": "🏦",
+          "content": "content/枫林园_2-BVaadC.md",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "4ekuplmfFwr5laJsj7OknG",
+        "title": "校医院/医保",
+        "icon": "🏥",
+        "content": "content/校医院_医保-4ekupl.md",
+        "children": [
+         {
+          "id": "hljI3UFQdaRCSNsq3G0lVu",
+          "title": "蛟桥园",
+          "icon": "🏥",
+          "content": "content/蛟桥园_3-hljI3U.md",
+          "children": []
+         },
+         {
+          "id": "zgIPnseSJP12xB7hoi4vIn",
+          "title": "麦庐园",
+          "icon": "🏥",
+          "content": "content/麦庐园_3-zgIPns.md",
+          "children": []
+         },
+         {
+          "id": "z9y7GL1ryNQy0lhNEirhqx",
+          "title": "医保",
+          "icon": "🚑",
+          "content": "content/医保-z9y7GL.md",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "8kWDKP3to1kCnRNwDvC48w",
+        "title": "部分违禁电器名单",
+        "icon": "🔌",
+        "content": "content/部分违禁电器名单-8kWDKP.md",
+        "children": []
+       },
+       {
+        "id": "r7ppUqEINVDFTxqGzXdWQA",
+        "title": "慧生活798去广告",
+        "icon": "⭕",
+        "content": "content/慧生活798去广告-r7ppUq.md",
+        "children": []
+       }
+      ]
+     },
+     {
+      "id": "OReJ4EtdlDF1qsWKu0v7U7",
+      "title": "吃在江财",
+      "icon": "🥣",
+      "content": "content/吃在江财-OReJ4E.md",
+      "children": []
+     },
+     {
+      "id": "YcP0ZFRCsfpdzksyYXkn4U",
+      "title": "学在江财",
+      "icon": "✏️",
+      "content": "content/学在江财-YcP0ZF.md",
+      "children": [
+       {
+        "id": "jXDjaqkDY9ftuCi4UaULmk",
+        "title": "推免与保研",
+        "icon": "",
+        "content": "content/推免与保研-jXDjaq.md",
+        "children": []
+       },
+       {
+        "id": "97UUbYvpWSXM0jueKeMNlI",
+        "title": "综合素质评价（综测）",
+        "icon": "🎓",
+        "content": "content/综合素质评价（综测）-97UUbY.md",
+        "children": []
+       },
+       {
+        "id": "F9acKTq7BevD9D6gsKUciz",
+        "title": "选课技巧",
+        "icon": "📙",
+        "content": null,
+        "children": [
+         {
+          "id": "leKxjmYkgStAGDDt8DOVfB",
+          "title": "评教系统",
+          "icon": "💾",
+          "content": "content/评教系统-leKxjm.md",
+          "children": []
+         },
+         {
+          "id": "dUNCKbyldVokrAtubkYYx5",
+          "title": "选课系统",
+          "icon": "💻",
+          "content": "content/选课系统-dUNCKb.md",
+          "children": []
+         },
+         {
+          "id": "ewQxE3NRFISvdA1fdKtQTN",
+          "title": "避雷和推荐",
+          "icon": "",
+          "content": "content/避雷和推荐-ewQxE3.md",
+          "children": []
+         },
+         {
+          "id": "ngYTRX2ZOgR90FuwJPEciN",
+          "title": "课程学分置换",
+          "icon": "",
+          "content": "content/课程学分置换-ngYTRX.md",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "bXZXWoCYnRER40MC9d8QAj",
+        "title": "升学与考公",
+        "icon": "💼",
+        "content": "content/升学与考公-bXZXWo.md",
+        "children": []
+       },
+       {
+        "id": "hp4AR8VSLvolSwmIYdp0QH",
+        "title": "技能提升",
+        "icon": "🖥️",
+        "content": "content/技能提升-hp4AR8.md",
+        "children": []
+       },
+       {
+        "id": "kmqfFoZDpiUuTKSwleUKtZ",
+        "title": "图书馆",
+        "icon": "📚",
+        "content": "content/图书馆-kmqfFo.md",
+        "children": [
+         {
+          "id": "9yXZUfJhpyDV5fvr8zpKoi",
+          "title": "图书馆自助服务",
+          "icon": "📚",
+          "content": null,
+          "children": [
+           {
+            "id": "Xf7QFD5hvXZhkyIXlDSjJi",
+            "title": "自助借还",
+            "icon": "🌐",
+            "content": "content/自助借还-Xf7QFD.md",
+            "children": []
+           },
+           {
+            "id": "YVfK4FuJTlEEtooIMd0Nvt",
+            "title": "自助打复印",
+            "icon": "👉",
+            "content": "content/自助打复印-YVfK4F.md",
+            "children": []
+           },
+           {
+            "id": "ZfHspYiGQv7dXTourXi9mI",
+            "title": "自助消菌灭毒",
+            "icon": "🎖️",
+            "content": "content/自助消菌灭毒-ZfHspY.md",
+            "children": []
+           }
+          ]
+         },
+         {
+          "id": "5fpBefMT7oPScXJQ85HlYf",
+          "title": "图书馆座位分布",
+          "icon": "🕛",
+          "content": "content/图书馆座位分布-5fpBef.md",
+          "children": [
+           {
+            "id": "vrsKuaXwVgzkcmU40Ytwrj",
+            "title": "蛟桥园一楼",
+            "icon": "",
+            "content": "content/蛟桥园一楼-vrsKua.md",
+            "children": []
+           },
+           {
+            "id": "ZlqhvwqMzmJq7bsyZmWdkY",
+            "title": "蛟桥园二楼",
+            "icon": "",
+            "content": "content/蛟桥园二楼-Zlqhvw.md",
+            "children": []
+           },
+           {
+            "id": "Lcro1iBn7gcY7KMk6s5zOc",
+            "title": "蛟桥园三楼",
+            "icon": "",
+            "content": "content/蛟桥园三楼-Lcro1i.md",
+            "children": []
+           },
+           {
+            "id": "r241BL9qgmVOcpwGYfQf5V",
+            "title": "蛟桥园四楼",
+            "icon": "",
+            "content": "content/蛟桥园四楼-r241BL.md",
+            "children": []
+           },
+           {
+            "id": "4AkfQMlJekqkOZbAFPb9OM",
+            "title": "蛟桥园五楼",
+            "icon": "",
+            "content": "content/蛟桥园五楼-4AkfQM.md",
+            "children": []
+           },
+           {
+            "id": "r1SuVb3r9u758rLEDt4CTP",
+            "title": "麦庐园二楼",
+            "icon": "",
+            "content": "content/麦庐园二楼-r1SuVb.md",
+            "children": []
+           },
+           {
+            "id": "udKBdMHKxQUaOHC0YLan2G",
+            "title": "麦庐园三楼",
+            "icon": "",
+            "content": "content/麦庐园三楼-udKBdM.md",
+            "children": []
+           },
+           {
+            "id": "yfslV4keoKzOibMNvq0oQ9",
+            "title": "麦庐园四楼",
+            "icon": "",
+            "content": "content/麦庐园四楼-yfslV4.md",
+            "children": []
+           },
+           {
+            "id": "cFgXBrBc144VYCY7HUOinz",
+            "title": "麦庐园五楼",
+            "icon": "",
+            "content": "content/麦庐园五楼-cFgXBr.md",
+            "children": []
+           },
+           {
+            "id": "8eZAqHH3f0E2fyZmJLbo7M",
+            "title": "枫林园北二楼",
+            "icon": "",
+            "content": "content/枫林园北二楼-8eZAqH.md",
+            "children": []
+           },
+           {
+            "id": "vrhE0RDPaVtU87ZfkKJ45g",
+            "title": "枫林园南二楼",
+            "icon": "",
+            "content": "content/枫林园南二楼-vrhE0R.md",
+            "children": []
+           },
+           {
+            "id": "BDg3dnpSgWOoGKqHtnqG1g",
+            "title": "枫林园南三楼",
+            "icon": "",
+            "content": "content/枫林园南三楼-BDg3dn.md",
+            "children": []
+           }
+          ]
+         },
+         {
+          "id": "i2xYaqeU19Th0HgXBmSI4U",
+          "title": "蛟湖阅读学分的获取",
+          "icon": "",
+          "content": "content/蛟湖阅读学分的获取-i2xYaq.md",
+          "children": []
+         },
+         {
+          "id": "90x1EJiiF3nlvFybT6z5Wg",
+          "title": "其他图书馆常见问题",
+          "icon": "",
+          "content": "content/其他图书馆常见问题-90x1EJ.md",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "57nDUNDFG9nsDj5DbLXCsq",
+        "title": "转专业",
+        "icon": "📘",
+        "content": "content/转专业-57nDUN.md",
+        "children": []
+       },
+       {
+        "id": "Cxi2DulIhzCw9GdtYpcnP5",
+        "title": "奖学金",
+        "icon": "🏆",
+        "content": "content/奖学金-Cxi2Du.md",
+        "children": []
+       },
+       {
+        "id": "DpPubXvnEkaFPMIjhDo5uY",
+        "title": "体测",
+        "icon": "👟",
+        "content": "content/体测-DpPubX.md",
+        "children": []
+       },
+       {
+        "id": "s9tkvx1ncrkJjbUjJfY1vJ",
+        "title": "辅修",
+        "icon": "📖",
+        "content": "content/辅修-s9tkvx.md",
+        "children": []
+       },
+       {
+        "id": "9oSIGJ0XXrnuO9sDPsUfTE",
+        "title": "第二课堂",
+        "icon": "🎉",
+        "content": "content/第二课堂-9oSIGJ.md",
+        "children": []
+       },
+       {
+        "id": "cGc5T6N2PTZTfOLT8IiKep",
+        "title": "毕业条件",
+        "icon": "🎓",
+        "content": "content/毕业条件-cGc5T6.md",
+        "children": []
+       },
+       {
+        "id": "LgwDIuIQfWwrXe5cV7C8f8",
+        "title": "作息时间",
+        "icon": "",
+        "content": "content/作息时间-LgwDIu.md",
+        "children": []
+       },
+       {
+        "id": "hjJgSs40bRTglYIXxmZej3",
+        "title": "智慧课堂平台",
+        "icon": "",
+        "content": "content/智慧课堂平台-hjJgSs.md",
+        "children": []
+       }
+      ]
+     },
+     {
+      "id": "HCswWpy9LbMDBFP0Babu62",
+      "title": "住在江财",
+      "icon": "🏠",
+      "content": null,
+      "children": [
+       {
+        "id": "3ldEUaaVQyZkh4nWH22NWP",
+        "title": "宿舍分布及照片",
+        "icon": "🏘️",
+        "content": null,
+        "children": [
+         {
+          "id": "VFQxAx5pQheH9tNU3FoEE5",
+          "title": "蛟桥园",
+          "icon": "🌉",
+          "content": "content/蛟桥园_4-VFQxAx.md",
+          "children": []
+         },
+         {
+          "id": "ixmjrUVmZvKa8sjvEUTGbh",
+          "title": "麦庐园",
+          "icon": "🌾",
+          "content": "content/麦庐园_4-ixmjrU.md",
+          "children": []
+         },
+         {
+          "id": "2oSOZTgvEVc9gobqFPYok4",
+          "title": "枫林园",
+          "icon": "🍁",
+          "content": "content/枫林园_3-2oSOZT.md",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "VT9u4ZNXRPdRdZgIOoP4jb",
+        "title": "水电费缴纳",
+        "icon": "💳",
+        "content": "content/水电费缴纳-VT9u4Z.md",
+        "children": []
+       },
+       {
+        "id": "amQFb3fWYgGwpifql3Q4sP",
+        "title": "饮水机的使用",
+        "icon": "🚰",
+        "content": "content/饮水机的使用-amQFb3.md",
+        "children": []
+       },
+       {
+        "id": "eeaykBqYWUOoHiufMjvCLH",
+        "title": "床垫的购买",
+        "icon": "🛏️",
+        "content": "content/床垫的购买-eeaykB.md",
+        "children": []
+       },
+       {
+        "id": "pwZrYskMihRCDqx2hajyYk",
+        "title": "宿舍好物推荐",
+        "icon": "🆗",
+        "content": "content/宿舍好物推荐-pwZrYs.md",
+        "children": []
+       },
+       {
+        "id": "p9v3RJOWu84KLXinKMR88c",
+        "title": "校园宽带",
+        "icon": "📶",
+        "content": "content/校园宽带-p9v3RJ.md",
+        "children": []
+       },
+       {
+        "id": "G3kAA5Ygzl3za9nLy1L99a",
+        "title": "故障报修",
+        "icon": "🧑‍🔧",
+        "content": "content/故障报修-G3kAA5.md",
+        "children": []
+       },
+       {
+        "id": "TKdzrRfEmxbLKfIfiFZ16c",
+        "title": "洗澡用水的使用",
+        "icon": "🚿",
+        "content": "content/洗澡用水的使用-TKdzrR.md",
+        "children": []
+       }
+      ]
+     },
+     {
+      "id": "NwhGC0k6c91YXKsUBO7qH4",
+      "title": "行在江财",
+      "icon": "🚌",
+      "content": null,
+      "children": [
+       {
+        "id": "F39kOh1NsBczVYV7rYAmIy",
+        "title": "江财美景",
+        "icon": "🖼️",
+        "content": null,
+        "children": [
+         {
+          "id": "FyjQnBB9pT4vz757Eh1UzY",
+          "title": "蛟桥园",
+          "icon": "🏢",
+          "content": "content/蛟桥园_5-FyjQnB.md",
+          "children": []
+         },
+         {
+          "id": "ohCk128XMq6papgN9KYGLq",
+          "title": "麦庐园",
+          "icon": "⛲",
+          "content": "content/麦庐园_5-ohCk12.md",
+          "children": []
+         },
+         {
+          "id": "FARvWqksIcHqyPRjHz7n4L",
+          "title": "枫林园",
+          "icon": "🍁",
+          "content": "content/枫林园_4-FARvWq.md",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "J41qnn1AXyBK6hY4SSgzqy",
+        "title": "公共交通",
+        "icon": "🚌",
+        "content": "content/公共交通-J41qnn.md",
+        "children": []
+       },
+       {
+        "id": "n0ovwhmIo7ZvfK3UwbeDqR",
+        "title": "校门人脸识别信息录入",
+        "icon": "🫥",
+        "content": "content/校门人脸识别信息录入-n0ovwh.md",
+        "children": []
+       },
+       {
+        "id": "qmIGuRCfdohcGJOswqplen",
+        "title": "校内电动车",
+        "icon": "🛵",
+        "content": "content/校内电动车-qmIGuR.md",
+        "children": []
+       },
+       {
+        "id": "NDofoOyPaXbdqegy5B5FJQ",
+        "title": "校内共享单车",
+        "icon": "🚲",
+        "content": "content/校内共享单车-NDofoO.md",
+        "children": []
+       },
+       {
+        "id": "BJkKShmgDIshq0ECXSFNaW",
+        "title": "校内地图",
+        "icon": "🗺️",
+        "content": "content/校内地图_2-BJkKSh.md",
+        "children": []
+       }
+      ]
+     },
+     {
+      "id": "zqylw7J5LLpo86pBhu9wQ9",
+      "title": "常用电话",
+      "icon": "☎️",
+      "content": null,
+      "children": []
+     },
+     {
+      "id": "Rt0k4o9L7rz6Z9Jbcnttv5",
+      "title": "常用网页",
+      "icon": "🌐",
+      "content": "content/常用网页-Rt0k4o.md",
+      "children": []
+     }
+    ]
+   },
+   {
+    "id": "WnWJPtXKIlDyqMkOqN6ub0",
+    "title": "校外生活指南",
+    "icon": "🏕️",
+    "content": "content/校外生活指南-WnWJPt.md",
+    "children": [
+     {
+      "id": "kqyAhp1NhGpmGviJ2niCCw",
+      "title": "校外共享单车",
+      "icon": "🛵",
+      "content": "content/校外共享单车-kqyAhp.md",
+      "children": []
+     },
+     {
+      "id": "KoTcvkN2EkIkm1u81B6pNt",
+      "title": "游玩推荐",
+      "icon": "🏝️",
+      "content": "content/游玩推荐-KoTcvk.md",
+      "children": []
+     },
+     {
+      "id": "m93zHY1rWagp8Lsw2okIH8",
+      "title": "附近聚餐",
+      "icon": "🍲",
+      "content": "content/附近聚餐-m93zHY.md",
+      "children": []
+     },
+     {
+      "id": "gmKbnqtSIa79cEsU33v3J2",
+      "title": "附近自助",
+      "icon": "🍖",
+      "content": "content/附近自助-gmKbnq.md",
+      "children": [
+       {
+        "id": "mmbaS3QFzo897XMlhUxFZn",
+        "title": "濠蛙樂自助火锅（旭辉店）",
+        "icon": "🥘",
+        "content": null,
+        "children": []
+       },
+       {
+        "id": "XyRVdFA1El6TBDnGdD6cbS",
+        "title": "焰喔炭火烧烤自助餐厅（南昌经开天虹店）",
+        "icon": "🍗",
+        "content": null,
+        "children": []
+       },
+       {
+        "id": "WjPBRSXNK0izy0y8g8SHok",
+        "title": "古鲁特自助烤肉（旭辉店）",
+        "icon": "🥓",
+        "content": null,
+        "children": []
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "kYtZgddcjuV2xcrz132yxX",
+    "title": "选课指南",
+    "icon": "📑",
+    "content": "content/选课指南-kYtZgd.md",
+    "children": []
+   },
+   {
+    "id": "UptSAtFEmJ9hMDQ68hW5qH",
+    "title": "附录文件",
+    "icon": "📁",
+    "content": "content/附录文件-UptSAt.md",
+    "children": []
+   }
+  ]
+ }
+}

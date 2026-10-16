@@ -130,6 +130,16 @@ flutter:
     - assets/rules/meta/rules_catalog.json
     - assets/rules/text/
     - assets/rules/pdf/
+    # 江财校园百科（腾讯文档《江财校园百科》的随包只读版，2026-10-11 立）。
+    # 照「资料库运行时解析」范式：内容进 assets/、运行时解析，学校改版只换资产不改代码。
+    # 目录 = meta/catalog.json（目录树 + 出处），正文 = content/ 每页一个 md，
+    # 图片 = img/（397 张，已本地化为 WebP：原图 210.3MB → 22.9MB）。
+    # ⚠ 图片**必须是目录写法**（单文件逐个列会写 400 行）；这个目录里只有公开的
+    # 文档配图，不含任何密钥类文件（与下面 capture_certs 那条纪律不冲突）。
+    # 抓取/生成过程见 docs/agents/53-江财校园百科.md，守卫 = test/campus_wiki_test.dart。
+    - assets/campus_wiki/meta/catalog.json
+    - assets/campus_wiki/content/
+    - assets/campus_wiki/img/
     - assets/images/campus_maps/
     # 四校区**矢量**底图（OSM 快照裁剪而成）。生成脚本与实测台账 = `tool/jxufe_map/`
     # （源 Overpass 快照 `_raw/` **不入库**：单个 0.5–1MB，且 `fetch_osm.py` 可重抓）。
