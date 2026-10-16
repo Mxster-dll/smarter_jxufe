@@ -241,10 +241,12 @@ void main() {
 
       final main = _code('lib/main.dart');
       expect(
-        main.contains('theme: appLightTheme') &&
-            main.contains('darkTheme: appDarkTheme'),
+        main.contains('appLightThemeOf(') && main.contains('appDarkThemeOf('),
         isTrue,
-        reason: 'main.dart 必须挂上 app_theme.dart 那两套 ThemeData（别自己再拼一套）',
+        reason:
+            'main.dart 必须挂上 app_theme.dart 那两套 ThemeData（别自己再拼一套）'
+            '—— 2026-10-11 起按所选强调色派生（`appLightThemeOf` / `appDarkThemeOf`），'
+            '默认档（校红）返回的就是 `appLightTheme` / `appDarkTheme` 两个常量、逐值不变',
       );
       expect(
         main.contains('ColorScheme.fromSeed'),
