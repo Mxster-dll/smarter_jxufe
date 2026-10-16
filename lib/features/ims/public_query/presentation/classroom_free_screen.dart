@@ -1548,6 +1548,11 @@ class _ClassroomFreeScreenState extends ConsumerState<ClassroomFreeScreen>
         SnackBar(
           content: Text('已记住「$alias」就是这间教室'),
           duration: const Duration(seconds: 4),
+          // ⚠ 带 action 的 SnackBar **默认 persist = true**（`snack_bar.dart:303`：
+          // `persist = persist ?? action != null`），而自动消失计时器的回调第一句是
+          // `if (snackBar.persist) return;` → 不显式写 false，上面那个 duration 形同虚设
+          //（用户 2026-09-21 报的「合并后，底部的提示信息不消失」就是这个默认值）。
+          persist: false,
           action: SnackBarAction(
             label: '撤销',
             onPressed: () {
