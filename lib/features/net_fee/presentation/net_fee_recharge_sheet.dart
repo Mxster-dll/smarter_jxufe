@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import 'package:smarter_jxufe/design/app_theme.dart';
+import 'package:smarter_jxufe/features/net_fee/domain/charge_document.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_models.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_recharge.dart';
+import 'package:smarter_jxufe/features/net_fee/presentation/charge_doc_screen.dart';
 
 /// 打开「校园网充值」面板，返回用户填好的 [NetFeeRechargeRequest]；
 /// `null` = 用户取消。
@@ -436,6 +438,30 @@ class _NetFeeRechargeSheetState extends State<NetFeeRechargeSheet> {
             ],
             const SizedBox(height: 14),
             _notes(context, scheme),
+            // 2026-10-11 加（⑦ 的 7.5）：小程序充值页那个「已阅读《网费充值须知》」
+            // 从这里点进去 —— 内容是**真的**（网络请求 + 我们自己的 UI 渲染，
+            // 不内嵌 WebView、不做内置副本）。
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: const Key('netfeeChargeNoticeLink'),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        const ChargeDocScreen(kind: ChargeDocKind.notice),
+                  ),
+                ),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                ),
+                icon: const Icon(Icons.menu_book_outlined, size: 16),
+                label: const Text(
+                  '已阅读《网费充值须知》',
+                  style: TextStyle(fontSize: 12.5),
+                ),
+              ),
+            ),
             if (_error != null) ...[
               const SizedBox(height: 12),
               Row(

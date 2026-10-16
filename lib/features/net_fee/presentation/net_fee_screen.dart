@@ -7,8 +7,10 @@ import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/section_title.dart';
 import 'package:smarter_jxufe/features/net_fee/data/datasources/net_fee_remote_datasource.dart';
 import 'package:smarter_jxufe/features/net_fee/data/providers/net_fee_providers.dart';
+import 'package:smarter_jxufe/features/net_fee/domain/charge_document.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_models.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_recharge.dart';
+import 'package:smarter_jxufe/features/net_fee/presentation/charge_doc_screen.dart';
 import 'package:smarter_jxufe/features/net_fee/presentation/net_fee_pay_screen.dart';
 import 'package:smarter_jxufe/features/net_fee/presentation/net_fee_recharge_sheet.dart';
 import 'package:smarter_jxufe/features/network_service/data/providers/network_service_providers.dart';
@@ -136,6 +138,13 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
                 ],
               ],
             ),
+            const SizedBox(height: 24),
+            // 充值问题答疑 / 网费充值须知（2026-10-11 加 · ⑦ 的 7.5）。
+            // 内容 = 学校那两页公开静态页，**网络取回 + 我们自己的 UI 渲染**
+            // （不内嵌 WebView、不做内置副本）：学校改版自动跟上。
+            _sectionTitle(context, '充值问题'),
+            const SizedBox(height: 10),
+            _buildChargeHelp(context, scheme),
             const SizedBox(height: 24),
             _sectionTitle(context, '网络服务'),
             const SizedBox(height: 10),
@@ -490,6 +499,70 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
     }
   }
 
+  // ---------- 充值问题（答疑 / 须知，2026-10-11 加） ----------
+
+  /// 两个入口都指向**自家渲染**的页面（`ChargeDocScreen`）：
+  /// 《充值问题答疑》= 小程序里那个 4 问 4 答 + 报修电话；
+  /// 《网费充值须知》= 充值面板里那个勾选框对应的 6 条（含 30 个日历日口径）。
+  Widget _buildChargeHelp(BuildContext context, ColorScheme scheme) {
+    return _whiteCard(
+      context,
+      child: Column(
+        children: [
+          _chargeHelpTile(
+            context,
+            scheme,
+            icon: Icons.help_outline,
+            title: ChargeDocKind.faq.title,
+            subtitle: '充值成功但余额为 0 / 充错账号 / 报错与套餐 / 连上路由器仍不能上网',
+            kind: ChargeDocKind.faq,
+          ),
+          Divider(height: 1, indent: 60, color: scheme.outlineVariant),
+          _chargeHelpTile(
+            context,
+            scheme,
+            icon: Icons.menu_book_outlined,
+            title: ChargeDocKind.notice.title,
+            subtitle: '充值前必读：所有套餐计费周期都是 30 个日历日',
+            kind: ChargeDocKind.notice,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _chargeHelpTile(
+    BuildContext context,
+    ColorScheme scheme, {
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required ChargeDocKind kind,
+  }) {
+    return ListTile(
+      key: Key('netfeeChargeDoc-${kind.key}'),
+      contentPadding: const EdgeInsets.fromLTRB(14, 4, 10, 4),
+      leading: Container(
+        width: 34,
+        height: 34,
+        decoration: BoxDecoration(
+          color: AppColors.tint(context, scheme.primary, 0.08),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Icon(icon, size: 18, color: scheme.primary),
+      ),
+      title: Text(title, style: const TextStyle(fontSize: 13.5)),
+      subtitle: Text(
+        subtitle,
+        style: TextStyle(fontSize: 11.5, height: 1.4, color: scheme.onSurfaceVariant),
+      ),
+      trailing: Icon(Icons.chevron_right, size: 18, color: scheme.onSurfaceVariant),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => ChargeDocScreen(kind: kind)),
+      ),
+    );
+  }
+
   // ---------- 未配置 GUID 提示 ----------
 
   Widget _buildGuidHint(BuildContext context, ColorScheme scheme) {
@@ -693,13 +766,9 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
 
     if (action == null || action is _GuidActionCancel) return;
     if (action is _GuidActionClear) {
-      await box.delete('guid');
+      await savePlatformGuid(box, null);
     } else if (action is _GuidActionSave) {
-      if (action.guid.isEmpty) {
-        await box.delete('guid');
-      } else {
-        await box.put('guid', action.guid);
-      }
+      await savePlatformGuid(box, action.guid);
     }
     ref.invalidate(platformGuidProvider);
     ref.invalidate(netFeeSummaryProvider);
