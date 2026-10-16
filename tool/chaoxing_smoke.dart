@@ -281,7 +281,41 @@ Future<void> main(List<String> args) async {
       return;
     }
 
-    // ── 3c. 详情页结构探针（`--detail-probe`）：原页面的骨架 ──────────
+    // ── 3e. 生产路径验证（`--paper=<courseId>`）：**用真实数据源类**取题目 ──
+    //
+    // 与 `--work-probe` 的区别：那个是探针副本，这个直接调
+    // `ChaoxingMoocRemoteDataSource.workGate / workPaper`（App 里跑的就是这两个方法），
+    // 所以它绿 = 「查看题目」这条链路真能用。
+    final paperArg = args.firstWhere(
+      (a) => a.startsWith('--paper='),
+      orElse: () => '',
+    );
+    if (paperArg.isNotEmpty) {
+      await _paperProbe(
+        http,
+        session,
+        courses,
+        paperArg.substring('--paper='.length),
+      );
+      return;
+    }
+    //
+    // 2026-10-17 用户给了线性代数的作业页（mooc2-ans 那套前端）：
+    // `https://mooc2-ans.chaoxing.com/mooc2-ans/mycourse/stu?courseid=…&clazzid=…&cpi=…&enc=…&pageHeader=8&v=2`
+    // —— 他说「我都可以打开」。这个模式就把它抓下来：① 看结构；② 若页内有作业条目，
+    // 按**本页自己的模板**拼题目页再抓一次。
+    final fetchArg = args.firstWhere(
+      (a) => a.startsWith('--fetch='),
+      orElse: () => '',
+    );
+    if (fetchArg.isNotEmpty) {
+      await _fetchProbe(
+        http,
+        session,
+        fetchArg.substring('--fetch='.length),
+      );
+      return;
+    }
     //
     // 用户 2026-10-17：「你直接看看原页面的作业详情页和通知详情页，然后实现到我们的应用里」。
     // 这个模式把**三张原页面**抓下来看结构（HTML 落 `.scratch/`，输出只打标签/类名/标签文字）：
@@ -545,11 +579,12 @@ const List<String> _workDetailCandidates = [
 /// [_HOST_CP2_] = `https://mooc1.chaoxing.com/mooc-ans`（与 [ChaoxingEndpoints.moocWorkListPath] 同前缀）。
 /// `classId` / `courseId` / `cpi` 取调用方手上的课程对象（页内常量就是这门课的），
 /// `enc` / `openc` 从模板字面量里抠（**别用作业入口 query 里那份** —— 同一页里两个 enc 并不相同）。
-/// [workId] 不给时取页面第一条。
+/// [workId] 不给时取页面第一条。[standardEnc] 来自 `/work/isExpire`（**必填，否则门控页**）。
 String? _workDetailUrl(
   String listHtml,
   ChaoxingCourse course, {
   String? workId,
+  String standardEnc = '',
 }) {
   final at = listHtml.indexOf('doHomeWorkNew');
   final js = at < 0 ? '' : listHtml.substring(at);
@@ -576,7 +611,7 @@ String? _workDetailUrl(
     'workSystem=0',
     'cpi=${course.cpi}',
     'openc=$openc',
-    'standardEnc=',
+    'standardEnc=$standardEnc',
     if (redit == '1') 'reEdit=1',
   ].join('&');
   return 'https://${ChaoxingEndpoints.moocHost}/mooc-ans/work/doHomeWorkNew?$q';
@@ -713,11 +748,41 @@ Future<void> _workProbe(
   }
 
   /// 试一份作业的题目页；返回 true = 拿到了像题目页的响应。
+  ///
+  /// ⚠ 顺序照**原页面自己的 JS**（见 `reverse_engineering/学习通接口.md` §12.6）：
+  /// ① `GET /mooc-ans/work/isExpire`（`classId` / `workRelationId` / `cpi` / `courseId`）
+  ///    → `{status, standardEnc, finishStandard, notShowLastAnswer}`；
+  /// ② `status == 0` 才把 `standardEnc` 拼到做题页 URL 后面；`status == 1` = 任务点没达标。
   Future<bool> tryWork(ChaoxingCourse c, String html, String workId) async {
-    final url = _workDetailUrl(html, c, workId: workId);
-    if (url == null) return false;
     if (attempts >= maxAttempts) return false;
     attempts++;
+    final gateRes = await http.get(
+      '$mooc/mooc-ans/work/isExpire',
+      jar: session.jar,
+      query: {
+        'classId': c.classId,
+        'workRelationId': workId,
+        'cpi': c.cpi,
+        'courseId': c.courseId,
+      },
+      referer: '$mooc${ChaoxingEndpoints.moocWorkListPath}',
+      followRedirects: true,
+      throttle: true,
+    );
+    final gateJson = gateRes.data?.toString() ?? '';
+    String pick(String key) =>
+        RegExp('"$key"\\s*:\\s*"?([^",}]+)"?').firstMatch(gateJson)?.group(1)?.trim() ?? '';
+    final status = pick('status');
+    final finish = pick('finishStandard');
+    final std = pick('standardEnc');
+    print('  · isExpire[$attempts] status=$status finishStandard=$finish '
+        'standardEnc=${std.isEmpty ? '无' : '有(${std.length})'}');
+    if (std.isEmpty) {
+      print('      → 学习通不给 standardEnc（任务点未达标）→ 题目页打不开（业务门控）');
+      return false;
+    }
+    final url = _workDetailUrl(html, c, workId: workId, standardEnc: std);
+    if (url == null) return false;
     final r = await http.get(
       url,
       jar: session.jar,
@@ -1191,6 +1256,118 @@ Future<void> _richtextNoticeProbe(
     r.data?.toString() ?? '',
     'xxt_detail_richtext.html',
   );
+}
+
+/// 生产路径验证：用**真实数据源类**取一份作业的题目（`--paper=<courseId>`）。
+Future<void> _paperProbe(
+  ChaoxingHttpClient http,
+  ChaoxingSession session,
+  List<ChaoxingCourse> courses,
+  String courseId,
+) async {
+  _step('3e) 生产路径验证（--paper · workGate + workPaper 两个真方法）');
+  final course = courses.where((c) => c.courseId == courseId.trim()).firstOrNull;
+  if (course == null) {
+    print('  ✗ 课程清单里没有 $courseId（共 ${courses.length} 门）');
+    exitCode = 1;
+    return;
+  }
+  final mooc = ChaoxingMoocRemoteDataSource(http);
+  final works = await mooc.worksOf(session, course);
+  print('  · 作业列表 ${works.length} 条');
+  if (works.isEmpty) {
+    print('  ✗ 这门课现在没有作业条目');
+    return;
+  }
+  for (final w in works.take(2)) {
+    final gate = await mooc.workGate(
+      session,
+      course: course,
+      workId: w.workId,
+    );
+    print(
+      '  · 作业[${w.workId}] 门控 open=${gate.open} '
+      'finishStandard=${gate.finishStandard} '
+      'standardEnc=${gate.standardEnc.isEmpty ? '无' : '有(${gate.standardEnc.length})'}',
+    );
+    if (!gate.open) {
+      print('      学习通原话：${gate.blockedMessage}');
+      continue;
+    }
+    final paper = await mooc.workPaper(session, course: course, work: w);
+    print(
+      '      题目 ${paper.questionCount} 题 · 已答 ${paper.answeredCount} · '
+      '附件 ${paper.attachments.length} · 标题长度 ${paper.title.length}',
+    );
+    for (final q in paper.questions.take(3)) {
+      print(
+        '      第 ${q.index} 题：题型=${q.typeName.isEmpty ? '（无）' : q.typeName} '
+        '题干 ${q.stems.length} 段（${q.stems.map((s) => s.length).join('/')} 字）'
+        '选项 ${q.options.length} 个 已答=${q.answered}',
+      );
+    }
+    _check(
+      '生产路径拿到题目（题干非空）',
+      paper.hasQuestions && paper.questions.first.stems.isNotEmpty,
+      '${paper.questionCount} 题',
+    );
+  }
+}
+
+/// 用户给定的**真实页面**：抓下来看结构，并尝试按本页模板打开作业题目页。
+Future<void> _fetchProbe(
+  ChaoxingHttpClient http,
+  ChaoxingSession session,
+  String url,
+) async {
+  _step('3d) 单页探针（--fetch · 只读 GET）');
+  final r = await http.get(
+    url,
+    jar: session.jar,
+    referer: 'https://i.chaoxing.com/base',
+    followRedirects: true,
+    throttle: true,
+  );
+  final body = r.data?.toString() ?? '';
+  _dumpStructure('用户给的页面', r, body, 'xxt_fetch.html');
+  final ids = _workIdsOf(body);
+  print('      作业条目（inspectTask）${ids.length} 条');
+  for (final k in const [
+    'doHomeWorkNew',
+    'doHomeWork',
+    'workId',
+    'inspectTask',
+    'pageHeader',
+    'iframe',
+  ]) {
+    final n = RegExp(RegExp.escape(k), caseSensitive: false).allMatches(body).length;
+    if (n > 0) print('      含 $k × $n');
+  }
+  if (ids.isEmpty) {
+    print('  · 页内没有作业条目 —— 结构见 .scratch/xxt_fetch.html');
+    return;
+  }
+  // 用 URL 里的 courseid/clazzid/cpi 造一个课程对象，再按本页模板拼题目页
+  final u = Uri.parse(url);
+  final course = ChaoxingCourse(
+    courseId: u.queryParameters['courseid'] ?? '',
+    classId: u.queryParameters['clazzid'] ?? '',
+    cpi: u.queryParameters['cpi'] ?? '',
+    name: '',
+  );
+  final detail = _workDetailUrl(body, course, workId: ids.first);
+  if (detail == null) {
+    print('  ✗ 本页没有 doHomeWorkNew 模板（换页面前端了？）');
+    return;
+  }
+  final d = await http.get(
+    detail,
+    jar: session.jar,
+    referer: url,
+    followRedirects: true,
+    throttle: true,
+  );
+  _dumpStructure('作业题目页（按本页模板）', d, d.data?.toString() ?? '', 'xxt_fetch_work.html');
 }
 
 /// 诊断产物统一落 `.scratch/`（**不入库**，已在 .gitignore 之外 —— 用完自己删）。
