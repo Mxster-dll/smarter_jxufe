@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/network/dio_providers.dart';
 import 'package:smarter_jxufe/core/storage/hive_initializer.dart';
+import 'package:smarter_jxufe/design/app_background.dart';
 import 'package:smarter_jxufe/features/auth/data/auth_exception.dart';
 import 'package:smarter_jxufe/features/auth/data/providers/account_repository_provider.dart';
 import 'package:smarter_jxufe/features/auth/data/providers/auth_repository_for_account_provider.dart';
@@ -15,7 +16,34 @@ import 'package:smarter_jxufe/features/ims/student_info/data/providers/student_i
 import 'package:smarter_jxufe/features/qr_login/presentation/qr_login_viewmodel.dart';
 import 'package:smarter_jxufe/core/navigation/navigator_key.dart';
 import 'package:smarter_jxufe/features/auth/data/mfa_relogin_service.dart';
+import 'package:smarter_jxufe/features/settings/data/app_background_prefs.dart';
+import 'package:smarter_jxufe/features/settings/domain/background_prefs.dart';
 import 'package:smarter_jxufe/features/splash/presentation/splash_flow_light_stage.dart';
+
+/// 开屏页那一层背景（**唯一出处**：三个状态的落地在这里，守卫按它断言）。
+///
+/// 口径（用户 2026-10-11 拍板，纯逻辑见 [splashBackgroundPlan]）：
+/// **单独设了开屏图 → 用开屏图；开屏留空 → 跟随应用背景；两张都没设 → 回落现有图书馆插画。**
+///
+/// ⚠ 「跟随应用背景」那一档这一页**自己不画**：那张图已经由全局背景层
+/// （`AppBackgroundLayer`，挂在 `MaterialApp.builder` 上）画在页面**底下**了，
+/// 这里再画一次会把 85% 的遮罩叠成两遍（合成 ≈ 0.98，图几乎全糊）。
+/// 「都没设」那一档同理（返回一个全透明的背景层 = 页面上只剩插画，与改造前逐像素一致）。
+///
+/// ⚠ 返回值**恒是同一个 `Stack`**（`AppBackgroundArea`），不许在"画 / 不画"之间换组件类型
+/// —— 换了会把本页 `State` 重新挂载，`initState` 里那趟自动登录会再跑一遍（§44.4 ② 的教训）。
+Widget splashBackgroundArea({
+  required BackgroundPrefs prefs,
+  required Brightness brightness,
+  required Widget child,
+}) {
+  final plan = splashBackgroundPlan(prefs);
+  return AppBackgroundArea(
+    imagePath: plan.drawsOwnLayer ? plan.imagePath : null,
+    overlayAlpha: prefs.overlayAlphaFor(brightness),
+    child: child,
+  );
+}
 
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
@@ -222,15 +250,24 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     // 与页面底部那条来回滑动的细进度条一并撤掉 —— 光在图上流动本身就在说
     // 「正在加载」，再加一根进度条是两套加载语言打架（同 §3「三态组件」的
     // 口径：转圈已经在说这件事，就别再叠一句话）。
+    //
+    // ── 开屏背景（2026-10-11，用户 ⑥ 拍板）────────────────────────────────
+    // 三个状态（单独设 / 跟随应用 / 都没设）的落地全在 [splashBackgroundArea] 里，
+    // 守卫见 `test/splash_background_test.dart`。
+    final background = ref.watch(appBackgroundStoreProvider);
     return Scaffold(
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) => Align(
-            alignment: Alignment.center,
-            child: SplashFlowLightStage(
-              imageWidth: SplashFlowLightStage.responsiveWidth(
-                constraints.maxWidth,
-                availableHeight: constraints.maxHeight,
+      body: splashBackgroundArea(
+        prefs: background.prefs,
+        brightness: Theme.of(context).brightness,
+        child: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, constraints) => Align(
+              alignment: Alignment.center,
+              child: SplashFlowLightStage(
+                imageWidth: SplashFlowLightStage.responsiveWidth(
+                  constraints.maxWidth,
+                  availableHeight: constraints.maxHeight,
+                ),
               ),
             ),
           ),
