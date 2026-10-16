@@ -696,11 +696,7 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
             onPressed: () async {
               final value = controller.text.trim();
               final box = await ref.read(platformGuidBoxProvider.future);
-              if (value.isEmpty) {
-                await box.delete('guid');
-              } else {
-                await box.put('guid', value);
-              }
+              await savePlatformGuid(box, value);
               ref.invalidate(platformGuidProvider);
               ref.invalidate(wxArrangementsProvider);
               if (ctx.mounted) Navigator.of(ctx).pop();

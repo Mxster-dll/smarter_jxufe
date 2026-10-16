@@ -78,4 +78,46 @@ class ChaoxingNoticeToastBridge {
       return null;
     });
   }
+
+  // ---------- 托盘图标的**租约**（2026-10-11 加） ----------
+  //
+  // 托盘图标是「有桌面通知需求」的可见指示，而**现在有两个功能要它**：
+  // 学习通推送（§46）与「通知与预警」（§51）。谁都不能再直接
+  // `configure(enabled: false)` —— 那会把对方的气泡一起掐掉（气泡依附于图标）。
+  // 所以这里做引用计数：只有**最后一个释放者**才真的摘图标。
+  //
+  // ⚠ 原生侧一行不用改：`configure` 仍然是「加/删图标」那一个动作，
+  // 租约是纯 Dart 的记账。
+
+  /// 当前持有托盘图标的租约方（调试与守卫用）。
+  static final Set<String> _trayOwners = <String>{};
+
+  /// 申请托盘图标（幂等）。返回**调用之后图标是否在托盘上**。
+  ///
+  /// [owner] 是租约方标识（`chaoxing` / `alerts`）；[tooltip] 只在真的新建图标时
+  /// 有意义（后来者不会覆盖先到者的提示语）。
+  static Future<bool> acquire(
+    String owner, {
+    String tooltip = '智慧er江财 · 通知已开启',
+  }) async {
+    if (!isSupported) return false;
+    final first = _trayOwners.isEmpty;
+    _trayOwners.add(owner);
+    if (!first) return true; // 图标已经在托盘上，别用新的 tooltip 覆盖
+    return configure(enabled: true, tooltip: tooltip);
+  }
+
+  /// 释放租约；**最后一个**释放者才真的摘图标。
+  static Future<void> release(String owner) async {
+    if (!isSupported) return;
+    _trayOwners.remove(owner);
+    if (_trayOwners.isEmpty) await configure(enabled: false);
+  }
+
+  /// 某个租约方是否在持有（设置页状态行用）。
+  static bool holdsLease(String owner) => _trayOwners.contains(owner);
+
+  /// 测试用：清空租约记账（静态状态会跨用例残留）。
+  @visibleForTesting
+  static void debugResetTrayLease() => _trayOwners.clear();
 }

@@ -43,7 +43,11 @@ enum SettingsSection {
   /// 学习通消息推送（后台每 15 分钟轮询通知收件箱 → 系统通知）—— 2026-10-11 立，
   /// 见 `docs/agents/46-学习通消息推送（后台轮询·本地通知）.md`。
   /// ⚠ 新成员**只能追加在末尾**：`test/ai_ui_test.dart` 钉着前两个成员的位置。
-  chaoxingNotice('学习通推送');
+  chaoxingNotice('学习通推送'),
+
+  /// 通知与预警（电费余量 / 网费计费周期 / 出成绩了）—— 2026-10-11 立，
+  /// 见 `docs/agents/51-四类通知与预警.md`（用户 ⑦ 的 7.1/7.2/7.3）。
+  alerts('通知与预警');
 
   const SettingsSection(this.label);
 

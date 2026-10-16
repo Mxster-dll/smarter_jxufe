@@ -14,8 +14,10 @@ import 'package:smarter_jxufe/features/home_widget/data/home_widget_bridge.dart'
 import 'package:smarter_jxufe/features/home_widget/domain/home_widget_snapshot.dart';
 import 'package:smarter_jxufe/features/ims/auth/data/providers/ims_auth_local_datasource_provider.dart';
 import 'package:smarter_jxufe/features/ims/grades/data/providers/weighted_grade_repository_provider.dart';
+import 'package:smarter_jxufe/features/ims/student_info/data/providers/student_info_local_datasource_provider.dart';
 import 'package:smarter_jxufe/features/net_fee/data/providers/net_fee_providers.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_models.dart';
+import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
 
 /// 桌面小组件数据同步：App 侧算好 → 原生只负责渲染。
 ///
@@ -215,6 +217,20 @@ class HomeWidgetSync {
   /// 后台 isolate 不能碰 Hive（与主 isolate 争用 box），
   /// 因此学号 / 密码 / TGC / JSESSIONID / 房间号都走这里落盘；
   /// 这份快照同时也是后台静默续期的凭据来源。
+  ///
+  /// ⚠⚠ **2026-10-11 用户拍板的例外：GUID 也镜像一份**（`guid` 键）。
+  ///
+  /// 这**破了 §46 那句「同一份凭据在磁盘上只存一处」**，是用户明确点头的例外
+  /// （`docs/待办细化-2026-10-11.md` ⑦ 的 7.6 第 1 条：「愿意让 GUID 多存一份」）。
+  /// 原因：网络服务 / 网费全都要 GUID，不镜像的话**后台那趟取不到网费**，
+  /// 「网费预警」就只能在打开 App 时才算数（与电费不同构）。
+  ///
+  /// ⚠ **镜像的是 GUID（一个持久标识），不是 TGC / 密码 / 会话票据** ——
+  /// 后面三样**一律不许**跟着搬过来（它们短命、泄漏面大，且用户没有点头）。
+  /// 下一个读到这里的人：想再镜像别的东西之前，先去问用户。
+  ///
+  /// 写入时机 = ① 本方法（App 首帧 + 回前台，兜住老用户升级）；
+  /// ② 平台标识的**保存动作**（`savePlatformGuid` 的镜像钩子，见 `guid_providers.dart`）。
   Future<void> pushAuthSnapshot() async {
     try {
       final account = _ref.read(currentAccountProvider);
@@ -256,6 +272,22 @@ class HomeWidgetSync {
         debugPrint('[home_widget] 读取宿舍绑定失败: $e');
       }
 
+      // GUID（用户拍板的镜像例外，见上面的长注释）+ 入学年份（成绩预警要用它，
+      // 而成绩接口的 rxnj/nj 参数就是入学年）—— 两者都是**持久标识**，不是票据。
+      var guid = '';
+      try {
+        guid = await _ref.read(platformGuidProvider.future) ?? '';
+      } catch (e) {
+        debugPrint('[home_widget] 读取平台标识失败: $e');
+      }
+      var enrollYear = '';
+      try {
+        final infoDs = await _ref.read(studentInfoLocalDataSourceProvider.future);
+        enrollYear = infoDs.getStudentInfo()?.enrollYear.trim() ?? '';
+      } catch (e) {
+        debugPrint('[home_widget] 读取学籍入学年失败: $e');
+      }
+
       await HomeWidgetBridge.setAuthSnapshot({
         'username': account,
         'password': password,
@@ -264,6 +296,8 @@ class HomeWidgetSync {
         'trustDevice': authDs.isTrustDevice(account),
         'roomId': roomId,
         'roomName': roomName,
+        'guid': guid,
+        'enrollYear': enrollYear,
         'updatedAt': DateTime.now().millisecondsSinceEpoch,
       });
     } catch (e) {

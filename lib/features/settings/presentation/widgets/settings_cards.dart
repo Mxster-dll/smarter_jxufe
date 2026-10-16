@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 
 import 'package:smarter_jxufe/design/feature_palette.dart';
 
+export 'settings_cards_alerts.dart';
 export 'settings_cards_bottom_nav.dart';
 export 'settings_cards_campus.dart';
 export 'settings_cards_chaoxing.dart';

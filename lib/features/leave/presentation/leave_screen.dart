@@ -513,13 +513,9 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
 
     if (action == null || action is _GuidActionCancel) return;
     if (action is _GuidActionClear) {
-      await box.delete('guid');
+      await savePlatformGuid(box, null);
     } else if (action is _GuidActionSave) {
-      if (action.guid.isEmpty) {
-        await box.delete('guid');
-      } else {
-        await box.put('guid', action.guid);
-      }
+      await savePlatformGuid(box, action.guid);
     }
     ref.invalidate(platformGuidProvider);
     ref.invalidate(leaveListProvider);

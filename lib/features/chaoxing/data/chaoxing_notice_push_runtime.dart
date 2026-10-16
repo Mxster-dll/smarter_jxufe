@@ -121,6 +121,9 @@ class ChaoxingNoticePushDesktopRuntime implements ChaoxingNoticePushRuntime {
 
   final Ref _ref;
 
+  /// 托盘图标的租约方标识。
+  static const String _trayOwner = 'chaoxing';
+
   Timer? _timer;
   bool _busy = false;
   Duration _interval = Duration(minutes: chaoxingNoticePushDefaultInterval);
@@ -132,13 +135,18 @@ class ChaoxingNoticePushDesktopRuntime implements ChaoxingNoticePushRuntime {
   Future<bool> configure(ChaoxingNoticePushConfig config) async {
     _interval = Duration(minutes: config.safeIntervalMinutes);
     // 托盘图标 = 「推送开着」的可见指示（也解释了为什么托盘里多了个图标）。
-    final iconReady = await ChaoxingNoticeToastBridge.configure(
-      enabled: config.enabled,
-    );
+    //
+    // ⚠ 2026-10-11 起走**租约**而不是直接 `configure(enabled:)`：托盘图标现在有
+    // 两个租约方（本模块与「通知与预警」§51），直接摘图标会把对方的气泡一起掐掉。
     if (!config.enabled) {
+      await ChaoxingNoticeToastBridge.release(_trayOwner);
       stop();
       return false;
     }
+    final iconReady = await ChaoxingNoticeToastBridge.acquire(
+      _trayOwner,
+      tooltip: '智慧er江财 · 学习通推送已开启',
+    );
     start();
     return iconReady;
   }

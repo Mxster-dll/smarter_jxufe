@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.util.Log
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.example.smarter_jxufe.alerts.AlertsBridge
 import com.example.smarter_jxufe.notice.NoticePushBridge
 import com.example.smarter_jxufe.settings.AppSettingsBridge
 import com.example.smarter_jxufe.share.FileShareBridge
@@ -24,6 +25,7 @@ class MainActivity : FlutterActivity() {
 
     private var widgetBridge: HomeWidgetBridge? = null
     private var noticePushBridge: NoticePushBridge? = null
+    private var alertsBridge: AlertsBridge? = null
     private var fileShareBridge: FileShareBridge? = null
     private var appSettingsBridge: AppSettingsBridge? = null
     private var unlockReceiver: BroadcastReceiver? = null
@@ -101,6 +103,8 @@ class MainActivity : FlutterActivity() {
         fileShareBridge = null
         noticePushBridge?.dispose()
         noticePushBridge = null
+        alertsBridge?.dispose()
+        alertsBridge = null
         appSettingsBridge?.dispose()
         appSettingsBridge = null
         super.onDestroy()
@@ -118,6 +122,10 @@ class MainActivity : FlutterActivity() {
         // 学习通通知轮询桥（自研，零第三方依赖）：设置页读运行状态 / 改开关 / 立即检查；
         // 后台那趟的同一份桥挂在 `NoticePollJobService` 的 headless 引擎上。
         noticePushBridge = NoticePushBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+        // 「通知与预警」桥（自研，零第三方依赖）：设置页读运行状态 / 改开关 / 立即检查 /
+        // 发送测试通知；后台那趟的同一份桥挂在 `WidgetRefreshJobService` 的 headless 引擎上。
+        // ⚠ 单独一条通道（不搭小组件那条）：否则 alerts 与 home_widget 会互相 import。
+        alertsBridge = AlertsBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         handleWidgetIntent(intent)
     }
 

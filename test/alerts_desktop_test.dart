@@ -1,0 +1,317 @@
+/// 桌面端（Windows）那条「通知与预警」链路的守卫。
+///
+/// 与 `alerts_test.dart`（纯领域 + 源码契约）互补：这里跑的是**真实运行期实现**
+/// —— `AlertsDesktopRuntime` 的检查主体 + 托盘通知桥（用一个假的 MethodChannel
+/// 接住原生调用），以及平台分流那条分支。
+///
+/// ⚠ 测试宿主是 Windows：`Platform.isWindows` 为真、`Platform.isAndroid` 为假，
+/// 正好把「按平台挑实现」也测到了（Android 那份在真机上验，见 §51 的验收清单）。
+library;
+
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
+
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
+import 'package:smarter_jxufe/features/alerts/data/alert_codec.dart';
+import 'package:smarter_jxufe/features/alerts/data/alert_prefs_store.dart';
+import 'package:smarter_jxufe/features/alerts/data/alert_state_store.dart';
+import 'package:smarter_jxufe/features/alerts/data/alerts_runtime.dart';
+import 'package:smarter_jxufe/features/alerts/data/providers/alerts_providers.dart';
+import 'package:smarter_jxufe/features/alerts/domain/alert_prefs.dart';
+import 'package:smarter_jxufe/features/alerts/domain/alert_state.dart';
+import 'package:smarter_jxufe/features/alerts/domain/electricity_alert.dart';
+import 'package:smarter_jxufe/features/alerts/domain/net_fee_alert.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_toast_bridge.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late Directory tempDir;
+  late List<MethodCall> toastCalls;
+  late ElectricityReading? electricity;
+  late NetFeeReading? netFee;
+  late List<String>? gradeNames;
+
+  setUpAll(() async {
+    tempDir = Directory.systemTemp.createTempSync('alerts_desktop');
+    Hive.init(tempDir.path);
+    await Hive.openBox<String>(alertsPrefsBoxName);
+  });
+
+  tearDownAll(() async {
+    await Hive.close();
+    try {
+      tempDir.deleteSync(recursive: true);
+    } catch (_) {}
+  });
+
+  setUp(() async {
+    toastCalls = <MethodCall>[];
+    electricity = null;
+    netFee = null;
+    gradeNames = null;
+    // ⚠ 账本落在同一个 Hive box 里：每个用例都要从空账本开始，否则上一个用例
+    // 播下的种会让「首轮只播种」这类断言直接失真（§46 的桌面守卫踩过）。
+    await Hive.box<String>(alertsPrefsBoxName).clear();
+    // 托盘图标的租约是静态记账，跨用例会残留。
+    ChaoxingNoticeToastBridge.debugResetTrayLease();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(ChaoxingNoticeToastBridge.channel, (call) async {
+          toastCalls.add(call);
+          return true;
+        });
+  });
+
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(ChaoxingNoticeToastBridge.channel, null);
+  });
+
+  ProviderContainer container(AlertPrefs prefs) {
+    final c = ProviderContainer(
+      overrides: [
+        currentAccountProvider.overrideWith((ref) => '2202500001'),
+        alertPrefsStoreProvider.overrideWith(
+          (ref) => AlertPrefsStore(initial: prefs),
+        ),
+        alertElectricityReaderProvider.overrideWithValue(
+          () async => electricity,
+        ),
+        alertNetFeeReaderProvider.overrideWithValue(() async => netFee),
+        alertGradeReaderProvider.overrideWithValue(() async => gradeNames),
+      ],
+    );
+    addTearDown(c.dispose);
+    return c;
+  }
+
+  AlertsDesktopRuntime runtimeOf(ProviderContainer c) {
+    final runtime = c.read(alertsRuntimeProvider);
+    expect(runtime, isA<AlertsDesktopRuntime>());
+    return runtime as AlertsDesktopRuntime;
+  }
+
+  List<MethodCall> notifyCalls() =>
+      toastCalls.where((c) => c.method == 'notify').toList();
+
+  List<MethodCall> configureCalls() =>
+      toastCalls.where((c) => c.method == 'configure').toList();
+
+  test('平台分流：Windows 宿主拿到桌面实现，且如实说「只在 App 运行期间检查」', () {
+    final c = container(const AlertPrefs());
+    final runtime = runtimeOf(c);
+    expect(runtime.runsInBackground, isFalse);
+  });
+
+  test('托盘图标走租约：三个开关全关时摘图标，开着时挂上', () async {
+    final c = container(const AlertPrefs());
+    final runtime = runtimeOf(c);
+
+    // 全关 → 摘图标
+    expect(await runtime.configure(const AlertPrefs()), isFalse);
+    expect(configureCalls().last.arguments['enabled'], isFalse);
+
+    // 开一个 → 挂图标 + 启动定时器
+    final prefs = const AlertPrefs(electricityEnabled: true);
+    expect(await runtime.configure(prefs), isTrue);
+    expect(configureCalls().last.arguments['enabled'], isTrue);
+    expect(
+      configureCalls().last.arguments['tooltip'],
+      contains('通知与预警'),
+    );
+    await runtime.stop();
+  });
+
+  test('★ 成绩：首轮只播种（一条都不推），第二轮新增才推', () async {
+    final c = container(const AlertPrefs(gradeEnabled: true));
+    final runtime = runtimeOf(c);
+    gradeNames = ['高等数学', '线性代数'];
+
+    await runtime.tick(force: true);
+    expect(notifyCalls(), isEmpty, reason: '一装 App 就把历史几十门成绩推一遍最糟');
+    var state = await runtime.readState();
+    expect(state.gradeSeeded, isTrue);
+    expect(state.gradeNames, ['高等数学', '线性代数']);
+    expect(state.gradeStatus, contains('首次检查只记账'));
+
+    gradeNames = ['高等数学', '线性代数', '大学物理'];
+    await runtime.tick(force: true);
+    final calls = notifyCalls();
+    expect(calls, hasLength(1));
+    expect(calls.single.arguments['title'], '成绩更新');
+    expect(calls.single.arguments['body'], '大学物理 出成绩了');
+
+    // 同一门再来一遍：账本已经记下了，不该重复打扰
+    await runtime.tick(force: true);
+    expect(notifyCalls(), hasLength(1));
+
+    // 撤回一门：推一条，且与「新增」那条同一个 id 来源（同一门课原地更新）
+    gradeNames = ['高等数学', '大学物理']; // → 线性代数被撤回
+    await runtime.tick(force: true);
+    expect(notifyCalls(), hasLength(2));
+    expect(notifyCalls().last.arguments['body'], '线性代数 成绩已撤回');
+    state = await runtime.readState();
+    expect(state.gradeNames, ['高等数学', '大学物理']);
+    expect(state.gradeStatus, contains('撤回 1 门'));
+  });
+
+  test('★ 电费：跌破阈值推一条，继续跌不重复推，回升后能再推', () async {
+    final c = container(
+      const AlertPrefs(electricityEnabled: true, electricityThreshold: 20),
+    );
+    final runtime = runtimeOf(c);
+
+    electricity = const ElectricityReading(balance: 25);
+    await runtime.tick(force: true);
+    expect(notifyCalls(), isEmpty);
+
+    electricity = const ElectricityReading(balance: 12.5);
+    await runtime.tick(force: true);
+    expect(notifyCalls(), hasLength(1));
+    expect(notifyCalls().single.arguments['title'], '宿舍电费预警');
+    expect(notifyCalls().single.arguments['body'], contains('12.5'));
+    expect(notifyCalls().single.arguments['body'], contains('数据不足'));
+
+    electricity = const ElectricityReading(balance: 11);
+    await runtime.tick(force: true);
+    expect(notifyCalls(), hasLength(1), reason: '继续下跌不重复推');
+
+    // 充值回升（> 阈值 + 滞回带）→ 解除标记；再跌破 → 能再推一条
+    electricity = const ElectricityReading(balance: 40);
+    await runtime.tick(force: true);
+    expect(notifyCalls(), hasLength(1));
+    electricity = const ElectricityReading(balance: 13);
+    await runtime.tick(force: true);
+    expect(notifyCalls(), hasLength(2));
+  });
+
+  test('★ 网费：距计费周期截止 ≤ N 天推一条，同一天不重复推', () async {
+    final c = container(const AlertPrefs(netFeeEnabled: true, netFeeDays: 7));
+    final runtime = runtimeOf(c);
+
+    final now = DateTime.now();
+    netFee = NetFeeReading(
+      startAt: DateTime(now.year, now.month, now.day).subtract(
+        const Duration(days: 25),
+      ),
+      expireAt: DateTime(now.year, now.month, now.day).add(
+        const Duration(days: 3),
+      ),
+    );
+    await runtime.tick(force: true);
+    expect(notifyCalls(), hasLength(1));
+    final body = notifyCalls().single.arguments['body'] as String;
+    expect(body, contains('还剩 3 天'));
+    expect(body, contains('计费周期'));
+
+    await runtime.tick(force: true);
+    expect(notifyCalls(), hasLength(1), reason: '同一个到期日只推一次');
+  });
+
+  test('取数失败（返回 null）→ 如实记账，绝不假装「没问题」', () async {
+    final c = container(
+      const AlertPrefs(
+        electricityEnabled: true,
+        netFeeEnabled: true,
+        gradeEnabled: true,
+      ),
+    );
+    final runtime = runtimeOf(c);
+    // 三个取数口都返回 null = 网络失败 / 欠配置
+    await runtime.tick(force: true);
+    expect(notifyCalls(), isEmpty);
+    final state = await runtime.readState();
+    expect(state.electricityStatus, contains('没取到电费'));
+    expect(state.netFeeStatus, contains('取不到'));
+    expect(state.gradeStatus, contains('没取到'));
+    expect(state.gradeSeeded, isFalse, reason: '没取到就不该播种');
+  });
+
+  test('★ 换账号 → 账本重置，不会继承上一个账号的「已播种」标记', () async {
+    // 先让账号 A 播种
+    final cA = container(const AlertPrefs(gradeEnabled: true));
+    final runtimeA = runtimeOf(cA);
+    gradeNames = ['A 的课程'];
+    await runtimeA.tick(force: true);
+    expect((await runtimeA.readState()).gradeSeeded, isTrue);
+
+    // 换成账号 B（读的是同一份 Hive 账本）
+    final cB = ProviderContainer(
+      overrides: [
+        currentAccountProvider.overrideWith((ref) => '2202500002'),
+        alertPrefsStoreProvider.overrideWith(
+          (ref) => AlertPrefsStore(
+            initial: const AlertPrefs(gradeEnabled: true),
+          ),
+        ),
+        alertElectricityReaderProvider.overrideWithValue(() async => null),
+        alertNetFeeReaderProvider.overrideWithValue(() async => null),
+        alertGradeReaderProvider.overrideWithValue(
+          () async => ['B 的课程一', 'B 的课程二'],
+        ),
+      ],
+    );
+    addTearDown(cB.dispose);
+    final runtimeB = runtimeOf(cB);
+    await runtimeB.tick(force: true);
+    expect(
+      notifyCalls(),
+      isEmpty,
+      reason: '新账号第一次检查是「播种」，不是把它的历史成绩推出来',
+    );
+    final state = await runtimeB.readState();
+    expect(state.account, '2202500002');
+    expect(state.gradeNames, ['B 的课程一', 'B 的课程二']);
+  });
+
+  test('防抖：非 force 且在周期内 → 一趟都不跑', () async {
+    final c = container(const AlertPrefs(electricityEnabled: true));
+    final runtime = runtimeOf(c);
+    electricity = const ElectricityReading(balance: 1);
+    await runtime.tick(force: true);
+    expect(notifyCalls(), hasLength(1));
+    // 账本已经带着 lastCheckAt = 刚刚 → 不带 force 的这一趟必须直接跳过
+    await Hive.box<String>(alertsPrefsBoxName).put(
+      alertsStateKey,
+      encodeAlertState(await runtime.readState()),
+    );
+    expect(await runtime.tick(), 0);
+    expect(notifyCalls(), hasLength(1));
+  });
+
+  test('发送测试通知：弹一条、不改账本', () async {
+    final c = container(const AlertPrefs());
+    final runtime = runtimeOf(c);
+    expect(await runtime.presentTest(), isTrue);
+    expect(notifyCalls(), hasLength(1));
+    expect(notifyCalls().single.arguments['title'], contains('测试'));
+    expect((await runtime.readState()).lastCheckAt, isNull);
+    expect(
+      ChaoxingNoticeToastBridge.holdsLease(AlertsDesktopRuntime.trayOwner),
+      isFalse,
+      reason: '只是自测：借来的托盘图标要还回去',
+    );
+  });
+
+  test('账本落 Hive（桌面那份），读回来能复原', () async {
+    const store = AlertStateStore();
+    final state = AlertState(
+      account: '2202500001',
+      gradeNames: const ['高等数学'],
+      gradeSeeded: true,
+      netFeeAlertedFor: '2027-02-27',
+      electricityAlerted: true,
+    );
+    await store.write(state);
+    final back = await store.read();
+    expect(back.account, '2202500001');
+    expect(back.gradeNames, ['高等数学']);
+    expect(back.gradeSeeded, isTrue);
+    expect(back.netFeeAlertedFor, '2027-02-27');
+    expect(back.electricityAlerted, isTrue);
+  });
+}

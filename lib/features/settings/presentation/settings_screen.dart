@@ -175,6 +175,17 @@ class SettingsScreen extends ConsumerWidget {
         ),
         card: const SettingsChaoxingNoticeCard(),
       ),
+      // 通知与预警（电费余量 / 网费计费周期 / 出成绩了 · 2026-10-11 立 · 详见 §51）。
+      // ⚠ 追加在枚举末尾（`test/ai_ui_test.dart` 钉着前两个成员的位置）。
+      (
+        section: SettingsSection.alerts,
+        title: geCardTitle(
+          context,
+          text: '通知与预警',
+          accent: fp(context).cardAccent,
+        ),
+        card: const SettingsAlertsCard(),
+      ),
     ];
     final visible = [
       for (final b in blocks)

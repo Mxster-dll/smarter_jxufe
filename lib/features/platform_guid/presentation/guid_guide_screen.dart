@@ -78,7 +78,7 @@ class _GuidGuideScreenState extends ConsumerState<GuidGuideScreen> {
 
   Future<void> _saveGuid(String guid) async {
     final box = await ref.read(platformGuidBoxProvider.future);
-    await box.put('guid', guid.trim());
+    await savePlatformGuid(box, guid);
     ref.invalidate(platformGuidProvider);
     if (mounted) {
       ScaffoldMessenger.of(context)
@@ -570,7 +570,7 @@ class _GuidGuideScreenState extends ConsumerState<GuidGuideScreen> {
     );
     if (ok != true) return;
     final box = await ref.read(platformGuidBoxProvider.future);
-    await box.delete('guid');
+    await savePlatformGuid(box, null);
     ref.invalidate(platformGuidProvider);
     if (mounted) {
       ScaffoldMessenger.of(context)

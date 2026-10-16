@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/features/alerts/data/alerts_sync.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_sync.dart';
 import 'package:smarter_jxufe/features/home_widget/data/home_widget_sync.dart';
 import 'package:smarter_jxufe/features/home_widget/presentation/home_widget_launcher.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/class_reminder_sync.dart';
 import 'package:smarter_jxufe/features/library_sync/data/providers/libsp_providers.dart';
+import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
 import 'package:smarter_jxufe/features/score_estimate/data/ge_deadline_reminders.dart';
 import 'package:smarter_jxufe/features/score_estimate/data/ge_providers.dart';
 
@@ -56,6 +58,13 @@ class _HomeWidgetSyncScopeState extends ConsumerState<HomeWidgetSyncScope>
     if (initial) {
       await HomeWidgetLauncher.consumePendingRoute();
       if (!mounted) return;
+      // 平台标识（GUID）落盘后的**镜像接线**（用户 2026-10-11 拍板的例外，见 §51.7）：
+      // 保存 GUID 时立刻重推一次认证快照，好让后台那趟马上能真取网费 ——
+      // 光靠本方法的首帧 / 回前台兜底，会让「刚填完 GUID 就切后台」的用户缺一段。
+      // ⚠ 幂等（`??=`）：这里只是安装钩子，**不**代替首帧那次 `pushAuthSnapshot()`。
+      platformGuidMirrorHook ??= () {
+        unawaited(ref.read(homeWidgetSyncProvider).pushAuthSnapshot());
+      };
     }
     // 课程截止提醒与小组件同一时机重排（首帧 + 回前台）：重复条目要往后滚动，
     // 否则「每周作业」的提醒只覆盖到下一个月就断了。幂等，数据没变时不做任何事。
@@ -71,7 +80,19 @@ class _HomeWidgetSyncScopeState extends ConsumerState<HomeWidgetSyncScope>
     // 学习通消息推送（后台每 15 分钟轮询通知）的排程同步：排在认证快照**之后**
     // ——后台那趟要读快照里的 TGC，首帧就把排程挂上时它已经就位了。
     unawaited(_syncChaoxingNoticePush());
+    // 「通知与预警」的运行期同步（Android = 写偏好镜像给后台那趟；桌面 = 起停定时器
+    // 与托盘图标）。同样排在认证快照之后：后台那趟还要快照里的 GUID / 入学年。
+    unawaited(_syncAlerts());
     await sync.syncAll(force: initial);
+  }
+
+  /// 「通知与预警」的运行期同步（幂等；平台门控与开关判断都在 sync 里）。
+  Future<void> _syncAlerts() async {
+    try {
+      await ref.read(alertsSyncProvider).syncNow();
+    } catch (e) {
+      debugPrint('[alerts] 运行期同步失败：$e');
+    }
   }
 
   /// 学习通消息推送的排程同步（幂等；平台门控与开关判断都在 sync 里）。

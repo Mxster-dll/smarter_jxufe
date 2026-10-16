@@ -5,6 +5,7 @@ import android.app.job.JobService
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.example.smarter_jxufe.alerts.AlertsBridge
 import io.flutter.FlutterInjector
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineGroup
@@ -67,6 +68,9 @@ class WidgetRefreshJobService : JobService() {
                 Log.i(TAG, "Dart 侧回报 backgroundDone")
                 finishJob()
             }
+            // 「通知与预警」那条桥（预警搭的就是这一趟）：读偏好镜像 / 账本，
+            // 发系统通知。后台引擎也挂，Dart 侧才调得到那六个方法。
+            AlertsBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
             handler.postDelayed(timeoutRunnable, TIMEOUT_MS)
             true
         } catch (e: Throwable) {

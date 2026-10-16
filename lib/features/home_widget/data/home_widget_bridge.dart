@@ -135,6 +135,14 @@ class HomeWidgetBridge {
     });
   }
 
+  // ---------- 「通知与预警」的投递与账本不在这里 ----------
+  //
+  // 它们走**自己那条通道** `smarter_jxufe/alerts`（`features/alerts/data/alerts_bridge.dart`
+  // + `android/.../alerts/AlertsBridge.kt`）：预警要由 alerts 自己读写，
+  // 而 home_widget 的后台入口又要调 alerts 的判定 —— 挂在这条桥上会造出一条
+  // feature 双向依赖环（`test/core_conventions_test.dart` 的棘轮钉着）。
+  // 存储仍是同一份（`smarter_home_widget` 的 `alert_prefs` / `alert_state`）。
+
   /// 通知原生：后台刷新已完成（原生据此结束 JobService 并回收 headless 引擎）。
   static Future<void> notifyBackgroundDone() async {
     if (!isSupported) return;

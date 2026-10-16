@@ -5,14 +5,26 @@ import 'package:flutter/widgets.dart';
 
 import 'package:smarter_jxufe/core/network/device_profile_repository.dart';
 import 'package:smarter_jxufe/core/network/dio_factory.dart';
+import 'package:smarter_jxufe/features/alerts/data/alert_codec.dart';
+import 'package:smarter_jxufe/features/alerts/data/alerts_bridge.dart';
+import 'package:smarter_jxufe/features/alerts/domain/alert_check.dart';
+import 'package:smarter_jxufe/features/alerts/domain/alert_prefs.dart';
+import 'package:smarter_jxufe/features/alerts/domain/alert_state.dart';
+import 'package:smarter_jxufe/features/alerts/domain/electricity_alert.dart';
+import 'package:smarter_jxufe/features/alerts/domain/net_fee_alert.dart';
 import 'package:smarter_jxufe/features/auth/data/datasources/auth_remote_datasource.dart';
 import 'package:smarter_jxufe/features/home_widget/data/home_widget_bridge.dart';
 import 'package:smarter_jxufe/features/home_widget/data/home_widget_exception.dart';
 import 'package:smarter_jxufe/features/home_widget/domain/home_widget_snapshot.dart';
 import 'package:smarter_jxufe/features/ims/auth/data/ims_session_renewal.dart';
+import 'package:smarter_jxufe/features/ims/grades/data/anti_corruption/grades_html_parser.dart';
 import 'package:smarter_jxufe/features/ims/grades/data/anti_corruption/weighted_grade_html_parser.dart';
+import 'package:smarter_jxufe/features/ims/grades/data/datasources/grades_remote_datasource.dart';
 import 'package:smarter_jxufe/features/ims/grades/data/datasources/weighted_grade_remote_datasource.dart';
+import 'package:smarter_jxufe/features/ims/grades/domain/grades_query_params.dart';
+import 'package:smarter_jxufe/features/ims/grades/domain/time_limit.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/weighted_grade.dart';
+import 'package:smarter_jxufe/features/network_service/data/datasources/network_service_remote_datasource.dart';
 
 /// 后台刷新入口实现（真正的入口点在 `lib/main.dart` 的 `homeWidgetBackgroundMain`，
 /// 因为 Flutter 只在 root library 里解析命名入口点）。
@@ -24,9 +36,13 @@ import 'package:smarter_jxufe/features/ims/grades/domain/weighted_grade.dart';
 ///
 /// 与主 isolate 的关键区别：**不碰 Hive**——两个 isolate 同时打开同一个
 /// box 会有写冲突，因此后台所需的认证材料（学号 / 密码 / TGC / JSESSIONID /
-/// 房间号）全部走原生 SharedPreferences，由 App 侧
+/// 房间号 / **GUID** / **入学年**）全部走原生 SharedPreferences，由 App 侧
 /// `HomeWidgetSync.pushAuthSnapshot` 写入；这里也不依赖 Riverpod 与 UI，
 /// 直接复用各 feature 的纯数据源与解析器。
+///
+/// 2026-10-11 起**它还兼职「通知与预警」的检查**（电费 / 网费 / 出成绩了，
+/// 见 `docs/agents/51-…md`）：三类预警的取数链路与小组件刷新**本来就是同一条**
+/// （电费与加权成绩已经在这里刷），所以预警搭这趟 16 分钟的后台任务，不另立排程。
 @pragma('vm:entry-point')
 Future<void> runHomeWidgetBackground() async {
   debugPrint('[home_widget] 后台入口 homeWidgetBackgroundMain 已启动');
@@ -42,7 +58,8 @@ Future<void> runHomeWidgetBackground() async {
   }
 }
 
-/// 后台刷新主体：电费（免鉴权）+ 成绩（教务会话，失效则用 TGC 静默续期）。
+/// 后台刷新主体：电费（免鉴权）+ 成绩（教务会话，失效则用 TGC 静默续期）
+/// + 网费（需要镜像过来的 GUID）+ 三类预警的判定与投递。
 Future<void> refreshWidgetsInBackground() async {
   final store = await HomeWidgetBridge.readStore();
   final auth = _decodeMap(store['auth']);
@@ -52,42 +69,131 @@ Future<void> refreshWidgetsInBackground() async {
     return;
   }
 
+  // 预警偏好镜像先读：三个开关全关时很多取数都能省掉（见下面的分支）。
+  final prefs = decodeAlertPrefs(await AlertsBridge.readPrefs());
+
   final roomId = (auth['roomId'] as num?)?.toInt() ?? 0;
-  String? balance;
+  ({String balance, String unit, String roomNo})? electricity;
   if (roomId > 0) {
-    balance = await _refreshElectricity(username: username, roomId: roomId);
+    electricity = await _refreshElectricity(username: username, roomId: roomId);
   } else {
     debugPrint('[home_widget] 电费：未绑定宿舍，跳过');
   }
 
   final grade = await _refreshGrades(auth);
 
-  // 仪表盘最后刷：把刚拿到的电费 / 加权并进多格卡（其余格子沿用上次快照）。
+  // 网费：**只在开了网费预警时取**（一趟 3 个请求，不给所有人白花这笔钱）。
+  final netFee = prefs.netFeeEnabled ? await _refreshNetFee(auth) : null;
+
+  // 成绩逐门比对：**只在开了成绩通知时取**（避免每 16 分钟白拉一次成绩 HTML）。
+  final courseNames = prefs.gradeEnabled
+      ? await _refreshCourseNames(auth)
+      : null;
+
+  if (prefs.anyEnabled) {
+    await _runAlerts(
+      prefs: prefs,
+      account: username,
+      roomId: roomId,
+      electricity: electricity,
+      netFee: netFee,
+      courseNames: courseNames,
+    );
+  }
+
+  // 仪表盘最后刷：把刚拿到的电费 / 加权 / 网费并进多格卡（其余格子沿用上次快照）。
   await _refreshDashboard(
-    electricity: balance == null ? null : _shortNumber(balance, 1),
+    electricity: electricity == null
+        ? null
+        : _shortNumber(electricity.balance, 1),
     grade: grade == null ? null : _shortNumber(grade.grade, 2),
+    // 网费余额只在「开了网费预警」那趟才拿得到 —— 拿得到就顺手更新这一格
+    // （从前它永远沿用旧值，见本文件 _refreshDashboard 的注释）。
+    netFee: netFee?.balance == null
+        ? null
+        : _shortNumber('${netFee!.balance}', 2),
   );
+}
+
+// ---------- 通知与预警（见 docs/agents/51-…md） ----------
+
+/// 一次预警检查：读账本 → 判定 → 投递 → 写回账本。
+///
+/// ⚠ 账本落**原生 SharedPreferences**（`HomeWidgetStore` 的 `alert_state`），
+/// 因为这里跑在后台 isolate 里、不能碰 Hive（与偏好镜像同一条理由）。
+Future<void> _runAlerts({
+  required AlertPrefs prefs,
+  required String account,
+  required int roomId,
+  required ({String balance, String unit, String roomNo})? electricity,
+  required NetFeeReading? netFee,
+  required List<String>? courseNames,
+}) async {
+  try {
+    final raw = await AlertsBridge.readState();
+    final aligned = alertStateForAccount(decodeAlertState(raw), account);
+
+    // 电费：未绑定宿舍时给 `unbound`（状态行如实说「未绑定宿舍，无法预警」），
+    // 绑定了但没取到数时给 null（「本次没取到电费」）—— 两种说法不许混。
+    final ElectricityReading? reading;
+    if (!prefs.electricityEnabled) {
+      reading = null;
+    } else if (roomId <= 0) {
+      reading = ElectricityReading.unbound;
+    } else if (electricity == null) {
+      reading = null;
+    } else {
+      reading = ElectricityReading(
+        balance: double.tryParse(electricity.balance.trim()),
+        unit: electricity.unit.trim().isEmpty ? '度' : electricity.unit.trim(),
+        roomNo: electricity.roomNo,
+      );
+    }
+
+    final result = runAlertCheck(
+      prefs: prefs,
+      state: aligned,
+      electricity: reading,
+      netFee: netFee,
+      gradeNames: courseNames,
+      now: DateTime.now(),
+    );
+
+    for (final n in result.notifications) {
+      await AlertsBridge.postNotice(
+        id: n.id,
+        title: n.title,
+        body: n.body,
+        route: _alertRouteOf(n.id),
+      );
+    }
+    await AlertsBridge.writeState(encodeAlertState(result.state));
+    debugPrint(
+      '[alerts] 后台检查完成：提醒 ${result.notifications.length} 条 · '
+      '${result.state.lastResult}',
+    );
+  } catch (e) {
+    // 预警坏了不许影响小组件刷新（它在同一个后台 isolate 里）。
+    debugPrint('[alerts] 后台检查失败: $e');
+  }
+}
+
+/// 点预警通知跳到哪一页（取值与 `HomeWidgetLauncher.openRoute` 的 switch 一致）。
+String _alertRouteOf(int id) {
+  if (id == alertElectricityNotifyId) return 'electricity';
+  if (id == alertNetFeeNotifyId) return 'netfee';
+  return 'grades';
 }
 
 // ---------- 电费 ----------
 
-/// 返回成功时的余额原文（供仪表盘复用），失败返回 null。
-Future<String?> _refreshElectricity({
+/// 返回成功时的余额 / 单位 / 房间号（供仪表盘与预警复用），失败返回 null。
+Future<({String balance, String unit, String roomNo})?> _refreshElectricity({
   required String username,
   required int roomId,
 }) async {
   try {
-    final dio = createAppDio(
-      baseUrl: 'https://wxcourse.jxufe.cn',
-      connectTimeout: const Duration(seconds: 12),
-      receiveTimeout: const Duration(seconds: 20),
-      userAgent: const DeviceProfileRepository().userAgent,
-      headers: {
-        'Referer':
-            'https://servicewechat.com/wx70c0beda0bb7b021/143/page-frame.html',
-        'Accept': 'application/json, text/plain, */*',
-      },
-    );
+    final dio = _wxCourseDio();
     final response = await dio.get(
       '/electricity_charges/api/charges/findRoomBalance',
       queryParameters: {'username': username, 'roomId': roomId},
@@ -120,7 +226,7 @@ Future<String?> _refreshElectricity({
       ),
     );
     debugPrint('[home_widget] 后台电费刷新成功: $balance $unit');
-    return balance;
+    return (balance: balance, unit: unit, roomNo: roomNo);
   } catch (e) {
     debugPrint('[home_widget] 后台电费刷新失败: $e');
     await _pushErrorUnlessStale(
@@ -163,13 +269,84 @@ Future<WeightedGrade?> _refreshGrades(Map<String, Object?> auth) async {
   }
 }
 
+/// 取**逐门课程名**（「出成绩了」的判据 = 课程集合的差，不是加权分差）。
+///
+/// ⚠ 与 `_fetchWeightedGrade` 共用同一条教务会话链路（`_withImsSession`：
+/// 快照里的 JSESSIONID → 失效则用 TGC 静默续期一次），**不另起一条换证链**。
+/// 取不到（没镜像入学年 / 会话拿不到 / 网络失败）返回 null —— 调用方会把
+/// 「没取到」如实写进状态行，**绝不当成「没有新增」**。
+Future<List<String>?> _refreshCourseNames(Map<String, Object?> auth) async {
+  final enrollYear = (auth['enrollYear'] as String?)?.trim() ?? '';
+  if (enrollYear.isEmpty) {
+    debugPrint('[alerts] 快照里没有入学年份，本次不检查成绩');
+    return null;
+  }
+  try {
+    final html = await _withImsSession(
+      auth,
+      (jsessionId) => GradesRemoteDataSource(_imsDio()).fetchGradesHtml(
+        jsessionId: jsessionId,
+        params: GradesQueryParams(
+          enrollYear: enrollYear,
+          timeLimit: TimeLimit.sinceEnrollment,
+        ),
+      ),
+    );
+    final parsed = GradesHtmlParser().parseHtml(html);
+    debugPrint('[alerts] 成绩逐门比对：拿到 ${parsed.grades.length} 门');
+    return [for (final grade in parsed.grades) grade.courseName];
+  } catch (e) {
+    debugPrint('[alerts] 成绩取数失败: $e');
+    return null;
+  }
+}
+
+// ---------- 网费 ----------
+
+/// 取网络服务账号概览（`account.expireAt` = 计费周期止）。
+///
+/// ⚠ 依赖镜像过来的 **GUID**（用户 2026-10-11 拍板的例外，见
+/// `home_widget_sync.dart` 的 `pushAuthSnapshot`）：没有它这里只能返回 null，
+/// 「网费预警」就退化回「打开 App 才算数」。**取不到就返回 null，绝不猜日期。**
+Future<NetFeeReading?> _refreshNetFee(Map<String, Object?> auth) async {
+  final guid = (auth['guid'] as String?)?.trim() ?? '';
+  if (guid.isEmpty) {
+    debugPrint('[alerts] 未镜像平台标识（GUID），无法取网费');
+    return null;
+  }
+  try {
+    final account = await NetworkServiceRemoteDataSource(
+      _wxCourseDio(),
+    ).fetchAccount(guid);
+    debugPrint(
+      '[alerts] 网费取数成功：状态=${account.statusLabel} '
+      '计费周期止=${account.expireAt?.toIso8601String() ?? '（服务端没给）'}',
+    );
+    return NetFeeReading(
+      startAt: account.startAt,
+      expireAt: account.expireAt,
+      active: account.active,
+      balance: account.leftMoney,
+      planName: account.planName,
+    );
+  } catch (e) {
+    debugPrint('[alerts] 网费取数失败: $e');
+    return null;
+  }
+}
+
 // ---------- 仪表盘（数据一览） ----------
 
-/// 把后台能拿到的两格（电费 / 加权）并进仪表盘快照。
+/// 把后台能拿到的几格（电费 / 加权 / 网费）并进仪表盘快照。
 ///
-/// 校园网（余额）/ 志愿时长 / 今日课程依赖 App 侧会话或本地课表缓存（后台 isolate
-/// 不碰 Hive），后台不动它们 —— 沿用上一次快照里的值，等 App 前台刷新时更新。
-Future<void> _refreshDashboard({String? electricity, String? grade}) async {
+/// 志愿时长 / 今日课程依赖 App 侧会话或本地课表缓存（后台 isolate 不碰 Hive），
+/// 后台不动它们 —— 沿用上一次快照里的值，等 App 前台刷新时更新。
+/// 网费余额同理：只有「开了网费预警」的那几趟才拿得到（那时就顺手更新）。
+Future<void> _refreshDashboard({
+  String? electricity,
+  String? grade,
+  String? netFee,
+}) async {
   try {
     final store = await HomeWidgetBridge.readStore();
     final previous = HomeWidgetSnapshot.decode(
@@ -182,7 +359,7 @@ Future<void> _refreshDashboard({String? electricity, String? grade}) async {
 
     final values = <String, String?>{
       '电费': electricity ?? prev['电费'],
-      '校园网': prev['校园网'],
+      '校园网': netFee ?? prev['校园网'],
       '加权': grade ?? prev['加权'],
       '志愿': prev['志愿'],
       '今日': prev['今日'],
@@ -231,46 +408,49 @@ Future<void> _refreshDashboard({String? electricity, String? grade}) async {
 String _shortNumber(String raw, int decimals) =>
     double.tryParse(raw.trim())?.toStringAsFixed(decimals) ?? raw;
 
-/// 取课程加权（typeId=1）；会话失效时用 TGC 静默续期一次再试。
+/// 取课程加权（typeId=1）。
 Future<WeightedGrade> _fetchWeightedGrade(Map<String, Object?> auth) async {
+  final remote = WeightedGradeRemoteDataSource(_imsDio());
+  final parser = WeightedGradeHtmlParser();
+  return _withImsSession(
+    auth,
+    (jsessionId) async => parser.parseHtml(
+      await remote.fetchWeightedGradeHtml(jsessionId: jsessionId, typeId: 1),
+    ),
+  );
+}
+
+/// 用教务会话跑一次取数；**会话失效时用 TGC 静默续期一次再试**。
+///
+/// 取 CAS 回跳地址这一步是小组件特有的（只有 TGC、没有 App 的 `AuthRepository`
+/// 自动重登能力）；**换票与激活那两步与 App 内 `ImsSession.renew()` 共用同一实现**
+/// （`ims_session_renewal.dart`），免得教务改了口径后两边漂移。
+Future<T> _withImsSession<T>(
+  Map<String, Object?> auth,
+  Future<T> Function(String jsessionId) run,
+) async {
   var jsessionId = (auth['jsessionid'] as String?)?.trim() ?? '';
   final tgc = (auth['tgc'] as String?)?.trim() ?? '';
   if (jsessionId.isEmpty && tgc.isEmpty) {
     throw HomeWidgetException('缺少教务会话，需在 App 内刷新');
   }
-
-  final imsDio = _imsDio();
-  final remote = WeightedGradeRemoteDataSource(imsDio);
-  final parser = WeightedGradeHtmlParser();
-
   if (jsessionId.isNotEmpty) {
     try {
-      return parser.parseHtml(
-        await remote.fetchWeightedGradeHtml(jsessionId: jsessionId, typeId: 1),
-      );
+      return await run(jsessionId);
     } catch (e) {
       debugPrint('[home_widget] 教务会话失效，尝试静默续期: $e');
     }
   }
-
   final renewed = await _renewJsessionId(tgc);
   if (renewed == null) {
     throw HomeWidgetException('教务会话续期失败，需在 App 内打开一次成绩页');
   }
   // 回写新会话，供下次后台刷新直接复用（App 侧也会自行续期，互不冲突）。
   await HomeWidgetBridge.setAuthSnapshot({...auth, 'jsessionid': renewed});
-
-  return parser.parseHtml(
-    await remote.fetchWeightedGradeHtml(jsessionId: renewed, typeId: 1),
-  );
+  return run(renewed);
 }
 
 /// TGC → 新 JSESSIONID（纯 HTTP，无需 Hive / 用户在场）。
-///
-/// 取 CAS 回跳地址这一步是小组件特有的（只有 TGC、没有 App 的
-/// `AuthRepository` 自动重登能力）；**换票与激活那两步与 App 内
-/// `ImsSession.renew()` 共用同一实现**（`ims_session_renewal.dart`），
-/// 免得教务改了口径后两边漂移。
 Future<String?> _renewJsessionId(String tgc) async {
   if (tgc.isEmpty) return null;
   try {
@@ -291,6 +471,25 @@ Future<String?> _renewJsessionId(String tgc) async {
 }
 
 // ---------- 基础设施 ----------
+
+/// 智慧江财小程序平台（wxcourse）侧 Dio：电费**免鉴权**（只要 Referer），
+/// 网络服务 / 网费则用同一份 Referer + UA 换会话（与服务端按来源放行的口径一致）。
+///
+/// ⚠ 与 App 侧 `netFeeDioProvider` **参数逐条相同**（同一个 base、同一份 Referer），
+/// 只是后台 isolate 用不了 Riverpod，所以在这里自己建一份。
+Dio _wxCourseDio() {
+  return createAppDio(
+    baseUrl: 'https://wxcourse.jxufe.cn',
+    connectTimeout: const Duration(seconds: 12),
+    receiveTimeout: const Duration(seconds: 20),
+    userAgent: const DeviceProfileRepository().userAgent,
+    headers: {
+      'Referer':
+          'https://servicewechat.com/wx70c0beda0bb7b021/143/page-frame.html',
+      'Accept': 'application/json, text/plain, */*',
+    },
+  );
+}
 
 /// 教务侧 Dio（jwxt）：GBK 解码 + 超时，无拦截器（后台自己处理会话失效）。
 Dio _imsDio() {
