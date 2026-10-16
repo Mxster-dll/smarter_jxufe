@@ -372,6 +372,51 @@ void main() {
       expect(materialRankOf(_contest(name: 'x', note: 'C++ B组')), isNull);
       expect(materialRankOf(_contest(name: 'x', note: '')), isNull);
     });
+
+    // 团体人数（2026-10-11 加）：用户拍板 = **认得出就预填、可手改；认不出就留空、不猜**。
+    test('材料备注里写了团队人数才认（N 人 / N人 / 共 N 人）', () {
+      expect(materialTeamSizeOf(_contest(name: 'x', note: '团队 3 人')), 3);
+      expect(materialTeamSizeOf(_contest(name: 'x', note: '共 5 人')), 5);
+      expect(materialTeamSizeOf(_contest(name: 'x', note: '参赛4人')), 4);
+      // 1 人 = 个人赛（本来就是默认值），不预填。
+      expect(materialTeamSizeOf(_contest(name: 'x', note: '1 人')), isNull);
+      // ⚠ 汉字数字不认：「三人」既可能是人数也可能是队名 / 赛道名的一部分，猜错比留空更坏。
+      expect(materialTeamSizeOf(_contest(name: '三人行战队', note: '')), isNull);
+      expect(materialTeamSizeOf(_contest(name: 'x', note: '三人成团')), isNull);
+      // 认不出就留空（不把「C++ B组」里的东西当成人数）。
+      expect(materialTeamSizeOf(_contest(name: 'x', note: 'C++ B组')), isNull);
+      expect(materialTeamSizeOf(_contest(name: 'x', note: '')), isNull);
+      // 越界走 clampTeamSize（超大 → 1 → 不足 2 人 → 不预填）。
+      expect(materialTeamSizeOf(_contest(name: 'x', note: '99 人')), 99);
+      expect(materialTeamSizeOf(_contest(name: 'x', note: '0 人')), isNull);
+    });
+
+    test('材料里写了人数 → 自动带入的获奖记录 / 加分项预填团体赛（认不出留个人）', () {
+      final links = materialAwardRecordLinks([
+        _contest(id: 'team', name: '中国高校计算机大赛', note: '共 3 人'),
+        _contest(id: 'solo', name: '中国高校计算机大赛', note: 'C++ B组'),
+      ]);
+      final team = linkedValuesOf(links).firstWhere((r) => r.id == 'material:team');
+      expect(team.isTeam, isTrue);
+      expect(team.teamSize, 3);
+      expect(team.effectiveTeamSize, 3);
+      expect(team.showsTeamSplit, isTrue);
+      expect(team.summary, contains('团体 3 人'));
+
+      final solo = linkedValuesOf(links).firstWhere((r) => r.id == 'material:solo');
+      expect(solo.isTeam, isFalse);
+      expect(solo.teamSize, 1);
+      expect(solo.showsTeamSplit, isFalse);
+
+      // 推免侧同构。
+      final bonusLinks = materialBonusItemLinks([
+        _contest(id: 'bteam', name: '中国高校计算机大赛', note: '共 3 人'),
+      ], _bonusCatalog());
+      final bonus = linkedValuesOf(bonusLinks).single;
+      expect(bonus.isTeam, isTrue);
+      expect(bonus.teamSize, 3);
+      expect(bonus.showsTeamSplit, isTrue);
+    });
   });
 
   // 忽略是**可逆**的（用户 2026-09-18：「竞赛奖励功能里可以忽略某些项，但是没有

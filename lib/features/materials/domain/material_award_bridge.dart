@@ -18,6 +18,8 @@
 ///   用户要么去材料库改材料，要么在页面上「忽略」。
 library;
 
+import 'package:smarter_jxufe/shared/domain/team_size.dart';
+
 import '../../competition_award/domain/award_record.dart';
 import '../../competition_award/domain/award_standard.dart';
 import '../../competition_award/domain/competition_catalog.dart';
@@ -174,6 +176,24 @@ int? materialRankOf(ZcMaterial m) {
   return (v == null || v < 1) ? null : v;
 }
 
+/// 材料备注 / 名称里若写了**团队人数**（`3 人` / `3人` / `共 5 人`），取出来给
+/// 「团体赛」预填（用户 2026-10-11 拍板：**认得出就预填、可手改，认不出就留空、不猜**）。
+///
+/// 三条口径（别扩大解释）：
+/// - **只认阿拉伯数字 + 「人」**（可带「共」、可有空格）：`三人` 这种汉字数字**不认** ——
+///   它既可能是人数，也可能是队名 / 赛道名的一部分，猜错比留空更坏；
+/// - 返回 **null = 认不出或不足 2 人**（1 人 = 个人赛，本来就是默认值，不必预填）；
+/// - 越界值走 `clampTeamSize`（0 / 超大 → 1），预填值照旧可手改。
+int? materialTeamSizeOf(ZcMaterial m) {
+  final text = '${m.name} ${m.note}';
+  final match = RegExp(r'(?:共\s*)?([0-9]{1,2})\s*人').firstMatch(text);
+  if (match == null) return null;
+  final v = int.tryParse(match.group(1)!);
+  if (v == null) return null;
+  final size = clampTeamSize(v);
+  return size > kMinTeamSize ? size : null;
+}
+
 // ---------------------------------------------------------------------------
 // 竞赛奖励：材料 → 获奖记录
 // ---------------------------------------------------------------------------
@@ -223,6 +243,8 @@ List<MaterialAwardLink<CompetitionAwardRecord>> materialAwardRecordLinks(
         if (dedupKey != null && manualKeys.contains(dedupKey)) {
           reason = '与已登记的手填记录重复，自动条目已跳过';
         } else {
+          // 团体赛：备注里写了「N 人」就预填（认不出留空 = 个人 / 1 人，不猜）。
+          final teamSize = materialTeamSizeOf(m);
           record = CompetitionAwardRecord(
             id: materialAwardIdOf(m.id),
             competitionName: m.name.trim(),
@@ -231,6 +253,8 @@ List<MaterialAwardLink<CompetitionAwardRecord>> materialAwardRecordLinks(
             scope: scope,
             date: m.date,
             adjustment: _adjustmentOf(m, klass),
+            isTeam: teamSize != null,
+            teamSize: teamSize ?? kMinTeamSize,
             note: _sourceNote(m),
           );
         }
@@ -303,6 +327,9 @@ List<MaterialAwardLink<RecommendationBonusItem>> materialBonusItemLinks(
         if (key != null && manualKeys.contains(key)) {
           reason = '与已登记的手填加分项重复，自动条目已跳过';
         } else {
+          // 团体赛：备注里写了「N 人」就预填（认不出留空 = 个人 / 1 人，不猜）——
+          // 团体赛未填名次时计算层会明确提醒「团体赛必须填名次」。
+          final teamSize = materialTeamSizeOf(m);
           item = RecommendationBonusItem(
             id: materialAwardIdOf(m.id),
             category: match.option.category,
@@ -314,6 +341,8 @@ List<MaterialAwardLink<RecommendationBonusItem>> materialBonusItemLinks(
             optionLabel: m.name.trim(),
             tierLabel: match.tierLabel,
             rank: materialRankOf(m),
+            isTeam: teamSize != null,
+            teamSize: teamSize ?? kMinTeamSize,
             awardDate: m.date,
             note: _bonusSourceNote(m, match.basis),
           );
