@@ -251,6 +251,15 @@ class FeaturePalette {
   /// 目录里它正好排在「公共查询」前一格，两枚紫但一眼分得开。
   static const siteNav = Color(0xFF6200EA);
 
+  /// 江财校园百科（腾讯文档《江财校园百科》随包只读版）。
+  ///
+  /// 2026-10-11 立项时挑色：语义 = 「学生手册 / 新生指南」。
+  /// 靛蓝族此前**一档未占**（蓝族是课表 `#1565C0` / 网费 `#0277BD` / 网络服务
+  /// `#0277BD` / 学习通 `#0D47A1` / 校区地图 `#283593`）——
+  /// ⚠ 其中 `#283593` 就是校区地图，故这里改取**更深的 Indigo 900 `#1A237E`**，
+  /// 与校区地图同族但明度低一档，宫格里并排也不看混。
+  static const campusWiki = Color(0xFF1A237E);
+
   /// 智慧江财（ehall 综合服务门户 · 内嵌网页）。
   ///
   /// 2026-10-08 立项时挑色：它是**学校所有服务的总入口**，语义 = 「门户」。
@@ -445,6 +454,7 @@ class FeatureColors {
   Color get chaoxing => _t(FeaturePalette.chaoxing);
   Color get aaAccount => _t(FeaturePalette.aaAccount);
   Color get siteNav => _t(FeaturePalette.siteNav);
+  Color get campusWiki => _t(FeaturePalette.campusWiki);
   Color get ehall => _t(FeaturePalette.ehall);
 }
 
