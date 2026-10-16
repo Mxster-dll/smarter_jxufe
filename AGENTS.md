@@ -76,6 +76,7 @@ $snap = "$env:FLUTTER_ROOT\bin\cache\flutter_tools.snapshot"
 - **学年选择器 = 共享件 `lib/shared/widgets/academic_year_picker.dart` 的 `AcademicYearPicker`（2026-10-11 立）**：`AcademicYearPicker(compact: …, initialYear: …, onChanged: …)`，横向拖动 / 滚轮 / hover 展开邻年，**触摸端可用**（拖动回调刻意不受 hover 门控）。年份范围只有一份 = `kAcademicYearMin`(2018) / `kAcademicYearMax`(2030)；要按学籍裁剪用 `schoolTermPickerRange(enrollYear:, currentYear:)` 再夹进这个范围。**红线**：页面里**不许再手拼「◀ 2026-2027学年 ▶」那对 `IconButton`**，也不许再各存一份范围。采用点：校历页 / 课表 / 成绩 / 填表助手（口径与收敛台账见 §33.1）。
 - **交互必须触摸可用**：手势**不得只挂在 `MouseRegion` hover 开关上**——触摸设备永不产生 hover，被 hover 门控的手势等于没注册。拖拽一律用真实指针事件（`onHorizontalDragStart/Update/End/Cancel`）驱动状态，hover 只做增强。
 - **全局偏好入口 = `lib/features/settings/presentation/settings_screen.dart`**（首页齿轮进入）。**新增用户偏好一律收拢到这里，不要再新增 feature-local 设置弹层**；持久化照 `my_campus_prefs.dart`：Hive `Box<String>` 单 key + `ChangeNotifier` + `ChangeNotifierProvider`（**别用 FutureProvider** —— 中间有异步空窗，页面会先闪一次旧值）。→ 已收拢的偏好清单、标题栏齿轮注入的两处、`SettingsSection` 枚举 §50.11
+- **通知 id 区间台账（2026-10-11 立 · 新增通知前先登记）**：实况窗 `8801`、小组件刷新 job `8802`·`8803`、学习通轮询 job `8810`·`8811`、截止提醒 `920000+`、课前提醒 `940000+`、学习通消息 `960000..999999`、**电费 `970000` / 网费 `970001` / 测试 `970002` / 成绩 `972000..976000`**。全表与口径见 **§51.8**（§46 是学习通那一段的正身）。
 - **Dio 引导的唯一入口（2026-10-08 立 · 架构审计第二轮）**：`lib/core/network/dio_factory.dart` 的 `createAppDio({baseUrl, userAgent, headers, connectTimeout = 12s, receiveTimeout = 20s, sendTimeout, followRedirects = true, validateStatus = acceptAnyStatus, responseType, responseDecoder})`，外加 `acceptAnyStatus` / `rejectNon2xxStatus` / `extractCharset` + `gbkAwareResponseDecoder({allowMalformed})`。**默认值取「校园站点抓取」这一族的多数派，少数派一律显式传参**；**唯一例外不套工厂 = AI 客户端**（语义相反）。守卫：除白名单外 `lib/` 下不许再出现 `BaseOptions(`。→ 收敛起点与 GBK 真 bug §50.12
 - **桌面窗口标题栏 = 全局一条自绘栏（2026-10-09 立 · Windows 专属 · 详见 §43）**：系统标题栏已隐藏、**系统原生边框保留**（`WM_NCCALCSIZE`），顶部那条栏由 `lib/design/window_title_bar.dart` 画，**命中测试交回系统**（`HTCAPTION`/`HTMINBUTTON`/`HTMAXBUTTON`/`HTCLOSE`）。它挂在 `MaterialApp.builder` 上（**在 Navigator 之上**）→ 页面里 `Navigator.of(context)` 拿不到路由，标题栏内的动作一律用页面自己的 context + `mounted` 守卫。⚠ **通用坑**：`AnimatedAlign`/`AnimatedContainer`/`AnimatedPositioned` 只驱动 RenderObject、**不重建 State** —— 几何上报若只挂在 `build` 里，动画期间原生拿的还是旧矩形。→ 偏好在设置页哪一节、mac 三键留白、32 例守卫 §50.13
 - ⚠ **`windows/runner/*.cpp` 是 UTF-8 中文注释**：`windows/runner/CMakeLists.txt` 里已加 `/utf-8`（本工程带 `/WX`，不加的话 MSVC 按 GBK 读源码 → C4819/续行符直接把编译打断）。**新加 C++ 文件不用再加，但别把这条选项删掉。**
@@ -105,7 +106,7 @@ Failed assertion: '!semantics.parentDataDirty': is not true.   ← 随后每帧�
 4. **钩子**：`.githooks/pre-commit`（已入库）自动做「文件名检查 + 跑守卫测试」。**新克隆先启用一次**：`git config core.hooksPath .githooks`。逃生口 = `SKIP_PRIVACY_GUARD=1 git commit …`（只跳守卫测试）/ `git commit --no-verify`（全跳）。
 5. **真泄漏了先改口令**，再做工作树脱敏补丁 →（必要时）`git filter-repo` 重写全部历史 + 强推；⚠ GitHub 会保留不可达对象（旧 SHA 仍可取到内容），**彻底清除只有「删除并重建同名仓库」一条路**（止血顺序与四个坑见 §34.7）。
 
-## 分册索引（§4–§50 正身在这里）
+## 分册索引（§4–§51 正身在这里）
 
 | 节 | 标题 | 位置 |
 |---|---|---|
@@ -159,3 +160,4 @@ Failed assertion: '!semantics.parentDataDirty': is not true.   ← 随后每帧�
 | §48 | 实体层 `lib/domain/`（四类实体 · 教室 + 教师 + 课程 · 2026-10-11 立 · **学生族已核查为不必做**，见该册收尾节） | `docs/agents/48-实体层（四类实体各一份唯一实现）.md` |
 | §49 | 本机命令与探针（§1 · §2 正身） | `docs/agents/49-本机命令与探针（§1·§2 正身）.md` |
 | §50 | 代码约定（§3 正身） | `docs/agents/50-代码约定（§3 正身）.md` |
+| §51 | 四类通知与预警（电费 / 网费 / 出成绩了 / 充值答疑 · 2026-10-11 立 · 搭小组件那趟 job 8802 + 桌面定时器；**通知 id 台账在本册 §51.8**） | `docs/agents/51-四类通知与预警.md` |
