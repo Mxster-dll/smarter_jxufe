@@ -80,7 +80,16 @@ void _check(String what, bool ok, [String? detail]) {
   }
 }
 
-void _step(String title) => print('\n=== $title ===');
+/// 步骤计时：每次 `_step` 打印**上一步花了多少毫秒**（回答「为什么这么慢」的唯一依据）。
+final Stopwatch _since = Stopwatch();
+
+void _step(String title) {
+  final gap = _since.isRunning ? _since.elapsedMilliseconds : 0;
+  _since
+    ..reset()
+    ..start();
+  print('\n=== $title ===${gap > 0 ? '  ⏱ 上一步 ${gap} ms' : ''}');
+}
 
 /// 计数分布（`二维码签到=3 / 手势签到=1`）。
 String _distribution(Iterable<String> values) {
@@ -366,6 +375,36 @@ Future<void> main(List<String> args) async {
     final withWorks = perCourse.where((l) => (l ?? const []).isNotEmpty).length;
     _check('逐课扫描完成（无异常课）', failedCourses.isEmpty,
         '耗时 ${sw.elapsedMilliseconds} ms，${scanCourses.length} 门');
+
+    // ── 4a. 第二轮（`--twice`）：量「签名缓存命中」的快路径 ──────────
+    //
+    // 2026-10-17：`worksOf` 加了一条快路径 —— 课程签名（`enc`/`openc`）进内存缓存后，
+    // 下一轮**直接打作业列表**，省掉那 1 个课程详情页（55 KB）。首轮缓存是空的，
+    // 所以只有**同进程第二轮**才量得到：请求数 24 → 12，耗时应当接近腰斩。
+    if (args.contains('--twice')) {
+      final sw2 = Stopwatch()..start();
+      final again = await _mapLimited(
+        scanCourses,
+        _concurrency,
+        (c) => mooc.worksOf(session, c),
+      );
+      sw2.stop();
+      final works2 = <ChaoxingWork>[
+        for (final list in again) ...?list,
+      ];
+      print('    第二轮（签名缓存命中）耗时 ${sw2.elapsedMilliseconds} ms，'
+          '作业 ${works2.length} 条');
+      _check(
+        '快路径**结果一致**（条数相同，不是省请求省掉了作业）',
+        works2.length == works.length,
+        '第一轮 ${works.length} 条 vs 第二轮 ${works2.length} 条',
+      );
+      _check(
+        '快路径确实更快',
+        sw2.elapsedMilliseconds < sw.elapsedMilliseconds,
+        '${sw.elapsedMilliseconds} ms → ${sw2.elapsedMilliseconds} ms',
+      );
+    }
     if (failedCourses.isNotEmpty) print('    失败课：${failedCourses.length} 门');
     print('    有作业的课 $withWorks / ${scanCourses.length}；作业共 ${works.length} 条');
     final byStatus = <ChaoxingWorkStatus, int>{};

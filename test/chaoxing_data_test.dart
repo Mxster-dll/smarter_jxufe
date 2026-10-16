@@ -1183,6 +1183,12 @@ void main() {
           if (c.uri.toString().contains('stucoursemiddle')) c.uri.toString(),
       ];
 
+      /// 全部请求 URL（不限课程详情页）——快路径省掉的是详情页、**保留**的是作业列表页，
+      /// 所以两边都要能看见。
+      List<String> allCalls() => [
+        for (final c in adapter.calls) c.uri.toString(),
+      ];
+
       final repo = await build('261', 'chaoxing_test_terms');
       final snapshot = await repo.refresh();
 
@@ -1201,16 +1207,44 @@ void main() {
       expect(first.where((u) => u.contains('courseid=100000007')), isEmpty);
 
       // 窗口装得下 → **游标推回 0**：第二轮仍是同样那 3 门（不再「两轮才凑齐」）。
+      final callsBefore = adapter.calls.length;
       await repo.refresh(previous: snapshot);
-      final second = scannedCourses().sublist(3);
-      expect(second.length, 3);
-      expect(second.where((u) => u.contains('courseid=100000002')).length, 1);
-      expect(second.where((u) => u.contains('courseid=100000006')), isEmpty);
+      // ⚠ 2026-10-17：第二轮起走**签名缓存快路径** —— 不再取课程详情页（每课省 1 请求 + 55 KB；
+      // 实测 12 门 6.07 s → 3.09 s）。所以「第二轮中间页请求数」由 3 变 **0**，
+      // 而作业列表页照发（下面两条一起钉住：省的是详情页，不是把整轮省掉）。
+      expect(
+        scannedCourses().sublist(3),
+        isEmpty,
+        reason: '签名缓存命中 → 第二轮一个课程详情页请求都不发',
+      );
+      final secondCalls = allCalls().sublist(callsBefore);
+      expect(
+        secondCalls.where((u) => u.contains('work/getAllWork')),
+        isNotEmpty,
+        reason: '作业列表页照发（快路径也要真的取到作业）',
+      );
+      expect(
+        secondCalls.where(
+          (u) =>
+              u.contains('courseid=100000006') || u.contains('courseid=100000007'),
+        ),
+        isEmpty,
+        reason: '往期课（非当下学期）第二轮同样一个请求都不发',
+      );
 
       // 对照：学期码为空（判不出当下学期）→ 不筛，5 门全扫（旧行为，别把功能变成不扫）。
+      final callsBeforeAll = adapter.calls.length;
       final all = await build('', 'chaoxing_test_terms_all');
       final allSnapshot = await all.refresh();
-      expect(scannedCourses().sublist(6).length, 5);
+      // ⚠ 2026-10-17：快路径按 **courseId** 缓存签名，与学期筛选无关 —— 前两轮扫过的那 3 门
+      // 这一轮不再取课程详情页，所以「扫了几门」要用**作业列表页请求数**来数（5），
+      // 不能用中间页请求数（那会只剩 2）。这条正是「别把功能变成不扫」的守卫。
+      final allRound = allCalls().sublist(callsBeforeAll);
+      expect(
+        allRound.where((u) => u.contains('work/getAllWork')).length,
+        5,
+        reason: '不筛学期 → 5 门课的作业列表都要真的取一次',
+      );
       expect(allSnapshot.skippedCourseKeys, isEmpty);
     });
 
@@ -1426,11 +1460,14 @@ void main() {
         box: 'chaoxing_test_challenge',
         now: () => clock,
         routes: baseRoutes(
-          // 线性代数的课程页：**第二轮**开始变 202 挑战页（第一轮正常，否则没数据可丢）
-          linMiddle: _Route(
+          // 线性代数的**作业列表页**：**第二轮**开始变 202 挑战页（第一轮正常，否则没数据可丢）。
+          // ⚠ 2026-10-17 改：原先断的是**课程详情页**（`stucoursemiddle`）—— 现在第二轮起走
+          // 「签名缓存快路径」（见 `ChaoxingMoocRemoteDataSource.worksOf`），根本不再取课程页，
+          // 断它只会让测试假绿。断作业列表页才真的撞到风控这一层（`ensureUsable` 抛挑战）。
+          linWorkList: _Route(
             (url) =>
-                url.contains('stucoursemiddle') && url.contains('courseid=100000002'),
-            body: fixture('chaoxing_course_middle_lin.html'),
+                url.contains('work/getAllWork') && url.contains('courseId=100000002'),
+            body: fixture('chaoxing_work_list.html'),
             switchFromHit: 2,
             laterBody: fixture('chaoxing_challenge.html'),
             laterStatus: 202,
@@ -1600,11 +1637,14 @@ void main() {
         box: 'chaoxing_test_pagefail',
         now: () => clock,
         routes: baseRoutes(
-          // 第二轮起：线性代数的课程页变成「没有作业入口」的空白业务页
-          linMiddle: _Route(
+          // 第二轮起：线性代数的**作业列表页**变成「一条都解析不出」的空白业务页。
+          // ⚠ 2026-10-17 改：原先断的是课程详情页 —— 现在第二轮起走签名缓存快路径，不再取它；
+          // 断列表页顺带把**回落路径**也测了（快路径解析不出 → 回落重取课程页 → 再打列表，
+          // 列表还是坏的 → 这才如实记失败）。
+          linWorkList: _Route(
             (url) =>
-                url.contains('stucoursemiddle') && url.contains('courseid=100000002'),
-            body: fixture('chaoxing_course_middle_lin.html'),
+                url.contains('work/getAllWork') && url.contains('courseId=100000002'),
+            body: fixture('chaoxing_work_list.html'),
             switchFromHit: 2,
             laterBody: '<html><body>空白</body></html>',
           ),

@@ -64,7 +64,7 @@ class ChaoxingMoocRemoteDataSource {
     return courses;
   }
 
-  /// 某门课的作业列表（2 个请求：课程详情 → 作业页）。
+  /// 某门课的作业列表（**正常 2 个请求：课程详情 → 作业页；有签名缓存时 1 个**）。
   ///
   /// 三种结果**必须区分开**（首版把它们混成「空列表」，于是刷新会静默丢作业）：
   /// - 该课确实没作业 → **空列表**（作业页明确写着「暂无内容」）；
@@ -72,10 +72,24 @@ class ChaoxingMoocRemoteDataSource {
   ///   `getAllWork` 命中数恒为 1；抠不出必然是拿到了 `202` 验证页，见
   ///   `reverse_engineering/学习通接口.md`）；
   /// - 作业页拿到了但一条都解析不出、也没写「暂无内容」→ 同样是**失败**。
+  ///
+  /// ⚠ **快路径（2026-10-17 实测加）**：课程详情页（55 KB）**只是为了抠 `enc`/`openc` 签名**——
+  /// 实测「逐课作业」是整轮刷新最贵的一段（12 门 24 个请求 6.06 s，占总耗时 64%）。
+  /// 所以签名进内存缓存后，下一轮**直接拿它打作业列表**（每门课省 1 个请求 + 55 KB）；
+  /// 签名过期时列表页解析不出作业条目 → 这里**回落**到完整路径（重取课程页）再试一次，
+  /// 所以「省请求」不会变成「丢作业」。
   Future<List<ChaoxingWork>> worksOf(
     ChaoxingSession session,
     ChaoxingCourse course,
   ) async {
+    final cached = _entryQueryByCourse[course.courseId];
+    if (cached != null && cached.isNotEmpty) {
+      try {
+        return await _workListOf(session, course, cached);
+      } on ChaoxingPageException {
+        // 签名可能过期（学习通按会话轮换）：落回完整路径，别再往上抛。
+      }
+    }
     final middle = await _http.get(
       'https://${ChaoxingEndpoints.moocHost}${ChaoxingEndpoints.moocCourseMiddlePath}',
       jar: session.jar,
@@ -102,8 +116,17 @@ class ChaoxingMoocRemoteDataSource {
         '——真课程页必然带 getAllWork 链接，抠不出说明这页不是业务页',
       );
     }
-    // 记下签名 query（做题页 URL 要用），见 [_entryQueryByCourse]。
+    // 记下签名 query（做题页 URL 要用 + 下次刷新可直接复用），见 [_entryQueryByCourse]。
     _entryQueryByCourse[course.courseId] = query;
+    return _workListOf(session, course, query);
+  }
+
+  /// 用给定签名取作业列表（[worksOf] 的快路径与完整路径都走它）。
+  Future<List<ChaoxingWork>> _workListOf(
+    ChaoxingSession session,
+    ChaoxingCourse course,
+    String query,
+  ) async {
 
     // ⚠ query 原样拼进 URL（`enc`/`openc` 已是 URL 安全值）：走 `queryParameters`
     // 会被再编码一次，签名对不上会直接拿不到列表。
