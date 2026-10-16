@@ -98,6 +98,16 @@ class SettingsScreen extends ConsumerWidget {
         title: geCardTitle(context, text: '主页布局', accent: fp(context).cardAccent),
         card: const SettingsHomeLayoutCard(),
       ),
+      // 底部导航栏（窄屏那条悬浮胶囊 + 左右两颗圆钮）：2026-10-11 立，见 §47。
+      // ⚠ 紧挨「主页布局」：两者都是「导航长什么样」（枚举顺序也是这么排的）。
+      // 页面侧声明清单 = `bottomNavSettingsSections`（底部导航那几页的齿轮只显示本节）；
+      // 这里补上的是**完整设置页里那一块** —— 从前只声明了节、没挂卡片，
+      // 于是「每个节的标题都在」那条守卫一直红着（2026-10-16 补）。
+      (
+        section: SettingsSection.bottomNav,
+        title: geCardTitle(context, text: '底部导航', accent: fp(context).cardAccent),
+        card: const SettingsBottomNavCard(),
+      ),
       (
         section: SettingsSection.calendar,
         title: geCardTitle(context, text: '校历', accent: fp(context).cardAccent),
