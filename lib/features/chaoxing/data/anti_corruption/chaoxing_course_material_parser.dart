@@ -1,0 +1,160 @@
+/// 学习通 · 课程页「**资料**」解析（2026-10-17 立）。
+///
+/// ## 数据来源（实测）
+/// 课程页壳里登记的 10 个 tab 之一：
+/// ```
+/// GET https://mooc2-ans.chaoxing.com/mooc2-ans/coursedata/stu-datalist
+///     ?courseid=…&clazzid=…&cpi=…&ut=s
+/// → 200 · 95.8 KB（服务端渲染的表格）
+/// ```
+///
+/// 实测 DOM（2026-10-17，只抄结构不抄内容）：
+/// ```html
+/// <ul class="dataHead_th">
+///   <li class="dataHead_file_stu"></li>      <!-- 类型图标列 -->
+///   <li class="dataHead_name">名称</li>
+///   <li class="dataHead_size_stu">大小</li>
+///   <li class="dataHead_creater_stu">上传者</li>
+///   <li class="dataHead_time_stu">时间<span class="sort_up"></span></li>
+/// </ul>
+/// <div class="dataBody">
+///   <ul class="dataBody_td">
+///     <li class="dataBody_disabled"><input type="checkbox"></li>
+///     <li class="dataBody_file"><img src="…图标…"></li>
+///     <li class="dataBody_name_stu"><dl class="dataBody_text"><dt>
+///       <div class="dataBody_ellipsis"><a class="rename_title cdoneLine">文件名</a></div>
+///     </dt></dl></li>
+///     <li class="dataBody_size_stu">…</li>
+///     <li class="dataBody_creater_stu">…</li>
+///     <li class="dataBody_time_stu">…</li>
+///   </ul>
+/// </div>
+/// ```
+///
+/// ⚠ **只读**：页面里还有 `popMove_name` / `popMoveDele`（移动 / 删除）那套按钮 ——
+/// 本模块**永不调用**它们（连它们对应的接口都不碰）。
+///
+/// ⚠ 模型（[ChaoxingCourseMaterial] / [ChaoxingMaterialRow]）**与解析器同文件**：它们是这次
+/// 解析的纯输出 DTO，没有行为、也不落 Hive（资料清单每次都按需取，见模块 README）。
+library;
+
+import 'package:html/dom.dart';
+import 'package:html/parser.dart' as html_parser;
+
+/// 资料清单里的一行。
+class ChaoxingMaterialRow {
+  const ChaoxingMaterialRow({
+    this.name = '',
+    this.size = '',
+    this.creator = '',
+    this.time = '',
+    this.iconUrl = '',
+  });
+
+  /// 文件名（`a.rename_title`）。
+  final String name;
+
+  /// 大小（`li.dataBody_size_stu`）。
+  final String size;
+
+  /// 上传者（`li.dataBody_creater_stu`）。
+  final String creator;
+
+  /// 时间（`li.dataBody_time_stu`）。
+  final String time;
+
+  /// 文件类型图标（`li.dataBody_file img[src]`，只留档，界面按扩展名自己给图标）。
+  final String iconUrl;
+
+  bool get hasData => name.isNotEmpty;
+
+  /// 扩展名（小写，不含点）；认不出为空串。
+  String get extension {
+    final i = name.lastIndexOf('.');
+    if (i < 0 || i == name.length - 1) return '';
+    return name.substring(i + 1).toLowerCase();
+  }
+}
+
+/// 一门课的**资料清单**（`stu-datalist` 的解析结果）。
+class ChaoxingCourseMaterial {
+  const ChaoxingCourseMaterial({
+    this.courseId = '',
+    this.rows = const [],
+    this.folderName = '',
+  });
+
+  final String courseId;
+
+  /// 资料行（页面顺序）。
+  final List<ChaoxingMaterialRow> rows;
+
+  /// 当前目录名（页面上有面包屑时才认得出；认不出空串）。
+  final String folderName;
+
+  int get count => rows.length;
+
+  bool get isEmpty => rows.isEmpty;
+
+  /// 按扩展名粗分：文档 / 视频 / 图片 / 其它（界面分组用）。
+  int get documentCount => rows.where((r) => _docExts.contains(r.extension)).length;
+  int get mediaCount => rows.where((r) => _mediaExts.contains(r.extension)).length;
+
+  static const Set<String> _docExts = {
+    'pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'txt', 'md', 'zip', 'rar', '7z',
+  };
+  static const Set<String> _mediaExts = {
+    'mp4', 'avi', 'mov', 'mkv', 'flv', 'mp3', 'wav', 'png', 'jpg', 'jpeg', 'gif', 'webp',
+  };
+}
+
+/// 解析「资料」页 HTML。
+///
+/// 容错：认不出的行跳过、整页认不出 → 空清单（界面据此说「这门课的资料页没给可解析的条目」）。
+ChaoxingCourseMaterial parseChaoxingCourseMaterial(
+  String html, {
+  String courseId = '',
+}) {
+  if (html.trim().isEmpty) {
+    return ChaoxingCourseMaterial(courseId: courseId);
+  }
+  final Document doc;
+  try {
+    doc = html_parser.parse(html);
+  } catch (_) {
+    return ChaoxingCourseMaterial(courseId: courseId);
+  }
+
+  final rows = <ChaoxingMaterialRow>[];
+  for (final row in doc.querySelectorAll('ul.dataBody_td, li.dataBody_name_stu')) {
+    // 兼容两种挂法：整行是 `ul.dataBody_td`，或每个名字项是 `li.dataBody_name_stu`。
+    final scope = row.localName == 'ul' ? row : row.parent;
+    if (scope == null) continue;
+    final name = _text(
+      scope.querySelector('a.rename_title, .dataBody_name_stu a, .dataBody_ellipsis a'),
+    );
+    if (name.isEmpty) continue;
+    rows.add(
+      ChaoxingMaterialRow(
+        name: name,
+        size: _text(scope.querySelector('.dataBody_size_stu')),
+        creator: _text(scope.querySelector('.dataBody_creater_stu')),
+        time: _text(scope.querySelector('.dataBody_time_stu')),
+        iconUrl: scope.querySelector('.dataBody_file img')?.attributes['src']?.trim() ?? '',
+      ),
+    );
+  }
+
+  final crumb = _text(doc.querySelector('.crumbs, .breadcrumb, #folderName'));
+  return ChaoxingCourseMaterial(
+    courseId: courseId,
+    rows: rows,
+    folderName: crumb,
+  );
+}
+
+String _text(Node? node) {
+  if (node == null) return '';
+  final raw = node.text ?? '';
+  return raw.replaceAll('\u00a0', ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+}
