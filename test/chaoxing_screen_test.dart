@@ -161,13 +161,22 @@ final ThemeData _guardTheme = ThemeData(splashFactory: InkRipple.splashFactory);
 Widget _app(
   Widget home,
   ChaoxingController controller, {
-  /// 非空时用它覆盖「查看题目」那个 provider（守卫**只验界面口径，不打网络**）。
+  /// 覆盖「题目」那个 provider（守卫**只验界面口径，不打网络**）。
+  ///
+  /// ⚠ 2026-10-17 起作业详情页**进页面就自动取题目**，所以这里**必须默认覆盖**：
+  /// 不覆盖的话 `chaoxingWorkPaperProvider` 会去建 `chaoxingRepositoryProvider` 链，
+  /// 一路走到 `authBox` → 测试里没初始化 Hive → `HiveError: You need to initialize Hive`。
   ChaoxingWorkPaper? paper,
 }) => ProviderScope(
   overrides: [
     chaoxingControllerProvider.overrideWith(() => controller),
-    if (paper != null)
-      chaoxingWorkPaperProvider.overrideWith((ref, key) async => paper),
+    chaoxingWorkPaperProvider.overrideWith(
+      (ref, key) async =>
+          paper ??
+          const ChaoxingWorkPaper(
+            gate: ChaoxingWorkGate(open: true, standardEnc: 'guard'),
+          ),
+    ),
   ],
   child: MaterialApp(
     navigatorObservers: [appRouteObserver],
@@ -495,13 +504,13 @@ void main() {
       expect(find.byType(ChaoxingWorkDetailScreen), findsOneWidget);
     });
 
-    testWidgets('★ 作业详情「查看题目」：不点不请求；门控时照学习通原话说明', (tester) async {
+    testWidgets('★ 题目自动取：进页面就有（无需点按钮）；门控时照学习通原话说明', (tester) async {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(1000, 2400);
       addTearDown(tester.view.reset);
       final todo = _snapshot().works.first;
 
-      // ① 不点 → 只有按钮（守卫「按需取数」这条配额纪律）
+      // 门控态：自动取 → 直接显示学习通原话（不是「加载失败」，也不再需要点按钮）
       await tester.pumpWidget(
         _app(
           ChaoxingWorkDetailScreen(work: todo, now: DateTime(2026, 9, 19, 10)),
@@ -512,18 +521,14 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('chaoxingLoadPaper')), findsOneWidget);
-      expect(find.textContaining('第 1 题'), findsNothing);
-
-      // ② 点了 + 门控 → 学习通原话，而不是「加载失败」
-      await tester.tap(find.byKey(const Key('chaoxingLoadPaper')));
-      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('chaoxingLoadPaper')), findsNothing,
+          reason: '不再有「查看题目」按钮 —— 进页面自动取');
       expect(find.text('这份作业现在打不开'), findsOneWidget);
       expect(find.textContaining('章节任务点未完成 60%'), findsOneWidget);
       expect(find.textContaining('加载失败'), findsNothing);
     });
 
-    testWidgets('★ 查看题目拿到卷子：题号 + 题型 + 题干 + 我的作答 + 附件', (tester) async {
+    testWidgets('★ 题目自动取拿到卷子：题号 + 题型 + 题干 + 我的作答 + 附件 + 刷新入口', (tester) async {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(1000, 2400);
       addTearDown(tester.view.reset);
@@ -550,8 +555,6 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('chaoxingLoadPaper')));
-      await tester.pumpAndSettle();
       expect(find.text('第 1 题'), findsOneWidget);
       expect(find.text('简答题'), findsOneWidget);
       expect(find.text('题干第一段'), findsOneWidget);
@@ -560,6 +563,8 @@ void main() {
       expect(find.text('我的答案样例'), findsOneWidget);
       expect(find.textContaining('共 1 题 · 已答 1'), findsOneWidget);
       expect(find.textContaining('作业附件（1）'), findsOneWidget);
+      // 进程内已缓存 → 想拿最新状态就点刷新
+      expect(find.byKey(const Key('chaoxingRefreshPaper')), findsOneWidget);
       // 只读口径要写在页面上
       expect(find.textContaining('不会提交、保存或修改任何答案'), findsOneWidget);
     });
@@ -834,8 +839,8 @@ void main() {
     });
   });
 
-  group('★ 提交作业只做界面（用户 2026-10-11：「我希望要允许提交作业（先只做UI）」）', () {
-    testWidgets('待做作业：详情页有提交表单，点提交/选文件只出「界面预览」提示，不取数', (tester) async {
+  group('★ 作业详情页：题目自动取（用户 2026-10-17）· 提交表单已按用户要求移除', () {
+    testWidgets('待做作业：进详情页就自动取题目，页面上**没有**提交表单', (tester) async {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(1000, 2400);
       addTearDown(tester.view.reset);
@@ -848,35 +853,23 @@ void main() {
       await tester.tap(find.text('第一章 行列式'));
       await tester.pumpAndSettle();
 
-      // 表单三件 + **如实标注**
-      expect(find.byType(TextField), findsOneWidget);
-      expect(find.byKey(const Key('chaoxingSubmitPickFile')), findsOneWidget);
-      expect(find.byKey(const Key('chaoxingSubmitButton')), findsOneWidget);
-      expect(find.text('仅界面预览'), findsOneWidget);
-      expect(find.textContaining('只做了界面'), findsOneWidget);
-      // 「为什么没有题目」要写在页面上（用户 2026-10-17 问过；口径见接口档 §12）
-      // 2026-10-17 改版：题目改成**按需取**（点「查看题目」才请求），说明条也跟着改口径
-      expect(find.text('题目要点「查看题目」才取'), findsOneWidget);
-      expect(find.textContaining('约 1~2 个请求'), findsWidgets);
+      // ⚠ 提交表单已整体移除（用户 2026-10-17：「完全无用的提交作业卡片，去除」）
+      expect(find.byType(TextField), findsNothing);
+      expect(find.byKey(const Key('chaoxingSubmitButton')), findsNothing);
+      expect(find.byKey(const Key('chaoxingSubmitPickFile')), findsNothing);
+      expect(find.text('仅界面预览'), findsNothing);
+      expect(find.text('提交作业'), findsNothing);
 
-      await tester.enterText(find.byType(TextField), '我的作业内容');
-      await tester.tap(find.byKey(const Key('chaoxingSubmitPickFile')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('chaoxingSubmitAttachNotice')), findsOneWidget);
-      expect(find.textContaining('不会打开文件选择器'), findsOneWidget);
-
-      await tester.tap(find.byKey(const Key('chaoxingSubmitButton')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('chaoxingSubmitPreviewNotice')), findsOneWidget);
-      expect(find.textContaining('没有发送任何内容'), findsOneWidget);
-
-      // 只读纪律：整个提交流程不触发任何取数 / 清除
-      expect(controller.refreshes, before, reason: '提交只做界面：不许触发取数');
+      // 题目改成**进页面自动取**：说明条口径跟着改
+      expect(find.text('题目是打开这一页时自动取的'), findsOneWidget);
+      expect(find.textContaining('2 个请求'), findsWidgets);
+      // 自动取数也**不算「刷新」**：不能因此触发整页重取（一次 ~70 个请求）
+      expect(controller.refreshes, before, reason: '看题目不该触发整页刷新');
       expect(controller.noticeRefreshes, 0);
       expect(controller.clears, 0);
     });
 
-    testWidgets('已完成 / 待批阅：不给提交表单，只给状态条（别摆一张用不了的表单）', (tester) async {
+    testWidgets('已完成 / 待批阅：只给状态条（也不再有提交表单）', (tester) async {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(1000, 2400);
       addTearDown(tester.view.reset);
@@ -888,6 +881,7 @@ void main() {
       // 已完成（w2）
       await tester.tap(find.text('第二章 矩阵'));
       await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
       expect(find.byKey(const Key('chaoxingSubmitButton')), findsNothing);
       expect(find.text('这门作业已完成'), findsOneWidget);
       expect(find.textContaining('看不到你交了什么'), findsOneWidget);
@@ -897,7 +891,7 @@ void main() {
       // 待批阅（w3）
       await tester.tap(find.text('第三章 向量组'));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('chaoxingSubmitButton')), findsNothing);
+      expect(find.byType(TextField), findsNothing);
       expect(find.text('这门作业已提交'), findsOneWidget);
     });
 
@@ -921,13 +915,16 @@ void main() {
           reason: '这一页不许自己碰数据层：$forbidden',
         );
       }
-      // ② 写 / 提交类符号一个都不许出现（题目是只读展示）
+      // ② 写 / 提交类符号一个都不许出现（题目是只读展示；提交表单已移除）
       for (final forbidden in [
         'submitValidate',
         'saveWork',
         'enc_work',
         'uploadEnc',
         'workSubmit',
+        'chaoxingSubmit',
+        'TextField',
+        '仅界面预览',
         '.post(',
       ]) {
         expect(

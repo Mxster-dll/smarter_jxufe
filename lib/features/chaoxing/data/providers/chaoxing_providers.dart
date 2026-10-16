@@ -256,12 +256,13 @@ final chaoxingControllerProvider =
       ChaoxingController.new,
     );
 
-/// 作业题目（「查看题目」按需取数）的 provider。
+/// 作业题目（打开作业详情页时**自动取**）的 provider。
 ///
-/// - **`autoDispose` + family**：离开作业详情页就释放（不会因为看一眼题目，就在内存里
-///   多留一份 60 KB 的卷子）；同一个 key 在页面生命周期内只请求一次。
-/// - 成本 = **1~2 个请求**（`/work/isExpire` 判能不能做 + 拿 `standardEnc`，再取做题页），
+/// - **进入页面即取**（用户 2026-10-17：「我希望打开作业详情页自动获取题目」），
+///   成本 = **2 个请求**（`/work/isExpire` 判能不能做 + 拿 `standardEnc`，再取做题页），
 ///   **绝不进刷新链**：一次全扫已经 ~24 个请求，逐份 +1 必然撞 ≈60/窗口 的风控。
+/// - `keepAlive()`：**同一个进程内再看同一份作业不再请求**（否则反复进出详情页 = 反复 2 个
+///   请求，早晚撞风控）。要看学习通上的最新状态 → 题目卡右上角刷新（`ref.invalidate`）。
 /// - ⚠ **门控不是错误**：章节任务点没达标时仓库返回一张 `gate.open == false` 的空卷，
 ///   界面照学习通原话显示「章节任务点未完成 N%，不能做作业。」——别写成「加载失败」。
 typedef ChaoxingWorkPaperKey = ({
@@ -272,9 +273,12 @@ typedef ChaoxingWorkPaperKey = ({
 });
 
 final chaoxingWorkPaperProvider =
-    FutureProvider.autoDispose
-        .family<ChaoxingWorkPaper, ChaoxingWorkPaperKey>((ref, key) async {
-          final repository = await ref.watch(chaoxingRepositoryProvider.future);
+    FutureProvider.family<ChaoxingWorkPaper, ChaoxingWorkPaperKey>((
+      ref,
+      key,
+    ) async {
+      ref.keepAlive();
+      final repository = await ref.watch(chaoxingRepositoryProvider.future);
           final snapshot =
               ref.read(chaoxingControllerProvider).valueOrNull ??
               ChaoxingSnapshot.empty;

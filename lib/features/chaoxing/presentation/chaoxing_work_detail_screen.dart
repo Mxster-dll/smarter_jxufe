@@ -5,15 +5,16 @@
 /// 而且弹窗也是路由，关掉会让调用页收到 `didPopNext` 白刷一次（一次取数 ~70 个请求，
 /// 见 §3「能 `await push` 就 `await push`」）。
 ///
-/// **提交作业只做界面**（用户 2026-10-11：「我希望要允许提交作业（先只做UI）」）：
-/// 本页不碰网络、不调仓库、不写学习通 —— 输入框与「选择文件」「提交作业」都只改本地
-/// `setState`，并在界面上**如实说**（`FluentInfoBar`），**绝不装作提交成功**。
-/// 守卫 = `test/chaoxing_screen_test.dart`「提交作业只做界面」。
+/// **提交作业表单已移除**（2026-10-11 曾按用户要求做过**纯界面**版；2026-10-17 用户判定
+/// 「底部会有一个完全无用的提交作业卡片」→ 整体删掉，连状态 / 控制器 / 四个 Key 一起）。
+/// 只读口径因此回到最干净的一档：这一页**只在打开时自动取一次题目**（2 个请求），
+/// 除此之外不碰学习通（写接口一个都不发，守卫扫全模块的写符号）。
 ///
 /// 版面（Fluent · 口径见 `docs/agents/13` §13.10）：`FluentPageBackground(800)` +
-/// ListView —— ① 头部（状态标签 + 28/600 标题 + 课程/截止）② 关键信息卡（行式 label/value，
-/// 时间一律**绝对时刻** `chaoxingMomentText`）③ 提交作业卡（待做才有；已完成/待批阅给状态条）
-/// ④ 只读脚注。
+/// ListView —— ① 头部（状态标签 + 28/600 标题 + 课程/截止）
+/// ② 关键信息卡（行式 label/value，时间一律**绝对时刻** `chaoxingMomentText`）
+/// ③ **题目卡（自动取）**：加载 / 门控原话 / 题目（题号 + 题型 + 题干 + 选项 + 我的作答 + 附件）
+/// ④ 已完成 / 待批阅的状态说明 ⑤ 只读脚注。
 library;
 
 import 'package:flutter/material.dart';
@@ -71,22 +72,6 @@ class ChaoxingWorkDetailScreen extends ConsumerStatefulWidget {
 
 class _ChaoxingWorkDetailScreenState
     extends ConsumerState<ChaoxingWorkDetailScreen> {
-  final TextEditingController _content = TextEditingController();
-
-  /// 「提交作业」按过 —— 只用来弹一条「界面预览」提示。
-  bool _submitPressed = false;
-
-  /// 「选择文件」按过 —— 同理，只解释附件上传也没接。
-  bool _attachPressed = false;
-
-  /// 「查看题目」按过 —— **点了才请求**（1~2 个请求，按需，不进刷新链）。
-  bool _paperRequested = false;
-
-  @override
-  void dispose() {
-    _content.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -160,19 +145,16 @@ class _ChaoxingWorkDetailScreenState
             ),
             const SizedBox(height: FluentSpacing.md),
 
-            // ── ②b 题目（**按需**：点「查看题目」才请求 1~2 次）──
+            // ── ②b 题目：**进页面就自动取**（2 个请求/份，只读；见 `_buildPaperCard`）──
             _buildPaperCard(context),
             const SizedBox(height: FluentSpacing.md),
 
-            // ── ③ 提交区：**待做**才给表单（已完成 / 待批阅给状态条）──
-            // ⚠ 过期**不**撤表单：学习通的「已过期」只表示过了截止，很多老师仍开着补交，
-            // 摆一张用不了的表单更糟；改为在表单里挂一条「可能已关闭」的提示。
-            if (work.status.isOpen)
-              _buildSubmitCard(context, overdue: overdue)
-            else
+            // ── ③ 状态说明（已完成 / 待批阅才有）──
+            // ⚠ 「提交作业」纯界面表单已按用户 2026-10-17 的要求整体移除。
+            if (!work.status.isOpen) ...[
               _buildSubmittedCard(context),
-
-            const SizedBox(height: FluentSpacing.md),
+              const SizedBox(height: FluentSpacing.md),
+            ],
 
             // ── ④ 脚注 ──
             Text(
@@ -190,11 +172,11 @@ class _ChaoxingWorkDetailScreenState
             // 「章节任务点未达标」的门控 —— 任务点没做完，连它自己都不给开。
             FluentInfoBar(
               severity: FluentInfoSeverity.informational,
-              title: '题目要点「查看题目」才取',
+              title: '题目是打开这一页时自动取的',
               message:
-                  '题干不在作业列表接口里（列表只有状态 / 起止 / 分数），要单独到学习通取一次'
-                  '（约 1~2 个请求，只读）。另外有些作业学习通按「章节任务点」放行 —— '
-                  '任务点没做完，它自己也不给开，那种会如实说明原因。',
+                  '题干不在作业列表接口里，所以进这一页会到学习通取一次（2 个请求，只读）。'
+                  '有些作业学习通按「章节任务点」放行 —— 任务点没做完，它自己也不给开，'
+                  '那种会照它的原话说明原因。',
             ),
           ],
         ),
@@ -202,99 +184,73 @@ class _ChaoxingWorkDetailScreenState
     );
   }
 
-  /// 题目卡：**点一下才请求**（`/work/isExpire` → 做题页，1~2 个请求）。
+  /// 题目卡：**进页面就自动取**（用户 2026-10-17：「我希望打开作业详情页自动获取题目」）。
   ///
-  /// 三种态都要如实区分（学习通原话优先）：
-  /// - 还没点 → 说明 + 「查看题目」按钮（不偷偷请求：这个模块的配额纪律是每次取数都要看得见）；
-  /// - `gate.open == false` → 学习通按章节任务点放行，照原话显示「章节任务点未完成 N%，不能做作业。」；
-  /// - 拿到了 → 题目清单（题干 / 选项 / 我的作答）+ 附件。
+  /// - 成本 **2 个请求/份**（`/work/isExpire` → 做题页）。
+  /// - provider 里 `keepAlive`：**同一个进程内再看同一份作业不再请求**（否则反复进出
+  ///   就是反复 2 个请求，早晚撞风控）。学习通那边改了答案？点卡片右上角刷新。
+  /// - ⚠ **门控不是错误**：`gate.open == false` 时照学习通原话说明原因。
   Widget _buildPaperCard(BuildContext context) {
     final p = fluent(context);
     final work = widget.work;
-    if (!_paperRequested) {
-      return FluentCard(
-        padding: const EdgeInsets.all(FluentSpacing.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('题目', style: FluentType.bodyStrong.copyWith(color: p.textPrimary)),
-            const SizedBox(height: FluentSpacing.sm),
-            Text(
-              '题干不在作业列表接口里。点下面按钮到学习通取一次（约 1~2 个请求，只读、绝不提交）。',
-              style: FluentType.caption.copyWith(height: 1.4, color: p.textTertiary),
-            ),
-            const SizedBox(height: FluentSpacing.md),
-            FluentButton(
-              key: const Key('chaoxingLoadPaper'),
-              label: '查看题目',
-              icon: Icons.article_outlined,
-              onPressed: () => setState(() => _paperRequested = true),
-            ),
-          ],
-        ),
-      );
-    }
-
-    final paper = ref.watch(
-      chaoxingWorkPaperProvider((
-        courseId: work.courseId,
-        workId: work.workId,
-        answerId: work.answerId,
-        redit: work.redit,
-      )),
+    final key = (
+      courseId: work.courseId,
+      workId: work.workId,
+      answerId: work.answerId,
+      redit: work.redit,
     );
-    return paper.when(
-      loading: () => FluentCard(
-        padding: const EdgeInsets.all(FluentSpacing.lg),
-        child: Row(
-          children: [
-            const SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2),
+    return ref
+        .watch(chaoxingWorkPaperProvider(key))
+        .when(
+          loading: () => FluentCard(
+            padding: const EdgeInsets.all(FluentSpacing.lg),
+            child: Row(
+              children: [
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(width: FluentSpacing.md),
+                Expanded(
+                  child: Text(
+                    '正在到学习通取题目…（2 个请求）',
+                    style: FluentType.body.copyWith(color: p.textSecondary),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: FluentSpacing.md),
-            Expanded(
-              child: Text(
-                '正在到学习通取题目…（1~2 个请求）',
-                style: FluentType.body.copyWith(color: p.textSecondary),
-              ),
+          ),
+          error: (e, _) => FluentCard(
+            padding: const EdgeInsets.all(FluentSpacing.lg),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                FluentInfoBar(
+                  severity: FluentInfoSeverity.warning,
+                  title: '题目没取到',
+                  message: friendlyErrorText(e),
+                ),
+                const SizedBox(height: FluentSpacing.md),
+                FluentButton(
+                  label: '重试',
+                  dense: true,
+                  onPressed: () =>
+                      ref.invalidate(chaoxingWorkPaperProvider(key)),
+                ),
+              ],
             ),
-          ],
-        ),
-      ),
-      error: (e, _) => FluentCard(
-        padding: const EdgeInsets.all(FluentSpacing.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            FluentInfoBar(
-              severity: FluentInfoSeverity.warning,
-              title: '题目没取到',
-              message: friendlyErrorText(e),
-            ),
-            const SizedBox(height: FluentSpacing.md),
-            FluentButton(
-              label: '重试',
-              dense: true,
-              onPressed: () => ref.invalidate(
-                chaoxingWorkPaperProvider((
-                  courseId: work.courseId,
-                  workId: work.workId,
-                  answerId: work.answerId,
-                  redit: work.redit,
-                )),
-              ),
-            ),
-          ],
-        ),
-      ),
-      data: (paper) => _paperView(context, paper),
-    );
+          ),
+          data: (paper) => _paperView(context, paper, key),
+        );
   }
 
   /// 拿到（或门控）之后的题目视图。
-  Widget _paperView(BuildContext context, ChaoxingWorkPaper paper) {
+  Widget _paperView(
+    BuildContext context,
+    ChaoxingWorkPaper paper,
+    ChaoxingWorkPaperKey key,
+  ) {
     final p = fluent(context);
     if (!paper.gate.open) {
       return FluentCard(
@@ -337,6 +293,15 @@ class _ChaoxingWorkDetailScreenState
                     text: '共 ${paper.questionCount} 题 · 已答 ${paper.answeredCount}',
                     tone: p.textSecondary,
                     background: p.controlSecondary,
+                  ),
+                  const Spacer(),
+                  // 进程内已缓存（provider 里 keepAlive）：想拿学习通上的最新状态才点它。
+                  IconButton(
+                    key: const Key('chaoxingRefreshPaper'),
+                    tooltip: '重新取题目（2 个请求）',
+                    icon: Icon(Icons.refresh, size: 18, color: p.textTertiary),
+                    onPressed: () =>
+                        ref.invalidate(chaoxingWorkPaperProvider(key)),
                   ),
                 ],
               ),
@@ -510,119 +475,12 @@ class _ChaoxingWorkDetailScreenState
     );
   }
 
-  /// 提交区（**只有界面**）。
-  Widget _buildSubmitCard(BuildContext context, {required bool overdue}) {
-    final p = fluent(context);
-    return FluentCard(
-      padding: const EdgeInsets.all(FluentSpacing.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Text(
-                '提交作业',
-                style: FluentType.bodyStrong.copyWith(color: p.textPrimary),
-              ),
-              const SizedBox(width: FluentSpacing.sm),
-              FluentTag(
-                text: '仅界面预览',
-                tone: p.cautionDeep,
-                background: p.cautionBg,
-              ),
-            ],
-          ),
-          const SizedBox(height: FluentSpacing.sm),
-          Text(
-            '学习通的提交接口还没接上：下面这些控件**只做了界面** —— '
-            '输入的内容与附件都不会上传，点「提交作业」也不会发送任何内容。',
-            style: FluentType.caption.copyWith(
-              height: 1.45,
-              color: p.textSecondary,
-            ),
-          ),
-          const SizedBox(height: FluentSpacing.md),
-          if (overdue) ...[
-            const FluentInfoBar(
-              severity: FluentInfoSeverity.warning,
-              message: '已过截止时间：学习通那边可能已经关闭提交入口，'
-                  '要不要补交以学习通页面为准。',
-            ),
-            const SizedBox(height: FluentSpacing.md),
-          ],
-          TextField(
-            controller: _content,
-            minLines: 4,
-            maxLines: 8,
-            style: FluentType.body.copyWith(color: p.textPrimary),
-            decoration: InputDecoration(
-              hintText: '输入作业内容…',
-              hintStyle: FluentType.body.copyWith(color: p.textTertiary),
-              filled: true,
-              fillColor: p.controlDefault,
-              contentPadding: const EdgeInsets.all(FluentSpacing.md),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: FluentRadius.controlAll,
-                borderSide: BorderSide(color: p.strokeControlDefault),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: FluentRadius.controlAll,
-                borderSide: BorderSide(color: p.accent),
-              ),
-            ),
-          ),
-          const SizedBox(height: FluentSpacing.md),
-          Row(
-            children: [
-              FluentButton(
-                key: const Key('chaoxingSubmitPickFile'),
-                label: '选择文件',
-                icon: Icons.attach_file,
-                dense: true,
-                onPressed: () => setState(() => _attachPressed = true),
-              ),
-              const SizedBox(width: FluentSpacing.md),
-              Expanded(
-                child: Text(
-                  '未选择任何文件',
-                  style: FluentType.caption.copyWith(color: p.textTertiary),
-                ),
-              ),
-            ],
-          ),
-          if (_attachPressed) ...[
-            const SizedBox(height: FluentSpacing.md),
-            const FluentInfoBar(
-              key: Key('chaoxingSubmitAttachNotice'),
-              severity: FluentInfoSeverity.warning,
-              message: '附件上传同样还没接上 —— 这里不会打开文件选择器，也没有文件被选中。',
-            ),
-          ],
-          const SizedBox(height: FluentSpacing.lg),
-          Align(
-            alignment: Alignment.centerRight,
-            child: FluentButton(
-              key: const Key('chaoxingSubmitButton'),
-              label: '提交作业',
-              icon: Icons.send,
-              accent: true,
-              onPressed: () => setState(() => _submitPressed = true),
-            ),
-          ),
-          if (_submitPressed) ...[
-            const SizedBox(height: FluentSpacing.md),
-            const FluentInfoBar(
-              key: Key('chaoxingSubmitPreviewNotice'),
-              severity: FluentInfoSeverity.warning,
-              message: '界面预览：提交功能尚未接入学习通，本次没有发送任何内容。',
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
   /// 已完成 / 待批阅 / 已过期：给状态条，不摆一张用不了的提交表单。
+  ///
+  /// ⚠ 「提交作业」表单（2026-10-11 按用户要求做的**纯界面**版）已按用户 2026-10-17
+  /// 的要求**整体移除**：原话「底部会有一个完全无用的提交作业卡片，去除」。
+  /// 只读口径因此回到最干净的一档：这一页**只读**，一个写请求都不发
+  /// （守卫 `test/chaoxing_screen_test.dart` 扫全模块的写接口符号）。
   Widget _buildSubmittedCard(BuildContext context) {
     final p = fluent(context);
     final work = widget.work;
