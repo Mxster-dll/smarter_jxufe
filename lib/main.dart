@@ -353,12 +353,28 @@ class SmarterJxUFE extends ConsumerWidget {
       // `AppBackgroundLayer`（2026-10-11 全应用背景图）挂在 `AppWindowChrome` 的
       // **内容区**里，不是最外层 —— 顶部那条自绘标题栏是它的**兄弟**，所以背景图
       // 铺不到标题栏上（§43 的几何上报与"顶栏与侧栏视觉连续"都不受影响）。
-      builder: (context, child) => AppWindowChrome(
-        child: AppBackgroundLayer(
-          imagePath: background.appImagePath,
-          overlayAlpha: overlayAlpha,
-          // 背景图自身的毛玻璃（用户 2026-10-11 追加；0 = 关）。
-          blur: background.blur,
+      // `AppBackgroundLayer`（2026-10-11 全应用背景图）**罩在 `AppWindowChrome` 外面**
+      // —— 背景在下、chrome（标题栏 + 页面）在上。
+      //
+      // ⚠⚠ **不许把它塞进 `AppWindowChrome` 的 `child` 里**（2026-10-11 实测踩过，
+      // 用户报的「选了背景图没生效」「换图后仍显示原图」都是这一条）：
+      // `AppWindowChrome` 用 `Overlay(initialEntries: …)` 起标题栏，而 **`Overlay` 只在
+      // `initState` 里 `insertAll(initialEntries)`，`_OverlayState` 没有 `didUpdateWidget`**
+      // —— 重建时传进去的新 entry（捧着新的 `child`）会被**整个忽略**。
+      // 于是凡是靠**构造参数**变化的东西（`imagePath` / `overlayAlpha` / `blur`）都被冻在
+      // 首帧：Store 明明已经写进新图（盘上都有），画出来的还是启动时那一张。
+      // 主题切换之所以照旧生效，是因为 `AnimatedTheme` 是 **InheritedWidget**（走另一条路），
+      // 与"塞在 child 里"无关 —— 别拿它当反例。
+      //
+      // 移到外面之后：标题栏那 40px 仍由它自己的**不透明底色**盖住（几何上报 §43 不受影响），
+      // 背景层则每次 `MaterialApp` 重建都拿到新参数。守卫 = `test/app_background_test.dart`
+      // 「★ 换图 / 调遮罩 / 调模糊都要立刻反映到画面上」与「★ 标题栏那 40px 不露背景」。
+      builder: (context, child) => AppBackgroundLayer(
+        imagePath: background.appImagePath,
+        overlayAlpha: overlayAlpha,
+        // 背景图自身的毛玻璃（用户 2026-10-11 追加；0 = 关）。
+        blur: background.blur,
+        child: AppWindowChrome(
           child: BottomNavHost(
             child: AiFloatingBallHost(child: child ?? const SizedBox.shrink()),
           ),

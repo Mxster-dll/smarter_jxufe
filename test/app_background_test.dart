@@ -111,6 +111,7 @@ void main() {
   late Directory imageDir;
   late String redPng;
   late String bluePng;
+  late String splitPng;
 
   setUpAll(() async {
     hiveDir = Directory.systemTemp.createTempSync('app_background_test');
@@ -125,6 +126,9 @@ void main() {
     imageDir = Directory.systemTemp.createTempSync('app_background_images');
     redPng = _writePng(imageDir, 'red.png', 255, 0, 0);
     bluePng = _writePng(imageDir, 'blue.png', 0, 0, 255);
+    // 左红右蓝（**宿主同宽高比**：`cover` 之后边界落在正中、一个源像素只摊成 10 个目标像素，
+    // 于是"离边界 10px"那点是干净的一侧 —— 2×2 那种会被双线性整幅糊掉，测不出模糊）。
+    splitPng = _writeSplitPng(imageDir, 'split.png');
   });
 
   tearDownAll(() {
@@ -932,35 +936,184 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             child: MaterialApp(
-              theme: appLightTheme.copyWith(
-                platform: TargetPlatform.windows,
-              ),
-              // 与 `main.dart` 的组装完全同构：标题栏在外、背景层在它的**内容区**里。
-              builder: (context, child) => AppWindowChrome(
+              theme: appThemeWithTransparentScaffold(
+                appLightTheme,
+              ).copyWith(platform: TargetPlatform.windows),
+              // 与 `main.dart` 的组装**完全同构**：背景层在外、`AppWindowChrome` 在里。
+              builder: (context, child) => RepaintBoundary(
+                key: _rootKey,
                 child: AppBackgroundLayer(
                   imagePath: redPng,
                   overlayAlpha: 0.85,
-                  child: child ?? const SizedBox.shrink(),
+                  child: AppWindowChrome(
+                    child: child ?? const SizedBox.shrink(),
+                  ),
                 ),
               ),
               home: const Scaffold(body: Text('内容')),
             ),
           ),
         );
-        await tester.pump();
+        await tester.pumpAndSettle();
+        // ⚠ 标题栏要等原生应答（`getWindowState`）之后才画。
         await tester.pump(const Duration(milliseconds: 20));
 
         final bar = tester.getRect(find.byType(WindowTitleBar));
         expect(bar.top, 0);
         expect(bar.height, kWindowTitleBarHeight);
 
+        // 背景层现在**铺满整窗**（它罩着 chrome）—— 「不铺标题栏」改成用**像素**证明：
+        // 那 40px 带子里是标题栏自己的底色，不是背景层的合成色。
         final overlay = tester.getRect(find.byKey(appBackgroundOverlayKey));
+        expect(overlay.top, 0);
+        expect(overlay.height, 600);
+
+        final frame = await _capture(tester);
+        final inBar = frame.px(const Offset(400, 20));
+        final inBody = frame.px(const Offset(400, 300));
         expect(
-          overlay.top,
-          kWindowTitleBarHeight,
-          reason: '背景层是标题栏的兄弟、在它的内容区里 —— 顶部那条栏不许被铺上背景',
+          inBar,
+          [255, 255, 255, 255],
+          reason: '标题栏那 40px 必须是它自己的不透明底色（浅色 = 纯白），不许露背景',
         );
-        expect(overlay.height, 600 - kWindowTitleBarHeight);
+        expect(
+          inBody[1],
+          closeTo(217, 2),
+          reason: '标题栏以下要露出背景（白 85% 叠红图 → g ≈ 217），实际 $inBody',
+        );
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
+    testWidgets('★★ 换图 / 调遮罩 / 调模糊都要**立刻**反映到画面上', (tester) async {
+      // 2026-10-11 真机踩过（用户报「选了背景图没生效」「换图后仍显示原图」）：
+      // `AppWindowChrome` 用 `Overlay(initialEntries: …)`，而 `Overlay` **只在 initState 里
+      // `insertAll`、没有 `didUpdateWidget`** —— 塞在它 `child` 里的东西（背景层曾经就在
+      // 那里）会被**冻在第一帧**：Store 里明明换了新图、盘上都有，画面上还是启动那一张。
+      // 本用例按**生产装配**搭（背景层在外、chrome 在里），逐项断言"改了就会变"。
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      tester.view.physicalSize = const Size(900, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(kWindowChromeChannel, (call) async {
+            if (call.method == 'getWindowState') {
+              return <String, Object?>{
+                'maximized': false,
+                'minimized': false,
+                'active': true,
+              };
+            }
+            return null;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(kWindowChromeChannel, null),
+      );
+
+      await _precacheFileImage(tester, redPng);
+      await _precacheFileImage(tester, bluePng);
+      await _precacheFileImage(tester, splitPng);
+
+      Widget host({
+        required String? imagePath,
+        required double overlayAlpha,
+        double blur = 0,
+      }) => ProviderScope(
+        child: MaterialApp(
+          // ⚠ 铺了背景时生产会给主题套「页面底让位」补丁（`main.dart`），
+          // 不套的话 `Scaffold` 会铺一层不透明的白把背景整个盖住 —— 本用例必须同构。
+          theme: appThemeWithTransparentScaffold(
+            appLightTheme,
+          ).copyWith(platform: TargetPlatform.windows),
+          builder: (context, child) => RepaintBoundary(
+            key: _rootKey,
+            child: AppBackgroundLayer(
+              imagePath: imagePath,
+              overlayAlpha: overlayAlpha,
+              blur: blur,
+              child: AppWindowChrome(child: child ?? const SizedBox.shrink()),
+            ),
+          ),
+          home: const Scaffold(body: Text('内容')),
+        ),
+      );
+
+      Future<_Frame> bodyFrame(Widget hostWidget) async {
+        await tester.pumpWidget(hostWidget);
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 20));
+        return _capture(tester);
+      }
+
+      Future<List<int>> bodyPixel(Widget hostWidget) async =>
+          (await bodyFrame(hostWidget)).px(const Offset(450, 300));
+
+      try {
+        final red = await bodyPixel(
+          host(imagePath: redPng, overlayAlpha: 0.85),
+        );
+        expect(red[0], 255);
+        expect(red[1], closeTo(217, 2), reason: '红图 @ 白 85%');
+
+        // ① 换图 → 画面上要**立刻**换成蓝的那张（红通道必须掉下来）。
+        final blue = await bodyPixel(
+          host(imagePath: bluePng, overlayAlpha: 0.85),
+        );
+        expect(
+          blue[0],
+          closeTo(217, 2),
+          reason: '换成蓝图之后红通道该掉到 217 附近（实测 $blue）—— 还是 255 就是被冻住了',
+        );
+        expect(blue[2], 255);
+
+        // ② 改遮罩 → 立刻见效。
+        final thin = await bodyPixel(
+          host(imagePath: bluePng, overlayAlpha: 0.65),
+        );
+        expect(thin[0], lessThan(blue[0]));
+
+        // ③ 改模糊 → 立刻见效（红蓝两张的边界被糊开，取边界附近那一点）。
+        await tester.pumpWidget(
+          host(imagePath: splitPng, overlayAlpha: 0.4, blur: 24),
+        );
+        await tester.pumpAndSettle();
+        final blurWidget = tester.widget<ImageFiltered>(
+          find
+              .ancestor(
+                of: find.byKey(appBackgroundImageKey),
+                matching: find.byType(ImageFiltered),
+              )
+              .first,
+        );
+        expect(
+          blurWidget.enabled,
+          isTrue,
+          reason: 'blur = 24 必须真的挂上（enabled 仍是 false 就是装配漏了）',
+        );
+        expect(tester.takeException(), isNull);
+
+        final sharp = await bodyFrame(
+          host(imagePath: splitPng, overlayAlpha: 0.4),
+        );
+        final blurred = await bodyFrame(
+          host(imagePath: splitPng, overlayAlpha: 0.4, blur: 24),
+        );
+        // 判据用"两个采样点的红蓝差之和"（不吃遮罩 alpha）：边界上那一点在关着时是
+        // 一侧的纯色，开着时会被糊成过渡色。
+        int spread(_Frame f) {
+          final a = f.px(const Offset(450, 300));
+          final b = f.px(const Offset(466, 300));
+          return (a[0] - a[2]).abs() + (b[0] - b[2]).abs();
+        }
+
+        expect(
+          spread(blurred),
+          lessThan(spread(sharp)),
+          reason: '调模糊之后边界该被糊开：blur=${spread(blurred)} sharp=${spread(sharp)}',
+        );
+        expect(tester.takeException(), isNull);
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }
@@ -977,6 +1130,45 @@ String _writePng(Directory dir, String name, int r, int g, int b) {
   final file = File(p.join(dir.path, name));
   file.writeAsBytesSync(img.encodePng(image));
   return file.path;
+}
+
+/// 写一枚「左红右蓝」的 PNG（80×60 = 与宿主 800×600 同宽高比）。
+///
+/// ⚠ 宽高比一致很关键：`BoxFit.cover` 才会按整数倍（×10）铺满、边界正好落在正中间，
+/// 且一个源像素只摊成 10 个目标像素 —— 于是"离边界 10px"的采样点是**干净的一侧**，
+/// 「模糊有没有把边界糊开」才测得出来（2×2 的源图会被双线性把整幅都混成过渡色）。
+String _writeSplitPng(Directory dir, String name) {
+  final image = img.Image(width: 80, height: 60, numChannels: 3);
+  for (var x = 0; x < 80; x++) {
+    for (var y = 0; y < 60; y++) {
+      if (x < 40) {
+        image.setPixelRgb(x, y, 255, 0, 0);
+      } else {
+        image.setPixelRgb(x, y, 0, 0, 255);
+      }
+    }
+  }
+  final file = File(p.join(dir.path, name));
+  file.writeAsBytesSync(img.encodePng(image));
+  return file.path;
+}
+
+/// 取一整帧像素（`_rootKey` 那个 `RepaintBoundary`，必须**罩在背景层外面**）。
+Future<_Frame> _capture(WidgetTester tester) async {
+  final boundary =
+      _rootKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+  late _Frame frame;
+  await tester.runAsync(() async {
+    final image = await boundary.toImage();
+    final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    frame = _Frame(
+      data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+      image.width,
+      image.height,
+    );
+    image.dispose();
+  });
+  return frame;
 }
 
 /// 把一枚本机图片**先灌进 `imageCache`**（必须在 `pumpWidget` **之前**做）。
