@@ -138,6 +138,20 @@ class LeaveDetailInfo {
 
   final String sex;
 
+  /// 审批结论是否为「同意」。
+  ///
+  /// ⚠ 官方口径是**整串相等**（`formId=199` 的脚本写的是
+  /// `leave_status_name == '同意'`），不是 `contains`：`不同意` 里含「同意」二字，
+  /// 用包含判定会把**被驳回**的申请也算成已批准（本仓被守卫当场抓过一次）。
+  bool get isApproved => statusName.trim() == '同意';
+
+  /// 校方是否已经出具电子签章证明 = 审批通过。
+  ///
+  /// 口径照抄官方查看表单 `formId=199` 的自定义脚本：只有
+  /// `leave_status_name == '同意'` 时才显示「查看请假证明」控件。审批未通过 /
+  /// 仍在流转时不显示入口，而不是显示一个必然取不到的按钮。
+  bool get hasOfficialProof => isApproved;
+
   factory LeaveDetailInfo.fromJson(Map<String, dynamic> json) {
     return LeaveDetailInfo(
       instanceId: '${json['instanceId'] ?? ''}',
@@ -200,6 +214,26 @@ class LeaveApprovalStep {
       operTime: _fromMs(json['oper_time']),
     );
   }
+}
+
+/// 校方「学生请假证明」PDF（电子签章原件）。
+///
+/// [bytes] 是校方 `signPdf/studentLeaveCertificate/...` 直接返回的 PDF 字节，
+/// **不是** App 自己排版的图片：查看、分享、导出三处共用这一份原件。
+class LeaveOfficialProof {
+  const LeaveOfficialProof({
+    required this.bytes,
+    required this.fileName,
+    required this.sourceUrl,
+  });
+
+  final List<int> bytes;
+
+  /// 官方文件名（`{姓名}{申请日期}申请的学生请假证明.pdf`）。
+  final String fileName;
+
+  /// 官方下载地址（供「复制下载地址」用）。
+  final String sourceUrl;
 }
 
 /// 详情页汇总（单条请假 + 审批历史）。

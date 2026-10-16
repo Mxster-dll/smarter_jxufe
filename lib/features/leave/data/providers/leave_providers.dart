@@ -31,10 +31,8 @@ final leaveDioProvider = Provider<Dio>((ref) {
 
 /// 请假远程数据源（复用校历签名模块内置的共享 appSecret）。
 final leaveRemoteDataSourceProvider = Provider<LeaveRemoteDataSource>(
-  (ref) => LeaveRemoteDataSource(
-    ref.watch(leaveDioProvider),
-    secret: bnAppSecret,
-  ),
+  (ref) =>
+      LeaveRemoteDataSource(ref.watch(leaveDioProvider), secret: bnAppSecret),
 );
 
 /// 请假链路的统一前置条件：用户已配置平台 GUID。
@@ -69,30 +67,58 @@ final leaveListProvider = FutureProvider<List<LeaveListRecord>>((ref) async {
 /// 单条请假详情（信息 + 审批历史）。
 final leaveDetailBundleProvider =
     FutureProvider.family<LeaveDetailBundle, String>((ref, instanceId) async {
-  final account = ref.watch(currentAccountProvider);
-  if (account.isEmpty) {
-    throw const LeaveApiException('请先登录后再查看请假详情');
-  }
-  final guid = await ref.watch(platformGuidProvider.future);
-  final problem = leavePreconditionError(guid);
-  if (problem != null) {
-    throw LeaveApiException(problem.replaceFirst('请假记录', '请假详情'));
-  }
-  final ds = ref.watch(leaveRemoteDataSourceProvider);
-  final info = await ds.fetchDetail(
-    guid: guid!.trim(),
-    wxUsername: account,
-    instanceId: instanceId,
-  );
-  List<LeaveApprovalStep> approvals = const [];
-  try {
-    approvals = await ds.fetchApprovals(
-      guid: guid.trim(),
-      wxUsername: account,
-      instanceId: instanceId,
-    );
-  } catch (_) {
-    // 审批历史非关键路径：失败不阻断详情展示。
-  }
-  return LeaveDetailBundle(info: info, approvals: approvals);
-});
+      final account = ref.watch(currentAccountProvider);
+      if (account.isEmpty) {
+        throw const LeaveApiException('请先登录后再查看请假详情');
+      }
+      final guid = await ref.watch(platformGuidProvider.future);
+      final problem = leavePreconditionError(guid);
+      if (problem != null) {
+        throw LeaveApiException(problem.replaceFirst('请假记录', '请假详情'));
+      }
+      final ds = ref.watch(leaveRemoteDataSourceProvider);
+      final info = await ds.fetchDetail(
+        guid: guid!.trim(),
+        wxUsername: account,
+        instanceId: instanceId,
+      );
+      List<LeaveApprovalStep> approvals = const [];
+      try {
+        approvals = await ds.fetchApprovals(
+          guid: guid.trim(),
+          wxUsername: account,
+          instanceId: instanceId,
+        );
+      } catch (_) {
+        // 审批历史非关键路径：失败不阻断详情展示。
+      }
+      return LeaveDetailBundle(info: info, approvals: approvals);
+    });
+
+/// 校方电子签章「学生请假证明」PDF。
+///
+/// `autoDispose`：一份证明就是一次下载，离开页面即释放，不为几十条记录常驻内存。
+/// 入参是 [LeaveDetailInfo] 整个对象（不是 instanceId）—— 官方 URL 同时需要
+/// 学号 / 姓名 / 申请日期，只给 instanceId 就拼不出路径。
+final leaveOfficialProofProvider = FutureProvider.autoDispose
+    .family<LeaveOfficialProof, LeaveDetailInfo>((ref, info) async {
+      final account = ref.watch(currentAccountProvider);
+      if (account.isEmpty) {
+        throw const LeaveApiException('请先登录后再查看请假证明');
+      }
+      final guid = await ref.watch(platformGuidProvider.future);
+      final problem = leavePreconditionError(guid);
+      if (problem != null) {
+        throw LeaveApiException(problem.replaceFirst('请假记录', '请假证明'));
+      }
+      return ref
+          .watch(leaveRemoteDataSourceProvider)
+          .fetchOfficialProof(
+            wxUsername: info.appliedByUsername.isEmpty
+                ? account
+                : info.appliedByUsername,
+            instanceId: info.instanceId,
+            name: info.appliedByName,
+            applyDate: info.applyDate,
+          );
+    });

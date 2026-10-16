@@ -15,7 +15,6 @@ import 'package:smarter_jxufe/features/leave/domain/leave_application.dart';
 import 'package:smarter_jxufe/features/leave/domain/leave_models.dart';
 import 'package:smarter_jxufe/features/leave/presentation/leave_date_range_dialog.dart';
 import 'package:smarter_jxufe/features/leave/presentation/leave_process_lineage.dart';
-import 'package:smarter_jxufe/features/leave/presentation/leave_proof_screen.dart';
 
 class _QueueAdapter implements HttpClientAdapter {
   _QueueAdapter(this.responses);
@@ -49,6 +48,49 @@ class _QueueAdapter implements HttpClientAdapter {
   @override
   void close({bool force = false}) {}
 }
+
+/// 校方电子签章证明的真实形态是 **PDF 字节流**（不是 JSON），故单列一个适配器。
+///
+/// 存在的意义是让「非 PDF 响应必须被拒」这条守卫可测：只要有人把 HTML 错误页
+/// 或 JSON 提示当证明交给查看页，这个适配器就能把它喂进去。
+class _BinaryAdapter implements HttpClientAdapter {
+  _BinaryAdapter(this.payload);
+
+  final Uint8List payload;
+  final List<RequestOptions> calls = <RequestOptions>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    calls.add(options);
+    return ResponseBody.fromBytes(
+      payload,
+      200,
+      headers: <String, List<String>>{
+        Headers.contentTypeHeader: <String>['application/pdf'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+/// `%PDF-1.4` 开头的合成字节；只用来证明「按 PDF 判定」，不含任何真实内容。
+final Uint8List _pdfBytes = Uint8List.fromList(<int>[
+  0x25,
+  0x50,
+  0x44,
+  0x46,
+  0x2D,
+  0x31,
+  0x2E,
+  0x34,
+  0x0A,
+]);
 
 Map<String, dynamic> _fixture(String name) =>
     jsonDecode(File('test/fixtures/leave/$name').readAsStringSync())
@@ -585,69 +627,119 @@ void main() {
     expect(compressed.extension, 'jpg');
   });
 
-  group('请假证明', () {
-    testWidgets('证明卡展示校方流程数据并明确非盖章证明', (tester) async {
-      final bundle = LeaveDetailBundle(
-        info: const LeaveDetailInfo(
-          instanceId: 'leave-instance-001',
-          statusName: '待审核',
-          leaveType: '事假',
-          reason: '示例事由',
-          leaveStart: '2026-01-01',
-          leaveEnd: '2026-01-02',
-          leaveDays: '2',
-          appliedByName: '同学甲',
-          appliedByUsername: '2202500001',
-          deptName: '示例学院',
-          className: '示例班',
-          buildingDormitory: '示例宿舍',
-          leaveNanchang: '否',
-          classHours: '',
-          myPhone: '13800000001',
-          parentPhone: '父亲 13800000002',
-          leaveFile: '',
-          applyDate: '2026年01月01日',
-          sex: '男',
-        ),
-        approvals: [
-          LeaveApprovalStep(
-            actName: '学生申请请假',
-            sequenceName: '交班主任审核',
-            comment: '提交申请',
-            assignName: '同学甲',
-            assignDept: '示例学院',
-            operTime: DateTime(2026, 1, 1),
-          ),
-        ],
+  group('官方请假证明（校方电子签章 PDF）', () {
+    test('下载路径逐字照抄官方表单脚本，姓名与申请日期之间无分隔符', () {
+      final path = LeaveRemoteDataSource.officialProofPath(
+        wxUsername: '2202500001',
+        instanceId: '7320960',
+        name: '同学甲',
+        applyDate: '2026年01月01日',
       );
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(child: LeaveProofCard(bundle: bundle)),
-          ),
-        ),
+      expect(
+        path,
+        '/signPdf/studentLeaveCertificate/2202500001/7320960/'
+        '${Uri.encodeComponent('同学甲2026年01月01日申请的学生请假证明.pdf')}',
       );
-
-      expect(find.text('请假证明'), findsOneWidget);
-      expect(find.text('同学甲（2202500001）'), findsOneWidget);
-      expect(find.text('2026-01-01 至 2026-01-02'), findsOneWidget);
-      expect(find.textContaining('不替代学校或学院出具的盖章证明'), findsOneWidget);
+      // 反例：加了分隔符就不再是官方那份文件。
+      expect(path, isNot(contains('同学甲_2026')));
+      expect(path, isNot(contains('同学甲-2026')));
     });
 
-    test('证明页同时提供查看、分享和导出接线', () {
+    test('只有审批同意才出具证明（官方 formId=199 的显示条件）', () {
+      LeaveDetailInfo withStatus(String status) => LeaveDetailInfo(
+        instanceId: 'i',
+        statusName: status,
+        leaveType: '事假',
+        reason: 'r',
+        leaveStart: '2026-01-01',
+        leaveEnd: '2026-01-01',
+        leaveDays: '1',
+        appliedByName: '同学甲',
+        appliedByUsername: '2202500001',
+        deptName: '示例学院',
+        className: '示例班',
+        buildingDormitory: '示例宿舍',
+        leaveNanchang: '否',
+        classHours: '',
+        myPhone: '13800000001',
+        parentPhone: '13800000002',
+        leaveFile: '',
+        applyDate: '2026年01月01日',
+        sex: '男',
+      );
+      expect(withStatus('同意').hasOfficialProof, isTrue);
+      expect(withStatus('待审核').hasOfficialProof, isFalse);
+      expect(withStatus('不同意').hasOfficialProof, isFalse);
+    });
+
+    test('拿到 %PDF 字节就返回原件，不做任何重新排版', () async {
+      // 证明走 GET + bytes，与 JSON 队列适配器口径不同，故用专用假适配器。
+      final dio = Dio()..httpClientAdapter = _BinaryAdapter(_pdfBytes);
+      final proof =
+          await LeaveRemoteDataSource(
+            dio,
+            secret: 'synthetic-test-secret',
+          ).fetchOfficialProof(
+            wxUsername: '2202500001',
+            instanceId: '7320960',
+            name: '同学甲',
+            applyDate: '2026年01月01日',
+          );
+
+      expect(proof.bytes, _pdfBytes);
+      expect(proof.fileName, '同学甲2026年01月01日申请的学生请假证明.pdf');
+      expect(
+        proof.sourceUrl,
+        startsWith('https://wxcourse.jxufe.edu.cn/signPdf/'),
+      );
+    });
+
+    test('学校还没盖章时给可执行的等待提示，绝不把 HTML 当证明', () async {
+      final dio = Dio()
+        ..httpClientAdapter = _BinaryAdapter(
+          Uint8List.fromList('<html>未找到</html>'.codeUnits),
+        );
+      await expectLater(
+        LeaveRemoteDataSource(
+          dio,
+          secret: 'synthetic-test-secret',
+        ).fetchOfficialProof(
+          wxUsername: '2202500001',
+          instanceId: '7320960',
+          name: '同学甲',
+          applyDate: '2026年01月01日',
+        ),
+        throwsA(
+          isA<LeaveApiException>().having(
+            (error) => error.message,
+            'message',
+            allOf(contains('电子签章'), contains('5 分钟')),
+          ),
+        ),
+      );
+    });
+
+    test('证明页渲染官方 PDF 并提供查看/复制/分享/导出，且不再自制图片', () {
       final proof = File(
         'lib/features/leave/presentation/leave_proof_screen.dart',
       ).readAsStringSync();
       final detail = File(
         'lib/features/leave/presentation/leave_detail_screen.dart',
       ).readAsStringSync();
-      expect(detail, contains("Key('leaveProofOpen')"));
+
+      expect(proof, contains('PdfViewer.data('));
+      expect(proof, contains("Key('leaveProofCopyLink')"));
       expect(proof, contains("Key('leaveProofShare')"));
       expect(proof, contains("Key('leaveProofExport')"));
-      expect(proof, contains('RepaintBoundary('));
-      expect(proof, contains('ui.ImageByteFormat.png'));
-      expect(proof, contains('FileShare.shareBytes('));
-      expect(proof, contains('FilePicker.saveFile('));
+      expect(proof, contains('application/pdf'));
+      // 自制证明的痕迹必须消失：不再截图、不再拼证明卡。
+      expect(proof, isNot(contains('RepaintBoundary(')));
+      expect(proof, isNot(contains('ui.ImageByteFormat.png')));
+      expect(proof, isNot(contains('LeaveProofCard')));
+      expect(proof, isNot(contains('不替代学校或学院出具的盖章证明')));
+      // 入口按「同意」判据显示。
+      expect(detail, contains('bundle.info.hasOfficialProof'));
+      expect(detail, contains("Key('leaveProofOpen')"));
     });
   });
 

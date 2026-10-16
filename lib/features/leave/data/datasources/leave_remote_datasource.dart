@@ -8,7 +8,6 @@ import 'package:smarter_jxufe/features/school_calendar/data/datasources/wxcal_re
 
 /// 请假接口异常（message 面向 UI 直显）。
 class LeaveApiException extends AppException {
-
   const LeaveApiException(super.message);
 }
 
@@ -38,6 +37,9 @@ class LeaveRemoteDataSource {
 
   static const String _host = 'https://wxcourse.jxufe.edu.cn';
   static const String _interface = '$_host/interface/api/interface';
+
+  /// 校方电子签章证明 PDF 所在前缀（口径见 [officialProofPath]）。
+  static const String _proofPath = '/signPdf/studentLeaveCertificate';
 
   /// 「我的申请」应用 appid（processParticipate 学生请假）。
   static const String _appid = '1590716335264';
@@ -186,6 +188,81 @@ class LeaveRemoteDataSource {
       return at.compareTo(bt);
     });
     return out;
+  }
+
+  /// 校方「学生请假证明」PDF 的下载路径（**纯函数**，可对拍）。
+  ///
+  /// 路径口径逐字逆向自官方查看表单 `formId=199` 的自定义脚本：
+  /// ```
+  /// signPdf/studentLeaveCertificate/{学号}/{instanceId}/{姓名}{申请日期}申请的学生请假证明.pdf
+  /// ```
+  /// ⚠ 两个易错点：① `{姓名}` 与 `{申请日期}` 之间**没有**任何分隔符；
+  /// ② 官方脚本用的是 `http://`，这里改 `https://` —— Android 明文策略会拦 http，
+  /// 而同一台服务器两种协议都通。
+  static String officialProofPath({
+    required String wxUsername,
+    required String instanceId,
+    required String name,
+    required String applyDate,
+  }) {
+    final segment = '$name$applyDate申请的学生请假证明.pdf';
+    return '$_proofPath/${Uri.encodeComponent(wxUsername)}/'
+        '${Uri.encodeComponent(instanceId)}/'
+        '${Uri.encodeComponent(segment)}';
+  }
+
+  /// 下载校方电子签章证明 PDF 原件。
+  ///
+  /// 与「查看 / 分享 / 导出」共用同一份字节：**App 不重新排版证明内容**。
+  /// 流程刚结束时校方还没盖签章，此处会把非 PDF 响应翻译成可执行的等待提示，
+  /// 而不是把一个 HTML 错误页当证明交出去。
+  Future<LeaveOfficialProof> fetchOfficialProof({
+    required String wxUsername,
+    required String instanceId,
+    required String name,
+    required String applyDate,
+  }) async {
+    final path = officialProofPath(
+      wxUsername: wxUsername,
+      instanceId: instanceId,
+      name: name,
+      applyDate: applyDate,
+    );
+    final url = '$_host$path';
+    final List<int> bytes;
+    try {
+      final resp = await _dio.get<List<int>>(
+        url,
+        options: Options(responseType: ResponseType.bytes),
+      );
+      bytes = resp.data ?? const <int>[];
+    } on DioException catch (error) {
+      throw LeaveApiException(_proofHint(error.response?.statusCode));
+    }
+    if (!_looksLikePdf(bytes)) {
+      throw LeaveApiException(_proofHint(null));
+    }
+    return LeaveOfficialProof(
+      bytes: bytes,
+      fileName: '$name$applyDate申请的学生请假证明.pdf',
+      sourceUrl: url,
+    );
+  }
+
+  /// 非 PDF 响应（还没盖章 / 无权限）统一给这一句可执行提示。
+  String _proofHint(int? statusCode) {
+    final suffix = statusCode == null ? '' : '（HTTP $statusCode）';
+    return '学校尚未生成电子签章证明$suffix。'
+        '请假流程结束约 5 分钟后才会自动盖章，请稍后下拉刷新详情再试。';
+  }
+
+  bool _looksLikePdf(List<int> bytes) {
+    if (bytes.length < 5) return false;
+    // `%PDF-` = 0x25 0x50 0x44 0x46 0x2D
+    return bytes[0] == 0x25 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x44 &&
+        bytes[3] == 0x46;
   }
 
   /// 校验外层 code==1 与内层 statusCode==200，并返回第一层 result。

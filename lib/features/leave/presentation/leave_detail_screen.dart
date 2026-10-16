@@ -74,20 +74,24 @@ class LeaveDetailScreen extends ConsumerWidget {
               ],
               data: (bundle) => [
                 _buildInfoCard(context, scheme, bundle.info),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    key: const Key('leaveProofOpen'),
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => LeaveProofScreen(bundle: bundle),
+                // 官方只在审批「同意」后出具电子签章证明；未通过时不摆一个必然
+                // 取不到的按钮（口径见 LeaveDetailInfo.hasOfficialProof）。
+                if (bundle.info.hasOfficialProof) ...[
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      key: const Key('leaveProofOpen'),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => LeaveProofScreen(info: bundle.info),
+                        ),
                       ),
+                      icon: const Icon(Icons.verified_outlined),
+                      label: const Text('查看请假证明'),
                     ),
-                    icon: const Icon(Icons.verified_outlined),
-                    label: const Text('查看请假证明'),
                   ),
-                ),
+                ],
                 if (bundle.info.reason.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   _buildReasonCard(context, scheme, bundle.info),
@@ -111,7 +115,7 @@ class LeaveDetailScreen extends ConsumerWidget {
     ColorScheme scheme,
     LeaveDetailInfo info,
   ) {
-    final statusOk = info.statusName.contains('同意');
+    final statusOk = info.isApproved;
     return _whiteCard(
       context,
       child: Column(
