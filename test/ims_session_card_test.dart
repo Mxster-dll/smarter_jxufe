@@ -27,6 +27,8 @@ import 'package:smarter_jxufe/features/school_calendar/data/providers/calendar_p
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_mark.dart';
 import 'package:smarter_jxufe/features/settings/presentation/settings_screen.dart';
 
+import 'helpers/hive_test_helper.dart';
+
 /// 假 store：不碰 Hive，可控地给出「本地有 / 没有令牌」。
 class _FakeStore implements ImsSessionStore {
   _FakeStore({this.token});
@@ -51,6 +53,12 @@ void main() {
   setUpAll(() async {
     final dir = Directory.systemTemp.createTempSync('ims_session_card_test');
     Hive.init(dir.path);
+    // ⚠ 本文件渲染的是**完整设置页**（`SettingsScreen()`）—— 它现在也含
+    // 「底部导航」卡（2026-10-16 补挂），而那个 store 有自己的 Hive 兜底逻辑
+    //（`bottom_nav_prefs.dart`：5 秒超时 + runZonedGuarded）。它的作者写明了
+    // 「测试侧一律走 `disablePersistence`（连 Hive 都不碰）」—— 不关掉的话
+    // 这里会多出一条 Pending timer / zone 异常，把本文件三条用例判红。
+    disableBottomNavPersistence();
     await Hive.openBox<String>('schoolCalendarPrefs');
     await Hive.openBox<String>('myCampusPrefs');
     await Hive.openBox<String>('wxPlatform');

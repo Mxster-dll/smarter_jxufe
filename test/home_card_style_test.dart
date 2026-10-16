@@ -22,6 +22,8 @@ import 'package:smarter_jxufe/features/home/presentation/home_detail_pane.dart';
 import 'package:smarter_jxufe/features/settings/presentation/settings_screen.dart';
 import 'package:smarter_jxufe/features/settings/presentation/widgets/settings_cards.dart';
 
+import 'helpers/hive_test_helper.dart';
+
 /// 侧栏视图的**卡片形态**守卫（用户 2026-10-09 二轮原话：「我希望 内容区一个卡片、
 /// 侧栏一个卡片，然后都是在设置了可选的。可以都不显示为卡片样式」+「要阴影」）。
 ///
@@ -47,6 +49,11 @@ void main() {
     // 的假异步区里跑会挂死到超时。
     homeBox = await Hive.openBox<String>(homePrefsBoxName);
     await Hive.openBox<String>(homeGridPrefsBoxName);
+    // ⚠ 本文件有把**完整设置页**当侧栏首路由的用例（`SettingsScreen()`）—— 它现在
+    // 也含「底部导航」卡（2026-10-16 补挂），那个 store 有 5 秒 Hive 兜底（见
+    // `bottom_nav_prefs.dart` 的注释），不关掉落盘会在 `testWidgets` 收尾留一条
+    // Pending timer（其作者写明了「测试侧一律走 disablePersistence」）。
+    disableBottomNavPersistence();
   });
 
   setUp(() async {

@@ -28,6 +28,8 @@ import 'package:smarter_jxufe/features/home/presentation/home_service_catalog.da
 import 'package:smarter_jxufe/features/home/presentation/home_sidebar.dart';
 import 'package:smarter_jxufe/features/settings/presentation/settings_screen.dart';
 
+import 'helpers/hive_test_helper.dart';
+
 String _read(String path) =>
     File(path).readAsStringSync().replaceAll('\r\n', '\n');
 
@@ -102,6 +104,11 @@ void main() {
     setUp(() async {
       final dir = Directory.systemTemp.createTempSync('home_pane_test');
       Hive.init(dir.path);
+      // ⚠ 下面那条用例把**完整设置页**当面板首路由（`SettingsScreen()`）——
+      // 它现在也含「底部导航」卡（2026-10-16 补挂），那个 store 有自己的 Hive
+      // 兜底（5 秒超时 + runZonedGuarded），必须按它作者的说明关掉落盘，
+      // 否则会多出一条 Pending timer / zone 异常把用例判红。
+      disableBottomNavPersistence();
       for (final name in const [
         'myCampusPrefs',
         'schoolCalendarPrefs',
