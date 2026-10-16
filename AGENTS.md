@@ -70,6 +70,7 @@ $snap = "$env:FLUTTER_ROOT\bin\cache\flutter_tools.snapshot"
 - **设计口径三件（2026-09-20 立 · 架构审查 ⑤-B；都在 `lib/design/`，页面里不要再拼一套）**：**节标题** = `appSectionTitle(context, {required text, trailing, accent})`；**卡片形状** = `kAppCardRadius` / `appCardBorderSide` / `appCardShape(context)` / `appCardTheme`；**响应式断点** = `Breakpoints.narrow`(600) / `tight`(400) / `wide`(720) / `extraWide`(1000)，不许再拿 `constraints.maxWidth` 与三位数字面量比大小。→ 归一前的漂移明细 §50.6
 - **色彩**：一律登记在 `lib/design/` —— **功能入口色**走 `feature_palette.dart`；**状态 / 等级 / 标签 / 品牌 / 一次性视觉值**走 `status_palette.dart` 的 `StatusPalette` / `ZongceTone` / `TiceTone` / `MaterialsTone` / `ReadCreditTone` / `PlatformEntryTone`。**页面里不许再写 `Color(0x…)`**（唯一白名单 = 课程色板 `schedule_tone.dart`）。
 - **主题「纯白」口径（2026-09-14 立）**：`ColorScheme.fromSeed(seedColor: 校红 #C3282E)` 会按种子色相派生整个中性色系 → 白色实际是 `#FFF8F7`（整页「白里透红」）。已在 `.copyWith()` 里把白色系覆写为中性灰白（R = G = B）：`surface` / `surfaceContainerLowest` = `#FFFFFF`、`surfaceContainerLow` = `#FAFAFA`、`surfaceContainer` = `#F5F5F5`、`surfaceContainerHigh` = `#F0F0F0`、`surfaceContainerHighest` = `#EBEBEB`；**`surfaceTint` 必须设白**。新增任何「白色」都用中性色值，**不要**从 primary 派生；文字色（`onSurface` / `onSurfaceVariant` / `outline`）仍是种子的暖灰 —— 这是用户裁定「只改白色系」的结果，别顺手改。
+- **自定义背景与主题色（2026-10-11 立 · 详见 §52 · 三条红线）**：① 背景图 = `lib/design/app_background.dart` 的 `AppBackgroundLayer`（挂在 `MaterialApp.builder` 的 `AppWindowChrome` **内容区**里 —— **标题栏不许铺背景**），**垫在卡片下**、遮罩默认浅 `0.85` / 深 `0.88`（两个独立常量）、可调 `0.65~1.0`；**卡片保持不透明** —— 铺背景时只让「页面底那层」透明（主题补丁 `appThemeWithTransparentScaffold` + `CardFrameBackdrop` / 侧栏通栏让位）。② 主题色**只有五档预设**（`lib/design/theme_accent.dart` 的 `ThemeAccent`，**不许任意取色**），**只换 `primary` 那一族**。③ ⚠⚠ **语义色一律不动** —— 五育五色（`ZongceTone`）、等次色、错误红（`AppColors.errorFill` 家族）、及格 / 优秀绿（`TiceTone`）**那些颜色是「意思」不是「装饰」**，换了会让成绩页与综测页说谎（守卫 `test/theme_accent_test.dart` 逐个断言不变）。开屏背景可单独设（留空 = 跟随应用；两张都没设 = 回落图书馆插画，§42）。
 - **首页服务目录（2026-09-15 重构）**：唯一条目表 = `lib/features/home/presentation/home_service_catalog.dart` 的 `homeServiceEntries({required void Function(Widget) push})`，**强调色随条目走**（旧铁律「条目与 `_tileColors` 按索引对齐」已作废）。宫格 = `home_service_grid.dart`、侧栏 = `home_sidebar.dart` 共用这一份；分组 = `HomeServiceGroup{ims, study, campus, info, fillForm}`（**只影响侧栏排版**）。增删入口只动 catalog 一处，并同步 `test/home_tile_alignment_test.dart` 的条目数（现 **32** 条）。→ 逐条历史 §50「首页服务目录」、§17、§32、§38
 - **UI 风格基准 = 首页宫格页**：功能卡 `Card(elevation: 0, shape: appCardShape(context))` + `Clip.antiAlias`；节标题用 `appSectionTitle`；列表 `padding: EdgeInsets.fromLTRB(24, …, 24, 48~96)`；卡间 12；图标 22–24 用 **Material Icons**（不用 emoji）。共享件在 `features/score_estimate/presentation/ge_common.dart`（**兼容别名**，新代码用 `appSectionTitle`）。→ 例外与 Fluent 红线 §50.9
 - **区域级「卡片形态」= `lib/design/card_frame.dart`（2026-10-09 立 · 侧栏视图 · 详见 §44）**：`CardFrame` + `kCardFrameRadius`（= `kAppCardRadius`）+ `kCardFrameShadowsLight·Dark`（**两层**）。⚠ 与 `app_card.dart` **分工别合并**：那是「页面里的一张卡」、**不画阴影**；本件是「把一块**区域**框成卡片」、**带阴影**。→ 四档口径、间距/圆角账、跨轮次的五个坑 §50.8
@@ -106,7 +107,7 @@ Failed assertion: '!semantics.parentDataDirty': is not true.   ← 随后每帧�
 4. **钩子**：`.githooks/pre-commit`（已入库）自动做「文件名检查 + 跑守卫测试」。**新克隆先启用一次**：`git config core.hooksPath .githooks`。逃生口 = `SKIP_PRIVACY_GUARD=1 git commit …`（只跳守卫测试）/ `git commit --no-verify`（全跳）。
 5. **真泄漏了先改口令**，再做工作树脱敏补丁 →（必要时）`git filter-repo` 重写全部历史 + 强推；⚠ GitHub 会保留不可达对象（旧 SHA 仍可取到内容），**彻底清除只有「删除并重建同名仓库」一条路**（止血顺序与四个坑见 §34.7）。
 
-## 分册索引（§4–§51 正身在这里）
+## 分册索引（§4–§52 正身在这里）
 
 | 节 | 标题 | 位置 |
 |---|---|---|
@@ -161,3 +162,4 @@ Failed assertion: '!semantics.parentDataDirty': is not true.   ← 随后每帧�
 | §49 | 本机命令与探针（§1 · §2 正身） | `docs/agents/49-本机命令与探针（§1·§2 正身）.md` |
 | §50 | 代码约定（§3 正身） | `docs/agents/50-代码约定（§3 正身）.md` |
 | §51 | 四类通知与预警（电费 / 网费 / 出成绩了 / 充值答疑 · 2026-10-11 立 · 搭小组件那趟 job 8802 + 桌面定时器；**通知 id 台账在本册 §51.8**） | `docs/agents/51-四类通知与预警.md` |
+| §52 | 自定义背景与主题色（全应用背景图 / 开屏背景 / 五档主题色 · 2026-10-11 立 · **卡片保持不透明** · 遮罩默认浅 0.85 / 深 0.88 · **语义色一律不动**） | `docs/agents/52-自定义背景与主题色.md` |
