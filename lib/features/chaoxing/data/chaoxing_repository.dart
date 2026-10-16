@@ -32,6 +32,8 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_scan.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_course_material_parser.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_course_study_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course_progress.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_paper.dart';
@@ -461,6 +463,49 @@ class ChaoxingRepository {
         return await _sign.detailOf(await _session(force: true), sign);
       }
       return await _sign.detailOf(fresh, sign);
+    }
+  }
+
+  /// **按需**取一门课的**学习记录**（用户打开课程页的「学习记录」分类才走这条；2026-10-17 加）。
+  ///
+  /// 成本 = **1~2 个请求**（`stat2-ans` 的 `/study-data/index`；缺 `stuenc` 时先取一次章节页）。
+  /// 不进刷新链；只读。
+  Future<ChaoxingCourseStudy> courseStudy(ChaoxingCourse course) async {
+    try {
+      final session = await _session();
+      try {
+        return await _mooc.courseStudy(session, course);
+      } on ChaoxingSessionExpiredException {
+        final fresh = await _session();
+        if (identical(fresh, session)) {
+          return await _mooc.courseStudy(await _session(force: true), course);
+        }
+        return await _mooc.courseStudy(fresh, course);
+      }
+    } on ChaoxingChallengedException {
+      _challengedAt = _now();
+      rethrow;
+    }
+  }
+
+  /// **按需**取一门课的**资料清单**（用户打开课程页的「资料」分类才走这条；2026-10-17 加）。
+  ///
+  /// 成本 = **1 个请求**（`/mooc2-ans/coursedata/stu-datalist`，HTML）。不进刷新链；只读。
+  Future<ChaoxingCourseMaterial> courseMaterial(ChaoxingCourse course) async {
+    try {
+      final session = await _session();
+      try {
+        return await _mooc.courseMaterial(session, course);
+      } on ChaoxingSessionExpiredException {
+        final fresh = await _session();
+        if (identical(fresh, session)) {
+          return await _mooc.courseMaterial(await _session(force: true), course);
+        }
+        return await _mooc.courseMaterial(fresh, course);
+      }
+    } on ChaoxingChallengedException {
+      _challengedAt = _now();
+      rethrow;
     }
   }
 

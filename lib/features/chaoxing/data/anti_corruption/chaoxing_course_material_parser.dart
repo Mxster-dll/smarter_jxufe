@@ -126,10 +126,13 @@ ChaoxingCourseMaterial parseChaoxingCourseMaterial(
   }
 
   final rows = <ChaoxingMaterialRow>[];
-  for (final row in doc.querySelectorAll('ul.dataBody_td, li.dataBody_name_stu')) {
-    // 兼容两种挂法：整行是 `ul.dataBody_td`，或每个名字项是 `li.dataBody_name_stu`。
-    final scope = row.localName == 'ul' ? row : row.parent;
-    if (scope == null) continue;
+  // ⚠ 只遍历**行容器** `ul.dataBody_td`：把 `li.dataBody_name_stu` 也放进同一个逗号选择器，
+  // 会让每行被算两遍（父匹配一次、子匹配一次）—— 守卫抓到过（2 行变 4 行）。
+  // 老版页面没有 `ul` 时才退回按 `li` 遍历。
+  var rowNodes = doc.querySelectorAll('ul.dataBody_td');
+  if (rowNodes.isEmpty) rowNodes = doc.querySelectorAll('li.dataBody_name_stu');
+  for (final row in rowNodes) {
+    final scope = row.localName == 'ul' ? row : (row.parent ?? row);
     final name = _text(
       scope.querySelector('a.rename_title, .dataBody_name_stu a, .dataBody_ellipsis a'),
     );

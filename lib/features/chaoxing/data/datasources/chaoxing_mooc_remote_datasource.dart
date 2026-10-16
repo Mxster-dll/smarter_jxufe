@@ -9,8 +9,10 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_course_material_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_course_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_course_progress_parser.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_course_study_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_work_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_work_paper_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_endpoints.dart';
@@ -40,6 +42,12 @@ class ChaoxingMoocRemoteDataSource {
   /// query 的 `enc` 与页内 `doHomeWorkNew` 模板里的 `enc` **不一样**，做题页只认后者
   /// （拿前者去请求 → 2332 B 的拒页，2026-10-17 用生产代码真机跑出来的）。
   final Map<String, ({String enc, String openc})> _paperSignsByCourse = {};
+
+  /// 课程 id → 课程页里的 **`enc`**（学习记录那个 `stuenc` 就用它；只存内存、不落盘）。
+  ///
+  /// 来源 = 章节页（`studentcourse`）的隐藏域 `#enc` —— 那一页**不需要任何签名**就能取，
+  /// 所以它是我们唯一能稳定拿到的「课程页 enc」。
+  final Map<String, String> _stuencByCourse = {};
 
   /// 课程清单（「学生端」）。
   ///
@@ -163,6 +171,71 @@ class ChaoxingMoocRemoteDataSource {
     return works;
   }
 
+  /// 课程页的**学习记录**（**1~2 个请求**：缺 `stuenc` 时先取一次章节页）。
+  ///
+  /// 2026-10-17 立。实测口径（这是当初误判「403 打不通」的真因）：
+  /// `GET stat2-ans.chaoxing.com/study-data/index?courseid=&clazzid=&cpi=&ut=s&t=<毫秒>&stuenc=<enc>`
+  /// —— 壳的 JS 对所有 tab 都会追加 `&t=<t>&stuenc=<enc>`，少了就 403（1003「请尝试重新进入课程」）。
+  ///
+  /// `stuenc` 用**课程页那个 enc**：我们从章节页（`studentcourse`，无需签名即可取）的 `#enc` 拿，
+  /// 并按课程缓存到 [_stuencByCourse]（章节页本来就在「章节」分类里取过，等于顺手拿到）。
+  Future<ChaoxingCourseStudy> courseStudy(
+    ChaoxingSession session,
+    ChaoxingCourse course,
+  ) async {
+    var stuenc = _stuencByCourse[course.courseId] ?? '';
+    if (stuenc.isEmpty) {
+      // 先取章节页（不为结果，只为那个 `#enc`）。
+      await courseProgress(session, course);
+      stuenc = _stuencByCourse[course.courseId] ?? '';
+    }
+    final t = DateTime.now().millisecondsSinceEpoch;
+    final response = await _http.get(
+      'https://${ChaoxingEndpoints.studyRecordHost}'
+      '${ChaoxingEndpoints.studyRecordPath}'
+      '?courseid=${course.courseId}&clazzid=${course.classId}'
+      '&cpi=${course.cpi}&ut=s&t=$t&stuenc=$stuenc',
+      jar: session.jar,
+      referer: 'https://${ChaoxingEndpoints.mooc2AnsHost}/mooc2-ans/mycourse/stu',
+      followRedirects: true,
+      throttle: true,
+    );
+    final body = _body(response);
+    ChaoxingHttpClient.ensureUsable(response, body);
+    final study = parseChaoxingCourseStudy(body, courseId: course.courseId);
+    if (!study.hasData) {
+      throw ChaoxingPageException(
+        '学习记录页里解析不出统计卡（页面 ${body.length} B）——'
+        '多半是被 403 占位页拦了（缺 t/stuenc 时就会这样）',
+      );
+    }
+    return study;
+  }
+
+  /// 课程页的**资料清单**（**1 个请求**，HTML 表格，服务端渲染）。
+  ///
+  /// `GET /mooc2-ans/coursedata/stu-datalist?courseid=&clazzid=&cpi=&ut=s` →
+  /// 表头 `dataHead_*` + 行 `ul.dataBody_td`（文件名 / 大小 / 上传者 / 时间 / 类型图标）。
+  /// ⚠ 只读：页面里的「移动 / 删除」（`popMove*`）对应的接口**永不调用**。
+  Future<ChaoxingCourseMaterial> courseMaterial(
+    ChaoxingSession session,
+    ChaoxingCourse course,
+  ) async {
+    final response = await _http.get(
+      'https://${ChaoxingEndpoints.mooc2AnsHost}'
+      '${ChaoxingEndpoints.moocMaterialPath}'
+      '?courseid=${course.courseId}&clazzid=${course.classId}'
+      '&cpi=${course.cpi}&ut=s',
+      jar: session.jar,
+      referer: 'https://${ChaoxingEndpoints.mooc2AnsHost}/mooc2-ans/mycourse/stu',
+      followRedirects: true,
+      throttle: true,
+    );
+    final body = _body(response);
+    ChaoxingHttpClient.ensureUsable(response, body);
+    return parseChaoxingCourseMaterial(body, courseId: course.courseId);
+  }
+
   /// 课程页的**章节与任务点进度**（**1 个请求**，HTML，服务端渲染）。
   ///
   /// 2026-10-17 立：用户给了「每个课程都有的那个页面」（mooc2 课程页壳），从它页内登记的
@@ -186,6 +259,11 @@ class ChaoxingMoocRemoteDataSource {
     );
     final body = _body(response);
     ChaoxingHttpClient.ensureUsable(response, body);
+    // 顺手记下这一页的 `#enc`（学习记录的 `stuenc` 要用它，见 [_stuencByCourse]）。
+    final enc = RegExp(r'id="enc"[^>]*value="([^"]+)"').firstMatch(body)?.group(1);
+    if (enc != null && enc.isNotEmpty) {
+      _stuencByCourse[course.courseId] = enc;
+    }
     return parseChaoxingCourseProgress(
       body,
       courseId: course.courseId,

@@ -115,6 +115,20 @@ class ChaoxingEndpoints {
   /// 任务 `mobilelearn.chaoxing.com/page/active/stuActiveList`、AI 助教 `course-ans/ai/getStuAiWorkBench`。
   static const String mooc2AnsHost = 'mooc2-ans.chaoxing.com';
 
+  /// 课程页的**资料清单**（HTML 表格）；`?courseid=&clazzid=&cpi=&ut=s`。
+  static const String moocMaterialPath = '/mooc2-ans/coursedata/stu-datalist';
+
+  /// 课程页的**学习记录**（HTML；**stat2 域**）。
+  ///
+  /// ⚠ 必须按壳的 JS 配方拼参数：`?courseid=&clazzid=&cpi=&ut=s&t=<毫秒>&stuenc=<课程页 enc>`。
+  /// 少 `t`/`stuenc` → **403 + 1302 B**（「您长时间没有操作，或没有此页面访问权限…1003」）。
+  static const String studyRecordHost = 'stat2-ans.chaoxing.com';
+  static const String studyRecordPath = '/study-data/index';
+
+  /// 讨论区 host（**独立系统**，`groupweb` 域；页面可达、话题列表接口另需它自己的会话，
+  /// 见 `reverse_engineering/学习通接口.md` §12.8）。
+  static const String discussHost = 'groupweb.chaoxing.com';
+
   /// 课程页的**章节与任务点进度**（**HTML**，服务端渲染）。
   ///
   /// `GET /mooc2-ans/mycourse/studentcourse?courseid=&clazzid=&cpi=&ut=s&searchKeyFlag=1`

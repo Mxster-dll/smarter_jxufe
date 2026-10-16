@@ -9,6 +9,8 @@ import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/core/network/dio_factory.dart';
 import 'package:smarter_jxufe/core/storage/account_scoped_box.dart';
 import 'package:smarter_jxufe/features/auth/data/providers/auth_repository_provider.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_course_material_parser.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_course_study_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_gate.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_http_client.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_repository.dart';
@@ -330,6 +332,49 @@ final chaoxingCourseProgressProvider =
         throw ChaoxingPageException('这门课不在本次扫描范围 —— 先刷新一次学习通再试');
       }
       return repository.courseProgress(course);
+    });
+
+/// 课程页的**资料清单**（打开课程页的「资料」分类时取；2026-10-17 立）。
+///
+/// - 成本 = **1 个请求**（`/mooc2-ans/coursedata/stu-datalist`，HTML 表格），**不进刷新链**；
+/// - `keepAlive()`：同进程内再看同一门课不再请求（要看最新点卡片右上角刷新）；
+/// - ⚠ 只读：那一页的「移动 / 删除」按钮对应的接口**永不调用**。
+final chaoxingCourseMaterialProvider =
+    FutureProvider.family<ChaoxingCourseMaterial, String>((ref, courseId) async {
+      ref.keepAlive();
+      final repository = await ref.watch(chaoxingRepositoryProvider.future);
+      final snapshot =
+          ref.read(chaoxingControllerProvider).valueOrNull ??
+          ChaoxingSnapshot.empty;
+      final course = snapshot.courses
+          .where((c) => c.courseId == courseId)
+          .firstOrNull;
+      if (course == null) {
+        throw ChaoxingPageException('这门课不在本次扫描范围 —— 先刷新一次学习通再试');
+      }
+      return repository.courseMaterial(course);
+    });
+
+/// 课程页的**学习记录**（打开课程页的「学习记录」分类时取；2026-10-17 立）。
+///
+/// - 成本 = **1~2 个请求**（`stat2-ans/study-data/index`；缺 `stuenc` 时先取一次章节页），
+///   **不进刷新链**；`keepAlive()`：同进程内再看同一门课不再请求；
+/// - ⚠ 少 `t`/`stuenc` 时该页回 403 占位页 —— 参数配方见
+///   `chaoxing_endpoints.dart` 的 `studyRecordPath` 注释。
+final chaoxingCourseStudyProvider =
+    FutureProvider.family<ChaoxingCourseStudy, String>((ref, courseId) async {
+      ref.keepAlive();
+      final repository = await ref.watch(chaoxingRepositoryProvider.future);
+      final snapshot =
+          ref.read(chaoxingControllerProvider).valueOrNull ??
+          ChaoxingSnapshot.empty;
+      final course = snapshot.courses
+          .where((c) => c.courseId == courseId)
+          .firstOrNull;
+      if (course == null) {
+        throw ChaoxingPageException('这门课不在本次扫描范围 —— 先刷新一次学习通再试');
+      }
+      return repository.courseStudy(course);
     });
 
 /// 当前快速状态（概览卡与磁贴角标用）：待做作业数 / 未读通知数。

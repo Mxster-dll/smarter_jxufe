@@ -25,7 +25,9 @@ import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_session.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_store.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_auth_remote_datasource.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_mooc_remote_datasource.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_course_material_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_course_progress_parser.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_course_study_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_notice_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_work_paper_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_work_parser.dart';
@@ -587,6 +589,105 @@ void main() {
       expect(p2.chapters.first.complete, isTrue);
       expect(p2.percent, 100);
       expect(p2.pendingSections, isEmpty);
+    });
+
+    test('★ 课程页「资料」解析（stu-datalist · 2026-10-17 · 结构化自实测原子）', () {
+      const html = '''
+        <ul class="dataHead_th">
+          <li class="dataHead_file_stu"></li><li class="dataHead_name">名称</li>
+          <li class="dataHead_size_stu">大小</li><li class="dataHead_creater_stu">上传者</li>
+          <li class="dataHead_time_stu">时间<span class="sort_up"></span></li>
+        </ul>
+        <div class="dataBody">
+          <ul class="dataBody_td">
+            <li class="dataBody_disabled"><input type="checkbox"></li>
+            <li class="dataBody_file"><img src="https://p.ananas.chaoxing.com/icon.png"></li>
+            <li class="dataBody_name_stu"><dl class="dataBody_text"><dt>
+              <div class="dataBody_ellipsis"><a class="rename_title cdoneLine">第一章 课件.pdf</a></div>
+            </dt></dl></li>
+            <li class="dataBody_size_stu">2.4 MB</li>
+            <li class="dataBody_creater_stu">教师甲</li>
+            <li class="dataBody_time_stu">2026-09-01 10:00</li>
+          </ul>
+          <ul class="dataBody_td">
+            <li class="dataBody_file"><img src="x"></li>
+            <li class="dataBody_name_stu"><dl class="dataBody_text"><dt>
+              <div class="dataBody_ellipsis"><a class="rename_title">演示视频.MP4</a></div>
+            </dt></dl></li>
+            <li class="dataBody_size_stu">18 MB</li>
+          </ul>
+          <ul class="dataBody_td">
+            <li class="dataBody_file"><img src="x"></li>
+            <li class="dataBody_name_stu"><dl><dt><div></div></dt></dl></li>
+          </ul>
+        </div>''';
+      final m = parseChaoxingCourseMaterial(html, courseId: '100000002');
+      expect(m.count, 2, reason: '没有文件名的行要丢掉');
+      expect(m.rows.first.name, '第一章 课件.pdf');
+      expect(m.rows.first.size, '2.4 MB');
+      expect(m.rows.first.creator, '教师甲');
+      expect(m.rows.first.time, '2026-09-01 10:00');
+      expect(m.rows.first.extension, 'pdf');
+      expect(m.documentCount, 1);
+      expect(m.rows[1].extension, 'mp4', reason: '扩展名要小写');
+      expect(m.mediaCount, 1);
+      // 空/垃圾页不抛
+      expect(parseChaoxingCourseMaterial('').isEmpty, isTrue);
+      expect(parseChaoxingCourseMaterial('<html><body>空</body></html>').isEmpty, isTrue);
+    });
+
+    test('★ 课程页「学习记录」解析（stat2 · 2026-10-17 · 结构化自实测原子）', () {
+      const html = '''
+        <div class="newBox">
+          <div class="whiteBg"><div class="topFlex"><div class="userDetails">
+            <div class="userInfo">学习记录 · 同学甲</div>
+          </div></div></div>
+          <div class="waterfall_table">
+            <div class="waterfall_cell waterfall_cell_1134327">
+              <div class="whiteBg clearfix">
+                <div class="title"><h2 class="fl">章节任务点</h2>
+                  <div class="r-link fr"><a>详情</a></div></div>
+                <div class="list fl"><ul>
+                  <li><h2><span class="strong">25</span> <span>%</span></h2><p>完成率</p></li>
+                  <li><h2><span class="strong">3</span> <span>名</span></h2><p>当前排名</p></li>
+                  <a><li class="class-rank"><p><span class="rank-icon"></span>班级排名 12</p></li></a>
+                </ul></div>
+                <div class="chartDiv fr"><div class="chart"></div>
+                  <div class="chartNum"><p>任务点</p><h2><span></span>10 / 40</h2></div></div>
+              </div>
+            </div>
+            <div class="waterfall_cell">
+              <div class="whiteBg">
+                <div class="title"><h2>在线学习</h2><div class="r-link"><a>详情</a></div></div>
+                <div class="list"><ul>
+                  <li><h2><span class="strong">3</span> <span>次</span></h2><p>章节学习次数</p></li>
+                </ul></div>
+                <div class="chartNum"><p>时长</p><h2>2.5 小时</h2></div>
+              </div>
+            </div>
+          </div>
+        </div>''';
+      final s = parseChaoxingCourseStudy(html, courseId: '100000002');
+      expect(s.hasData, isTrue);
+      expect(s.cardCount, 2);
+      expect(s.headerText, contains('学习记录'));
+      final c = s.cards.first;
+      expect(c.title, '章节任务点');
+      expect(c.detailText, '详情');
+      expect(c.metrics.length, 2);
+      expect(c.metrics.first.value, '25');
+      expect(c.metrics.first.unit, '%');
+      expect(c.metrics.first.display, '25%', reason: '百分号不加空格');
+      expect(c.metrics[1].display, '3 名', reason: '其它单位加空格');
+      expect(c.metrics[1].label, '当前排名');
+      expect(c.rankText, contains('班级排名'));
+      expect(c.chartLabel, '任务点');
+      expect(c.chartValue, '10 / 40');
+      expect(s.cardOf('在线学习')!.metrics.first.display, '3 次');
+      expect(s.cardOf('不存在的卡'), isNull);
+      // 空/垃圾页不抛
+      expect(parseChaoxingCourseStudy('').hasData, isFalse);
+      expect(parseChaoxingCourseStudy('<html><body>403 占位</body></html>').hasData, isFalse);
     });
 
     test('按 courseId 查课程名：查不到给空串（详情里不回显裸 id）', () {
@@ -1917,6 +2018,24 @@ class _FakeRepository implements ChaoxingRepository {
   Future<ChaoxingCourseProgress> courseProgress(ChaoxingCourse course) async {
     courseProgressCalls++;
     return ChaoxingCourseProgress(courseId: course.courseId);
+  }
+
+  /// 课程页「资料」（1 请求/课）。
+  int courseMaterialCalls = 0;
+
+  @override
+  Future<ChaoxingCourseMaterial> courseMaterial(ChaoxingCourse course) async {
+    courseMaterialCalls++;
+    return ChaoxingCourseMaterial(courseId: course.courseId);
+  }
+
+  /// 课程页「学习记录」（1~2 请求/课）。
+  int courseStudyCalls = 0;
+
+  @override
+  Future<ChaoxingCourseStudy> courseStudy(ChaoxingCourse course) async {
+    courseStudyCalls++;
+    return ChaoxingCourseStudy(courseId: course.courseId);
   }
 
   /// 作业题目：「查看题目」按需取（1~2 请求/份）—— 测试里给一张空卷，只记账调用次数。

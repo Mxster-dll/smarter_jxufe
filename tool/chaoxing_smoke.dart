@@ -326,6 +326,18 @@ Future<void> main(List<String> args) async {
       final referer = args
           .firstWhere((a) => a.startsWith('--referer='), orElse: () => '')
           .replaceFirst('--referer=', '');
+      // `--post=<url>`：用 POST 抓（讨论区的 `getTopicList` 就是 POST 读接口；
+      // 与签到 `activeList` 同一类 —— 站方学生端自己的**读**接口，不是写操作）。
+      final postUrl = args
+          .firstWhere((a) => a.startsWith('--post='), orElse: () => '')
+          .replaceFirst('--post=', '');
+      final form = <String, dynamic>{};
+      for (final kv in args
+          .where((a) => a.startsWith('--data='))
+          .map((a) => a.replaceFirst('--data=', ''))) {
+        final i = kv.indexOf('=');
+        if (i > 0) form[kv.substring(0, i)] = kv.substring(i + 1);
+      }
       for (var i = 0; i < fetchArgs.length; i++) {
         await _fetchProbe(
           http,
@@ -333,6 +345,8 @@ Future<void> main(List<String> args) async {
           fetchArgs[i],
           index: fetchArgs.length > 1 ? i : null,
           referer: referer.isEmpty ? null : referer,
+          postUrl: postUrl.isEmpty ? null : postUrl,
+          form: form,
         );
       }
       return;
@@ -1380,15 +1394,25 @@ Future<void> _fetchProbe(
   String url, {
   int? index,
   String? referer,
+  String? postUrl,
+  Map<String, dynamic> form = const {},
 }) async {
-  _step('3d) 单页探针（--fetch${index == null ? '' : ' #$index'} · 只读 GET）');
-  final r = await http.get(
-    url,
-    jar: session.jar,
-    referer: referer ?? 'https://i.chaoxing.com/base',
-    followRedirects: true,
-    throttle: true,
-  );
+  _step('3d) 单页探针（--fetch${index == null ? '' : ' #$index'} · 只读 GET/POST）');
+  final r = (postUrl != null && postUrl.isNotEmpty)
+      ? await http.post(
+          postUrl,
+          jar: session.jar,
+          form: form,
+          referer: referer ?? 'https://${Uri.parse(postUrl).host}/',
+          throttle: true,
+        )
+      : await http.get(
+          url,
+          jar: session.jar,
+          referer: referer ?? 'https://i.chaoxing.com/base',
+          followRedirects: true,
+          throttle: true,
+        );
   final body = r.data?.toString() ?? '';
   final name = index == null ? 'xxt_fetch.html' : 'xxt_fetch_$index.html';
   _dumpStructure('用户给的页面', r, body, name);
