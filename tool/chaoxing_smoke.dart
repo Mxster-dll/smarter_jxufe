@@ -27,6 +27,7 @@ library;
 // 这是命令行验收脚本：打印就是它的输出通道。
 // ignore_for_file: avoid_print
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -277,6 +278,18 @@ Future<void> main(List<String> args) async {
     // 跑完就返回，**不跑后面的全量扫描**（省配额）。
     if (args.contains('--work-probe')) {
       await _workProbe(http, session, courses, args: args);
+      return;
+    }
+
+    // ── 3c. 详情页结构探针（`--detail-probe`）：原页面的骨架 ──────────
+    //
+    // 用户 2026-10-17：「你直接看看原页面的作业详情页和通知详情页，然后实现到我们的应用里」。
+    // 这个模式把**三张原页面**抓下来看结构（HTML 落 `.scratch/`，输出只打标签/类名/标签文字）：
+    // ① 通知详情 `notice.chaoxing.com/pc/notice/<id>/detail`；
+    // ② 作业题目页 `/mooc-ans/work/doHomeWorkNew`（可能被任务点门控）；
+    // ③ 待批作业 `/mooc-ans/work/evaluation`（课程页上的第一等入口，从来没探过）。
+    if (args.contains('--detail-probe')) {
+      await _detailProbe(http, session, courses, args: args);
       return;
     }
 
@@ -891,6 +904,293 @@ String _markerSummary(String body) {
     if (n > 0) hits.add('$m×$n');
   }
   return hits.isEmpty ? '（一个都没命中）' : hits.join(' ');
+}
+
+// ─────────────────────── `--detail-probe`：原页面结构探针 ───────────────────────
+
+/// 输出里**允许**出现的界面标签词。
+///
+/// 口径：原页面的**分区名 / 字段名**是我们设计自己页面的依据，可以打；
+/// 而学生姓名、通知正文、题目内容、附件名一律不许进日志与对话 —— 所以这里用白名单
+/// 过滤标签文字，只放行这些通用词。
+const List<String> _uiLabelAllow = [
+  '作业', '题目', '试题', '要求', '答案', '作答', '附件', '提交', '得分', '分数',
+  '评分', '评语', '批阅', '已批', '未交', '重做', '时间', '截止', '开始', '状态',
+  '课程', '姓名', '学号', '选择', '上传', '保存', '编辑', '查看', '详情', '内容',
+  '说明', '分值', '类型', '总评', '教师', '下载', '预览', '标题', '正文', '发件人',
+  '通知', '置顶', '未读', '已读', '返回', '全部', '更多', '共', '条', '门',
+];
+
+/// 三张原页面的**结构探针**（只读 GET）：通知详情 / 作业题目页 / 待批作业。
+Future<void> _detailProbe(
+  ChaoxingHttpClient http,
+  ChaoxingSession session,
+  List<ChaoxingCourse> courses, {
+  required List<String> args,
+}) async {
+  _step('3c) 详情页结构探针（--detail-probe · 全部只读 GET）');
+  final mooc = 'https://${ChaoxingEndpoints.moocHost}';
+  final refererCourses = '$mooc${ChaoxingEndpoints.moocCoursesPath}';
+  if (courses.isEmpty) {
+    print('  ✗ 没有课程，无法探针');
+    return;
+  }
+
+  // ① 通知详情页：notice.chaoxing.com/pc/notice/<id>/detail
+  _step('① 通知详情页');
+  if (!session.canFetchNotices) {
+    print('  ✗ 会话里没有收件箱 token，跳过');
+  } else {
+    // ①-a 原始**列表 JSON 的字段名**（我们只解析了 id/title/content/sender/sentAt/read/top，
+    //     原文里可能还有 sourceType / isRtf / uuid / 附件 —— 那才是详情页要用的东西）
+    final rawList = await http.get(
+      'https://${ChaoxingEndpoints.noticeHost}${ChaoxingEndpoints.noticeListPath}'
+      '?s=${session.noticeToken}',
+      jar: session.jar,
+      referer:
+          'https://${ChaoxingEndpoints.noticeHost}${ChaoxingEndpoints.noticeInboxPath}'
+          '?s=${session.noticeToken}',
+      followRedirects: true,
+      throttle: true,
+    );
+    final listJson = rawList.data?.toString() ?? '';
+    _saveScratch('xxt_detail_noticelist.json', listJson);
+    _printJsonKeys('通知列表 JSON', listJson);
+
+    // ①-b 富文本详情接口（模板里写着 `/pc/notice/richtextNotice?…&noticeId=`）
+    final notices = await ChaoxingNoticeRemoteDataSource(http).list(session);
+    print('  · 通知列表（解析后）${notices.length} 条');
+    if (notices.isEmpty) {
+      print('  ✗ 一条通知都没有，跳过详情页');
+    } else {
+      final url = 'https://${ChaoxingEndpoints.noticeHost}${notices.first.detailPath}';
+      final r = await http.get(
+        url,
+        jar: session.jar,
+        referer:
+            'https://${ChaoxingEndpoints.noticeHost}${ChaoxingEndpoints.noticeInboxPath}',
+        followRedirects: true,
+        throttle: true,
+      );
+      _dumpStructure('通知详情（SPA 壳）', r, r.data?.toString() ?? '', 'xxt_detail_notice.html');
+      await _richtextNoticeProbe(http, session, listJson, notices.first.id);
+    }
+  }
+
+  // ② 作业题目页（页内 JS 模板拼）+ ③ 待批作业（课程页第一等入口）
+  final targets = chaoxingScanTargets(
+    courses,
+    currentTermCode: _newestTermCode(courses),
+  );
+  final idArg = args.firstWhere(
+    (a) => a.startsWith('--work-course-id='),
+    orElse: () => '',
+  );
+  final picked = idArg.isEmpty
+      ? (targets.isEmpty ? courses.first : targets.first)
+      : (courses.firstWhere(
+          (c) => c.courseId == idArg.substring('--work-course-id='.length).split(',').first,
+          orElse: () => targets.isEmpty ? courses.first : targets.first,
+        ));
+
+  _step('② 作业题目页 + ③ 待批作业（课程详情 → 作业入口）');
+  final middle = await http.get(
+    '$mooc${ChaoxingEndpoints.moocCourseMiddlePath}',
+    jar: session.jar,
+    query: {
+      'courseid': picked.courseId,
+      'clazzid': picked.classId,
+      'vc': '1',
+      'cpi': picked.cpi,
+    },
+    referer: refererCourses,
+    followRedirects: true,
+    throttle: true,
+  );
+  final midBody = middle.data?.toString() ?? '';
+  final query = chaoxingWorkEntryQuery(midBody);
+  if (query == null) {
+    print('  ✗ 课程页里没有作业入口，跳过 ②③');
+    return;
+  }
+  final list = await http.get(
+    '$mooc${ChaoxingEndpoints.moocWorkListPath}?$query',
+    jar: session.jar,
+    referer: '$mooc${ChaoxingEndpoints.moocCourseMiddlePath}',
+    followRedirects: true,
+    throttle: true,
+  );
+  final listHtml = list.data?.toString() ?? '';
+  final ids = _workIdsOf(listHtml);
+  print('  · 作业列表 ${list.statusCode} · ${listHtml.length} B · ${ids.length} 条');
+
+  if (ids.isEmpty) {
+    print('  ✗ 这门课没有作业条目，跳过 ②（③ 照跑）');
+  } else {
+    final url = _workDetailUrl(listHtml, picked, workId: ids.first);
+    if (url == null) {
+      print('  ✗ 页内没有 doHomeWorkNew 模板');
+    } else {
+      final r = await http.get(
+        url,
+        jar: session.jar,
+        referer: '$mooc${ChaoxingEndpoints.moocWorkListPath}',
+        followRedirects: true,
+        throttle: true,
+      );
+      _dumpStructure('作业题目页', r, r.data?.toString() ?? '', 'xxt_detail_work.html');
+    }
+  }
+
+  // ③ 待批作业（课程页里的 `/mooc-ans/work/evaluation?<同一份签名>`）
+  final evalUrl = '$mooc/mooc-ans/work/evaluation?$query';
+  final ev = await http.get(
+    evalUrl,
+    jar: session.jar,
+    referer: '$mooc${ChaoxingEndpoints.moocCourseMiddlePath}',
+    followRedirects: true,
+    throttle: true,
+  );
+  _dumpStructure('待批作业', ev, ev.data?.toString() ?? '', 'xxt_detail_evaluation.html');
+
+  _step('探针结论（结构，不含任何正文）');
+  print('  · 三张页面已落 .scratch/xxt_detail_*.html —— 自己 grep 类名即可设计我们的页面');
+}
+
+/// 打一张页面的**骨架**：标签 / 类名 / 白名单标签文字 / 分区标题数 / 门控文案。
+void _dumpStructure(
+  String label,
+  Response<dynamic> r,
+  String body,
+  String scratchName,
+) {
+  final kind = _pageKind(r.statusCode, body);
+  final gate = _gateText(body);
+  print('  · $label ${r.statusCode} · ${body.length} B · $kind'
+      '${gate.isEmpty ? '' : ' · 门控：$gate'}');
+  if (body.isEmpty) return;
+
+  final tags = <String, int>{};
+  for (final m in RegExp(r'<([a-zA-Z][a-zA-Z0-9]*)').allMatches(body)) {
+    final t = m.group(1)!.toLowerCase();
+    tags[t] = (tags[t] ?? 0) + 1;
+  }
+  final topTags = tags.entries.toList()
+    ..sort((a, b) => b.value.compareTo(a.value));
+  print('      标签：${topTags.take(12).map((e) => '${e.key}×${e.value}').join(' ')}');
+
+  final cls = <String, int>{};
+  for (final m in RegExp('class="([^"]+)"').allMatches(body)) {
+    for (final c in m.group(1)!.split(RegExp(r'\s+'))) {
+      if (c.isEmpty) continue;
+      cls[c] = (cls[c] ?? 0) + 1;
+    }
+  }
+  final topCls = cls.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+  print('      类名：${topCls.take(14).map((e) => '${e.key}×${e.value}').join(' ')}');
+
+  final labels = [
+    for (final w in _uiLabelAllow)
+      if (body.contains(w)) w,
+  ];
+  print('      白名单界面词：${labels.isEmpty ? '（一个都没命中）' : labels.join(' ')}');
+
+  final heads = RegExp(
+    r'<h[1-3][^>]*>(.*?)</h[1-3]>',
+    caseSensitive: false,
+    dotAll: true,
+  ).allMatches(body).map((m) => m.group(1)!.replaceAll(RegExp(r'<[^>]+>'), '').trim()).toList();
+  print('      分区标题 ${heads.length} 个（只报长度）：'
+      '${heads.map((h) => h.length).join('/')}');
+  _saveScratch(scratchName, body);
+}
+
+/// 打印 JSON 的**字段名**（只看结构：键名 + 有多少条非空 —— 值一律不打印）。
+void _printJsonKeys(String label, String json) {
+  final trimmed = json.trim();
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
+    print('      $label 不是 JSON（${json.length} B）');
+    return;
+  }
+  dynamic decoded;
+  try {
+    decoded = jsonDecode(trimmed);
+  } catch (e) {
+    print('      $label 解析失败：$e');
+    return;
+  }
+  var items = const <dynamic>[];
+  if (decoded is List) {
+    items = decoded;
+  } else if (decoded is Map && decoded['data'] is List) {
+    items = decoded['data'] as List<dynamic>;
+  } else if (decoded is Map) {
+    items = [decoded];
+  }
+  if (items.isEmpty) {
+    print('      $label：空');
+    return;
+  }
+  final first = items.first;
+  if (first is! Map) {
+    print('      $label：条目不是对象（${first.runtimeType}）');
+    return;
+  }
+  final keys = <String>[];
+  for (final e in first.entries) {
+    final v = e.value;
+    String shown;
+    if (v == null) {
+      shown = 'null';
+    } else if (v is String) {
+      shown = v.isEmpty ? '空串' : '串(${v.length})';
+    } else if (v is List) {
+      shown = '数组(${v.length})';
+    } else if (v is Map) {
+      shown = '对象(${v.length})';
+    } else {
+      shown = '${v.runtimeType}';
+    }
+    keys.add('${e.key}=$shown');
+  }
+  final top = decoded is Map ? decoded.keys.join('/') : '(数组)';
+  print('      $label 顶层键：$top');
+  print('      条目字段：${keys.join('  ')}');
+}
+
+/// 富文本通知详情（模板里写的 `/pc/notice/richtextNotice?…&noticeId=`）：
+/// 从**列表 JSON** 里挖出它要的 `sourceType` / `isRtf` / `draft_uuid`，然后请求一次看结构。
+Future<void> _richtextNoticeProbe(
+  ChaoxingHttpClient http,
+  ChaoxingSession session,
+  String listJson,
+  String noticeId,
+) async {
+  String pick(String key) {
+    final m = RegExp('"$key"\\s*:\\s*"?([^",}]+)"?').firstMatch(listJson);
+    return m?.group(1)?.trim() ?? '';
+  }
+
+  final sourceType = pick('sourceType');
+  final isRtf = pick('isRtf');
+  final uuid = pick('uuid');
+  print('      富文本参数（值掩码）：sourceType=${sourceType.isEmpty ? '无' : '有'} '
+      'isRtf=${isRtf.isEmpty ? '无' : isRtf} draft_uuid=${uuid.isEmpty ? '无' : '有'}');
+  final url = 'https://${ChaoxingEndpoints.noticeHost}/pc/notice/richtextNotice'
+      '?sourceType=$sourceType&isRtf=$isRtf&draft_uuid=$uuid&noticeId=$noticeId';
+  final r = await http.get(
+    url,
+    jar: session.jar,
+    referer: 'https://${ChaoxingEndpoints.noticeHost}${ChaoxingEndpoints.noticeInboxPath}',
+    followRedirects: true,
+    throttle: true,
+  );
+  _dumpStructure(
+    '富文本详情 richtextNotice',
+    r,
+    r.data?.toString() ?? '',
+    'xxt_detail_richtext.html',
+  );
 }
 
 /// 诊断产物统一落 `.scratch/`（**不入库**，已在 .gitignore 之外 —— 用完自己删）。
