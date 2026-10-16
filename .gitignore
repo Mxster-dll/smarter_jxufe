@@ -12,6 +12,9 @@ lib/old/
 .scratch/
 .probe/
 test/failures/
+# DSH 会话的工具临时目录（2026-10-16 立）：里面是抓页 / 解包用的一次性 .mjs 与 urls*.json，
+# **不是源码**（别 git add -A 把它们带进库）。锚定到仓库根。
+/.dsh_tmp/
 # ⚠ 代码生成产物（*.g.dart / *.freezed.dart）**必须入库**（2026-09-20 立）：
 # 本仓无 CI，全新克隆若缺这 68 个文件就连编译都过不去（`part '…'` 找不到目标）。
 # 改动注解模型后仍要跑 `dart run build_runner build --delete-conflicting-outputs`，
