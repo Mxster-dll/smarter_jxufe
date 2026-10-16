@@ -42,11 +42,13 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
+import 'package:smarter_jxufe/core/navigation/bottom_nav_claim.dart';
 import 'package:smarter_jxufe/core/web/browser_nav.dart';
 import 'package:smarter_jxufe/core/web/external_url.dart';
 import 'package:smarter_jxufe/core/web/web_session.dart';
 import 'package:smarter_jxufe/core/web/web_user_agent.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
+import 'package:smarter_jxufe/design/bottom_nav_theme.dart' show BottomNavMaterial;
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 
 /// 本平台能不能内嵌 WebView。
@@ -420,9 +422,17 @@ class _InAppWebScreenState extends ConsumerState<InAppWebScreen> {
 
     return Stack(
       children: [
-        InAppWebView(
-          webViewEnvironment: _environment,
-          initialUrlRequest: initial,
+        // ⚠⚠ **必须包这一层**（2026-10-11 · 用户报「智慧江财内嵌网页底部看起来是黑的」）：
+        // `InAppWebView` 是**平台视图**（Windows = WebView2，Android = 原生 WebView），
+        // 它不在 Flutter 的光栅管线里 → 底栏那层 `BackdropFilter` 取样取到的是**空**，
+        // 渲染出来是黑，叠上半透明深色底就是「底部发黑」。
+        // 这里在 WebView 存活期间把底栏切成 `solid`（不透明 + 不做模糊）。
+        // ⚠ 只包 WebView 那一支：加载态 / 错误态是纯 Flutter 画的，**照旧保留毛玻璃**。
+        BottomNavMaterialScope(
+          material: BottomNavMaterial.solid,
+          child: InAppWebView(
+            webViewEnvironment: _environment,
+            initialUrlRequest: initial,
           initialSettings: InAppWebViewSettings(
             javaScriptEnabled: true,
             supportZoom: true,
@@ -471,6 +481,7 @@ class _InAppWebScreenState extends ConsumerState<InAppWebScreen> {
             // `…loginSuccess?…&ticket=ST-…`，把 URL 印上屏等于把票据印上屏。
             setState(() => _pageError = error.description);
           },
+          ),
         ),
         if (_progress < 100)
           LinearProgressIndicator(value: _progress <= 0 ? null : _progress / 100),

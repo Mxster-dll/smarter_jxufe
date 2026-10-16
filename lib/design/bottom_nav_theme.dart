@@ -87,10 +87,27 @@ double bottomNavMinWidth() => 600;
 
 // ---------------------------------------------------------------- 材质
 
+/// 底栏的**材质模式**（页面通过 `BottomNavController.materialOverride` 切换）。
+enum BottomNavMaterial {
+  /// 默认：毛玻璃（`BackdropFilter` + 半透明底）。绝大多数页面用它。
+  glass,
+
+  /// **不透明**：底栏下方是**平台视图**（WebView 等原生层）时**必须**用它。
+  ///
+  /// ⚠⚠ 为什么（2026-10-11 立 · 用户报「智慧江财内嵌网页底部看起来是黑的」）：
+  /// 平台视图（Windows 的 WebView2 / Android 的 WebView）**不在 Flutter 的光栅管线里**，
+  /// `BackdropFilter` 取样取到的是空 → 那一层渲染成**黑**，再叠上 [BottomNavGlass.background]
+  /// 那层 `.66` 的深色，就是「底部发黑」。
+  /// 这不是配色能修的（把 α 调高只能让黑得没那么明显），**必须把模糊整个撤掉** ——
+  /// 所以这里是一个**模式**，而不是一个色值。
+  solid,
+}
+
 /// 毛玻璃的配色与材质（浅色 / 深色两套）—— **vshell 原值**。
 class BottomNavGlass {
   const BottomNavGlass._({
     required this.background,
+    required this.solidBackground,
     required this.border,
     required this.borderLight,
     required this.shadows,
@@ -103,6 +120,13 @@ class BottomNavGlass {
   });
 
   final Color background;
+
+  /// **不透明底**：平台视图（WebView 等原生层）之上毛玻璃做不出来时用它
+  /// （见 `BottomNavMaterial.solid`）。
+  ///
+  /// 取值的来路：把 [background] 那层半透明**压在最坏情况（纯黑）上**再取整 ——
+  /// 于是它和玻璃态在「最暗内容」上的观感**逐值一致**，切换时不会「突然变了一块」。
+  final Color solidBackground;
 
   /// 底下一圈**发丝描边**（负责「边界在哪」）。
   final Color border;
@@ -149,6 +173,8 @@ class BottomNavGlass {
   /// 深色（vshell 的默认主题 + 用户 2026-10-11 要求的光框线 / 取消底部变色）。
   static const BottomNavGlass dark = BottomNavGlass._(
     background: Color(0xA8202020), // rgba(32,32,32,.66) —— 透视 34%，玻璃看得见
+    // 0xA8/255 = 0.659 → 32×0.659 = 21 = 0x15（压在纯黑上）
+    solidBackground: Color(0xFF151515),
     border: Color(0x1FFFFFFF), // 发丝线：白 12%（原 .08，兜轮廓用）
     borderLight: Color(0x38FFFFFF), // 光框线：白 22% —— 深色下要亮才读得出「受光」
     shadows: <BoxShadow>[
@@ -166,6 +192,8 @@ class BottomNavGlass {
   /// 浅色（vshell 的 `.theme-light` + 同上）。
   static const BottomNavGlass light = BottomNavGlass._(
     background: Color(0xADFFFFFF), // rgba(255,255,255,.68)
+    // 0xAD/255 = 0.678 → 255×0.678 + 0×0.322 = 173 = 0xAD（压在纯黑上）
+    solidBackground: Color(0xFFADADAD),
     border: Color(0x1F000000), // 发丝线：黑 12%
     // ⚠ 光框线在浅色下是**白 20% 压在白胶囊上**，单看几乎看不见 ——
     // 这不是 bug：浅色主题的「光」本来就靠**发丝线 + 投影**读出来，

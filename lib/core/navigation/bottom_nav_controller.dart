@@ -25,6 +25,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/design/bottom_nav_theme.dart' show BottomNavMaterial;
+
 /// 一次「我在这一项上」的声明。
 ///
 /// [owner] 传路由对象（`ModalRoute.of(context)`）—— 用它是为了定位与清理：
@@ -73,6 +75,33 @@ class BottomNavController extends ChangeNotifier {
 
   /// 底栏此刻遮住内容多少高度（0 = 不显示）。页面据此给内容留白。
   double _bottomInset = 0;
+
+  /// **材质覆盖**：某些页面上毛玻璃根本做不出来，需要底栏换一种画法。
+  ///
+  /// 唯一用途（2026-10-11 立 · 用户报「智慧江财内嵌网页底部看起来是黑的」）：
+  /// **平台视图（platform view）之上 `BackdropFilter` 拿不到背景像素** ——
+  /// WebView2 / Android WebView 这类原生视图不在 Flutter 的光栅管线里，
+  /// 模糊取样取到的是空 → 那一层渲染成**黑**，再叠上我们那层 `.66` 的深色底就是「底部发黑」。
+  /// 页面（`InAppWebScreen`）在 WebView 存活期间把 [materialOverride] 设成
+  /// [BottomNavMaterial.solid]，底栏就改用**不透明底 + 不做模糊**。
+  ///
+  /// ⚠ 用**计数**而不是布尔：同一时刻可能有多层（内嵌页里再开一个内嵌页）。
+  BottomNavMaterial? _materialOverride;
+
+  BottomNavMaterial? get materialOverride => _materialOverride;
+
+  /// 压入 / 弹出一次材质覆盖（成对调用；`BottomNavMaterialScope` 负责配对）。
+  void pushMaterialOverride(BottomNavMaterial material) {
+    if (_materialOverride == material) return;
+    _materialOverride = material;
+    _notify();
+  }
+
+  void popMaterialOverride() {
+    if (_materialOverride == null) return;
+    _materialOverride = null;
+    _notify();
+  }
 
   /// 最近一次**有内容**的声明（栈里没有可用声明时退回它，避免高亮突然全灭）。
   BottomNavClaimEntry? _last;

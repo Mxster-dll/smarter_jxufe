@@ -88,6 +88,9 @@ class BottomNavHost extends ConsumerWidget {
                 rightItem: _resolveOne(config.right),
                 activeId: controller.activeId,
                 activeSlot: controller.activeSlot,
+                // 页面可以要求换材质（当前只有「底栏下方是平台视图」这一种：
+                // WebView 之上 `BackdropFilter` 会渲染成黑，见 `BottomNavMaterial.solid`）。
+                material: controller.materialOverride ?? BottomNavMaterial.glass,
                 onTap: (id) => _open(controller, id),
               ),
             ),

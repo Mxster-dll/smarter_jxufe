@@ -20,6 +20,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import 'package:smarter_jxufe/core/navigation/bottom_nav_controller.dart';
+import 'package:smarter_jxufe/design/bottom_nav_theme.dart' show BottomNavMaterial;
 import 'package:smarter_jxufe/core/navigation/page_auto_refresh.dart'
     show appRouteObserver;
 
@@ -91,6 +92,70 @@ class BottomNavClaim extends StatefulWidget {
 
   @override
   State<BottomNavClaim> createState() => _BottomNavClaimState();
+}
+
+/// 让**本子树**期间底栏换一种材质（目前只有 [BottomNavMaterial.solid] 一种用法）。
+///
+/// ⚠ 为什么要有这个件（2026-10-11 立 · 用户报「智慧江财内嵌网页底部看起来是黑的」）：
+/// 平台视图（WebView2 / Android WebView）**不在 Flutter 的光栅管线里**，
+/// `BackdropFilter` 取样取到的是空 → 那一层渲染成**黑**，
+/// 再叠上底栏那层半透明深色就是「底部发黑」。把 α 调高只能让黑得没那么明显，
+/// **必须把模糊整个撤掉** —— 所以这里是一个**模式**，不是一个色值。
+///
+/// ⚠ 用 `StatefulWidget` 成对 push / pop（`initState` / `dispose`），**不要**让调用方手写配对：
+/// 忘了 pop 会让底栏在整条会话里退不回毛玻璃，而那种 bug 很难发现（底栏只是「不好看」）。
+class BottomNavMaterialScope extends StatefulWidget {
+  const BottomNavMaterialScope({
+    super.key,
+    required this.material,
+    required this.child,
+  });
+
+  final BottomNavMaterial material;
+  final Widget child;
+
+  @override
+  State<BottomNavMaterialScope> createState() => _BottomNavMaterialScopeState();
+}
+
+class _BottomNavMaterialScopeState extends State<BottomNavMaterialScope> {
+  BottomNavController? _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    // ⚠ 不能在 initState 里直接改 provider —— 那正是 §47.7.2 踩了四轮的那条守卫
+    //（「Tried to modify a provider while the widget tree was building」）。
+    // 这里只**读一次** controller 引用，真正的写入排到 mount 之后（post-frame + 微任务）。
+    _controller = BottomNavScope.readOnce(context);
+    final controller = _controller;
+    if (controller != null) {
+      _schedule(() => controller.pushMaterialOverride(widget.material));
+    }
+  }
+
+  @override
+  void dispose() {
+    // ⚠ dispose 里**也不能同步**改 provider（同一道守卫；异常会打断当帧，
+    // 表现为「点了没反应」）。所以同样推迟，那时组件已卸载、controller 还活着。
+    final controller = _controller;
+    _controller = null;
+    if (controller != null) {
+      scheduleMicrotask(controller.popMaterialOverride);
+    }
+    super.dispose();
+  }
+
+  /// `addPostFrameCallback` + 微任务两道 —— 与 `_BottomNavClaimState._publishAfterFrame`
+  /// 同一套路（前者仍跑在 `BuildOwner.buildScope` 之内，Riverpod 那时还没复位守卫）。
+  void _schedule(VoidCallback action) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      scheduleMicrotask(action);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _BottomNavClaimState extends State<BottomNavClaim> with RouteAware {
