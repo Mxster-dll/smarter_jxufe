@@ -386,6 +386,49 @@ void main() {
       expect(find.text('第二章 矩阵'), findsNothing);
     });
 
+    testWidgets('★ 通知正文按段落渲染，段间有实间距（用户 2026-10-16：「分段不明显，阅读困难」）', (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1000, 2000);
+      addTearDown(tester.view.reset);
+
+      // 超星正文用**单个 \r** 分段（实测快照：\r\n 与 \n 各 0 个）
+      const notice = ChaoxingNotice(
+        id: 'n1',
+        title: '多段通知',
+        content: '第一段文字\r第二段文字\r\r第三段文字',
+        sender: '教务处',
+      );
+      final controller = _FakeController(
+        ChaoxingSnapshot(
+          courses: const [_course],
+          works: const [],
+          notices: const [notice],
+          fetchedAt: DateTime(2026, 9, 19, 20, 30),
+        ),
+      );
+      await tester.pumpWidget(
+        _app(const ChaoxingNoticeDetailScreen(notice: notice), controller),
+      );
+      await tester.pumpAndSettle();
+
+      // 三段各是一个独立 Text（不是一整块）
+      for (final para in ['第一段文字', '第二段文字', '第三段文字']) {
+        expect(find.text(para), findsOneWidget, reason: '「$para」应当独立成段');
+      }
+      expect(
+        find.textContaining('\r'),
+        findsNothing,
+        reason: 'CR 是控制符，不许漏到界面上（漏了就会糊成一段）',
+      );
+
+      // 段间**实间距** ≥ FluentSpacing.lg(16)：靠一行换行凑出来的间距达不到这个值
+      final r1 = tester.getRect(find.text('第一段文字'));
+      final r2 = tester.getRect(find.text('第二段文字'));
+      final r3 = tester.getRect(find.text('第三段文字'));
+      expect(r2.top - r1.bottom, greaterThanOrEqualTo(16.0), reason: '一↔二 段间距');
+      expect(r3.top - r2.bottom, greaterThanOrEqualTo(16.0), reason: '二↔三 段间距');
+    });
+
     testWidgets('通知页：点一行进详情页，且不写任何「已读」', (tester) async {
       tester.view.physicalSize = const Size(1000, 2000);
       addTearDown(tester.view.reset);

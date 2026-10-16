@@ -68,6 +68,7 @@ class ChaoxingNoticeDetailScreen extends ConsumerWidget {
         ? courseName!.trim()
         : chaoxingCourseNameOf(snapshot, notice.courseId);
     final body = notice.content.trim();
+    final paragraphs = chaoxingNoticeParagraphs(body);
     final related = _relatedWorks(snapshot, notice);
 
     return Scaffold(
@@ -120,19 +121,34 @@ class ChaoxingNoticeDetailScreen extends ConsumerWidget {
             ),
             const SizedBox(height: FluentSpacing.xl),
 
-            // ── ② 正文 ──
+            // ── ② 正文：**逐段渲染**（段间距 16）──
+            // ⚠ 超星正文用**单个 `\r`** 分段（实测：`\r\n` / `\n` 各 0 个），而 Flutter 只把
+            // `\r` 当一次普通换行 → 段落之间只隔一行，整篇糊成一片（用户 2026-10-16：
+            // 「通知分段不明显，阅读困难，我希望增大段间距」）。所以按 `chaoxingNoticeParagraphs`
+            // 拆段后**每段一个 Text**，段间给固定的 `FluentSpacing.lg`(16)；
+            // 外层 `SelectionArea` 保住「整篇可选中复制」（比原来单块 `SelectableText` 覆盖面更大）。
             FluentCard(
               padding: const EdgeInsets.all(FluentSpacing.lg),
-              child: body.isEmpty
+              child: paragraphs.isEmpty
                   ? Text(
                       '这条通知没有正文。',
                       style: FluentType.body.copyWith(color: p.textTertiary),
                     )
-                  : SelectableText(
-                      body,
-                      style: FluentType.body.copyWith(
-                        height: 1.6,
-                        color: p.textPrimary,
+                  : SelectionArea(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (var i = 0; i < paragraphs.length; i++) ...[
+                            if (i > 0) const SizedBox(height: FluentSpacing.lg),
+                            Text(
+                              paragraphs[i],
+                              style: FluentType.body.copyWith(
+                                height: 1.6,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
             ),

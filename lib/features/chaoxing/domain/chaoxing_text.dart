@@ -239,6 +239,26 @@ String chaoxingNoticeSnippet(String content, {int max = 80}) {
   return t.length <= max ? t : '${t.substring(0, max)}…';
 }
 
+/// 通知正文的**段落**（详情页逐段渲染，段间给固定间距）。
+///
+/// ⚠ 为什么需要它（2026-10-16 实测 + 用户报「通知分段不明显，阅读困难，我希望增大段间距」）：
+/// 超星收件箱正文用的是**单个 `\r`** 当段落分隔 —— 离线读真实快照
+/// （`app_data/chaoxing_<账号>.hive`）的字节统计：`\r\n` **0** 个、`\n` **0** 个、
+/// 单个 `\r` 有 3~6 个。而 Flutter 只把 `\r` 当一次普通换行 → 段落之间「只隔一行」，
+/// 一行行读下来糊成一片。
+///
+/// 口径：**先把 `\r\n` / `\r` 归一成 `\n`，再按行拆，每行 = 一段**（空行丢掉，
+/// 不产生空段），段内不保留换行（长行交给 `Text` 自动折行）。
+/// ⚠ 与 [chaoxingCleanText] / [chaoxingNoticeSnippet] 的分工：那两个是**给列表摘要**用的
+/// （故意把空白全收拢成一行）；正文详情**不能用它们**，否则整篇压成一行。
+List<String> chaoxingNoticeParagraphs(String raw) {
+  final normalized = raw.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+  return [
+    for (final line in normalized.split('\n'))
+      if (line.trim().isNotEmpty) line.trim(),
+  ];
+}
+
 /// 收拢空白（正文里大量 `\r`）。
 String chaoxingCleanText(String raw) =>
     raw.replaceAll(RegExp(r'\s+'), ' ').trim();

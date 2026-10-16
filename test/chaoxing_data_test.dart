@@ -276,6 +276,20 @@ void main() {
       expect(chaoxingNoticeSnippet('x' * 100, max: 10).endsWith('…'), isTrue);
     });
 
+    test('★ 通知正文分段：超星的单个 \\r 就是段落分隔（2026-10-16 用户报「分段不明显」）', () {
+      // 实测真实快照（app_data/chaoxing_<账号>.hive）：\r\n 与 \n 各 0 个，单个 \r 有 3~6 个。
+      expect(chaoxingNoticeParagraphs('第一段\r第二段\r第三段'), ['第一段', '第二段', '第三段']);
+      // \r\n 与 \n 同样按段拆（服务端换写法也不许糊成一段）
+      expect(chaoxingNoticeParagraphs('甲\r\n乙\n丙'), ['甲', '乙', '丙']);
+      // 空行**不产生空段**（连续 \r\r / 首尾空白都不算一段）
+      expect(chaoxingNoticeParagraphs('\r甲\r\r乙\r'), ['甲', '乙']);
+      // 没有换行的正文 = 一段（别把它拆碎）
+      expect(chaoxingNoticeParagraphs('就一行'), ['就一行']);
+      expect(chaoxingNoticeParagraphs('   '), isEmpty);
+      // ⚠ 与摘要口径的区别：摘要是**故意压成一行**的，正文分段不许走它
+      expect(chaoxingNoticeSnippet('第一段\r第二段'), '第一段 第二段');
+    });
+
     test('按 courseId 查课程名：查不到给空串（详情里不回显裸 id）', () {
       final snap = ChaoxingSnapshot(courses: [course], works: const []);
       expect(chaoxingCourseNameOf(snap, course.courseId), course.name);
