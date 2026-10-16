@@ -30,7 +30,8 @@ final graduationRequirementsProvider =
 
 /// 毕业学分页（Fluent / WinUI 3 视觉）。
 ///
-/// 结构：两张指标卡（**必修进度** / **选修进度**）→「必修课进度」卡（总数 + 还差
+/// 结构：**合计行**（必修 + 选修各项 + 实践环节，与「选课」页顶部同一个数）→
+/// 两张指标卡（**必修进度** / **选修进度**）→「必修课进度」卡（总数 + 还差
 /// 哪些课）→「选修课进度」卡（教务要求 7 项逐项 已修/要求/还差）→「未归类」卡
 /// （两条链路都没算进去的课 + 原因）→ 口径脚注。
 ///
@@ -175,6 +176,9 @@ class _ReportView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final progress = report.progress;
+    // **两页共用的缺口**（唯一实现 = domain/credit_gap.dart）：本页顶部的合计行与
+    // 选课页顶部那张卡都从这里取，于是两页显示的「还差 X 学分」逐字相等。
+    final gap = report.gap;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -195,6 +199,11 @@ class _ReportView extends StatelessWidget {
               FailedWarningBar(courses: progress.failedCourses),
               const SizedBox(height: FluentSpacing.xl),
             ],
+
+            // 合计（必修 + 选修各项 + 实践环节）—— 与选课页顶部同一个数。
+            // 算不出来时这里印的是「缺哪一路数据」的说明，不是 0。
+            CreditGapTotalRow(gap: gap),
+            const SizedBox(height: FluentSpacing.md),
 
             CreditOverviewCards(
               progress: progress,

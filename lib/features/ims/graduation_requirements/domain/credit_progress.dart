@@ -22,6 +22,13 @@
 /// - **认不出就不猜**：要求项名归一化后仍对不上任何规则的，只显示要求学分；
 ///   课程归不到任何被要求的类别的，进「未归类」并写明理由。
 ///
+/// 2026-10-11 · 与选课页联动（用户拍板，见 `docs/待办细化-2026-10-11.md` ①）：
+/// 推算结果**顺带产出**两样选课页要用的东西，两页因此共用同一份实现：
+/// - [CreditTargetResolver]（`GraduationCreditProgress.targets`）=「一门课顶哪一项
+///   要求」的判定器，与本文的 [_classify] **同一段代码**（选课页 B 标签用它）；
+/// - 缺口的合计 / 明细 / 文案在 `credit_gap.dart` 的 [buildCreditGap] /
+///   `creditGapText` 里，毕业学分页与选课页都只认那一份。
+///
 /// 真实数据对拍见 `test/graduation_credit_progress_test.dart` 的台账用例。
 library;
 
@@ -185,6 +192,9 @@ class CreditProgressItem {
 
   /// 计入本项、用于算「还差」的学分（截顶到 [required]）。
   double get counted => earned > required + _eps ? required : earned;
+
+  /// 上屏短名（与可选课程的 B 标签同一口径，见 [creditItemLabel]）。
+  String get label => creditItemLabel(title);
 
   /// 在修学分里**本项还装得下**的那部分（截顶到 要求 − 已修）。
   double get inProgressCounted {
@@ -477,6 +487,12 @@ class GraduationCreditProgress {
   /// 口径备注（逐条上屏）。
   final List<String> notes;
 
+  /// **可选课程 → 要求项** 的判定器（选课页 B 标签的唯一判据）。
+  ///
+  /// null = 这次推算没能建出判定器（培养方案 / 通识课程库 / 要求表都空），
+  /// 界面按「不许贴标签」处理。
+  final CreditTargetResolver? targets;
+
   const GraduationCreditProgress({
     required this.compulsory,
     required this.electives,
@@ -487,6 +503,7 @@ class GraduationCreditProgress {
     this.curriculumLabel,
     this.catalogScope,
     this.notes = const [],
+    this.targets,
   });
 
   static const GraduationCreditProgress empty = GraduationCreditProgress(
@@ -645,6 +662,24 @@ ElectiveRule? resolveElectiveRule(String requirementTitle) {
     if (m.canonicalKey == key) return ElectiveRule.module(m);
   }
   return null;
+}
+
+/// 要求项的**上屏短名**（缺口明细的胶囊与可选课程的 B 标签**同一口径**）。
+///
+/// 教务的项目名实测形如 `2024科学、技术与方法选修2学分` / `2024学科开放选修课` ——
+/// 直接上屏又长又带年级前缀，胶囊里放不下。归一规则复用的就是 [resolveElectiveRule]：
+/// 命中培养方案 `subCategory` 的取 [canonicalCategoryKey]（`2024公共外语选修课` →
+/// `公共外语课`）、命中通识模块的取模块的 [GeneralEducationModule.label]
+/// （`2024美育选修2学分` → `美育`）；**认不出的要求项原样返回**（不猜、不乱缩写）。
+String creditItemLabel(String requirementTitle) {
+  final rule = resolveElectiveRule(requirementTitle);
+  return switch (rule?.kind) {
+    ElectiveRuleKind.curriculumSubCategory => canonicalCategoryKey(
+      rule!.subCategory!,
+    ),
+    ElectiveRuleKind.generalEducationModule => rule!.module!.label,
+    null => requirementTitle.trim(),
+  };
 }
 
 /// 一门已修课程被分到的去处。
@@ -1029,6 +1064,37 @@ GraduationCreditProgress buildGraduationCreditProgress({
         : '${curriculum.year} · ${curriculum.collegeName} · ${curriculum.majorName}',
     catalogScope: index.scope,
     notes: notes,
+    // 判定器与上面这份结果**同源同一次推算**：选课页拿它给可选课程贴标签，
+    // 于是「标签说顶哪一项」与「缺口卡说那一项还差多少」永远一致。
+    targets: CreditTargetResolver(
+      planByCode: planByCode,
+      planByName: planByName,
+      practiceByCode: practiceByCode,
+      practiceByName: practiceByName,
+      catalogIndex: index,
+      requiredSubCategories: requiredSubCategories,
+      requiredModules: requiredModules,
+      itemOfRule: itemOfRule,
+      itemByTitle: {
+        for (final e in electives) e.title: e,
+      },
+      compulsoryRemaining: compulsoryStates.isEmpty
+          ? 0
+          : (compulsoryRequired - compulsoryEarned) > _eps
+          ? compulsoryRequired - compulsoryEarned
+          : 0,
+      practiceRemaining: practiceStates.isEmpty
+          ? 0
+          : (practiceRequired - practiceEarnedTotal) > _eps
+          ? practiceRequired - practiceEarnedTotal
+          : 0,
+      compulsorySatisfied:
+          compulsoryStates.isNotEmpty &&
+          compulsoryRequired - compulsoryEarned <= _eps,
+      practiceSatisfied:
+          practiceStates.isNotEmpty &&
+          practiceRequired - practiceEarnedTotal <= _eps,
+    ),
   );
 }
 
@@ -1079,6 +1145,184 @@ _Bucket _classify({
   }
 
   return const _Bucket.unmatched(null);
+}
+
+// ─────────────────────────── 可选课程 → 它顶哪一项要求（选课页 B 标签的唯一判据）
+
+/// 一门课「顶哪一项要求」的判定结果种类。
+enum CreditTargetKind {
+  /// 培养方案里的必修课 → 顶必修进度。
+  compulsory,
+
+  /// 培养方案实践环节表里的环节（军训 / 毕业实习…）。
+  practice,
+
+  /// 教务「毕业学分要求」表里的一项（三类专业选修 / 四个通识模块 / …）。
+  requirementItem,
+
+  /// 培养方案里有这门课，但它的课程类别**不对应任何一项被要求的要求项**
+  /// （例如教务要求表里没有「专业任选课」这一项）。
+  noRequirementItem,
+
+  /// 两边都认不出（跨年级 / 外专业的课）—— **不猜**。
+  unknown,
+}
+
+/// 一门可选课程「顶哪一项要求」的判定结果（选课页 B 标签的唯一数据源）。
+class CreditCourseTarget {
+  final CreditTargetKind kind;
+
+  /// 要求项原文（[CreditTargetKind.requirementItem] 时 = 教务表里的项目名）。
+  final String itemTitle;
+
+  /// 该项**是否已修满** —— true 表示选了是溢出，**不能抵扣别项**。
+  final bool itemSatisfied;
+
+  /// 该项还差多少学分（已修满为 0）。
+  final double itemRemaining;
+
+  /// 认不出 / 没有对应要求项时的成因（一句话，上屏用）。
+  final String reason;
+
+  const CreditCourseTarget({
+    required this.kind,
+    this.itemTitle = '',
+    this.itemSatisfied = false,
+    this.itemRemaining = 0,
+    this.reason = '',
+  });
+
+  /// 上屏短名（与缺口明细同一口径）。
+  String get itemLabel => switch (kind) {
+    CreditTargetKind.compulsory => '必修课',
+    CreditTargetKind.practice => '实践环节',
+    CreditTargetKind.requirementItem => creditItemLabel(itemTitle),
+    _ => '',
+  };
+
+  /// 认不认得出来（[CreditTargetKind.unknown] / [CreditTargetKind.noRequirementItem]
+  /// 都归「认不出」这一档 —— 后者的成因会写进 [reason]）。
+  bool get recognized =>
+      kind != CreditTargetKind.unknown &&
+      kind != CreditTargetKind.noRequirementItem;
+}
+
+/// 「一门课顶哪一项要求」的判定器 —— 与 [buildGraduationCreditProgress] 的逐门分类
+/// **同一段代码**（必修 → 实践环节 → [_classify]），由那次推算顺带产出。
+///
+/// 为什么必须从推算里带出来，而不是在选课页另建一套：选课页的标签与毕业学分页的
+/// 缺口必须是**同一次推算、同一份要求表**的产物；另建一套轻则两页口径漂移，重则
+/// 自相矛盾（标签说「顶美育」、缺口卡里美育却已修满）。仓库纪律：同一件事只允许
+/// 一个实现。
+///
+/// ⚠ 由 [buildGraduationCreditProgress] 产出（`GraduationCreditProgress.targets`），
+/// **别在页面里手拼一个**；数据齐不齐由调用方按
+/// `GraduationCreditReport.gap.ready` 先判，不齐就不贴标签。
+class CreditTargetResolver {
+  final Map<String, Course> planByCode;
+  final Map<String, Course> planByName;
+  final Map<String, PracticeStage> practiceByCode;
+  final Map<String, PracticeStage> practiceByName;
+  final GeneralEducationIndex catalogIndex;
+  final Set<String> requiredSubCategories;
+  final Set<GeneralEducationModule> requiredModules;
+
+  /// 规则键（`ElectiveRule.key`）→ 要求项原文。
+  final Map<String, String> itemOfRule;
+
+  /// 要求项原文 → 算好的那一项（取「已修满 / 还差多少」）。
+  final Map<String, CreditProgressItem> itemByTitle;
+
+  final double compulsoryRemaining;
+  final double practiceRemaining;
+  final bool compulsorySatisfied;
+  final bool practiceSatisfied;
+
+  const CreditTargetResolver({
+    required this.planByCode,
+    required this.planByName,
+    required this.practiceByCode,
+    required this.practiceByName,
+    required this.catalogIndex,
+    required this.requiredSubCategories,
+    required this.requiredModules,
+    required this.itemOfRule,
+    required this.itemByTitle,
+    required this.compulsoryRemaining,
+    required this.practiceRemaining,
+    required this.compulsorySatisfied,
+    required this.practiceSatisfied,
+  });
+
+  /// 判定器的依据全不全（培养方案 / 通识课程库 / 教务要求表任一个都没有时返回 false）。
+  bool get usable =>
+      planByCode.isNotEmpty ||
+      planByName.isNotEmpty ||
+      practiceByCode.isNotEmpty ||
+      practiceByName.isNotEmpty ||
+      catalogIndex.scope.sheets.isNotEmpty ||
+      itemByTitle.isNotEmpty;
+
+  /// 判一门课顶哪一项要求；依据不全时返回 null（调用方按「不许贴标签」处理）。
+  CreditCourseTarget? resolve({required String code, required String name}) {
+    if (!usable) return null;
+
+    // ① 培养方案必修课（与 `classifyAll` 的第一条分支同一判据）
+    final plan = planByCode[code] ?? planByName[name];
+    if (plan != null && plan.requirement == CourseRequirement.compulsory) {
+      return CreditCourseTarget(
+        kind: CreditTargetKind.compulsory,
+        itemTitle: '必修课',
+        itemSatisfied: compulsorySatisfied,
+        itemRemaining: compulsoryRemaining,
+      );
+    }
+
+    // ② 实践环节（与 `classifyAll` 的第二条分支同一判据；含「按培养方案课名兜底」）
+    final stage =
+        practiceByCode[code] ??
+        practiceByName[name] ??
+        (plan == null ? null : practiceByName[plan.name]);
+    if (stage != null) {
+      return CreditCourseTarget(
+        kind: CreditTargetKind.practice,
+        itemTitle: '实践环节',
+        itemSatisfied: practiceSatisfied,
+        itemRemaining: practiceRemaining,
+      );
+    }
+
+    // ③ 教务要求表里的某一项（复用同一个 `_classify`，不另写一套规则）
+    final bucket = _classify(
+      course: TakenCourse(code: code, name: name, credit: 0, earned: 0),
+      plan: plan,
+      index: catalogIndex,
+      requiredSubCategories: requiredSubCategories,
+      requiredModules: requiredModules,
+    );
+    final title = bucket.ruleKey == null ? null : itemOfRule[bucket.ruleKey];
+    if (title != null) {
+      final item = itemByTitle[title];
+      return CreditCourseTarget(
+        kind: CreditTargetKind.requirementItem,
+        itemTitle: title,
+        itemSatisfied: item?.satisfied ?? false,
+        itemRemaining: item?.remaining ?? 0,
+      );
+    }
+
+    // ④ 认不出：在培养方案里的，把成因（「培养方案里属 X，要求表没这一项」）照实带上
+    return CreditCourseTarget(
+      kind: plan == null
+          ? CreditTargetKind.unknown
+          : CreditTargetKind.noRequirementItem,
+      reason:
+          bucket.unmatchedReason ??
+          (plan == null
+              ? '既不在本专业培养方案、也不在通识课程库里'
+              : '培养方案里属「${plan.subCategory}」，教务要求表里没有这一项'),
+    );
+  }
 }
 
 /// 某个规则的课程池（培养方案里的门数与学分）；通识模块返回 0。

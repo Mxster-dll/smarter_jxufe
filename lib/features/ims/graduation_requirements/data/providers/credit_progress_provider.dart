@@ -24,6 +24,7 @@ import 'package:smarter_jxufe/features/school_calendar/data/providers/wxcal_prov
 import 'package:smarter_jxufe/features/school_calendar/domain/school_term.dart';
 import 'package:smarter_jxufe/features/ims/graduation_requirements/data/grades_cache_reader.dart';
 import 'package:smarter_jxufe/features/ims/graduation_requirements/data/providers/general_education_catalog_provider.dart';
+import 'package:smarter_jxufe/features/ims/graduation_requirements/domain/credit_gap.dart';
 import 'package:smarter_jxufe/features/ims/graduation_requirements/domain/credit_progress.dart';
 import 'package:smarter_jxufe/features/ims/graduation_requirements/domain/graduation_requirement.dart';
 import 'package:smarter_jxufe/features/ims/graduation_requirements/presentation/graduation_requirements_screen.dart'
@@ -159,6 +160,16 @@ class GraduationCreditReport {
     required this.progress,
     this.requirementsError,
   });
+
+  /// **两页共用的缺口**（毕业学分页顶部合计 + 选课页顶部卡 + 逐门标签的闸门）。
+  ///
+  /// 唯一实现 = `domain/credit_gap.dart` 的 [buildCreditGap]；两个页面都从这个
+  /// provider 的同一份报告上取，因此显示的「还差 X 学分」**逐字相等**
+  /// （仓库纪律：同一件事只允许一个实现 —— 守卫 `test/selection_credit_gap_test.dart`）。
+  CreditGap get gap => buildCreditGap(
+    progress,
+    requirementsError: requirementsError != null,
+  );
 }
 
 /// 毕业学分进度（页面唯一取数口）。

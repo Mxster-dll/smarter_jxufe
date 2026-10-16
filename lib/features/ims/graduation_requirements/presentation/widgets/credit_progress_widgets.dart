@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 
 import 'package:smarter_jxufe/design/breakpoints.dart';
 import 'package:smarter_jxufe/design/fluent/fluent.dart';
+import 'package:smarter_jxufe/features/ims/graduation_requirements/domain/credit_gap.dart';
 import 'package:smarter_jxufe/features/ims/graduation_requirements/domain/credit_progress.dart';
 
 /// 学分文本：整数不留小数位，非整数保留必要位数（2.00 → 「2」，1.25 → 「1.25」）。
@@ -19,6 +20,74 @@ import 'package:smarter_jxufe/features/ims/graduation_requirements/domain/credit
 /// 实现已上收到 `domain/credit_progress.dart` 的 [creditTextOf]（挂科分值也要用
 /// 同一套取整规则），这里只留一个名字给页面用。
 String creditText(double value) => creditTextOf(value);
+
+/// 顶部「毕业还差合计」行 —— 与选课页顶部那张卡**同一个数**（[CreditGap] 唯一实现）。
+///
+/// 加它的理由（2026-10-11）：本页从前只有必修 / 选修 / 实践三段各自的「还差」，
+/// **从来没有一个合计**；而选课页顶部的主句正是那个合计。两页要「逐字相等」，
+/// 就得有一处把合计印出来 —— 印在这里，`还差 X 学分` 与选课页同一个函数产出。
+///
+/// ⚠ 算不出来时（[CreditGap.totalText] 会自动换成缺依据的说明）印的是说明而不是
+/// 数字 —— **不许把「没取到」显示成「没有缺口」**。
+class CreditGapTotalRow extends StatelessWidget {
+  const CreditGapTotalRow({super.key, required this.gap});
+
+  final CreditGap gap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = fluent(context);
+    final ready = gap.ready;
+    final satisfied = gap.satisfied;
+    return FluentCard(
+      padding: const EdgeInsets.all(FluentSpacing.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                ready
+                    ? (satisfied
+                          ? Icons.verified_outlined
+                          : Icons.flag_outlined)
+                    : Icons.error_outline,
+                size: 18,
+                color: ready
+                    ? (satisfied ? p.success : p.accent)
+                    : p.critical,
+              ),
+              const SizedBox(width: FluentSpacing.sm),
+              Expanded(
+                child: Text(
+                  '毕业还差合计',
+                  style: FluentType.caption.copyWith(color: p.textTertiary),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: FluentSpacing.xs),
+          Text(
+            gap.totalText,
+            style: FluentType.title.copyWith(
+              color: ready
+                  ? (satisfied ? p.success : p.accent)
+                  : p.textSecondary,
+            ),
+          ),
+          const SizedBox(height: FluentSpacing.xs),
+          Text(
+            ready
+                ? '必修 + 选修各项 + 实践环节（各项溢出互不抵扣）· '
+                      '与「选课」页顶部同一个数'
+                : '补齐上面缺的数据后重试，这里才会给出合计',
+            style: FluentType.caption.copyWith(color: p.textTertiary),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 /// 挂科警示条：有挂科记录时顶在最上面。
 ///
@@ -117,7 +186,7 @@ class CreditOverviewCards extends StatelessWidget {
         text: c.available
             ? (c.satisfied
                   ? '必修课已全部修完'
-                  : '还差 ${creditText(c.remaining)} 学分')
+                  : creditGapText(c.remaining))
             : '需要先取到本专业培养方案',
       ),
     );
@@ -152,7 +221,7 @@ class CreditOverviewCards extends StatelessWidget {
         text: progress.hasElectives
             ? (progress.electiveRemaining <= 0
                   ? '选修要求已全部满足'
-                  : '还差 ${creditText(progress.electiveRemaining)} 学分')
+                  : creditGapText(progress.electiveRemaining))
             : '需要教务会话',
       ),
     );
@@ -175,7 +244,7 @@ class CreditOverviewCards extends StatelessWidget {
         text: pr.available
             ? (pr.satisfied
                   ? '实践环节已全部修完'
-                  : '还差 ${creditText(pr.remaining)} 学分')
+                  : creditGapText(pr.remaining))
             : '军训 / 毕业实习这类环节需要实践环节表',
       ),
     );
@@ -393,9 +462,7 @@ class _CompulsoryProgressCardState extends State<CompulsoryProgressCard> {
                       ),
                     ),
                     Text(
-                      c.satisfied
-                          ? '已修完'
-                          : '还差 ${creditText(c.remaining)} 学分',
+                      c.satisfied ? '已修完' : creditGapText(c.remaining),
                       style: FluentType.bodyStrong.copyWith(
                         color: c.satisfied ? p.success : p.accent,
                       ),
@@ -450,9 +517,9 @@ class _CompulsoryProgressCardState extends State<CompulsoryProgressCard> {
                     onPressed: () => setState(() => _expanded = !_expanded),
                   ),
                   Text(
-                    '还差 ${creditText(
+                    creditGapText(
                       pending.fold<double>(0, (s, e) => s + e.credit),
-                    )} 学分',
+                    ),
                     style: FluentType.caption.copyWith(color: p.textTertiary),
                   ),
                 ],
@@ -535,7 +602,7 @@ class ElectiveProgressRow extends StatelessWidget {
                 top: '${creditText(item.counted)} / ${creditText(item.required)}',
                 bottom: item.satisfied
                     ? '已满足'
-                    : '还差 ${creditText(item.remaining)}',
+                    : creditGapText(item.remaining),
                 bottomColor: tone,
               ),
             ],
@@ -647,9 +714,7 @@ class PracticeProgressCard extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      pr.satisfied
-                          ? '已修完'
-                          : '还差 ${creditText(pr.remaining)} 学分',
+                      pr.satisfied ? '已修完' : creditGapText(pr.remaining),
                       style: FluentType.bodyStrong.copyWith(
                         color: pr.satisfied ? p.success : p.accent,
                       ),
