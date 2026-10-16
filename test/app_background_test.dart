@@ -804,6 +804,44 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('★ 取消 / 拿不到路径时**要有一句提示**（不许静默什么都不做）', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(900, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      // 2026-10-11 真机踩过：静默返回时用户看到的就是「背景图没生效」——
+      // 盘上那个 box 一直 0 字节，谁都看不出路径从没进过 store。
+      await tester.pumpWidget(
+        _settingsHost(theme: appLightTheme, picker: _FakePicker(null)),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('appBackgroundPick')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('没有拿到图片路径'), findsOneWidget);
+      expect(_storeOf(tester).appImagePath, isNull);
+    });
+
+    testWidgets('★ 选了图但文件读不到 → 那一行标出来（不是静默不画）', (tester) async {
+      tester.view.physicalSize = const Size(900, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final store = _MemoryBackgroundStore();
+      await store.saveAppImage(r'C:\pics\不存在的图.png');
+      await tester.pumpWidget(
+        _settingsHost(
+          theme: appLightTheme,
+          background: store,
+          picker: _FakePicker(null),
+        ),
+      );
+      await tester.pump();
+      final value = tester.widget<Text>(
+        find.byKey(const Key('appBackgroundValue')),
+      );
+      expect(value.data, contains('读不到这个文件'));
+    });
+
     testWidgets('滑杆读数 = 当前档（深色下读的是深色那一档）', (tester) async {
       tester.view.physicalSize = const Size(900, 2000);
       tester.view.devicePixelRatio = 1;

@@ -6,6 +6,8 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
@@ -467,6 +469,10 @@ class SettingsAppearanceCard extends ConsumerWidget {
     required VoidCallback onClear,
   }) {
     final chosen = (path ?? '').isNotEmpty;
+    // ⚠ 「选过一张图但读不到」要**说出来**（2026-10-11 真机踩过）：文件被移走 / 删掉，
+    // 或者进程本身没权限读那个目录时，背景层只会**静默不画** —— 用户看到的是
+    // 「背景图没生效」，而界面上一个字都没有。这里用一个 stat 把它标出来。
+    final unreadable = chosen && !File(path!).existsSync();
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: Column(
@@ -509,13 +515,19 @@ class SettingsAppearanceCard extends ConsumerWidget {
           const SizedBox(height: 2),
           Text(
             // 只显示文件名：整条本机路径又长又含用户名（隐私），要全路径可看提示。
-            chosen ? '当前：${p.basename(path!)}' : '当前：未设置',
+            chosen
+                ? '当前：${p.basename(path!)}${
+                    unreadable ? '  ⚠ 读不到这个文件' : ''
+                  }'
+                : '当前：未设置',
             key: valueKey,
             style: TextStyle(
               fontSize: 12.5,
               height: 1.3,
               fontWeight: chosen ? FontWeight.w600 : FontWeight.w400,
-              color: chosen ? fp(context).cardAccent : scheme.onSurfaceVariant,
+              color: unreadable
+                  ? scheme.error
+                  : (chosen ? fp(context).cardAccent : scheme.onSurfaceVariant),
             ),
           ),
         ],
@@ -614,7 +626,13 @@ class SettingsAppearanceCard extends ConsumerWidget {
     );
   }
 
-  /// 选一张背景图并落盘（取消 → 什么都不做；失败 → 提示一句，绝不改已有值）。
+  /// 选一张背景图并落盘（取消 → **给一句提示**；失败 → 提示原因，绝不改已有值）。
+  ///
+  /// ⚠ 「取消」也要说话（2026-10-11 真机踩过）：从前这里是 `if (path == null) return;`
+  /// 的**静默返回** —— 文件对话框没弹出 / 弹出后被取消 / 平台选择器不可用时，
+  /// 界面**一个字都没有**，用户看到的就是「背景图没生效」（查了半天才发现盘上那个
+  /// box 一直是 0 字节 = 路径从没进过 store）。提示本身也是这两类故障的分界线：
+  /// 点完**有**这句 = 选择器返回了空；点完**什么都没有** = 点没走到这里。
   Future<void> _pickBackground(
     BuildContext context,
     WidgetRef ref, {
@@ -633,7 +651,16 @@ class SettingsAppearanceCard extends ConsumerWidget {
         ..showSnackBar(SnackBar(content: Text('选择图片失败：$error')));
       return;
     }
-    if (path == null) return;
+    if (path == null) {
+      messenger
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('没有拿到图片路径（对话框被取消，或系统选择器不可用）'),
+          ),
+        );
+      return;
+    }
     if (splash) {
       await store.saveSplashImage(path);
     } else {
