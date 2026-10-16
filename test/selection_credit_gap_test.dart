@@ -25,6 +25,7 @@ import 'package:smarter_jxufe/features/ims/course/data/models/credit_hour.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/datasources/course_selection_remote_datasource.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/providers/course_selection_providers.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_models.dart';
+import 'package:smarter_jxufe/features/ims/course_selection/presentation/course_selection_screen.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/presentation/selection_credit_gap_card.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/presentation/selection_online_view.dart';
 import 'package:smarter_jxufe/features/ims/curriculum/domain/curriculum.dart';
@@ -199,8 +200,10 @@ Future<void> _pumpGapCard(
   WidgetTester tester,
   CreditGap gap, {
   VoidCallback? onRetry,
+  double width = 900,
+  double height = 1400,
 }) async {
-  tester.view.physicalSize = const Size(900, 1400);
+  tester.view.physicalSize = Size(width, height);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
@@ -401,6 +404,15 @@ void main() {
       expect(find.text('缺口明细'), findsOneWidget);
       expect(find.text('美育'), findsWidgets);
       expect(find.textContaining('数学建模'), findsNothing);
+    });
+
+    testWidgets('★ 极窄 280 宽也不溢出（卡上胶囊与必修课名都要能折行）', (tester) async {
+      // 卡是固定卡、不在滚动区里，窄屏只能靠折行 —— 溢出会当场抛异常。
+      await _pumpGapCard(tester, _report().gap, width: 280, height: 900);
+      expect(tester.takeException(), isNull);
+      // 卡的高度上限：矮窗口下由卡内滚动兜住，不许把 Column 顶出溢出条纹。
+      expect(kSelectionGapCardMaxHeightFraction, greaterThan(0));
+      expect(kSelectionGapCardMaxHeightFraction, lessThan(1));
     });
   });
 

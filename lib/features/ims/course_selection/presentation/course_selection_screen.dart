@@ -107,9 +107,21 @@ class _CourseSelectionScreenState extends ConsumerState<CourseSelectionScreen>
             padding: EdgeInsets.zero,
           ),
           // A 卡：**固定**在页签上方（两个 Tab 都在），不随页签内容滚动。
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
-            child: _creditGapCard(reportAsync),
+          //
+          // ⚠ 固定卡必须**有界**：它不在滚动区里，卡再高也只能把 `Column` 顶出
+          // 溢出条纹（桌面把窗口压矮时真的会撞上）。所以卡内自己滚动，上限 =
+          // [kSelectionGapCardMaxHeightFraction] × 可用高度 —— 正常窗口根本用不到
+          // 这个上限（卡的实际高度约 200~280），矮窗口则由卡内滚动兜住。
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight:
+                  MediaQuery.sizeOf(context).height *
+                  kSelectionGapCardMaxHeightFraction,
+            ),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+              child: _creditGapCard(reportAsync),
+            ),
           ),
           Expanded(
             child: TabBarView(
@@ -223,3 +235,11 @@ class _CourseSelectionScreenState extends ConsumerState<CourseSelectionScreen>
 }
 
 enum _SelectionMore { timetable, expand, cancelled }
+
+/// 顶部**固定**缺口卡的高度上限（可用高度的占比）。
+///
+/// 为什么要有它：A 卡在 `TabBarView` **之外**（两个 Tab 都要看见），所以它不在滚动区里
+/// —— 没有上限时，窗口一矮（桌面把高度压到 300 上下）卡就会把 `Column` 顶出溢出条纹。
+/// 上限取 0.45 是「够放一句主句 + 一行胶囊 + 一行必修课名」与「给页签留一半」的折中；
+/// 正常窗口（600 以上）卡只有 200~280 高，**碰不到这个上限**。
+const double kSelectionGapCardMaxHeightFraction = 0.45;
