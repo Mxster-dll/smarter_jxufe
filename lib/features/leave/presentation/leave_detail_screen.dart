@@ -7,6 +7,7 @@ import 'package:smarter_jxufe/design/section_title.dart';
 import 'package:smarter_jxufe/features/leave/data/providers/leave_providers.dart';
 import 'package:smarter_jxufe/features/leave/domain/leave_models.dart';
 import 'package:smarter_jxufe/features/leave/presentation/leave_process_lineage.dart';
+import 'package:smarter_jxufe/features/leave/presentation/leave_proof_screen.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 
 /// 请假单详情（只读）：基本信息 + 审批时间线。
@@ -73,6 +74,20 @@ class LeaveDetailScreen extends ConsumerWidget {
               ],
               data: (bundle) => [
                 _buildInfoCard(context, scheme, bundle.info),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    key: const Key('leaveProofOpen'),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => LeaveProofScreen(bundle: bundle),
+                      ),
+                    ),
+                    icon: const Icon(Icons.verified_outlined),
+                    label: const Text('查看请假证明'),
+                  ),
+                ),
                 if (bundle.info.reason.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   _buildReasonCard(context, scheme, bundle.info),

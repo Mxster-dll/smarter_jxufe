@@ -15,6 +15,7 @@ import 'package:smarter_jxufe/features/leave/domain/leave_application.dart';
 import 'package:smarter_jxufe/features/leave/domain/leave_models.dart';
 import 'package:smarter_jxufe/features/leave/presentation/leave_date_range_dialog.dart';
 import 'package:smarter_jxufe/features/leave/presentation/leave_process_lineage.dart';
+import 'package:smarter_jxufe/features/leave/presentation/leave_proof_screen.dart';
 
 class _QueueAdapter implements HttpClientAdapter {
   _QueueAdapter(this.responses);
@@ -582,6 +583,72 @@ void main() {
     final compressed = await compressLeaveMaterial(source, maxBytes: 120000);
     expect(compressed.bytes.length, lessThanOrEqualTo(120000));
     expect(compressed.extension, 'jpg');
+  });
+
+  group('请假证明', () {
+    testWidgets('证明卡展示校方流程数据并明确非盖章证明', (tester) async {
+      final bundle = LeaveDetailBundle(
+        info: const LeaveDetailInfo(
+          instanceId: 'leave-instance-001',
+          statusName: '待审核',
+          leaveType: '事假',
+          reason: '示例事由',
+          leaveStart: '2026-01-01',
+          leaveEnd: '2026-01-02',
+          leaveDays: '2',
+          appliedByName: '同学甲',
+          appliedByUsername: '2202500001',
+          deptName: '示例学院',
+          className: '示例班',
+          buildingDormitory: '示例宿舍',
+          leaveNanchang: '否',
+          classHours: '',
+          myPhone: '13800000001',
+          parentPhone: '父亲 13800000002',
+          leaveFile: '',
+          applyDate: '2026年01月01日',
+          sex: '男',
+        ),
+        approvals: [
+          LeaveApprovalStep(
+            actName: '学生申请请假',
+            sequenceName: '交班主任审核',
+            comment: '提交申请',
+            assignName: '同学甲',
+            assignDept: '示例学院',
+            operTime: DateTime(2026, 1, 1),
+          ),
+        ],
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(child: LeaveProofCard(bundle: bundle)),
+          ),
+        ),
+      );
+
+      expect(find.text('请假证明'), findsOneWidget);
+      expect(find.text('同学甲（2202500001）'), findsOneWidget);
+      expect(find.text('2026-01-01 至 2026-01-02'), findsOneWidget);
+      expect(find.textContaining('不替代学校或学院出具的盖章证明'), findsOneWidget);
+    });
+
+    test('证明页同时提供查看、分享和导出接线', () {
+      final proof = File(
+        'lib/features/leave/presentation/leave_proof_screen.dart',
+      ).readAsStringSync();
+      final detail = File(
+        'lib/features/leave/presentation/leave_detail_screen.dart',
+      ).readAsStringSync();
+      expect(detail, contains("Key('leaveProofOpen')"));
+      expect(proof, contains("Key('leaveProofShare')"));
+      expect(proof, contains("Key('leaveProofExport')"));
+      expect(proof, contains('RepaintBoundary('));
+      expect(proof, contains('ui.ImageByteFormat.png'));
+      expect(proof, contains('FileShare.shareBytes('));
+      expect(proof, contains('FilePicker.saveFile('));
+    });
   });
 
   test('页面源码保留二次确认、单飞和结果未知锁定', () {
