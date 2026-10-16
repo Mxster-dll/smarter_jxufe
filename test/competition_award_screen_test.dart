@@ -172,6 +172,8 @@ CompetitionAwardRecord _record({
   String tier = '第一等次',
   AwardScope scope = AwardScope.national,
   DateTime? date,
+  bool isTeam = false,
+  int teamSize = 1,
 }) => CompetitionAwardRecord(
   id: id,
   competitionName: name,
@@ -179,6 +181,8 @@ CompetitionAwardRecord _record({
   tierLabel: tier,
   scope: scope,
   date: date,
+  isTeam: isTeam,
+  teamSize: teamSize,
 );
 
 /// 材料库夹具：一条学科竞赛证明材料。
@@ -819,6 +823,141 @@ void main() {
     expect(find.byKey(const Key('coefFactorError')), findsOneWidget);
     final save = tester.widget<FilledButton>(find.byKey(const Key('coefSave')));
     expect(save.onPressed, isNull);
+  });
+
+  // ---------------------------------------------------------------- 团体赛
+  // 用户 2026-10-11 拍板：两个值手填；奖金 = 团队总额 ÷ 人数 = 你个人到手；
+  // ⚠ 红线 = ÷ 人数只发生在最后一步（先算团队总额、再用团队总额比「取最高」）。
+
+  testWidgets('团体赛：弹层开开关 + 步进人数，预览同时给两个数', (tester) async {
+    final store = await pumpPage(tester);
+
+    await _tap(tester, find.byKey(const Key('awardAddRecord')));
+    expect(find.byKey(const Key('awardTeamSwitch')), findsOneWidget);
+    // 没开团体赛时不出现人数步进器（不做自动识别、也不打扰个人赛）。
+    expect(find.byKey(const Key('awardTeamSizeValue')), findsNothing);
+
+    await tester.enterText(
+      find.byKey(const Key('awardNameField')),
+      '中国国际大学生创新大赛',
+    );
+    await _settle(tester);
+    await _tap(tester, find.byKey(const Key('awardClassChip-i')));
+    await _tap(tester, find.byKey(const Key('awardTierChip-一等奖（银奖）')));
+    expect(find.text('预计奖励：2 万元'), findsOneWidget);
+
+    await _tap(tester, find.byKey(const Key('awardTeamSwitch')));
+    expect(find.byKey(const Key('awardTeamSizeValue')), findsOneWidget);
+    expect(find.text('预计奖励：2 万元'), findsOneWidget, reason: '1 人 = 个人赛');
+
+    await _tap(tester, find.byKey(const Key('awardTeamSizePlus')));
+    await _tap(tester, find.byKey(const Key('awardTeamSizePlus')));
+    expect(
+      tester.widget<Text>(find.byKey(const Key('awardTeamSizeValue'))).data,
+      '3',
+    );
+    // 验收 1：两个数一起给。
+    expect(
+      find.textContaining('团队 2 万元 · 你个人约 0.67 万元'),
+      findsOneWidget,
+    );
+    // 原文里唯一真正与团体有关的操作性规定。
+    expect(find.byKey(const Key('awardTeamLeadNotice')), findsOneWidget);
+    expect(find.textContaining('以第一负责人名义申报'), findsWidgets);
+
+    await _tap(tester, find.text('保存'));
+    expect(store.records.single.isTeam, isTrue);
+    expect(store.records.single.teamSize, 3);
+    expect(store.records.single.effectiveTeamSize, 3);
+  });
+
+  testWidgets('团体赛记录：卡片同时给两个数 + 第一负责人注记，合计可切人均 / 团队全额', (
+    tester,
+  ) async {
+    await pumpPage(
+      tester,
+      records: [
+        _record(
+          id: 't1',
+          klass: CompetitionClass.ii,
+          name: '全国大学生数学建模竞赛',
+          tier: '第一等次', // 6000
+          date: DateTime(2026, 5, 1),
+          isTeam: true,
+          teamSize: 3,
+        ),
+      ],
+    );
+
+    // 记录卡：两个数都在，并说清进合计的是哪个口径。
+    expect(find.byKey(const Key('awardTeamSplit-t1')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('awardTeamSplit-t1'))).data,
+      '团队 6000 元 · 你个人约 2000 元',
+    );
+    expect(find.byKey(const Key('awardLeadNote-t1')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('awardAmountBasis-t1'))).data,
+      '你个人到手',
+    );
+    // 默认按人均 → 合计 = 2000。
+    expect(_total(tester), '2000 元');
+    expect(
+      tester
+          .widget<Text>(find.byKey(const Key('awardTeamTotalNote')))
+          .data,
+      '团队总额共 6000 元 · 你个人到手共 2000 元',
+    );
+
+    // 切「按团队全额」→ 合计变 6000，但计入的还是同一条（开关不改判定）。
+    await _tap(tester, find.byKey(const Key('awardTeamBasis-teamTotal')));
+    expect(_total(tester), '6000 元');
+    expect(
+      tester.widget<Text>(find.byKey(const Key('awardAmountBasis-t1'))).data,
+      '团队全额',
+    );
+    expect(find.text('计入 1 条 · 未计入 0 条'), findsOneWidget);
+
+    await _tap(tester, find.byKey(const Key('awardTeamBasis-perPerson')));
+    expect(_total(tester), '2000 元');
+  });
+
+  testWidgets('★ 头号回归（页面级）：3 人团队 6000 与 1 人 5000 并存 → 计入团队那条', (
+    tester,
+  ) async {
+    await pumpPage(
+      tester,
+      records: [
+        _record(
+          id: 'team',
+          klass: CompetitionClass.ii,
+          name: '中国国际大学生创新大赛',
+          tier: '第一等次', // 6000
+          date: DateTime(2026, 5, 1),
+          isTeam: true,
+          teamSize: 3,
+        ),
+        _record(
+          id: 'solo',
+          klass: CompetitionClass.i,
+          name: '中国国际大学生创新大赛',
+          tier: '三等奖', // 5000，同年同赛事 → 被第十条「取最高」比下去
+          date: DateTime(2026, 9, 1),
+        ),
+      ],
+    );
+
+    // 比的是团队总额（6000 > 5000）→ 团队那条计入、个人那条变暗。
+    expect(find.byKey(const Key('awardRecordTile-team')), findsOneWidget);
+    expect(_dim(tester, 'team'), 1.0);
+    expect(_dim(tester, 'solo'), kAwardDimOpacity);
+    expect(find.text('计入 1 条 · 未计入 1 条'), findsOneWidget);
+    expect(_total(tester), '2000 元', reason: '按人均 = 6000/3');
+    // 切到团队全额，计入的仍是团队那条（先除再比就会反过来，这是红线）。
+    await _tap(tester, find.byKey(const Key('awardTeamBasis-teamTotal')));
+    expect(_total(tester), '6000 元');
+    expect(_dim(tester, 'team'), 1.0);
+    expect(_dim(tester, 'solo'), kAwardDimOpacity);
   });
 
   test('源码守卫：走 paneAppBar + PageAutoRefresher，且不硬编码颜色', () {

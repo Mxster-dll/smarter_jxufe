@@ -6,10 +6,23 @@
 /// [adjustment] 对应办法第九条的两个折减口径（原话）：
 /// - 「中国国际大学生创新大赛国际项目按标准的 70% 奖励」；
 /// - 「挑战杯主体赛道外的其他赛道项目获奖按Ⅱ类竞赛标准奖励」。
+///
+/// 2026-10-11 加 [isTeam] / [teamSize]（**手填**，不自动识别）：
+/// 原文里唯一真正与团体有关的操作性规定是第九条注（3）「**团队以表彰证书刊印的
+/// 第一负责人为主**，第一负责人所在的学院负责奖励申报」→ 记录上要标一句
+/// [kAwardTeamLeadNote]。奖金怎么算见 `award_calc.dart` 的**红线**：
+/// 先按办法算**团队总额** → 用团队总额跑第十条 / 第九条注的「取最高」 →
+/// **最后一步**才 ÷ 人数。`teamSize == 1`（开关开着也一样）等价个人赛。
 library;
+
+import 'package:smarter_jxufe/shared/domain/team_size.dart';
 
 import 'competition_catalog.dart';
 import 'award_standard.dart';
+
+/// 团体赛记录上的那句注记 —— 原文里唯一真正与团体有关的操作性规定
+/// （r01a 第九条注（3））。页面上照原样标出，不在这里改写口径。
+const String kAwardTeamLeadNote = '以第一负责人名义申报（第九条注（3））';
 
 /// 奖励折减 / 改口径方式（见文件头）。
 enum AwardAdjustment {
@@ -53,6 +66,17 @@ class CompetitionAwardRecord {
 
   final AwardAdjustment adjustment;
 
+  /// 是否团体赛（**手填开关**，默认个人）。
+  ///
+  /// 原文没有「团体另算一套钱」的条款，所以它**不改奖励标准**，只决定
+  /// 「团队总额要不要 ÷ 人数给你个人到手」以及记录上要不要标
+  /// [kAwardTeamLeadNote]。
+  final bool isTeam;
+
+  /// 团队人数（手填，默认 1）。越界（0 / 负数 / 超大）经 [effectiveTeamSize]
+  /// 一律回落 1 —— 旧数据缺这个键也是这条路径。
+  final int teamSize;
+
   /// 目录版本（登记时的出处，如 `2025-2026 年`）。
   final String? edition;
 
@@ -67,9 +91,19 @@ class CompetitionAwardRecord {
     this.date,
     this.hasSpecialTier = false,
     this.adjustment = AwardAdjustment.none,
+    this.isTeam = false,
+    this.teamSize = kMinTeamSize,
     this.edition,
     this.note,
   });
+
+  /// 生效的团队人数：**只有团体赛才看人数**（个人赛恒为 1），越界一律回落 1。
+  int get effectiveTeamSize => isTeam ? clampTeamSize(teamSize) : kMinTeamSize;
+
+  /// 是否要在界面上按「团队总额 ÷ 人数」展示。
+  ///
+  /// `teamSize == 1` 时**等价个人赛** —— 开关开着也不出现「÷1」的噪音。
+  bool get showsTeamSplit => effectiveTeamSize > kMinTeamSize;
 
   CompetitionAwardRecord copyWith({
     String? competitionName,
@@ -80,6 +114,8 @@ class CompetitionAwardRecord {
     bool clearDate = false,
     bool? hasSpecialTier,
     AwardAdjustment? adjustment,
+    bool? isTeam,
+    int? teamSize,
     String? edition,
     String? note,
   }) => CompetitionAwardRecord(
@@ -91,6 +127,8 @@ class CompetitionAwardRecord {
     date: clearDate ? null : (date ?? this.date),
     hasSpecialTier: hasSpecialTier ?? this.hasSpecialTier,
     adjustment: adjustment ?? this.adjustment,
+    isTeam: isTeam ?? this.isTeam,
+    teamSize: teamSize ?? this.teamSize,
     edition: edition ?? this.edition,
     note: note ?? this.note,
   );
@@ -104,6 +142,8 @@ class CompetitionAwardRecord {
     if (date != null) 'date': date!.toIso8601String(),
     'hasSpecialTier': hasSpecialTier,
     'adjustment': adjustment.name,
+    'isTeam': isTeam,
+    'teamSize': teamSize,
     if (edition != null) 'edition': edition,
     if (note != null && note!.isNotEmpty) 'note': note,
   };
@@ -143,6 +183,10 @@ class CompetitionAwardRecord {
       date: dateRaw is String ? DateTime.tryParse(dateRaw) : null,
       hasSpecialTier: raw['hasSpecialTier'] == true,
       adjustment: AwardAdjustment.parse(raw['adjustment']),
+      // 旧数据容错：改造前存下的记录**没有这两个键** → 非团体 / 1 人；
+      // 人数越界（0 / 负数 / 超大）同样回落 1（`clampTeamSize`）。
+      isTeam: raw['isTeam'] == true,
+      teamSize: clampTeamSize(raw['teamSize']),
       edition: edition is String && edition.isNotEmpty ? edition : null,
       note: note is String && note.isNotEmpty ? note : null,
     );
@@ -153,6 +197,7 @@ class CompetitionAwardRecord {
     final parts = <String>[
       if (tierLabel.isNotEmpty) tierLabel,
       scope.label,
+      if (showsTeamSplit) '团体 $effectiveTeamSize 人',
       if (date != null) fmtAwardDate(date!),
       if (adjustment != AwardAdjustment.none) adjustment.label,
     ];

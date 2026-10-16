@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smarter_jxufe/features/competition_award/data/award_standard_parser.dart';
 import 'package:smarter_jxufe/features/competition_award/domain/award_calc.dart';
+import 'package:smarter_jxufe/features/competition_award/domain/award_coefficient.dart';
 import 'package:smarter_jxufe/features/competition_award/domain/award_record.dart';
 import 'package:smarter_jxufe/features/competition_award/domain/award_standard.dart';
 import 'package:smarter_jxufe/features/competition_award/domain/competition_catalog.dart';
@@ -15,6 +16,7 @@ import 'package:smarter_jxufe/features/recommendation/data/bonus_catalog_parser.
 import 'package:smarter_jxufe/features/recommendation/domain/bonus_catalog.dart';
 import 'package:smarter_jxufe/features/recommendation/domain/recommendation_calc.dart';
 import 'package:smarter_jxufe/features/recommendation/domain/recommendation_item.dart';
+import 'package:smarter_jxufe/shared/domain/team_size.dart';
 
 String _asset(String name) => File('assets/rules/text/$name').readAsStringSync();
 
@@ -27,6 +29,8 @@ RecommendationBonusItem _item({
   required String label,
   String? tier,
   int? rank,
+  bool isTeam = false,
+  int teamSize = 1,
   DateTime? date,
   String id = 'x',
 }) => RecommendationBonusItem(
@@ -36,6 +40,8 @@ RecommendationBonusItem _item({
   optionLabel: label,
   tierLabel: tier,
   rank: rank,
+  isTeam: isTeam,
+  teamSize: teamSize,
   awardDate: date,
 );
 
@@ -47,6 +53,8 @@ CompetitionAwardRecord _record({
   DateTime? date,
   bool special = false,
   AwardAdjustment adjustment = AwardAdjustment.none,
+  bool isTeam = false,
+  int teamSize = 1,
   String id = 'r',
 }) => CompetitionAwardRecord(
   id: id,
@@ -57,6 +65,8 @@ CompetitionAwardRecord _record({
   date: date,
   hasSpecialTier: special,
   adjustment: adjustment,
+  isTeam: isTeam,
+  teamSize: teamSize,
 );
 
 void main() {
@@ -588,6 +598,234 @@ void main() {
       expect(fmtAwardAmount(10000), '1 万元');
       expect(fmtAwardAmount(32000), '3.2 万元');
       expect(fmtAwardAmount(42000), '4.2 万元');
+    });
+  });
+
+  // ─────────────────────────────────────────────────────────── 团体赛（2026-10-11）
+  //
+  // 用户拍板：两个值**手填**（不自动识别）；奖金 = 团队总额 ÷ 人数 = 你个人到手；
+  // ⚠⚠ 红线 = **÷ 人数只发生在最后一步**（先按办法算团队总额 → 用团队总额跑第十条
+  // 与第九条注的「取最高」→ 最后才除）。本组用例就是钉这条线的。
+  group('竞赛奖励：团体赛', () {
+    late AwardStandard standard;
+    setUpAll(() => standard = _standard());
+
+    CompetitionAwardRecord teamRecord({
+      required String id,
+      required String name,
+      required String tier,
+      CompetitionClass klass = CompetitionClass.ii,
+      int teamSize = 3,
+      DateTime? date,
+    }) => _record(
+      id: id,
+      klass: klass,
+      name: name,
+      tier: tier,
+      date: date ?? DateTime(2026, 5, 1),
+      isTeam: true,
+      teamSize: teamSize,
+    );
+
+    test('验收 1：团体赛 3 人 Ⅰ类国赛一等奖 → 团队 2 万元 · 你个人约 0.67 万元', () {
+      final outcome = competitionAwardOutcomeOf(
+        records: [
+          _record(
+            klass: CompetitionClass.i,
+            name: '中国国际大学生创新大赛',
+            tier: '一等奖（银奖）', // 2 万
+            date: DateTime(2026, 5, 1),
+            isTeam: true,
+            teamSize: 3,
+          ),
+        ],
+        standard: standard,
+      );
+
+      final item = outcome.items.single;
+      expect(item.teamTotal, 20000, reason: '先按办法算的是**团队总额**');
+      expect(item.personalAmount, closeTo(20000 / 3, 1e-6));
+      expect(item.isTeam, isTrue);
+      expect(item.teamSize, 3);
+      // **两个数都要给**（只给个人到手会让人以为奖金缩水）。
+      expect(
+        fmtAwardTeamSplit(item.teamTotal, item.teamSize),
+        '团队 2 万元 · 你个人约 0.67 万元',
+      );
+      // 默认按人均 → 合计 = 个人到手；两个口径的合计都备着。
+      expect(outcome.total, closeTo(20000 / 3, 1e-6));
+      expect(outcome.teamTotalSum, 20000);
+      expect(outcome.personalTotalSum, closeTo(20000 / 3, 1e-6));
+      expect(outcome.teamRecordCount, 1);
+      expect(outcome.hasTeamRecords, isTrue);
+      expect(outcome.divideTeamSize, isTrue, reason: '默认按人均');
+      expect(outcome.appliedRules.any((r) => r.contains('第一负责人')), isTrue);
+    });
+
+    test('★ 头号回归：3 人团队 6000 与 1 人 5000 并存时，计入的是团队那条', () {
+      // 同一年度同一竞赛（第十条按「竞赛名@年份」归并）：团队那条 Ⅱ类国赛一等次
+      // 6000（3 人），个人那条 Ⅰ类国赛三等奖 5000。
+      // 比的是**团队总额** → 6000 > 5000 → 团队那条计入。
+      // 若先除再比：6000/3 = 2000 < 5000 → 会错误地留下个人那条（这正是红线要拦的）。
+      List<CompetitionAwardRecord> records() => [
+        teamRecord(id: 'team', name: '中国国际大学生创新大赛', tier: '第一等次'),
+        _record(
+          id: 'solo',
+          klass: CompetitionClass.i,
+          name: '中国国际大学生创新大赛',
+          tier: '三等奖', // 5000
+          date: DateTime(2026, 9, 1), // 同年 → 进第十条同一组
+        ),
+      ];
+
+      final perPerson = competitionAwardOutcomeOf(
+        records: records(),
+        standard: standard,
+      );
+      final team = perPerson.items.firstWhere((i) => i.record.id == 'team');
+      final solo = perPerson.items.firstWhere((i) => i.record.id == 'solo');
+      expect(team.counted, isTrue, reason: '团队总额 6000 才是更高的那一笔');
+      expect(team.teamTotal, 6000);
+      expect(solo.counted, isFalse);
+      expect(solo.suppressed, isTrue, reason: '被第十条取最高挤掉');
+      expect(perPerson.total, closeTo(2000, 1e-6), reason: '默认按人均 = 6000/3');
+
+      // 换成「按团队全额」：**计入的仍是同一条**（开关只改展示，不改判定）。
+      final asTeam = competitionAwardOutcomeOf(
+        records: records(),
+        standard: standard,
+        divideTeamSize: false,
+      );
+      expect(
+        asTeam.items.firstWhere((i) => i.record.id == 'team').counted,
+        isTrue,
+      );
+      expect(
+        asTeam.items.firstWhere((i) => i.record.id == 'solo').counted,
+        isFalse,
+      );
+      expect(asTeam.total, 6000);
+      expect(asTeam.divideTeamSize, isFalse);
+    });
+
+    test('验收 3：旧记录（无 isTeam / teamSize 键）读入后行为与改造前逐值一致', () {
+      // 改造前 Hive 里存下的 JSON —— 刻意**没有**这两个键。
+      final legacy = <String, dynamic>{
+        'id': 'award-legacy',
+        'competitionName': '中国国际大学生创新大赛',
+        'klass': 'i',
+        'tierLabel': '一等奖（银奖）',
+        'scope': 'national',
+        'hasSpecialTier': false,
+        'adjustment': 'none',
+        'date': '2026-05-26T00:00:00.000',
+      };
+      final r = CompetitionAwardRecord.fromJson(legacy)!;
+      expect(r.isTeam, isFalse);
+      expect(r.teamSize, 1);
+      expect(r.effectiveTeamSize, 1);
+      expect(r.showsTeamSplit, isFalse);
+      expect(r.summary, isNot(contains('团体')));
+
+      final outcome = competitionAwardOutcomeOf(
+        records: [r],
+        standard: standard,
+      );
+      final item = outcome.items.single;
+      // 逐值一致：个人口径下 amount / 团队总额 / 个人到手三者相等，合计 = 2 万。
+      expect(item.counted, isTrue);
+      expect(item.amount, 20000);
+      expect(item.teamTotal, 20000);
+      expect(item.personalAmount, 20000);
+      expect(item.isTeam, isFalse);
+      expect(item.teamSize, 1);
+      expect(outcome.total, 20000);
+      expect(outcome.countedCount, 1);
+      expect(outcome.hasTeamRecords, isFalse);
+      expect(r.toJson()['teamSize'], 1, reason: '写回时带上默认值');
+    });
+
+    test('验收 5：teamSize 为 0 / 负数 / 超大 → 回落 1 且不崩', () {
+      expect(clampTeamSize(3), 3);
+      expect(clampTeamSize(kMaxTeamSize), kMaxTeamSize);
+      expect(clampTeamSize('5'), 5);
+      for (final bad in <Object?>[0, -3, -1, 1000, 999, null, 'x', 1.5]) {
+        expect(clampTeamSize(bad), 1, reason: '越界（$bad）一律回落 1');
+      }
+
+      // 记录层：开关开着但人数越界 → 等价个人赛（不出现「÷1」、不崩）。
+      for (final bad in <Object?>[0, -7, 1000]) {
+        final r = CompetitionAwardRecord.fromJson({
+          'id': 'award-bad-$bad',
+          'competitionName': '中国国际大学生创新大赛',
+          'klass': 'i',
+          'tierLabel': '一等奖（银奖）',
+          'scope': 'national',
+          'isTeam': true,
+          'teamSize': bad,
+        })!;
+        expect(r.effectiveTeamSize, 1);
+        expect(r.showsTeamSplit, isFalse);
+        final outcome = competitionAwardOutcomeOf(
+          records: [r],
+          standard: standard,
+        );
+        expect(outcome.total, 20000);
+        expect(outcome.items.single.isTeam, isFalse);
+        expect(outcome.items.single.personalAmount, 20000);
+      }
+    });
+
+    test('teamSize == 1 但开关打开 → 等价个人赛（界面不出现「÷1」噪音）', () {
+      final r = teamRecord(
+        id: 'one',
+        name: '中国国际大学生创新大赛',
+        tier: '一等奖（银奖）',
+        klass: CompetitionClass.i,
+        teamSize: 1,
+      );
+      expect(r.isTeam, isTrue);
+      expect(r.showsTeamSplit, isFalse);
+      expect(r.summary, isNot(contains('团体')));
+
+      final outcome = competitionAwardOutcomeOf(
+        records: [r],
+        standard: standard,
+      );
+      final item = outcome.items.single;
+      expect(item.isTeam, isFalse);
+      expect(item.amount, 20000);
+      expect(item.teamTotal, 20000);
+      expect(item.personalAmount, 20000);
+      expect(outcome.hasTeamRecords, isFalse, reason: '不画「按人均」那一段');
+    });
+
+    test('团体赛字段 JSON 往返（含人数被改回 1）', () {
+      final record = teamRecord(
+        id: 'award-team',
+        name: '全国大学生数学建模竞赛',
+        tier: '第一等次',
+      );
+      final restored = CompetitionAwardRecord.fromJson(record.toJson())!;
+      expect(restored.isTeam, isTrue);
+      expect(restored.teamSize, 3);
+      expect(restored.effectiveTeamSize, 3);
+      expect(restored.showsTeamSplit, isTrue);
+      expect(restored.summary, contains('团体 3 人'));
+    });
+
+    test('团体赛也吃赛事经验系数，且缩的是团队总额', () {
+      final outcome = competitionAwardOutcomeOf(
+        records: [teamRecord(id: 't', name: '某赛事', tier: '第一等次')],
+        standard: standard,
+        coefficients: AwardCoefficientTable(const [
+          AwardCoefficient(competitionName: '某赛事', factor: 0.5),
+        ]),
+      );
+      final item = outcome.items.single;
+      expect(item.teamTotal, 3000, reason: '6000 × 0.5 = 3000（团队总额）');
+      expect(item.personalAmount, 1000);
+      expect(outcome.total, 1000);
     });
   });
 }

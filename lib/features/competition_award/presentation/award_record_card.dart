@@ -20,7 +20,11 @@
 ///    可以忽略某些项，但是没有恢复手段」）：忽略名单记在 store 里、材料库本身一个字
 ///    都不改，但页面上必须能撤回来 —— 否则忽略是单向操作，材料会永远消失。所以忽略
 ///    过的条目归到「已忽略」节（带「恢复」按钮），**不再混在「没算进来」那节里**
-///    （那节是「材料库的问题」，这节是「你自己的选择」）。
+///    （那节是「材料库的问题」，这节是「你自己的选择」）；
+/// 6. **团体赛的两个数都要给**（用户 2026-10-11）：团队总额 + 你个人到手（
+///    `fmtAwardTeamSplit`）压在同一行、且**压在「压暗」之外**；行尾金额再标一句
+///    这一笔是哪个口径（`你个人到手` / `团队全额`）。原文里唯一真正与团体有关的
+///    操作性规定（[kAwardTeamLeadNote]，第九条注（3））也标在行上。
 library;
 
 import 'package:flutter/material.dart';
@@ -369,6 +373,37 @@ class AwardRecordCard extends StatelessWidget {
                     ],
                   ),
                 ),
+                // 团体赛：**两个数都要给**（用户 2026-10-11 口径）—— 只显示个人到手
+                // 会让人以为奖金缩水，只显示团队总额则是假数字。这一行压在「压暗」
+                // **之外**（0.55 下等于看不清），未计入的行也要能读出团队口径。
+                if (item.isTeam)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      fmtAwardTeamSplit(item.teamTotal, item.teamSize),
+                      key: Key('awardTeamSplit-${record.id}'),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1.4,
+                        fontWeight: FontWeight.w600,
+                        color: accent,
+                      ),
+                    ),
+                  ),
+                // 原文里唯一真正与团体有关的操作性规定（第九条注（3））。
+                if (item.isTeam)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      kAwardTeamLeadNote,
+                      key: Key('awardLeadNote-${record.id}'),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1.4,
+                        color: AppColors.textMuted(context),
+                      ),
+                    ),
+                  ),
                 // 被「取最高」挤掉的（suppressed）不印原因 —— 变暗就已经说明了；
                 // 压根算不出来的仍要写清楚为什么（否则「为什么没算钱」无从得知），
                 // 而且**压在压暗之外**（0.55 的警示色只剩 ~1.7:1，等于看不清）。
@@ -412,6 +447,17 @@ class AwardRecordCard extends StatelessWidget {
                   color: counted ? accent : AppColors.textMuted(context),
                 ),
               ),
+              // 这一笔金额是哪个口径（团体赛两个数都给了，得说清进合计的是哪一个）。
+              if (item.isTeam)
+                Text(
+                  outcome.divideTeamSize ? '你个人到手' : '团队全额',
+                  key: Key('awardAmountBasis-${record.id}'),
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    height: 1.3,
+                    color: AppColors.textMuted(context),
+                  ),
+                ),
               SizedBox(
                 width: 32,
                 height: 26,

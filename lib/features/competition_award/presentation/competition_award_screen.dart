@@ -66,6 +66,13 @@ class _CompetitionAwardScreenState
   /// 手选时间范围；null = 不按日期筛（「全部」）。
   AwardDateRange? _range;
 
+  /// 团体赛的除法开关（用户 2026-10-11：默认按人均 =「你个人到手」）。
+  ///
+  /// 与 [_range] 同档：**页面临时视图状态、不进库** —— 它只是「这一次想看哪个数」，
+  /// 重建即回到默认的按人均。⚠ 无论在哪一档，「÷ 人数只发生在最后一步」这条红线
+  /// 都不变（`award_calc.dart` 里比的一律是团队总额）。
+  bool _divideTeamSize = true;
+
   late final PageAutoRefresher _refresher;
 
   DateTime get _now => widget.now ?? DateTime.now();
@@ -205,6 +212,7 @@ class _CompetitionAwardScreenState
       standard: standard,
       range: _range,
       coefficients: store.coefficientTable,
+      divideTeamSize: _divideTeamSize,
     );
 
     // 资料库两条解析链都还没值：仍在读 / 读失败 —— 用一张卡说清楚并给「重试」。
@@ -232,6 +240,8 @@ class _CompetitionAwardScreenState
             now: _now,
             terms: terms,
             onChanged: (range) => setState(() => _range = range),
+            onDivideTeamSizeChanged: (v) =>
+                setState(() => _divideTeamSize = v),
           ),
           const SizedBox(height: 26),
           if (libraryLoading || libraryError)

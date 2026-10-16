@@ -11,7 +11,19 @@
 /// 用户 2026-09-17 口径：「时间范围不是按学年，而是手动选择时间范围」→ 时间范围
 /// **只作用于获奖记录筛选**（[AwardDateRange]），与目录版本无关；选了区间后
 /// 缺日期的记录会被明确标为「未计入」而不是静默丢弃。
+///
+/// ⚠⚠ **团体赛的红线（2026-10-11 用户拍板）：`÷ 人数` 只发生在最后一步。**
+/// 顺序必须是：① 按办法算出**团队总额**；② 用**团队总额**跑第十条「同一年度同一
+/// 竞赛取最高」与第九条注「Ⅱ/Ⅲ类只奖金额最高的 1 项」；③ 最后才按
+/// [competitionAwardOutcomeOf] 的 `divideTeamSize` 决定展示团队总额还是个人到手。
+/// **先除再比是错的**：3 人团队 6000（人均 2000）会输给 1 人 5000，而办法比的是
+/// 团队之间的实际发放金额。所以本文件里所有 `computed` 的金额一律是**团队总额**，
+/// 除法只出现在最后那个循环里。
+/// 原文里没有「团体赛奖金按人数平分」这类条款（资料库对「团体」只有那三句），
+/// 「÷ 人数」是用户要的「我个人到手多少」这个展示口径，不是办法条文。
 library;
+
+import 'package:smarter_jxufe/shared/domain/team_size.dart';
 
 import 'award_coefficient.dart';
 import 'competition_catalog.dart';
@@ -39,11 +51,30 @@ class AwardDateRange {
 class AwardRecordOutcome {
   final CompetitionAwardRecord record;
 
-  /// 金额（元）；未计入时为 0。**已含**赛事经验系数。
+  /// **计入合计**的金额（元）；未计入时为 0。**已含**赛事经验系数。
+  ///
+  /// 团体赛记录按开关取 [teamTotal]（按团队全额）或 [personalAmount]（按人均）；
+  /// 个人赛两者相等。
   final double amount;
+
+  /// **团队总额**（元）= 办法标准 × 折减 × 赛事系数，**÷ 人数之前**。
+  /// 第十条 / 第九条注的「取最高」比的就是它；个人赛 = [amount]。
+  final double teamTotal;
+
+  /// **你个人到手**（元）= [teamTotal] ÷ [teamSize]；个人赛 = [teamTotal]。
+  final double personalAmount;
+
+  /// 生效的团队人数（个人赛恒为 1；越界一律回落 1）。
+  final int teamSize;
+
+  /// 是否真的按团体赛展示（开关打开**且** ≥ 2 人）——
+  /// `teamSize == 1` 时等价个人赛，界面不出现「÷1」的噪音。
+  final bool isTeam;
 
   /// 乘系数**之前**的金额（办法标准 × 折减口径）；行内明算用
   /// （`6000 元 × 0.6 = 3600 元` 里的 6000）。未计入时为 0。
+  ///
+  /// 团体赛下它同样是**团队总额**口径（先算团队总额、最后才除）。
   final double baseAmount;
 
   /// 该记录命中的赛事经验系数（1 = 没设 / 不缩减）。
@@ -70,6 +101,10 @@ class AwardRecordOutcome {
     required this.counted,
     required this.reason,
     required this.effectiveKlass,
+    this.teamTotal = 0,
+    this.personalAmount = 0,
+    this.teamSize = 1,
+    this.isTeam = false,
     this.baseAmount = 0,
     this.coefficient = 1,
     this.suppressed = false,
@@ -83,7 +118,7 @@ class AwardRecordOutcome {
 class CompetitionAwardOutcome {
   final List<AwardRecordOutcome> items;
 
-  /// 合计奖励金额（元）。
+  /// 合计奖励金额（元）—— 按 [divideTeamSize] 的口径（默认按人均）。
   final double total;
 
   /// 计入的记录数。
@@ -92,11 +127,29 @@ class CompetitionAwardOutcome {
   /// 本次计算触发的口径提示（去重；页面照原样展示）。
   final List<String> appliedRules;
 
+  /// 团体赛的除法开关（true = 按人均 / 个人到手；false = 按团队全额）。
+  ///
+  /// ⚠ 它**只影响展示与合计**，不影响任何「取最高」判定（那些一律在团队总额上比）。
+  final bool divideTeamSize;
+
+  /// 计入的记录里，真正按团体赛展示（≥ 2 人）的条数。
+  final int teamRecordCount;
+
+  /// 计入记录的**团队总额**合计（元）—— 与开关无关，永远是团队口径。
+  final double teamTotalSum;
+
+  /// 计入记录的**个人到手**合计（元）—— 与开关无关，永远是人均口径。
+  final double personalTotalSum;
+
   const CompetitionAwardOutcome({
     required this.items,
     required this.total,
     required this.countedCount,
     this.appliedRules = const [],
+    this.divideTeamSize = true,
+    this.teamRecordCount = 0,
+    this.teamTotalSum = 0,
+    this.personalTotalSum = 0,
   });
 
   static const CompetitionAwardOutcome empty = CompetitionAwardOutcome(
@@ -111,6 +164,10 @@ class CompetitionAwardOutcome {
   /// 未计入的记录（页面**全部**展示：`suppressed` 的只变暗，其余还要显示原因）。
   List<AwardRecordOutcome> get excludedItems =>
       [for (final i in items) if (!i.counted) i];
+
+  /// 记录里有没有真正的团体赛（≥ 2 人）—— 「按人均 / 按团队全额」开关与
+  /// 「团队总额 · 你个人到手」那一行只在有团体赛时才画（个人赛不出现这些噪音）。
+  bool get hasTeamRecords => items.any((i) => i.isTeam);
 }
 
 /// Ⅰ类等次归一（表里只有特等奖（金奖）/一等奖（银奖）/二等奖（铜奖）/三等奖）。
@@ -130,11 +187,16 @@ String? classITierOf(String raw) {
 /// `domain/award_coefficient.dart`）：命中某赛事的记录按其系数等比缩减，
 /// **乘在折减后的金额上、且在第十条 / 第九条注的「取最高」之前** ——
 /// 学校比的是实际发放金额，先缩后比才与办法一致。
+///
+/// [divideTeamSize] = 团体赛的展示开关（默认 true = 按人均 / 你个人到手；
+/// false = 按团队全额）。⚠ 它**只影响最后一步的展示与合计** —— 第十条与
+/// 第九条注的「取最高」一律在**团队总额**上比较（红线，见文件头）。
 CompetitionAwardOutcome competitionAwardOutcomeOf({
   required List<CompetitionAwardRecord> records,
   required AwardStandard standard,
   AwardDateRange? range,
   AwardCoefficientTable coefficients = AwardCoefficientTable.empty,
+  bool divideTeamSize = true,
 }) {
   final appliedRules = <String>[];
   final outcomes = <AwardRecordOutcome>[];
@@ -174,11 +236,11 @@ CompetitionAwardOutcome competitionAwardOutcomeOf({
     inRange.add(r);
   }
 
-  // ② 逐条按办法算金额。
+  // ② 逐条按办法算金额 —— ⚠ 这里算出来的一律是**团队总额**（÷ 人数之前）。
   final computed =
       <({
         CompetitionAwardRecord r,
-        double amount,
+        double teamTotal,
         double base,
         double coefficient,
         String reason,
@@ -278,7 +340,7 @@ CompetitionAwardOutcome competitionAwardOutcomeOf({
     }
     computed.add((
       r: r,
-      amount: amount,
+      teamTotal: amount,
       base: preCoefficient,
       coefficient: factor,
       reason: factor == 1
@@ -289,6 +351,8 @@ CompetitionAwardOutcome competitionAwardOutcomeOf({
   }
 
   // ③ 第十条：同一年度同一作品在同一竞赛不同级别获奖取最高。
+  //    ⚠ 比的是**团队总额**（红线）：先除再比会让 3 人团队 6000（人均 2000）
+  //    输给 1 人 5000，而办法比的是团队之间的实际发放金额。
   final byYear = <String, List<int>>{};
   for (var i = 0; i < computed.length; i++) {
     byYear.putIfAbsent(computed[i].r.yearKey, () => []).add(i);
@@ -298,7 +362,7 @@ CompetitionAwardOutcome competitionAwardOutcomeOf({
     if (group.length < 2) continue;
     var bestIndex = group.first;
     for (final i in group) {
-      if (computed[i].amount > computed[bestIndex].amount) bestIndex = i;
+      if (computed[i].teamTotal > computed[bestIndex].teamTotal) bestIndex = i;
     }
     for (final i in group) {
       if (i != bestIndex) suppressed.add(i);
@@ -307,6 +371,7 @@ CompetitionAwardOutcome competitionAwardOutcomeOf({
   }
 
   // ④ Ⅱ/Ⅲ类：只奖励金额最高的 1 个项目，不累计（按类别分别取最高）。
+  //    同 ③，比的是团队总额。
   final byClassNonAccumulate = <CompetitionClass, List<int>>{};
   for (var i = 0; i < computed.length; i++) {
     if (suppressed.contains(i)) continue;
@@ -319,7 +384,7 @@ CompetitionAwardOutcome competitionAwardOutcomeOf({
     if (entry.value.length < 2) continue;
     var bestIndex = entry.value.first;
     for (final i in entry.value) {
-      if (computed[i].amount > computed[bestIndex].amount) bestIndex = i;
+      if (computed[i].teamTotal > computed[bestIndex].teamTotal) bestIndex = i;
     }
     for (final i in entry.value) {
       if (i != bestIndex) suppressed.add(i);
@@ -329,15 +394,26 @@ CompetitionAwardOutcome competitionAwardOutcomeOf({
     );
   }
 
+  // ⑤ **最后一步**才按人数分（红线）：团体总额 ÷ 团队人数 = 你个人到手。
   var total = 0.0;
   var counted = 0;
+  var teamCount = 0;
+  var teamTotalSum = 0.0;
+  var personalTotalSum = 0.0;
   for (var i = 0; i < computed.length; i++) {
     final c = computed[i];
+    final size = c.r.effectiveTeamSize;
+    final split = c.r.showsTeamSplit;
+    final personal = c.teamTotal / size;
     if (suppressed.contains(i)) {
       outcomes.add(
         AwardRecordOutcome(
           record: c.r,
           amount: 0,
+          teamTotal: c.teamTotal,
+          personalAmount: personal,
+          teamSize: size,
+          isTeam: split,
           counted: false,
           // 被取最高挤掉 → 页面只变暗、不印这行（用户 2026-09-18 口径）。
           suppressed: true,
@@ -349,12 +425,20 @@ CompetitionAwardOutcome competitionAwardOutcomeOf({
       );
       continue;
     }
-    total += c.amount;
+    final amount = (split && divideTeamSize) ? personal : c.teamTotal;
+    total += amount;
     counted++;
+    teamTotalSum += c.teamTotal;
+    personalTotalSum += personal;
+    if (split) teamCount++;
     outcomes.add(
       AwardRecordOutcome(
         record: c.r,
-        amount: c.amount,
+        amount: amount,
+        teamTotal: c.teamTotal,
+        personalAmount: personal,
+        teamSize: size,
+        isTeam: split,
         baseAmount: c.base,
         coefficient: c.coefficient,
         counted: true,
@@ -362,6 +446,17 @@ CompetitionAwardOutcome competitionAwardOutcomeOf({
         effectiveKlass: c.klass,
       ),
     );
+  }
+
+  if (teamCount > 0) {
+    appliedRules.add(
+      divideTeamSize
+          ? '团体赛按人均：团队总额 ÷ 团队人数 = 你个人到手'
+                '（第十条与第九条注的「取最高」仍按团队总额比较）'
+          : '团体赛按团队全额：合计显示团队总额，你个人到手另列'
+                '（第十条与第九条注的「取最高」仍按团队总额比较）',
+    );
+    appliedRules.add('团队以表彰证书刊印的第一负责人为主（第九条注（3））');
   }
 
   // 保持与输入同序展示（先计入、后未计入在原顺序里交错也没关系，UI 自行分组）。
@@ -377,6 +472,10 @@ CompetitionAwardOutcome competitionAwardOutcomeOf({
     total: total,
     countedCount: counted,
     appliedRules: appliedRules.toSet().toList(),
+    divideTeamSize: divideTeamSize,
+    teamRecordCount: teamCount,
+    teamTotalSum: teamTotalSum,
+    personalTotalSum: personalTotalSum,
   );
 }
 
@@ -384,6 +483,27 @@ CompetitionAwardOutcome competitionAwardOutcomeOf({
 String fmtAwardAmount(double yuan) {
   if (yuan >= 10000) return '${_trimNumber(yuan / 10000)} 万元';
   return '${_trimNumber(yuan)} 元';
+}
+
+/// 与 [like] **同一把尺子**的金额展示。
+///
+/// 「团队总额 / 你个人到手」这两个数必须同单位，否则读的人得自己换算
+/// （`团队 2 万元 · 你个人约 6666.67 元` 就不是一眼能懂的）。所以单位由
+/// [like]（通常是团队总额）决定。
+String fmtAwardAmountLike(double yuan, double like) => like >= 10000
+    ? '${_trimNumber(yuan / 10000)} 万元'
+    : '${_trimNumber(yuan)} 元';
+
+/// 团体赛的两个数（**唯一实现**，记录卡与弹层预览共用）：
+/// `团队 2 万元 · 你个人约 0.67 万元`。
+///
+/// 用户 2026-10-11 口径：**界面必须能同时给出两个数** —— 只显示个人到手会让人
+/// 以为奖金缩水，只显示团队总额则是假数字。
+String fmtAwardTeamSplit(double teamTotal, int teamSize) {
+  final size = teamSize < kMinTeamSize ? kMinTeamSize : teamSize;
+  final personal = teamTotal / size;
+  return '团队 ${fmtAwardAmountLike(teamTotal, teamTotal)} · '
+      '你个人约 ${fmtAwardAmountLike(personal, teamTotal)}';
 }
 
 /// 去尾零：`3.20` → `3.2`、`4.00` → `4`、`1500.50` → `1500.5`。

@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
+import 'package:smarter_jxufe/shared/domain/team_size.dart';
 
 import '../data/competition_award_store.dart';
 import '../domain/award_calc.dart';
@@ -95,6 +96,10 @@ class _AwardRecordSheetState extends State<_AwardRecordSheet> {
   late String? _edition = widget.editing?.edition ?? widget.preset?.edition;
   late String _tier = widget.editing?.tierLabel ?? '';
 
+  /// 团体赛开关 + 团队人数（用户 2026-10-11 拍板：**手填**，不自动识别）。
+  late bool _isTeam = widget.editing?.isTeam ?? false;
+  late int _teamSize = widget.editing?.effectiveTeamSize ?? kMinTeamSize;
+
   bool _saving = false;
 
   @override
@@ -173,29 +178,41 @@ class _AwardRecordSheetState extends State<_AwardRecordSheet> {
     date: _date,
     hasSpecialTier: _hasSpecialTier,
     adjustment: _adjustment,
+    isTeam: _isTeam,
+    teamSize: _teamSize,
     edition: _edition,
     note: _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim(),
   );
 
   bool get _canSave => _nameCtrl.text.trim().isNotEmpty;
 
+  /// 团体赛的草稿预览（÷ 人数只发生在最后一步，见 `award_calc.dart` 的红线）。
+  CompetitionAwardRecord get _draftForCalc =>
+      _draft.copyWith(isTeam: _isTeam, teamSize: _teamSize);
+
   String get _previewText {
     if (!_klass.rewardsStudents) {
       return '预计奖励：0 元 —— 办法第九条注（1）：Ⅳ类只奖励指导教师（组），不奖励学生';
     }
     final item = competitionAwardOutcomeOf(
-      records: [_draft],
+      records: [_draftForCalc],
       standard: widget.standard,
       range: null,
     ).items.single;
-    if (item.counted) return '预计奖励：${fmtAwardAmount(item.amount)}';
-    return '该项按办法不产生奖励：${item.reason}';
+    if (!item.counted) return '该项按办法不产生奖励：${item.reason}';
+    // 用户 2026-10-11 口径：**界面必须同时给出两个数** —— 只显示个人到手会让人
+    // 以为奖金缩水，只显示团队总额则是假数字。
+    if (item.isTeam) {
+      return '预计奖励：${fmtAwardTeamSplit(item.teamTotal, item.teamSize)}'
+          '（团队总额按办法算，÷ 人数只发生在最后一步）';
+    }
+    return '预计奖励：${fmtAwardAmount(item.amount)}';
   }
 
   Future<void> _save() async {
     if (!_canSave || _saving) return;
     setState(() => _saving = true);
-    final draft = _draft;
+    final draft = _draftForCalc;
     final record = CompetitionAwardRecord(
       id: widget.editing?.id ?? newAwardRecordId(),
       competitionName: draft.competitionName,
@@ -205,6 +222,8 @@ class _AwardRecordSheetState extends State<_AwardRecordSheet> {
       date: draft.date,
       hasSpecialTier: draft.hasSpecialTier,
       adjustment: draft.adjustment,
+      isTeam: draft.isTeam,
+      teamSize: draft.teamSize,
       edition: draft.edition,
       note: draft.note,
     );
@@ -396,6 +415,99 @@ class _AwardRecordSheetState extends State<_AwardRecordSheet> {
                   ),
               ],
             ),
+            const SizedBox(height: 14),
+            // 团体赛（用户 2026-10-11 拍板）：两个值**一律手填**、不自动识别。
+            // 原文没有「团体另算一套钱」的条款 → 它不改奖励标准，只决定
+            // 「团队总额要不要 ÷ 人数给你个人到手」以及记录上的第一负责人注记。
+            SwitchListTile(
+              key: const Key('awardTeamSwitch'),
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              value: _isTeam,
+              onChanged: (v) => setState(() {
+                _isTeam = v;
+                if (!v) _teamSize = kMinTeamSize;
+              }),
+              title: const Text('团体赛', style: TextStyle(fontSize: 13.5)),
+              subtitle: Text(
+                '团队参赛时打开。原文里团体只影响一件事：'
+                '$kAwardTeamLeadNote。'
+                '奖金先按办法算出团队总额，最后一步才 ÷ 团队人数。',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  height: 1.45,
+                  color: AppColors.textMuted(context),
+                ),
+              ),
+            ),
+            if (_isTeam) ...[
+              Row(
+                children: [
+                  Text(
+                    '团队人数',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textBase(context),
+                    ),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    key: const Key('awardTeamSizeMinus'),
+                    tooltip: '减少人数',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _teamSize > kMinTeamSize
+                        ? () => setState(() => _teamSize -= 1)
+                        : null,
+                    icon: const Icon(Icons.remove_circle_outline, size: 20),
+                  ),
+                  Text(
+                    '$_teamSize',
+                    key: const Key('awardTeamSizeValue'),
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  IconButton(
+                    key: const Key('awardTeamSizePlus'),
+                    tooltip: '增加人数',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _teamSize < kMaxTeamSize
+                        ? () => setState(() => _teamSize += 1)
+                        : null,
+                    icon: const Icon(Icons.add_circle_outline, size: 20),
+                  ),
+                ],
+              ),
+              if (_teamSize > kMinTeamSize)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    '$kAwardTeamLeadNote —— 奖金 = 团队总额 ÷ $_teamSize'
+                    '（你个人到手）；第十条与第九条注的「取最高」一律在'
+                    '团队总额上比较，不先除。',
+                    key: const Key('awardTeamLeadNotice'),
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      height: 1.5,
+                      color: AppColors.textMuted(context),
+                    ),
+                  ),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    '人数为 1 时与个人赛等价（不出现「÷1」）。',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      height: 1.5,
+                      color: AppColors.textMuted(context),
+                    ),
+                  ),
+                ),
+            ],
             const SizedBox(height: 14),
             const AwardFieldLabel('获奖日期（时间范围按它筛选）'),
             Row(

@@ -23,6 +23,7 @@ class AwardRangeCard extends StatelessWidget {
     required this.now,
     required this.terms,
     required this.onChanged,
+    required this.onDivideTeamSizeChanged,
   });
 
   /// 当前区间；null = 不筛日期（全部计入）。
@@ -37,6 +38,12 @@ class AwardRangeCard extends StatelessWidget {
   final List<WxSemesterArrangement> terms;
 
   final ValueChanged<AwardDateRange?> onChanged;
+
+  /// 团体赛的除法开关（用户 2026-10-11 拍板：默认按人均）。
+  ///
+  /// ⚠ 它**只改展示与合计** —— 第十条 / 第九条注的「取最高」一律在团队总额上比
+  /// （口径在 `award_calc.dart`，本卡只把选择传下去）。
+  final ValueChanged<bool> onDivideTeamSizeChanged;
 
   Future<void> _pick(BuildContext context, {required bool isStart}) async {
     final current = range;
@@ -170,6 +177,58 @@ class AwardRangeCard extends StatelessWidget {
                 color: AppColors.textMuted(context),
               ),
             ),
+            // 团体赛（用户 2026-10-11）：**两个数都摆出来**，外加「按人均 / 按团队
+            // 全额」的开关（默认按人均）。只显示个人到手会让人以为奖金缩水，
+            // 只显示团队总额则是假数字。
+            // 只有真出现团体赛（≥ 2 人）时才画这一段 —— 个人赛不出现这些噪音。
+            if (outcome.hasTeamRecords) ...[
+              const SizedBox(height: 10),
+              Divider(height: 1, color: AppColors.hairline(context)),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  ChoiceChip(
+                    key: const Key('awardTeamBasis-perPerson'),
+                    label: const Text('按人均（你个人到手）'),
+                    selected: outcome.divideTeamSize,
+                    onSelected: (_) => onDivideTeamSizeChanged(true),
+                  ),
+                  ChoiceChip(
+                    key: const Key('awardTeamBasis-teamTotal'),
+                    label: const Text('按团队全额'),
+                    selected: !outcome.divideTeamSize,
+                    onSelected: (_) => onDivideTeamSizeChanged(false),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '团队总额共 '
+                '${fmtAwardAmountLike(outcome.teamTotalSum, outcome.teamTotalSum)} · '
+                '你个人到手共 '
+                '${fmtAwardAmountLike(outcome.personalTotalSum, outcome.teamTotalSum)}',
+                key: const Key('awardTeamTotalNote'),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textBase(context),
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '第十条「同年同赛事取最高」与第九条注「Ⅱ/Ⅲ类只奖最高 1 项」'
+                '一律按团队总额比较，÷ 人数只发生在最后一步 —— '
+                '先除再比会让 3 人团队 6000（人均 2000）输给 1 人 5000。',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  height: 1.5,
+                  color: AppColors.textMuted(context),
+                ),
+              ),
+            ],
           ],
         ),
       ),
