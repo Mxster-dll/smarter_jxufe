@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 
+import 'package:smarter_jxufe/shared/domain/grade_change_text.dart';
 import 'package:smarter_jxufe/shared/services/notification_service.dart';
 
 class WindowsNotificationService extends NotificationService {
@@ -39,20 +40,20 @@ class WindowsNotificationService extends NotificationService {
       return;
     }
 
-    final messages = <String>[];
-    for (final name in addedNames) {
-      messages.add('$name 出成绩了');
-    }
-    for (final name in removedNames) {
-      messages.add('$name 成绩已撤回');
-    }
-    if (messages.isEmpty) return;
+    // ⚠ 文案的**唯一实现**在 `features/alerts/domain/grade_alert.dart`
+    // （`gradeChangeText`）：接口 / Android / Windows / Noop 四处与成绩页共用它，
+    // 别再在这里拼第二份（那正是本次要收敛掉的东西）。
+    final text = gradeChangeText(
+      addedNames: addedNames,
+      removedNames: removedNames,
+    );
+    if (text.isEmpty) return;
 
     try {
       _plugin!.show(
         id: DateTime.now().millisecondsSinceEpoch ~/ 1000,
-        title: '成绩更新',
-        body: messages.join('；'),
+        title: text.title,
+        body: text.summary,
         notificationDetails: const NotificationDetails(
           windows: WindowsNotificationDetails(),
         ),

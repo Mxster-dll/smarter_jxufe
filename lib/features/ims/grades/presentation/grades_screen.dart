@@ -24,6 +24,8 @@ import 'package:smarter_jxufe/features/ims/grades/presentation/widgets/grades_ta
 
 import 'package:smarter_jxufe/shared/widgets/academic_year_picker.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
+import 'package:smarter_jxufe/shared/domain/grade_change_text.dart';
+import 'package:smarter_jxufe/shared/services/notification_service.dart';
 
 class GradesScreen extends ConsumerStatefulWidget {
   final bool showAppBar;
@@ -130,25 +132,28 @@ class _GradesScreenState extends ConsumerState<GradesScreen> {
     return sorted;
   }
 
-  void _showChangesSnackBar(BuildContext context, GradesResult result) {
-    final added = result.newCourseNames;
-    final removed = result.removedCourseNames;
-    final messages = <String>[];
-    if (added != null) {
-      for (final name in added) {
-        messages.add('$name 出成绩了');
-      }
-    }
-    if (removed != null) {
-      for (final name in removed) {
-        messages.add('$name 成绩已撤回');
-      }
-    }
-    if (messages.isEmpty) return;
+  /// 成绩变更的呈现（**唯一实现**在 `features/alerts/domain/grade_alert.dart`）。
+  ///
+  /// 两件事一次做完：
+  /// 1. 系统通知走 `NotificationService.instance.showGradeChanges(...)` ——
+  ///    接口 / Android / Windows / Noop 四处与这里共用**同一份文案**（从前它是
+  ///    全仓零调用的死代码，而本页自己拼了第二份，见 §51）；
+  /// 2. 页内即时反馈仍是 SnackBar：桌面端的 `NotificationService` 是空实现、
+  ///    手机上系统通知也可能被用户关掉，两者都不该让用户看不到变化。
+  ///    文案取自**同一份**实现，不另拼一套。
+  void _notifyGradeChanges(BuildContext context, GradesResult result) {
+    final added = result.newCourseNames ?? const <String>[];
+    final removed = result.removedCourseNames ?? const <String>[];
+    final text = gradeChangeText(addedNames: added, removedNames: removed);
+    if (text.isEmpty) return;
 
+    NotificationService.instance.showGradeChanges(
+      addedNames: added,
+      removedNames: removed,
+    );
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(messages.join('；')),
+        content: Text(text.summary),
         duration: const Duration(seconds: 1),
         behavior: SnackBarBehavior.floating,
       ),
@@ -199,7 +204,7 @@ class _GradesScreenState extends ConsumerState<GradesScreen> {
           );
           if (_lastShownDiffHash != diffHash) {
             _lastShownDiffHash = diffHash;
-            _showChangesSnackBar(context, result);
+            _notifyGradeChanges(context, result);
           }
         }
       }

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 
+import 'package:smarter_jxufe/shared/domain/grade_change_text.dart';
 import 'package:smarter_jxufe/shared/services/notification_service.dart';
 
 class AndroidNotificationService extends NotificationService {
@@ -59,32 +60,36 @@ class AndroidNotificationService extends NotificationService {
       return;
     }
 
-    final messages = <String>[];
-    for (final name in addedNames) {
-      messages.add('$name 出成绩了');
-    }
-    for (final name in removedNames) {
-      messages.add('$name 成绩已撤回');
-    }
-    if (messages.isEmpty) return;
+    // ⚠ 文案的**唯一实现**在 `features/alerts/domain/grade_alert.dart`
+    // （`gradeChangeText`）：接口 / Android / Windows / Noop 四处与成绩页共用它。
+    final text = gradeChangeText(
+      addedNames: addedNames,
+      removedNames: removedNames,
+    );
+    if (text.isEmpty) return;
 
     try {
-      _plugin!.show(
-        id: DateTime.now().millisecondsSinceEpoch ~/ 1000,
-        title: '成绩更新',
-        body: messages.join('；'),
-        notificationDetails: const NotificationDetails(
-          android: AndroidNotificationDetails(
-            'grades_changes',
-            '成绩变动',
-            channelDescription: '成绩增加或撤回时通知',
-            importance: Importance.high,
-            priority: Priority.high,
+      // 逐门发，**同一门课复用同一个 id** → 同一条通知原地更新，不刷屏。
+      // ⚠ 从前用的是 `DateTime.now().millisecondsSinceEpoch ~/ 1000` 当 id：
+      // 每次都是新 id、每次都留一条，撤回几门就铺满通知栏（⑦ 验收 4 明确否掉）。
+      for (final entry in text.entries) {
+        _plugin!.show(
+          id: gradeAlertNotifyId(entry.courseName),
+          title: text.title,
+          body: entry.text,
+          notificationDetails: const NotificationDetails(
+            android: AndroidNotificationDetails(
+              'grades_changes',
+              '成绩变动',
+              channelDescription: '成绩增加或撤回时通知',
+              importance: Importance.high,
+              priority: Priority.high,
+            ),
+            iOS: DarwinNotificationDetails(),
           ),
-          iOS: DarwinNotificationDetails(),
-        ),
-      );
-      debugPrint('📬 已发送成绩通知');
+        );
+      }
+      debugPrint('📬 已发送成绩通知（${text.entries.length} 条）');
     } catch (e) {
       debugPrint('Android 通知发送失败: $e');
     }
