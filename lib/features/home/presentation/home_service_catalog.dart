@@ -33,6 +33,7 @@ import 'package:smarter_jxufe/features/materials/presentation/materials_screen.d
 import 'package:smarter_jxufe/features/my_mail/presentation/my_mail_screen.dart';
 import 'package:smarter_jxufe/features/net_fee/presentation/net_fee_screen.dart';
 import 'package:smarter_jxufe/features/ai/presentation/ai_chat_screen.dart';
+import 'package:smarter_jxufe/features/campus_wiki/presentation/campus_wiki_screen.dart';
 import 'package:smarter_jxufe/features/rules/presentation/rules_home_screen.dart';
 import 'package:smarter_jxufe/features/recommendation/presentation/recommendation_screen.dart';
 import 'package:smarter_jxufe/features/school_calendar/presentation/school_calendar_screen.dart';
@@ -357,6 +358,18 @@ List<HomeServiceEntry> homeServiceEntries({
       HomeServiceGroup.info,
       f.rules,
       () => const RulesHomeScreen(),
+    ),
+    // 江财校园百科（用户 2026-10-11 立项：把腾讯文档《江财校园百科》收进 App）。
+    // 形态与「规章制度」同族（只读内容页：目录 + 检索 + 正文），故紧挨着它排；
+    // 内容随包进 `assets/campus_wiki/`、运行时解析，图片已本地化。
+    // 口径见 docs/agents/53-江财校园百科.md。
+    entry(
+      Icons.menu_book_outlined,
+      '江财校园百科',
+      '新生手册 · 吃住行与办事指南 · 全篇可搜',
+      HomeServiceGroup.info,
+      f.campusWiki,
+      () => const CampusWikiScreen(),
     ),
     // 网站导航（用户 2026-09-19 立项：「我希望添加一个网站导航的功能」，给了 8 条
     // 起点并要求「各学院你去找，然后非学院官网的应该也还要很多其他网站」）。

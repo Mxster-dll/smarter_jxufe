@@ -16,7 +16,7 @@ void main() {
   final entries = homeServiceEntries(push: (_) {});
   final titles = entries.map((e) => e.title).toList();
 
-  test('目录条目齐全（32 条）', () {
+  test('目录条目齐全（33 条）', () {
     // 25 = 并行工作流新增两项后的 23 + 2026-09-17 新增「推免成绩 / 竞赛奖励」两项；
     // 26 = 2026-09-19 新增「AI 助手」（内置对话式问答，排在第一格）；
     // 27 = 2026-09-19 新增「学习通」（超星课程 / 作业 / 通知只读接入）；
@@ -26,7 +26,9 @@ void main() {
     // 30 = 2026-09-19 新增「网站导航」（137 条全校站点目录 + 星标收藏）。
     // 32 = 2026-10-08 新增「智慧江财」（ehall 综合服务门户 · 带登录态内嵌网页，
     //      排在四枚教务磁贴之后，见 docs/agents/40）。
-    expect(entries.length, 32, reason: '增删服务入口请同步本测试与 AGENTS.md §3');
+    // 33 = 2026-10-11 新增「江财校园百科」（随包只读内容页：目录 + 检索 + 正文，
+    //      紧挨「规章制度」，见 docs/agents/53）。
+    expect(entries.length, 33, reason: '增删服务入口请同步本测试与 AGENTS.md §3');
   });
 
   test('「智慧江财」是内嵌网页入口，且排在四枚教务磁贴之后', () {
@@ -78,6 +80,22 @@ void main() {
     final nav = entries.firstWhere((e) => e.title == '网站导航');
     expect(nav.builder().runtimeType.toString(), contains('SiteNavScreen'));
     expect(nav.subtitle, contains('学院'));
+  });
+
+  test('「江财校园百科」在「数据与信息」组里，且页面是 CampusWikiScreen', () {
+    final info = homeServiceEntriesInGroup(entries, HomeServiceGroup.info)
+        .map((e) => e.title)
+        .toList();
+    expect(info, contains('江财校园百科'));
+    final wiki = entries.firstWhere((e) => e.title == '江财校园百科');
+    expect(
+      wiki.builder().runtimeType.toString(),
+      contains('CampusWikiScreen'),
+    );
+    // 与「规章制度」同族（只读内容页），紧挨着它排。
+    final rulesAt = entries.indexWhere((e) => e.title == '规章制度');
+    expect(rulesAt, isNonNegative);
+    expect(entries[rulesAt + 1].title, '江财校园百科');
   });
 
   test('AI 助手排在第一位，且它的页面是 AiChatScreen', () {
