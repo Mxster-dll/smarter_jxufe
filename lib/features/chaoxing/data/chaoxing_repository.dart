@@ -33,6 +33,7 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_scan.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_paper.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 
 /// 取票端口 —— `AuthRepository.getServiceRedirectUrl` 的形状。
@@ -459,6 +460,38 @@ class ChaoxingRepository {
         return await _sign.detailOf(await _session(force: true), sign);
       }
       return await _sign.detailOf(fresh, sign);
+    }
+  }
+
+  /// **按需**看一份作业的**题目**（用户点「查看题目」才走这条；2026-10-17 加）。
+  ///
+  /// 成本 = **1~2 个请求**：`/work/isExpire`（判「能不能做」+ 拿 `standardEnc`）
+  /// → `/work/doHomeWorkNew`（题干/附件/我的作答）；签名 query 不在内存里时再多 1 次课程详情页。
+  ///
+  /// ⚠ **不进刷新链** —— 一次全扫已经 ~24 个请求，逐份 +1 必然撞 ≈60/窗口 的风控。
+  /// ⚠ 门控（章节任务点没达标）**不抛**：仓库返回空卷，界面照学习通原话说明原因。
+  Future<ChaoxingWorkPaper> workPaper(
+    ChaoxingCourse course,
+    ChaoxingWork work,
+  ) async {
+    try {
+      final session = await _session();
+      try {
+        return await _mooc.workPaper(session, course: course, work: work);
+      } on ChaoxingSessionExpiredException {
+        final fresh = await _session();
+        if (identical(fresh, session)) {
+          return await _mooc.workPaper(
+            await _session(force: true),
+            course: course,
+            work: work,
+          );
+        }
+        return await _mooc.workPaper(fresh, course: course, work: work);
+      }
+    } on ChaoxingChallengedException {
+      _challengedAt = _now();
+      rethrow;
     }
   }
 

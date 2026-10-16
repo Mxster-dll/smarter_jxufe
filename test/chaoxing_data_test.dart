@@ -26,6 +26,8 @@ import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_store.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_auth_remote_datasource.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_mooc_remote_datasource.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_notice_parser.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_work_paper_parser.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_work_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_notice_remote_datasource.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_sign_remote_datasource.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
@@ -36,6 +38,7 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_paper.dart';
 
 String fixture(String name) => File('test/fixtures/$name').readAsStringSync();
 
@@ -378,6 +381,124 @@ void main() {
           .whereType<ChaoxingNoticeText>()
           .map((b) => b.text)
           .toList(), ['甲', '乙']);
+    });
+
+    test('★ 作业门控判定（/work/isExpire）：status 决定能不能做，standardEnc 只在能做时给', () {
+      // 能做：status=0 且带 standardEnc
+      final open = parseChaoxingWorkGate({
+        'standardEnc': 'a' * 32,
+        'finishStandard': 0,
+        'notShowLastAnswer': 0,
+        'status': 0,
+      });
+      expect(open.open, isTrue);
+      expect(open.standardEnc.length, 32);
+      expect(open.finishStandard, 0);
+
+      // 门控：status=1（章节任务点没达标）→ 服务端**不给** standardEnc
+      final blocked = parseChaoxingWorkGate({
+        'finishStandard': 60,
+        'status': 1,
+      });
+      expect(blocked.open, isFalse);
+      expect(blocked.standardEnc, isEmpty);
+      expect(blocked.finishStandard, 60);
+      expect(blocked.blockedMessage, contains('章节任务点未完成 60%'));
+
+      // 字符串型 status 与脏数据都要认（原页面 JS 就是拿 "0"/"1" 比的）
+      expect(parseChaoxingWorkGate({'status': '0', 'standardEnc': 'b' * 32}).open, isTrue);
+      expect(parseChaoxingWorkGate('不是 JSON').open, isFalse);
+      expect(parseChaoxingWorkGate(null).open, isFalse);
+      // status=0 但没有 standardEnc = 打不开（硬打只会拿到门控页）
+      expect(parseChaoxingWorkGate({'status': 0}).open, isFalse);
+    });
+
+    test('★ 做题页解析：mooc2（TiMu）与 mooc1（questionLi）两套 DOM 都要认', () {
+      // mooc2：用户 2026-10-17 给的那份做题页的结构
+      const mooc2 = '''
+        <html><body>
+        <h2 class="type_tit">一. 简答题（共2题，100分）</h2>
+        <div class="TiMu singleQuesId" data="215259687">
+          <div class="Zy_TItle clearfix"><i class="fl">1</i>
+            <div class="clearfix fontLabel"><p>题干第一段</p><p>题干第二段<br></p></div>
+          </div>
+          <ul class="Zy_ulTk"><li><span>作答区</span>
+            <textarea id="answer215259687" name="answer215259687">我的答案样例</textarea>
+          </li></ul>
+        </div>
+        <div class="TiMu" data="215259688">
+          <div class="Zy_TItle"><i class="fl">2</i>
+            <div class="clearfix fontLabel"><p>第二题题干</p></div>
+          </div>
+          <ul class="Cy_ulTop"><li>A. 选项甲</li><li>B. 选项乙</li></ul>
+        </div>
+        <div class="workAttach"><a href="#">样例附件.pdf</a></div>
+        </body></html>''';
+      final p2 = parseChaoxingWorkPaper(mooc2);
+      expect(p2.title, contains('简答题'));
+      expect(p2.scoreText, '共2题，100分');
+      expect(p2.questionCount, 2);
+      expect(p2.questions.first.index, 1);
+      expect(p2.questions.first.id, '215259687');
+      expect(p2.questions.first.stems, ['题干第一段', '题干第二段']);
+      expect(p2.questions.first.myAnswer, '我的答案样例');
+      expect(p2.questions.first.answered, isTrue);
+      expect(p2.answeredCount, 1);
+      // 第二题：选项解析（⚠ 简答题那题的 `ul.Zy_ulTk > li` 里是作答框，不能被当成选项）
+      expect(p2.questions.first.options, isEmpty);
+      expect(p2.questions[1].options, ['A. 选项甲', 'B. 选项乙']);
+      expect(p2.attachments, ['样例附件.pdf']);
+
+      // mooc1：另一套 DOM（h3.mark_name 题干 + stem_answer 作答区）
+      const mooc1 = '''
+        <div class="padBom50 questionLi fontLabel singleQuesId" typeName="简答题"
+             id="question215259687">
+          <h3 class="mark_name colorDeep fontLabel workTextWrap">
+            <p>mooc1 题干</p>
+          </h3>
+          <div class="stem_answer"><div class="eidtDiv">
+            <textarea id="answer215259687"></textarea>
+          </div></div>
+        </div>''';
+      final p1 = parseChaoxingWorkPaper(mooc1);
+      expect(p1.questionCount, 1);
+      expect(p1.questions.first.stems, ['mooc1 题干']);
+      expect(p1.questions.first.typeName, '简答题');
+      expect(p1.questions.first.id, '215259687');
+      expect(p1.questions.first.answered, isFalse);
+      expect(p1.questions.first.myAnswer, isEmpty);
+
+      // 门控页 / 空串 / 垃圾：一律空卷，不抛
+      expect(parseChaoxingWorkPaper('').hasQuestions, isFalse);
+      expect(parseChaoxingWorkPaper('<html><body>章节任务点未达标</body></html>').hasQuestions, isFalse);
+      expect(
+        parseChaoxingWorkPaper('<div class="con02">提示</div>', gate: const ChaoxingWorkGate(finishStandard: 80)).gate.finishStandard,
+        80,
+      );
+    });
+
+    test('★ 作业解析补 data2/data3（做题页 URL 的 workAnswerId 与 reEdit 靠它们）', () {
+      const html = '''
+        <ul><li><div class="titTxt" data="0">
+          <p><a class="inspectTask" data="56891569" data2="55614573" data3="1"
+                title="第三章 向量组">第三章 向量组</a></p>
+          <span class="pt5"><span class="fl">作业状态：</span><strong>已完成</strong></span>
+        </div><div class="titOper"><span>90分</span></div></li></ul>''';
+      final works = parseChaoxingWorks(html, courseId: '100000002', courseName: '示例课');
+      expect(works.length, 1);
+      expect(works.first.workId, '56891569');
+      expect(works.first.answerId, '55614573');
+      expect(works.first.redit, '1');
+      // 落 Hive 再读回不许丢
+      final back = ChaoxingWork.fromJson(
+        jsonDecode(jsonEncode(works.first.toJson())) as Map<String, dynamic>,
+      );
+      expect(back.answerId, '55614573');
+      expect(back.redit, '1');
+      // 旧缓存（没这两项）不崩
+      final old = ChaoxingWork.fromJson({'workId': 'w', 'title': 't'});
+      expect(old.answerId, isEmpty);
+      expect(old.redit, isEmpty);
     });
 
     test('按 courseId 查课程名：查不到给空串（详情里不回显裸 id）', () {
@@ -1660,6 +1781,18 @@ class _FakeRepository implements ChaoxingRepository {
 
   @override
   Future<List<ChaoxingNotice>?> fetchNoticesOnly() async => null;
+
+  /// 作业题目：「查看题目」按需取（1~2 请求/份）—— 测试里给一张空卷，只记账调用次数。
+  int workPaperCalls = 0;
+
+  @override
+  Future<ChaoxingWorkPaper> workPaper(
+    ChaoxingCourse course,
+    ChaoxingWork work,
+  ) async {
+    workPaperCalls++;
+    return const ChaoxingWorkPaper();
+  }
 
   /// 签到：控制器「点开才查状态」用的（1 请求/活动）。
   @override

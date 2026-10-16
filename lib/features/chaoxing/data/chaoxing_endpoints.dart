@@ -57,6 +57,22 @@ class ChaoxingEndpoints {
   /// 作业列表（HTML）。
   static const String moocWorkListPath = '/mooc-ans/work/getAllWork';
 
+  /// 作业「能不能做」+ **做题页要的 `standardEnc`**（**JSON**）。
+  ///
+  /// 2026-10-17 从作业列表页的 JS 里挖出来（原页面点作业时先打它）：
+  /// `GET /mooc-ans/work/isExpire?classId=&workRelationId=&cpi=&courseId=`
+  /// → `{"status":0|1,"standardEnc":"<32 位 hex>","finishStandard":N,"notShowLastAnswer":0}`。
+  /// - `status == 0` → 可以做，返回 `standardEnc`；
+  /// - `status == 1` → 章节任务点没达标（原页面弹「章节任务点未完成 N%，不能做作业。」），
+  ///   **并且不给 `standardEnc`**。
+  static const String moocWorkGatePath = '/mooc-ans/work/isExpire';
+
+  /// 作业**做题页**（题干在这里；mooc2 前端另有 `/mooc-ans/mooc2/work/dowork`，同一份数据）。
+  ///
+  /// ⚠ **必须把 [moocWorkGatePath] 给的 `standardEnc` 拼在末尾**，否则服务端回一张
+  /// 1150 B 的门控页（实测：不带 = 门控页，带上 = 60 KB 真题目页）。
+  static const String moocWorkPaperPath = '/mooc-ans/work/doHomeWorkNew';
+
   /// 收件箱 host。
   static const String noticeHost = 'notice.chaoxing.com';
 

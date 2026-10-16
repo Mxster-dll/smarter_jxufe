@@ -20,6 +20,7 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_paper.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_common.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_courses_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_notice_detail_screen.dart';
@@ -157,8 +158,17 @@ ChaoxingSnapshot _snapshot() => ChaoxingSnapshot(
 /// 与本页改版无关，属于测试装置对 GPU 资源的依赖 —— splash 工厂不影响任何断言，故换掉。
 final ThemeData _guardTheme = ThemeData(splashFactory: InkRipple.splashFactory);
 
-Widget _app(Widget home, ChaoxingController controller) => ProviderScope(
-  overrides: [chaoxingControllerProvider.overrideWith(() => controller)],
+Widget _app(
+  Widget home,
+  ChaoxingController controller, {
+  /// 非空时用它覆盖「查看题目」那个 provider（守卫**只验界面口径，不打网络**）。
+  ChaoxingWorkPaper? paper,
+}) => ProviderScope(
+  overrides: [
+    chaoxingControllerProvider.overrideWith(() => controller),
+    if (paper != null)
+      chaoxingWorkPaperProvider.overrideWith((ref, key) async => paper),
+  ],
   child: MaterialApp(
     navigatorObservers: [appRouteObserver],
     theme: _guardTheme,
@@ -485,6 +495,75 @@ void main() {
       expect(find.byType(ChaoxingWorkDetailScreen), findsOneWidget);
     });
 
+    testWidgets('★ 作业详情「查看题目」：不点不请求；门控时照学习通原话说明', (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1000, 2400);
+      addTearDown(tester.view.reset);
+      final todo = _snapshot().works.first;
+
+      // ① 不点 → 只有按钮（守卫「按需取数」这条配额纪律）
+      await tester.pumpWidget(
+        _app(
+          ChaoxingWorkDetailScreen(work: todo, now: DateTime(2026, 9, 19, 10)),
+          _FakeController(_snapshot()),
+          paper: const ChaoxingWorkPaper(
+            gate: ChaoxingWorkGate(finishStandard: 60),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('chaoxingLoadPaper')), findsOneWidget);
+      expect(find.textContaining('第 1 题'), findsNothing);
+
+      // ② 点了 + 门控 → 学习通原话，而不是「加载失败」
+      await tester.tap(find.byKey(const Key('chaoxingLoadPaper')));
+      await tester.pumpAndSettle();
+      expect(find.text('这份作业现在打不开'), findsOneWidget);
+      expect(find.textContaining('章节任务点未完成 60%'), findsOneWidget);
+      expect(find.textContaining('加载失败'), findsNothing);
+    });
+
+    testWidgets('★ 查看题目拿到卷子：题号 + 题型 + 题干 + 我的作答 + 附件', (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1000, 2400);
+      addTearDown(tester.view.reset);
+      final todo = _snapshot().works.first;
+      await tester.pumpWidget(
+        _app(
+          ChaoxingWorkDetailScreen(work: todo, now: DateTime(2026, 9, 19, 10)),
+          _FakeController(_snapshot()),
+          paper: ChaoxingWorkPaper(
+            title: '一. 简答题（共1题，100分）',
+            scoreText: '共1题，100分',
+            gate: const ChaoxingWorkGate(open: true, standardEnc: 'abc'),
+            questions: const [
+              ChaoxingWorkQuestion(
+                id: '215259687',
+                index: 1,
+                typeName: '简答题',
+                stems: ['题干第一段', '题干第二段'],
+                myAnswer: '我的答案样例',
+              ),
+            ],
+            attachments: const ['样例附件.pdf'],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('chaoxingLoadPaper')));
+      await tester.pumpAndSettle();
+      expect(find.text('第 1 题'), findsOneWidget);
+      expect(find.text('简答题'), findsOneWidget);
+      expect(find.text('题干第一段'), findsOneWidget);
+      expect(find.text('题干第二段'), findsOneWidget);
+      expect(find.text('我的作答'), findsOneWidget);
+      expect(find.text('我的答案样例'), findsOneWidget);
+      expect(find.textContaining('共 1 题 · 已答 1'), findsOneWidget);
+      expect(find.textContaining('作业附件（1）'), findsOneWidget);
+      // 只读口径要写在页面上
+      expect(find.textContaining('不会提交、保存或修改任何答案'), findsOneWidget);
+    });
+
     testWidgets('通知页：点一行进详情页，且不写任何「已读」', (tester) async {
       tester.view.physicalSize = const Size(1000, 2000);
       addTearDown(tester.view.reset);
@@ -776,8 +855,9 @@ void main() {
       expect(find.text('仅界面预览'), findsOneWidget);
       expect(find.textContaining('只做了界面'), findsOneWidget);
       // 「为什么没有题目」要写在页面上（用户 2026-10-17 问过；口径见接口档 §12）
-      expect(find.text('这里为什么没有题目'), findsOneWidget);
-      expect(find.textContaining('题目不在作业列表接口里'), findsOneWidget);
+      // 2026-10-17 改版：题目改成**按需取**（点「查看题目」才请求），说明条也跟着改口径
+      expect(find.text('题目要点「查看题目」才取'), findsOneWidget);
+      expect(find.textContaining('约 1~2 个请求'), findsWidgets);
 
       await tester.enterText(find.byType(TextField), '我的作业内容');
       await tester.tap(find.byKey(const Key('chaoxingSubmitPickFile')));
@@ -821,22 +901,60 @@ void main() {
       expect(find.text('这门作业已提交'), findsOneWidget);
     });
 
-    test('源码守卫：作业详情页不许碰数据层 / 网络（「只做 UI」是硬约束）', () {
+    test('源码守卫：作业详情页**只许走那一个只读 provider**，不许自己碰网络 / 仓库 / 写接口', () {
       final src = File(
         'lib/features/chaoxing/presentation/chaoxing_work_detail_screen.dart',
       ).readAsStringSync();
+      // ① 直连网络 / 仓库一律不许（提交区与题目区都只能走 provider）
       for (final forbidden in [
         'chaoxing_repository',
         'ChaoxingRepository',
-        'chaoxing_providers',
+        'chaoxing_mooc_remote_datasource',
+        'chaoxing_http_client',
         'Dio',
         'HttpClient',
+        'dio',
       ]) {
         expect(
           src.contains(forbidden),
           isFalse,
-          reason: '提交区只做界面：$forbidden 不该出现在这一页',
+          reason: '这一页不许自己碰数据层：$forbidden',
         );
+      }
+      // ② 写 / 提交类符号一个都不许出现（题目是只读展示）
+      for (final forbidden in [
+        'submitValidate',
+        'saveWork',
+        'enc_work',
+        'uploadEnc',
+        'workSubmit',
+        '.post(',
+      ]) {
+        expect(
+          src.contains(forbidden),
+          isFalse,
+          reason: '只读纪律：$forbidden 不该出现在这一页',
+        );
+      }
+      // ③ 允许且**必须**走的那条缝：题目 = 按需只读 provider
+      expect(src.contains('chaoxingWorkPaperProvider'), isTrue);
+      // ④ 整个模块（lib 侧）都不许出现提交类符号
+      final dir = Directory('lib/features/chaoxing');
+      for (final f in dir.listSync(recursive: true).whereType<File>()) {
+        if (!f.path.endsWith('.dart')) continue;
+        final text = f.readAsStringSync();
+        for (final forbidden in [
+          'submitValidate',
+          'removeworkreddot',
+          'uploadEnc',
+          'enc_work',
+        ]) {
+          expect(
+            text.contains(forbidden),
+            isFalse,
+            reason: '${f.path} 里出现了写接口符号 $forbidden —— 本模块只读',
+          );
+        }
       }
     });
   });

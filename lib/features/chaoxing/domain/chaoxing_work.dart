@@ -63,10 +63,20 @@ class ChaoxingWork {
     this.dueAt,
     this.status = ChaoxingWorkStatus.unknown,
     this.score,
+    this.answerId = '',
+    this.redit = '',
   });
 
   /// 作业 id（条目里 `<a class="inspectTask" data="…">`）。
   final String workId;
+
+  /// 我的作答 id（锚点的 `data2`）；`0`/空 = 还没作答。
+  ///
+  /// 做题页 URL 的 `workAnswerId` 用它（2026-10-17 加，见接口档 §12.6）。
+  final String answerId;
+
+  /// 锚点的 `data3`：`1` 表示打开做题页时要带 `&reEdit=1`（原页面 JS 的分支）。
+  final String redit;
 
   /// 作业标题（`<a>` 的 `title`，兜底用它的文本）。
   final String title;
@@ -103,6 +113,8 @@ class ChaoxingWork {
     'dueAt': dueAt?.toIso8601String(),
     'status': status.name,
     'score': score,
+    'answerId': answerId,
+    'redit': redit,
   };
 
   /// 容错解析：脏字段一律回落（状态认不出 → [ChaoxingWorkStatus.unknown]）。
@@ -115,6 +127,8 @@ class ChaoxingWork {
     dueAt: _date(json['dueAt']),
     status: _status(json['status']),
     score: _num(json['score']),
+    answerId: _str(json['answerId']),
+    redit: _str(json['redit']),
   );
 
   static String _str(Object? value) => value == null ? '' : value.toString().trim();

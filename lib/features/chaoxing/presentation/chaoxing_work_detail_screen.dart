@@ -17,10 +17,14 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/design/fluent/fluent.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_paper.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_common.dart';
 
 /// 打开作业详情页（**全模块唯一入口**：主页两个区块 /「全部作业」页 / 课程页 / 通知页
@@ -45,7 +49,7 @@ Future<void> openChaoxingWorkDetail(
 }
 
 /// 作业详情页。
-class ChaoxingWorkDetailScreen extends StatefulWidget {
+class ChaoxingWorkDetailScreen extends ConsumerStatefulWidget {
   const ChaoxingWorkDetailScreen({
     super.key,
     required this.work,
@@ -61,11 +65,12 @@ class ChaoxingWorkDetailScreen extends StatefulWidget {
   final String? courseName;
 
   @override
-  State<ChaoxingWorkDetailScreen> createState() =>
+  ConsumerState<ChaoxingWorkDetailScreen> createState() =>
       _ChaoxingWorkDetailScreenState();
 }
 
-class _ChaoxingWorkDetailScreenState extends State<ChaoxingWorkDetailScreen> {
+class _ChaoxingWorkDetailScreenState
+    extends ConsumerState<ChaoxingWorkDetailScreen> {
   final TextEditingController _content = TextEditingController();
 
   /// 「提交作业」按过 —— 只用来弹一条「界面预览」提示。
@@ -73,6 +78,9 @@ class _ChaoxingWorkDetailScreenState extends State<ChaoxingWorkDetailScreen> {
 
   /// 「选择文件」按过 —— 同理，只解释附件上传也没接。
   bool _attachPressed = false;
+
+  /// 「查看题目」按过 —— **点了才请求**（1~2 个请求，按需，不进刷新链）。
+  bool _paperRequested = false;
 
   @override
   void dispose() {
@@ -152,6 +160,10 @@ class _ChaoxingWorkDetailScreenState extends State<ChaoxingWorkDetailScreen> {
             ),
             const SizedBox(height: FluentSpacing.md),
 
+            // ── ②b 题目（**按需**：点「查看题目」才请求 1~2 次）──
+            _buildPaperCard(context),
+            const SizedBox(height: FluentSpacing.md),
+
             // ── ③ 提交区：**待做**才给表单（已完成 / 待批阅给状态条）──
             // ⚠ 过期**不**撤表单：学习通的「已过期」只表示过了截止，很多老师仍开着补交，
             // 摆一张用不了的表单更糟；改为在表单里挂一条「可能已关闭」的提示。
@@ -178,15 +190,295 @@ class _ChaoxingWorkDetailScreenState extends State<ChaoxingWorkDetailScreen> {
             // 「章节任务点未达标」的门控 —— 任务点没做完，连它自己都不给开。
             FluentInfoBar(
               severity: FluentInfoSeverity.informational,
-              title: '这里为什么没有题目',
+              title: '题目要点「查看题目」才取',
               message:
-                  '题目不在作业列表接口里，本页只显示作业的元信息（状态 / 起止时间 / 分数）。'
-                  '学习通把题干放在作业页，且部分作业要求「先完成章节任务点」才允许打开 —— '
-                  '这两种情况都要到学习通里看。',
+                  '题干不在作业列表接口里（列表只有状态 / 起止 / 分数），要单独到学习通取一次'
+                  '（约 1~2 个请求，只读）。另外有些作业学习通按「章节任务点」放行 —— '
+                  '任务点没做完，它自己也不给开，那种会如实说明原因。',
             ),
           ],
         ),
       ),
+    );
+  }
+
+  /// 题目卡：**点一下才请求**（`/work/isExpire` → 做题页，1~2 个请求）。
+  ///
+  /// 三种态都要如实区分（学习通原话优先）：
+  /// - 还没点 → 说明 + 「查看题目」按钮（不偷偷请求：这个模块的配额纪律是每次取数都要看得见）；
+  /// - `gate.open == false` → 学习通按章节任务点放行，照原话显示「章节任务点未完成 N%，不能做作业。」；
+  /// - 拿到了 → 题目清单（题干 / 选项 / 我的作答）+ 附件。
+  Widget _buildPaperCard(BuildContext context) {
+    final p = fluent(context);
+    final work = widget.work;
+    if (!_paperRequested) {
+      return FluentCard(
+        padding: const EdgeInsets.all(FluentSpacing.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('题目', style: FluentType.bodyStrong.copyWith(color: p.textPrimary)),
+            const SizedBox(height: FluentSpacing.sm),
+            Text(
+              '题干不在作业列表接口里。点下面按钮到学习通取一次（约 1~2 个请求，只读、绝不提交）。',
+              style: FluentType.caption.copyWith(height: 1.4, color: p.textTertiary),
+            ),
+            const SizedBox(height: FluentSpacing.md),
+            FluentButton(
+              key: const Key('chaoxingLoadPaper'),
+              label: '查看题目',
+              icon: Icons.article_outlined,
+              onPressed: () => setState(() => _paperRequested = true),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final paper = ref.watch(
+      chaoxingWorkPaperProvider((
+        courseId: work.courseId,
+        workId: work.workId,
+        answerId: work.answerId,
+        redit: work.redit,
+      )),
+    );
+    return paper.when(
+      loading: () => FluentCard(
+        padding: const EdgeInsets.all(FluentSpacing.lg),
+        child: Row(
+          children: [
+            const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            const SizedBox(width: FluentSpacing.md),
+            Expanded(
+              child: Text(
+                '正在到学习通取题目…（1~2 个请求）',
+                style: FluentType.body.copyWith(color: p.textSecondary),
+              ),
+            ),
+          ],
+        ),
+      ),
+      error: (e, _) => FluentCard(
+        padding: const EdgeInsets.all(FluentSpacing.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            FluentInfoBar(
+              severity: FluentInfoSeverity.warning,
+              title: '题目没取到',
+              message: friendlyErrorText(e),
+            ),
+            const SizedBox(height: FluentSpacing.md),
+            FluentButton(
+              label: '重试',
+              dense: true,
+              onPressed: () => ref.invalidate(
+                chaoxingWorkPaperProvider((
+                  courseId: work.courseId,
+                  workId: work.workId,
+                  answerId: work.answerId,
+                  redit: work.redit,
+                )),
+              ),
+            ),
+          ],
+        ),
+      ),
+      data: (paper) => _paperView(context, paper),
+    );
+  }
+
+  /// 拿到（或门控）之后的题目视图。
+  Widget _paperView(BuildContext context, ChaoxingWorkPaper paper) {
+    final p = fluent(context);
+    if (!paper.gate.open) {
+      return FluentCard(
+        padding: const EdgeInsets.all(FluentSpacing.lg),
+        child: FluentInfoBar(
+          severity: FluentInfoSeverity.warning,
+          title: '这份作业现在打不开',
+          // 照学习通原话 + 我们的话：这是学习通的业务门控，不是我们没实现。
+          message:
+              '${paper.gate.blockedMessage}'
+              '（学习通按「章节任务点」放行：把该章节的视频 / 阅读任务点做完再来看。）',
+        ),
+      );
+    }
+    if (!paper.hasQuestions) {
+      return FluentCard(
+        padding: const EdgeInsets.all(FluentSpacing.lg),
+        child: Text(
+          '这一页里没有可解析的题目（学习通可能换了渲染方式）。',
+          style: FluentType.body.copyWith(color: p.textTertiary),
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        FluentCard(
+          padding: const EdgeInsets.all(FluentSpacing.lg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    '题目',
+                    style: FluentType.bodyStrong.copyWith(color: p.textPrimary),
+                  ),
+                  const SizedBox(width: FluentSpacing.sm),
+                  FluentTag(
+                    text: '共 ${paper.questionCount} 题 · 已答 ${paper.answeredCount}',
+                    tone: p.textSecondary,
+                    background: p.controlSecondary,
+                  ),
+                ],
+              ),
+              if (paper.scoreText.isNotEmpty) ...[
+                const SizedBox(height: FluentSpacing.sm),
+                Text(
+                  paper.scoreText,
+                  style: FluentType.caption.copyWith(color: p.textTertiary),
+                ),
+              ],
+              const SizedBox(height: FluentSpacing.lg),
+              for (var i = 0; i < paper.questions.length; i++) ...[
+                if (i > 0) const SizedBox(height: FluentSpacing.xl),
+                _questionTile(context, paper.questions[i]),
+              ],
+            ],
+          ),
+        ),
+        if (paper.attachments.isNotEmpty) ...[
+          const SizedBox(height: FluentSpacing.md),
+          FluentCard(
+            padding: const EdgeInsets.all(FluentSpacing.lg),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '作业附件（${paper.attachments.length}）',
+                  style: FluentType.bodyStrong.copyWith(color: p.textPrimary),
+                ),
+                const SizedBox(height: FluentSpacing.sm),
+                for (final a in paper.attachments)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: FluentSpacing.xs),
+                    child: Row(
+                      children: [
+                        Icon(Icons.attach_file, size: 16, color: p.textTertiary),
+                        const SizedBox(width: FluentSpacing.sm),
+                        Expanded(
+                          child: Text(
+                            a,
+                            style: FluentType.body.copyWith(color: p.textPrimary),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: FluentSpacing.md),
+        Text(
+          '题目来自学习通做题页（只读展示）；「我的作答」是学习通回填的内容，'
+          '本页不会提交、保存或修改任何答案。',
+          style: FluentType.caption.copyWith(height: 1.4, color: p.textTertiary),
+        ),
+      ],
+    );
+  }
+
+  /// 一道题：题号 + 题型 + 题干段落 + 选项 + 我的作答。
+  Widget _questionTile(BuildContext context, ChaoxingWorkQuestion q) {
+    final p = fluent(context);
+    final kind = q.typeName.isNotEmpty ? q.typeName : q.label;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            FluentTag(
+              text: '第 ${q.index} 题',
+              tone: p.accent,
+              background: p.accentSubtle,
+            ),
+            if (kind.isNotEmpty) ...[
+              const SizedBox(width: FluentSpacing.sm),
+              Text(
+                kind,
+                style: FluentType.caption.copyWith(color: p.textTertiary),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: FluentSpacing.sm),
+        SelectionArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final s in q.stems)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: FluentSpacing.xs),
+                  child: Text(
+                    s,
+                    style: FluentType.body.copyWith(
+                      height: 1.6,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                ),
+              for (final o in q.options)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: FluentSpacing.xs),
+                  child: Text(
+                    '· $o',
+                    style: FluentType.body.copyWith(
+                      height: 1.6,
+                      color: p.textSecondary,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: FluentSpacing.sm),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(FluentSpacing.md),
+          decoration: BoxDecoration(
+            color: p.controlSecondary,
+            borderRadius: FluentRadius.controlAll,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '我的作答',
+                style: FluentType.caption.copyWith(color: p.textTertiary),
+              ),
+              const SizedBox(height: FluentSpacing.xs),
+              SelectionArea(
+                child: Text(
+                  q.answered ? q.myAnswer : '（未作答 / 学习通没有回填）',
+                  style: FluentType.body.copyWith(
+                    height: 1.5,
+                    color: q.answered ? p.textPrimary : p.textTertiary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 

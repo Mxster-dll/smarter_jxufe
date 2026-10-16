@@ -12,6 +12,7 @@ import 'package:smarter_jxufe/features/auth/data/providers/auth_repository_provi
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_gate.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_http_client.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_repository.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_session.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_store.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_auth_remote_datasource.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_mooc_remote_datasource.dart';
@@ -19,6 +20,8 @@ import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_notice
 import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_sign_remote_datasource.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_paper.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/wxcal_providers.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/school_term.dart';
 
@@ -252,6 +255,56 @@ final chaoxingControllerProvider =
     AsyncNotifierProvider<ChaoxingController, ChaoxingSnapshot>(
       ChaoxingController.new,
     );
+
+/// 作业题目（「查看题目」按需取数）的 provider。
+///
+/// - **`autoDispose` + family**：离开作业详情页就释放（不会因为看一眼题目，就在内存里
+///   多留一份 60 KB 的卷子）；同一个 key 在页面生命周期内只请求一次。
+/// - 成本 = **1~2 个请求**（`/work/isExpire` 判能不能做 + 拿 `standardEnc`，再取做题页），
+///   **绝不进刷新链**：一次全扫已经 ~24 个请求，逐份 +1 必然撞 ≈60/窗口 的风控。
+/// - ⚠ **门控不是错误**：章节任务点没达标时仓库返回一张 `gate.open == false` 的空卷，
+///   界面照学习通原话显示「章节任务点未完成 N%，不能做作业。」——别写成「加载失败」。
+typedef ChaoxingWorkPaperKey = ({
+  String courseId,
+  String workId,
+  String answerId,
+  String redit,
+});
+
+final chaoxingWorkPaperProvider =
+    FutureProvider.autoDispose
+        .family<ChaoxingWorkPaper, ChaoxingWorkPaperKey>((ref, key) async {
+          final repository = await ref.watch(chaoxingRepositoryProvider.future);
+          final snapshot =
+              ref.read(chaoxingControllerProvider).valueOrNull ??
+              ChaoxingSnapshot.empty;
+          final course = snapshot.courses
+              .where((c) => c.courseId == key.courseId)
+              .firstOrNull;
+          if (course == null) {
+            throw ChaoxingPageException(
+              '这门课不在本次扫描范围（当下学期之外）——先刷新一次学习通再试',
+            );
+          }
+          // 快照里没有这条作业也能取（从通知页跳进来时就是这种情形）：
+          // 用 key 里的字段把 work 还原出来（做题页只用到这几个值）。
+          final work =
+              snapshot.works
+                  .where(
+                    (w) =>
+                        w.workId == key.workId && w.courseId == key.courseId,
+                  )
+                  .firstOrNull ??
+              ChaoxingWork(
+                workId: key.workId,
+                title: '',
+                courseId: key.courseId,
+                courseName: course.name,
+                answerId: key.answerId,
+                redit: key.redit,
+              );
+          return repository.workPaper(course, work);
+        });
 
 /// 当前快速状态（概览卡与磁贴角标用）：待做作业数 / 未读通知数。
 final chaoxingBadgeProvider = Provider<({int todo, int unread})>((ref) {

@@ -5,21 +5,39 @@
 /// 因此仓库层做并发池 + Hive 缓存，见 `chaoxing_repository.dart`。
 library;
 
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_course_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_work_parser.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_work_paper_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_endpoints.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_http_client.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_session.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_paper.dart';
 
 /// 课程 / 作业远端数据源。
 class ChaoxingMoocRemoteDataSource {
   ChaoxingMoocRemoteDataSource(this._http);
 
   final ChaoxingHttpClient _http;
+
+  /// 课程 id → 作业入口 query（`classId=…&courseId=…&ut=s&enc=…&cpi=…&openc=…`）。
+  ///
+  /// **只在内存里**（进程生命周期）：做题页 URL 要 `enc`/`openc`/`cpi`，而它们来自课程详情页。
+  /// 刷新时 [worksOf] 顺手把它记下来，于是「查看题目」不必再为签名多打一次课程页；
+  /// ⚠ **不落 Hive**：签名值不进快照（只读纪律 + 隐私闸门口径）。
+  final Map<String, String> _entryQueryByCourse = {};
+
+  /// 课程 id → 做题页要的签名（`enc` / `openc`）。
+  ///
+  /// ⚠ **与 [_entryQueryByCourse] 不是同一份值**：实测同一张作业列表页里，作业入口那个
+  /// query 的 `enc` 与页内 `doHomeWorkNew` 模板里的 `enc` **不一样**，做题页只认后者
+  /// （拿前者去请求 → 2332 B 的拒页，2026-10-17 用生产代码真机跑出来的）。
+  final Map<String, ({String enc, String openc})> _paperSignsByCourse = {};
 
   /// 课程清单（「学生端」）。
   ///
@@ -84,6 +102,8 @@ class ChaoxingMoocRemoteDataSource {
         '——真课程页必然带 getAllWork 链接，抠不出说明这页不是业务页',
       );
     }
+    // 记下签名 query（做题页 URL 要用），见 [_entryQueryByCourse]。
+    _entryQueryByCourse[course.courseId] = query;
 
     // ⚠ query 原样拼进 URL（`enc`/`openc` 已是 URL 安全值）：走 `queryParameters`
     // 会被再编码一次，签名对不上会直接拿不到列表。
@@ -99,6 +119,10 @@ class ChaoxingMoocRemoteDataSource {
     final html = _body(list);
     ChaoxingHttpClient.ensureUsable(list, html);
 
+    // 顺手记下**做题页模板里那对签名**（见 [_paperSignsByCourse] 的警告：与入口 query 不同）。
+    final signs = chaoxingWorkPaperSigns(html);
+    if (signs != null) _paperSignsByCourse[course.courseId] = signs;
+
     if (chaoxingWorkPageIsEmpty(html)) return const [];
     final works = parseChaoxingWorks(
       html,
@@ -112,6 +136,134 @@ class ChaoxingMoocRemoteDataSource {
       );
     }
     return works;
+  }
+
+  /// 作业「能不能做」+ 做题页要的 `standardEnc`（**1 个请求**，JSON）。
+  ///
+  /// 2026-10-17 从作业列表页的 JS 里挖出来（原页面点作业时先打它）：
+  /// `GET /mooc-ans/work/isExpire?classId=&workRelationId=&cpi=&courseId=`
+  /// → `{"status":0|1,"standardEnc":"…","finishStandard":N,"notShowLastAnswer":0}`。
+  ///
+  /// ⚠ **这是唯一判据**：`status == 1`（章节任务点没达标）时服务端**不给 `standardEnc`**，
+  /// 做题页 URL 就拼不出来 —— 硬打只会拿到一张 1150 B 的门控页（实测）。
+  Future<ChaoxingWorkGate> workGate(
+    ChaoxingSession session, {
+    required ChaoxingCourse course,
+    required String workId,
+  }) async {
+    final response = await _http.get(
+      'https://${ChaoxingEndpoints.moocHost}${ChaoxingEndpoints.moocWorkGatePath}',
+      jar: session.jar,
+      query: {
+        'classId': course.classId,
+        'workRelationId': workId,
+        'cpi': course.cpi,
+        'courseId': course.courseId,
+      },
+      referer:
+          'https://${ChaoxingEndpoints.moocHost}${ChaoxingEndpoints.moocWorkListPath}',
+      followRedirects: true,
+      throttle: true,
+    );
+    final body = _body(response);
+    ChaoxingHttpClient.ensureUsable(response, body);
+    // 故意**不抛**「解析不出」：门控与「没任务点要求」都是正常业务态，
+    // 解析不出时按「不能做」处理（界面据此如实说，而不是报错）。
+    return parseChaoxingWorkGate(_tryJson(body));
+  }
+
+  /// 作业**做题页**（题干在这里；**1~2 个请求**：缺签名时先补一次课程详情页）。
+  ///
+  /// 只读：拿到 HTML 解析题干/附件/我的作答，**绝不调用任何提交接口**。
+  /// [work] 里的 [ChaoxingWork.answerId] / [ChaoxingWork.redit] 决定 `workAnswerId` 与 `reEdit`。
+  Future<ChaoxingWorkPaper> workPaper(
+    ChaoxingSession session, {
+    required ChaoxingCourse course,
+    required ChaoxingWork work,
+  }) async {
+    final gate = await workGate(
+      session,
+      course: course,
+      workId: work.workId,
+    );
+    if (!gate.open) return ChaoxingWorkPaper.blocked(gate);
+
+    var query = _entryQueryByCourse[course.courseId] ?? '';
+    if (query.isEmpty) {
+      final middle = await _http.get(
+        'https://${ChaoxingEndpoints.moocHost}${ChaoxingEndpoints.moocCourseMiddlePath}',
+        jar: session.jar,
+        query: {
+          'courseid': course.courseId,
+          'clazzid': course.classId,
+          'vc': '1',
+          'cpi': course.cpi,
+        },
+        referer:
+            'https://${ChaoxingEndpoints.moocHost}${ChaoxingEndpoints.moocCoursesPath}',
+        followRedirects: true,
+        throttle: true,
+      );
+      final middleBody = _body(middle);
+      ChaoxingHttpClient.ensureUsable(middle, middleBody);
+      query = chaoxingWorkEntryQuery(middleBody) ?? '';
+      if (query.isNotEmpty) _entryQueryByCourse[course.courseId] = query;
+    }
+    final params = query.isEmpty
+        ? const <String, String>{}
+        : Uri.splitQueryString(query);
+    // 做题页认的是**列表页模板里**那对签名；没记下时回落到入口 query（可能被拒）。
+    final signs = _paperSignsByCourse[course.courseId];
+    final enc = signs?.enc ?? params['enc'] ?? '';
+    final openc = signs?.openc ?? params['openc'] ?? '';
+
+    // ⚠ query **原样拼进 URL**（与 worksOf 同一口径）：走 `queryParameters` 会被 dio
+    // 再编码一次，签名就对不上了（实测拿错 enc 会被回一张 2332 B 的拒页）。
+    final rawQuery = [
+      'courseId=${course.courseId}',
+      'classId=${course.classId}',
+      'workId=${work.workId}',
+      'workAnswerId=${work.answerId.isEmpty ? '0' : work.answerId}',
+      'isdisplaytable=2',
+      'mooc=1',
+      'enc=$enc',
+      'workSystem=0',
+      'cpi=${course.cpi}',
+      'openc=$openc',
+      'standardEnc=${gate.standardEnc}',
+      if (work.redit == '1') 'reEdit=1',
+    ].join('&');
+
+    final response = await _http.get(
+      'https://${ChaoxingEndpoints.moocHost}'
+      '${ChaoxingEndpoints.moocWorkPaperPath}?$rawQuery',
+      jar: session.jar,
+      referer:
+          'https://${ChaoxingEndpoints.moocHost}${ChaoxingEndpoints.moocWorkListPath}',
+      followRedirects: true,
+      throttle: true,
+    );
+    final body = _body(response);
+    ChaoxingHttpClient.ensureUsable(response, body);
+    final paper = parseChaoxingWorkPaper(body, gate: gate);
+    if (!paper.hasQuestions) {
+      throw ChaoxingPageException(
+        '这份作业的做题页里解析不出题目（页面 ${body.length} B）——'
+        '多半是门控页或页面结构变了；本次查看作废',
+      );
+    }
+    return paper;
+  }
+
+  /// 尽力解析 JSON（不是 JSON 就返回 null，由调用方按「不能做」处理）。
+  static Object? _tryJson(String body) {
+    final t = body.trim();
+    if (!t.startsWith('{') && !t.startsWith('[')) return null;
+    try {
+      return jsonDecode(t);
+    } catch (_) {
+      return null;
+    }
   }
 
   static String _body(Response<dynamic> response) =>

@@ -115,10 +115,28 @@ List<ChaoxingWork> parseChaoxingWorks(
         dueAt: dueAt,
         status: status,
         score: _scoreOf(li),
+        // 做题页 URL 要用的两项（2026-10-17 加）：`data2` = 我的作答 id、`data3` = 是否 reEdit。
+        answerId: (anchor.attributes['data2'] ?? '').trim(),
+        redit: (anchor.attributes['data3'] ?? '').trim(),
       ),
     );
   }
   return out;
+}
+
+/// 从**作业列表页**里抠出做题页要的 `enc` / `openc`（2026-10-17 加）。
+///
+/// ⚠ **别用作业入口 query 里那份**：同一个页面里两处 `enc` 并不相同，做题页认的是
+/// 页内 `$(".inspectTask").click(...)` 那个模板里的字面量（实测拿错 → 2332 B 的拒页）。
+/// 认不出返回 null（调用方回落入口 query，或如实报「取不到题目」）。
+({String enc, String openc})? chaoxingWorkPaperSigns(String listHtml) {
+  final at = listHtml.indexOf('doHomeWorkNew');
+  if (at < 0) return null;
+  final js = listHtml.substring(at);
+  final enc = RegExp(r'&enc=([0-9a-fA-F]{16,})').firstMatch(js)?.group(1);
+  final openc = RegExp(r'&openc=([0-9a-fA-F]{16,})').firstMatch(js)?.group(1);
+  if (enc == null || openc == null) return null;
+  return (enc: enc, openc: openc);
 }
 
 /// 页面是否明确写着「暂无内容」（该课确实没有作业）。
