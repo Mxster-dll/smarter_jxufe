@@ -40,6 +40,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'app_ladder.dart';
+import 'glass.dart';
 
 // ── 遮罩档位（可测常量） ─────────────────────────────────────────────────────
 
@@ -184,6 +185,7 @@ class AppBackgroundImage extends StatelessWidget {
     super.key,
     required this.imagePath,
     required this.overlayAlpha,
+    this.blur = kBackgroundBlurDefault,
   });
 
   /// 用户选的**本机绝对路径**；null / 空串 = 不铺。
@@ -191,6 +193,12 @@ class AppBackgroundImage extends StatelessWidget {
 
   /// 遮罩不透明度（0~1，调用方已夹取）。
   final double overlayAlpha;
+
+  /// **背景图自身的模糊强度**（σ；0 = 关 · 用户 2026-10-11 追加的「背景图毛玻璃」）。
+  ///
+  /// ⚠ 默认 0：没动过这一项时与改造前逐像素一致（[blurSelf] 在 σ = 0 时
+  /// `enabled: false`，**不换组件类型**、也不加图层）。
+  final double blur;
 
   @override
   Widget build(BuildContext context) {
@@ -203,20 +211,24 @@ class AppBackgroundImage extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         if (hasImage)
-          Image(
-            key: appBackgroundImageKey,
-            // ⚠ 按屏幕需要的宽度解码（别把一张 12 MP 的照片整张解进内存）。
-            image: appBackgroundImageProvider(
-              path,
-              decodeWidth: appBackgroundDecodeWidth(context),
+          // 背景图毛玻璃：糊的是**这张图自己**（不是背后的东西，见 `glass.dart`）。
+          blurSelf(
+            sigma: blur,
+            child: Image(
+              key: appBackgroundImageKey,
+              // ⚠ 按屏幕需要的宽度解码（别把一张 12 MP 的照片整张解进内存）。
+              image: appBackgroundImageProvider(
+                path,
+                decodeWidth: appBackgroundDecodeWidth(context),
+              ),
+              // `cover`：铺满整窗、按需要裁 —— 背景图不该留白边。
+              fit: BoxFit.cover,
+              // 换图时不要闪一下空帧（设置页里连着换两张会看到）。
+              gaplessPlayback: true,
+              // 用户把文件删了 / 换了盘符：**不画就行**，绝不抛到界面上。
+              errorBuilder: (context, error, stackTrace) =>
+                  const SizedBox.shrink(),
             ),
-            // `cover`：铺满整窗、按需要裁 —— 背景图不该留白边。
-            fit: BoxFit.cover,
-            // 换图时不要闪一下空帧（设置页里连着换两张会看到）。
-            gaplessPlayback: true,
-            // 用户把文件删了 / 换了盘符：**不画就行**，绝不抛到界面上。
-            errorBuilder: (context, error, stackTrace) =>
-                const SizedBox.shrink(),
           )
         else
           const SizedBox.shrink(),
@@ -241,6 +253,7 @@ class AppBackgroundArea extends StatelessWidget {
     super.key,
     required this.imagePath,
     required this.overlayAlpha,
+    this.blur = kBackgroundBlurDefault,
     required this.child,
   });
 
@@ -249,6 +262,9 @@ class AppBackgroundArea extends StatelessWidget {
 
   /// 遮罩不透明度（0~1，调用方已夹取）。
   final double overlayAlpha;
+
+  /// 背景图模糊强度（σ；0 = 关）。
+  final double blur;
 
   final Widget child;
 
@@ -262,6 +278,7 @@ class AppBackgroundArea extends StatelessWidget {
         child: AppBackgroundImage(
           imagePath: imagePath,
           overlayAlpha: overlayAlpha,
+          blur: blur,
         ),
       ),
       child,
@@ -284,6 +301,7 @@ class AppBackgroundLayer extends StatelessWidget {
     super.key,
     required this.imagePath,
     required this.overlayAlpha,
+    this.blur = kBackgroundBlurDefault,
     required this.child,
   });
 
@@ -293,6 +311,9 @@ class AppBackgroundLayer extends StatelessWidget {
   /// 遮罩不透明度（0~1，调用方已夹取）。
   final double overlayAlpha;
 
+  /// 背景图模糊强度（σ；0 = 关）。
+  final double blur;
+
   final Widget child;
 
   @override
@@ -301,6 +322,7 @@ class AppBackgroundLayer extends StatelessWidget {
     return AppBackgroundArea(
       imagePath: imagePath,
       overlayAlpha: overlayAlpha,
+      blur: blur,
       // Scope 也在 `Navigator` 之上：页面里的 `CardFrameBackdrop` /
       // `HomeSidebar` 据此把"页面底那层"让出去。
       child: AppBackgroundScope(active: active, child: child),

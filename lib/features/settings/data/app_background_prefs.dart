@@ -17,6 +17,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 
 import 'package:smarter_jxufe/core/storage/box_reload_watcher.dart';
 import 'package:smarter_jxufe/design/app_background.dart';
+import 'package:smarter_jxufe/design/glass.dart';
 import 'package:smarter_jxufe/features/settings/domain/background_prefs.dart';
 
 /// 存储 box 名（与 `themePrefs` / `homePrefs` 等分开）。
@@ -30,6 +31,12 @@ const String backgroundSplashImageKey = 'backgroundSplashImage';
 
 /// 遮罩不透明度的覆盖值（两位小数文本；缺省 = 跟随亮度默认档）。
 const String backgroundOverlayAlphaKey = 'backgroundOverlayAlpha';
+
+/// 背景图**自身的模糊强度**（整数文本 σ；缺省 `0` = 关）。
+///
+/// 用户 2026-10-11 追加：「背景图本身可以设置毛玻璃效果」。
+/// 口径与夹取在 `lib/design/glass.dart`。
+const String backgroundBlurKey = 'backgroundBlur';
 
 /// 自定义背景偏好存储（内存缓存 + Hive 落盘；落盘尽力而为）。
 class AppBackgroundStore extends ChangeNotifier with BoxReloadWatcher {
@@ -48,6 +55,9 @@ class AppBackgroundStore extends ChangeNotifier with BoxReloadWatcher {
 
   /// 遮罩覆盖值（null = 跟随亮度默认档）。
   double? get overlayAlpha => _prefs.overlayAlpha;
+
+  /// 背景图模糊强度（σ；0 = 关）。
+  double get blur => _prefs.blur;
 
   /// 铺了全应用背景图（决定主题要不要套透明页面底补丁）。
   bool get hasAppImage => _prefs.hasAppImage;
@@ -88,6 +98,8 @@ class AppBackgroundStore extends ChangeNotifier with BoxReloadWatcher {
       overlayAlpha: parseBackgroundOverlayAlpha(
         box.get(backgroundOverlayAlphaKey),
       ),
+      // 认不出 / 没写过 → 0（关）。
+      blur: parseGlassBlur(box.get(backgroundBlurKey)) ?? kBackgroundBlurDefault,
     );
     if (next == _prefs) return;
     _prefs = next;
@@ -103,6 +115,7 @@ class AppBackgroundStore extends ChangeNotifier with BoxReloadWatcher {
       appImagePath: next,
       splashImagePath: _prefs.splashImagePath,
       overlayAlpha: _prefs.overlayAlpha,
+      blur: _prefs.blur,
     );
     notifyListeners();
     await _write(backgroundAppImageKey, next);
@@ -117,6 +130,7 @@ class AppBackgroundStore extends ChangeNotifier with BoxReloadWatcher {
       appImagePath: _prefs.appImagePath,
       splashImagePath: next,
       overlayAlpha: _prefs.overlayAlpha,
+      blur: _prefs.blur,
     );
     notifyListeners();
     await _write(backgroundSplashImageKey, next);
@@ -131,12 +145,28 @@ class AppBackgroundStore extends ChangeNotifier with BoxReloadWatcher {
       appImagePath: _prefs.appImagePath,
       splashImagePath: _prefs.splashImagePath,
       overlayAlpha: next,
+      blur: _prefs.blur,
     );
     notifyListeners();
     await _write(
       backgroundOverlayAlphaKey,
       next == null ? null : formatBackgroundOverlayAlpha(next),
     );
+  }
+
+  /// 写入背景图模糊强度（越界一律夹回、吸整数档）。绝不抛异常。
+  Future<void> saveBlur(double sigma) async {
+    await ensureLoaded();
+    final next = snapGlassBlur(sigma);
+    if (next == _prefs.blur) return;
+    _prefs = BackgroundPrefs(
+      appImagePath: _prefs.appImagePath,
+      splashImagePath: _prefs.splashImagePath,
+      overlayAlpha: _prefs.overlayAlpha,
+      blur: next,
+    );
+    notifyListeners();
+    await _write(backgroundBlurKey, formatGlassBlur(next));
   }
 
   /// 落盘一个 key（`value == null` = 删掉这个 key；失败 → 仅本次会话生效）。

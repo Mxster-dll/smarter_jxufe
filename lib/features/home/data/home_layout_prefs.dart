@@ -12,7 +12,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
 import 'package:smarter_jxufe/core/storage/box_reload_watcher.dart';
+import 'package:smarter_jxufe/design/glass.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_gap.dart';
+import 'package:smarter_jxufe/features/home/domain/home_card_glass.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_radius.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_shadow.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_style.dart';
@@ -75,6 +77,22 @@ const homeContentCardShadowKey = 'homeContentCardShadow';
 /// 不能落到 `values.first`（那是 top）。
 const homeSidebarSideKey = 'homeSidebarSide';
 
+/// **侧栏卡片毛玻璃** key（值为 'true' / 'false'，缺省 = [kCardGlassDefault] = **关**）。
+///
+/// 用户 2026-10-11：「内容卡片还可以独立设置毛玻璃效果」（侧栏那张一并给）。
+const homeSidebarCardGlassKey = 'homeSidebarCardGlass';
+
+/// **内容卡片毛玻璃** key（值为 'true' / 'false'，缺省 = **关**）。
+///
+/// 与侧栏那个**各自独立**（与两个阴影开关同一口径）。
+const homeContentCardGlassKey = 'homeContentCardGlass';
+
+/// **毛玻璃强度** key（值为整数文本 σ；缺省 = [kCardGlassBlurDefault]）。
+///
+/// 两块卡片**共用一条强度**（只有"哪张卡磨砂"是各自独立的）——
+/// 强度是观感参数，两处各调一套没有意义；背景图那张有它自己的强度。
+const homeCardGlassBlurKey = 'homeCardGlassBlur';
+
 /// 主页布局偏好存储（内存缓存 + Hive 落盘）。
 ///
 /// 落盘「尽力而为」：Hive 打开失败时仅本次会话生效，不抛异常、不影响界面。
@@ -88,6 +106,9 @@ class HomeLayoutStore extends ChangeNotifier with BoxReloadWatcher {
   bool _autoCollapseSidebar = true;
   bool _sidebarCardShadow = kCardShadowDefault;
   bool _contentCardShadow = kCardShadowDefault;
+  bool _sidebarCardGlass = kCardGlassDefault;
+  bool _contentCardGlass = kCardGlassDefault;
+  double _cardGlassBlur = kCardGlassBlurDefault;
   Box<String>? _box;
   Future<void>? _loading;
 
@@ -115,6 +136,23 @@ class HomeLayoutStore extends ChangeNotifier with BoxReloadWatcher {
 
   /// 内容区那张卡要不要阴影（默认 [kCardShadowDefault] = false，与侧栏各自独立）。
   bool get contentCardShadow => _contentCardShadow;
+
+  /// 侧栏那张卡要不要**毛玻璃**（默认 [kCardGlassDefault] = false）。
+  bool get sidebarCardGlass => _sidebarCardGlass;
+
+  /// 内容区那张卡要不要**毛玻璃**（默认 false，与侧栏各自独立）。
+  bool get contentCardGlass => _contentCardGlass;
+
+  /// 卡片毛玻璃的强度 σ（默认 [kCardGlassBlurDefault]；两块共用）。
+  double get cardGlassBlur => _cardGlassBlur;
+
+  /// 侧栏那张卡**当前该用的模糊强度**（开关关着 → 0 = 不糊）。
+  double get effectiveSidebarGlassBlur =>
+      _sidebarCardGlass ? _cardGlassBlur : 0;
+
+  /// 内容区那张卡**当前该用的模糊强度**（开关关着 → 0 = 不糊）。
+  double get effectiveContentGlassBlur =>
+      _contentCardGlass ? _cardGlassBlur : 0;
 
   /// 首次读取落盘值（幂等：并发调用共用同一个 Future）。
   Future<void> ensureLoaded() => _loading ??= _load();
@@ -153,6 +191,12 @@ class HomeLayoutStore extends ChangeNotifier with BoxReloadWatcher {
         box.get(homeSidebarCardShadowKey) == 'true';
     final parsedContentShadow =
         box.get(homeContentCardShadowKey) == 'true';
+    // 毛玻璃：缺省 = kCardGlassDefault（= false）—— 同上，只有 'true' 才开；
+    // 强度缺省 = kCardGlassBlurDefault（开关关着时它不参与渲染）。
+    final parsedSidebarGlass = box.get(homeSidebarCardGlassKey) == 'true';
+    final parsedContentGlass = box.get(homeContentCardGlassKey) == 'true';
+    final parsedGlassBlur =
+        parseGlassBlur(box.get(homeCardGlassBlurKey)) ?? kCardGlassBlurDefault;
 
     if (parsed == _layout &&
         parsedSide == _sidebarSide &&
@@ -161,7 +205,10 @@ class HomeLayoutStore extends ChangeNotifier with BoxReloadWatcher {
         parsedRadius == _cardRadius &&
         parsedAutoCollapse == _autoCollapseSidebar &&
         parsedSidebarShadow == _sidebarCardShadow &&
-        parsedContentShadow == _contentCardShadow) {
+        parsedContentShadow == _contentCardShadow &&
+        parsedSidebarGlass == _sidebarCardGlass &&
+        parsedContentGlass == _contentCardGlass &&
+        parsedGlassBlur == _cardGlassBlur) {
       return;
     }
     _layout = parsed;
@@ -172,6 +219,9 @@ class HomeLayoutStore extends ChangeNotifier with BoxReloadWatcher {
     _autoCollapseSidebar = parsedAutoCollapse;
     _sidebarCardShadow = parsedSidebarShadow;
     _contentCardShadow = parsedContentShadow;
+    _sidebarCardGlass = parsedSidebarGlass;
+    _contentCardGlass = parsedContentGlass;
+    _cardGlassBlur = parsedGlassBlur;
     notifyListeners();
   }
 
@@ -247,6 +297,34 @@ class HomeLayoutStore extends ChangeNotifier with BoxReloadWatcher {
     _contentCardShadow = next;
     notifyListeners();
     await _write(homeContentCardShadowKey, next ? 'true' : 'false');
+  }
+
+  /// 写入「侧栏卡片毛玻璃」。绝不抛异常。
+  Future<void> saveSidebarCardGlass(bool next) async {
+    await ensureLoaded();
+    if (next == _sidebarCardGlass) return;
+    _sidebarCardGlass = next;
+    notifyListeners();
+    await _write(homeSidebarCardGlassKey, next ? 'true' : 'false');
+  }
+
+  /// 写入「内容卡片毛玻璃」。绝不抛异常。
+  Future<void> saveContentCardGlass(bool next) async {
+    await ensureLoaded();
+    if (next == _contentCardGlass) return;
+    _contentCardGlass = next;
+    notifyListeners();
+    await _write(homeContentCardGlassKey, next ? 'true' : 'false');
+  }
+
+  /// 写入毛玻璃强度（越界一律夹回、吸整数档）。绝不抛异常。
+  Future<void> saveCardGlassBlur(double next) async {
+    await ensureLoaded();
+    final clamped = snapGlassBlur(next);
+    if (clamped == _cardGlassBlur) return;
+    _cardGlassBlur = clamped;
+    notifyListeners();
+    await _write(homeCardGlassBlurKey, formatGlassBlur(clamped));
   }
 
   /// 落盘一个 key（存储不可用 / 写失败 → 仅本次会话生效，不影响界面）。

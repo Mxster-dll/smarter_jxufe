@@ -230,6 +230,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     cardRadius,
                     layoutStore.sidebarCardShadow,
                     layoutStore.contentCardShadow,
+                    // 卡片毛玻璃（用户 2026-10-11 追加）：两块**各自独立**，
+                    // store 已经把"开关关着"折算成 0（= 不糊）。
+                    layoutStore.effectiveSidebarGlassBlur,
+                    layoutStore.effectiveContentGlassBlur,
                     // 侧栏贴哪一边（用户 2026-10-11：「位置在上下左右」）。
                     layoutStore.sidebarSide,
                     // 手机端要不要走抽屉形态（见 `homeSidebarAsOverlay`）。
@@ -398,6 +402,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     double cardRadius,
     bool sidebarCardShadow,
     bool contentCardShadow,
+    double sidebarCardGlass,
+    double contentCardGlass,
     HomeSidebarSide side,
     bool desktop,
   ) {
@@ -431,6 +437,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               entries: entries,
               cardRadius: cardRadius,
               sidebarCardShadow: sidebarCardShadow,
+              sidebarCardGlass: sidebarCardGlass,
               sidebarCard: sidebarCard,
               side: side,
               content: _buildPane(
@@ -438,6 +445,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 contentCard: contentCard,
                 cardRadius: cardRadius,
                 contentCardShadow: contentCardShadow,
+                contentCardGlass: contentCardGlass,
                 paneKey: paneKey,
                 footer: footer,
                 selected: selected,
@@ -457,6 +465,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           entries,
           cardRadius,
           sidebarCardShadow,
+          sidebarCardGlass,
           sidebarCard,
           side,
         ),
@@ -465,6 +474,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           contentCard: contentCard,
           cardRadius: cardRadius,
           contentCardShadow: contentCardShadow,
+          contentCardGlass: contentCardGlass,
           paneKey: paneKey,
           footer: footer,
           selected: selected,
@@ -485,6 +495,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     required bool contentCard,
     required double cardRadius,
     required bool contentCardShadow,
+    required double contentCardGlass,
     required String paneKey,
     required HomeSidebarFooter? footer,
     required HomeServiceEntry? selected,
@@ -515,6 +526,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       // 内容卡片的阴影：**可关**（用户 2026-10-10 三十六轮
       // 「我希望侧边栏内容卡片的阴影是可选」，默认关）。
       shadow: contentCardShadow,
+      // 卡片毛玻璃（用户 2026-10-11 追加；开关关着时 store 给的就是 0）。
+      glass: contentCardGlass,
       // 滑入的内容按卡片的圆角裁掉（内嵌页的 Scaffold 会自己铺满整块）。
       child: _paneSwitcher(paneKey: paneKey, footer: footer, selected: selected),
     ),
@@ -562,6 +575,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     required List<HomeServiceEntry> entries,
     required double cardRadius,
     required bool sidebarCardShadow,
+    required double sidebarCardGlass,
     required bool sidebarCard,
     required HomeSidebarSide side,
     required Widget content,
@@ -571,6 +585,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       entries,
       cardRadius,
       sidebarCardShadow,
+      sidebarCardGlass,
       sidebarCard,
       side,
       forcedCollapsed: true,
@@ -614,6 +629,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 entries,
                 cardRadius,
                 sidebarCardShadow,
+                sidebarCardGlass,
                 sidebarCard,
                 side,
               ),
@@ -706,6 +722,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     List<HomeServiceEntry> entries,
     double cardRadius,
     bool sidebarCardShadow,
+    double sidebarCardGlass,
     bool sidebarCard,
     HomeSidebarSide side, {
     /// 强制按"收起"画（手机端那条**内联窄轨**用；见 [_overlaySidebarLayout]）。
@@ -723,6 +740,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               radius: cardRadius,
               // 侧栏卡片的阴影：**可关**（用户 2026-10-10 三十六轮，默认关）。
               cardShadow: sidebarCardShadow,
+              // 侧栏卡片毛玻璃（用户 2026-10-11 追加；开关关着时 store 给的就是 0）。
+              cardGlass: sidebarCardGlass,
               collapsed: collapsed,
               onToggleCollapsed: () {
                 // 翻转的是**当前实际状态**，并记为手动意愿（点击即表态，压过自动）。

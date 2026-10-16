@@ -74,7 +74,11 @@ void main() {
   testWidgets('「主页布局」卡里有卡片样式四档', (tester) async {
     // 设置卡比默认的 800×600 视口高（多出来的四行卡片样式 + 原有几节），
     // 不开高视口会 RenderFlex overflow（本文件里放大视口是安全的 —— 实测）。
-    tester.view.physicalSize = const Size(800, 1400);
+    //
+    // ⚠ 2026-10-11：卡里又多了「卡片毛玻璃」一节（两个开关 + 一条强度滑杆 + 说明），
+    // 实测比 1400 还高 ~72px → 抬到 1600（与下面两条同一个口径：**卡长高了就抬视口**，
+    // 别去删那一节的文案）。
+    tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -313,7 +317,8 @@ void main() {
     // 「同一条用例在整份文件的上下文里挂死」说的就是这类写法。
     // 落盘那一半由上面那条**纯 Dart** 用例守（`saveSidebarSide` 四个方向都验过），
     // 这里只管 UI：四档在不在、以及"宫格下不该有"。
-    tester.view.physicalSize = const Size(800, 1600);
+    // ⚠ 2026-10-11：卡里多了「卡片毛玻璃」一节 → 与上面那条同一口径，再抬 400。
+    tester.view.physicalSize = const Size(800, 2000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final store = HomeLayoutStore();
@@ -383,7 +388,8 @@ void main() {
   });
 
   testWidgets('设置页有卡片间距滑杆，且读数 = 卡片之间 / 距窗口', (tester) async {
-    tester.view.physicalSize = const Size(800, 1500);
+    // ⚠ 2026-10-11：卡里多了「卡片毛玻璃」一节 → 视口跟着抬高（同上面两条）。
+    tester.view.physicalSize = const Size(800, 2000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     // ⚠ **不要**给这个 store 挂 `addTearDown(store.dispose)`：它被 override 进

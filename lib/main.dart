@@ -357,6 +357,8 @@ class SmarterJxUFE extends ConsumerWidget {
         child: AppBackgroundLayer(
           imagePath: background.appImagePath,
           overlayAlpha: overlayAlpha,
+          // 背景图自身的毛玻璃（用户 2026-10-11 追加；0 = 关）。
+          blur: background.blur,
           child: BottomNavHost(
             child: AiFloatingBallHost(child: child ?? const SizedBox.shrink()),
           ),

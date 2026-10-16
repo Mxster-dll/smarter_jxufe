@@ -15,14 +15,16 @@ library;
 import 'package:flutter/material.dart';
 
 import 'package:smarter_jxufe/design/app_background.dart';
+import 'package:smarter_jxufe/design/glass.dart';
 
-/// 背景偏好三项（不可变）。
+/// 背景偏好四项（不可变）。
 @immutable
 class BackgroundPrefs {
   const BackgroundPrefs({
     this.appImagePath,
     this.splashImagePath,
     this.overlayAlpha,
+    this.blur = kBackgroundBlurDefault,
   });
 
   /// 默认：什么都不铺（= 改造前的纯色观感）。
@@ -36,6 +38,12 @@ class BackgroundPrefs {
 
   /// 遮罩不透明度的**用户覆盖值**（null = 用当前亮度的默认档）。
   final double? overlayAlpha;
+
+  /// 背景图**自身的模糊强度**（σ；`0` = 关，见 `lib/design/glass.dart`）。
+  ///
+  /// 用户 2026-10-11 追加：「背景图本身可以设置毛玻璃效果」。**默认 0** ——
+  /// 没动过这一项时与改造前逐像素一致。
+  final double blur;
 
   /// 铺了全应用背景图。
   ///
@@ -59,11 +67,15 @@ class BackgroundPrefs {
   /// 是否用的是「跟随亮度默认档」（设置页要显示"默认"而不是一个被改过的数）。
   bool get usesDefaultOverlayAlpha => overlayAlpha == null;
 
+  /// 背景图要不要糊（`blur > 0`）。
+  bool get blursImage => clampGlassBlur(blur) > 0;
+
   /// 换一项（其余照旧）。
   BackgroundPrefs copyWith({
     String? appImagePath,
     String? splashImagePath,
     double? overlayAlpha,
+    double? blur,
     bool clearAppImage = false,
     bool clearSplashImage = false,
     bool clearOverlayAlpha = false,
@@ -75,6 +87,7 @@ class BackgroundPrefs {
     overlayAlpha: clearOverlayAlpha
         ? null
         : (overlayAlpha ?? this.overlayAlpha),
+    blur: blur ?? this.blur,
   );
 
   @override
@@ -82,15 +95,17 @@ class BackgroundPrefs {
       other is BackgroundPrefs &&
       other.appImagePath == appImagePath &&
       other.splashImagePath == splashImagePath &&
-      other.overlayAlpha == overlayAlpha;
+      other.overlayAlpha == overlayAlpha &&
+      other.blur == blur;
 
   @override
-  int get hashCode => Object.hash(appImagePath, splashImagePath, overlayAlpha);
+  int get hashCode =>
+      Object.hash(appImagePath, splashImagePath, overlayAlpha, blur);
 
   @override
   String toString() =>
       'BackgroundPrefs(app: $appImagePath, splash: $splashImagePath, '
-      'overlay: $overlayAlpha)';
+      'overlay: $overlayAlpha, blur: $blur)';
 }
 
 /// 盘上的路径文本 → 归一（去掉首尾空白；空串一律当"没设"）。

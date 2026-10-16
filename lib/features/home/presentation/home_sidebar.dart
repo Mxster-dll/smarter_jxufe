@@ -47,6 +47,7 @@ import 'package:smarter_jxufe/design/app_background.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/card_frame.dart';
+import 'package:smarter_jxufe/design/glass.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_shadow.dart';
 import 'package:smarter_jxufe/features/home/domain/home_layout.dart';
 import 'package:smarter_jxufe/features/home/domain/home_sidebar_side.dart';
@@ -558,6 +559,14 @@ class HomeSidebar extends StatefulWidget {
   /// 这里只负责透传给 [CardFrame]。
   final bool cardShadow;
 
+  /// **卡片毛玻璃强度**（σ；`0` = 不糊 · 用户 2026-10-11 追加）。
+  ///
+  /// 由设置页「主页布局 → 卡片毛玻璃」那两个开关 + 强度滑杆决定
+  /// （`HomeLayoutStore.effectiveSidebarGlassBlur`：开关关着时传进来就是 0）。
+  /// 透传给 [CardFrame]；**本栏自己的底色也要跟着变半透明**，否则糊了也看不见
+  /// （见 [build] 里 `background` 那一段）。
+  final double cardGlass;
+
   /// 是否**收起**（用户 2026-10-09 七轮：「我希望侧边栏可收起」）。
   ///
   /// 收起 = **同一条侧栏变窄到 [collapsedWidth]**、文本不画、**图标与选中胶囊照旧**
@@ -589,6 +598,7 @@ class HomeSidebar extends StatefulWidget {
     this.card = false,
     this.radius = kCardFrameRadius,
     this.cardShadow = kCardShadowDefault,
+    this.cardGlass = 0,
     this.collapsed = false,
     this.onToggleCollapsed,
   });
@@ -1270,9 +1280,15 @@ class _HomeSidebarState extends State<HomeSidebar>
     // ⚠ **铺了全应用背景图时，通栏那档要让位**（2026-10-11）：这一栏否则是一整块
     // 不透明的 `surfaceContainerLow`，背景图中线被它从中间截断（右栏是页面底、已经让过位）。
     // 让位之后它变成透明 —— 露出来的是背景图 + 遮罩，与右栏同一片底。
-    // **卡片那档一个字不改**（卡片必须不透明：卡片色 / 文字对比度是冻结的）。
+    // **卡片那档不透明**（卡片色 / 文字对比度是冻结的）—— 除非开了毛玻璃，见下。
+    //
+    // ⚠ **卡片毛玻璃时底色要换半透明那一档**（2026-10-11 追加）：不透明就看不见模糊
+    // （`CardFrame` 会把背后糊掉，但这一栏自己那层不透明底把它盖回去了）。
+    // 不透明度取 `cardGlassFillAlpha`（有下限，保证正文仍过 AA）。
     final background = widget.card
-        ? appCardColorOf(scheme)
+        ? (widget.cardGlass > 0
+              ? cardGlassColor(context)
+              : appCardColorOf(scheme))
         : (appBackgroundActive(context)
               ? Colors.transparent
               : scheme.surfaceContainerLow);
@@ -1378,6 +1394,7 @@ class _HomeSidebarState extends State<HomeSidebar>
       card: widget.card,
       radius: widget.radius,
       shadow: widget.cardShadow,
+      glass: widget.cardGlass,
       child: body,
     );
   }

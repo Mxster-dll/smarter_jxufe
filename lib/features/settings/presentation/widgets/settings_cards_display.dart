@@ -13,12 +13,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:smarter_jxufe/design/app_background.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
+import 'package:smarter_jxufe/design/glass.dart';
 import 'package:smarter_jxufe/shared/widgets/account_avatar.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
 import 'package:smarter_jxufe/features/home/data/home_edit_mode.dart';
 import 'package:smarter_jxufe/features/home/data/home_grid_prefs.dart';
 import 'package:smarter_jxufe/features/home/data/home_layout_prefs.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_gap.dart';
+import 'package:smarter_jxufe/features/home/domain/home_card_glass.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_radius.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_style.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
@@ -450,9 +452,88 @@ class SettingsAppearanceCard extends ConsumerWidget {
         ),
         const SizedBox(height: 6),
         _overlayRow(context, scheme, store),
+        const SizedBox(height: 2),
+        // 背景图自身的毛玻璃（用户 2026-10-11：「我希望背景图本身可以设置毛玻璃效果」）。
+        _backgroundBlurRow(context, scheme, store),
       ],
     ),
   );
+
+  /// 「背景模糊」那一行（滑杆 + 读数 + 恢复默认）。
+  ///
+  /// ⚠ 它糊的是**背景图自己**（不是卡片背后那种毛玻璃，卡片那部分在
+  /// 「主页布局 → 卡片毛玻璃」）；`0` = 关，**默认就是关**。
+  Widget _backgroundBlurRow(
+    BuildContext context,
+    ColorScheme scheme,
+    AppBackgroundStore store,
+  ) {
+    final enabled = store.hasAnyImage;
+    final label = TextStyle(
+      fontSize: 12.5,
+      height: 1.3,
+      color: enabled ? scheme.onSurfaceVariant : scheme.outline,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '背景模糊',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: enabled ? scheme.onSurface : scheme.outline,
+                  ),
+                ),
+              ),
+              Text(
+                glassBlurLabel(store.blur),
+                key: const Key('backgroundBlurSummary'),
+                style: label,
+              ),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Text(
+            '把背景图自己糊掉（毛玻璃）。0 = 关闭；越大越糊，'
+            '配上调淡的遮罩就是"磨砂墙纸"那种观感。',
+            style: label,
+          ),
+          Slider(
+            key: const Key('backgroundBlurSlider'),
+            value: clampGlassBlur(store.blur),
+            min: 0,
+            max: kGlassBlurMax,
+            // `divisions` 是**段数**（30 段 → 31 个刻度 0..30），与
+            // `kGlassBlurStep`（1）同口径 —— 别只改一处。
+            divisions: (kGlassBlurMax / kGlassBlurStep).round(),
+            label: glassBlurLabel(store.blur),
+            onChanged: enabled
+                ? (next) => unawaited(store.saveBlur(snapGlassBlur(next)))
+                : null,
+          ),
+          Row(
+            children: [
+              Text('0 = 关闭（默认）', style: label),
+              const Spacer(),
+              TextButton(
+                key: const Key('backgroundBlurReset'),
+                onPressed: enabled
+                    ? () => unawaited(store.saveBlur(kBackgroundBlurDefault))
+                    : null,
+                child: const Text('恢复默认'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 
   /// 一张图的选择行（标题 + 当前值 + 「选择图片」/「清除」）。
   Widget _backgroundImageRow(
@@ -891,6 +972,60 @@ class SettingsHomeLayoutCard extends ConsumerWidget {
             onChanged: store.saveContentCardShadow,
           ),
           const Divider(height: 1),
+          // ── 卡片毛玻璃（用户 2026-10-11 追加：「内容卡片还可以独立设置毛玻璃效果」）──
+          //
+          // 当面拍板：① 两块**各自一个开关**（与上面的阴影成对）；② 强度**共用一条滑杆**
+          // （只有"哪张卡磨砂"是各自独立的）；③ ⚠ 卡片底因此**变半透明**，所以
+          // 不透明度有**下限**（浅 0.65 / 深 0.70，正文仍过 WCAG AA，算账见
+          // `lib/design/glass.dart`）——这是本轮唯一一处**故意偏离**「卡片保持不透明」
+          // 既有口径的地方，且**只在开关打开时生效**（默认关 = 逐像素一致）。
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: Text(
+              '卡片毛玻璃',
+              style: TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurface,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+            child: Text(
+              '把上面对应的那张卡**磨砂化**（糊掉卡片背后的东西）。'
+              '要看得见效果得先铺背景图（卡片背后得有东西可糊），'
+              '而且毛玻璃时**不画阴影**（阴影会从半透明卡底里透进来，糊成一圈脏边）。'
+              '卡片底会变成半透明 —— 不透明度有下限，保证卡上的字仍然读得清。',
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.3,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          _cardGlassSwitch(
+            context,
+            scheme,
+            key: const Key('homeSidebarCardGlassSwitch'),
+            title: HomeCardGlassTarget.sidebar.label,
+            subtitle: HomeCardGlassTarget.sidebar.description,
+            value: store.sidebarCardGlass,
+            enabled: store.cardStyle.sidebarIsCard,
+            onChanged: store.saveSidebarCardGlass,
+          ),
+          _cardGlassSwitch(
+            context,
+            scheme,
+            key: const Key('homeContentCardGlassSwitch'),
+            title: HomeCardGlassTarget.content.label,
+            subtitle: HomeCardGlassTarget.content.description,
+            value: store.contentCardGlass,
+            enabled: store.cardStyle.contentIsCard,
+            onChanged: store.saveContentCardGlass,
+          ),
+          _cardGlassBlurRow(context, scheme, store),
+          const Divider(height: 1),
           // **侧栏贴哪一边**（用户 2026-10-11：「我希望可以设置侧边栏的位置在上下左右，
           // 其中在上下时，文本改成竖向显示」）。
           //
@@ -1141,6 +1276,139 @@ class SettingsHomeLayoutCard extends ConsumerWidget {
       ),
     ),
   );
+
+  /// 「卡片毛玻璃」那一行开关（与 [_cardShadowSwitch] 同一套排版）。
+  ///
+  /// ⚠ 与阴影开关**不同**：毛玻璃只在**那一块真的是卡片**时才有意义
+  /// （没有卡片边界可裁，糊出来的是"整个区域一片糊"）—— 所以按
+  /// `cardStyle` 判据压暗禁用（照 [_cardGapRow] 的口径：禁用而不是藏起来），
+  /// 并说明"先去上面把这一块选成卡片"。
+  Widget _cardGlassSwitch(
+    BuildContext context,
+    ColorScheme scheme, {
+    required Key key,
+    required String title,
+    required String subtitle,
+    required bool value,
+    required bool enabled,
+    required ValueChanged<bool> onChanged,
+  }) => InkWell(
+    key: key,
+    onTap: enabled ? () => onChanged(!value) : null,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w600,
+                    color: enabled ? scheme.onSurface : scheme.outline,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  enabled
+                      ? subtitle
+                      : '$subtitle（先把上面「卡片样式」里的这一块选成卡片）',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.25,
+                    color: enabled ? scheme.onSurfaceVariant : scheme.outline,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Switch(
+            value: value,
+            onChanged: enabled ? onChanged : null,
+          ),
+        ],
+      ),
+    ),
+  );
+
+  /// 「毛玻璃强度」那一行（滑杆 + 读数 + 恢复默认）。
+  ///
+  /// 两块卡片**共用**这一条强度；两个开关都关着时压暗并禁用（照 [_cardGapRow] 口径）。
+  Widget _cardGlassBlurRow(
+    BuildContext context,
+    ColorScheme scheme,
+    HomeLayoutStore store,
+  ) {
+    final enabled = store.sidebarCardGlass || store.contentCardGlass;
+    final label = TextStyle(
+      fontSize: 12.5,
+      height: 1.3,
+      color: enabled ? scheme.onSurfaceVariant : scheme.outline,
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '毛玻璃强度',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: enabled ? scheme.onSurface : scheme.outline,
+                  ),
+                ),
+              ),
+              Text(
+                glassBlurLabel(store.cardGlassBlur),
+                key: const Key('homeCardGlassBlurSummary'),
+                style: label,
+              ),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Text(
+            '两块卡片共用的模糊强度（σ）；越大越糊。',
+            style: label,
+          ),
+          Slider(
+            key: const Key('homeCardGlassBlurSlider'),
+            value: clampGlassBlur(store.cardGlassBlur),
+            min: 0,
+            max: kGlassBlurMax,
+            divisions: (kGlassBlurMax / kGlassBlurStep).round(),
+            label: glassBlurLabel(store.cardGlassBlur),
+            onChanged: enabled
+                ? (next) =>
+                      unawaited(store.saveCardGlassBlur(snapGlassBlur(next)))
+                : null,
+          ),
+          Row(
+            children: [
+              Text('默认 ${glassBlurLabel(kCardGlassBlurDefault)}', style: label),
+              const Spacer(),
+              TextButton(
+                key: const Key('homeCardGlassBlurReset'),
+                onPressed: enabled
+                    ? () => unawaited(
+                        store.saveCardGlassBlur(kCardGlassBlurDefault),
+                      )
+                    : null,
+                child: const Text('恢复默认'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 
   /// 「卡片间距」那一行（滑杆 + 当前派生量）。只在**有卡片**时才有意义，所以
   /// 「都不显示」时压暗并禁用（不是藏起来：藏了用户会以为这功能不存在）。

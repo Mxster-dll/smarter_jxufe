@@ -26,6 +26,7 @@ import 'package:smarter_jxufe/features/home/domain/home_card_gap.dart';
 
 import 'app_background.dart';
 import 'app_card.dart';
+import 'glass.dart';
 
 /// 卡片圆角（= 页面内卡片口径 `kAppCardRadius`）—— **只是默认值**。
 ///
@@ -159,6 +160,7 @@ class CardFrame extends StatelessWidget {
     required this.child,
     this.radius = kCardFrameRadius,
     this.shadow = false,
+    this.glass = 0,
   });
 
   /// 是否画成卡片；false = 原样返回 [child]。
@@ -180,6 +182,19 @@ class CardFrame extends StatelessWidget {
   /// 否则整棵子树重挂、内嵌页滚动归零（见 [build] 的教训）。
   final bool shadow;
 
+  /// **卡片毛玻璃的模糊强度**（σ；`0` = 不糊 · 用户 2026-10-11 追加）。
+  ///
+  /// 语义：
+  /// - **只对卡片那一块矩形生效**（裁在卡片圆角里），糊的是**卡片背后已经画好的东西**
+  ///   （背景图 / 页面底）—— 见 `glass.dart` 的 `blurBehind`；
+  /// - ⚠ 卡片底随之**变半透明**（不透明就看不到模糊），不透明度取
+  ///   `cardGlassFillAlpha`（**有下限**：浅 0.65 / 深 0.70，保证卡片上正文仍过 AA）；
+  /// - ⚠ **毛玻璃时不画阴影**：`boxShadow` 画在卡片背后，会从那层半透明底里**透进来**
+  ///   （§44 三十七轮实测过同一个现象），糊成一圈脏边；模糊本身已经在说「浮起」。
+  /// - `card == false`（这块区域**不是**卡片）时**整条不生效** —— 没有卡片边界可裁，
+  ///   糊出来的会是「整个区域一片糊」。
+  final double glass;
+
   final Widget child;
 
   /// 卡片形态切换的时长（比页面转场略长一点，读起来才是「浮起来」）。
@@ -198,6 +213,7 @@ class CardFrame extends StatelessWidget {
       card: card,
       radius: radius,
       shadow: shadow,
+      glass: glass,
       child: child,
     );
   }
@@ -214,6 +230,8 @@ const Key cardFrameContainerKey = Key('cardFrameContainer');
 ///
 /// [radius] 由 [CardFrame.radius] 传下来（设置页可调）；描边不随圆角变。
 /// [shadow] 决定这一圈投影画不画（默认不画，见 [CardFrame.shadow]）。
+/// [glassBlur] 是**卡片毛玻璃的强度**（σ，0 = 不糊）：> 0 时底色换成半透明
+/// （[cardGlassColor]，有对比度下限）且**不画阴影**（阴影会从半透明底里透进来）。
 ///
 /// ⚠⚠ **底色（[appCardColorOf]）是必须的，不是装饰**（2026-10-10 三十七轮 ·
 /// 用户报「关闭阴影导致数据一览页的底色**显著变浅**」）：
@@ -223,17 +241,23 @@ const Key cardFrameContainerKey = Key('cardFrameContainer');
 /// **透进卡片内部**：开阴影时整块内容被压暗（深色 34% 黑 / 浅色 14%），
 /// 一关阴影就"跳"回背后的标题栏色 —— 用户读到的正是"底色显著变浅"。
 /// 补上不透明底色之后，投影被挡在卡片外面，开关阴影**只影响卡片外缘那一圈**。
+///
+/// ⚠ 毛玻璃把同一条教训又摆了一次：底色一旦半透明，`boxShadow` 又会透进来
+/// —— 所以 [glassBlur] > 0 时**主动不画阴影**（见 [CardFrame.glass]）。
 BoxDecoration _cardDecoration(
   BuildContext context,
   double radius, {
   required bool shadow,
+  required double glassBlur,
 }) => BoxDecoration(
   // ⚠ 与「页面里的一张卡」同源（`app_card.dart` 的 `appCardColorOf`）：
-  // 浅色纯白 / 深色 `#1A1A1A`（= 顶栏色）。
-  color: appCardColorOf(Theme.of(context).colorScheme),
+  // 浅色纯白 / 深色 `#1A1A1A`（= 顶栏色）；毛玻璃时换成半透明那一档。
+  color: glassBlur > 0
+      ? cardGlassColor(context)
+      : appCardColorOf(Theme.of(context).colorScheme),
   borderRadius: BorderRadius.circular(radius),
   border: cardFrameBorder(context),
-  boxShadow: shadow ? cardFrameShadows(context) : null,
+  boxShadow: (shadow && glassBlur <= 0) ? cardFrameShadows(context) : null,
 );
 
 /// 「不是卡片」的占位 decoration：形状与终态一致，但圆角 0、无描边无阴影。
@@ -252,9 +276,10 @@ BoxDecoration _lerpCardDecoration(
   double t,
   double radius, {
   required bool shadow,
+  required double glassBlur,
 }) => BoxDecoration.lerp(
   _plainDecoration(),
-  _cardDecoration(context, radius, shadow: shadow),
+  _cardDecoration(context, radius, shadow: shadow, glassBlur: glassBlur),
   t,
 )!;
 
@@ -278,17 +303,33 @@ Widget _cardTween(
   required bool card,
   required double radius,
   required bool shadow,
+  required double glass,
   required Widget child,
 }) => _CardTween(
   card: card,
   child: child,
   builder: (context, t, child) {
     final effective = radius * t;
+    // ⚠ **「不是卡片」时毛玻璃整条不生效**（没有卡片边界可裁，糊出来的会是
+    // 「整个区域一片糊」）；**不看 `t`**：磨砂跟圆角一样是"即时生效"的观感，
+    // 不必跟着 220ms 补间（拨开关要的是立刻看到）。
+    final glassBlur = card ? glass : 0.0;
     return Container(
       key: cardFrameContainerKey,
       decoration: t >= 1
-          ? _cardDecoration(context, radius, shadow: shadow)
-          : _lerpCardDecoration(context, t, radius, shadow: shadow),
+          ? _cardDecoration(
+              context,
+              radius,
+              shadow: shadow,
+              glassBlur: glassBlur,
+            )
+          : _lerpCardDecoration(
+              context,
+              t,
+              radius,
+              shadow: shadow,
+              glassBlur: glassBlur,
+            ),
       // 不是卡片时圆角为 0，裁剪是空操作。
       clipBehavior: Clip.antiAlias,
       // ⚠⚠ **孩子要按「比外框小 1px」的圆角再裁一层**（用户 2026-10-09 二十轮：
@@ -305,7 +346,10 @@ Widget _cardTween(
         borderRadius: BorderRadius.circular(
           effective <= 1 ? 0 : effective - 1,
         ),
-        child: child,
+        // ⚠ 毛玻璃这层**恒在**（只切 `enabled`）：σ = 0 时它是"不施加"，
+        // 不是"不画这一层" —— 按 `enabled` 增删组件会把下面这棵子树重新挂载
+        // （内嵌页滚动归零，§44.4 ② 的教训）。
+        child: blurBehind(sigma: glassBlur, child: child!),
       ),
     );
   },
