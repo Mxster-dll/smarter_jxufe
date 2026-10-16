@@ -18,6 +18,7 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_common.dart';
+import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_course_detail_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_work_detail_screen.dart';
 
 /// 全部课程页。
@@ -143,6 +144,20 @@ class _ChaoxingCoursesScreenState extends ConsumerState<ChaoxingCoursesScreen> {
           ],
         ),
         children: [
+          // ── 课程页入口（2026-10-17）：章节与任务点进度 + 这门课的作业 / 签到 / 通知 ──
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: FluentSpacing.sm),
+              child: FluentButton(
+                key: const Key('chaoxingOpenCoursePage'),
+                label: '课程页（章节与任务点）',
+                icon: Icons.menu_book_outlined,
+                dense: true,
+                onPressed: () => openChaoxingCourseDetail(context, course),
+              ),
+            ),
+          ),
           if (works.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: FluentSpacing.sm),

@@ -25,6 +25,7 @@ import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_session.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_store.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_auth_remote_datasource.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_mooc_remote_datasource.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_course_progress_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_notice_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_work_paper_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_work_parser.dart';
@@ -32,6 +33,7 @@ import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_notice
 import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_sign_remote_datasource.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course_progress.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_blocks.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
@@ -499,6 +501,92 @@ void main() {
       final old = ChaoxingWork.fromJson({'workId': 'w', 'title': 't'});
       expect(old.answerId, isEmpty);
       expect(old.redit, isEmpty);
+    });
+
+    test('★ 课程页「章节与任务点」解析（2026-10-17 · 结构化自实测原子）', () {
+      const html = '''
+        <div class="fanyaChapter" id="fanyaChapter">
+        <input type="hidden" id="courseId" value="100000002"/>
+        <div class="fanyaChapterWhite">
+          <div class="chapter_head"><h2 class="xs_head_name">
+            <i class="catalog_points_yi fl"></i> 已完成任务点: <span>1</span>/4
+            <div class="catalog_jindu"><div class="catalog_ressbar">
+              <div class="catalog_ressbar_width" style="width:25%"></div>
+            </div></div>
+          </h2></div>
+          <div class="chapter_body"><div class="chapter_td"><div class="chapter_unit">
+            <div class="chapter_item">
+              <div class="catalog_title chapter_Thats_bnt">
+                <div class="catalog_num fl"><span><i><em>1</em></i></span></div>
+                <div class="catalog_name newCatalog_name"><a class="clicktitle">
+                  <span title="教学大纲、进度表与课件">教学大纲、进度表与课件</span></a></div>
+              </div>
+            </div>
+            <div class="catalog_level"><ul>
+              <li><div class="chapter_item">
+                <div class="catalog_name newCatalog_name"><a class="clicktitle">
+                  <span class="catalog_sbar">1.1</span> 教学大纲</a></div>
+                <div class="catalog_task"><input class="knowledgeJobCount" value="1"/>
+                  <div class="catalog_jindu catalog_tishi120">
+                    <span class="catalog_points_yi">1</span>
+                    <span class="bntHoverTips">1个待完成任务点<i></i></span>
+                  </div></div>
+              </div></li>
+              <li><div class="chapter_item">
+                <div class="catalog_name newCatalog_name"><a class="clicktitle">
+                  <span class="catalog_sbar">1.2</span> 课件</a></div>
+                <div class="catalog_task"><div class="catalog_jindu">
+                  <span class="catalog_points_yi">0</span></div></div>
+              </div></li>
+            </ul></div>
+          </div></div></div>
+        </div>
+        </div>''';
+      final p = parseChaoxingCourseProgress(
+        html,
+        courseId: '100000002',
+        courseName: '261学期 线性代数(工)',
+      );
+      expect(p.hasData, isTrue);
+      expect(p.chapterCount, 1, reason: '实测这一页一次只给一章');
+      final c = p.chapters.first;
+      expect(c.index, '1');
+      expect(c.name, '教学大纲、进度表与课件');
+      expect(c.donePoints, 1);
+      expect(c.totalPoints, 4);
+      expect(c.percent, 25);
+      expect(c.pendingPoints, 3, reason: '待完成 = 总数 - 已完成');
+      expect(c.complete, isFalse);
+      expect(c.sections.length, 2);
+      expect(c.sections.first.code, '1.1');
+      expect(c.sections.first.name, '教学大纲');
+      expect(c.sections.first.pendingPoints, 1);
+      expect(c.sections.first.cleared, isFalse);
+      expect(c.sections[1].pendingPoints, 0);
+      expect(c.sections[1].cleared, isTrue);
+      expect(p.pendingSections.length, 1);
+      expect(p.donePoints, 1);
+      expect(p.totalPoints, 4);
+      expect(p.percent, 25);
+
+      // 空/垃圾页 → 空结果，不抛
+      expect(parseChaoxingCourseProgress('').hasData, isFalse);
+      expect(
+        parseChaoxingCourseProgress('<html><body>没有章节</body></html>').hasData,
+        isFalse,
+      );
+      // 完成态
+      const done = '''
+        <div class="fanyaChapterWhite"><div class="chapter_head"><h2 class="xs_head_name">
+        已完成任务点: <span>2</span>/2
+        <div class="catalog_ressbar_width" style="width:100%"></div></h2></div>
+        <div class="chapter_unit"><div class="chapter_item"><div class="catalog_num"><em>2</em></div>
+        <div class="catalog_name newCatalog_name"><a class="clicktitle">第二章</a></div></div>
+        </div></div>''';
+      final p2 = parseChaoxingCourseProgress(done);
+      expect(p2.chapters.first.complete, isTrue);
+      expect(p2.percent, 100);
+      expect(p2.pendingSections, isEmpty);
     });
 
     test('按 courseId 查课程名：查不到给空串（详情里不回显裸 id）', () {
@@ -1821,6 +1909,15 @@ class _FakeRepository implements ChaoxingRepository {
 
   @override
   Future<List<ChaoxingNotice>?> fetchNoticesOnly() async => null;
+
+  /// 课程页的章节与任务点进度（2026-10-17 加）：测试里给空结果，只记账调用次数。
+  int courseProgressCalls = 0;
+
+  @override
+  Future<ChaoxingCourseProgress> courseProgress(ChaoxingCourse course) async {
+    courseProgressCalls++;
+    return ChaoxingCourseProgress(courseId: course.courseId);
+  }
 
   /// 作业题目：「查看题目」按需取（1~2 请求/份）—— 测试里给一张空卷，只记账调用次数。
   int workPaperCalls = 0;

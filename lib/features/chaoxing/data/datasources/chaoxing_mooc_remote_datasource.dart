@@ -10,12 +10,14 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_course_parser.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_course_progress_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_work_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_work_paper_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_endpoints.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_http_client.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_session.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course_progress.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_paper.dart';
 
@@ -159,6 +161,36 @@ class ChaoxingMoocRemoteDataSource {
       );
     }
     return works;
+  }
+
+  /// 课程页的**章节与任务点进度**（**1 个请求**，HTML，服务端渲染）。
+  ///
+  /// 2026-10-17 立：用户给了「每个课程都有的那个页面」（mooc2 课程页壳），从它页内登记的
+  /// 10 个 tab 里挑了「章节」这条 —— 它给出的「已完成任务点 X/Y + 每节 N 个待完成任务点」
+  /// 正好解释**作业为什么被门控**（`/work/isExpire` 的「章节任务点未完成 N%」）。
+  ///
+  /// ⚠ 实测这一页**一次只返回一章**（带 `searchKeyFlag=1` 也一样）；
+  /// ⚠ **不需要 `enc`**（带 `courseid/clazzid/cpi/ut=s` 就够）。
+  Future<ChaoxingCourseProgress> courseProgress(
+    ChaoxingSession session,
+    ChaoxingCourse course,
+  ) async {
+    final response = await _http.get(
+      'https://${ChaoxingEndpoints.mooc2AnsHost}${ChaoxingEndpoints.moocChapterPath}'
+      '?courseid=${course.courseId}&clazzid=${course.classId}'
+      '&cpi=${course.cpi}&ut=s&searchKeyFlag=1',
+      jar: session.jar,
+      referer: 'https://${ChaoxingEndpoints.mooc2AnsHost}/mooc2-ans/mycourse/stu',
+      followRedirects: true,
+      throttle: true,
+    );
+    final body = _body(response);
+    ChaoxingHttpClient.ensureUsable(response, body);
+    return parseChaoxingCourseProgress(
+      body,
+      courseId: course.courseId,
+      courseName: course.name,
+    );
   }
 
   /// 作业「能不能做」+ 做题页要的 `standardEnc`（**1 个请求**，JSON）。

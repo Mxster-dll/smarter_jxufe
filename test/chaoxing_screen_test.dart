@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:smarter_jxufe/core/navigation/page_auto_refresh.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course_progress.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
@@ -167,6 +168,9 @@ Widget _app(
   /// 不覆盖的话 `chaoxingWorkPaperProvider` 会去建 `chaoxingRepositoryProvider` 链，
   /// 一路走到 `authBox` → 测试里没初始化 Hive → `HiveError: You need to initialize Hive`。
   ChaoxingWorkPaper? paper,
+
+  /// 覆盖「课程页的章节与任务点进度」（同理：课程页进页面就自动取）。
+  ChaoxingCourseProgress? progress,
 }) => ProviderScope(
   overrides: [
     chaoxingControllerProvider.overrideWith(() => controller),
@@ -176,6 +180,11 @@ Widget _app(
           const ChaoxingWorkPaper(
             gate: ChaoxingWorkGate(open: true, standardEnc: 'guard'),
           ),
+    ),
+    chaoxingCourseProgressProvider.overrideWith(
+      (ref, courseId) async =>
+          progress ??
+          const ChaoxingCourseProgress(courseId: '100000002'),
     ),
   ],
   child: MaterialApp(
@@ -567,6 +576,64 @@ void main() {
       expect(find.byKey(const Key('chaoxingRefreshPaper')), findsOneWidget);
       // 只读口径要写在页面上
       expect(find.textContaining('不会提交、保存或修改任何答案'), findsOneWidget);
+    });
+
+    testWidgets('★ 课程页：进度环 + 章进度条 + 节「待完成」+ 这门课的作业/签到/通知', (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1000, 2400);
+      addTearDown(tester.view.reset);
+      final controller = _FakeController(_snapshot());
+      await tester.pumpWidget(
+        _app(
+          const ChaoxingCoursesScreen(),
+          controller,
+          progress: const ChaoxingCourseProgress(
+            courseId: '100000002',
+            chapters: [
+              ChaoxingChapter(
+                index: '1',
+                name: '教学大纲、进度表与课件',
+                donePoints: 1,
+                totalPoints: 4,
+                percent: 25,
+                sections: [
+                  ChaoxingChapterSection(
+                    code: '1.1',
+                    name: '教学大纲',
+                    pendingPoints: 1,
+                  ),
+                  ChaoxingChapterSection(code: '1.2', name: '课件'),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 从课程列表进课程页（列表显示的是 displayName，学期前缀被剥掉）
+      await tester.tap(find.textContaining('线性代数').first);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('chaoxingOpenCoursePage')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('chaoxingOpenCoursePage')));
+      await tester.pumpAndSettle();
+
+      // 进度可视化
+      expect(find.text('25%'), findsOneWidget);
+      expect(find.textContaining('已完成 1 / 4'), findsOneWidget);
+      expect(find.text('1. 教学大纲、进度表与课件'), findsOneWidget);
+      expect(find.text('1/4'), findsOneWidget);
+      expect(find.text('1.1 教学大纲'), findsOneWidget);
+      expect(find.text('1 个待完成'), findsOneWidget);
+      expect(find.text('1.2 课件'), findsOneWidget);
+      expect(find.byKey(const Key('chaoxingRefreshCourseProgress')), findsOneWidget);
+      // 这门课的作业 / 签到 / 通知三个区块
+      expect(find.textContaining('作业（3）'), findsOneWidget);
+      expect(find.text('第一章 行列式'), findsOneWidget);
+      // 如实口径要写出来（「一次只返回一章」）
+      expect(find.textContaining('一次只返回一章'), findsOneWidget);
+      // 看课程页不该触发整页刷新
+      expect(controller.refreshes, 0);
     });
 
     testWidgets('通知页：点一行进详情页，且不写任何「已读」', (tester) async {

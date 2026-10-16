@@ -18,6 +18,7 @@ import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_auth_r
 import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_mooc_remote_datasource.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_notice_remote_datasource.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_sign_remote_datasource.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course_progress.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
@@ -309,6 +310,27 @@ final chaoxingWorkPaperProvider =
               );
           return repository.workPaper(course, work);
         });
+
+/// 课程页的**章节与任务点进度**（打开课程页时自动取；2026-10-17 立）。
+///
+/// - 成本 = **1 个请求**（`/mooc2-ans/mycourse/studentcourse`，HTML），**不进刷新链**；
+/// - `keepAlive()`：同一进程内再看同一门课不再请求（要看最新进度点卡片右上角刷新）；
+/// - ⚠ 学习通这一页**一次只返回一章** —— 界面必须如实写（别让人以为「这门课只有一章」）。
+final chaoxingCourseProgressProvider =
+    FutureProvider.family<ChaoxingCourseProgress, String>((ref, courseId) async {
+      ref.keepAlive();
+      final repository = await ref.watch(chaoxingRepositoryProvider.future);
+      final snapshot =
+          ref.read(chaoxingControllerProvider).valueOrNull ??
+          ChaoxingSnapshot.empty;
+      final course = snapshot.courses
+          .where((c) => c.courseId == courseId)
+          .firstOrNull;
+      if (course == null) {
+        throw ChaoxingPageException('这门课不在本次扫描范围 —— 先刷新一次学习通再试');
+      }
+      return repository.courseProgress(course);
+    });
 
 /// 当前快速状态（概览卡与磁贴角标用）：待做作业数 / 未读通知数。
 final chaoxingBadgeProvider = Provider<({int todo, int unread})>((ref) {

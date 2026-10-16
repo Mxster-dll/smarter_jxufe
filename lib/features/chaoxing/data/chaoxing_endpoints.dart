@@ -102,9 +102,28 @@ class ChaoxingEndpoints {
   /// 「我的状态 + 签到时刻」**只有**这里给，故按需逐个取（1 请求 / 活动）。
   static const String signDetailPath = '/widget/sign/pcStuSignController/preSign';
 
+  /// 课程页 host（**mooc2 新版前端**；课程主页 / 章节都在这个域）。
+  ///
+  /// 实测 2026-10-17：用户给的「每个课程都有的那个页面」=
+  /// `https://mooc2-ans.chaoxing.com/mooc2-ans/mycourse/stu?courseid=&clazzid=&cpi=&enc=&t=&pageHeader=&v=2`
+  /// —— 它是个 **100 KB 的壳**（`pageHeader` 只决定 JS 高亮哪个 tab，服务端返回的 HTML 一模一样），
+  /// 里面用 `data-url` 登记了 10 个 tab 的数据地址：
+  /// 章节 `/mooc2-ans/mycourse/studentcourse`、作业 `mooc1.chaoxing.com/mooc2/work/list`、
+  /// 考试 `exam-ans/mooc2/exam/exam-list`、资料 `/mooc2-ans/coursedata/stu-datalist`、
+  /// 错题 `/mooc2-ans/wrongque/page`、学习记录 `stat2-ans.chaoxing.com/study-data/index`（**403**）、
+  /// 图谱 `stat2-ans.chaoxing.com/study-knowledge/index`、讨论 `groupweb.chaoxing.com/…`、
+  /// 任务 `mobilelearn.chaoxing.com/page/active/stuActiveList`、AI 助教 `course-ans/ai/getStuAiWorkBench`。
+  static const String mooc2AnsHost = 'mooc2-ans.chaoxing.com';
+
+  /// 课程页的**章节与任务点进度**（**HTML**，服务端渲染）。
+  ///
+  /// `GET /mooc2-ans/mycourse/studentcourse?courseid=&clazzid=&cpi=&ut=s&searchKeyFlag=1`
+  /// → 章（`已完成任务点 X/Y` + 进度条 `width:N%`）+ 节（`1.1 节名` + `N个待完成任务点`）。
+  /// ⚠ 实测这一页**一次只返回一章**（带不带 `searchKeyFlag=1` 都一样）。
+  static const String moocChapterPath = '/mooc2-ans/mycourse/studentcourse';
+
   /// 学习通登录页 host（会话失效时被踢到这里）。
   static const String passportHost = 'passport2.chaoxing.com';
-
   /// 江西财经大学在超星侧的单位号（教学网 `fidflag`）。
   ///
   /// 当前链路（CAS 网关换证）**用不到**它 —— 留档：若将来要走教学网

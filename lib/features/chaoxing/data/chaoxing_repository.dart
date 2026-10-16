@@ -32,6 +32,7 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_scan.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course_progress.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_paper.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
@@ -460,6 +461,28 @@ class ChaoxingRepository {
         return await _sign.detailOf(await _session(force: true), sign);
       }
       return await _sign.detailOf(fresh, sign);
+    }
+  }
+
+  /// **按需**取一门课的**章节与任务点进度**（用户点开课程页才走这条；2026-10-17 加）。
+  ///
+  /// 成本 = **1 个请求**（`/mooc2-ans/mycourse/studentcourse`，HTML）。
+  /// ⚠ 不进刷新链；⚠ 学习通这一页**一次只返回一章**（界面如实写）。
+  Future<ChaoxingCourseProgress> courseProgress(ChaoxingCourse course) async {
+    try {
+      final session = await _session();
+      try {
+        return await _mooc.courseProgress(session, course);
+      } on ChaoxingSessionExpiredException {
+        final fresh = await _session();
+        if (identical(fresh, session)) {
+          return await _mooc.courseProgress(await _session(force: true), course);
+        }
+        return await _mooc.courseProgress(fresh, course);
+      }
+    } on ChaoxingChallengedException {
+      _challengedAt = _now();
+      rethrow;
     }
   }
 

@@ -402,6 +402,31 @@ presentation/           主页 + 作业 / 通知 / 课程 / 签到四个二级�
 入口 = `lib/features/home/presentation/home_service_catalog.dart` 的「学习通」条目
 （`HomeServiceGroup.study`，强调色 `FeaturePalette.chaoxing = Color(0xFF0D47A1)`）。
 
+## 课程页：章节与任务点可视化（2026-10-17 立 · 用户：「每个课程都有一个这个页面，我希望你针对这个页面做可视化」）
+
+用户给的是 **mooc2 课程页壳**（`mooc2-ans.chaoxing.com/mooc2-ans/mycourse/stu?courseid=…&clazzid=…&cpi=…&enc=…&pageHeader=…`）——
+实测它是个 **100 KB 的壳**：`pageHeader` 只决定 JS 高亮哪个 tab，**服务端返回的 HTML 完全一样**；
+真正的各 tab 数据靠 XHR，地址就登记在页内的 `data-url` 里（10 个 tab 的清单见
+`data/chaoxing_endpoints.dart` 的 `mooc2AnsHost` 注释）。
+
+**本仓的做法**：把这些 tab 的数据在**一张页面**上合成可视化 ——
+`presentation/chaoxing_course_detail_screen.dart`（入口：课程列表 →「课程页（章节与任务点）」）：
+
+| 区块 | 来源 | 成本 |
+|---|---|---|
+| 任务点总进度环 + 每章进度条 + 每节「N 个待完成」 | `/mooc2-ans/mycourse/studentcourse`（HTML，服务端渲染） | **1 请求**（进页面自动取，`keepAlive`） |
+| 这门课的作业（待做在前，可点进作业详情） | 已取到的快照 | 0 |
+| 这门课的签到 / 通知 | 同上 | 0 |
+
+- **解析口径**：章 = `div.fanyaChapterWhite`（⚠ `div.fanyaChapter` 是**整页包裹**，两个都选会把同一章算两遍 ——
+  守卫抓到过）；章头 `已完成任务点: X/Y` + 进度条 `width:N%`；节 = `.catalog_level li`，节号 `.catalog_sbar`、
+  待完成数取 `N个待完成任务点`（回落 `.catalog_points_yi`）。
+- ⚠ **如实口径（写在页面上，别删）**：学习通这一页**一次只返回一章**（带不带 `searchKeyFlag=1` 都一样），
+  所以界面说的是「本次拿到的那一章」；而「待完成任务点」正是**作业被门控的原因**
+  （`/work/isExpire` 回「章节任务点未完成 N%」）→ 这一页同时是门控的解释。
+- ⚠ 没接的：**学习记录** `stat2-ans.chaoxing.com/study-data/index` 实测 **403**（要别的东西）；
+  考试 / 资料 / 错题 / 讨论 / 图谱那几个 tab 的地址已知但未展开（按需再接，各 1 请求）。
+
 ## 加载为什么慢（2026-10-17 实测 · 用户：「我感觉当前的学习通加载很慢，为什么我直接访问原网页就要快很多」）
 
 **先测再答**（`tool/chaoxing_smoke.dart` 每步带 ⏱，一次全量刷新的实测账）：
