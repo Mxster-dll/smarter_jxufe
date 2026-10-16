@@ -11,6 +11,7 @@ import 'package:smarter_jxufe/features/leave/data/datasources/leave_application_
 import 'package:smarter_jxufe/features/leave/data/datasources/leave_remote_datasource.dart';
 import 'package:smarter_jxufe/features/leave/data/leave_application_draft_store.dart';
 import 'package:smarter_jxufe/features/leave/data/leave_material_compressor.dart';
+import 'package:smarter_jxufe/features/leave/data/leave_proof_image.dart';
 import 'package:smarter_jxufe/features/leave/domain/leave_application.dart';
 import 'package:smarter_jxufe/features/leave/domain/leave_models.dart';
 import 'package:smarter_jxufe/features/leave/presentation/leave_date_range_dialog.dart';
@@ -672,6 +673,33 @@ void main() {
       expect(withStatus('不同意').hasOfficialProof, isFalse);
     });
 
+    test('★ BGRA→PNG 通道顺序正确：纯红像素编码后仍是纯红', () {
+      // 通道顺序写错**不会报错，只会把红蓝对调**（签章多为红色），缩略图上极易漏过。
+      // 左像素纯红、右像素纯蓝；若误按 RGBA 解析，下面两条断言会互换。
+      final bgra = Uint8List.fromList(<int>[
+        0, 0, 255, 255, // BGRA → 红
+        255, 0, 0, 255, // BGRA → 蓝
+      ]);
+      final png = encodeBgraToPng(bgra, width: 2, height: 1);
+      final decoded = img.decodePng(png);
+      expect(decoded, isNotNull);
+      final left = decoded!.getPixel(0, 0);
+      final right = decoded.getPixel(1, 0);
+      expect([left.r, left.g, left.b], <num>[255, 0, 0]);
+      expect([right.r, right.g, right.b], <num>[0, 0, 255]);
+    });
+
+    test('像素数据不足 / 尺寸非法时当场拒绝，不产出错图', () {
+      expect(
+        () => encodeBgraToPng(Uint8List(7), width: 2, height: 1),
+        throwsArgumentError,
+      );
+      expect(
+        () => encodeBgraToPng(Uint8List(16), width: 0, height: 4),
+        throwsArgumentError,
+      );
+    });
+
     test('拿到 %PDF 字节就返回原件，不做任何重新排版', () async {
       // 证明走 GET + bytes，与 JSON 队列适配器口径不同，故用专用假适配器。
       final dio = Dio()..httpClientAdapter = _BinaryAdapter(_pdfBytes);
@@ -731,6 +759,11 @@ void main() {
       expect(proof, contains("Key('leaveProofCopyLink')"));
       expect(proof, contains("Key('leaveProofShare')"));
       expect(proof, contains("Key('leaveProofExport')"));
+      // 导出两个形态：PDF 原件与图片 PNG，图片走同一份 PDF 渲染。
+      expect(proof, contains("Key('leaveProofExportPdf')"));
+      expect(proof, contains("Key('leaveProofExportImage')"));
+      expect(proof, contains('renderProofPdfToPng('));
+      expect(proof, contains("'image/png'"));
       expect(proof, contains('application/pdf'));
       // 自制证明的痕迹必须消失：不再截图、不再拼证明卡。
       expect(proof, isNot(contains('RepaintBoundary(')));
