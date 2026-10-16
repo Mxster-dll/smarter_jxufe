@@ -313,10 +313,31 @@ Future<void> main(List<String> args) async {
     // `https://mooc2-ans.chaoxing.com/mooc2-ans/mycourse/stu?courseid=…&clazzid=…&cpi=…&enc=…&pageHeader=8&v=2`
     // —— 他说「我都可以打开」。这个模式就把它抓下来：① 看结构；② 若页内有作业条目，
     // 按**本页自己的模板**拼题目页再抓一次。
-    final fetchArg = args.firstWhere(
-      (a) => a.startsWith('--fetch='),
-      orElse: () => '',
-    );
+    // 多条：`--fetch=<url1> --fetch=<url2> …`（一次会话抓完，省得每轮重换证）。
+    // `--referer=<url>` 指定 Referer —— ⚠ 子系统的 tab 是**在 iframe 里**加载的
+    // （壳里 `ContentLoader.createContentFrame('frame_content', dataUrl, …)`），
+    // 所以它们的 Referer 必须是**课程页地址**：写死 `i.chaoxing.com/base` 会被
+    // stat2 / groupweb 当成跨站请求 → 403 / 空占位页（2026-10-17 实测踩过）。
+    final fetchArgs = [
+      for (final a in args)
+        if (a.startsWith('--fetch=')) a.substring('--fetch='.length),
+    ];
+    if (fetchArgs.isNotEmpty) {
+      final referer = args
+          .firstWhere((a) => a.startsWith('--referer='), orElse: () => '')
+          .replaceFirst('--referer=', '');
+      for (var i = 0; i < fetchArgs.length; i++) {
+        await _fetchProbe(
+          http,
+          session,
+          fetchArgs[i],
+          index: fetchArgs.length > 1 ? i : null,
+          referer: referer.isEmpty ? null : referer,
+        );
+      }
+      return;
+    }
+    final fetchArg = '';
     if (fetchArg.isNotEmpty) {
       await _fetchProbe(
         http,
@@ -324,8 +345,7 @@ Future<void> main(List<String> args) async {
         fetchArg.substring('--fetch='.length),
       );
       return;
-    }
-    //
+    }    //
     // 用户 2026-10-17：「你直接看看原页面的作业详情页和通知详情页，然后实现到我们的应用里」。
     // 这个模式把**三张原页面**抓下来看结构（HTML 落 `.scratch/`，输出只打标签/类名/标签文字）：
     // ① 通知详情 `notice.chaoxing.com/pc/notice/<id>/detail`；
@@ -1357,18 +1377,21 @@ Future<void> _paperProbe(
 Future<void> _fetchProbe(
   ChaoxingHttpClient http,
   ChaoxingSession session,
-  String url,
-) async {
-  _step('3d) 单页探针（--fetch · 只读 GET）');
+  String url, {
+  int? index,
+  String? referer,
+}) async {
+  _step('3d) 单页探针（--fetch${index == null ? '' : ' #$index'} · 只读 GET）');
   final r = await http.get(
     url,
     jar: session.jar,
-    referer: 'https://i.chaoxing.com/base',
+    referer: referer ?? 'https://i.chaoxing.com/base',
     followRedirects: true,
     throttle: true,
   );
   final body = r.data?.toString() ?? '';
-  _dumpStructure('用户给的页面', r, body, 'xxt_fetch.html');
+  final name = index == null ? 'xxt_fetch.html' : 'xxt_fetch_$index.html';
+  _dumpStructure('用户给的页面', r, body, name);
   final ids = _workIdsOf(body);
   print('      作业条目（inspectTask）${ids.length} 条');
   for (final k in const [
