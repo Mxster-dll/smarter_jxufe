@@ -9,6 +9,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/course_selection_repository.dart';
@@ -17,6 +18,9 @@ import 'package:smarter_jxufe/features/ims/course_selection/data/providers/cours
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_filters.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_models.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/presentation/course_section_sheet.dart';
+import 'package:smarter_jxufe/features/ims/course_selection/presentation/selection_credit_gap_card.dart';
+import 'package:smarter_jxufe/features/ims/graduation_requirements/data/providers/credit_progress_provider.dart';
+import 'package:smarter_jxufe/features/ims/graduation_requirements/domain/credit_progress.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 
 /// 原页面 `QryData()` 里那句 `alert("需选定年级/专业！")` 的原文。
@@ -125,6 +129,14 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
     );
     final coursesAsync = ref.watch(optionalCoursesProvider(query));
     final quotaAsync = ref.watch(selectionQuotaProvider(channel));
+    // B 标签（「这门课顶哪一项要求」）的依据：与毕业学分页**同一个 provider**
+    // （同一份培养方案 + 通识课程库 + 教务要求表 + 成绩缓存）。
+    final reportAsync = ref.watch(graduationCreditReportProvider);
+    final gap = reportAsync.valueOrNull?.gap;
+    final targets = reportAsync.valueOrNull?.progress.targets;
+    // ⚠ 闸门是 `gap.ready`（三路依据齐了才贴标签）：缺一路就宁可说「没取到」，
+    // 也不许猜（硬约束 ⑤ + 「认不出就不猜」同源）。
+    final tagsReady = (gap?.ready ?? false) && (targets?.usable ?? false);
 
     final all = coursesAsync.valueOrNull?.courses ?? const <OptionalCourse>[];
     final filters = reconcileOptionalCourseFilters(
@@ -180,11 +192,30 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
               session,
               channel,
               filters: filters,
+              targets: tagsReady ? targets : null,
+              tagsUnavailableReason: _tagsUnavailableReason(
+                reportAsync,
+                gap?.missingText,
+              ),
             ),
           ),
         ],
       ),
     );
+  }
+
+  /// B 区块贴不了标签的**原因**（照实说：还在读 / 缺哪一路 / 取数失败）。
+  String _tagsUnavailableReason(
+    AsyncValue<GraduationCreditReport> reportAsync,
+    String? missingText,
+  ) {
+    if (reportAsync.isLoading && !reportAsync.hasValue) {
+      return '正在读取毕业要求、培养方案与成绩缓存';
+    }
+    if (missingText != null && missingText.isNotEmpty) return missingText;
+    final error = reportAsync.error;
+    if (error != null) return friendlyErrorText(error);
+    return '毕业要求数据没取到';
   }
 
   Widget _channelSwitch(SelectionChannel channel) {
@@ -672,6 +703,8 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
     SelectionSession session,
     SelectionChannel channel, {
     required ({String categoryKey, String attribute}) filters,
+    required CreditTargetResolver? targets,
+    required String tagsUnavailableReason,
   }) {
     final scheme = Theme.of(context).colorScheme;
     if (filtered.isEmpty) {
@@ -729,8 +762,15 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
               accent: fp(context).cardAccent,
             ),
           ),
+          // B 区块的降级：拿不到学籍 / 培养方案 / 教务要求表时**整块**换成
+          // 说明 + 重试，而不是给每门课贴一个空标签（硬约束 ⑤）。
+          if (targets == null)
+            SelectionCreditTagsUnavailable(
+              reason: tagsUnavailableReason,
+              onRetry: () => ref.invalidate(graduationCreditReportProvider),
+            ),
           for (final course in filtered)
-            _courseTile(context, course, session, channel),
+            _courseTile(context, course, session, channel, targets),
         ],
       ),
     );
@@ -741,6 +781,7 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
     OptionalCourse course,
     SelectionSession session,
     SelectionChannel channel,
+    CreditTargetResolver? targets,
   ) {
     final scheme = Theme.of(context).colorScheme;
     final details = <String>[
@@ -751,19 +792,30 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
       if (course.category.isNotEmpty) course.category,
       if (course.selectionMethod.isNotEmpty) course.selectionMethod,
     ];
+    // B 标签：贴在 `title` 与 `subtitle` **之间**的一行小字。**不**并进下面那条
+    // ` · ` 串（那条已是六段拼串，再塞会双重截断），也不占独立 `ListTile`。
+    final target = targets?.resolve(code: course.courseCode, name: course.name);
     return ListTile(
       dense: true,
+      isThreeLine: target != null,
       contentPadding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
       title: Text(
         course.name,
         style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
       ),
-      subtitle: Padding(
-        padding: const EdgeInsets.only(top: 2),
-        child: Text(
-          details.join(' · '),
-          style: TextStyle(fontSize: 12, color: scheme.outline),
-        ),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (target != null) CourseCreditTagLine(target: target),
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              details.join(' · '),
+              style: TextStyle(fontSize: 12, color: scheme.outline),
+            ),
+          ),
+        ],
       ),
       trailing: course.alreadySelected
           ? Text(

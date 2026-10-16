@@ -16,6 +16,8 @@ import 'package:smarter_jxufe/features/ims/course_selection/data/datasources/cou
 import 'package:smarter_jxufe/features/ims/course_selection/data/providers/course_selection_providers.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_models.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/presentation/selection_online_view.dart';
+import 'package:smarter_jxufe/features/ims/graduation_requirements/data/providers/credit_progress_provider.dart';
+import 'package:smarter_jxufe/features/ims/graduation_requirements/domain/credit_progress.dart';
 
 const SelectionSession _session = SelectionSession(
   xktype: 2,
@@ -84,6 +86,14 @@ Widget _app() => ProviderScope(
     optionalCoursesProvider.overrideWith(
       (ref, query) async =>
           (courses: _courses, total: _courses.length),
+    ),
+    // 2026-10-11：本页现在还会读「毕业学分缺口」给每门课贴标签（B）。
+    // 本文件只测检索栏，所以这里给一份**空**报告 —— 贴不了标签时页面走
+    // 「说明 + 重试」的降级分支，检索栏那 8 个控件照常在位。
+    graduationCreditReportProvider.overrideWith(
+      (ref) async => const GraduationCreditReport(
+        progress: GraduationCreditProgress.empty,
+      ),
     ),
   ],
   child: const MaterialApp(
