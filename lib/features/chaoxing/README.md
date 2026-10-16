@@ -9,7 +9,7 @@
 
 | 维度 | 决定 | 理由 |
 |---|---|---|
-| 范围 | **只读三件套：课程 / 作业 / 通知** | 不碰任何写操作（不交作业、不标已读、不改课程） |
+| 范围 | **只读三件套：课程 / 作业 / 通知** | 不碰任何写操作（**不标已读**、不改课程、**不真的交作业** —— 提交界面 2026-10-11 已做，但只做 UI，见「提交作业」节） |
 | 入口 | **首页服务目录新增「学习通」磁贴 + 独立页** | 与其余服务同口径，不另开悬浮球/仪表盘卡 |
 | 成本 | **扫全部课程（≈2 请求/课）+ 本地缓存** | 平台没有「全校作业」接口，只能逐课取；缓存让二次进入零请求 |
 
@@ -239,8 +239,24 @@ presentation/           主页 + 作业 / 通知 / 课程 / 签到四个二级�
 |---|---|
 | `chaoxing_screen.dart`（主页） | **4 张 Fluent 指标卡**（待做 / 未读 / 签到 / 课程）+ 状态行 + **分类条**（概览 / 作业 / 通知 / 签到 / 课程）；概览 = 待做作业（前 5）· 最近完成（前 3）· 通知消息（前 4）· 签到记录（前 4，各带「查看全部」），分类页 = 该类深列表（前 10~12） |
 | `chaoxing_works_screen.dart` | 全部作业 + 四档筛选（全部 / 待做 / 待批阅 / 已完成，带条数）；相邻同课只印一次课程名 |
-| `chaoxing_notices_screen.dart` | 全部通知 + 点开全文弹窗（**不做标记已读**） |
+| `chaoxing_notices_screen.dart` | 全部通知（**不做标记已读**） |
 | `chaoxing_courses_screen.dart` | 全部课程 + 学期筛 + 展开看该课作业 |
+| `chaoxing_work_detail_screen.dart`（**作业详情页**） | 2026-10-11 由弹窗改成独立页：状态标签 + 28/600 标题 + 关键信息卡 + **提交作业区**（见下「提交作业」节）+ 只读脚注 |
+| `chaoxing_notice_detail_screen.dart`（**通知详情页**） | 同上：置顶/未读标签 + 标题 + 元信息卡（发件人 / 时间 / 所属课程）+ 正文卡（`SelectableText` 保留段落）+ **这条通知提到的作业**（能匹配上才画，点进作业详情页） |
+
+**两个详情页的共同口径（2026-10-11 · 用户原话：「我希望点击作业/通知后不要显示浮窗，而是显示一个独立页面」）**：
+
+- **唯一入口 = `openChaoxingWorkDetail` / `openChaoxingNoticeDetail`**（各自与页面同文件）——
+  主页（概览 + 分类页）、「全部作业」页、「全部通知」页、课程页展开的作业行、通知页里的「相关作业」
+  全走这两个函数，**页面里不许再自己 `Navigator.push` 或在别处拼一个详情**。
+- **签到详情仍是弹窗**（`showChaoxingSignDetail`）：那一档的交互核心是「按一下查我的状态（1 请求）」
+  的小动作，弹窗合适；用户这次只点了作业/通知两种。
+- **从详情页返回不触发主页自动刷新**：详情只读已取到的快照，没有新数据可刷，而一次取数是 ~70 个请求
+  ——这是 2026-09-20 就定下的口径（当时撤 `subscribeRoute` 的理由），换页之后依然成立。
+- **弹窗→页面的三个连带变化**：① 详情不再受 `AlertDialog` 的 420 宽与 intrinsic 约束（§3.1），
+  版面按 Fluent 阅读页做（`FluentPageBackground(800)`）；② 守卫不必再 `descendant(of: AlertDialog)`
+  区分「行文本 vs 弹窗文本」—— 被覆盖的旧路由是 offstage，`find.text` 默认跳过；③ 关闭 = `pageBack()`
+  （AppBar 自带返回键），不再是点「关闭」按钮。
 
 ## 界面：2026-10-11 起**整页 Fluent**（用户 `/fluent-design` 立项）
 
@@ -263,9 +279,9 @@ presentation/           主页 + 作业 / 通知 / 课程 / 签到四个二级�
    **4px 圆角**替代旧的 999 药丸 —— Fluent 只有 4 / 8 两档圆角，见 §13 硬约束）。
    语义色也顺手纠了一处：**待做 = accent（要你动手）**、待批阅 = 中性（等老师，不用你管）、
    已完成 = success、已过期 = critical。
-6. **弹窗仍是 Material `AlertDialog`**（`showChaoxingWorkDetail` / `showChaoxingNoticeDetail` /
-   `showChaoxingSignDetail`）：对话框是全应用 chrome，不跟单页走 —— 只把内部文字换成
-   Fluent 字号色板。首页/二级页的 `AppBar` 同理（二级页约定用裸 `AppBar`）。
+6. **详情页也是 Fluent 页，签到详情仍是 Material 弹窗**（`showChaoxingSignDetail`）：作业/通知
+   2026-10-11 已改成独立页（见上「两个详情页的共同口径」）；签到那一档保留弹窗，因为它是一个
+   「按一下查我的状态（1 请求）」的小动作。首页/二级页的 `AppBar` 仍是裸 `AppBar`（二级页约定）。
 7. **刷新入口不重复**：AppBar 与 `PaneBody.actions` 各一颗（§19 的 chrome 口径，与改造前一致），
    指标卡里**不再挂第三颗** —— 一颗页面一处，测试按 `tooltip: '刷新'` 找得到。
 
@@ -279,25 +295,46 @@ presentation/           主页 + 作业 / 通知 / 课程 / 签到四个二级�
 | `lib/features/score_estimate/`（分数估计） | **作业快照缓存**（`ChaoxingStore.open(account).load()`，`data/ge_chaoxing_works.dart`） | 把某课的**已完成且有分数**的作业均分接进该课的「作业」分项（`domain/ge_chaoxing_sync.dart`）。⚠ **只读缓存、不发请求**（超星请求配额见上文风险控制节），且**只有该课已配「作业」分项（占比已知）才接**；新鲜度取 `snapshot.fetchedAt`，界面照实显示。详见 `docs/agents/04-…` 的「学习通作业成绩接入」段 |
 
 
-**消息可点看详情（2026-09-19 · 用户原话「我希望消息可以点击看详情」）**：通知行
-`ChaoxingNoticeRow` 的 `onTap` 非空时整行可点并出右箭头，点开 = `showChaoxingNoticeDetail`
-（`presentation/chaoxing_common.dart`，**弹窗唯一实现**，主页「通知消息」区块与「全部通知」页
-共用 —— 此前主页的行点了没反应，只能先进「全部通知」）。弹窗 = 图标 + 标题 + `置顶 · 发件人 · 时间`
-+（查得到才印）`所属课程：<课程名>` + 正文 `SelectableText`（**保留段落只 trim**，别用
-`chaoxingCleanText` 把整篇压成一行）。课程名由 `chaoxingCourseNameOf(snapshot, courseId)`
-（`domain/chaoxing_text.dart`）从快照查 —— **查不到返回空串且整行不画**，绝不回显裸 `courseId`。
+**消息可点看详情（2026-09-19 · 用户原话「我希望消息可以点击看详情」；2026-10-11 改独立页）**：通知行
+`ChaoxingNoticeRow` 的 `onTap` 非空时整行可点并出右箭头，点开 = `openChaoxingNoticeDetail`
+（`presentation/chaoxing_notice_detail_screen.dart`，**唯一入口**，主页「通知消息」区块、
+「通知里的作业提醒」卡与「全部通知」页共用 —— 此前主页的行点了没反应，只能先进「全部通知」）。
+页面 = 置顶/未读标签 + 28/600 标题 + 元信息卡（`发件人` / `时间` / 查得到才印 `所属课程`）
++ 正文卡 `SelectableText`（**保留段落只 trim**，别用 `chaoxingCleanText` 把整篇压成一行）
++ **这条通知提到的作业**（同课程 + 标题包含才画，点进作业详情页）。课程名由
+`chaoxingCourseNameOf(snapshot, courseId)`（`domain/chaoxing_text.dart`）从快照查 ——
+**查不到就整行不画**，绝不回显裸 `courseId`。
 ⚠ 不提供「在学习通里打开」：`ChaoxingNotice.detailPath` 依赖会话 Cookie，外链只会落到登录页。
-⚠ 弹窗是**路由**，关掉会让页面收到 `didPopNext` → 走一次「返回即刷新」（`refreshes` 会 +1/次），
-这是既有的自动刷新口径，不是写操作。
 
-**作业也可点看详情（2026-09-19 三轮 · 用户原话「也做」→ 与通知同一套）**：作业行
-`ChaoxingWorkRow` 同样 `onTap` 非空才可点并出右箭头，点开 = `showChaoxingWorkDetail(context, work,
-{required now, courseName})`（**同一份 `chaoxing_common.dart`，主页「待做作业 / 最近完成」两个区块、
-「全部作业」页、课程页展开的作业行共用**）。弹窗行式 label/value：`状态`（`chaoxingWorkStatusText`
-→ `已完成 90 分`，**分数不单列**）、`课程`（查得到才印）、`开始时间` / `截止时间`（一律**绝对时刻**
-`chaoxingMomentText` → `2026-09-20 23:59`；列表里那套相对口语「今天 08:05」在详情里没信息量）、
-`剩余`（**只在 `work.status.isOpen`（待做）时画** —— 已完成/待批阅谈「已过期 X」是误导，与
-`ChaoxingWork.isOverdueAt` 同一口径；过期标 `AppColors.critical`，否则 primary）。
+**作业也可点看详情（2026-09-19 三轮 · 用户原话「也做」→ 与通知同一套；2026-10-11 改独立页）**：作业行
+`ChaoxingWorkRow` 同样 `onTap` 非空才可点并出右箭头，点开 = `openChaoxingWorkDetail(context, work,
+{required now, courseName})`（**唯一入口**，主页「待做作业 / 最近完成」两个区块、「全部作业」页、
+课程页展开的作业行、通知页的「相关作业」共用）。页面 = 状态标签 + 标题 + 关键信息卡（`状态`
+→ `chaoxingWorkStatusText` 给成 `已完成 90 分`，**分数不单列**；`课程`；`开始时间` / `截止时间`
+一律**绝对时刻** `chaoxingMomentText` → `2026-09-20 23:59`，列表里那套相对口语「今天 08:05」
+在详情里没信息量；`剩余` **只在待做时画**）+ **提交作业区**（见下）。
+
+## 提交作业：**只做了 UI**（2026-10-11 · 用户原话「我希望要允许提交作业（先只做UI）」）
+
+⚠ 这一条**推翻了原先的红线**（`docs/agents/30` 与 `reverse_engineering/学习通接口.md` §11.4
+都写着「任何写操作（签到提交 / 交作业 / 刷任务点 / 答题）不做」）。现在的口径是：
+**界面照做，但不接接口、不发任何请求** —— 只读纪律仍然成立，红线从「不做界面」改成
+「**不许真的提交**」。
+
+- **待做**的作业才有提交表单（`状态.isOpen`）：多行输入框 + 「选择文件」+ 「提交作业」。
+  ⚠ 过期**不**撤表单（学习通的「已过期」只表示过了截止，很多老师仍开着补交；摆一张用不了的表单更糟），
+  改为在表单里挂一条「可能已关闭提交入口」的 `FluentInfoBar`。
+- **已完成 / 待批阅**不给表单，只给状态条（`这门作业已完成` / `这门作业已提交`）+ 一句
+  「提交内容不在只读接口里，所以看不到你交了什么」—— **不摆一张用不了的表单**。
+- 点「选择文件」/「提交作业」**只改本地 `setState`**，然后各出一条 `FluentInfoBar` 说明
+  「附件上传同样还没接上」/「界面预览：提交功能尚未接入，本次没有发送任何内容」——
+  **绝不装作提交成功**。
+- 卡片头部挂 `仅界面预览` 标签（`FluentTag`，警示黄），说明段写明「输入的内容与附件都不会上传」。
+- **守卫（两道）**：① 行为 —— `test/chaoxing_screen_test.dart` 的「提交作业只做界面」两例
+  （点提交/选文件只出提示、`refreshes`/`noticeRefreshes`/`clears` 纹丝不动；已完成/待批阅没有表单）；
+  ② 源码 —— 同文件的 `源码守卫：作业详情页不许碰数据层 / 网络`（该页不许出现
+  `ChaoxingRepository` / `chaoxing_providers` / `Dio` / `HttpClient`）。**将来真接接口时，
+  这两道守卫必须一起改成「走仓库层」的新口径**，别只删守卫。
 
 入口 = `lib/features/home/presentation/home_service_catalog.dart` 的「学习通」条目
 （`HomeServiceGroup.study`，强调色 `FeaturePalette.chaoxing = Color(0xFF0D47A1)`）。
@@ -324,30 +361,38 @@ presentation/           主页 + 作业 / 通知 / 课程 / 签到四个二级�
   **控制器 3 例**（★ **并发 `refresh` 只跑一次全扫**（假仓库 `implements ChaoxingRepository`，
   第二次调用必须 `identical` 复用同一个 Future）；★ **首帧刷新（`build` 还卡在读缓存时）
   也必须把磁盘缓存当 `previous`**；★ 未扫到 / 失败 / 正常三档文案）。
-- `test/chaoxing_screen_test.dart`（**17 例**）：**界面渲染守卫** —— 用假控制器（`ChaoxingController`
-  子类，只覆盖 `build` 与四个动作，**不碰网络与 Hive**）喂固定快照：主页**概览**四区块 + 概览三/五枚 Key
+- `test/chaoxing_screen_test.dart`（**27 例**）：**界面渲染守卫** —— 用假控制器（`ChaoxingController`
+  子类，只覆盖 `build` 与四个动作，**不碰网络与 Hive**）喂固定快照：主页**概览**四区块 + 六枚指标 Key
   （2026-10-11 Fluent 改造后：**「我的课程」只在「课程」分类里**，守卫要先点分类条切过去）、
-  空快照不崩且首次进入会取数（闸门只拦「有数据」的情形）、作业页四档筛选、通知页弹全文且不写已读、
+  空快照不崩且首次进入会取数（闸门只拦「有数据」的情形）、作业页四档筛选、通知页进详情页且不写已读、
   课程页展开看作业、刷新按钮真的调 `refresh`、**手动刷新带 `force` 而自动刷新不带**、
   **签到 6 例**（主页区块：进行中排最前 + 「状态未知」不许写成「未签」+ 三枚概览 Key；
   空态如实说「另有 N 门课的签到没取到」；点开弹窗「查询我的状态」→ 回调记账；已查过的不再给按钮；
   「全部签到」页按课分组 + 两个手动按钮都先确认（`allCourses` 两档）＋ 未取到的课标注）、
-  **主页通知行点开详情**（「所属课程」只有查得到才印）、
-  通知行 **`onTap` 非空才出右箭头**、**作业详情弹窗**（待做有「剩余」+ 开始时间缺失给 `—` / 已完成
-  「已完成 90 分」且**无**「剩余」）、**主页两个作业区块的行直接可点**、作业行 **`onTap` 门控箭头**、
+  **主页通知行进详情页**（2026-10-11 起是**独立页** `ChaoxingNoticeDetailScreen`；「所属课程」
+  只有查得到才印）、通知行 **`onTap` 非空才出右箭头**、**作业详情页**（待做有「剩余」+ 开始时间缺失给 `—`
+  / 已完成「已完成 90 分」且**无**「剩余」）、**主页两个作业区块的行直接可点**、作业行 **`onTap` 门控箭头**、
+  ★ **提交作业只做界面 3 例**（点提交/选文件只出 `FluentInfoBar` 提示且 `refreshes` 纹丝不动；
+  已完成/待批阅不给表单；**源码守卫**：作业详情页不许出现 `ChaoxingRepository` / `chaoxing_providers`
+  / `Dio` / `HttpClient`）、
   ★ **未扫到的课如实说**（全部课程页写「本轮未扫到」而**不写**「这门课没有作业记录」；主页
   「待做作业」空态标注「另有 N 门课本轮未扫到，可能有遗漏」）。
   （签到那 6 例的时间用**相对 now** —— 页面读真实时钟 `DateTime.now()`，写死日期会随时间失效。）
-  ⚠ 弹窗文案要用 `find.descendant(of: find.byType(AlertDialog), matching: find.text(…))`（列表行与
-  弹窗常同文案，直接 `find.text` 会命中两个）。
+  ⚠ 签到详情仍是弹窗 → 断言弹窗文案仍要用
+  `find.descendant(of: find.byType(AlertDialog), matching: find.text(…))`（列表行与弹窗常同文案）。
+  作业/通知详情已是**独立页**，不必再套 descendant：旧路由被盖住且 offstage，`find.text` 默认跳过；
+  关闭用 `tester.pageBack()`（不再是点「关闭」按钮）。
   ⚠ 两个测试坑：①主页是长滚动页，默认 800×600 视口下第四个区块**根本不会 build** → 要放大视口，
   但 `tester.view.physicalSize` 是**物理像素**（测试 dpr = 3）→ 必须同时 `devicePixelRatio = 1.0`，
   否则 1000×2400 只有 333×800 逻辑像素；②作业页筛选 chip 的文字**带计数**（`已完成（1）`）
   → `find.text('已完成')` 找不到。
-  ⚠ 2026-10-11 Fluent 改造新增两条：③ **主页默认落在「概览」分类** —— 断言语义属于别的分类
+  ⚠ 2026-10-11 Fluent 改造新增三条：③ **主页默认落在「概览」分类** —— 断言语义属于别的分类
   （如「我的课程」）时要先 `tester.tap(find.text('课程'))` 再断言；④ **二级页用例只设
   `physicalSize` 没设 `devicePixelRatio`**（逻辑宽只有 ~333）→ 分类条 / 筛选条**必须能换行**
-  才点得到（`FluentSelectorBar` 用 `Wrap` 而不是横向滚动，就是被这条逼出来的）。
+  才点得到（`FluentSelectorBar` 用 `Wrap` 而不是横向滚动，就是被这条逼出来的）；
+  ⑤ **测试主题显式换 `InkRipple`**（`_guardTheme`）—— 测试环境里 M3 默认 splash 是
+  `InkSparkle`，它异步加载 GPU 着色器 `shaders/ink_sparkle.frag`，用例顺序一变就可能落在
+  已结束用例的 zone 里 → 下一条用例报 `Asset not found`（单独跑必过，与本模块无关）。
 - `test/chaoxing_scan_test.dart`（**16 例**）：**「只扫当下学期」与「通知兜底」的纯域守卫** ——
   学期码口径（`261学期` → `261`、无 `学期` 二字 → 空串）、当下学期 + 无前缀都扫 / 往期课剔除、
   两组严格互补、学期码为空 → 不筛、**一门都不匹配 → 不筛**、`skipped` 的 JSON 往返与旧缓存缺键容错、

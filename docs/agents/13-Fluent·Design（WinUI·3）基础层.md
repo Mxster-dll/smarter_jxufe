@@ -261,10 +261,52 @@
 - **弹窗与 `AppBar` 仍是 Material**（`AlertDialog` = 全应用 chrome；二级页约定用裸 `AppBar`），
   只把内部文字换成 `FluentType` / `fluent(context)` 色板。
 
-**守卫**：`test/chaoxing_screen_test.dart`（17 例，界面）+ `test/chaoxing_data_test.dart`（45 例，数据）
+**守卫**：`test/chaoxing_screen_test.dart`（本轮 Fluent 改造时 17 例，界面）+ `test/chaoxing_data_test.dart`（45 例，数据）
 + `test/chaoxing_scan_test.dart`（16 例）+ `test/chaoxing_parser_test.dart`（24 例）+
 `test/chaoxing_sign_parser_test.dart`（19 例）。⚠ 这一轮**没有新增守卫例**，而是靠
 「**保留公开名与全部 Key**」让既有守卫继续有效（`ChaoxingSectionCard` / `ChaoxingWorkRow` /
 `ChaoxingNoticeRow` / `ChaoxingSignRow` / `ChaoxingWorkStatusChip` / `ChaoxingSignStatusChip` /
 `ChaoxingEmptyHint` 名字与构造参数一个没动，只换内部实现）—— 这是「换皮不换契约」的落地办法，
 以后重构 UI 优先照这个来。
+
+#### 13.10.1 两个详情页 + 「提交作业只做 UI」（2026-10-11 同日二轮）
+
+用户原话：「我希望点击作业/通知后**不要显示浮窗**，而是显示一个**独立页面**，然后这两种页面
+你要**重新设计**，并且我希望要**允许提交作业（先只做UI）**」。三件事一件都没少做：
+
+| 件 | 落点 | 设计要点 |
+|---|---|---|
+| 作业详情页 | `chaoxing_work_detail_screen.dart`（新增） | 状态标签 + 28/600 标题 + 关键信息卡（行式 label/value：状态 / 课程 / 开始时间 / 截止时间 / 剩余）+ **提交区** + 只读脚注 |
+| 通知详情页 | `chaoxing_notice_detail_screen.dart`（新增） | 置顶/未读标签 + 标题 + 元信息卡（发件人 / 时间 / 所属课程）+ 正文卡（`SelectableText` 保留段落）+ **这条通知提到的作业** + 只读脚注 |
+| 提交作业（UI only） | 作业详情页的提交卡 | 多行输入 + 「选择文件」+ accent「提交作业」+ `仅界面预览` 标签；点了只出 `FluentInfoBar` |
+
+**为什么这一次没有沿用「保留公开名」那招**：详情**换了形态**（弹窗→页面），
+`chaoxing_common.dart` 里的 `showChaoxingWorkDetail` / `showChaoxingNoticeDetail` 直接**删掉**，
+改由两个新页面文件各自出 `openChaoxingWorkDetail` / `openChaoxingNoticeDetail`（**唯一入口**，
+6 个调用点全改）。签到详情（`showChaoxingSignDetail`）**保持弹窗**：那一档的核心是
+「按一下查我的状态（1 请求）」的小动作，弹窗更贴。
+
+**三条连带口径（改这一块前先读）**：
+1. **详情页不触发主页自动刷新** —— 详情只读已取到的快照，没有新数据可刷，而一次取数 ~70 个请求。
+   这是 2026-09-20 撤 `subscribeRoute` 时就定下的，换成页面后依然成立（用户 2026-09-19 那条
+   「消息可以点击看详情」不会被这条削弱）。
+2. **守卫写法跟着换**：作业/通知详情的断言不再需要 `descendant(of: AlertDialog)`（被覆盖的旧路由
+   是 offstage，`find.text` 默认跳过），关闭用 `tester.pageBack()`；**签到那档仍是弹窗**，
+   它那条 descendant 写法保持不变。
+3. **`InkSparkle` 测试坑**：守卫文件里显式给 `MaterialApp` 一个
+   `ThemeData(splashFactory: InkRipple.splashFactory)`（`_guardTheme`）—— 测试环境 M3 默认 splash
+   是 `InkSparkle`，它异步加载 `shaders/ink_sparkle.frag`，用例顺序一变就可能落到已结束用例的 zone
+   里，下一条用例报 `Asset not found`（单独跑必过）。**这是测试装置的依赖，不是页面 bug**。
+
+**「提交作业只做 UI」的三条硬约束**（用户明说「先只做UI」）：
+1. **不接接口、一个请求都不发**：页面不 import 数据层（`ChaoxingRepository` / `chaoxing_providers`）
+   也不用 `Dio`/`HttpClient` —— 源码守卫钉着；
+2. **不许装作成功**：点提交只出一条「界面预览：提交功能尚未接入，本次没有发送任何内容」的
+   `FluentInfoBar`，卡头挂 `仅界面预览` 标签（警示黄），说明段写明「输入的内容与附件都不会上传」；
+3. **待做才有表单，且过期不撤表单**：学习通的「已过期」只表示过了截止（很多老师仍开着补交），
+   撤掉表单更糟 → 改为在表单里挂一条「可能已关闭提交入口」的提示；已完成 / 待批阅**不摆用不了的表单**，
+   只给状态条 + 「提交内容不在只读接口里，所以看不到你交了什么」。
+
+守卫（本轮从 17 例加到 **27 例**）：新增「提交作业只做界面」2 例 + 源码守卫 1 例，其余是
+「弹窗→页面」改写（断言形态变了，语义没变）。只读红线的口径修订同步落在
+`docs/agents/30`（三问三答第 ① 条的「不交作业」）与 `reverse_engineering/学习通接口.md` §11.4 第 4 条。
