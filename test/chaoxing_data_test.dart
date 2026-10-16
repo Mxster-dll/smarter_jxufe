@@ -25,11 +25,13 @@ import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_session.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_store.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_auth_remote_datasource.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_mooc_remote_datasource.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_notice_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_notice_remote_datasource.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_sign_remote_datasource.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_blocks.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
@@ -288,6 +290,94 @@ void main() {
       expect(chaoxingNoticeParagraphs('   '), isEmpty);
       // ⚠ 与摘要口径的区别：摘要是**故意压成一行**的，正文分段不许走它
       expect(chaoxingNoticeSnippet('第一段\r第二段'), '第一段 第二段');
+    });
+
+    test('★ 通知的富文本 / 附件 / 收件范围（2026-10-17 照原页面补的字段）', () {
+      final n = chaoxingNoticeFromItem({
+        'uuid': 'u1',
+        'title': '作业发布',
+        'content': '纯文本正文',
+        'createrName': '学习通知',
+        'isread': 0,
+        'top': 0,
+        'rtf_content': '<p>一段</p><p>二段</p>',
+        // ⚠ 实测：attachment 是**一段 JSON 字符串**（不是数组）
+        'attachment':
+            '[{"attachmentType":25,"att_web":{"examOrWork":"作业","title":"第一章 行列式",'
+            '"content":"9月20日前提交","courseId":123456,"url":"https://mooc1-api.chaoxing.com/x"}}]',
+        'toNames': ['同学甲'],
+        'toclazzs': ['261学期 线性代数(工)'],
+        'count_all': 40,
+        'count_read': 12,
+      });
+      expect(n.rtfContent.contains('<p>'), isTrue);
+      expect(n.attachments.length, 1);
+      expect(n.attachments.first.isWorkLike, isTrue, reason: 'examOrWork=作业 → 可跳我们的作业页');
+      expect(n.attachments.first.title, '第一章 行列式');
+      expect(n.attachments.first.courseId, '123456');
+      expect(n.recipientNames, ['同学甲']);
+      expect(n.receiverCount, 40);
+      expect(n.readCount, 12);
+      expect(n.hasRichBody, isTrue);
+
+      // 坏数据一律不抛：非 JSON 串 / null / 元素不是 Map
+      expect(chaoxingNoticeAttachments('不是 JSON').isEmpty, isTrue);
+      expect(chaoxingNoticeAttachments(null).isEmpty, isTrue);
+      expect(chaoxingNoticeAttachments('[1,2]').isEmpty, isTrue);
+
+      // JSON 往返（落 Hive 缓存要能读回）
+      final back = ChaoxingNotice.fromJson(
+        jsonDecode(jsonEncode(n.toJson())) as Map<String, dynamic>,
+      );
+      expect(back.attachments.length, 1);
+      expect(back.attachments.first.title, '第一章 行列式');
+      expect(back.rtfContent, n.rtfContent);
+      expect(back.receiverCount, 40);
+
+      // 旧缓存（没有这些字段）不许崩
+      final old = ChaoxingNotice.fromJson({
+        'id': 'x',
+        'title': 't',
+        'content': 'c',
+        'sender': 's',
+      });
+      expect(old.attachments, isEmpty);
+      expect(old.rtfContent, '');
+      expect(old.hasRichBody, isFalse);
+    });
+
+    test('★ 富文本拆块：段落 / 图片 / 内嵌页（不引 HTML 库）', () {
+      final blocks = chaoxingNoticeBlocks(
+        '<p>甲</p><p>乙<br>丙</p>'
+        '<div><img src="https://p.cldisk.com/a.png"></div>'
+        '<iframe src="https://x/f"></iframe>',
+      );
+      expect(
+        blocks.whereType<ChaoxingNoticeText>().map((b) => b.text).toList(),
+        ['甲', '乙', '丙'],
+        reason: 'br 只断行不产生空段',
+      );
+      expect(
+        blocks.whereType<ChaoxingNoticeImage>().single.url,
+        'https://p.cldisk.com/a.png',
+      );
+      expect(blocks.whereType<ChaoxingNoticeEmbed>().single.url, 'https://x/f');
+
+      // 实体解码 + 空白收拢 + 空段丢弃
+      expect(
+        chaoxingNoticeBlocks('<p>&nbsp; A &amp; B </p><p>   </p>')
+            .whereType<ChaoxingNoticeText>()
+            .single
+            .text,
+        'A & B',
+      );
+      expect(chaoxingNoticeBlocks('').isEmpty, isTrue);
+      expect(chaoxingNoticeBlocks(null).isEmpty, isTrue);
+      expect(chaoxingNoticeBlocks('<img src="">').isEmpty, isTrue, reason: '空 src 丢');
+      expect(chaoxingNoticeBlocks('<table><tr><td>甲</td></tr><tr><td>乙</td></tr></table>')
+          .whereType<ChaoxingNoticeText>()
+          .map((b) => b.text)
+          .toList(), ['甲', '乙']);
     });
 
     test('按 courseId 查课程名：查不到给空串（详情里不回显裸 id）', () {

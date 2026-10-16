@@ -25,6 +25,12 @@ class ChaoxingNotice {
     this.top = false,
     this.sourceTag = '',
     this.courseId = '',
+    this.rtfContent = '',
+    this.attachments = const [],
+    this.recipientNames = const [],
+    this.recipientClasses = const [],
+    this.receiverCount = 0,
+    this.readCount = 0,
   });
 
   /// 稳定键：`uuid`（形如 `$CACG$d12d509b-…`），缺失时回落 `idCode`。
@@ -54,11 +60,37 @@ class ChaoxingNotice {
   /// 从 [sourceTag] 解析出的课程 id；认不出为空串（非课程类通知很多）。
   final String courseId;
 
+  /// **富文本正文**（`rtf_content`，HTML：实测是 `<p>` / `<br>` / `<div>` 那一套，
+  /// 偶尔带 `<img>` / `<iframe>`）；`isRtf == 0` 的通知这一项是空串。
+  ///
+  /// ⚠ 别直接当纯文本画（会把标签印出来）——用 `chaoxingNoticeBlocks` 拆块
+  /// （`domain/chaoxing_notice_blocks.dart`）。
+  final String rtfContent;
+
+  /// 通知里挂的**附件 / 关联卡片**（`attachment` 字段）。
+  final List<ChaoxingNoticeAttachment> attachments;
+
+  /// 收件人显示名（`toNames`）。
+  final List<String> recipientNames;
+
+  /// 收件班级（`toclazzs`）。
+  final List<String> recipientClasses;
+
+  /// 收件总人数（`count_all`）；0 = 认不出。
+  final int receiverCount;
+
+  /// 已读人数（`count_read`）。
+  final int readCount;
+
   /// 详情路径（收件箱里点击跳转的那个）；[id] 为空时返回空串。
   ///
-  /// ⚠ App 侧**不直接可用**：它依赖学习通会话 Cookie，只能作为「在网页端查看」的
-  /// 提示文本，不要当成可点链接。
+  /// ⚠ 实测（2026-10-17）：这个地址返回的是**收件箱 SPA 的壳**（198 KB，正文靠 JS/XHR 渲染），
+  /// 而且它要的那份数据 `getNoticeList` **本来就给了**（`rtf_content` / `attachment`）——
+  /// 所以 App 侧不必再打这一页，直接用列表里的字段画详情。
   String get detailPath => id.isEmpty ? '' : '/pc/notice/$id/detail';
+
+  /// 有没有「更富」的正文可用（富文本块或附件）。
+  bool get hasRichBody => rtfContent.trim().isNotEmpty || attachments.isNotEmpty;
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -70,6 +102,12 @@ class ChaoxingNotice {
     'top': top,
     'sourceTag': sourceTag,
     'courseId': courseId,
+    'rtfContent': rtfContent,
+    'attachments': [for (final a in attachments) a.toJson()],
+    'recipientNames': recipientNames,
+    'recipientClasses': recipientClasses,
+    'receiverCount': receiverCount,
+    'readCount': readCount,
   };
 
   /// 容错解析。⚠ 不要写 `as bool?` / `as String?`：脏数据会抛类型异常。
@@ -83,9 +121,30 @@ class ChaoxingNotice {
     top: json['top'] == true,
     sourceTag: _str(json['sourceTag']),
     courseId: _str(json['courseId']),
+    rtfContent: _str(json['rtfContent']),
+    attachments: [
+      for (final a in (json['attachments'] as List? ?? const []))
+        if (a is Map)
+          ChaoxingNoticeAttachment.fromJson(a.map((k, v) => MapEntry('$k', v))),
+    ],
+    recipientNames: _strList(json['recipientNames']),
+    recipientClasses: _strList(json['recipientClasses']),
+    receiverCount: _int(json['receiverCount']),
+    readCount: _int(json['readCount']),
   );
 
   static String _str(Object? value) => value == null ? '' : value.toString().trim();
+
+  static int _int(Object? value) {
+    if (value is num) return value.toInt();
+    return int.tryParse(value?.toString().trim() ?? '') ?? 0;
+  }
+
+  static List<String> _strList(Object? value) => [
+    if (value is List)
+      for (final v in value)
+        if (v != null && v.toString().trim().isNotEmpty) v.toString().trim(),
+  ];
 
   static DateTime? _date(Object? value) {
     if (value == null) return null;
@@ -95,6 +154,95 @@ class ChaoxingNotice {
 
   @override
   String toString() => 'ChaoxingNotice($id, $title, read=$read, at=$sentAt)';
+}
+
+/// 通知里挂的一项**附件 / 关联卡片**（`attachment` JSON 数组里的一项）。
+///
+/// 实测形态（2026-10-17）：
+/// ```json
+/// [{"attachmentType":25,"cid":"…36位…","examOrTextId":0,
+///   "att_web":{"examOrWorkId":…,"examOrWork":"作业","clazzId":…,
+///              "logo":"https://mooc1.chaoxing.com/…","title":"…","courseId":…,
+///              "content":"…","url":"https://mooc1-api.chaoxing.com/…"}}]
+/// ```
+/// `attachmentType == 25` 这类挂的是**作业 / 考试**（`att_web.examOrWork` 写着「作业」），
+/// 其余类型是普通文件（页面图标里见过 `folder/voice/live/draft` 那几种）。
+class ChaoxingNoticeAttachment {
+  const ChaoxingNoticeAttachment({
+    this.type = 0,
+    this.kind = '',
+    this.title = '',
+    this.summary = '',
+    this.url = '',
+    this.courseId = '',
+    this.iconUrl = '',
+  });
+
+  /// `attachmentType`（25 = 作业/考试这类关联卡片）。
+  final int type;
+
+  /// `att_web.examOrWork`（「作业」/「考试」/ 空）。
+  final String kind;
+
+  /// `att_web.title`。
+  final String title;
+
+  /// `att_web.content`（一两句说明）。
+  final String summary;
+
+  /// `att_web.url`（学习通域内地址；**App 里不直接打开**，见详情页脚注）。
+  final String url;
+
+  /// `att_web.courseId`（关联作业/考试时有）。
+  final String courseId;
+
+  /// `att_web.logo`（图标，仅留档）。
+  final String iconUrl;
+
+  /// 是不是「作业 / 考试」这类可与我们自己的作业列表对上号的关联。
+  bool get isWorkLike => kind.contains('作业') || kind.contains('考试');
+
+  Map<String, dynamic> toJson() => {
+    'type': type,
+    'kind': kind,
+    'title': title,
+    'summary': summary,
+    'url': url,
+    'courseId': courseId,
+    'iconUrl': iconUrl,
+  };
+
+  /// 容错解析：**两种形态都认** —— ① 服务端原始形态（字段嵌在 `att_web` 里）；
+  /// ② 我们自己 [toJson] 的扁平形态。
+  ///
+  /// ⚠ 这一条是守卫抓出来的真 bug：`toJson` 写扁平、`fromJson` 只认 `att_web`，
+  /// 于是「落 Hive 再读回」会**静默丢光附件字段**（测试里往返后 title 变空串）。
+  factory ChaoxingNoticeAttachment.fromJson(Map<String, dynamic> json) {
+    final web = json['att_web'];
+    final w = web is Map
+        ? web.map((k, v) => MapEntry('$k', v))
+        : const <String, dynamic>{};
+    String pick(String flat, String nested) {
+      final own = json[flat];
+      if (own != null && own.toString().trim().isNotEmpty) {
+        return own.toString().trim();
+      }
+      final raw = w[nested];
+      return raw == null ? '' : raw.toString().trim();
+    }
+
+    return ChaoxingNoticeAttachment(
+      type: json['type'] is num
+          ? (json['type'] as num).toInt()
+          : int.tryParse('${json['type'] ?? ''}') ?? 0,
+      kind: pick('kind', 'examOrWork'),
+      title: pick('title', 'title'),
+      summary: pick('summary', 'content'),
+      url: pick('url', 'url'),
+      courseId: pick('courseId', 'courseId'),
+      iconUrl: pick('iconUrl', 'logo'),
+    );
+  }
 }
 
 /// 从 `tag`（`courseId266659194`）里抠课程 id；认不出返回空串。

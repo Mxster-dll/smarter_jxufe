@@ -13,6 +13,8 @@
 /// （小写 r，值为 `1`/`0` 或 `true`/`false`，两种都要认）。
 library;
 
+import 'dart:convert';
+
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
 
 /// 从学习空间首页抠收件箱 token（`notice.chaoxing.com/pc/notice/myNotice?s=…`）。
@@ -49,6 +51,11 @@ List<ChaoxingNotice> parseChaoxingNotices(Object? json) {
 }
 
 /// 单条通知（`getNoticeList` 里的一项）。
+///
+/// ⚠ 2026-10-17 补：原页面的**详情**用的就是这一份数据 —— 条目里本来还有
+/// `rtf_content`（富文本正文 HTML）、`attachment`（**JSON 字符串**，附件/关联卡片）、
+/// `toNames` / `toclazzs` / `count_all` / `count_read`（收件范围）。
+/// 以前只取了 title/content/sender 那几项，所以我们的详情页才「比原页面少东西」。
 ChaoxingNotice chaoxingNoticeFromItem(Map<String, dynamic> item) {
   final tag = _str(item['tag']);
   final sendTime = _str(item['sendTime']);
@@ -63,7 +70,37 @@ ChaoxingNotice chaoxingNoticeFromItem(Map<String, dynamic> item) {
     top: _bool(item['top']),
     sourceTag: tag,
     courseId: chaoxingCourseIdFromTag(tag),
+    rtfContent: _str(item['rtf_content']),
+    attachments: chaoxingNoticeAttachments(item['attachment']),
+    recipientNames: _strList(item['toNames']),
+    recipientClasses: _strList(item['toclazzs']),
+    receiverCount: _int(item['count_all']),
+    readCount: _int(item['count_read']),
   );
+}
+
+/// 解析 `attachment` 字段 → 附件 / 关联卡片列表。
+///
+/// 实测：它是**一段 JSON 字符串**（不是数组），形如
+/// `[{"attachmentType":25,"att_web":{…},"examOrTextId":0,"cid":"…"}]`。
+/// 容错：已是 List 直接用；字符串解不出 JSON 就当没有（**不抛**）。
+List<ChaoxingNoticeAttachment> chaoxingNoticeAttachments(Object? raw) {
+  Object? decoded = raw;
+  if (raw is String) {
+    final t = raw.trim();
+    if (t.isEmpty) return const [];
+    try {
+      decoded = jsonDecode(t);
+    } catch (_) {
+      return const [];
+    }
+  }
+  if (decoded is! List) return const [];
+  return [
+    for (final e in decoded)
+      if (e is Map)
+        ChaoxingNoticeAttachment.fromJson(e.map((k, v) => MapEntry('$k', v))),
+  ];
 }
 
 /// 未读数接口（`/base/getNoticeCount`）的语义：`msg` 为 `true` = 有新通知。
@@ -89,6 +126,18 @@ List<dynamic>? _noticeList(Object? json) {
 }
 
 String _str(Object? value) => value == null ? '' : value.toString().trim();
+
+/// 字符串数组（`toNames` / `toclazzs`）：非 List 或元素为空一律丢掉。
+List<String> _strList(Object? value) => [
+  if (value is List)
+    for (final v in value)
+      if (v != null && v.toString().trim().isNotEmpty) v.toString().trim(),
+];
+
+int _int(Object? value) {
+  if (value is num) return value.toInt();
+  return int.tryParse(value?.toString().trim() ?? '') ?? 0;
+}
 
 /// `1`/`"1"`/`true`/`"true"` 都算真；判不出算假（宁少报不多报）。
 bool _bool(Object? value) {

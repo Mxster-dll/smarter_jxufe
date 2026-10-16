@@ -429,6 +429,62 @@ void main() {
       expect(r3.top - r2.bottom, greaterThanOrEqualTo(16.0), reason: '二↔三 段间距');
     });
 
+    testWidgets('★ 通知详情照原页面：富文本段落 + 附件行（作业类跳我们的作业页）', (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1000, 2400);
+      addTearDown(tester.view.reset);
+
+      const rich = ChaoxingNotice(
+        id: 'n1',
+        title: '作业发布通知',
+        content: '纯文本正文（富文本优先，不该画这个）',
+        sender: '学习通知',
+        rtfContent: '<p>第一段富文本</p><p>第二段富文本</p>',
+        attachments: [
+          ChaoxingNoticeAttachment(
+            type: 25,
+            kind: '作业',
+            title: '第一章 行列式',
+            summary: '9月20日前提交',
+            courseId: '100000002',
+          ),
+        ],
+        recipientNames: ['同学甲'],
+        recipientClasses: ['261学期 线性代数(工)'],
+        receiverCount: 40,
+        readCount: 12,
+      );
+      final controller = _FakeController(
+        ChaoxingSnapshot(
+          courses: const [_course],
+          works: _snapshot().works,
+          notices: const [rich],
+          fetchedAt: DateTime(2026, 9, 19, 20, 30),
+        ),
+      );
+      await tester.pumpWidget(
+        _app(const ChaoxingNoticeDetailScreen(notice: rich), controller),
+      );
+      await tester.pumpAndSettle();
+
+      // 富文本正文（不是纯文本那行）
+      expect(find.text('第一段富文本'), findsOneWidget);
+      expect(find.text('第二段富文本'), findsOneWidget);
+      expect(find.textContaining('纯文本正文'), findsNothing);
+      // 元信息带收件范围（原页面也有）
+      expect(find.text('收件范围'), findsOneWidget);
+      expect(find.textContaining('已读 12/40'), findsOneWidget);
+      // 附件卡
+      expect(find.text('附件与关联（1）'), findsOneWidget);
+      expect(find.textContaining('要回学习通里打开'), findsNothing,
+          reason: '对得上号的作业类附件应当可点，而不是叫用户回学习通');
+
+      // 点附件 → 进我们自己的作业详情页
+      await tester.tap(find.text('第一章 行列式').first);
+      await tester.pumpAndSettle();
+      expect(find.byType(ChaoxingWorkDetailScreen), findsOneWidget);
+    });
+
     testWidgets('通知页：点一行进详情页，且不写任何「已读」', (tester) async {
       tester.view.physicalSize = const Size(1000, 2000);
       addTearDown(tester.view.reset);
