@@ -28,8 +28,8 @@ import 'package:smarter_jxufe/features/zongce/domain/zc_models.dart';
 
 import 'package:smarter_jxufe/features/zongce/domain/zc_rules.dart';
 
-import 'package:smarter_jxufe/shared/domain/team_size.dart';
 import 'package:smarter_jxufe/shared/widgets/grid_date_picker.dart';
+import 'package:smarter_jxufe/shared/widgets/team_size_picker.dart';
 
 /// 对话框结果。
 sealed class MaterialEditResult {}
@@ -861,49 +861,16 @@ class MaterialEditDialogState extends State<MaterialEditDialog> {
     );
   }
 
-  /// 团队人数步进器（团体赛专属）：- / N / + 。
+  /// 团队人数输入（团体赛专属）= 步进器 + 常用档位**共用件**。
   ///
   /// 下界 = 2（1 人就是个人赛，不给选出来的机会）；上界 = 共用口径 `kMaxTeamSize`
   /// （`lib/shared/domain/team_size.dart`，与竞赛奖励 / 推免加分两侧同一份）。
-  Widget _teamSizeRow(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Row(
-      children: [
-        Text(
-          '团队人数',
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: scheme.onSurfaceVariant,
-          ),
-        ),
-        const Spacer(),
-        IconButton(
-          key: const Key('materialTeamSizeMinus'),
-          tooltip: '减少人数',
-          visualDensity: VisualDensity.compact,
-          onPressed: _d.teamSize > 2
-              ? () => setState(() => _d.teamSize -= 1)
-              : null,
-          icon: const Icon(Icons.remove_circle_outline, size: 20),
-        ),
-        Text(
-          '${_d.teamSize} 人',
-          key: const Key('materialTeamSizeValue'),
-          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-        ),
-        IconButton(
-          key: const Key('materialTeamSizePlus'),
-          tooltip: '增加人数',
-          visualDensity: VisualDensity.compact,
-          onPressed: _d.teamSize < kMaxTeamSize
-              ? () => setState(() => _d.teamSize += 1)
-              : null,
-          icon: const Icon(Icons.add_circle_outline, size: 20),
-        ),
-      ],
-    );
-  }
+  Widget _teamSizeRow(BuildContext context) => TeamSizePicker(
+    value: _d.teamSize,
+    keyPrefix: 'materialTeamSize',
+    minSize: 2,
+    onChanged: (v) => setState(() => _d.teamSize = v),
+  );
 
   Widget _choiceGroup(
     BuildContext context, {

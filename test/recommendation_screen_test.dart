@@ -566,11 +566,11 @@ void main() {
 
       await _tap(tester, find.byKey(const Key('recTeamSwitch')));
       expect(find.byKey(const Key('recTeamSizeValue')), findsOneWidget);
-      await _tap(tester, find.byKey(const Key('recTeamSizePlus')));
-      await _tap(tester, find.byKey(const Key('recTeamSizePlus')));
+      // 常用档位（用户 2026-10-11：「2、3、10人」）一键落到 3 人。
+      await _tap(tester, find.byKey(const Key('recTeamSizeQuick-3')));
       expect(
         tester.widget<Text>(find.byKey(const Key('recTeamSizeValue'))).data,
-        '3',
+        '3 人',
       );
       // 未填名次 → 弹层里当场提醒（保存后卡片上还有一次）。
       expect(find.byKey(const Key('recTeamRankNotice')), findsOneWidget);

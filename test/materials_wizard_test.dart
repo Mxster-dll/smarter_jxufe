@@ -453,12 +453,22 @@ void main() {
       expect(find.byKey(const Key('materialTeamSizeValue')), findsNothing);
       expect(find.text('你的名次（第几名）'), findsOneWidget);
 
-      // 切「团体赛」→ 人数步进器 + 「你在队内排第几位」。
+      // 切「团体赛」→ 人数步进器 + 常用档位 + 「你在队内排第几位」。
       await tapVisible(tester, find.text('团体赛'));
       expect(find.byKey(const Key('materialTeamSizeValue')), findsOneWidget);
       expect(find.text('2 人'), findsOneWidget, reason: '团体至少 2 人');
       expect(find.text('你在队内排第几位'), findsOneWidget);
-      await tapVisible(tester, find.byKey(const Key('materialTeamSizePlus')));
+      // 常用档位（用户 2026-10-11：「设置人数时给出一些常见选项，2、3、10人」）：
+      // 一键落到 10 人、再一键回到 3 人（步进器仍可微调）。
+      expect(find.byKey(const Key('materialTeamSizeQuick-2')), findsOneWidget);
+      expect(find.byKey(const Key('materialTeamSizeQuick-3')), findsOneWidget);
+      expect(find.byKey(const Key('materialTeamSizeQuick-10')), findsOneWidget);
+      await tapVisible(
+        tester,
+        find.byKey(const Key('materialTeamSizeQuick-10')),
+      );
+      expect(find.text('10 人'), findsOneWidget);
+      await tapVisible(tester, find.byKey(const Key('materialTeamSizeQuick-3')));
       expect(find.text('3 人'), findsOneWidget);
 
       // 先把日期填上（否则保存被「请选择日期」挡着，验不到名次那条）。

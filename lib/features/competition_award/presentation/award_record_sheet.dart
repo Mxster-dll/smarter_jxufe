@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/shared/domain/team_size.dart';
+import 'package:smarter_jxufe/shared/widgets/team_size_picker.dart';
 
 import '../data/competition_award_store.dart';
 import '../domain/award_calc.dart';
@@ -441,44 +442,13 @@ class _AwardRecordSheetState extends State<_AwardRecordSheet> {
               ),
             ),
             if (_isTeam) ...[
-              Row(
-                children: [
-                  Text(
-                    '团队人数',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textBase(context),
-                    ),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    key: const Key('awardTeamSizeMinus'),
-                    tooltip: '减少人数',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: _teamSize > kMinTeamSize
-                        ? () => setState(() => _teamSize -= 1)
-                        : null,
-                    icon: const Icon(Icons.remove_circle_outline, size: 20),
-                  ),
-                  Text(
-                    '$_teamSize',
-                    key: const Key('awardTeamSizeValue'),
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  IconButton(
-                    key: const Key('awardTeamSizePlus'),
-                    tooltip: '增加人数',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: _teamSize < kMaxTeamSize
-                        ? () => setState(() => _teamSize += 1)
-                        : null,
-                    icon: const Icon(Icons.add_circle_outline, size: 20),
-                  ),
-                ],
+              // 人数输入 = 步进器 + 常用档位（共用件；用户 2026-10-11
+              // 「设置人数时给出一些常见选项，2、3、10人」）。
+              TeamSizePicker(
+                value: _teamSize,
+                keyPrefix: 'awardTeamSize',
+                minSize: kMinTeamSize,
+                onChanged: (v) => setState(() => _teamSize = v),
               ),
               if (_teamSize > kMinTeamSize)
                 Padding(

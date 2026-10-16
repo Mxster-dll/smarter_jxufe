@@ -850,11 +850,26 @@ void main() {
     expect(find.byKey(const Key('awardTeamSizeValue')), findsOneWidget);
     expect(find.text('预计奖励：2 万元'), findsOneWidget, reason: '1 人 = 个人赛');
 
-    await _tap(tester, find.byKey(const Key('awardTeamSizePlus')));
+    // 常用档位（用户 2026-10-11：「设置人数时给出一些常见选项，2、3、10人」）：
+    // 一键落到 3 人，省得连点 + 号。
+    expect(find.byKey(const Key('awardTeamSizeQuick-2')), findsOneWidget);
+    expect(find.byKey(const Key('awardTeamSizeQuick-3')), findsOneWidget);
+    expect(find.byKey(const Key('awardTeamSizeQuick-10')), findsOneWidget);
+    await _tap(tester, find.byKey(const Key('awardTeamSizeQuick-3')));
+    expect(
+      tester.widget<Text>(find.byKey(const Key('awardTeamSizeValue'))).data,
+      '3 人',
+    );
+    // 步进器照旧可微调（3 → 4 → 3）。
     await _tap(tester, find.byKey(const Key('awardTeamSizePlus')));
     expect(
       tester.widget<Text>(find.byKey(const Key('awardTeamSizeValue'))).data,
-      '3',
+      '4 人',
+    );
+    await _tap(tester, find.byKey(const Key('awardTeamSizeMinus')));
+    expect(
+      tester.widget<Text>(find.byKey(const Key('awardTeamSizeValue'))).data,
+      '3 人',
     );
     // 验收 1：两个数一起给。
     expect(
