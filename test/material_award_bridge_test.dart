@@ -34,6 +34,9 @@ ZcMaterial _contest({
   String date = '2026-05-01',
   String note = '',
   String id = '',
+  bool? isTeam,
+  int? teamSize,
+  int? rank,
 }) => ZcMaterial(
   id: id.isEmpty ? 'm-${name.hashCode}-$date-$level-$opt' : id,
   typeId: ZcTypeId.contest,
@@ -43,6 +46,9 @@ ZcMaterial _contest({
   opt: opt,
   dateIso: date,
   note: note,
+  isTeam: isTeam,
+  teamSize: teamSize,
+  rank: rank,
 );
 
 ZcMaterial _typed({
@@ -355,6 +361,163 @@ void main() {
       ], _bonusCatalog());
       expect(linkedValuesOf(links), isEmpty);
       expect(unlinkedOf(links).single.reason, contains('外语水平不在附加分目录里'));
+    });
+  });
+
+  // 2026-10-11：用户在材料库添加材料时**直接选**「团体 / 个人 + 团队人数 + 你排第几位」
+  // → 材料自己带这三个值，**材料里选了就以材料为准**；备注解析退成老数据的兜底。
+  group('参赛形式 / 名次（材料手选优先）', () {
+    test('材料 JSON 往返带上三个值；老数据缺键 → null（不崩）', () {
+      const m = ZcMaterial(
+        id: 't',
+        typeId: ZcTypeId.contest,
+        name: '中国高校计算机大赛',
+        isTeam: true,
+        teamSize: 3,
+        rank: 2,
+      );
+      final back = ZcMaterial.fromJson(m.toJson());
+      expect(back.isTeam, isTrue);
+      expect(back.teamSize, 3);
+      expect(back.rank, 2);
+      expect(back.resolvedTeamSize, 3);
+      expect(back.isTeamContest, isTrue);
+      expect(back.resolvedRank, 2);
+
+      // 改造前登记的老材料：没有这三个键 → 「没填过」，回落备注解析。
+      final legacy = m.toJson()
+        ..remove('isTeam')
+        ..remove('teamSize')
+        ..remove('rank');
+      final old = ZcMaterial.fromJson(legacy);
+      expect(old.isTeam, isNull);
+      expect(old.teamSize, isNull);
+      expect(old.rank, isNull);
+      expect(old.resolvedTeamSize, 1);
+      expect(old.isTeamContest, isFalse);
+      expect(old.resolvedRank, isNull);
+
+      // 脏值：类型不对 → 当没填；越界（0 / 负数 / 超大）→ 回落 1 / 视作没填。
+      final dirty = ZcMaterial.fromJson({
+        ...m.toJson(),
+        'isTeam': 'yes',
+        'teamSize': 0,
+        'rank': -3,
+      });
+      expect(dirty.isTeam, isNull, reason: '类型不对 = 没填过');
+      expect(dirty.resolvedTeamSize, 1);
+      expect(dirty.resolvedRank, isNull);
+      final huge = ZcMaterial.fromJson({
+        ...m.toJson(),
+        'isTeam': true,
+        'teamSize': 5000,
+        'rank': 1000,
+      });
+      expect(huge.resolvedTeamSize, 1, reason: '超大一律回落 1');
+      expect(huge.resolvedRank, isNull);
+    });
+
+    test('材料里选了团体 → 以材料为准（备注里写别的也不算数）', () {
+      // 老路径：备注里认 5 人。
+      expect(
+        materialTeamSizeOf(_contest(name: '中国高校计算机大赛', note: '共 5 人')),
+        5,
+      );
+      // 材料里手选「团体 3 人」→ 材料优先。
+      expect(
+        materialTeamSizeOf(
+          _contest(name: '中国高校计算机大赛', note: '共 5 人', isTeam: true, teamSize: 3),
+        ),
+        3,
+      );
+    });
+
+    test('★ 材料里明确选了个人赛 → 备注里的「共 3 人」不算数', () {
+      final m = _contest(
+        id: 'solo',
+        name: '中国高校计算机大赛',
+        note: '共 3 人',
+        isTeam: false,
+      );
+      expect(materialTeamSizeOf(m), isNull);
+
+      final record = linkedValuesOf(materialAwardRecordLinks([m])).single;
+      expect(record.isTeam, isFalse);
+      expect(record.showsTeamSplit, isFalse);
+      expect(record.effectiveTeamSize, 1);
+    });
+
+    test('团体人数填成 1（或越界）→ 等价个人赛', () {
+      for (final size in <int?>[1, 0, -2, 1000]) {
+        final m = _contest(
+          id: 't$size',
+          name: '中国高校计算机大赛',
+          isTeam: true,
+          teamSize: size,
+        );
+        expect(materialTeamSizeOf(m), isNull, reason: 'size=$size');
+        final record = linkedValuesOf(materialAwardRecordLinks([m])).single;
+        expect(record.showsTeamSplit, isFalse, reason: 'size=$size');
+      }
+    });
+
+    test('名次：材料里填的优先于备注；越界回落备注', () {
+      expect(
+        materialRankOf(_contest(name: 'x', note: '队内第 3', isTeam: true, teamSize: 3, rank: 5)),
+        5,
+      );
+      // 填了越界值 → 当作没填，回落备注。
+      expect(
+        materialRankOf(_contest(name: 'x', note: '队内第 3', isTeam: true, teamSize: 3, rank: 0)),
+        3,
+      );
+      expect(
+        materialRankOf(_contest(name: 'x', note: '第 2 名', rank: 120)),
+        2,
+      );
+    });
+
+    test('两个 bridge 都吃材料里的「团体 + 队内名次」', () {
+      final m = _contest(
+        id: 'both',
+        name: '中国高校计算机大赛',
+        isTeam: true,
+        teamSize: 3,
+        rank: 2,
+      );
+      final record = linkedValuesOf(materialAwardRecordLinks([m])).single;
+      expect(record.isTeam, isTrue);
+      expect(record.teamSize, 3);
+      expect(record.summary, contains('团体 3 人'));
+
+      final item = linkedValuesOf(materialBonusItemLinks([m], _bonusCatalog())).single;
+      expect(item.isTeam, isTrue);
+      expect(item.teamSize, 3);
+      expect(item.rank, 2);
+      expect(item.showsTeamSplit, isTrue);
+      expect(item.summary, contains('队内排名第 2'));
+      expect(item.summary, contains('团体 3 人'));
+    });
+
+    test('材料选了团体但没填名次 → 推免侧明确提醒「团体赛必须填名次」', () {
+      final m = _contest(
+        id: 'norank',
+        name: '中国高校计算机大赛',
+        isTeam: true,
+        teamSize: 3,
+      );
+      final item = linkedValuesOf(materialBonusItemLinks([m], _bonusCatalog())).single;
+      expect(item.rank, isNull);
+      final outcome = recommendationOutcomeOf(
+        weightedAverage: 0,
+        items: [item],
+        catalog: _bonusCatalog(),
+      );
+      expect(outcome.items.single.points, 0);
+      expect(
+        outcome.warnings.any((w) => w.contains('团体赛必须填名次')),
+        isTrue,
+      );
     });
   });
 

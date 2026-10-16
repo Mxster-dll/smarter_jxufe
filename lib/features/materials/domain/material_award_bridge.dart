@@ -16,6 +16,10 @@
 /// - **等次**：材料的 `opt` 索引 → `特等奖/一等奖/二等奖/三等奖`；「参与(未获奖)」不计入。
 /// - **认不出的一律不静默丢弃**：返回 `value == null` + `reason`，页面照原样列出，
 ///   用户要么去材料库改材料，要么在页面上「忽略」。
+/// - **团体 / 个人与名次以材料里的手选值为准**（2026-10-11）：用户在材料库添加材料时
+///   就选了「个人赛 / 团体赛 + 团队人数 + 你排第几位」→ [materialTeamSizeOf] 与
+///   [materialRankOf] **先读材料字段**，只有改造前的老材料（`isTeam == null`）才回落
+///   备注里的「N 人 / 第 N 名」解析。
 library;
 
 import 'package:smarter_jxufe/shared/domain/team_size.dart';
@@ -163,8 +167,16 @@ int? materialAwardTierIndex(ZcMaterial m) {
   return 3;
 }
 
-/// 材料备注里若写了排名（`第 3 名` / `排名第 3` / `队内第 2`），取出来给推免排名系数用。
-int? materialRankOf(ZcMaterial m) {
+/// 名次（1 起）：**材料里填的优先**，没填才回落备注解析。
+///
+/// 用户 2026-10-11：「添加材料时就要选团体还是个人，如果是团体，一共多少人，
+/// 你又排第多少位」→ 材料库现在**直接收**这个值（`ZcMaterial.rank`：
+/// 团体赛 = 队内第几位、个人赛 = 你的名次），备注解析退成**老路径的兜底**
+/// （改造前登记的材料没填过这个字段）。
+int? materialRankOf(ZcMaterial m) => m.resolvedRank ?? _rankFromNote(m);
+
+/// 备注里写的排名（`第 3 名` / `排名第 3` / `队内第 2`）——**唯一解析实现**。
+int? _rankFromNote(ZcMaterial m) {
   final text = '${m.name} ${m.note}';
   final strong = RegExp(r'第\s*([0-9]{1,2})\s*(?:名|位)').firstMatch(text);
   final weak = RegExp(
@@ -176,15 +188,29 @@ int? materialRankOf(ZcMaterial m) {
   return (v == null || v < 1) ? null : v;
 }
 
-/// 材料备注 / 名称里若写了**团队人数**（`3 人` / `3人` / `共 5 人`），取出来给
-/// 「团体赛」预填（用户 2026-10-11 拍板：**认得出就预填、可手改，认不出就留空、不猜**）。
+/// 团队人数：**材料里手选的优先**（用户 2026-10-11：添加材料时就要选团体还是个人），
+/// 没填过（`isTeam == null`，即改造前的老材料）才回落备注里的「N 人」。
 ///
-/// 三条口径（别扩大解释）：
-/// - **只认阿拉伯数字 + 「人」**（可带「共」、可有空格）：`三人` 这种汉字数字**不认** ——
-///   它既可能是人数，也可能是队名 / 赛道名的一部分，猜错比留空更坏；
-/// - 返回 **null = 认不出或不足 2 人**（1 人 = 个人赛，本来就是默认值，不必预填）；
-/// - 越界值走 `clampTeamSize`（0 / 超大 → 1），预填值照旧可手改。
+/// 四条口径（别扩大解释）：
+/// - **明确选了个人赛**（`isTeam == false`）→ 一律 null —— 备注里就算写了「共 3 人」
+///   也不算团体（用户的选择是权威，备注只是没问过用户时的老路径）；
+/// - **明确选了团体赛** → 用材料里的人数；填成 1 人（或越界回落 1）时按个人赛处理
+///   （与 `CompetitionAwardRecord.showsTeamSplit` 同口径）；
+/// - `null`（老材料）→ 走 [_teamSizeFromNote]：只认**阿拉伯数字 + 「人」**
+///   （`3 人` / `3人` / `共 5 人`），**汉字数字不认**（`三人` 既可能是人数也可能是
+///   队名 / 赛道名的一部分，猜错比留空更坏）；
+/// - 返回 **null = 不是团体或认不出**（1 人 = 个人赛，本来就不必预填）。
 int? materialTeamSizeOf(ZcMaterial m) {
+  if (m.isTeam == false) return null;
+  if (m.isTeam == true) {
+    final size = m.resolvedTeamSize;
+    return size > kMinTeamSize ? size : null;
+  }
+  return _teamSizeFromNote(m);
+}
+
+/// 备注 / 名称里写的团队人数 —— **唯一解析实现**（老路径的兜底）。
+int? _teamSizeFromNote(ZcMaterial m) {
   final text = '${m.name} ${m.note}';
   final match = RegExp(r'(?:共\s*)?([0-9]{1,2})\s*人').firstMatch(text);
   if (match == null) return null;

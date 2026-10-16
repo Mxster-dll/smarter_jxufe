@@ -5,11 +5,15 @@ import 'dart:convert';
 
 import 'package:smarter_jxufe/features/school_calendar/domain/school_time.dart'
     show schoolYearFallback, schoolYearStartOf;
+import 'package:smarter_jxufe/shared/domain/team_size.dart';
 
 import 'zc_catalog.dart';
 import 'zc_foreign.dart';
 import 'zc_rules.dart';
 import 'zc_weights.dart';
+
+/// 名次上限（材料库手填）：超过按「没填」处理 —— 与备注解析的两位数口径一致。
+const int kMaxMaterialRank = 99;
 
 /// 测评学年（结束年编码）：测评学年 [yearEnd] 覆盖窗口
 /// `[yearEnd-1]-09-01 ~ [yearEnd]-08-31`（yearEnd=2026），即对上一教学学年的测评。
@@ -97,6 +101,22 @@ class ZcMaterial {
 
   final String note;
 
+  /// **参赛形式**（学科竞赛专属，2026-10-11 用户要求「添加材料时就要选团体还是个人」）：
+  /// `true` = 团体赛、`false` = 个人赛、**`null` = 没填过**。
+  ///
+  /// ⚠ `null` 与 `false` 不是一回事：`null` 表示改造前的老材料 / 没问过用户 →
+  /// 由 `material_award_bridge.dart` 回落「备注里认 N 人」那条老路径；
+  /// `false` 是用户**明确选了个人**，此时备注里就算写了「共 3 人」也不算团体。
+  final bool? isTeam;
+
+  /// **团队人数**（团体赛时填；只有 ≥ 2 人才真按团体处理）。
+  /// 越界（0 / 负数 / 超大）经 [resolvedTeamSize] 一律回落 1。`null` = 没填。
+  final int? teamSize;
+
+  /// **名次**（1 起；越界经 [resolvedRank] 视作没填）：
+  /// **团体赛 = 你在队内排第几位**，个人赛 = 你的名次。供推免加分的排名系数用。
+  final int? rank;
+
   const ZcMaterial({
     required this.id,
     required this.typeId,
@@ -110,7 +130,28 @@ class ZcMaterial {
     this.manualScore,
     this.files = const [],
     this.note = '',
+    this.isTeam,
+    this.teamSize,
+    this.rank,
   });
+
+  /// 生效的团队人数：**只有明确选了团体赛才看它**；越界一律回落 1。
+  int get resolvedTeamSize =>
+      isTeam == true ? clampTeamSize(teamSize) : kMinTeamSize;
+
+  /// 是否真的按团体赛处理（明确选了团体**且**真的不止 1 人）。
+  ///
+  /// `isTeam == true` 但人数填成 1（或越界）时等价个人赛 —— 与
+  /// `CompetitionAwardRecord.showsTeamSplit` / `RecommendationBonusItem.showsTeamSplit`
+  /// 同一口径，界面不出现「÷1」的噪音。
+  bool get isTeamContest => resolvedTeamSize > kMinTeamSize;
+
+  /// 生效的名次：不在 1~[kMaxMaterialRank] 内视作**没填**（回落备注解析）。
+  int? get resolvedRank {
+    final v = rank;
+    if (v == null || v < 1 || v > kMaxMaterialRank) return null;
+    return v;
+  }
 
   /// 材料是否落在测评学年窗口内（空日期视为不属于任何学年 → 归入用户当前所选学年由调用方处理）。
   DateTime? get date {
@@ -133,6 +174,10 @@ class ZcMaterial {
         'manualScore': manualScore,
         'files': files,
         'note': note,
+        // 参赛形式三兄弟（2026-10-11 加）：老数据没有这三个键 → 全是 null。
+        'isTeam': isTeam,
+        'teamSize': teamSize,
+        'rank': rank,
       };
 
   factory ZcMaterial.fromJson(Map<String, dynamic> json) => ZcMaterial(
@@ -149,8 +194,14 @@ class ZcMaterial {
         manualScore: (json['manualScore'] as num?)?.toDouble(),
         files: [for (final f in (json['files'] as List?) ?? const []) '$f'],
         note: json['note'] as String? ?? '',
+        // 缺键 / 类型不对 → null（= 没填过，回落备注解析），绝不让老数据崩。
+        isTeam: json['isTeam'] is bool ? json['isTeam'] as bool : null,
+        teamSize: (json['teamSize'] as num?)?.toInt(),
+        rank: (json['rank'] as num?)?.toInt(),
       );
 
+  /// ⚠ 三个新字段是**三态**（`isTeam` 的 `null` ≠ `false`）→ 本 copyWith 只能
+  /// 「改值」不能「清回 null」；要清空请直接构造 `ZcMaterial`。
   ZcMaterial copyWith({
     String? id,
     ZcTypeId? typeId,
@@ -165,6 +216,9 @@ class ZcMaterial {
     double? Function()? manualScore,
     List<String>? files,
     String? note,
+    bool? isTeam,
+    int? teamSize,
+    int? rank,
   }) =>
       ZcMaterial(
         id: id ?? this.id,
@@ -179,6 +233,9 @@ class ZcMaterial {
         manualScore: manualScore == null ? this.manualScore : manualScore(),
         files: files ?? this.files,
         note: note ?? this.note,
+        isTeam: isTeam ?? this.isTeam,
+        teamSize: teamSize ?? this.teamSize,
+        rank: rank ?? this.rank,
       );
 
   /// 列表展示名。
