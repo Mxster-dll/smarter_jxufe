@@ -331,9 +331,16 @@ Color _hslToColor(double h, double s, double l) {
 /// ```
 /// 浅色下逐值 = [FeaturePalette] 的原值；深色下逐值 = [featureTone] 提亮后的值。
 class FeatureColors {
-  const FeatureColors._(this._dark);
+  const FeatureColors._(this._dark, [this._accent]);
 
   final bool _dark;
+
+  /// 主题强调色（`colorScheme.primary`）。
+  ///
+  /// `null` = **拿不到主题**（`FeatureColors.light` / `.dark` 这两个常量、
+  /// 以及桌面小组件后台 isolate 那条路）→ [cardAccent] 回落到登记在色板里的
+  /// 校红对（[FeaturePalette.cardAccent] / [cardAccentDark]）。
+  final Color? _accent;
 
   /// 浅色（原值）。
   static const FeatureColors light = FeatureColors._(false);
@@ -341,11 +348,19 @@ class FeatureColors {
   /// 深色（提亮档）。
   static const FeatureColors dark = FeatureColors._(true);
 
-  /// 按 `Theme` 的亮度取色表。
-  static FeatureColors of(BuildContext context) =>
-      forBrightness(Theme.of(context).brightness);
+  /// 按 `Theme` 的亮度取色表，**并带上当前主题的强调色**
+  /// （2026-10-11 自定义主题色：`cardAccent` 必须跟着 `colorScheme.primary` 走，
+  /// 见下面那个 getter 的注释）。
+  static FeatureColors of(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return FeatureColors._(
+      scheme.brightness == Brightness.dark,
+      scheme.primary,
+    );
+  }
 
-  /// 按亮度取色表。
+  /// 按亮度取色表（**不带主题强调色**：这条路上拿不到 `BuildContext`，
+  /// 所以 `cardAccent` 只能是校红那对默认值）。
   static FeatureColors forBrightness(Brightness brightness) =>
       brightness == Brightness.dark ? dark : light;
 
@@ -353,10 +368,18 @@ class FeatureColors {
 
   /// **主题强调色**：浅色校徽红 / 深色亮红。
   ///
-  /// 刻意**不走** [featureTone]：它是单独定死的一档（预览里的 `--accent-strong`），
-  /// 必须与 `colorScheme.primary` 逐值相等，否则「卡片上的红」和「按钮上的红」会分家。
+  /// ⚠ 取值口径（2026-10-11 自定义主题色之后）：**优先取当前主题的
+  /// `colorScheme.primary`**，拿不到主题才回落登记值。从前这里是写死的两档
+  /// （`#C3282E` / `#F2555A`），与 `colorScheme.primary` 靠「两处同值」维持一致 ——
+  /// 用户能换主题色之后，"同值"不再是必然，于是改成**直接读主题**：
+  /// 「卡片上的红」与「按钮上的红」永远同一个值，换档也一起换。
+  /// 默认档下逐值仍是 `#C3282E` / `#F2555A`（主题 primary 就是这两个值）。
+  ///
+  /// 它**不是** [featureTone] 对 [cardAccent] 的结果（那会得到 `#D96368`）：
+  /// 预览里「主题强调色」是一档单独定死的取值（`--accent-strong`），
+  /// 而功能色板里的红（如 [dashboard]）走的是 `tone()` 提亮，两者刻意分开。
   Color get cardAccent =>
-      _dark ? FeaturePalette.cardAccentDark : FeaturePalette.cardAccent;
+      _accent ?? (_dark ? FeaturePalette.cardAccentDark : FeaturePalette.cardAccent);
   Color get cardAccentSoft =>
       cardAccent.withValues(alpha: _dark ? AppLadder.darkSoftAlpha : 0.10);
 

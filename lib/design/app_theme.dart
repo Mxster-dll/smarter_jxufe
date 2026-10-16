@@ -23,7 +23,20 @@
 /// 深色下它们不是隐形就是刺眼。功能强调色走 `lib/design/feature_palette.dart` 的
 /// `fp(context).xxx`（深色下自动提亮）。
 ///
-/// 模式切换（跟随系统 / 浅色 / 深色）的偏好存储见
+/// ## 自定义主题色（2026-10-11 立 · 用户拍板「只给预设色板」）
+/// 强调色由 [ThemeAccent] 的五档预设决定：`appLightThemeOf(accent)` /
+/// `appDarkThemeOf(accent)`。**只换 `primary` 那一族**（按钮 / 节标题竖条 / 强调），
+/// **语义色一律不动**（五育 / 等次 / 错误红 / 体测绿，见 `theme_accent.dart` 的铁律）。
+/// `appLightTheme` / `appDarkTheme` = **默认档（校红）**，逐值与改造前一致 ——
+/// 老用户 / 没改过主题色的用户走的还是这两个常量。
+///
+/// ## 自定义背景（2026-10-11 立）
+/// 铺了背景图时**页面底要让位**：`appThemeWithTransparentScaffold` 把
+/// `scaffoldBackgroundColor` 变成透明，全局背景层（`app_background.dart`）才能从
+/// 页面底后面露出来；**卡片照旧不透明**（`appCardTheme` 一个字不改）。
+/// 没铺背景时**不套这个补丁**，于是默认状态下与改造前逐像素一致。
+///
+/// 模式切换（跟随系统 / 浅色 / 深色）与主题色的偏好存储见
 /// `lib/features/settings/data/theme_prefs.dart`，入口在设置页「外观」节。
 library;
 
@@ -35,8 +48,10 @@ import 'app_card.dart';
 import 'app_ladder.dart';
 import 'app_page_transitions.dart';
 import 'feature_palette.dart';
+import 'theme_accent.dart';
 
 export 'app_ladder.dart';
+export 'theme_accent.dart';
 
 /// 校徽红 —— 浅色主题强调色（= `FeaturePalette.cardAccent`）。
 const Color kBrandRed = Color(0xFFC3282E);
@@ -56,43 +71,76 @@ const Color kBrandRedDark = FeaturePalette.cardAccentDark;
 const Color kErrorRedDark = Color(0xFFEE4C50);
 
 /// 浅色主题配色（逐值 = 改动前 `lib/main.dart` 里的 `_appScheme`）。
-final ColorScheme appLightScheme = ColorScheme.fromSeed(
-  seedColor: kBrandRed,
-).copyWith(
-  primary: kBrandRed,
-  surface: AppLadder.lightSurface,
-  surfaceContainerLowest: AppLadder.lightSurfaceLowest,
-  surfaceContainerLow: AppLadder.lightSurfaceLow,
-  surfaceContainer: AppLadder.lightSurfaceContainer,
-  surfaceContainerHigh: AppLadder.lightSurfaceHigh,
-  surfaceContainerHighest: AppLadder.lightSurfaceHighest,
-  surfaceTint: AppLadder.lightSurface,
-);
+///
+/// ⚠ 现在是 `appLightSchemeOf(kThemeAccentDefault)` 的求值结果 —— **逐值不变**，
+/// 既有调用点（含 `test/theme_dark_test.dart` 那批逐值断言）一个字不用改。
+final ColorScheme appLightScheme = appLightSchemeOf(kThemeAccentDefault);
 
 /// 深色主题配色（A 中性深灰 + 亮红强调）。
-final ColorScheme appDarkScheme = ColorScheme.fromSeed(
-  seedColor: kBrandRed,
-  brightness: Brightness.dark,
-).copyWith(
-  primary: kBrandRedDark,
-  onPrimary: AppLadder.darkOnPrimary,
-  // M3 深色默认错误色是淡粉 #FFB4AB（发白）→ 换成真正的红，前景跟着翻成深字
-  // （深字压 #EE4C50 = 4.79:1；原来的 onError #690005 压它只有 3.61:1）。
-  error: kErrorRedDark,
-  onError: AppLadder.darkOnPrimary,
-  surface: AppLadder.darkSurface,
-  surfaceContainerLowest: AppLadder.darkSurfaceLowest,
-  surfaceContainerLow: AppLadder.darkSurfaceLow,
-  surfaceContainer: AppLadder.darkSurfaceContainer,
-  surfaceContainerHigh: AppLadder.darkSurfaceHigh,
-  surfaceContainerHighest: AppLadder.darkSurfaceHighest,
-  surfaceTint: AppLadder.darkSurface,
-  // 中性色系（§3「纯白」口径的深色对偶：R=G=B，不从 primary 派生）。
-  onSurface: AppLadder.darkOnSurface,
-  onSurfaceVariant: AppLadder.darkOnSurfaceVariant,
-  outline: AppLadder.darkOutline,
-  outlineVariant: AppLadder.darkOutlineVariant,
-);
+final ColorScheme appDarkScheme = appDarkSchemeOf(kThemeAccentDefault);
+
+/// 强调色档位 → **浅色** `ColorScheme`：从该档的浅色实色当种子派生，
+/// 再把白色系覆写成中性灰白（§3「纯白」口径）。
+///
+/// ⚠ 白色系那一串 `copyWith` **逐字照抄**（`#FFFFFF` / `#FAFAFA` / `#F5F5F5` /
+/// `#F0F0F0` / `#EBEBEB` + `surfaceTint` = 白）：换种子色**不许**把「纯白」口径带走
+/// —— `fromSeed` 会按种子色相派生整条中性色系（校红下就是那层「白里透红」）。
+ColorScheme appLightSchemeOf(ThemeAccent accent) =>
+    _lightSchemeCache.putIfAbsent(accent, () {
+      return ColorScheme.fromSeed(seedColor: accent.accentLight).copyWith(
+        primary: accent.accentLight,
+        surface: AppLadder.lightSurface,
+        surfaceContainerLowest: AppLadder.lightSurfaceLowest,
+        surfaceContainerLow: AppLadder.lightSurfaceLow,
+        surfaceContainer: AppLadder.lightSurfaceContainer,
+        surfaceContainerHigh: AppLadder.lightSurfaceHigh,
+        surfaceContainerHighest: AppLadder.lightSurfaceHighest,
+        surfaceTint: AppLadder.lightSurface,
+      );
+    });
+
+/// 强调色档位 → **深色** `ColorScheme`（A 中性深灰 + 该档的亮档强调色）。
+///
+/// ⚠ 深色档的 `primary` 取 `accent.accentDark`（**单独定死的一档**，不是
+/// `fromSeed` 派生的浅色调，也不是 `featureTone` 的结果）；`error` 仍覆写成
+/// [kErrorRedDark]，**与强调色无关**（M3 的 error 本来就不由种子派生，
+/// 这里再显式钉一次，保证换档也换不动它）。
+ColorScheme appDarkSchemeOf(ThemeAccent accent) =>
+    _darkSchemeCache.putIfAbsent(accent, () {
+      return ColorScheme.fromSeed(
+        seedColor: accent.accentLight,
+        brightness: Brightness.dark,
+      ).copyWith(
+        primary: accent.accentDark,
+        onPrimary: AppLadder.darkOnPrimary,
+        // M3 深色默认错误色是淡粉 #FFB4AB（发白）→ 换成真正的红，前景跟着翻成深字
+        // （深字压 #EE4C50 = 4.79:1；原来的 onError #690005 压它只有 3.61:1）。
+        error: kErrorRedDark,
+        onError: AppLadder.darkOnPrimary,
+        surface: AppLadder.darkSurface,
+        surfaceContainerLowest: AppLadder.darkSurfaceLowest,
+        surfaceContainerLow: AppLadder.darkSurfaceLow,
+        surfaceContainer: AppLadder.darkSurfaceContainer,
+        surfaceContainerHigh: AppLadder.darkSurfaceHigh,
+        surfaceContainerHighest: AppLadder.darkSurfaceHighest,
+        surfaceTint: AppLadder.darkSurface,
+        // 中性色系（§3「纯白」口径的深色对偶：R=G=B，不从 primary 派生）。
+        onSurface: AppLadder.darkOnSurface,
+        onSurfaceVariant: AppLadder.darkOnSurfaceVariant,
+        outline: AppLadder.darkOutline,
+        outlineVariant: AppLadder.darkOutlineVariant,
+      );
+    });
+
+/// 派生结果缓存：`ColorScheme.fromSeed` 每次都要现算整条 M3 色调板，
+/// 而 `MaterialApp` 会在每次重建时问一遍这两个函数（主题色 / 深浅切换时才会变）。
+final Map<ThemeAccent, ColorScheme> _lightSchemeCache = {};
+final Map<ThemeAccent, ColorScheme> _darkSchemeCache = {};
+
+/// `ThemeData` 的缓存：**每帧的重建不许现搭一遍 ThemeData**
+/// （`ThemeData()` 会连带构造 TextTheme / 各种 ButtonTheme，不是零成本）。
+final Map<ThemeAccent, ThemeData> _lightThemeCache = {};
+final Map<ThemeAccent, ThemeData> _darkThemeCache = {};
 
 /// 字体口径（两套主题共用）。
 const String _fontFamily = 'Cascadia Code';
@@ -147,6 +195,41 @@ final ThemeData appLightTheme = _themeOf(appLightScheme, dark: false);
 
 /// 深色主题。
 final ThemeData appDarkTheme = _themeOf(appDarkScheme, dark: true);
+
+/// 强调色档位 → 浅色 `ThemeData`（默认档逐值 = [appLightTheme]）。
+ThemeData appLightThemeOf(ThemeAccent accent) => accent == kThemeAccentDefault
+    ? appLightTheme
+    : _lightThemeCache.putIfAbsent(
+        accent,
+        () => _themeOf(appLightSchemeOf(accent), dark: false),
+      );
+
+/// 强调色档位 → 深色 `ThemeData`（默认档逐值 = [appDarkTheme]）。
+ThemeData appDarkThemeOf(ThemeAccent accent) => accent == kThemeAccentDefault
+    ? appDarkTheme
+    : _darkThemeCache.putIfAbsent(
+        accent,
+        () => _themeOf(appDarkSchemeOf(accent), dark: true),
+      );
+
+/// **铺了背景图时的主题补丁**：页面底（`Scaffold`）让位给全局背景层。
+///
+/// 为什么必须有这一条：本仓每个页面都是 `Scaffold`，而 `Scaffold` 恒用自己的
+/// `backgroundColor`（缺省 = `ThemeData.scaffoldBackgroundColor` = `colorScheme.surface`）
+/// 铺一层**不透明**的底 —— 背景图铺在它后面就等于没铺。把这一项设成透明之后，
+/// 页面底那层"化掉"，全局背景层才从缝里与页面边缘露出来。
+///
+/// ⚠ **只改这一项**：`colorScheme` 一个字段都不动（§3「纯白」口径、
+/// `AppColors.page/card/fill*` 的取值、卡片色、文字色全部照旧）——
+/// 卡片因此**仍然完全不透明**，卡片上的文字对比度与改造前逐值一致。
+///
+/// ⚠ **没铺背景时不许套这个补丁**：默认状态下 `scaffoldBackgroundColor` 仍是
+/// `colorScheme.surface`，与改造前逐像素一致（守卫 = `test/app_background_test.dart`）。
+/// ⚠ 用透明色字面量（不是 `Colors.transparent`）：本文件在 `lib/design/`，
+/// 色值字面量在这里是允许的（`test/core_conventions_test.dart` 的守卫只扫
+/// `lib/features/` 与 `lib/shared/`）。
+ThemeData appThemeWithTransparentScaffold(ThemeData base) =>
+    base.copyWith(scaffoldBackgroundColor: const Color(0x00000000));
 
 /// 语义色取用口径：把「裸色」翻译成随亮度自适应的角色色。
 ///
