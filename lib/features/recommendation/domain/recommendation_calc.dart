@@ -8,6 +8,10 @@
 ///   （第 1 名 1.0、第 2 名 0.9 … 第 11-15 名 0.1、第 16 名及以后不加分）；
 ///   2025-01-01 **之前**取得的获奖，排名第 6 及以后者为满分 ×0.5（注 2）；
 ///   竞赛类「以最高分计入，不累加」（注 3）。
+/// - **团体赛**（2026-10-11 加）：排名系数**不分**个人 / 团队（r08a「加分方式」栏，
+///   原文如此）→ 填了队内名次就照上面同一套系数算；但 `isTeam && rank == null` 时
+///   **不**按第 1 名默认计满分（团体里填表的人多半不是队内第 1，默认就是悄悄多给分），
+///   改为该项暂不计入 + 「团体赛必须填名次」提醒。
 ///
 /// 计算分三层（页面三块卡就按这三层展示，别在 UI 里再算一遍）：
 /// 1. [BonusItemOutcome]：每条自己的结算分（含排名系数）；
@@ -137,19 +141,42 @@ RecommendationOutcome recommendationOutcomeOf({
     String? reason;
     if (item.category == BonusCategory.contest) {
       var rank = item.rank;
+      if (rank == null && item.showsTeamSplit) {
+        // ⚠ 团体赛必须填名次（用户 2026-10-11 口径）。
+        // 个人赛那条「未填排名按第 1 名计 + 警告」在团体赛下**更危险**：团队里
+        // 填表的人多半不是队内第 1，默认给满分就是**悄悄多给分**。所以团体赛
+        // 未填名次时**暂不计入**（0 分）+ 一条说得清的提醒，绝不按第 1 名默认。
+        // 原文里排名系数**不分**个人 / 团队（r08a「加分方式」栏），所以填了名次后
+        // 走的还是下面同一套系数。
+        warnings.add(
+          '「${item.optionLabel}」是团体赛（${item.effectiveTeamSize} 人）但未填队内名次：'
+          '团体赛必须填名次，本项暂不计入（不按第 1 名默认计满分）',
+        );
+        temp.add((
+          item: item,
+          base: base,
+          factor: 0,
+          points: 0,
+          reason: '团体赛必须填名次：未填队内排名则不计分（不按第 1 名默认）',
+        ));
+        continue;
+      }
       if (rank == null) {
         rank = 1;
         warnings.add('「${item.optionLabel}」未填排名，已按第 1 名（满分）计算');
       }
+      final team = item.showsTeamSplit;
       factor = catalog.contestFactor(rank: rank, awardDate: item.awardDate);
       if (factor == 0) {
-        reason = '排名第 $rank 名及以后不加分';
+        reason = '${team ? '队内' : ''}排名第 $rank 名及以后不加分';
       } else if (item.awardDate != null &&
           item.awardDate!.isBefore(catalog.legacyCutoff) &&
           rank >= 6) {
         reason = '2025-01-01 前获奖，排名第 6 及以后按满分 ×${_f(catalog.legacyFactor)}';
       } else {
-        reason = '排名第 $rank 名，系数 ×${_f(factor)}';
+        reason =
+            '${team ? '队内' : ''}排名第 $rank 名，系数 ×${_f(factor)}'
+            '${team ? '（团体赛与个人赛共用排名系数）' : ''}';
       }
     }
     temp.add((

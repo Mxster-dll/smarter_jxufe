@@ -4,7 +4,15 @@
 /// 这里是**用户自己勾选/登记的条目**（随账号存 Hive，见 `recommendation_store.dart`）。
 /// 条目里冗余保存 [optionLabel] / [tierLabel]，因此资料库更新后旧记录仍能原样显示
 /// （只有重新计算分值时才会提示「项目已不在最新标准里」）。
+///
+/// 2026-10-11 加 [isTeam] / [teamSize]（**手填**，不自动识别）：r08a「加分方式」栏
+/// 的排名系数**不分**个人 / 团队（原文如此），所以团体赛照旧乘同一套系数；但
+/// `isTeam == true && rank == null` 时**必须填名次** —— 团体赛里填表的人多半不是
+/// 队内第 1，「未填排名按第 1 名计」的旧默认在团体赛下会**悄悄给满分**
+/// （见 `recommendation_calc.dart`，那里改成暂不计入 + 明确提醒）。
 library;
+
+import 'package:smarter_jxufe/shared/domain/team_size.dart';
 
 import 'bonus_catalog.dart';
 
@@ -24,7 +32,16 @@ class RecommendationBonusItem {
   final String? tierLabel;
 
   /// 竞赛类排名（1 起）；null = 未填，按第 1 名计并给出提示。
+  ///
+  /// ⚠ 团体赛（[showsTeamSplit]）下 null **不再**按第 1 名计：团体赛必须填名次，
+  /// 未填则该项暂不计分并明确提醒。
   final int? rank;
+
+  /// 是否团体赛（**手填开关**，默认个人）。
+  final bool isTeam;
+
+  /// 团队人数（手填，默认 1）；越界一律回落 1，见 [effectiveTeamSize]。
+  final int teamSize;
 
   /// 获奖 / 取得日期（竞赛类用于 2025-01-01 新旧规则分界）。
   final DateTime? awardDate;
@@ -38,15 +55,28 @@ class RecommendationBonusItem {
     required this.optionLabel,
     this.tierLabel,
     this.rank,
+    this.isTeam = false,
+    this.teamSize = kMinTeamSize,
     this.awardDate,
     this.note,
   });
+
+  /// 生效的团队人数：**只有团体赛才看人数**（个人赛恒为 1），越界一律回落 1。
+  int get effectiveTeamSize => isTeam ? clampTeamSize(teamSize) : kMinTeamSize;
+
+  /// 是否真的按团体赛处理（≥ 2 人）。
+  ///
+  /// `teamSize == 1` 时**等价个人赛** —— 开关开着也走个人那套（不提醒「必须填名次」、
+  /// 不出现「1 人团队」的噪音）。
+  bool get showsTeamSplit => effectiveTeamSize > kMinTeamSize;
 
   RecommendationBonusItem copyWith({
     String? optionId,
     String? optionLabel,
     String? tierLabel,
     int? rank,
+    bool? isTeam,
+    int? teamSize,
     DateTime? awardDate,
     bool clearRank = false,
     bool clearAwardDate = false,
@@ -58,6 +88,8 @@ class RecommendationBonusItem {
     optionLabel: optionLabel ?? this.optionLabel,
     tierLabel: tierLabel ?? this.tierLabel,
     rank: clearRank ? null : (rank ?? this.rank),
+    isTeam: isTeam ?? this.isTeam,
+    teamSize: teamSize ?? this.teamSize,
     awardDate: clearAwardDate ? null : (awardDate ?? this.awardDate),
     note: note ?? this.note,
   );
@@ -69,6 +101,8 @@ class RecommendationBonusItem {
     'optionLabel': optionLabel,
     if (tierLabel != null) 'tierLabel': tierLabel,
     if (rank != null) 'rank': rank,
+    'isTeam': isTeam,
+    'teamSize': teamSize,
     if (awardDate != null) 'awardDate': awardDate!.toIso8601String(),
     if (note != null && note!.isNotEmpty) 'note': note,
   };
@@ -103,6 +137,10 @@ class RecommendationBonusItem {
       rank: rankRaw is int
           ? rankRaw
           : (rankRaw is num ? rankRaw.toInt() : null),
+      // 旧数据容错：改造前存下的条目**没有这两个键** → 非团体 / 1 人；
+      // 人数越界（0 / 负数 / 超大）同样回落 1（`clampTeamSize`）。
+      isTeam: raw['isTeam'] == true,
+      teamSize: clampTeamSize(raw['teamSize']),
       awardDate: dateRaw is String ? DateTime.tryParse(dateRaw) : null,
       note: note is String && note.isNotEmpty ? note : null,
     );
@@ -112,7 +150,10 @@ class RecommendationBonusItem {
   String get summary {
     final parts = <String>[];
     if (tierLabel != null && tierLabel!.isNotEmpty) parts.add(tierLabel!);
-    if (rank != null) parts.add('排名第 $rank');
+    if (rank != null) {
+      parts.add(showsTeamSplit ? '队内排名第 $rank' : '排名第 $rank');
+    }
+    if (showsTeamSplit) parts.add('团体 $effectiveTeamSize 人');
     if (awardDate != null) parts.add(_fmtDate(awardDate!));
     return parts.isEmpty ? '未填写获奖信息' : parts.join(' · ');
   }
@@ -120,7 +161,7 @@ class RecommendationBonusItem {
   @override
   String toString() =>
       'RecommendationBonusItem(${category.name}, $optionLabel, '
-      'tier=$tierLabel, rank=$rank, date=$awardDate)';
+      'tier=$tierLabel, rank=$rank, team=$isTeam/$teamSize, date=$awardDate)';
 }
 
 String _fmtDate(DateTime d) =>

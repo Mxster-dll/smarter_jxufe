@@ -828,4 +828,140 @@ void main() {
       expect(outcome.total, 1000);
     });
   });
+
+  group('推免加分：团体赛', () {
+    late BonusCatalog catalog;
+    setUpAll(() => catalog = _bonusCatalog());
+
+    test('验收 4：团体赛未填名次 → 明确提醒「团体赛必须填名次」，且不按第 1 名计满分', () {
+      final outcome = recommendationOutcomeOf(
+        weightedAverage: 0,
+        items: [
+          _item(
+            category: BonusCategory.contest,
+            optionId: 'contest#1',
+            label: '中国国际大学生创新大赛',
+            tier: '金奖',
+            isTeam: true,
+            teamSize: 3,
+          ),
+        ],
+        catalog: catalog,
+      );
+
+      final item = outcome.items.single;
+      expect(item.points, 0, reason: '不许按第 1 名默认给满分（10 分）');
+      expect(item.points, isNot(10));
+      expect(item.counted, isFalse);
+      expect(item.reason, contains('团体赛必须填名次'));
+      expect(outcome.bonusTotal, 0);
+      expect(outcome.warnings.any((w) => w.contains('团体赛必须填名次')), isTrue);
+    });
+
+    test('团体赛填了队内名次 → 与个人赛共用同一套排名系数', () {
+      double pointsFor({required bool isTeam, required int rank}) =>
+          recommendationOutcomeOf(
+            weightedAverage: 0,
+            items: [
+              _item(
+                category: BonusCategory.contest,
+                optionId: 'contest#1',
+                label: '中国国际大学生创新大赛',
+                tier: '银奖', // 7 分
+                rank: rank,
+                isTeam: isTeam,
+                teamSize: isTeam ? 4 : 1,
+                date: DateTime(2026, 5, 1),
+              ),
+            ],
+            catalog: catalog,
+          ).items.single.points;
+
+      for (final rank in [1, 2, 5, 7]) {
+        expect(
+          pointsFor(isTeam: true, rank: rank),
+          closeTo(pointsFor(isTeam: false, rank: rank), 1e-9),
+          reason: '团体赛与个人赛共用排名系数（原文 r08a「加分方式」栏）',
+        );
+      }
+      expect(pointsFor(isTeam: true, rank: 2), closeTo(6.3, 1e-9));
+    });
+
+    test('团体赛 teamSize == 1 时等价个人赛：未填名次仍走「按第 1 名 + 警告」', () {
+      final outcome = recommendationOutcomeOf(
+        weightedAverage: 0,
+        items: [
+          _item(
+            category: BonusCategory.contest,
+            optionId: 'contest#1',
+            label: '中国国际大学生创新大赛',
+            tier: '金奖',
+            isTeam: true,
+            teamSize: 1,
+          ),
+        ],
+        catalog: catalog,
+      );
+      expect(outcome.items.single.points, 10);
+      expect(outcome.warnings.single, contains('未填排名'));
+      expect(outcome.warnings.any((w) => w.contains('团体赛必须填名次')), isFalse);
+    });
+
+    test('旧加分项（无 isTeam / teamSize 键）读入后行为与改造前逐值一致', () {
+      final legacy = <String, dynamic>{
+        'id': 'rec-legacy',
+        'category': 'contest',
+        'optionId': 'contest#1',
+        'optionLabel': '中国国际大学生创新大赛',
+        'tierLabel': '金奖',
+        'rank': 1,
+      };
+      final item = RecommendationBonusItem.fromJson(legacy)!;
+      expect(item.isTeam, isFalse);
+      expect(item.teamSize, 1);
+      expect(item.effectiveTeamSize, 1);
+      expect(item.showsTeamSplit, isFalse);
+      expect(item.summary, '金奖 · 排名第 1');
+
+      final outcome = recommendationOutcomeOf(
+        weightedAverage: 90,
+        items: [item],
+        catalog: catalog,
+      );
+      expect(outcome.items.single.points, 10);
+      expect(outcome.bonusTotal, 10);
+      expect(outcome.total, 100);
+      expect(outcome.warnings, isEmpty);
+
+      // 人数越界同样回落 1，不崩。
+      for (final bad in <Object?>[0, -2, 500]) {
+        final r = RecommendationBonusItem.fromJson({
+          ...legacy,
+          'isTeam': true,
+          'teamSize': bad,
+        })!;
+        expect(r.effectiveTeamSize, 1);
+        expect(r.showsTeamSplit, isFalse);
+      }
+    });
+
+    test('团体赛条目的摘要标出队内名次与人数', () {
+      final item = RecommendationBonusItem(
+        id: 'rec-team',
+        category: BonusCategory.contest,
+        optionId: 'contest#1',
+        optionLabel: '中国国际大学生创新大赛',
+        tierLabel: '金奖',
+        rank: 2,
+        isTeam: true,
+        teamSize: 4,
+        awardDate: DateTime(2026, 5, 26),
+      );
+      final restored = RecommendationBonusItem.fromJson(item.toJson())!;
+      expect(restored.isTeam, isTrue);
+      expect(restored.teamSize, 4);
+      expect(restored.summary, contains('队内排名第 2'));
+      expect(restored.summary, contains('团体 4 人'));
+    });
+  });
 }

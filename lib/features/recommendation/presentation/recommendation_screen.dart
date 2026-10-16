@@ -21,6 +21,7 @@ import 'package:smarter_jxufe/features/rules/presentation/rules_reader_screen.da
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 import 'package:smarter_jxufe/features/zongce/data/zc_providers.dart';
 import 'package:smarter_jxufe/features/zongce/domain/zc_models.dart';
+import 'package:smarter_jxufe/shared/domain/team_size.dart';
 
 /// 挂科 → 无推免资格 的警示条（2026-10-08 加）。
 ///
@@ -1221,6 +1222,10 @@ class _RecommendationItemSheetState extends State<RecommendationItemSheet> {
   BonusOption? _option;
   String? _tier;
   int? _rank;
+
+  /// 团体赛开关 + 团队人数（用户 2026-10-11 拍板：**手填**，不自动识别）。
+  late bool _isTeam;
+  late int _teamSize;
   DateTime? _awardDate;
 
   final _searchCtrl = TextEditingController();
@@ -1238,12 +1243,17 @@ class _RecommendationItemSheetState extends State<RecommendationItemSheet> {
       _option = widget.catalog.optionById(editing.optionId);
       _tier = editing.tierLabel;
       _rank = editing.rank;
+      _isTeam = editing.isTeam;
+      _teamSize = editing.effectiveTeamSize;
       _awardDate = editing.awardDate;
       _rankCtrl.text = editing.rank?.toString() ?? '';
       _noteCtrl.text = editing.note ?? '';
       if (editing.awardDate != null) {
         _dateCtrl.text = _fmtDate(editing.awardDate!);
       }
+    } else {
+      _isTeam = false;
+      _teamSize = kMinTeamSize;
     }
   }
 
@@ -1331,6 +1341,8 @@ class _RecommendationItemSheetState extends State<RecommendationItemSheet> {
       optionLabel: option.label,
       tierLabel: _tier,
       rank: _category == BonusCategory.contest ? _rank : null,
+      isTeam: _category == BonusCategory.contest && _isTeam,
+      teamSize: _category == BonusCategory.contest ? _teamSize : kMinTeamSize,
       awardDate: _awardDate,
       note: note.isEmpty ? null : note,
     );
@@ -1466,6 +1478,87 @@ class _RecommendationItemSheetState extends State<RecommendationItemSheet> {
                   border: OutlineInputBorder(),
                 ),
               ),
+              const SizedBox(height: 8),
+              // 团体赛（用户 2026-10-11 拍板）：两个值**手填**、不自动识别。
+              // 原文里 r08a「加分方式」栏的排名系数**不分**个人 / 团队，所以团体赛
+              // 照旧乘同一套系数；但团体赛**必须填名次** —— 团体里填表的人多半不是
+              // 队内第 1，「未填排名按第 1 名计」的旧默认会悄悄给满分。
+              SwitchListTile(
+                key: const Key('recTeamSwitch'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                value: _isTeam,
+                onChanged: (v) => setState(() {
+                  _isTeam = v;
+                  if (!v) _teamSize = kMinTeamSize;
+                }),
+                title: const Text('团体赛', style: TextStyle(fontSize: 13.5)),
+                subtitle: Text(
+                  '团队参赛时打开（排名填「你在队内的名次」）。'
+                  '团体赛与个人赛共用同一套排名系数；'
+                  '未填名次则本项暂不计分。',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.45,
+                    color: AppColors.textMuted(context),
+                  ),
+                ),
+              ),
+              if (_isTeam) ...[
+                Row(
+                  children: [
+                    Text(
+                      '团队人数',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textBase(context),
+                      ),
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      key: const Key('recTeamSizeMinus'),
+                      tooltip: '减少人数',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _teamSize > kMinTeamSize
+                          ? () => setState(() => _teamSize -= 1)
+                          : null,
+                      icon: const Icon(Icons.remove_circle_outline, size: 20),
+                    ),
+                    Text(
+                      '$_teamSize',
+                      key: const Key('recTeamSizeValue'),
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    IconButton(
+                      key: const Key('recTeamSizePlus'),
+                      tooltip: '增加人数',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _teamSize < kMaxTeamSize
+                          ? () => setState(() => _teamSize += 1)
+                          : null,
+                      icon: const Icon(Icons.add_circle_outline, size: 20),
+                    ),
+                  ],
+                ),
+                if (_teamSize > kMinTeamSize && _rank == null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2, bottom: 2),
+                    child: Text(
+                      '团体赛必须填名次：不填队内排名，本项暂不计分'
+                      '（不会按第 1 名默认给满分）—— 请在上面填「排名（1 起）」。',
+                      key: const Key('recTeamRankNotice'),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1.5,
+                        color: AppColors.caution(context),
+                      ),
+                    ),
+                  ),
+              ],
               const SizedBox(height: 8),
               TextField(
                 key: const Key('recDateField'),

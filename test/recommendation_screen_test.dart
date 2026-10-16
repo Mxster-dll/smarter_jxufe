@@ -172,6 +172,8 @@ void main() {
     String? tier,
     int? rank,
     DateTime? date,
+    bool isTeam = false,
+    int teamSize = 1,
   }) {
     final option = catalog.optionsOf(BonusCategory.contest).first;
     return RecommendationBonusItem(
@@ -181,6 +183,8 @@ void main() {
       optionLabel: option.label,
       tierLabel: tier,
       rank: rank,
+      isTeam: isTeam,
+      teamSize: teamSize,
       awardDate: date,
     );
   }
@@ -493,6 +497,89 @@ void main() {
       expect(find.byKey(const Key('recAutoBadge-rec-manual')), findsNothing);
       expect(find.byKey(const Key('recDeleteItem-rec-manual')), findsOneWidget);
       expect(find.byKey(const Key('recIgnoreItem-rec-manual')), findsNothing);
+    });
+  });
+
+  // 团体赛（2026-10-11）：原文里 r08a「加分方式」栏的排名系数**不分**个人 / 团队，
+  // 但团体赛**必须填名次** —— 团体里填表的人多半不是队内第 1，「未填排名按第 1 名计」
+  // 的旧默认会悄悄给满分（用户 2026-10-11 拍板要拦掉这个默认）。
+  group('团体赛（推免加分侧）', () {
+    testWidgets('★ 验收 4：团体赛未填名次 → 出现「团体赛必须填名次」提醒，且不默认计满分', (
+      tester,
+    ) async {
+      await pumpPage(
+        tester,
+        weighted: _available,
+        items: [contestItem('rec-team', tier: '金奖', isTeam: true, teamSize: 3)],
+      );
+
+      // 卡片底部 warnings（警示色）里出现明确提醒。
+      expect(find.textContaining('团体赛必须填名次'), findsWidgets);
+      // 且**不是**静默按第 1 名计满分：附加分 0，行上写明原因。
+      expect(find.textContaining('附加分 0.00 分'), findsOneWidget);
+      expect(find.textContaining('不按第 1 名默认计满分'), findsWidgets);
+      // 团体信息本身上卡（摘要里「团体 3 人」）。
+      expect(find.textContaining('团体 3 人'), findsOneWidget);
+      // 没有「未填排名，已按第 1 名（满分）计算」那条旧提醒。
+      expect(find.textContaining('已按第 1 名'), findsNothing);
+    });
+
+    testWidgets('团体赛填了队内名次 → 正常计分，摘要标出队内名次与人数', (tester) async {
+      await pumpPage(
+        tester,
+        weighted: _available,
+        items: [
+          contestItem('rec-team', tier: '金奖', rank: 1, isTeam: true, teamSize: 3),
+        ],
+      );
+
+      expect(find.textContaining('附加分 10.00 分'), findsOneWidget);
+      expect(find.textContaining('团体赛必须填名次'), findsNothing);
+      expect(find.textContaining('队内排名第 1'), findsOneWidget);
+      expect(find.textContaining('团体 3 人'), findsOneWidget);
+    });
+
+    testWidgets('个人赛未填排名：行为不变（仍按第 1 名计 + 旧提醒）', (tester) async {
+      await pumpPage(
+        tester,
+        weighted: _available,
+        items: [contestItem('rec-manual', tier: '金奖')],
+      );
+
+      expect(find.textContaining('附加分 10.00 分'), findsOneWidget);
+      expect(find.textContaining('未填排名，已按第 1 名（满分）计算'), findsWidgets);
+      expect(find.textContaining('团体赛必须填名次'), findsNothing);
+    });
+
+    testWidgets('弹层里可开团体赛 + 步进人数，未填名次时当场提醒', (tester) async {
+      await pumpPage(tester, weighted: _available);
+      await _tap(tester, find.byKey(const Key('recAddItem')));
+
+      final option = catalog.optionsOf(BonusCategory.contest).first;
+      await _tap(tester, find.byKey(Key('recOptionTile-${option.id}')));
+      final tier = option.tiers.first;
+      await _tap(tester, find.byKey(Key('recTierChip-${tier.label}')));
+
+      expect(find.byKey(const Key('recTeamSwitch')), findsOneWidget);
+      // 没开团体赛时不出现人数步进器。
+      expect(find.byKey(const Key('recTeamSizeValue')), findsNothing);
+
+      await _tap(tester, find.byKey(const Key('recTeamSwitch')));
+      expect(find.byKey(const Key('recTeamSizeValue')), findsOneWidget);
+      await _tap(tester, find.byKey(const Key('recTeamSizePlus')));
+      await _tap(tester, find.byKey(const Key('recTeamSizePlus')));
+      expect(
+        tester.widget<Text>(find.byKey(const Key('recTeamSizeValue'))).data,
+        '3',
+      );
+      // 未填名次 → 弹层里当场提醒（保存后卡片上还有一次）。
+      expect(find.byKey(const Key('recTeamRankNotice')), findsOneWidget);
+      expect(find.textContaining('团体赛必须填名次'), findsWidgets);
+
+      // 填了名次 → 提醒消失。
+      await tester.enterText(find.byKey(const Key('recRankField')), '2');
+      await _settle(tester);
+      expect(find.byKey(const Key('recTeamRankNotice')), findsNothing);
     });
   });
 
