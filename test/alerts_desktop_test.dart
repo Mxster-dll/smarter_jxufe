@@ -107,15 +107,23 @@ void main() {
     expect(runtime.runsInBackground, isFalse);
   });
 
-  test('托盘图标走租约：三个开关全关时摘图标，开着时挂上', () async {
+  test('托盘图标走租约：没挂过就不发调用，开了才挂、回落才摘', () async {
     final c = container(const AlertPrefs());
     final runtime = runtimeOf(c);
 
-    // 全关 → 摘图标
+    // ① 全关 + **从来没挂过图标** → 一趟平台调用都不许发。
+    // ⚠ 这条不是「省一次调用」：没挂过也去发 `configure(enabled: false)` 的话，
+    // 那趟 `invokeMethod(...).timeout(5s)` 的定时器在 widget 测试的假异步区里
+    // 永远不会到期 → 收尾被判 `A Timer is still pending`
+    //（2026-10-16 实测栈：`_HomeWidgetSyncScopeState._syncAlerts` → … → `release`）。
     expect(await runtime.configure(const AlertPrefs()), isFalse);
-    expect(configureCalls().last.arguments['enabled'], isFalse);
+    expect(
+      configureCalls(),
+      isEmpty,
+      reason: '没建过图标 → 没有可摘的东西，也不该白走一趟平台通道',
+    );
 
-    // 开一个 → 挂图标 + 启动定时器
+    // ② 开一个 → 挂图标 + 启动定时器
     final prefs = const AlertPrefs(electricityEnabled: true);
     expect(await runtime.configure(prefs), isTrue);
     expect(configureCalls().last.arguments['enabled'], isTrue);
@@ -123,6 +131,10 @@ void main() {
       configureCalls().last.arguments['tooltip'],
       contains('通知与预警'),
     );
+
+    // ③ 从「开着」回落到全关 → **这时才**真的摘图标
+    expect(await runtime.configure(const AlertPrefs()), isFalse);
+    expect(configureCalls().last.arguments['enabled'], isFalse);
     await runtime.stop();
   });
 

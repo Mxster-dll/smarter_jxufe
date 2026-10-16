@@ -92,6 +92,20 @@ class ChaoxingNoticeToastBridge {
   /// 当前持有托盘图标的租约方（调试与守卫用）。
   static final Set<String> _trayOwners = <String>{};
 
+  /// 图标**当前是否已经在托盘上**（= 记着上一次 `configure` 的结果）。
+  ///
+  /// ⚠⚠ 这不是优化，是**修 bug**（2026-10-16）：没有它时，[release] 在任何一次
+  /// 「持有者清空」时都会去调 `configure(enabled: false)` —— 哪怕**从来没人建过图标**
+  /// （开关本来就是关的 / 建图标那一步失败了）。那趟调用会 `invokeMethod(...).timeout(5s)`，
+  /// 在 widget 测试的假异步区里平台通道永不返回 → 那条 5 秒定时器**永远不会被取消**，
+  /// 收尾时被 `testWidgets` 抓住：
+  /// `A Timer is still pending even after the widget tree was disposed`
+  /// （实测栈：`_HomeWidgetSyncScopeState._syncAlerts` / `_syncChaoxingNoticePush`
+  /// → 各自 runtime 的 `configure(all-off)` → `release` → `configure(false)`）。
+  ///
+  /// 真机上同样受益：这是白白多走的一趟平台通道 + 一次 5 秒等待。
+  static bool _iconOnTray = false;
+
   /// 申请托盘图标（幂等）。返回**调用之后图标是否在托盘上**。
   ///
   /// [owner] 是租约方标识（`chaoxing` / `alerts`）；[tooltip] 只在真的新建图标时
@@ -103,15 +117,22 @@ class ChaoxingNoticeToastBridge {
     if (!isSupported) return false;
     final first = _trayOwners.isEmpty;
     _trayOwners.add(owner);
-    if (!first) return true; // 图标已经在托盘上，别用新的 tooltip 覆盖
-    return configure(enabled: true, tooltip: tooltip);
+    if (!first) return _iconOnTray; // 图标已经在托盘上，别用新的 tooltip 覆盖
+    final ok = await configure(enabled: true, tooltip: tooltip);
+    _iconOnTray = ok;
+    return ok;
   }
 
   /// 释放租约；**最后一个**释放者才真的摘图标。
   static Future<void> release(String owner) async {
     if (!isSupported) return;
     _trayOwners.remove(owner);
-    if (_trayOwners.isEmpty) await configure(enabled: false);
+    if (_trayOwners.isNotEmpty) return;
+    // 没建过图标就没什么可摘的 —— 这一句同时挡掉「白白一趟平台通道 + 5 秒超时定时器」
+    // （见 [_iconOnTray] 的注释：那是 widget 测试里 Pending timer 的来源）。
+    if (!_iconOnTray) return;
+    await configure(enabled: false);
+    _iconOnTray = false;
   }
 
   /// 某个租约方是否在持有（设置页状态行用）。
@@ -119,5 +140,8 @@ class ChaoxingNoticeToastBridge {
 
   /// 测试用：清空租约记账（静态状态会跨用例残留）。
   @visibleForTesting
-  static void debugResetTrayLease() => _trayOwners.clear();
+  static void debugResetTrayLease() {
+    _trayOwners.clear();
+    _iconOnTray = false;
+  }
 }
