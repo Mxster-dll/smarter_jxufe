@@ -310,3 +310,19 @@
 守卫（本轮从 17 例加到 **27 例**）：新增「提交作业只做界面」2 例 + 源码守卫 1 例，其余是
 「弹窗→页面」改写（断言形态变了，语义没变）。只读红线的口径修订同步落在
 `docs/agents/30`（三问三答第 ① 条的「不交作业」）与 `reverse_engineering/学习通接口.md` §11.4 第 4 条。
+
+#### 13.10.2 通知正文的「分段」（2026-10-16 · 用户：「通知分段不明显，阅读困难，我希望增大段间距」）
+
+**先测量再动手**：离线读真实快照（`app_data/chaoxing_<账号>.hive`，只统计字节结构、不抄内容）——
+`\r\n` **0** 个、`\n` **0** 个、**单个 `\r` 有 3~6 个**。也就是说超星把 `\r` 当段落分隔，
+而 Flutter 只把 `\r` 当一次普通换行 → 段落之间「只隔一行」，整篇读起来糊成一片。
+
+- **口径** = `domain/chaoxing_text.dart` 的 `chaoxingNoticeParagraphs(raw)`：`\r\n` / `\r` 归一成 `\n`
+  → 按行拆 → **每行 = 一段**（空行丢掉，不产生空段）。
+- **渲染** = 每段一个独立 `Text`（`FluentType.body` + `height: 1.6`），段间 `FluentSpacing.lg`(16)，
+  外层 `SelectionArea`（保住整篇可选中复制 —— 比原来单块 `SelectableText` 覆盖面更大）。
+- ⚠ **别用 `chaoxingCleanText` / `chaoxingNoticeSnippet` 画正文**：那两个是列表摘要口径
+  （故意把空白收拢成一行）。
+- **守卫**：纯域 6 断言（`chaoxing_data_test.dart`）+ **几何实测**一条
+  （`chaoxing_screen_test.dart`：「段间 ≥16」—— 靠一行换行凑出来的间距过不了这条）。
+  这一条是本册第一个「用 `tester.getRect` 量段间距」的守卫，以后量行距/间距可照此写。

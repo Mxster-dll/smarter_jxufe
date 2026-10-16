@@ -242,7 +242,7 @@ presentation/           主页 + 作业 / 通知 / 课程 / 签到四个二级�
 | `chaoxing_notices_screen.dart` | 全部通知（**不做标记已读**） |
 | `chaoxing_courses_screen.dart` | 全部课程 + 学期筛 + 展开看该课作业 |
 | `chaoxing_work_detail_screen.dart`（**作业详情页**） | 2026-10-11 由弹窗改成独立页：状态标签 + 28/600 标题 + 关键信息卡 + **提交作业区**（见下「提交作业」节）+ 只读脚注 |
-| `chaoxing_notice_detail_screen.dart`（**通知详情页**） | 同上：置顶/未读标签 + 标题 + 元信息卡（发件人 / 时间 / 所属课程）+ 正文卡（`SelectableText` 保留段落）+ **这条通知提到的作业**（能匹配上才画，点进作业详情页） |
+| `chaoxing_notice_detail_screen.dart`（**通知详情页**） | 同上：置顶/未读标签 + 标题 + 元信息卡（发件人 / 时间 / 所属课程）+ **正文卡（逐段渲染，段间距 16）** + **这条通知提到的作业**（能匹配上才画，点进作业详情页） |
 
 **两个详情页的共同口径（2026-10-11 · 用户原话：「我希望点击作业/通知后不要显示浮窗，而是显示一个独立页面」）**：
 
@@ -300,11 +300,25 @@ presentation/           主页 + 作业 / 通知 / 课程 / 签到四个二级�
 （`presentation/chaoxing_notice_detail_screen.dart`，**唯一入口**，主页「通知消息」区块、
 「通知里的作业提醒」卡与「全部通知」页共用 —— 此前主页的行点了没反应，只能先进「全部通知」）。
 页面 = 置顶/未读标签 + 28/600 标题 + 元信息卡（`发件人` / `时间` / 查得到才印 `所属课程`）
-+ 正文卡 `SelectableText`（**保留段落只 trim**，别用 `chaoxingCleanText` 把整篇压成一行）
-+ **这条通知提到的作业**（同课程 + 标题包含才画，点进作业详情页）。课程名由
-`chaoxingCourseNameOf(snapshot, courseId)`（`domain/chaoxing_text.dart`）从快照查 ——
++ **正文卡（逐段渲染）** + **这条通知提到的作业**（同课程 + 标题包含才画，点进作业详情页）。
+课程名由 `chaoxingCourseNameOf(snapshot, courseId)`（`domain/chaoxing_text.dart`）从快照查 ——
 **查不到就整行不画**，绝不回显裸 `courseId`。
 ⚠ 不提供「在学习通里打开」：`ChaoxingNotice.detailPath` 依赖会话 Cookie，外链只会落到登录页。
+
+**正文分段（2026-10-16 · 用户原话「通知分段不明显，阅读困难，我希望增大段间距」）**：
+超星收件箱正文用**单个 `\r`** 当段落分隔 —— 离线读真实快照
+（`app_data/chaoxing_<账号>.hive`）的字节统计：`\r\n` **0** 个、`\n` **0** 个、单个 `\r` 有 3~6 个。
+而 Flutter 只把 `\r` 当一次普通换行 → 段落之间「只隔一行」，整篇糊成一片。
+口径 = `domain/chaoxing_text.dart` 的 **`chaoxingNoticeParagraphs(raw)`**：先把
+`\r\n` / `\r` 归一成 `\n`，再**按行拆、每行 = 一段**（空行丢掉，不产生空段）；
+详情页把每段画成**独立的 `Text`**、段间给固定 `FluentSpacing.lg`(16)，
+外层包 `SelectionArea` 保住「整篇可选中复制」。
+⚠ **别拿 `chaoxingCleanText` / `chaoxingNoticeSnippet` 画正文** —— 那两个是给列表摘要的
+（故意把空白收拢成一行），正文用它们就真的糊成一行了。
+守卫：`test/chaoxing_data_test.dart` 的分段纯域 6 断言（`\r` / `\r\n` / `\n` / 空行不产生空段 /
+无换行 = 一段 / 与摘要口径的差别）+ `test/chaoxing_screen_test.dart` 的
+「通知正文按段落渲染，段间有实间距」（三段各是独立 Text，且**几何实测**段间 ≥16，
+靠一行换行凑出来的间距过不了这条）。
 
 **作业也可点看详情（2026-09-19 三轮 · 用户原话「也做」→ 与通知同一套；2026-10-11 改独立页）**：作业行
 `ChaoxingWorkRow` 同样 `onTap` 非空才可点并出右箭头，点开 = `openChaoxingWorkDetail(context, work,
@@ -349,7 +363,7 @@ presentation/           主页 + 作业 / 通知 / 课程 / 签到四个二级�
   两种坏数据容错；状态字典全表（码值与文案两套，含「未签到」不许被「签到」抢先命中）；
   详情页解析（真机页面形态 / 认不出 → 保持未知 / `setDate` 兜底 / 「未签到」文案档）；
   模型（`key`、JSON 往返、旧缓存缺字段、`isOpenAt`、`durationText` 三档）。
-- `test/chaoxing_data_test.dart`（**45 例**）：Cookie 罐按域匹配、快照派生与文案（含 1 分钟闸门、
+- `test/chaoxing_data_test.dart`（**46 例**）：Cookie 罐按域匹配、快照派生与文案（含 1 分钟闸门、
   `chaoxingCourseNameOf`、`chaoxingMomentText`）、**业务请求跳转口径 3 例**（真机 302 回归，见下）、
   **风控与「可信空」口径 13 例**（挑战页 202 / 200 两种识别、课程页与作业页的挑战页、
   抠不出作业入口、作业页 0 条无空标记、真·空课仍返回空、课程清单空 / 挑战页、限速器串行、
@@ -361,7 +375,7 @@ presentation/           主页 + 作业 / 通知 / 课程 / 签到四个二级�
   **控制器 3 例**（★ **并发 `refresh` 只跑一次全扫**（假仓库 `implements ChaoxingRepository`，
   第二次调用必须 `identical` 复用同一个 Future）；★ **首帧刷新（`build` 还卡在读缓存时）
   也必须把磁盘缓存当 `previous`**；★ 未扫到 / 失败 / 正常三档文案）。
-- `test/chaoxing_screen_test.dart`（**27 例**）：**界面渲染守卫** —— 用假控制器（`ChaoxingController`
+- `test/chaoxing_screen_test.dart`（**28 例**）：**界面渲染守卫** —— 用假控制器（`ChaoxingController`
   子类，只覆盖 `build` 与四个动作，**不碰网络与 Hive**）喂固定快照：主页**概览**四区块 + 六枚指标 Key
   （2026-10-11 Fluent 改造后：**「我的课程」只在「课程」分类里**，守卫要先点分类条切过去）、
   空快照不崩且首次进入会取数（闸门只拦「有数据」的情形）、作业页四档筛选、通知页进详情页且不写已读、
