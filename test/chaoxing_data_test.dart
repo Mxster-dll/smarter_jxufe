@@ -690,6 +690,83 @@ void main() {
       expect(parseChaoxingCourseStudy('<html><body>403 占位</body></html>').hasData, isFalse);
     });
 
+    test('★ 学习记录「真数据」：卡接口 JSON 解析 + 上下文（空占位 ≠ 真值）', () {
+      // 1) 上下文：pEnc / contextPath / 智能提醒 都在页面隐藏域与文案块里
+      const page = '''
+        <input type="hidden" id="pEnc" value="c9c2bd8f00000000000000000000abcd"/>
+        <input type="hidden" id="contextPath" value="/stat2"/>
+        <div class="smartTips">章节任务点完成进度稍显滞后，低于班级 10.1% 的同学。</div>''';
+      final ctx = parseChaoxingStudyContext(page);
+      expect(ctx.usable, isTrue);
+      expect(ctx.contextPath, '/stat2');
+      expect(ctx.remindText, contains('低于班级'));
+      expect(parseChaoxingStudyContext('').usable, isFalse, reason: '空页 → 不可用（要回落）');
+      expect(
+        parseChaoxingStudyContext('<html>403 占位</html>').usable,
+        isFalse,
+      );
+
+      // 2) `job` 那种 `{status,data:{…}}` 形态（GET /study-data/job 实测字段）
+      final job = chaoxingStudyCardFromJson('章节任务点', json: {
+        'status': true,
+        'data': {
+          'studentCount': 99,
+          'jobRank': 11,
+          'publishJobNum': 2,
+          'jobPer': 0,
+          'job': 0,
+          'jobFinishLowRate': 10.1,
+          'isSlowJob': false,
+          'cxClassAttachmentCount': 0,
+        },
+      })!;
+      expect(job.title, '章节任务点');
+      // 稳定展示序（不跟 JSON 键序走）：做完 → 发布 → 完成率 → 排名 → 班级 → 对比
+      expect(job.metrics.map((m) => m.display).toList(), [
+        '0 个',
+        '2 个',
+        '0%',
+        '11 名',
+        '99 人',
+        '10.1%',
+      ]);
+      // ⚠ 白名单以外的数值字段不猜，只报个数（`isSlowJob` 是布尔、不算数值）
+      expect(job.rankText, contains('另有 1 项字段未展示'));
+
+      // 3) `point` 那种**扁平**形态（POST /study-data/point 实测）
+      final point = chaoxingStudyCardFromJson('课程积分', json: {
+        'ponits': 0,
+        'activeLimit': 300,
+        'activityParticipationRate': 0.0,
+        'bbsStatisticType': 0,
+      })!;
+      expect(point.metrics.map((m) => '${m.label}=${m.display}').toList(), [
+        '课程积分=0 分',
+        '积分上限=300 分',
+        '活动参与率=0%',
+      ]);
+
+      // 4) `weekPv`：近 7 天序列 → 两个指标 + 柱状图序列
+      final pv = chaoxingStudyWeekPvCard({
+        'status': true,
+        'data': {
+          'counts': [0, 0, 0, 0, 0, 0, 2],
+          'dates': ['10-11', '10-12', '10-13', '10-14', '10-15', '10-16', '10-17'],
+        },
+      })!;
+      expect(pv.title, '在线学习');
+      expect(pv.metrics.first.display, '2 次');
+      expect(pv.metrics.first.label, '本周访问');
+      expect(pv.metrics[1].display, '2 次', reason: '最后一项 = 今日');
+      expect(pv.series.length, 7);
+      expect(pv.seriesLabels.last, '10-17');
+
+      // 5) 认不出/空 → null（界面据此少一张卡，而不是画一张空卡）
+      expect(chaoxingStudyCardFromJson('x', json: '不是 JSON'), isNull);
+      expect(chaoxingStudyCardFromJson('x', json: {'foo': 1}), isNull);
+      expect(chaoxingStudyWeekPvCard({'data': <String, dynamic>{}}), isNull);
+    });
+
     test('按 courseId 查课程名：查不到给空串（详情里不回显裸 id）', () {
       final snap = ChaoxingSnapshot(courses: [course], works: const []);
       expect(chaoxingCourseNameOf(snap, course.courseId), course.name);

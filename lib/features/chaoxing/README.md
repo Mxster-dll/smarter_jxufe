@@ -440,7 +440,35 @@ presentation/           主页 + 作业 / 通知 / 课程 / 签到四个二级�
 | **章节** | `/mooc2-ans/mycourse/studentcourse`（HTML） | 1 请求 | ✅ 进度环 + 章进度条 + 每节「N 个待完成」 |
 | **作业** | 快照按课程过滤（待做在前，可点进作业详情） | 0 | ✅ |
 | **资料** | `/mooc2-ans/coursedata/stu-datalist`（HTML 表格） | 1 请求 | ✅ 名字 / 大小 / 上传者 / 时间 + 类型图标 |
-| **学习记录** | `stat2-ans.chaoxing.com/study-data/index`（HTML） | 1~2 请求 | ✅ 7 张统计卡（章节任务点 / 在线学习 / 课程积分 / 签到…） |
+| **学习记录** | `stat2-ans.chaoxing.com`：页面（拿 `pEnc`）+ **四张卡的接口** | **5 请求** | ✅ 真数字（见下） |
+
+### ⚠ 学习记录：HTML 里的数字**全是空占位**（用户 2026-10-17：「为什么学习记录里面基本都是空数据」）
+
+这条要记牢，别再踩：**`/study-data/index` 的 HTML 里数字是空的** —— `span.strong` 恒为 `0`、
+「低于班级 __% 的同学」中间缺数。真值由 `/stat2/js/student/studyData.js` **一张卡打一个 XHR** 后填：
+
+| 卡 | 方法 | 路径 | 实测字段 |
+|---|---|---|---|
+| 章节任务点 | GET | `/study-data/job` | `job` / `publishJobNum` / `jobPer` / `jobRank` / `studentCount` / `jobFinishLowRate` |
+| 在线学习 | GET | `/study-data/weekPv` | `counts[7]` + `dates[7]`（近 7 天访问数 → 卡片画小柱状图） |
+| 课程积分 | POST | `/study-data/point` | `ponits`（原文拼写）/ `activeLimit` / `activityParticipationRate` |
+| 签到 | POST | `/study-data/sign` | `attendanceCount` / `lateCount` / `earlyCount` / … |
+
+所以「学习记录」是**唯一要 5 个请求**的分类：页面 1（**只为 `pEnc`** —— 实测它**不等于**
+章节页那个 `enc`，所以省不掉）+ 四张卡各 1。只读口径不变（两个 POST 是站方学生端自己的**读**接口，
+与签到 `activeList` 同类；写操作一个都不发）。
+
+**真机验证**（`--study=<courseId>`，直接调生产类）：
+```
+学习记录：4 张卡 · 请求 5 个
+  [章节任务点] 已完成任务点=0 个 / 发布任务点=2 个 / 完成率=0% / 当前排名=11 名 / 班级人数=99 人 / 低于班级=10.1%
+  [在线学习]   本周访问=2 次 / 今日访问=2 次（近 7 天序列）
+  [课程积分]   课程积分=0 分 / 积分上限=300 分 / 活动参与率=0%
+  [签到]       出勤=6 次 / 迟到=0 次 / 早退=0 次
+```
+⚠ 那些 `0` **是真的 0**（这门课没活动），不是我们没取到 —— 界面脚注里也这么写。
+⚠ 指标按**固定语义序**展示（做完 → 发布 → 完成率 → 排名 → 班级 → 对比…），
+不跟 JSON 键序走（否则卡片顺序每次不一样）；白名单以外的数值字段不猜，只报「另有 N 项字段未展示」。
 | **讨论** | `groupweb.chaoxing.com`（独立系统） | — | ⚠ **未打通**，页面里如实写原因 |
 
 ### 三条硬口径（改这块前先看）

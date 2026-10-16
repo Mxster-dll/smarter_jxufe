@@ -213,6 +213,8 @@ Widget _app(
           const ChaoxingCourseStudy(
             courseId: '100000002',
             headerText: '学习记录 · 同学甲',
+            remindText: '章节任务点完成进度稍显滞后，低于班级 10.1% 的同学。',
+            requests: 5,
             cards: [
               ChaoxingStudyCard(
                 title: '章节任务点',
@@ -224,6 +226,14 @@ Widget _app(
                 rankText: '班级排名 12',
                 chartLabel: '任务点',
                 chartValue: '10 / 40',
+              ),
+              ChaoxingStudyCard(
+                title: '在线学习',
+                metrics: [
+                  ChaoxingStudyMetric(value: '2', unit: '次', label: '本周访问'),
+                ],
+                series: [0, 0, 0, 0, 0, 0, 2],
+                seriesLabels: ['10-11', '10-17'],
               ),
             ],
           ),
@@ -708,12 +718,16 @@ void main() {
       expect(find.text('第一章 课件.pdf'), findsOneWidget);
       expect(find.textContaining('移动 / 删除'), findsOneWidget);
 
-      // 切到「学习记录」：显示统计卡
+      // 切到「学习记录」：显示统计卡（真值口径）
       await tester.tap(find.text('学习记录'));
       await tester.pumpAndSettle();
+      expect(find.text('智能提醒'), findsOneWidget);
       expect(find.text('章节任务点'), findsOneWidget);
       expect(find.text('25%'), findsOneWidget);
       expect(find.text('当前排名'), findsOneWidget);
+      expect(find.text('在线学习'), findsOneWidget);
+      expect(find.text('10-11 → 10-17'), findsOneWidget, reason: '近 7 天序列要画出来');
+      expect(find.textContaining('空占位'), findsOneWidget, reason: '要如实说明真值来自卡接口');
 
       // 切到「讨论」：如实写「未接入」，不编内容
       await tester.tap(find.text('讨论'));

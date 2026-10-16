@@ -542,15 +542,73 @@ class _ChaoxingCourseDetailScreenState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (data.remindText.isNotEmpty) ...[
+          FluentCard(
+            padding: const EdgeInsets.all(FluentSpacing.lg),
+            child: FluentInfoBar(
+              severity: FluentInfoSeverity.informational,
+              title: '智能提醒',
+              message: data.remindText,
+            ),
+          ),
+          const SizedBox(height: FluentSpacing.md),
+        ],
         for (var i = 0; i < data.cards.length; i++) ...[
           if (i > 0) const SizedBox(height: FluentSpacing.md),
           _studyCard(context, data.cards[i]),
         ],
         const SizedBox(height: FluentSpacing.sm),
         Text(
-          '学习记录来自 stat2 的统计页（只读；这一页要课程页的 t/stuenc 才给数据）。'
-          '${data.headerText.isEmpty ? '' : '页头：${data.headerText}。'}',
+          '学习记录来自 stat2 的统计接口（只读）：**这一页的 HTML 里数字全是空占位**，'
+          '真值要一张卡打一次接口（页面拿 pEnc 1 个 + 四张卡各 1 个 = 本次 ${data.requests} 个请求）。'
+          '${data.headerText.isEmpty ? '' : '页头：${data.headerText}。'}'
+          '数字是这门课的真实统计（这门课没活动就是 0，不是我们没取到）。',
           style: FluentType.caption.copyWith(height: 1.45, color: p.textTertiary),
+        ),
+      ],
+    );
+  }
+
+  /// 近 N 天的小柱状图（`weekPv` 那种序列）。零值也画一条 2px 底线，免得看起来像缺数据。
+  Widget _sparkBars(BuildContext context, ChaoxingStudyCard card) {
+    final p = fluent(context);
+    final maxV = card.series.fold<int>(1, (a, b) => b > a ? b : a);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: 44,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              for (var i = 0; i < card.series.length; i++) ...[
+                if (i > 0) const SizedBox(width: FluentSpacing.xs),
+                Expanded(
+                  child: Tooltip(
+                    message:
+                        '${i < card.seriesLabels.length ? card.seriesLabels[i] : '第 ${i + 1} 天'}：'
+                        '${card.series[i]} 次',
+                    child: Container(
+                      height: card.series[i] <= 0
+                          ? 2
+                          : (44 * card.series[i] / maxV).clamp(4, 44),
+                      decoration: BoxDecoration(
+                        color: card.series[i] <= 0 ? p.controlSecondary : p.accent,
+                        borderRadius: FluentRadius.controlAll,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: FluentSpacing.xs),
+        Text(
+          card.seriesLabels.isEmpty
+              ? '近 ${card.series.length} 天'
+              : '${card.seriesLabels.first} → ${card.seriesLabels.last}',
+          style: FluentType.caption.copyWith(color: p.textTertiary),
         ),
       ],
     );
@@ -599,6 +657,10 @@ class _ChaoxingCourseDetailScreenState
                 ],
               ],
             ),
+          ],
+          if (card.series.isNotEmpty) ...[
+            const SizedBox(height: FluentSpacing.md),
+            _sparkBars(context, card),
           ],
           if (card.metrics.isNotEmpty) ...[
             const SizedBox(height: FluentSpacing.md),

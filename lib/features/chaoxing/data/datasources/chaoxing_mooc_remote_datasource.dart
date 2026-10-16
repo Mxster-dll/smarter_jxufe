@@ -171,26 +171,30 @@ class ChaoxingMoocRemoteDataSource {
     return works;
   }
 
-  /// 课程页的**学习记录**（**1~2 个请求**：缺 `stuenc` 时先取一次章节页）。
+  /// 课程页的**学习记录**（**1 + 4 个请求**；2026-10-17 二轮：改成取真数据）。
   ///
-  /// 2026-10-17 立。实测口径（这是当初误判「403 打不通」的真因）：
-  /// `GET stat2-ans.chaoxing.com/study-data/index?courseid=&clazzid=&cpi=&ut=s&t=<毫秒>&stuenc=<enc>`
-  /// —— 壳的 JS 对所有 tab 都会追加 `&t=<t>&stuenc=<enc>`，少了就 403（1003「请尝试重新进入课程」）。
+  /// ⚠ **为什么是 5 个请求**（实测口径，别以为是浪费）：
+  /// 那一页 HTML 里的数字**全是空占位**（`span.strong` 恒为 `0`，「低于班级 __% 的同学」缺数），
+  /// 真值由 `/stat2/js/student/studyData.js` 一张卡一个 XHR 后填：
+  /// `GET /study-data/job`（任务点）、`GET /study-data/weekPv`（在线学习）、
+  /// `POST /study-data/point`（积分）、`POST /study-data/sign`（签到）。
+  /// 这些请求都要带页面里的 **`pEnc`**（`statRequest.js` 的 `request()` 统一追加
+  /// `clazzid/courseid/cpi/ut/pEnc`），而 `pEnc` **不等于**章节页那个 `enc`（实测不同值）
+  /// —— 所以第 1 个请求（拿页面）**省不掉**。
   ///
-  /// `stuenc` 用**课程页那个 enc**：我们从章节页（`studentcourse`，无需签名即可取）的 `#enc` 拿，
-  /// 并按课程缓存到 [_stuencByCourse]（章节页本来就在「章节」分类里取过，等于顺手拿到）。
+  /// 失败策略：四张卡各自容错（少一张就少一张）；全失败才回落到解析 HTML（数字会是 0），
+  /// 那时如实告诉界面「这一页没给可解析的统计卡」。
   Future<ChaoxingCourseStudy> courseStudy(
     ChaoxingSession session,
     ChaoxingCourse course,
   ) async {
     var stuenc = _stuencByCourse[course.courseId] ?? '';
     if (stuenc.isEmpty) {
-      // 先取章节页（不为结果，只为那个 `#enc`）。
       await courseProgress(session, course);
       stuenc = _stuencByCourse[course.courseId] ?? '';
     }
     final t = DateTime.now().millisecondsSinceEpoch;
-    final response = await _http.get(
+    final page = await _http.get(
       'https://${ChaoxingEndpoints.studyRecordHost}'
       '${ChaoxingEndpoints.studyRecordPath}'
       '?courseid=${course.courseId}&clazzid=${course.classId}'
@@ -200,16 +204,91 @@ class ChaoxingMoocRemoteDataSource {
       followRedirects: true,
       throttle: true,
     );
-    final body = _body(response);
-    ChaoxingHttpClient.ensureUsable(response, body);
-    final study = parseChaoxingCourseStudy(body, courseId: course.courseId);
-    if (!study.hasData) {
-      throw ChaoxingPageException(
-        '学习记录页里解析不出统计卡（页面 ${body.length} B）——'
-        '多半是被 403 占位页拦了（缺 t/stuenc 时就会这样）',
+    final pageBody = _body(page);
+    ChaoxingHttpClient.ensureUsable(page, pageBody);
+    final ctx = parseChaoxingStudyContext(pageBody);
+
+    var requests = 1;
+    final cards = <ChaoxingStudyCard>[];
+    if (ctx.usable) {
+      final common = {
+        'clazzid': course.classId,
+        'courseid': course.courseId,
+        'cpi': course.cpi,
+        'ut': 's',
+        'pEnc': ctx.pEnc,
+      };
+      final base = 'https://${ChaoxingEndpoints.studyRecordHost}'
+          '${ChaoxingEndpoints.studyRecordPath.replaceFirst('/study-data/index', '')}';
+      // 卡 1/2：GET
+      for (final spec in const [
+        (name: 'job', title: '章节任务点'),
+        (name: 'weekPv', title: '在线学习'),
+      ]) {
+        final q = common.entries.map((e) => '${e.key}=${e.value}').join('&');
+        final r = await _http.get(
+          '$base/study-data/${spec.name}?$q',
+          jar: session.jar,
+          referer: 'https://${ChaoxingEndpoints.studyRecordHost}'
+              '${ChaoxingEndpoints.studyRecordPath}',
+          followRedirects: true,
+          throttle: true,
+        );
+        requests++;
+        final json = _tryJson(_body(r));
+        // `weekPv` 给的是近 7 天序列，单独解析（出柱状图）；其余走通用白名单解析。
+        final card = spec.name == 'weekPv'
+            ? chaoxingStudyWeekPvCard(json)
+            : chaoxingStudyCardFromJson(spec.title, json: json);
+        if (card != null) cards.add(card);
+      }
+      // 卡 3/4：POST（站方学生端自己的**读**接口，与签到 activeList 同类）
+      for (final spec in const [
+        (name: 'point', title: '课程积分'),
+        (name: 'sign', title: '签到'),
+      ]) {
+        final r = await _http.post(
+          '$base/study-data/${spec.name}',
+          jar: session.jar,
+          form: common,
+          referer: 'https://${ChaoxingEndpoints.studyRecordHost}'
+              '${ChaoxingEndpoints.studyRecordPath}',
+          throttle: true,
+        );
+        requests++;
+        final card = chaoxingStudyCardFromJson(
+          spec.title,
+          json: _tryJson(_body(r)),
+        );
+        if (card != null) cards.add(card);
+      }
+    }
+
+    if (cards.isEmpty) {
+      final fallback = parseChaoxingCourseStudy(
+        pageBody,
+        courseId: course.courseId,
+      );
+      if (!fallback.hasData) {
+        throw ChaoxingPageException(
+          '学习记录页里解析不出统计卡（页面 ${pageBody.length} B / pEnc=${ctx.usable ? '有' : '无'}）',
+        );
+      }
+      return ChaoxingCourseStudy(
+        courseId: fallback.courseId,
+        headerText: fallback.headerText,
+        cards: fallback.cards,
+        remindText: ctx.remindText,
+        requests: requests,
       );
     }
-    return study;
+    return ChaoxingCourseStudy(
+      courseId: course.courseId,
+      headerText: parseChaoxingCourseStudy(pageBody).headerText,
+      cards: cards,
+      remindText: ctx.remindText,
+      requests: requests,
+    );
   }
 
   /// 课程页的**资料清单**（**1 个请求**，HTML 表格，服务端渲染）。

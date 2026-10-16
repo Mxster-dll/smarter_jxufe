@@ -308,6 +308,25 @@ Future<void> main(List<String> args) async {
       );
       return;
     }
+
+    // ── 3f. 生产路径验证（`--study=<courseId>`）：学习记录的**真数据** ──
+    //
+    // 用真实数据源类跑完整链路：页面（拿 `pEnc`）→ 四张卡接口
+    // （`job` / `weekPv` / `point` / `sign`）。
+    // 2026-10-17 用户报「学习记录里基本都是空数据」→ 这一个模式就是用来验它的。
+    final studyArg = args.firstWhere(
+      (a) => a.startsWith('--study='),
+      orElse: () => '',
+    );
+    if (studyArg.isNotEmpty) {
+      await _studyProbe(
+        http,
+        session,
+        courses,
+        studyArg.substring('--study='.length),
+      );
+      return;
+    }
     //
     // 2026-10-17 用户给了线性代数的作业页（mooc2-ans 那套前端）：
     // `https://mooc2-ans.chaoxing.com/mooc2-ans/mycourse/stu?courseid=…&clazzid=…&cpi=…&enc=…&pageHeader=8&v=2`
@@ -1328,6 +1347,38 @@ Future<void> _richtextNoticeProbe(
     r,
     r.data?.toString() ?? '',
     'xxt_detail_richtext.html',
+  );
+}
+
+/// 生产路径验证：用**真实数据源类**取一门课的学习记录（`--study=<courseId>`）。
+Future<void> _studyProbe(
+  ChaoxingHttpClient http,
+  ChaoxingSession session,
+  List<ChaoxingCourse> courses,
+  String courseId,
+) async {
+  _step('3f) 生产路径验证（--study · courseStudy 真方法）');
+  final course = courses.where((c) => c.courseId == courseId.trim()).firstOrNull;
+  if (course == null) {
+    print('  ✗ 课程清单里没有 $courseId（共 ${courses.length} 门）');
+    exitCode = 1;
+    return;
+  }
+  final mooc = ChaoxingMoocRemoteDataSource(http);
+  final study = await mooc.courseStudy(session, course);
+  print(
+    '  · 学习记录：${study.cardCount} 张卡 · 请求 ${study.requests} 个 · '
+    '页头「${study.headerText}」',
+  );
+  for (final c in study.cards) {
+    final metrics = c.metrics.map((m) => '${m.label}=${m.display}').join(' / ');
+    print('    [${c.title}] $metrics${c.rankText.isEmpty ? '' : ' · ${c.rankText}'}');
+  }
+  _check(
+    '学习记录拿到**非零或真实**数值（不是空占位）',
+    study.hasData &&
+        study.cards.any((c) => c.metrics.any((m) => m.value != '0')),
+    '${study.cardCount} 张卡',
   );
 }
 
