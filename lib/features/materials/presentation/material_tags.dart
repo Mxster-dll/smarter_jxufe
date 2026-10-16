@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/status_palette.dart';
+import 'package:smarter_jxufe/features/materials/domain/material_award_bridge.dart';
 import 'package:smarter_jxufe/features/zongce/domain/zc_catalog.dart';
 import 'package:smarter_jxufe/features/zongce/domain/zc_foreign.dart';
 import 'package:smarter_jxufe/features/zongce/domain/zc_models.dart';
@@ -92,6 +93,41 @@ List<Widget> materialLevelTags(BuildContext context, ZcMaterial m) {
       : '';
   if (opt.isNotEmpty) {
     out.add(MaterialTag(text: opt, color: materialAttributeColor(opt)));
+  }
+  return out;
+}
+
+/// 参赛形式 / 名次胶囊（**学科竞赛专属**，用户 2026-10-11）。
+///
+/// ⚠ 取数一律走 `material_award_bridge.dart` 的 [materialTeamSizeOf] /
+/// [materialRankOf]（材料里手选的优先、老材料回落备注解析）——**别在这里另读
+/// `m.isTeam` / `m.rank`**：那样改造前登记的老材料（备注里写了「共 3 人，队内第 2」）
+/// 在材料行上什么都看不到，而竞赛奖励 / 推免两页却按团体算，两边会对不上。
+///
+/// 口径：
+/// - **团体赛**（≥ 2 人）→ 出「团体 N 人」；名次有值就再出「队内第 R」；
+/// - **个人赛**：只在有名次时出「第 R 名」—— 个人是默认值，不印一枚「个人」噪音胶囊；
+/// - 人数越界（0 / 负数 / 超大）回落 1 → 等价个人，不出现「团体 0 人」；
+/// - 不是学科竞赛 / 什么都没填 → 返回空表（行里什么都不多画）。
+///
+/// 颜色沿用**类型标签的中性墨蓝**（`MaterialsTone.typeNeutral`）—— 团体 / 名次是
+/// 材料自身的属性，不借用 Ⅰ~Ⅳ 类赛或级别 / 奖项那几档语义色（§3 色彩口径：
+/// 不新造色值、也不撞语义）。
+List<Widget> materialTeamTags(ZcMaterial m) {
+  if (m.typeId != ZcTypeId.contest) return const [];
+  final out = <Widget>[];
+  final size = materialTeamSizeOf(m) ?? 1;
+  if (size > 1) {
+    out.add(MaterialTag(text: '团体 $size 人', color: materialTypeColor));
+  }
+  final rank = materialRankOf(m);
+  if (rank != null) {
+    out.add(
+      MaterialTag(
+        text: size > 1 ? '队内第 $rank' : '第 $rank 名',
+        color: materialTypeColor,
+      ),
+    );
   }
   return out;
 }

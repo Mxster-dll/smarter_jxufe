@@ -198,6 +198,10 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
                             color: materialCategoryColor(m.cat),
                           ),
                         ...materialLevelTags(context, m),
+                        // 参赛形式 / 名次（学科竞赛专属，用户 2026-10-11：
+                        // 「添加材料时就要选团体还是个人…你又排第多少位」）——
+                        // 团体与名次在**行上直接看得见**，不用点开表单才知道。
+                        ...materialTeamTags(m),
                         if (m.dateIso.isNotEmpty)
                           Text(
                             m.dateIso,

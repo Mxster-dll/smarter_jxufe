@@ -20,6 +20,9 @@ ZcMaterial _mat({
   int opt = 0,
   double? manualScore,
   String note = '',
+  bool? isTeam,
+  int? teamSize,
+  int? rank,
 }) => ZcMaterial(
   id: id,
   typeId: type,
@@ -30,6 +33,9 @@ ZcMaterial _mat({
   opt: opt,
   manualScore: manualScore,
   note: note,
+  isTeam: isTeam,
+  teamSize: teamSize,
+  rank: rank,
 );
 
 void main() {
@@ -124,6 +130,65 @@ void main() {
     testWidgets('越界的下标不崩、且不出胶囊', (tester) async {
       await pumpTags(tester, _mat(level: 99, opt: 99));
       expect(find.byType(MaterialTag), findsNothing);
+    });
+  });
+
+  // 参赛形式 / 名次（用户 2026-10-11：「添加材料时就要选团体还是个人，
+  // 如果是团体，一共多少人，你又排第多少位」）—— 材料行上直接看得见。
+  group('materialTeamTags（参赛形式 / 名次）', () {
+    Future<List<MaterialTag>> tagsOf(WidgetTester tester, ZcMaterial m) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => Wrap(children: materialTeamTags(m)),
+            ),
+          ),
+        ),
+      );
+      return tester.widgetList<MaterialTag>(find.byType(MaterialTag)).toList();
+    }
+
+    testWidgets('团体 + 队内名次 → 「团体 N 人」「队内第 R」两枚', (tester) async {
+      final tags = await tagsOf(
+        tester,
+        _mat(isTeam: true, teamSize: 3, rank: 2),
+      );
+      expect(tags.map((t) => t.text).toList(), ['团体 3 人', '队内第 2']);
+      expect(
+        tags.map((t) => t.color).toSet(),
+        {materialTypeColor},
+        reason: '团体 / 名次用中性墨蓝，不借 Ⅰ~Ⅳ 类赛或级别奖项的语义色',
+      );
+    });
+
+    testWidgets('个人 + 名次 → 只出「第 R 名」（不印一枚「个人」噪音胶囊）', (tester) async {
+      final tags = await tagsOf(tester, _mat(isTeam: false, rank: 3));
+      expect(tags.map((t) => t.text).toList(), ['第 3 名']);
+    });
+
+    testWidgets('老材料（没填过）从备注里认出来也照样显示', (tester) async {
+      final tags = await tagsOf(
+        tester,
+        _mat(note: '共 3 人，队内第 2'),
+      );
+      expect(tags.map((t) => t.text).toList(), ['团体 3 人', '队内第 2']);
+    });
+
+    testWidgets('团体人数越界（0 / 超大）→ 等价个人，不出现「团体 0 人」', (tester) async {
+      for (final size in <int>[0, 1, -5, 999]) {
+        final tags = await tagsOf(tester, _mat(isTeam: true, teamSize: size));
+        expect(tags, isEmpty, reason: 'size=$size');
+      }
+    });
+
+    testWidgets('非竞赛类型 / 什么都没填 → 一枚都不出', (tester) async {
+      expect(
+        await tagsOf(tester, _mat(type: ZcTypeId.paper, isTeam: true, teamSize: 3)),
+        isEmpty,
+        reason: '论文 / 专利的序位走「奖项 / 细分」，不是团体赛',
+      );
+      expect(await tagsOf(tester, _mat()), isEmpty);
     });
   });
 
