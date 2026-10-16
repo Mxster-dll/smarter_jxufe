@@ -197,10 +197,16 @@ void main() {
       }
 
       await tester.pumpWidget(row(selected: false));
+      // ⚠ 胶囊是 `AnimatedContainer`（`HomeSidebar.pillDuration` = 200ms）：
+      // 同一次用例里连续 `pumpWidget` 会**复用同一个 State**，于是换选中态的那一刻
+      // 动画才在 t=0 起步 —— 不把时间推过去，量到的还是**上一档**的装饰
+      //（2026-10-16 修：从前这两条断言在「选中」那一步读到 color=null 而红）。
+      await tester.pump(HomeSidebar.pillDuration);
       expect(pill().color, isNull, reason: '未选中：没有底色');
       expect(pill().border, isNull, reason: '未选中：没有描边');
 
       await tester.pumpWidget(row(selected: true));
+      await tester.pump(HomeSidebar.pillDuration);
       expect(pill().color, isNotNull, reason: '选中：有胶囊底色');
       expect(pill().border, isNotNull, reason: '选中：有一圈淡描边');
       expect(pill().borderRadius, isNotNull);
@@ -212,9 +218,21 @@ void main() {
       // 判据：`selectedTitle == null` 不足以说明「概览被选中」—— 底部固定区的两行
       // 不是目录条目，选中它们时 selectedTitle 也是 null。传 `overviewSelected: false`
       // 之后，侧栏上下一同高亮的情况必须消失。
+      //
+      // ⚠⚠ 探针在 2026-10-16 换成「**那块会飞的高亮框落在哪一行**」：
+      // 2026-10-10 三十一轮起，目录行 / 概览行**不再各自画胶囊**（`_rowShell` 只留几何，
+      // 注释写明「高亮本身由侧栏那一层唯一一个会飞的框负责」）—— 于是从前那条
+      // 「取文本之上第一个带 decoration 的 Container，看它的 color 有没有」
+      // 会先撞上**侧栏底色那层**（`surfaceContainerLow`，恒定有色）→ 每一行都被判成高亮。
+      // 新判据与 `home_sidebar_test.dart` 的飞行框断言同源，而且更直接：
+      // 框的**中心**落在哪一行的中心上，就是哪一行在亮（`pillVerticalInset` 那类
+      // 内缩对中心不产生影响，所以不用记账）。
+      const footerSettingsKey = Key('probeFooterSettings');
       Widget sidebar({
         required String? selectedTitle,
         required bool overviewSelected,
+        bool footerSelected = false,
+        bool settingsSelected = false,
       }) => MaterialApp(
         home: Scaffold(
           body: HomeSidebar(
@@ -231,36 +249,82 @@ void main() {
             ],
             selectedTitle: selectedTitle,
             overviewSelected: overviewSelected,
+            footerSelected: footerSelected,
+            settingsSelected: settingsSelected,
             onOverview: () {},
             onSelect: (_) {},
-            footer: const SizedBox.shrink(),
+            // 真实底部固定区的一行（② 要选中它，看框会不会留在概览上）。
+            footer: HomeSidebarFooterRow(
+              key: footerSettingsKey,
+              leading: const Icon(Icons.settings_outlined, size: 18),
+              label: '设置',
+              selected: settingsSelected,
+              onTap: () {},
+            ),
           ),
         ),
       );
 
-      /// 取某一行那层「画胶囊」的装饰（十轮起选中态 = 胶囊底色 + 淡描边）。
-      BoxDecoration pillOf(String label) => tester
-          .widgetList<Container>(
-            find.ancestor(
-              of: find.text(label),
-              matching: find.byType(Container),
-            ),
-          )
-          .firstWhere((c) => c.decoration != null)
-          .decoration! as BoxDecoration;
+      Key rowKeyOf(String label) => switch (label) {
+        homeSidebarOverviewTitle => const Key('homeSidebarOverview'),
+        '设置' => footerSettingsKey,
+        _ => Key('homeSidebarItem-$label'),
+      };
 
-      bool isHighlighted(String label) => pillOf(label).color != null;
+      /// 那一行此刻是不是被高亮框盖着。
+      ///
+      /// 找不到框 = 谁都没高亮（例如底部行选中时框会先消失 / 落到底部行）。
+      bool isHighlighted(String label) {
+        final pill = find.byKey(const Key('homeSidebarFlyingPill'));
+        if (pill.evaluate().isEmpty) return false;
+        final dy = tester.getCenter(pill.first).dy;
+        final rowDy = tester.getCenter(find.byKey(rowKeyOf(label)).first).dy;
+        return (dy - rowDy).abs() <= 2;
+      }
 
-      // ① 概览态：概览高亮、服务行不高亮。
-      await tester.pumpWidget(
-        sidebar(selectedTitle: null, overviewSelected: true),
-      );
+      /// 换一档选中态：⚠ 必须把胶囊的动画时间推过去。
+      ///
+      /// 胶囊是 `AnimatedContainer`（`HomeSidebar.pillDuration` = 200ms），而连续
+      /// `pumpWidget` 复用同一个 State → 刚换档时量到的还是**上一档**的装饰
+      ///（2026-10-16 修：从前第 ② 步会读到「数据一览」仍高亮而红，判据本身没错）。
+      Future<void> pumpSidebar({
+        required String? selectedTitle,
+        required bool overviewSelected,
+        bool footerSelected = false,
+        bool settingsSelected = false,
+      }) async {
+        await tester.pumpWidget(
+          sidebar(
+            selectedTitle: selectedTitle,
+            overviewSelected: overviewSelected,
+            footerSelected: footerSelected,
+            settingsSelected: settingsSelected,
+          ),
+        );
+        await tester.pump(HomeSidebar.pillDuration);
+        await tester.pump();
+      }
+
+      // ① 概览态：概览高亮、服务行与底部行都不高亮。
+      await pumpSidebar(selectedTitle: null, overviewSelected: true);
       expect(isHighlighted('数据一览'), isTrue);
       expect(isHighlighted('课程'), isFalse);
+      expect(isHighlighted('设置'), isFalse);
 
-      // ② 底部行选中（selectedTitle 仍是 null）：**两条都不能亮** —— 概览不亮、服务不亮。
-      await tester.pumpWidget(
-        sidebar(selectedTitle: null, overviewSelected: false),
+      // ② 底部「设置」选中（selectedTitle 仍是 null）：那块飞行的框**退回不画**
+      //    ——底部固定区那两行不是滚动区里的条目，它们画**自己的**胶囊
+      //    （见上一条用例）；关键是上方「数据一览」与目录行都不许留着高亮
+      //    （这正是用户 2026-10-09 五轮报的那个 bug）。
+      await pumpSidebar(
+        selectedTitle: null,
+        overviewSelected: false,
+        footerSelected: true,
+        settingsSelected: true,
+      );
+      expect(
+        find.byKey(const Key('homeSidebarFlyingPill')),
+        findsNothing,
+        reason: '飞行框只服务滚动区里的条目；底部两行的胶囊自己画',
       );
       expect(
         isHighlighted('数据一览'),
@@ -270,11 +334,10 @@ void main() {
       expect(isHighlighted('课程'), isFalse);
 
       // ③ 选中某个服务：只有那一行亮。
-      await tester.pumpWidget(
-        sidebar(selectedTitle: '课程', overviewSelected: false),
-      );
+      await pumpSidebar(selectedTitle: '课程', overviewSelected: false);
       expect(isHighlighted('数据一览'), isFalse);
       expect(isHighlighted('课程'), isTrue);
+      expect(isHighlighted('设置'), isFalse);
     });
   });
 
