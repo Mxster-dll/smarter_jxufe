@@ -18,6 +18,7 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_common.dart';
+import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_work_detail_screen.dart';
 
 /// 全部课程页。
 class ChaoxingCoursesScreen extends ConsumerStatefulWidget {
@@ -156,7 +157,7 @@ class _ChaoxingCoursesScreenState extends ConsumerState<ChaoxingCoursesScreen> {
                 work: work,
                 now: now,
                 showCourse: false,
-                onTap: () => showChaoxingWorkDetail(
+                onTap: () => openChaoxingWorkDetail(
                   context,
                   work,
                   now: now,

@@ -132,8 +132,8 @@ class ChaoxingWorkStatusChip extends StatelessWidget {
 
 /// 一条作业（主页面与「全部作业」页共用）。
 ///
-/// [onTap] 非空时整行可点（并出一枚右箭头提示），点开 = 作业详情弹窗
-/// （`showChaoxingWorkDetail`）。
+/// [onTap] 非空时整行可点（并出一枚右箭头提示），点开 = 作业**详情页**
+/// （`openChaoxingWorkDetail`，独立页；2026-10-11 前是弹窗）。
 class ChaoxingWorkRow extends StatelessWidget {
   const ChaoxingWorkRow({
     super.key,
@@ -233,149 +233,13 @@ class ChaoxingWorkRow extends StatelessWidget {
   }
 }
 
-/// 作业详情弹窗（**唯一实现**：主页「待做作业 / 最近完成」两个区块、「全部作业」页、
-/// 课程页展开的作业行共用）。
-///
-/// 口径：
-/// - 时间一律给**绝对时刻**（`chaoxingMomentText`）—— 详情里「今天 08:05」没信息量；
-/// - 「剩余」只对**待做**画（已完成/待批阅谈「已过期」是误导，与 `ChaoxingWork.isOverdueAt`
-///   同一口径），过期时标红；
-/// - 分数不单列 —— `chaoxingWorkStatusText` 已经给成 `已完成 90 分`；
-/// - [courseName] 非空时优先用它（按课分组时调用方手上有更准的课程名）。
-Future<void> showChaoxingWorkDetail(
-  BuildContext context,
-  ChaoxingWork work, {
-  required DateTime now,
-  String? courseName,
-}) {
-  final course = (courseName ?? work.courseName).trim();
-  final overdue = work.isOverdueAt(now);
-  final muted = TextStyle(fontSize: 12, color: AppColors.textMuted(context));
-  final rows = <(String, String, TextStyle?)>[
-    ('状态', chaoxingWorkStatusText(work), null),
-    if (course.isNotEmpty) ('课程', course, null),
-    ('开始时间', chaoxingMomentText(work.startAt), null),
-    ('截止时间', chaoxingMomentText(work.dueAt), null),
-    if (work.status.isOpen)
-      (
-        '剩余',
-        chaoxingCountdownText(work.dueAt, now),
-        TextStyle(
-          fontSize: 13.5,
-          fontWeight: FontWeight.w700,
-          color: overdue
-              ? AppColors.critical(context)
-              : Theme.of(context).colorScheme.primary,
-        ),
-      ),
-  ];
-  return showDialog<void>(
-    context: context,
-    builder: (context) => AlertDialog(
-      icon: const Icon(Icons.assignment_outlined),
-      title: Text(work.title.isEmpty ? '（无标题）' : work.title),
-      content: SizedBox(
-        width: 420,
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final (label, value, style) in rows)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(width: 66, child: Text(label, style: muted)),
-                      Expanded(
-                        child: Text(
-                          value,
-                          style: style ?? const TextStyle(fontSize: 13.5),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('关闭'),
-        ),
-      ],
-    ),
-  );
-}
+// 作业详情 **不再是弹窗** —— 用户 2026-10-11：「我希望点击作业/通知后不要显示浮窗，
+// 而是显示一个独立页面」，并要在作业页里放「提交作业」（先只做 UI）。
+// 现在唯一入口 = `chaoxing_work_detail_screen.dart` 的 `openChaoxingWorkDetail`
+// （Fluent 独立页；口径与守卫见 `docs/agents/13` §13.10 与该文件头部注释）。
 
-/// 通知详情弹窗（**唯一实现**：主页「通知消息」区块与「全部通知」页共用）。
-///
-/// 正文是接口给的原始纯文本（含大量 `\r` 与空行），**保留段落、只 `trim()`** ——
-/// 用 `chaoxingCleanText` 收拢空白会把整篇压成一行，读不了。
-///
-/// [courseName] 非空时多印一行「所属课程」；调用方用 `chaoxingCourseNameOf` 从快照查。
-///
-/// ⚠ 不提供「在学习通里打开」：`ChaoxingNotice.detailPath` 依赖学习通会话 Cookie，
-/// 外链打开只会落到登录页（见 domain/chaoxing_notice.dart 的口径）。
-Future<void> showChaoxingNoticeDetail(
-  BuildContext context,
-  ChaoxingNotice notice, {
-  String? courseName,
-}) {
-  final sender = notice.sender.trim().isEmpty ? '学习通' : notice.sender;
-  final time = chaoxingTimeText(notice.sentAt, DateTime.now());
-  final body = notice.content.trim();
-  final course = courseName?.trim() ?? '';
-  return showDialog<void>(
-    context: context,
-    builder: (context) => AlertDialog(
-      icon: const Icon(Icons.campaign_outlined),
-      title: Text(notice.title.isEmpty ? '（无标题）' : notice.title),
-      content: SizedBox(
-        width: 420,
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                '${notice.top ? '置顶 · ' : ''}$sender · $time',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: AppColors.textMuted(context),
-                ),
-              ),
-              if (course.isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Text(
-                  '所属课程：$course',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textMuted(context),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 12),
-              SelectableText(
-                body.isEmpty ? '（这条通知没有正文，可能要在学习通里打开）' : body,
-                style: const TextStyle(fontSize: 13.5, height: 1.5),
-              ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('关闭'),
-        ),
-      ],
-    ),
-  );
-}
+// 通知详情 **不再是弹窗**（同上）：唯一入口 = `chaoxing_notice_detail_screen.dart` 的
+// `openChaoxingNoticeDetail`（Fluent 独立页，含「正文保留段落」与「这条通知提到的作业」）。
 
 /// 一条通知。[onTap] 非空时整行可点（并出一枚右箭头提示），点开 = 详情弹窗。
 class ChaoxingNoticeRow extends StatelessWidget {

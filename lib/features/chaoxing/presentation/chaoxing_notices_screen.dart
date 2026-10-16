@@ -1,8 +1,8 @@
 /// 学习通 · 全部通知（二级页）。
 ///
-/// 点一条通知弹全文 —— 弹窗本体是 `showChaoxingNoticeDetail`（与主页「通知消息」区块
-/// **同一份实现**，别在这里再拼一个）。**不做「标记已读」**：本模块是只读接入，
-/// 任何写操作都得先在 AGENTS 里立案（见模块 README）。
+/// 点一条通知进**独立详情页**（`openChaoxingNoticeDetail` → `chaoxing_notice_detail_screen.dart`，
+/// 2026-10-11 从弹窗改成页面；主页「通知消息」区块与「通知里的作业提醒」卡共用同一个入口）。
+/// **不做「标记已读」**：本模块是只读接入，任何写操作都得先在 AGENTS 里立案（见模块 README）。
 ///
 /// 2026-10-11 起整页 Fluent（§13）：`FluentPageBackground` + 行间 `FluentDivider`，
 /// 行件本身与主页共用（`ChaoxingNoticeRow`，内部已是 `FluentTappableRow`）。
@@ -13,8 +13,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/design/fluent/fluent.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
-import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_common.dart';
+import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_notice_detail_screen.dart';
 
 /// 全部通知页。
 class ChaoxingNoticesScreen extends ConsumerWidget {
@@ -54,11 +54,7 @@ class ChaoxingNoticesScreen extends ConsumerWidget {
                   notice: notices[i],
                   now: now,
                   snippetLength: 120,
-                  onTap: () => showChaoxingNoticeDetail(
-                    context,
-                    notices[i],
-                    courseName: chaoxingCourseNameOf(snapshot, notices[i].courseId),
-                  ),
+                  onTap: () => openChaoxingNoticeDetail(context, notices[i]),
                 ),
               ),
       ),

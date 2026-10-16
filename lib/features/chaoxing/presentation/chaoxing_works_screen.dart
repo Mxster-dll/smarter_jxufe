@@ -16,6 +16,7 @@ import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_provider
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_common.dart';
+import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_work_detail_screen.dart';
 
 /// 作业筛选档。
 enum ChaoxingWorkFilter {
@@ -102,7 +103,7 @@ class _ChaoxingWorksScreenState extends ConsumerState<ChaoxingWorksScreen> {
                           showCourse:
                               i == 0 || works[i - 1].courseId != work.courseId,
                           onTap: () =>
-                              showChaoxingWorkDetail(context, work, now: now),
+                              openChaoxingWorkDetail(context, work, now: now),
                         );
                       },
                     ),

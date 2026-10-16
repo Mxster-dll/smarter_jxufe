@@ -42,8 +42,10 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_common.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_courses_screen.dart';
+import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_notice_detail_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_notices_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_signs_screen.dart';
+import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_work_detail_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_works_screen.dart';
 
 /// 主页每个区块最多直接铺几条（其余走「查看全部」）。
@@ -458,11 +460,7 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
               ChaoxingNoticeRow(
                 notice: notice,
                 now: _now,
-                onTap: () => showChaoxingNoticeDetail(
-                  context,
-                  notice,
-                  courseName: chaoxingCourseNameOf(snapshot, notice.courseId),
-                ),
+                onTap: () => openChaoxingNoticeDetail(context, notice),
               ),
             Padding(
               padding: const EdgeInsets.only(top: FluentSpacing.xs),
@@ -522,11 +520,8 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
               now: _now,
               // 主页区块里的行**直接可点看详情**（此前只有「全部通知」页能点，
               // 用户 2026-09-19：「我希望消息可以点击看详情」）。
-              onTap: () => showChaoxingNoticeDetail(
-                context,
-                notice,
-                courseName: chaoxingCourseNameOf(snapshot, notice.courseId),
-              ),
+              // 2026-10-11 起详情是**独立页**（不再是弹窗）：`openChaoxingNoticeDetail`。
+              onTap: () => openChaoxingNoticeDetail(context, notice),
             ),
         if (notices.length > preview)
           _moreLine('还有 ${notices.length - preview} 条未显示'),
@@ -614,11 +609,15 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
     );
   }
 
-  /// 一条作业行 + **点开详情**（`showChaoxingWorkDetail` 是全模块唯一实现）。
+  /// 一条作业行 + **点开作业详情页**（`openChaoxingWorkDetail` 是全模块唯一入口）。
+  ///
+  /// ⚠ 详情是**独立页**，但从它返回**不**触发本页自动刷新：详情只读已取到的快照，
+  /// 没有新数据可刷，而一次取数是 ~70 个请求 —— 与「弹窗也是路由」时的口径一致
+  /// （§3「能 `await push` 就 `await push`」针对的是**会改数据**的子页，如作业页的筛选）。
   Widget _workRow(ChaoxingWork work) => ChaoxingWorkRow(
     work: work,
     now: _now,
-    onTap: () => showChaoxingWorkDetail(context, work, now: _now),
+    onTap: () => openChaoxingWorkDetail(context, work, now: _now),
   );
 
   /// 一条签到行 + **点开详情**（状态未知时弹窗里会给「查询我的状态」按钮）。

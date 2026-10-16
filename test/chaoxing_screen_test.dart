@@ -7,6 +7,8 @@
 /// ⚠ 这里**不碰网络与 Hive**：控制器被整体替换，`chaoxingRepositoryProvider` 根本不会被读。
 library;
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,9 +22,11 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_common.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_courses_screen.dart';
+import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_notice_detail_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_notices_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_signs_screen.dart';
+import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_work_detail_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_works_screen.dart';
 
 /// 假控制器：`build` 直接给快照，四个动作只记账（**不碰仓库 / 网络 / Hive**）。
@@ -244,8 +248,10 @@ void main() {
 
       await tester.tap(find.descendant(of: hintCard(), matching: find.byType(ChaoxingNoticeRow)));
       await tester.pumpAndSettle();
-      expect(_inDialog('作业:《261学期 线性代数（工）》第二章 矩阵'), findsOneWidget);
-      expect(_inDialog('已发布，请在截止时间前提交。'), findsOneWidget);
+      // 2026-10-11：详情是**独立页**（不再是弹窗）
+      expect(find.byType(ChaoxingNoticeDetailScreen), findsOneWidget);
+      expect(find.text('作业:《261学期 线性代数（工）》第二章 矩阵'), findsOneWidget);
+      expect(find.text('已发布，请在截止时间前提交。'), findsOneWidget);
     });
 
     testWidgets('没有「没扫到」的作业通知时整块不画（不留空卡片）', (tester) async {
@@ -380,7 +386,7 @@ void main() {
       expect(find.text('第二章 矩阵'), findsNothing);
     });
 
-    testWidgets('通知页：点一行弹全文，且不写任何「已读」', (tester) async {
+    testWidgets('通知页：点一行进详情页，且不写任何「已读」', (tester) async {
       tester.view.physicalSize = const Size(1000, 2000);
       addTearDown(tester.view.reset);
 
@@ -390,16 +396,12 @@ void main() {
 
       await tester.tap(find.text('关于期中考试安排的通知'));
       await tester.pumpAndSettle();
-      // 列表行本身也有摘要 → 必须**只在弹窗里**找全文，否则会命中两处。
-      expect(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.textContaining('期中考试定于第 8 周'),
-        ),
-        findsOneWidget,
-      );
+      // 2026-10-11：详情是**独立页**（不再是弹窗）—— 列表行被新路由盖住且 offstage，
+      // `find.text` 默认跳过 offstage，所以这里不必再 `descendant(of: AlertDialog)`。
+      expect(find.byType(ChaoxingNoticeDetailScreen), findsOneWidget);
+      expect(find.textContaining('期中考试定于第 8 周'), findsOneWidget);
 
-      await tester.tap(find.text('关闭'));
+      await tester.pageBack();
       await tester.pumpAndSettle();
       expect(controller.refreshes, 0, reason: '只读：看通知不触发任何写操作');
     });
@@ -457,7 +459,7 @@ void main() {
   });
 
   group('消息点击看详情（用户 2026-09-19：「我希望消息可以点击看详情」）', () {
-    testWidgets('主页「通知消息」区块的行直接可点，弹全文；课程名查得到才印', (tester) async {
+    testWidgets('主页「通知消息」区块的行进独立详情页；课程名查得到才印', (tester) async {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(1000, 2400);
       addTearDown(tester.view.reset);
@@ -471,60 +473,39 @@ void main() {
       // ① 无课程归属的通知（n1）：只有发件人/时间 + 正文，**不印「所属课程」**
       await tester.tap(find.text('关于期中考试安排的通知'));
       await tester.pumpAndSettle();
+      // 2026-10-11：详情从弹窗改成**独立页**（用户：「不要显示浮窗，而是显示一个独立页面」）
+      expect(find.byType(ChaoxingNoticeDetailScreen), findsOneWidget);
       expect(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.textContaining('期中考试定于第 8 周'),
-        ),
+        find.textContaining('期中考试定于第 8 周'),
         findsOneWidget,
         reason: '主页不再只是跳「全部通知」，本行就得能看全文',
       );
-      expect(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.textContaining('所属课程'),
-        ),
-        findsNothing,
-      );
-      expect(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.textContaining('教务处'),
-        ),
-        findsOneWidget,
-      );
+      expect(find.textContaining('所属课程'), findsNothing);
+      expect(find.textContaining('教务处'), findsOneWidget);
 
-      await tester.tap(find.text('关闭'));
+      await tester.pageBack();
       await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(ChaoxingNoticeDetailScreen), findsNothing);
 
       // ② 带 courseId 的通知（n2）：多一行「所属课程」，且是**课程名**不是裸 id
       await tester.tap(find.text('作业提醒'));
       await tester.pumpAndSettle();
+      expect(find.text('所属课程'), findsOneWidget);
+      expect(find.text(_course.name), findsWidgets);
       expect(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.text('所属课程：${_course.name}'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.textContaining(_course.courseId),
-        ),
+        find.textContaining(_course.courseId),
         findsNothing,
         reason: 'courseId 是内部编号，不许回显给用户',
       );
 
-      await tester.tap(find.text('关闭'));
+      await tester.pageBack();
       await tester.pumpAndSettle();
-      // 2026-09-20 收敛：本页**撤掉了 `subscribeRoute`** —— 弹窗（也是路由）关掉不再
+      // 2026-09-20 收敛：本页**撤掉了 `subscribeRoute`** —— 详情（也是路由）关掉不再
       // 触发「返回即刷新」，所以计数必须纹丝不动。下面两条同时守住「只读」。
       expect(
         controller.refreshes,
         before,
-        reason: '看消息 / 关弹窗都不该取数（一次取数 ~70 个请求）',
+        reason: '看消息 / 返回都不该取数（一次取数 ~70 个请求）',
       );
       expect(controller.noticeRefreshes, 0);
       expect(controller.clears, 0);
@@ -591,7 +572,7 @@ void main() {
   });
 
   group('作业点击看详情（用户 2026-09-19：「也做」→ 与通知同一套）', () {
-    testWidgets('全部作业页：点一行弹详情（状态 / 绝对时刻 / 课程；「剩余」只给待做）', (tester) async {
+    testWidgets('全部作业页：点一行进详情页（状态 / 绝对时刻 / 课程；「剩余」只给待做）', (tester) async {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(1000, 2000);
       addTearDown(tester.view.reset);
@@ -603,22 +584,24 @@ void main() {
       // 待做（w1）：开始时间缺失给「—」，有「剩余」行
       await tester.tap(find.text('第一章 行列式'));
       await tester.pumpAndSettle();
-      expect(_inDialog('待做'), findsOneWidget);
-      expect(_inDialog('2026-09-20 23:59'), findsOneWidget, reason: '截止用绝对时刻');
-      expect(_inDialog('剩余'), findsOneWidget);
-      expect(_inDialog('—'), findsOneWidget, reason: '开始时间缺失');
-      expect(_inDialog(_course.name), findsOneWidget, reason: '课程名进详情');
+      // 2026-10-11：作业详情从弹窗改成**独立页**（用户：「不要显示浮窗」）
+      expect(find.byType(ChaoxingWorkDetailScreen), findsOneWidget);
+      expect(find.text('待做'), findsOneWidget);
+      expect(find.text('2026-09-20 23:59'), findsOneWidget, reason: '截止用绝对时刻');
+      expect(find.text('剩余'), findsOneWidget);
+      expect(find.text('—'), findsOneWidget, reason: '开始时间缺失');
+      expect(find.text(_course.name), findsWidgets, reason: '课程名进详情');
 
-      await tester.tap(find.text('关闭'));
+      await tester.pageBack();
       await tester.pumpAndSettle();
 
       // 已完成（w2）：状态自带分数；**没有**「剩余」——
       // 已完成/待批阅谈「已过期 X」是误导（与 `ChaoxingWork.isOverdueAt` 同口径）
       await tester.tap(find.text('第二章 矩阵'));
       await tester.pumpAndSettle();
-      expect(_inDialog('已完成 90 分'), findsOneWidget);
-      expect(_inDialog('2026-09-10 23:59'), findsOneWidget);
-      expect(_inDialog('剩余'), findsNothing);
+      expect(find.text('已完成 90 分'), findsWidgets);
+      expect(find.text('2026-09-10 23:59'), findsOneWidget);
+      expect(find.text('剩余'), findsNothing);
     });
 
     testWidgets('主页两个作业区块的行直接可点（不必先进「全部作业」）', (tester) async {
@@ -633,14 +616,15 @@ void main() {
       // 待做作业区块
       await tester.tap(find.text('第一章 行列式'));
       await tester.pumpAndSettle();
-      expect(_inDialog('2026-09-20 23:59'), findsOneWidget);
-      await tester.tap(find.text('关闭'));
+      expect(find.byType(ChaoxingWorkDetailScreen), findsOneWidget);
+      expect(find.text('2026-09-20 23:59'), findsOneWidget);
+      await tester.pageBack();
       await tester.pumpAndSettle();
 
       // 最近完成区块
       await tester.tap(find.text('第二章 矩阵'));
       await tester.pumpAndSettle();
-      expect(_inDialog('已完成 90 分'), findsOneWidget);
+      expect(find.text('已完成 90 分'), findsWidgets);
     });
 
     testWidgets('作业行同样「传了 onTap 才出右箭头」', (tester) async {
@@ -669,6 +653,89 @@ void main() {
         ),
       );
       expect(find.byIcon(Icons.chevron_right), findsOneWidget);
+    });
+  });
+
+  group('★ 提交作业只做界面（用户 2026-10-11：「我希望要允许提交作业（先只做UI）」）', () {
+    testWidgets('待做作业：详情页有提交表单，点提交/选文件只出「界面预览」提示，不取数', (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1000, 2400);
+      addTearDown(tester.view.reset);
+
+      final controller = _FakeController(_snapshot());
+      await tester.pumpWidget(_app(const ChaoxingWorksScreen(), controller));
+      await tester.pumpAndSettle();
+      final before = controller.refreshes;
+
+      await tester.tap(find.text('第一章 行列式'));
+      await tester.pumpAndSettle();
+
+      // 表单三件 + **如实标注**
+      expect(find.byType(TextField), findsOneWidget);
+      expect(find.byKey(const Key('chaoxingSubmitPickFile')), findsOneWidget);
+      expect(find.byKey(const Key('chaoxingSubmitButton')), findsOneWidget);
+      expect(find.text('仅界面预览'), findsOneWidget);
+      expect(find.textContaining('只做了界面'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), '我的作业内容');
+      await tester.tap(find.byKey(const Key('chaoxingSubmitPickFile')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('chaoxingSubmitAttachNotice')), findsOneWidget);
+      expect(find.textContaining('不会打开文件选择器'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('chaoxingSubmitButton')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('chaoxingSubmitPreviewNotice')), findsOneWidget);
+      expect(find.textContaining('没有发送任何内容'), findsOneWidget);
+
+      // 只读纪律：整个提交流程不触发任何取数 / 清除
+      expect(controller.refreshes, before, reason: '提交只做界面：不许触发取数');
+      expect(controller.noticeRefreshes, 0);
+      expect(controller.clears, 0);
+    });
+
+    testWidgets('已完成 / 待批阅：不给提交表单，只给状态条（别摆一张用不了的表单）', (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1000, 2400);
+      addTearDown(tester.view.reset);
+
+      final controller = _FakeController(_snapshot());
+      await tester.pumpWidget(_app(const ChaoxingWorksScreen(), controller));
+      await tester.pumpAndSettle();
+
+      // 已完成（w2）
+      await tester.tap(find.text('第二章 矩阵'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('chaoxingSubmitButton')), findsNothing);
+      expect(find.text('这门作业已完成'), findsOneWidget);
+      expect(find.textContaining('看不到你交了什么'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      // 待批阅（w3）
+      await tester.tap(find.text('第三章 向量组'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('chaoxingSubmitButton')), findsNothing);
+      expect(find.text('这门作业已提交'), findsOneWidget);
+    });
+
+    test('源码守卫：作业详情页不许碰数据层 / 网络（「只做 UI」是硬约束）', () {
+      final src = File(
+        'lib/features/chaoxing/presentation/chaoxing_work_detail_screen.dart',
+      ).readAsStringSync();
+      for (final forbidden in [
+        'chaoxing_repository',
+        'ChaoxingRepository',
+        'chaoxing_providers',
+        'Dio',
+        'HttpClient',
+      ]) {
+        expect(
+          src.contains(forbidden),
+          isFalse,
+          reason: '提交区只做界面：$forbidden 不该出现在这一页',
+        );
+      }
     });
   });
 
