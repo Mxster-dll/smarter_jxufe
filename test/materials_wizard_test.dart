@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
 import 'package:smarter_jxufe/design/app_theme.dart';
+import 'package:smarter_jxufe/features/materials/domain/material_award_bridge.dart';
 import 'package:smarter_jxufe/features/materials/presentation/materials_screen.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/calendar_prefs_providers.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_mark.dart';
@@ -415,6 +416,162 @@ void main() {
       findsNothing,
       reason: '入学年之前的年份不在范围内',
     );
+  });
+
+  // 用户 2026-10-11：「我希望在材料库添加时就要选择这个比赛是团体还是个人，
+  // 如果是团体，一共多少人，你又排第多少位」。
+  group('★ 参赛形式（团体 / 个人 + 人数 + 名次）', () {
+    bool saveEnabled(WidgetTester tester) =>
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, '保存'))
+            .onPressed !=
+        null;
+
+    Future<void> pickToday(WidgetTester tester) async {
+      final now = DateTime.now();
+      await tapVisible(tester, find.text('选择日期'));
+      await tester.tap(find.byKey(gridDateYearKey(now.year)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(gridDateMonthKey(now.month)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(gridDateDayKey(1)));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('竞赛表单要选参赛形式；团体 → 人数步进器 + 队内名次，保存后落库', (tester) async {
+      tester.view.physicalSize = const Size(1100, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await openContestPicker(tester);
+      await pickFirstCandidate(tester, '创新大赛');
+
+      // 默认**个人赛**：不出人数步进器；名次可留空。
+      expect(find.text('参赛形式'), findsOneWidget);
+      expect(find.text('个人赛'), findsOneWidget);
+      expect(find.text('团体赛'), findsOneWidget);
+      expect(find.byKey(const Key('materialTeamSizeValue')), findsNothing);
+      expect(find.text('你的名次（第几名）'), findsOneWidget);
+
+      // 切「团体赛」→ 人数步进器 + 「你在队内排第几位」。
+      await tapVisible(tester, find.text('团体赛'));
+      expect(find.byKey(const Key('materialTeamSizeValue')), findsOneWidget);
+      expect(find.text('2 人'), findsOneWidget, reason: '团体至少 2 人');
+      expect(find.text('你在队内排第几位'), findsOneWidget);
+      await tapVisible(tester, find.byKey(const Key('materialTeamSizePlus')));
+      expect(find.text('3 人'), findsOneWidget);
+
+      // 先把日期填上（否则保存被「请选择日期」挡着，验不到名次那条）。
+      await pickToday(tester);
+      expect(saveEnabled(tester), isTrue, reason: '名称 / 类别 / 日期都齐了');
+
+      // 名次填错 → 保存禁用 + 说明（不静默丢弃）。
+      await tester.enterText(
+        find.widgetWithText(TextField, '你在队内排第几位'),
+        '0',
+      );
+      await tester.pumpAndSettle();
+      expect(saveEnabled(tester), isFalse);
+      expect(find.textContaining('名次请填 1~99'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextField, '你在队内排第几位'),
+        '2',
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('名次请填'), findsNothing);
+      expect(saveEnabled(tester), isTrue);
+
+      await tapVisible(tester, find.text('保存'));
+      await settleSave(tester);
+
+      final saved = await store.loadMaterials();
+      expect(saved, hasLength(1));
+      expect(saved.single.isTeam, isTrue);
+      expect(saved.single.teamSize, 3);
+      expect(saved.single.rank, 2);
+      // 桥上立刻生效：这条材料在竞赛奖励里就是「团体 3 人」（÷ 人数只看这一个值）。
+      final record = linkedValuesOf(
+        materialAwardRecordLinks(saved),
+      ).single;
+      expect(record.isTeam, isTrue);
+      expect(record.effectiveTeamSize, 3);
+      expect(record.summary, contains('团体 3 人'));
+    });
+
+    testWidgets('个人赛也保存 isTeam=false（明确选择，不是「没填过」）', (tester) async {
+      tester.view.physicalSize = const Size(1100, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await openContestPicker(tester);
+      await pickFirstCandidate(tester, '创新大赛');
+      await pickToday(tester);
+      await tapVisible(tester, find.text('保存'));
+      await settleSave(tester);
+
+      final saved = await store.loadMaterials().then((l) => l.single);
+      expect(saved.isTeam, isFalse);
+      expect(saved.teamSize, isNull);
+      expect(saved.rank, isNull);
+    });
+
+    testWidgets('老材料备注里写了「共 3 人，队内第 2」→ 编辑时预填出来（认得出就预填）', (
+      tester,
+    ) async {
+      store.items.add(
+        const ZcMaterial(
+          id: 'legacy',
+          typeId: ZcTypeId.contest,
+          name: '中国高校计算机大赛',
+          cat: 'c2',
+          dateIso: '2026-05-01',
+          note: '共 3 人，队内第 2',
+        ),
+      );
+      tester.view.physicalSize = const Size(1100, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.text('中国高校计算机大赛'));
+
+      expect(find.text('编辑证明材料'), findsOneWidget);
+      // 备注里认出来的值**填进表单**（看得见、可手改），而不是悄悄生效。
+      final scheme = Theme.of(tester.element(find.text('团体赛'))).colorScheme;
+      final chip = tester.widget<Material>(
+        find
+            .ancestor(of: find.text('团体赛'), matching: find.byType(Material))
+            .first,
+      );
+      expect(chip.color, scheme.primary, reason: '预填成团体赛');
+      expect(find.text('3 人'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextField>(find.widgetWithText(TextField, '你在队内排第几位'))
+            .controller!
+            .text,
+        '2',
+      );
+    });
+
+    testWidgets('非竞赛类型不出现「参赛形式」（论文 / 专利的序位在奖项里）', (tester) async {
+      tester.view.physicalSize = const Size(1100, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('添加材料'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('论文 / 专利'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('直接填写').first);
+      await tester.pumpAndSettle();
+
+      expect(find.text('参赛形式'), findsNothing);
+      expect(find.byKey(const Key('materialTeamSizeValue')), findsNothing);
+    });
   });
 
   group('★ 次数型材料（思想教育 · 活动参与）能保存（用户 2026-09-27 报的「无法保存」）', () {

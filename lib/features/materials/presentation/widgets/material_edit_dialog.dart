@@ -14,6 +14,8 @@ import 'package:smarter_jxufe/design/app_card.dart';
 
 import 'package:smarter_jxufe/design/app_theme.dart';
 
+import 'package:smarter_jxufe/features/materials/domain/material_award_bridge.dart';
+
 import 'package:smarter_jxufe/features/zongce/data/zc_store.dart';
 
 import 'package:smarter_jxufe/features/zongce/domain/zc_activity.dart';
@@ -26,6 +28,7 @@ import 'package:smarter_jxufe/features/zongce/domain/zc_models.dart';
 
 import 'package:smarter_jxufe/features/zongce/domain/zc_rules.dart';
 
+import 'package:smarter_jxufe/shared/domain/team_size.dart';
 import 'package:smarter_jxufe/shared/widgets/grid_date_picker.dart';
 
 /// 对话框结果。
@@ -55,6 +58,18 @@ class MaterialDraft {
   String note;
   bool catAuto;
 
+  /// **参赛形式**（学科竞赛专属，用户 2026-10-11：「添加材料时就要选团体还是个人」）。
+  ///
+  /// 非竞赛类型不参与（保存时写 null）；竞赛默认**个人赛**。
+  bool isTeam;
+
+  /// **团队人数**（团体赛时填；只有 ≥ 2 人才真按团体处理）。
+  int teamSize;
+
+  /// **名次**（1 起）；`null` = 留空（回落备注解析）。
+  /// 团体赛 = 你在队内排第几位；个人赛 = 你的名次。
+  int? rank;
+
   MaterialDraft({
     required this.typeId,
     this.name = '',
@@ -68,37 +83,61 @@ class MaterialDraft {
     this.files = const [],
     this.note = '',
     this.catAuto = false,
+    this.isTeam = false,
+    this.teamSize = 2,
+    this.rank,
   });
 
-  factory MaterialDraft.from(ZcMaterial m) => MaterialDraft(
-    typeId: m.typeId,
-    name: m.name,
-    dateIso: m.dateIso,
-    org: m.org,
-    cat: m.cat,
-    level: m.level,
-    opt: m.opt,
-    qty: m.qty,
-    manualScore: m.manualScore,
-    files: m.files,
-    note: m.note,
-    catAuto: m.cat.isNotEmpty,
-  );
+  /// 从既有材料起草稿。
+  ///
+  /// ⚠ **认得出就预填**（用户 2026-10-11 口径）：老材料没填过这三个字段
+  /// （`isTeam == null`）→ 这里用 `materialTeamSizeOf` / `materialRankOf` 把
+  /// **备注里认出来的**值填进表单，让用户**看得见**再决定；认不出就留在默认
+  /// （个人赛 / 留空），不猜。
+  factory MaterialDraft.from(ZcMaterial m) {
+    final team = materialTeamSizeOf(m);
+    return MaterialDraft(
+      typeId: m.typeId,
+      name: m.name,
+      dateIso: m.dateIso,
+      org: m.org,
+      cat: m.cat,
+      level: m.level,
+      opt: m.opt,
+      qty: m.qty,
+      manualScore: m.manualScore,
+      files: m.files,
+      note: m.note,
+      catAuto: m.cat.isNotEmpty,
+      isTeam: m.isTeam ?? (team != null),
+      teamSize: m.isTeam == true
+          ? (m.resolvedTeamSize > 1 ? m.resolvedTeamSize : 2)
+          : (team ?? 2),
+      rank: materialRankOf(m),
+    );
+  }
 
-  ZcMaterial toMaterial({String? id}) => ZcMaterial(
-    id: id ?? '',
-    typeId: typeId,
-    name: name.trim(),
-    dateIso: dateIso,
-    org: org.trim(),
-    cat: cat,
-    level: level,
-    opt: opt,
-    qty: qty,
-    manualScore: manualScore,
-    files: files,
-    note: note.trim(),
-  );
+  ZcMaterial toMaterial({String? id}) {
+    final contest = typeId == ZcTypeId.contest;
+    return ZcMaterial(
+      id: id ?? '',
+      typeId: typeId,
+      name: name.trim(),
+      dateIso: dateIso,
+      org: org.trim(),
+      cat: cat,
+      level: level,
+      opt: opt,
+      qty: qty,
+      manualScore: manualScore,
+      files: files,
+      note: note.trim(),
+      // 参赛形式只对学科竞赛有意义（论文 / 专利的序位走 `opt`）；非竞赛一律不写。
+      isTeam: contest ? isTeam : null,
+      teamSize: contest && isTeam ? teamSize : null,
+      rank: contest ? rank : null,
+    );
+  }
 }
 
 class MaterialEditDialog extends StatefulWidget {
@@ -135,6 +174,7 @@ class MaterialEditDialogState extends State<MaterialEditDialog> {
   final _noteCtrl = TextEditingController();
   final _qtyCtrl = TextEditingController();
   final _scoreCtrl = TextEditingController();
+  final _rankCtrl = TextEditingController();
   DateTime? _date;
 
   @override
@@ -159,6 +199,7 @@ class MaterialEditDialogState extends State<MaterialEditDialog> {
     _orgCtrl.text = _d.org;
     _noteCtrl.text = _d.note;
     _qtyCtrl.text = _d.qty == 0 ? '' : _d.qty.round().toString();
+    _rankCtrl.text = _d.rank?.toString() ?? '';
     final ms = _d.manualScore;
     _scoreCtrl.text = ms == null
         ? ''
@@ -175,10 +216,14 @@ class MaterialEditDialogState extends State<MaterialEditDialog> {
     _noteCtrl.dispose();
     _qtyCtrl.dispose();
     _scoreCtrl.dispose();
+    _rankCtrl.dispose();
     super.dispose();
   }
 
   ZcTypeSpec get _spec => zcTypeSpecOf[_d.typeId]!;
+
+  /// 参赛形式只对**学科竞赛**有意义（论文 / 专利的序位走「奖项 / 细分」的 `opt`）。
+  bool get _isContest => _d.typeId == ZcTypeId.contest;
 
   int _clampI(int v, int max) => v < 0 ? 0 : (v > max ? max : v);
 
@@ -190,7 +235,30 @@ class MaterialEditDialogState extends State<MaterialEditDialog> {
       _d.qty = 0;
       _d.cat = '';
       _d.catAuto = false;
+      // 换到非竞赛类型 → 参赛形式三兄弟一并清掉（它们只对比赛有意义）。
+      if (id != ZcTypeId.contest) {
+        _d.isTeam = false;
+        _d.teamSize = 2;
+        _d.rank = null;
+        _rankCtrl.clear();
+      }
     });
+  }
+
+  /// 名次输入 → 值：空串 = 留空（null）；越界 / 认不出 = 原样记下，由 [_rankInvalid] 拦。
+  void _onRankChanged(String s) {
+    setState(() {
+      final t = s.trim();
+      _d.rank = t.isEmpty ? null : int.tryParse(t);
+    });
+  }
+
+  /// 名次填了但填错（非数字 / 越界）—— 保存禁用并给原因，不静默丢弃。
+  bool get _rankInvalid {
+    final t = _rankCtrl.text.trim();
+    if (t.isEmpty) return false;
+    final v = int.tryParse(t);
+    return v == null || v < 1 || v > kMaxMaterialRank;
   }
 
   void _onNameChanged(String v) {
@@ -311,6 +379,7 @@ class MaterialEditDialogState extends State<MaterialEditDialog> {
     if (spec.opts.isNotEmpty && (_d.opt < 0 || _d.opt >= spec.opts.length)) {
       return false;
     }
+    if (_isContest && _rankInvalid) return false;
     return true;
   }
 
@@ -334,6 +403,9 @@ class MaterialEditDialogState extends State<MaterialEditDialog> {
     }
     if (spec.qtyLabel != null && _d.qty < 1) {
       return '请填写${spec.qtyLabel}';
+    }
+    if (_isContest && _rankInvalid) {
+      return '名次请填 1~$kMaxMaterialRank 的整数，或留空';
     }
     return null;
   }
@@ -491,6 +563,54 @@ class MaterialEditDialogState extends State<MaterialEditDialog> {
                         items: spec.opts,
                         selected: _clampI(_d.opt, spec.opts.length - 1),
                         onChanged: (v) => setState(() => _d.opt = v),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    // 参赛形式（学科竞赛专属 · 用户 2026-10-11：「添加材料时就要选
+                    // 团体还是个人，如果是团体，一共多少人，你又排第多少位」）。
+                    // ⚠ 只有**学科竞赛**有这一组：论文 / 专利的序位已经在「奖项 / 细分」里。
+                    if (_isContest) ...[
+                      _choiceGroup(
+                        context,
+                        label: '参赛形式',
+                        items: const ['个人赛', '团体赛'],
+                        selected: _d.isTeam ? 1 : 0,
+                        onChanged: (v) => setState(() {
+                          _d.isTeam = v == 1;
+                          // 团体至少要 2 人：从个人切过来时保证不是 1。
+                          if (_d.isTeam && _d.teamSize < 2) _d.teamSize = 2;
+                        }),
+                      ),
+                      const SizedBox(height: 12),
+                      if (_d.isTeam) ...[
+                        _teamSizeRow(context),
+                        const SizedBox(height: 10),
+                      ],
+                      TextField(
+                        controller: _rankCtrl,
+                        keyboardType: TextInputType.number,
+                        onChanged: _onRankChanged,
+                        decoration: InputDecoration(
+                          labelText: _d.isTeam ? '你在队内排第几位' : '你的名次（第几名）',
+                          hintText: '可留空',
+                          isDense: true,
+                          border: const OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        _d.isTeam
+                            ? '团体赛：奖金先按办法算出团队总额，最后一步才 ÷ 人数'
+                                  '（以表彰证书刊印的第一负责人为主申报）。'
+                                  '名次填你在队内的排名 —— 不填则推免加分侧不计分'
+                                  '（不按第 1 名默认）。'
+                            : '个人赛。名次用于推免加分的排名系数'
+                                  '（第 1 名 ×1.0，第 16 名及以后不加分）；留空则不按名次计分。',
+                        style: TextStyle(
+                          fontSize: 11,
+                          height: 1.5,
+                          color: scheme.outline,
+                        ),
                       ),
                       const SizedBox(height: 12),
                     ],
@@ -737,6 +857,50 @@ class MaterialEditDialogState extends State<MaterialEditDialog> {
             style: TextStyle(fontSize: 11, color: scheme.outline, height: 1.5),
           ),
         ],
+      ],
+    );
+  }
+
+  /// 团队人数步进器（团体赛专属）：- / N / + 。
+  ///
+  /// 下界 = 2（1 人就是个人赛，不给选出来的机会）；上界 = 共用口径 `kMaxTeamSize`
+  /// （`lib/shared/domain/team_size.dart`，与竞赛奖励 / 推免加分两侧同一份）。
+  Widget _teamSizeRow(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Row(
+      children: [
+        Text(
+          '团队人数',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+        const Spacer(),
+        IconButton(
+          key: const Key('materialTeamSizeMinus'),
+          tooltip: '减少人数',
+          visualDensity: VisualDensity.compact,
+          onPressed: _d.teamSize > 2
+              ? () => setState(() => _d.teamSize -= 1)
+              : null,
+          icon: const Icon(Icons.remove_circle_outline, size: 20),
+        ),
+        Text(
+          '${_d.teamSize} 人',
+          key: const Key('materialTeamSizeValue'),
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+        ),
+        IconButton(
+          key: const Key('materialTeamSizePlus'),
+          tooltip: '增加人数',
+          visualDensity: VisualDensity.compact,
+          onPressed: _d.teamSize < kMaxTeamSize
+              ? () => setState(() => _d.teamSize += 1)
+              : null,
+          icon: const Icon(Icons.add_circle_outline, size: 20),
+        ),
       ],
     );
   }
