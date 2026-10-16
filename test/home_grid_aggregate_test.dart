@@ -1809,12 +1809,14 @@ void main() {
     });
 
     test('悬停提示的接线（源码守卫）', () {
-      final card = File(
-        'lib/features/home/presentation/home_grid_card.dart',
-      ).readAsStringSync();
-      final grid = File(
-        'lib/features/home/presentation/home_service_grid.dart',
-      ).readAsStringSync();
+      // ⚠ 读源码一律**归一化行尾**（2026-10-16 修）：本机 `core.autocrlf=true`，
+      // 工作区里的 .dart 是 CRLF，而下面那条判据是**跨行字面量**
+      //（`waitDuration:\n          showTooltip ? …`）—— 不归一化就只在「LF 检出」的
+      // 机器上绿、在本机红（实测就是这么红的，且与源码逻辑无关）。
+      String src(String path) =>
+          File(path).readAsStringSync().replaceAll('\r\n', '\n');
+      final card = src('lib/features/home/presentation/home_grid_card.dart');
+      final grid = src('lib/features/home/presentation/home_service_grid.dart');
 
       // ① 两档 `waitDuration` 都在，且脸按 `showTooltip` 选（默认 Duration.zero = 一碰就弹）。
       expect(card, contains('const Duration kHomeGridTooltipWait ='));

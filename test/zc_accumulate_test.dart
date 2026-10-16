@@ -80,11 +80,22 @@ ZcCalcResult _calc(
   autoVolunteer: 0,
 );
 
-String _src(String path) => File(path).readAsStringSync();
+/// 读源码：**归一化行尾**（2026-10-16 修）。
+///
+/// ⚠ 本机 `core.autocrlf=true` → 工作区里的 .dart 是 CRLF；而本文件有跨行字面量判据
+/// （`zcMoralContributingIds(\n      dMats,\n      open:`）。不归一化的话它们只在
+/// 「LF 检出」的机器上绿、在本机红，且红得与源码逻辑无关。
+String _src(String path) =>
+    File(path).readAsStringSync().replaceAll('\r\n', '\n');
 
 /// 剥掉整行注释后的源码（负面判据必须先剥注释 —— 说明性注释会引用旧写法）。
-String _codeOnly(String src) =>
-    src.split('\n').map((l) => l.split('//').first).join('\n');
+///
+/// ⚠ 同样先归一化行尾：调用方有的是直接 `readAsStringSync()` 传进来的。
+String _codeOnly(String src) => src
+    .replaceAll('\r\n', '\n')
+    .split('\n')
+    .map((l) => l.split('//').first)
+    .join('\n');
 
 void main() {
   group('放开累加 · 引擎：就高一次 → 多项叠加', () {
