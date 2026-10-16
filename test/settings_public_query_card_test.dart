@@ -1,8 +1,12 @@
 /// 设置页「公共查询」节（默认教学楼）的界面守卫。
 ///
-/// **不碰 Hive**：`publicQueryPrefsStoreProvider` 用假 store（只记内存），
-/// 「我的校区」也用假 store —— 因此本文件里没有任何真实磁盘 I/O，
-/// 不受 `testWidgets` 假异步区里 Hive 永不完成那个坑的影响。
+/// **本文件自己的偏好都不碰 Hive**：`publicQueryPrefsStoreProvider` 用假 store（只记内存）、
+/// 「我的校区」也用假 store。
+///
+/// ⚠ 但设置页的标题栏现在带**账号头像**（`AccountAvatar` → `currentAccountNameProvider`
+/// → `accountRepository` → 账号 box），那一跳**必须**有真 Hive —— 所以这里照
+/// `settings_entry_test.dart` 的范式起一个临时目录并 `Hive.init`（2026-10-16 修：
+/// 从前没有这一步，三条 widget 用例会以「You need to initialize Hive」红掉）。
 ///
 /// 只渲染 `SettingsScreen(sections: [SettingsSection.publicQuery])`（过滤档），
 /// 免得整页长列表把目标卡片留在视口之外没被 build。
@@ -13,7 +17,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hive_flutter/hive_flutter.dart';
 
+import 'package:smarter_jxufe/core/constants/hive_box_names.dart';
 import 'package:smarter_jxufe/features/campus_address/data/my_campus_prefs.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
 import 'package:smarter_jxufe/features/ims/public_query/data/providers/public_query_providers.dart';
@@ -21,6 +27,8 @@ import 'package:smarter_jxufe/features/ims/public_query/data/public_query_prefs.
 import 'package:smarter_jxufe/features/ims/public_query/domain/public_query.dart';
 import 'package:smarter_jxufe/design/settings_section.dart';
 import 'package:smarter_jxufe/features/settings/presentation/settings_screen.dart';
+
+import 'helpers/hive_test_helper.dart';
 
 /// 内存版偏好 store：只在内存里存/读默认教学楼，不走 Hive。
 class _MemoryPrefsStore extends PublicQueryPrefsStore {
@@ -94,6 +102,31 @@ Future<void> _pump(
 }
 
 void main() {
+  late Directory hiveDir;
+
+  setUpAll(() async {
+    hiveDir = Directory.systemTemp.createTempSync('settings_pubquery_test');
+    Hive.init(hiveDir.path);
+    // 底栏偏好**不真开 box**：它那条 `.timeout` 兜底会在收尾留一个 pending timer
+    // （见 helper 的注释），而失败信息会误指向本文件的用例。
+    disableBottomNavPersistence();
+    for (final name in const [
+      // 设置页标题栏的账号头像要它（本文件唯一真实的 Hive 读取）
+      accountBoxName,
+      'myCampusPrefs',
+      'publicQueryPrefs',
+    ]) {
+      await Hive.openBox<String>(name);
+    }
+  });
+
+  tearDownAll(() async {
+    await Hive.close();
+    try {
+      hiveDir.deleteSync(recursive: true);
+    } catch (_) {}
+  });
+
   testWidgets('未设置时显示「未设置」；整卡可点', (tester) async {
     final store = _MemoryPrefsStore();
     await _pump(tester, store: store);
@@ -103,7 +136,7 @@ void main() {
     expect(find.text('默认教学楼'), findsOneWidget);
   });
 
-  testWidgets('点开弹层 → 选校区 → 选楼房 → 保存（不碰 Hive）', (tester) async {
+  testWidgets('点开弹层 → 选校区 → 选楼房 → 保存（偏好走内存 store，不落盘）', (tester) async {
     final store = _MemoryPrefsStore();
     await _pump(tester, store: store);
 
