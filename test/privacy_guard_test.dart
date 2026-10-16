@@ -250,6 +250,40 @@ Map<String, (RegExp, Set<String> Function())> _structPatterns() =>
           () => _okLocalRoots),
     };
 
+/// 江财校园百科（\`assets/campus_wiki/\`）里**有意公示的联系方式**白名单。
+///
+/// 用户 2026-10-11 裁定（原话）：「这里的脱敏是不必要的，因为展示联系方式显然是一定要
+/// 暴露姓名手机号的」。那张表是**新生手册的联系电话清单**（校医院 24 小时危机干预电话 /
+/// 快递驿站 / 餐馆 / 评教系统联系人），照抄进 App 才有用 —— 换成合成值等于把这页废掉。
+///
+/// ⚠ 豁免是 **按文件锚定** 的：这些值只允许出现在下面这几个文件里；换到任何别的文件
+/// （代码、注释、其它资产、提交信息）**照旧打红**。下面还有一条守卫反向验证这一点。
+/// 另外两条**误报**也一并按「文件 + 值」放行：
+///   - \`智慧团建\`：\`2247741923\` 是微信公众号文章 URL 的 \`mid=\` 参数；
+///   - \`智慧江财\`：\`20161208120000\` 是原文档里**示例**激活链接的学号（不是真人）。
+const Map<String, Set<String>> _campusWikiPublishedContacts = <String, Set<String>>{
+  'assets/campus_wiki/content/心理咨询-cIUK3m.md': <String>{'15307003084'},
+  'assets/campus_wiki/content/蛟桥园-O3fAfj.md': <String>{
+    '13755645506', '13755670201', '13970527100',
+  },
+  'assets/campus_wiki/content/评教系统-leKxjm.md': <String>{'15279409328'},
+  'assets/campus_wiki/content/附近聚餐-m93zHY.md': <String>{
+    '18070591683', '18850171088', '18970094812', '15070097101',
+    '15180186556', '15757100073',
+  },
+  'assets/campus_wiki/content/智慧团建-tGGN95.md': <String>{'2247741923'},
+  'assets/campus_wiki/content/智慧江财-TrOmgm.md': <String>{'20161208120000'},
+};
+
+/// 命中是否落在「有意公示的联系方式」豁免里（**必须同时**对上文件与值）。
+bool _campusWikiExempt(String relPath, String hit) {
+  // ⚠ 守卫给的相对路径是**本机分隔符 + 前导 `./`**（实测 Windows 下形如
+  // `./assets/campus_wiki/content/x.md`），白名单键统一写成 / 且不带前导。
+  var key = relPath.replaceAll('\\', '/');
+  if (key.startsWith('./')) key = key.substring(2);
+  return _campusWikiPublishedContacts[key]?.contains(hit) ?? false;
+}
+
 /// 逐条语料跑结构类判据 → 「标识  路径:行  →  命中值」清单。
 List<String> _structHits(Map<String, String> texts) {
   final bad = <String>[];
@@ -260,6 +294,7 @@ List<String> _structHits(Map<String, String> texts) {
       for (final m in rx.allMatches(entry.value)) {
         final hit = m.group(0)!;
         if (ok.any(hit.contains)) continue;
+        if (_campusWikiExempt(entry.key, hit)) continue;
         final line = entry.value.substring(0, m.start).split('\n').length;
         bad.add('$label  ${entry.key}:$line  →  ${hit.length > 40 ? hit.substring(0, 40) : hit}');
       }
@@ -430,6 +465,25 @@ void main() {
     // `execution=…` 判据看不见它（reverse_engineering/login.html 实测漏网）。
     final bad = _credentialHits(texts);
     expect(bad, isEmpty, reason: '疑似抓包凭据（会话令牌 / 设备指纹 / CAS execution）：\n${bad.take(20).join('\n')}');
+  });
+
+  // ★ 反向验证「江财校园百科 · 公示联系方式」豁免（2026-10-11 立）：
+  //   豁免只按「文件 + 值」放行，这里反过来断言这些号码**不出现在别处** ——
+  //   一旦谁把清单抄进代码 / 注释 / 别的资产 / 文档，这条就会红。
+  test('公示联系方式豁免不许外溢（只许待在声明的那些文件里）', () {
+    final all = <String>{for (final v in _campusWikiPublishedContacts.values) ...v};
+    expect(all, isNotEmpty);
+    final leaked = <String>[];
+    for (final entry in texts.entries) {
+      var key = entry.key.replaceAll('\\', '/');
+      if (key.startsWith('./')) key = key.substring(2);
+      final allowed = _campusWikiPublishedContacts[key] ?? const <String>{};
+      for (final v in all) {
+        if (!entry.value.contains(v)) continue;
+        if (!allowed.contains(v)) leaked.add('$key  →  $v');
+      }
+    }
+    expect(leaked, isEmpty, reason: '公示联系方式跑到了没声明的文件里：$leaked');
   });
 
   test('提交信息类：真人姓名 / 真实地址 / 结构类形状零命中（message 是守卫的老盲区）', () {
