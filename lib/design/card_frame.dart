@@ -24,6 +24,7 @@ import 'package:flutter/material.dart';
 
 import 'package:smarter_jxufe/features/home/domain/home_card_gap.dart';
 
+import 'app_background.dart';
 import 'app_card.dart';
 
 /// 卡片圆角（= 页面内卡片口径 `kAppCardRadius`）—— **只是默认值**。
@@ -109,6 +110,12 @@ Color cardFrameBackdropColor(BuildContext context) {
 /// 由 `home_screen.dart` 的 `_buildSidebarBody` 包住整条 `Row`：侧栏左边、两块之间、
 /// 内容区右边与底部那些缝全部落在这层上；卡片与内嵌页各自不透明，盖住中间部分。
 ///
+/// ⚠ **铺了背景图时这一层必须让位**（2026-10-11 全应用背景图）：用户 2026-10-09
+/// 八轮要的是「卡片后露出来的窗口背景色与标题栏一致」，而 2026-10-11 的背景图口径是
+/// 「背景只在**卡片缝里**与页面边缘露出来」—— 两者在同一块地方，后者更具体：
+/// 铺了背景时这层取**全透明**，缝里露出来的就是背景图 + 遮罩；
+/// 没铺背景时一个像素都不变（仍是标题栏色）。判据走 [appBackgroundActive]。
+///
 /// ⚠ **不要在 `visible == false` 时直通 `child`、也不要换 key**
 /// （2026-10-09 九轮 · 用户报的「改卡片样式后设置页跳回顶部」的第二个根因）：
 /// `visible` 一变就**换组件类型**，内嵌页的视口跟着重建，`ListView` 的滚动位置归零
@@ -129,7 +136,8 @@ class CardFrameBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ColoredBox(
-    color: visible
+    // 铺了背景图 → 让位（全透明，露背景）；否则照旧 = 标题栏色（`visible` = false 也透明）。
+    color: visible && !appBackgroundActive(context)
         ? cardFrameBackdropColor(context)
         : const Color(0x00000000),
     child: child,

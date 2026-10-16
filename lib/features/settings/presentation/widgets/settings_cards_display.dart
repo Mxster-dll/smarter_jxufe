@@ -8,6 +8,8 @@ library;
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+import 'package:smarter_jxufe/design/app_background.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/shared/widgets/account_avatar.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
@@ -21,6 +23,8 @@ import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/features/home/domain/home_layout.dart';
 import 'package:smarter_jxufe/features/home/domain/home_sidebar_side.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
+import 'package:smarter_jxufe/features/settings/data/app_background_picker.dart';
+import 'package:smarter_jxufe/features/settings/data/app_background_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/theme_prefs.dart';
 // ⚠ 反向 import 桶文件（Dart 允许互相 import，见文件头那段口径）：本件要用桶里
 // 那个共用的 `SettingsSubLabel`。
@@ -186,6 +190,10 @@ class SettingsEffectCard extends StatelessWidget {
 /// - 深色配色 = **A 中性深灰** + 亮红强调（`lib/design/app_ladder.dart` /
 ///   `lib/design/app_theme.dart`），取值来自用户过目过的
 ///   `design_preview/dark_mode_preview.html`。
+/// - **2026-10-11 同卡再加三件**（用户 ⑥ 拍板，口径见
+///   `docs/agents/51-自定义背景与主题色.md`）：
+///   ① 主题色（五档预设，只换主色 / 强调色）；② 两张背景图（全应用 + 开屏，各带清除）；
+///   ③ 遮罩不透明度滑杆。
 class SettingsAppearanceCard extends ConsumerWidget {
   const SettingsAppearanceCard({super.key});
 
@@ -193,6 +201,7 @@ class SettingsAppearanceCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
     final store = ref.watch(themeModeStoreProvider);
+    final background = ref.watch(appBackgroundStoreProvider);
     final accent = fp(context).cardAccent;
     return Card(
       elevation: 0,
@@ -248,11 +257,17 @@ class SettingsAppearanceCard extends ConsumerWidget {
               ),
             ),
           const Divider(height: 1),
+          _accentSection(context, scheme, store),
+          const Divider(height: 1),
+          _backgroundSection(context, ref, scheme, background),
+          const Divider(height: 1),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
             child: Text(
               '深色外观为中性深灰底 + 亮红强调色，卡片、文字、分隔线会一并切换；'
-              '首次安装默认跟随系统。',
+              '首次安装默认跟随系统。主题色只换主色 / 强调色 —— '
+              '五育色、等次色、错误红、体测绿这些**语义色一律不动**'
+              '（换了会让成绩页与综测页说谎）。',
               style: TextStyle(
                 fontSize: 12,
                 height: 1.3,
@@ -263,6 +278,376 @@ class SettingsAppearanceCard extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  /// **主题色**：五档预设（校红 / 蓝 / 紫 / 石青 / 深灰），横排一行。
+  ///
+  /// 用户 2026-10-11 拍板：「只换主色 / 强调色」「只给预设色板，不允许任意取色」。
+  /// 一行摆开比五行列表好扫（与「侧栏位置」那四个方向按钮同一套排版语言）。
+  /// ⚠ 色点是**当前亮度下那一档的实际取值**（浅色 `#C3282E` / 深色 `#F2555A`），
+  /// 所以深色下点出来的圈就是用户接下来会看到的那个颜色。
+  Widget _accentSection(
+    BuildContext context,
+    ColorScheme scheme,
+    ThemeModeStore store,
+  ) {
+    final brightness = Theme.of(context).brightness;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '主题色',
+            style: TextStyle(
+              fontSize: 14.5,
+              fontWeight: FontWeight.w600,
+              color: scheme.onSurface,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            '只换主色 / 强调色（按钮、节标题竖条、卡片图标底、各种强调）。'
+            '五育色、等次色、错误红、及格 / 优秀绿是**语义色**，不会跟着变。',
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.3,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              for (final accent in ThemeAccent.values) ...[
+                if (accent != ThemeAccent.values.first) const SizedBox(width: 8),
+                Expanded(
+                  child: _accentButton(
+                    context,
+                    scheme,
+                    store,
+                    accent,
+                    brightness,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _accentButton(
+    BuildContext context,
+    ColorScheme scheme,
+    ThemeModeStore store,
+    ThemeAccent accent,
+    Brightness brightness,
+  ) {
+    final selected = store.accent == accent;
+    final swatch = accent.accentFor(brightness);
+    // 选中态照本仓「胶囊高亮」那套（`sidebarPillDecoration` 的口径）：
+    // 淡底 + 同色描边 + 加粗；未选中只留一圈发丝线。
+    return InkWell(
+      key: Key('themeAccentOption-${accent.name}'),
+      onTap: () => store.saveAccent(accent),
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.tint(context, swatch, 0.12) : null,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: selected ? swatch : AppColors.hairline(context, 0.4),
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 18,
+              height: 18,
+              decoration: BoxDecoration(color: swatch, shape: BoxShape.circle),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              accent.label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                color: selected ? swatch : scheme.onSurface,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// **背景图**：全应用一张 + 开屏一张（各带「清除」）+ 遮罩不透明度。
+  ///
+  /// 用户 2026-10-11 拍板的优先级（原话口径）：
+  /// **单独设了开屏图 → 用开屏图；开屏留空 → 跟随应用背景；
+  /// 两张都没设 → 回落到现有图书馆插画。**
+  Widget _backgroundSection(
+    BuildContext context,
+    WidgetRef ref,
+    ColorScheme scheme,
+    AppBackgroundStore store,
+  ) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '背景图',
+          style: TextStyle(
+            fontSize: 14.5,
+            fontWeight: FontWeight.w600,
+            color: scheme.onSurface,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          '图片垫在卡片下、上面盖一层可调不透明度的遮罩（浅色白 / 深色黑灰）。'
+          '卡片本身不透明，所以文字对比度与没铺背景时一致 —— 背景只在卡片缝里与'
+          '页面边缘露出来。图片只记在本机（不复制、不进仓库）。',
+          style: TextStyle(
+            fontSize: 12.5,
+            height: 1.3,
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 6),
+        _backgroundImageRow(
+          context,
+          ref,
+          scheme,
+          title: '应用背景图',
+          hint: '铺在所有页面上',
+          valueKey: const Key('appBackgroundValue'),
+          pickKey: const Key('appBackgroundPick'),
+          clearKey: const Key('appBackgroundClear'),
+          path: store.appImagePath,
+          onPick: () => _pickBackground(context, ref, splash: false),
+          onClear: () => unawaited(store.saveAppImage(null)),
+        ),
+        const Divider(height: 16),
+        _backgroundImageRow(
+          context,
+          ref,
+          scheme,
+          title: '开屏背景图',
+          hint: '留空 = 跟随应用背景；两张都留空就是现有的图书馆插画',
+          valueKey: const Key('splashBackgroundValue'),
+          pickKey: const Key('splashBackgroundPick'),
+          clearKey: const Key('splashBackgroundClear'),
+          path: store.splashImagePath,
+          onPick: () => _pickBackground(context, ref, splash: true),
+          onClear: () => unawaited(store.saveSplashImage(null)),
+        ),
+        const SizedBox(height: 6),
+        _overlayRow(context, scheme, store),
+      ],
+    ),
+  );
+
+  /// 一张图的选择行（标题 + 当前值 + 「选择图片」/「清除」）。
+  Widget _backgroundImageRow(
+    BuildContext context,
+    WidgetRef ref,
+    ColorScheme scheme, {
+    required String title,
+    required String hint,
+    required Key valueKey,
+    required Key pickKey,
+    required Key clearKey,
+    required String? path,
+    required Future<void> Function() onPick,
+    required VoidCallback onClear,
+  }) {
+    final chosen = (path ?? '').isNotEmpty;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: scheme.onSurface,
+                  ),
+                ),
+              ),
+              TextButton.icon(
+                key: pickKey,
+                onPressed: () => unawaited(onPick()),
+                icon: const Icon(Icons.image_outlined, size: 18),
+                label: Text(chosen ? '更换图片' : '选择图片'),
+              ),
+              TextButton(
+                key: clearKey,
+                // 「清除」只在真的设了图时可用（否则按了没反应，像坏了）。
+                onPressed: chosen ? onClear : null,
+                child: const Text('清除'),
+              ),
+            ],
+          ),
+          Text(
+            hint,
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.3,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            // 只显示文件名：整条本机路径又长又含用户名（隐私），要全路径可看提示。
+            chosen ? '当前：${p.basename(path!)}' : '当前：未设置',
+            key: valueKey,
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.3,
+              fontWeight: chosen ? FontWeight.w600 : FontWeight.w400,
+              color: chosen ? fp(context).cardAccent : scheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 「遮罩不透明度」那一行（滑杆 + 读数 + 恢复默认）。
+  ///
+  /// 用户 2026-10-11：「遮罩不透明度可调，深色下默认值单独一档」。
+  /// 浅色默认 85%、深色默认 88%（两个常量，见 `lib/design/app_background.dart`）；
+  /// 没动过滑杆时这里显示的是"默认"档，动过之后就是用户自己的值。
+  Widget _overlayRow(
+    BuildContext context,
+    ColorScheme scheme,
+    AppBackgroundStore store,
+  ) {
+    final brightness = Theme.of(context).brightness;
+    final value = store.overlayAlphaFor(brightness);
+    final isDefault = store.overlayAlpha == null;
+    // 一张图都没设的时候遮罩无从谈起 → 压暗并禁用（照 `_cardGapRow` 的口径：
+    // 藏起来用户会以为这功能不存在）。
+    final enabled = store.hasAnyImage;
+    final label = TextStyle(
+      fontSize: 12.5,
+      height: 1.3,
+      color: enabled ? scheme.onSurfaceVariant : scheme.outline,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '遮罩不透明度',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: enabled ? scheme.onSurface : scheme.outline,
+                  ),
+                ),
+              ),
+              Text(
+                '${(value * 100).round()}%${isDefault ? '（默认）' : ''}',
+                key: const Key('backgroundOverlaySummary'),
+                style: label,
+              ),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Text(
+            '数字越大背景图越淡（100% = 完全看不见图）。'
+            '深色下的默认档与浅色不同（更沉一点）。',
+            style: label,
+          ),
+          Slider(
+            key: const Key('backgroundOverlaySlider'),
+            value: value,
+            min: kAppBackgroundOverlayMin,
+            max: kAppBackgroundOverlayMax,
+            // `divisions` 是**段数**（35 段 → 36 个刻度），与
+            // `kAppBackgroundOverlayStep`（0.01）同口径 —— 别只改一处。
+            divisions:
+                ((kAppBackgroundOverlayMax - kAppBackgroundOverlayMin) /
+                        kAppBackgroundOverlayStep)
+                    .round(),
+            label: '${(value * 100).round()}%',
+            onChanged: enabled
+                ? (next) => unawaited(
+                    store.saveOverlayAlpha(
+                      // 滑杆自己会按 divisions 取整，这里再取一次两位小数：
+                      // 落盘文本是两位小数，免得盘上与界面差半个刻度。
+                      (next * 100).round() / 100,
+                    ),
+                  )
+                : null,
+          ),
+          Row(
+            children: [
+              Text('越往右越淡', style: label),
+              const Spacer(),
+              TextButton(
+                key: const Key('backgroundOverlayReset'),
+                onPressed: enabled
+                    ? () => unawaited(store.saveOverlayAlpha(null))
+                    : null,
+                child: const Text('恢复默认'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 选一张背景图并落盘（取消 → 什么都不做；失败 → 提示一句，绝不改已有值）。
+  Future<void> _pickBackground(
+    BuildContext context,
+    WidgetRef ref, {
+    required bool splash,
+  }) async {
+    // ⚠ 先取 messenger（`await` 之后 `context` 可能已经不能用了）。
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final picker = ref.read(appBackgroundPickerProvider);
+    final store = ref.read(appBackgroundStoreProvider);
+    String? path;
+    try {
+      path = await picker.pick();
+    } catch (error) {
+      messenger
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('选择图片失败：$error')));
+      return;
+    }
+    if (path == null) return;
+    if (splash) {
+      await store.saveSplashImage(path);
+    } else {
+      await store.saveAppImage(path);
+    }
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            splash ? '已设为开屏背景（留空则跟随应用背景）' : '已设为全应用背景',
+          ),
+        ),
+      );
   }
 }
 

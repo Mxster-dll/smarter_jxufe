@@ -15,6 +15,7 @@ import 'package:smarter_jxufe/core/navigation/page_auto_refresh.dart';
 import 'package:smarter_jxufe/core/navigation/route_history.dart';
 import 'package:smarter_jxufe/core/navigation/service_nav.dart';
 import 'package:smarter_jxufe/core/storage/hive_initializer.dart';
+import 'package:smarter_jxufe/design/app_background.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/bottom_nav_host.dart';
 import 'package:smarter_jxufe/design/window_title_bar.dart';
@@ -36,6 +37,7 @@ import 'package:smarter_jxufe/features/home_widget/data/home_widget_background.d
 import 'package:smarter_jxufe/features/home_widget/presentation/home_widget_launcher.dart';
 import 'package:smarter_jxufe/features/materials/presentation/materials_screen.dart';
 import 'package:smarter_jxufe/features/qr_login/presentation/qr_login_viewmodel.dart';
+import 'package:smarter_jxufe/features/settings/data/app_background_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/bottom_nav_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/theme_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/window_bar_prefs.dart';
@@ -227,14 +229,17 @@ void main() async {
   // 窗口标题栏的两项偏好（三键风格 / 左右互换）同样要预热：标题栏是第一帧就画的
   // chrome，异步读盘会让它先按 Windows 风格 + 右侧三键画一次再跳一下。
   // 底部导航栏的配置（哪几格 / 两颗圆钮放什么）也一样：底栏在第一帧就画。
+  // 自定义背景（2026-10-11）同理：铺了背景的用户，第二帧才读到路径就会先闪一帧纯色。
   final themeModeStore = ThemeModeStore();
   final windowBarStore = WindowBarPrefsStore();
   final bottomNavStore = BottomNavPrefsStore();
+  final backgroundStore = AppBackgroundStore();
   try {
     await HiveInitializer.init();
     await themeModeStore.ensureLoaded();
     await windowBarStore.ensureLoaded();
     await bottomNavStore.ensureLoaded();
+    await backgroundStore.ensureLoaded();
   } catch (_) {}
 
   runApp(
@@ -243,6 +248,7 @@ void main() async {
         themeModeStoreProvider.overrideWith((ref) => themeModeStore),
         windowBarPrefsProvider.overrideWith((ref) => windowBarStore),
         bottomNavPrefsProvider.overrideWith((ref) => bottomNavStore),
+        appBackgroundStoreProvider.overrideWith((ref) => backgroundStore),
       ],
       // `WindowSizeKeeper`：记住上次的窗口大小（用户 2026-10-10）。它挂在根上是为了
       // 收 `didChangeMetrics`（窗口尺寸一变就落盘），`restore()` 则在首帧之后把上次
@@ -297,7 +303,21 @@ class SmarterJxUFE extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     // 用户选定的外观模式（跟随系统 / 浅色 / 深色），存在 Hive，已在 main() 预热。
-    final themeMode = ref.watch(themeModeStoreProvider).mode;
+    final themeStore = ref.watch(themeModeStoreProvider);
+    final themeMode = themeStore.mode;
+    // 主题强调色（2026-10-11 · 用户 ⑥：只给五档预设）：派生仍走
+    // `ColorScheme.fromSeed`，只是换了种子 + 覆写 primary —— **语义色一个都不动**。
+    // 默认档（校红）走的是 `appLightTheme` / `appDarkTheme` 这两个常量，逐值不变。
+    final accent = themeStore.accent;
+    // 自定义背景（2026-10-11 · 用户 ⑥）。**铺了图才**给主题套透明页面底补丁：
+    // `Scaffold` 否则会用自己的不透明底色把背景层整个盖住；没铺图时一个字段都不改，
+    // 与改造前逐像素一致（守卫见 `test/app_background_test.dart`）。
+    final background = ref.watch(appBackgroundStoreProvider);
+    final overlayAlpha = background.overlayAlphaFor(
+      Theme.of(context).brightness,
+    );
+    final lightTheme = appLightThemeOf(accent);
+    final darkTheme = appDarkThemeOf(accent);
     // 顶部「路由历史」的两个动作（前进 / 后退）：组装根把缝和账本接起来 ——
     // 缝只喊钩子（core 里不互相 import），回放走无 context 的 `openServiceScreenById`。
     _installRouteHistory(ref);
@@ -312,8 +332,13 @@ class SmarterJxUFE extends ConsumerWidget {
       debugShowCheckedModeBanner: false,
       title: '智慧er江财',
       // 浅色 = 改动前逐值不变；深色 = A 中性深灰 + 亮红（用户 2026-09-16 拍板）。
-      theme: appLightTheme,
-      darkTheme: appDarkTheme,
+      // 用户换过主题色（2026-10-11）时按所选档位派生，默认档仍是上面那两个常量。
+      theme: background.hasAppImage
+          ? appThemeWithTransparentScaffold(lightTheme)
+          : lightTheme,
+      darkTheme: background.hasAppImage
+          ? appThemeWithTransparentScaffold(darkTheme)
+          : darkTheme,
       themeMode: themeMode,
       // AI 助手的全局悬浮球：必须挂在 builder 上（浮在 Navigator 之上，
       // 页面切换不会把它一起销毁）。开关在「设置 → AI 助手」。
@@ -324,9 +349,17 @@ class SmarterJxUFE extends ConsumerWidget {
       //
       // `BottomNavHost` 同理（2026-10-11 移动端底部导航栏）：窄屏时把悬浮胶囊叠在
       // **所有页面之上**，并把 controller 经 `BottomNavScope` 递给页面（高亮靠声明）。
+      //
+      // `AppBackgroundLayer`（2026-10-11 全应用背景图）挂在 `AppWindowChrome` 的
+      // **内容区**里，不是最外层 —— 顶部那条自绘标题栏是它的**兄弟**，所以背景图
+      // 铺不到标题栏上（§43 的几何上报与"顶栏与侧栏视觉连续"都不受影响）。
       builder: (context, child) => AppWindowChrome(
-        child: BottomNavHost(
-          child: AiFloatingBallHost(child: child ?? const SizedBox.shrink()),
+        child: AppBackgroundLayer(
+          imagePath: background.appImagePath,
+          overlayAlpha: overlayAlpha,
+          child: BottomNavHost(
+            child: AiFloatingBallHost(child: child ?? const SizedBox.shrink()),
+          ),
         ),
       ),
       home: const SplashScreen(),

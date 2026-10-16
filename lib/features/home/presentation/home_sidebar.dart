@@ -43,6 +43,7 @@ library;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import 'package:smarter_jxufe/design/app_background.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/card_frame.dart';
@@ -1265,9 +1266,16 @@ class _HomeSidebarState extends State<HomeSidebar>
     final scheme = Theme.of(context).colorScheme;
     // 通栏 = `surfaceContainerLow`（原口径，逐像素不变）；
     // 卡片 = 「卡片色」（浅色纯白 / 深色 `#1A1A1A`，见 [card] 的说明）。
+    //
+    // ⚠ **铺了全应用背景图时，通栏那档要让位**（2026-10-11）：这一栏否则是一整块
+    // 不透明的 `surfaceContainerLow`，背景图中线被它从中间截断（右栏是页面底、已经让过位）。
+    // 让位之后它变成透明 —— 露出来的是背景图 + 遮罩，与右栏同一片底。
+    // **卡片那档一个字不改**（卡片必须不透明：卡片色 / 文字对比度是冻结的）。
     final background = widget.card
         ? appCardColorOf(scheme)
-        : scheme.surfaceContainerLow;
+        : (appBackgroundActive(context)
+              ? Colors.transparent
+              : scheme.surfaceContainerLow);
     // ⚠ **收起态不是另一棵子树**（2026-10-09 十一轮 · 用户：「侧边栏折叠也要显示图标，
     // 只是不显示每一项的文本了，高亮什么的照旧」）：原来是「窄轨 = 只有一枚按钮」，
     // 现在收起只是**宽度变窄 + 所有文本不画**，列表 / 分组 / 底部固定区 / 选中胶囊
