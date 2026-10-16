@@ -85,8 +85,26 @@ class WindowTitleBarActions extends ChangeNotifier {
   /// 延后通知：`dispose` 阶段先把通知压住，结束后补发（排在当前同步调用栈之后）。
   bool _deferNotify = false;
 
+  /// 已经 `dispose()` 过（2026-10-16 加 —— 修一条真机 / 测试都会踩的断言）。
+  ///
+  /// ⚠ 病灶：[clear] 会 `scheduleMicrotask(_notify)` 把通知补发到**当前调用栈之后**。
+  /// 而它最常见的调用点就是**页面 dispose**（`_HomeScreenState.dispose`）——
+  /// 紧接着整个 `ProviderScope` / 应用也可能被销毁，于是这条微任务醒来时
+  /// `notifyListeners()` 打在**已经 dispose 的 notifier** 上：
+  /// `A WindowTitleBarActions was used after being disposed`（debug 断言，
+  /// 见 `home_sidebar_side_live_test.dart` 里那段「HEAD 上也红」的记录）。
+  ///
+  /// 修法就是这一行自守：dispose 之后一切通知静默丢弃 —— 那时已经没有人听了。
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
   void _notify() {
-    if (_deferNotify) return;
+    if (_deferNotify || _disposed) return;
     notifyListeners();
   }
 }
