@@ -151,11 +151,17 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
                       label: '计费方式',
                       value: account.payStyleLabel,
                     ),
-                    if (account.expireAt != null)
+                    if (account.expireAt != null || account.startAt != null)
                       networkInfoRow(
                         context,
-                        label: '失效日期',
-                        value: networkFormatDate(account.expireAt),
+                        // ⚠ 术语与小程序 / 学校 `/dashboard` 对齐：「计费周期」，
+                        // 并且**起 ~ 止一起显示**（用户 2026-10-11 拍板，见 ⑦ 的 7.2）。
+                        // 唯一出处 = `kNetFeeCycleLabel`。
+                        label: kNetFeeCycleLabel,
+                        value: netFeeCycleText(
+                          startAt: account.startAt,
+                          expireAt: account.expireAt,
+                        ),
                       ),
                   ],
                 ),

@@ -107,11 +107,17 @@ class _NetworkProfileScreenState extends ConsumerState<NetworkProfileScreen> {
                             label: '当前套餐',
                             value: account.planName,
                           ),
-                          if (account.expireAt != null)
+                          if (account.expireAt != null ||
+                              account.startAt != null)
                             networkInfoRow(
                               context,
-                              label: '失效日期',
-                              value: networkFormatDate(account.expireAt),
+                              // 术语 = 「计费周期」（小程序 / 学校 `/dashboard` 口径），
+                              // 起 ~ 止一起显示。见 ⑦ 的 7.2 与 `net_fee_alert.dart`。
+                              label: kNetFeeCycleLabel,
+                              value: netFeeCycleText(
+                                startAt: account.startAt,
+                                expireAt: account.expireAt,
+                              ),
                             ),
                           networkInfoRow(
                             context,

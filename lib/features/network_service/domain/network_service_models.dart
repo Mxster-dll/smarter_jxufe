@@ -70,9 +70,14 @@ class NetworkAccount {
   /// 账号是否正常（`useFlag == 1`；0 = 停机）。
   final bool active;
 
+  /// 计费周期起（`startDate`）。
   final DateTime? startAt;
 
-  /// 账号失效日期（`stopDate`）。
+  /// 计费周期止（`stopDate`；**零点** = 周期最后一天）。
+  ///
+  /// ⚠ 界面术语统一叫「计费周期」（学校 `/dashboard` 与小程序口径）——
+  /// 本仓从前用过一个以「失」字开头的旧名，⑦ 起**全仓统一**（守卫盯着 `lib/`）。
+  /// 所有套餐都是 **30 个日历日** → 到期日逐月漂移，别用「每月 X 号」的心智模型。
   final DateTime? expireAt;
 
   /// 已绑定设备 MAC（分号分隔）。

@@ -48,6 +48,31 @@ String networkFormatDate(DateTime? date) {
   return '${date.year}-${two(date.month)}-${two(date.day)}';
 }
 
+/// 计费周期这个字段的**唯一叫法**（2026-10-11 · ⑦ 的 7.2）。
+///
+/// 学校 `/dashboard` 页面上的标签就是「计费周期：」（小程序同页照抄）；本仓从前用过
+/// 另一个名字（「失」字开头那个），用户在两处找不到同一个东西 —— ⑦ 已拍板**统一**，
+/// 旧名一个字符都不许再出现在 `lib/` 里（守卫盯着）。
+///
+/// ⚠ 住在本模块（而不是预警模块）是**依赖方向**的要求：预警要显示它，但
+/// 网络服务不许反过来 import 预警（那会造出一条 feature 双向依赖环，
+/// `test/core_conventions_test.dart` 的棘轮钉着）。
+const String kNetFeeCycleLabel = '计费周期';
+
+/// 计费周期文案：**起 ~ 止**（`2026-09-13 ~ 2027-02-27`）。
+///
+/// 缺一头就写一头（「自 X 起」/「至 Y」），两头都缺给空串 —— 由调用方写原因，
+/// **不许留白也不许猜**。所有套餐都是 30 个日历日 → 到期日逐月漂移，
+/// 所以任何「每月 X 号」的说法都是错的（⑦ 的硬约束）。
+String netFeeCycleText({DateTime? startAt, DateTime? expireAt}) {
+  final start = networkFormatDate(startAt);
+  final end = networkFormatDate(expireAt);
+  if (start.isEmpty && end.isEmpty) return '';
+  if (start.isEmpty) return '至 $end';
+  if (end.isEmpty) return '自 $start 起';
+  return '$start ~ $end';
+}
+
 /// `yyyy-MM-dd HH:mm`。
 String networkFormatDateTime(DateTime? date) {
   if (date == null) return '';
