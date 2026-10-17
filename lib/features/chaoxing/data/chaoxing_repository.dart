@@ -37,6 +37,7 @@ import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_co
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course_progress.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_paper.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_submit.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 
 /// 取票端口 —— `AuthRepository.getServiceRedirectUrl` 的形状。
@@ -463,6 +464,44 @@ class ChaoxingRepository {
         return await _sign.detailOf(await _session(force: true), sign);
       }
       return await _sign.detailOf(fresh, sign);
+    }
+  }
+
+  /// **提交 / 暂存作业**（2026-10-17 起本模块**唯一**的写操作）。
+  ///
+  /// ⚠ 只有「会话失效」会重换一次票再试（那一次没有真的提交成功）；
+  /// **其它任何错误一律不重试** —— 提交不能自动重试，否则可能重复提交。
+  /// ⚠ 调用方必须已经过**用户确认**（界面守卫钉着：未确认不许调到这里）。
+  Future<ChaoxingWorkSubmitResult> submitWork({
+    required ChaoxingWorkSubmitRequest request,
+    required String referer,
+  }) async {
+    try {
+      final session = await _session();
+      try {
+        return await _mooc.submitWork(
+          session,
+          request: request,
+          referer: referer,
+        );
+      } on ChaoxingSessionExpiredException {
+        final fresh = await _session();
+        if (identical(fresh, session)) {
+          return await _mooc.submitWork(
+            await _session(force: true),
+            request: request,
+            referer: referer,
+          );
+        }
+        return await _mooc.submitWork(
+          fresh,
+          request: request,
+          referer: referer,
+        );
+      }
+    } on ChaoxingChallengedException {
+      _challengedAt = _now();
+      rethrow;
     }
   }
 

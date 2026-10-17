@@ -43,6 +43,7 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_paper.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_submit.dart';
 
 String fixture(String name) => File('test/fixtures/$name').readAsStringSync();
 
@@ -390,7 +391,7 @@ void main() {
     test('★ 作业门控判定（/work/isExpire）：status 决定能不能做，standardEnc 只在能做时给', () {
       // 能做：status=0 且带 standardEnc
       final open = parseChaoxingWorkGate({
-        'standardEnc': 'a' * 32,
+        'standardEnc': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
         'finishStandard': 0,
         'notShowLastAnswer': 0,
         'status': 0,
@@ -410,7 +411,7 @@ void main() {
       expect(blocked.blockedMessage, contains('章节任务点未完成 60%'));
 
       // 字符串型 status 与脏数据都要认（原页面 JS 就是拿 "0"/"1" 比的）
-      expect(parseChaoxingWorkGate({'status': '0', 'standardEnc': 'b' * 32}).open, isTrue);
+      expect(parseChaoxingWorkGate({'status': '0', 'standardEnc': 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'}).open, isTrue);
       expect(parseChaoxingWorkGate('不是 JSON').open, isFalse);
       expect(parseChaoxingWorkGate(null).open, isFalse);
       // status=0 但没有 standardEnc = 打不开（硬打只会拿到门控页）
@@ -787,6 +788,149 @@ void main() {
       final onlyUnknown = chaoxingStudyCardFromJson('x', json: {'foo': 1})!;
       expect(onlyUnknown.metrics.single.label, 'foo');
       expect(onlyUnknown.metrics.single.raw, isTrue);
+    });
+
+    test('★ 提交请求构建（§12.9 抓包口径）：token=enc_work / 逐题字段 / saveStatus', () {
+      const fields = {
+        'courseId': '100000002',
+        'classId': '200000002',
+        'cpi': '900000001',
+        'workRelationId': '56891569',
+        'workAnswerId': '55614573',
+        'standardEnc': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        'enc_work': 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+        'totalQuestionNum': 'cccccccccccccccccccccccccccccccc',
+        'knowledgeid': '0',
+        'jobid': '',
+        'pyFlag': '',
+        'workTimesEnc': '',
+        'randomOptions': 'false',
+        'answertype111': '4',
+        'answertype222': '4',
+      };
+      const answers = [
+        ChaoxingWorkAnswer(questionId: '111', type: '4', text: '第一题答案'),
+        ChaoxingWorkAnswer(questionId: '222', type: '4', text: ''),
+        // 已有 HTML 的（学习通回填的富文本）原样保留
+        ChaoxingWorkAnswer(questionId: '333', type: '4', text: '<p>已经带标签</p>'),
+      ];
+
+      final draft = buildChaoxingWorkSubmitRequest(
+        formFields: fields,
+        answers: answers,
+        draft: true,
+      );
+      // ① 暂存：端点 = …New，saveStatus=1
+      expect(draft.path, '/mooc-ans/work/addStudentWorkNew');
+      expect(draft.query['saveStatus'], '1');
+      // ② 提交：端点 = …NewWeb，saveStatus=0
+      final submit = buildChaoxingWorkSubmitRequest(
+        formFields: fields,
+        answers: answers,
+        draft: false,
+      );
+      expect(submit.path, '/mooc-ans/work/addStudentWorkNewWeb');
+      expect(submit.query['saveStatus'], '0');
+
+      // ③ token 必须 = enc_work（页面里没有 #token 字段，这是抓包才发现的）
+      expect(submit.query['token'], 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb');
+      expect(submit.query['_classId'], '200000002');
+      expect(submit.query['courseid'], '100000002');
+      expect(submit.query['totalQuestionNum'], 'cccccccccccccccccccccccccccccccc');
+      expect(submit.query['version'], '1');
+      expect(submit.query['wMicroNodeId'], '0');
+
+      // ④ 请求体：隐藏域原样 + 逐题字段 + answerwqbid（题目 id 逗号分隔、结尾带逗号）
+      expect(submit.body['courseId'], '100000002');
+      expect(submit.body['enc_work'], 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb');
+      expect(submit.body['standardEnc'], 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+      expect(submit.body['answerwqbid'], '111,222,333,');
+      expect(submit.body['answertype111'], '4');
+      expect(submit.body['answer111'], '<p>第一题答案</p>');
+      expect(submit.body['answer222'], '', reason: '空答案也要发（清空作答）');
+      expect(submit.body['answer333'], '<p>已经带标签</p>', reason: '已是 HTML 的原样保留');
+      // ⑤ URL 拼接顺序稳定（便于排错与守卫）
+      expect(submit.urlPath.startsWith('/mooc-ans/work/addStudentWorkNewWeb?_classId='), isTrue);
+      expect(submit.urlPath.contains('&saveStatus=0&version=1'), isTrue);
+
+      // ⑥ HTML 转义（不破坏结构）
+      expect(
+        const ChaoxingWorkAnswer(questionId: 'x', text: 'a<b>c&d').html,
+        '<p>a&lt;b&gt;c&amp;d</p>',
+      );
+      expect(const ChaoxingWorkAnswer(questionId: 'x', text: '  ').html, isEmpty);
+    });
+
+    test('★ 提交结果解析：只有 msg=success! 才算成功（不知道绝不等于成功）', () {
+      final ok = ChaoxingWorkSubmitResult.fromJson(
+        {
+          'msg': 'success!',
+          'stuStatus': 3,
+          'backUrl': '',
+          'url': '/mooc-ans/mooc2/work/list?courseId=1',
+        },
+        draft: false,
+      );
+      expect(ok.ok, isTrue);
+      expect(ok.stuStatus, 3);
+      expect(ok.redirectUrl, contains('/mooc-ans/mooc2/work/list'));
+      expect(ok.display, contains('提交成功'));
+
+      final draftOk = ChaoxingWorkSubmitResult.fromJson(
+        {'msg': 'success', 'stuStatus': 0},
+        draft: true,
+      );
+      expect(draftOk.ok, isTrue, reason: '不带感叹号的 success 也认');
+      expect(draftOk.display, contains('暂存'));
+
+      final fail = ChaoxingWorkSubmitResult.fromJson(
+        {'msg': '提交次数已用完', 'stuStatus': 0},
+        draft: false,
+      );
+      expect(fail.ok, isFalse);
+      expect(fail.display, contains('提交次数已用完'), reason: '学习通原话优先');
+
+      // 非 JSON / 缺 msg → 失败（绝不把「不知道」当成功）
+      expect(ChaoxingWorkSubmitResult.fromJson('<html>', draft: false).ok, isFalse);
+      expect(ChaoxingWorkSubmitResult.fromJson({'x': 1}, draft: false).ok, isFalse);
+      expect(
+        ChaoxingWorkSubmitResult.fromJson({'x': 1}, draft: false).display,
+        contains('没有明确回复'),
+      );
+    });
+
+    test('★ 做题页解析补「提交表单字段」（<form id=form1> 的 25 个隐藏域）', () {
+      const html = '''
+        <form action="addStudentWorkNewWeb?_classId=200000002&courseid=100000002&token=bbb&totalQuestionNum=ccc&wMicroNodeId=0"
+              method="post" name="form1" id="form1">
+          <input type="hidden" name="courseId" value="100000002" />
+          <input type="hidden" name="classId" value="200000002" />
+          <input type="hidden" name="cpi" value="900000001" />
+          <input type="hidden" name="workRelationId" value="56891569" />
+          <input type="hidden" name="workAnswerId" value="55614573" />
+          <input type="hidden" name="standardEnc" value="${'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}" />
+          <input type="hidden" name="enc_work" value="${'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'}" />
+          <input type="hidden" name="totalQuestionNum" value="${'cccccccccccccccccccccccccccccccc'}" />
+          <input type="hidden" name="answertype111" value="4" />
+          <div class="TiMu" data="111">
+            <div class="Zy_TItle"><div class="fontLabel"><p>题干</p></div></div>
+            <ul class="Zy_ulTk"><li><textarea id="answer111"></textarea></li></ul>
+          </div>
+        </form>''';
+      final paper = parseChaoxingWorkPaper(html);
+      expect(paper.formFields.length, 9);
+      expect(paper.formFields['workRelationId'], '56891569');
+      expect(paper.formFields['enc_work'], 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb');
+      expect(paper.formFields['answertype111'], '4');
+      expect(paper.canBuildSubmission, isTrue);
+      // 只记页面原样的 action（两个写端点的字面量只许出现在 domain 的构建函数里）
+      expect(paper.answerUrlSubmit, contains('addStudentWorkNewWeb'));
+      expect(paper.answerUrlSubmit, contains('token='));
+      // 缺表单 → 不许提交
+      final noForm = parseChaoxingWorkPaper(
+        '<div class="TiMu" data="1"><h3 class="mark_name"><p>题</p></h3></div>',
+      );
+      expect(noForm.canBuildSubmission, isFalse);
     });
 
     test('按 courseId 查课程名：查不到给空串（详情里不回显裸 id）', () {
@@ -2135,6 +2279,26 @@ class _FakeRepository implements ChaoxingRepository {
   Future<ChaoxingCourseStudy> courseStudy(ChaoxingCourse course) async {
     courseStudyCalls++;
     return ChaoxingCourseStudy(courseId: course.courseId);
+  }
+
+  /// 作业提交 / 暂存（**唯一写操作**）：测试里只记账，不发网络。
+  int submitCalls = 0;
+  ChaoxingWorkSubmitRequest? lastSubmitRequest;
+  bool submitOk = true;
+
+  @override
+  Future<ChaoxingWorkSubmitResult> submitWork({
+    required ChaoxingWorkSubmitRequest request,
+    required String referer,
+  }) async {
+    submitCalls++;
+    lastSubmitRequest = request;
+    return ChaoxingWorkSubmitResult(
+      ok: submitOk,
+      message: submitOk ? 'success!' : '提交次数已用完',
+      stuStatus: submitOk ? 3 : 0,
+      draft: request.draft,
+    );
   }
 
   /// 作业题目：「查看题目」按需取（1~2 请求/份）—— 测试里给一张空卷，只记账调用次数。

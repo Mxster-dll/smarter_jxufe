@@ -22,6 +22,7 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course_progress.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_paper.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_submit.dart';
 
 /// 课程 / 作业远端数据源。
 class ChaoxingMoocRemoteDataSource {
@@ -169,6 +170,34 @@ class ChaoxingMoocRemoteDataSource {
       );
     }
     return works;
+  }
+
+  /// **提交 / 暂存作业**（2026-10-17 · 本模块**唯一**的写操作，抓包实证见接口档 §12.9）。
+  ///
+  /// ⚠ 两个端点**只允许这两个**（源码守卫钉着；字面量唯一出处 =
+  /// `domain/chaoxing_work_submit.dart` 的 `buildChaoxingWorkSubmitRequest`）：
+  /// - `draft: true` → 暂存端点（`saveStatus=1`，**不改变作业状态、可反复跑**）
+  /// - `draft: false` → 提交端点（`saveStatus=0`，**不可撤回**）
+  ///
+  /// 请求体 = 做题页 `<form id="form1">` 的隐藏域 + 每题作答（见
+  /// `buildChaoxingWorkSubmitRequest`）。成功后学习通回 `{"msg":"success!","stuStatus":3,…}`。
+  ///
+  /// ⚠ **不重试**：非会话类错误一律原样抛出 —— 提交不能自动重试（可能重复提交）。
+  Future<ChaoxingWorkSubmitResult> submitWork(
+    ChaoxingSession session, {
+    required ChaoxingWorkSubmitRequest request,
+    required String referer,
+  }) async {
+    final response = await _http.post(
+      'https://${ChaoxingEndpoints.moocHost}${request.urlPath}',
+      jar: session.jar,
+      form: request.body,
+      referer: referer,
+      throttle: true,
+    );
+    final body = _body(response);
+    ChaoxingHttpClient.ensureUsable(response, body);
+    return ChaoxingWorkSubmitResult.fromJson(_tryJson(body), draft: request.draft);
   }
 
   /// 课程页的**学习记录**（**1 + 4 个请求**；2026-10-17 二轮：改成取真数据）。
@@ -464,7 +493,19 @@ class ChaoxingMoocRemoteDataSource {
         '多半是门控页或页面结构变了；本次查看作废',
       );
     }
-    return paper;
+    // 记下做题页 URL：提交时要当 Referer（抓包实测原页面就是这么发的）。
+    return ChaoxingWorkPaper(
+      title: paper.title,
+      scoreText: paper.scoreText,
+      questions: paper.questions,
+      attachments: paper.attachments,
+      gate: paper.gate,
+      formFields: paper.formFields,
+      answerUrlDraft: paper.answerUrlDraft,
+      answerUrlSubmit: paper.answerUrlSubmit,
+      pageUrl: 'https://${ChaoxingEndpoints.moocHost}'
+          '${ChaoxingEndpoints.moocWorkPaperPath}?$rawQuery',
+    );
   }
 
   /// 尽力解析 JSON（不是 JSON 就返回 null，由调用方按「不能做」处理）。

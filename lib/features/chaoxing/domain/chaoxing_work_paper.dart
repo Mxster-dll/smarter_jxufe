@@ -98,7 +98,7 @@ class ChaoxingWorkQuestion {
   String get stemText => stems.join('\n');
 }
 
-/// 做题页的解析结果（题目 + 附件 + 门控）。
+/// 做题页的解析结果（题目 + 附件 + 门控 + **提交表单字段**）。
 class ChaoxingWorkPaper {
   const ChaoxingWorkPaper({
     this.title = '',
@@ -106,6 +106,10 @@ class ChaoxingWorkPaper {
     this.questions = const [],
     this.attachments = const [],
     this.gate = const ChaoxingWorkGate(),
+    this.formFields = const {},
+    this.answerUrlDraft = '',
+    this.answerUrlSubmit = '',
+    this.pageUrl = '',
   });
 
   /// 页面顶部那行（如 `一. 简答题（共1题，100分）`）。
@@ -123,11 +127,35 @@ class ChaoxingWorkPaper {
   /// 「能不能做」的判定（[ChaoxingWorkGate.open] 为假时下面几项必然为空）。
   final ChaoxingWorkGate gate;
 
+  /// **提交表单的隐藏域**（`<form id="form1">` 里的 `input[name]`，实测 25 个）。
+  ///
+  /// 提交时**原样序列化**进请求体（`$("#form1").serialize()` 的口径）：
+  /// `courseId / classId / cpi / workRelationId / workAnswerId / knowledgeid / jobid /
+  /// standardEnc / enc_work / totalQuestionNum / enc / openc / isdisplaytable / mooc /
+  /// randomOptions / fullScore / workLibraryId / oldWorkId / isAccessibleCustomFid /
+  /// pyFlag / workTimesEnc / blankobj / answerwqbid …`
+  final Map<String, String> formFields;
+
+  /// 「暂存」用的地址（留档；真正发出去的路径由提交 domain 决定）。
+  final String answerUrlDraft;
+
+  /// 做题页表单原样的 action（留档；真正发出去的路径由提交 domain 决定）。
+  final String answerUrlSubmit;
+
+  /// 做题页本身的 URL（提交时当 `Referer` 用 —— 抓包实测原页面就是这么发的）。
+  final String pageUrl;
+
   int get questionCount => questions.length;
 
   int get answeredCount => questions.where((q) => q.answered).length;
 
   bool get hasQuestions => questions.isNotEmpty;
+
+  /// 提交表单字段够不够（不够就**不许**提交，界面要说明）。
+  bool get canBuildSubmission =>
+      formFields.isNotEmpty &&
+      formFields['workRelationId'] != null &&
+      formFields['enc_work'] != null;
 
   /// 门控了的空卷（`workPaper` 在 `isExpire` 判定不通过时返回它）。
   factory ChaoxingWorkPaper.blocked(ChaoxingWorkGate gate) =>

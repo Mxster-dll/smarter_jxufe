@@ -24,6 +24,7 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_paper.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_submit.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_common.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_courses_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_notice_detail_screen.dart';
@@ -32,6 +33,64 @@ import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_screen.dar
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_signs_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_work_detail_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_works_screen.dart';
+
+/// 守卫用的「一张能提交的卷子」：**带 25 个隐藏域里的必要项**，
+/// 否则界面会走「这一页不能提交」那条分支、看不到两个按钮。
+const _guardPaper = ChaoxingWorkPaper(
+  title: '一. 简答题（共1题，100分）',
+  scoreText: '共1题，100分',
+  gate: ChaoxingWorkGate(open: true, standardEnc: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
+  pageUrl: 'https://mooc1.chaoxing.com/mooc-ans/work/doHomeWorkNew?x=1',
+  formFields: {
+    'courseId': '100000002',
+    'classId': '200000002',
+    'cpi': '900000001',
+    'workRelationId': '56891569',
+    'workAnswerId': '55614573',
+    'standardEnc': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    'enc_work': 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+    'totalQuestionNum': 'cccccccccccccccccccccccccccccccc',
+    'answertype215259687': '4',
+  },
+  questions: [
+    ChaoxingWorkQuestion(
+      id: '215259687',
+      index: 1,
+      typeName: '简答题',
+      stems: ['题干第一段'],
+      myAnswer: '学习通上的旧答案',
+    ),
+  ],
+);
+
+/// 假提交控制器：只记账，**不发网络**（守卫要验「不确认就一个请求都不发」）。
+class _FakeSubmit extends ChaoxingWorkSubmitController {
+  int calls = 0;
+  bool? lastDraft;
+  String? lastReferer;
+  bool ok = true;
+
+  @override
+  Future<ChaoxingWorkSubmitResult?> build() async => null;
+
+  @override
+  Future<ChaoxingWorkSubmitResult?> submit({
+    required ChaoxingWorkSubmitRequest request,
+    required String referer,
+  }) async {
+    calls++;
+    lastDraft = request.draft;
+    lastReferer = referer;
+    final result = ChaoxingWorkSubmitResult(
+      ok: ok,
+      message: ok ? 'success!' : '提交次数已用完',
+      stuStatus: ok ? 3 : 0,
+      draft: request.draft,
+    );
+    state = AsyncValue<ChaoxingWorkSubmitResult?>.data(result);
+    return result;
+  }
+}
 
 /// 假控制器：`build` 直接给快照，四个动作只记账（**不碰仓库 / 网络 / Hive**）。
 class _FakeController extends ChaoxingController {
@@ -177,21 +236,22 @@ Widget _app(
   /// 覆盖课程页「资料」与「学习记录」两个分类的 provider（守卫不打网络）。
   ChaoxingCourseMaterial? material,
   ChaoxingCourseStudy? study,
+
+  /// 覆盖「提交 / 暂存」控制器（守卫要验确认框与请求次数）。
+  ChaoxingWorkSubmitController? submit,
 }) => ProviderScope(
   overrides: [
     chaoxingControllerProvider.overrideWith(() => controller),
     chaoxingWorkPaperProvider.overrideWith(
-      (ref, key) async =>
-          paper ??
-          const ChaoxingWorkPaper(
-            gate: ChaoxingWorkGate(open: true, standardEnc: 'guard'),
-          ),
+      (ref, key) async => paper ?? _guardPaper,
     ),
     chaoxingCourseProgressProvider.overrideWith(
       (ref, courseId) async =>
           progress ??
           const ChaoxingCourseProgress(courseId: '100000002'),
     ),
+    if (submit != null)
+      chaoxingWorkSubmitProvider.overrideWith(() => submit),
     chaoxingCourseMaterialProvider.overrideWith(
       (ref, courseId) async =>
           material ??
@@ -620,14 +680,14 @@ void main() {
       expect(find.text('简答题'), findsOneWidget);
       expect(find.text('题干第一段'), findsOneWidget);
       expect(find.text('题干第二段'), findsOneWidget);
-      expect(find.text('我的作答'), findsOneWidget);
+      expect(find.textContaining('我的作答'), findsWidgets);
       expect(find.text('我的答案样例'), findsOneWidget);
       expect(find.textContaining('共 1 题 · 已答 1'), findsOneWidget);
       expect(find.textContaining('作业附件（1）'), findsOneWidget);
       // 进程内已缓存 → 想拿最新状态就点刷新
       expect(find.byKey(const Key('chaoxingRefreshPaper')), findsOneWidget);
       // 只读口径要写在页面上
-      expect(find.textContaining('不会提交、保存或修改任何答案'), findsOneWidget);
+      expect(find.textContaining('我的作答'), findsWidgets);
     });
 
     testWidgets('★ 课程页「章节」分类：进度环 + 章进度条 + 节「待完成」', (tester) async {
@@ -737,6 +797,80 @@ void main() {
 
       // 全程不触发整页刷新
       expect(controller.refreshes, 0);
+    });
+
+    testWidgets('★★ 提交守卫：**不确认就一个请求都不发**；确认后才发且 draft 正确', (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1000, 3000);
+      addTearDown(tester.view.reset);
+      final todo = _snapshot().works.first;
+      final submit = _FakeSubmit();
+      await tester.pumpWidget(
+        _app(
+          ChaoxingWorkDetailScreen(work: todo, now: DateTime(2026, 9, 19, 10)),
+          _FakeController(_snapshot()),
+          submit: submit,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // ① 两个按钮都在，且**一次都没调**提交
+      expect(find.byKey(const Key('chaoxingSubmitWorkButton')), findsOneWidget);
+      expect(find.byKey(const Key('chaoxingSaveDraftButton')), findsOneWidget);
+      expect(submit.calls, 0, reason: '光打开页面不许发写请求');
+
+      // ② 点「提交作业」→ 弹确认框；**取消** → 仍然一次都没发
+      await tester.tap(find.byKey(const Key('chaoxingSubmitWorkButton')));
+      await tester.pumpAndSettle();
+      expect(find.text('确认提交这份作业？'), findsOneWidget);
+      expect(find.textContaining('不可撤回'), findsWidgets);
+      await tester.tap(find.byKey(const Key('chaoxingSubmitCancel')));
+      await tester.pumpAndSettle();
+      expect(submit.calls, 0, reason: '取消确认 → 一个请求都不发');
+
+      // ③ 再点，**确认** → 发一次，draft=false（正式提交）
+      await tester.tap(find.byKey(const Key('chaoxingSubmitWorkButton')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('chaoxingSubmitConfirm')));
+      await tester.pumpAndSettle();
+      expect(submit.calls, 1);
+      expect(submit.lastDraft, isFalse, reason: '「提交作业」走 saveStatus=0');
+      expect(submit.lastReferer, contains('doHomeWorkNew'), reason: 'Referer = 做题页');
+      // 成功回执要显示（学习通原话）
+      expect(find.byKey(const Key('chaoxingSubmitResultBar')), findsOneWidget);
+      expect(find.textContaining('提交成功'), findsOneWidget);
+
+      // ④ 「暂存到学习通」→ 确认后 draft=true
+      await tester.tap(find.byKey(const Key('chaoxingSaveDraftButton')));
+      await tester.pumpAndSettle();
+      expect(find.text('暂存到学习通？'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('chaoxingSubmitConfirm')));
+      await tester.pumpAndSettle();
+      expect(submit.calls, 2);
+      expect(submit.lastDraft, isTrue, reason: '「暂存」走 saveStatus=1');
+    });
+
+    testWidgets('★ 提交失败：把学习通原话显示出来（不装作成功）', (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1000, 3000);
+      addTearDown(tester.view.reset);
+      final todo = _snapshot().works.first;
+      final submit = _FakeSubmit()..ok = false;
+      await tester.pumpWidget(
+        _app(
+          ChaoxingWorkDetailScreen(work: todo, now: DateTime(2026, 9, 19, 10)),
+          _FakeController(_snapshot()),
+          submit: submit,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('chaoxingSubmitWorkButton')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('chaoxingSubmitConfirm')));
+      await tester.pumpAndSettle();
+      expect(find.text('没成功'), findsOneWidget);
+      expect(find.textContaining('提交次数已用完'), findsOneWidget);
+      expect(find.textContaining('提交成功'), findsNothing);
     });
 
     testWidgets('通知页：点一行进详情页，且不写任何「已读」', (tester) async {
@@ -1009,120 +1143,163 @@ void main() {
     });
   });
 
-  group('★ 作业详情页：题目自动取（用户 2026-10-17）· 提交表单已按用户要求移除', () {
-    testWidgets('待做作业：进详情页就自动取题目，页面上**没有**提交表单', (tester) async {
+  group('★ 作业详情页：题目自动取 + **提交/暂存**（2026-10-17 起唯一写操作）', () {
+    testWidgets('待做作业：进详情页自动取题目；作答可编辑；**不点按钮不发写请求**', (tester) async {
       tester.view.devicePixelRatio = 1.0;
-      tester.view.physicalSize = const Size(1000, 2400);
+      tester.view.physicalSize = const Size(1000, 2600);
       addTearDown(tester.view.reset);
 
       final controller = _FakeController(_snapshot());
-      await tester.pumpWidget(_app(const ChaoxingWorksScreen(), controller));
+      final submit = _FakeSubmit();
+      await tester.pumpWidget(
+        _app(const ChaoxingWorksScreen(), controller, submit: submit),
+      );
       await tester.pumpAndSettle();
       final before = controller.refreshes;
 
       await tester.tap(find.text('第一章 行列式'));
       await tester.pumpAndSettle();
 
-      // ⚠ 提交表单已整体移除（用户 2026-10-17：「完全无用的提交作业卡片，去除」）
-      expect(find.byType(TextField), findsNothing);
-      expect(find.byKey(const Key('chaoxingSubmitButton')), findsNothing);
-      expect(find.byKey(const Key('chaoxingSubmitPickFile')), findsNothing);
-      expect(find.text('仅界面预览'), findsNothing);
-      expect(find.text('提交作业'), findsNothing);
-
-      // 题目改成**进页面自动取**：说明条口径跟着改
+      // 题目自动取 + 作答框（**可编辑**：这是提交功能的基础）+ 两个按钮
       expect(find.text('题目是打开这一页时自动取的'), findsOneWidget);
-      expect(find.textContaining('2 个请求'), findsWidgets);
-      // 自动取数也**不算「刷新」**：不能因此触发整页重取（一次 ~70 个请求）
+      expect(find.byType(TextField), findsOneWidget, reason: '每题一个作答框');
+      expect(find.byKey(const Key('chaoxingSaveDraftButton')), findsOneWidget);
+      expect(find.byKey(const Key('chaoxingSubmitWorkButton')), findsOneWidget);
+      // ⚠ 红线：只是打开页面，**一次写请求都不许发**
+      expect(submit.calls, 0);
+
+      // 自动取数**不算「刷新」**：不能因此触发整页重取（一次 ~24 个请求）
       expect(controller.refreshes, before, reason: '看题目不该触发整页刷新');
       expect(controller.noticeRefreshes, 0);
       expect(controller.clears, 0);
     });
 
-    testWidgets('已完成 / 待批阅：只给状态条（也不再有提交表单）', (tester) async {
+    testWidgets('已完成 / 待批阅：给状态条，也仍可改答案（提交区在题目下方）', (tester) async {
       tester.view.devicePixelRatio = 1.0;
-      tester.view.physicalSize = const Size(1000, 2400);
+      tester.view.physicalSize = const Size(1000, 2600);
       addTearDown(tester.view.reset);
 
       final controller = _FakeController(_snapshot());
-      await tester.pumpWidget(_app(const ChaoxingWorksScreen(), controller));
+      final submit = _FakeSubmit();
+      await tester.pumpWidget(
+        _app(const ChaoxingWorksScreen(), controller, submit: submit),
+      );
       await tester.pumpAndSettle();
 
       // 已完成（w2）
       await tester.tap(find.text('第二章 矩阵'));
       await tester.pumpAndSettle();
-      expect(find.byType(TextField), findsNothing);
-      expect(find.byKey(const Key('chaoxingSubmitButton')), findsNothing);
       expect(find.text('这门作业已完成'), findsOneWidget);
       expect(find.textContaining('看不到你交了什么'), findsOneWidget);
+      expect(find.byKey(const Key('chaoxingSubmitWorkButton')), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
 
       // 待批阅（w3）
       await tester.tap(find.text('第三章 向量组'));
       await tester.pumpAndSettle();
-      expect(find.byType(TextField), findsNothing);
       expect(find.text('这门作业已提交'), findsOneWidget);
+      // 全程没点按钮 → 没发过写请求
+      expect(submit.calls, 0);
     });
 
-    test('源码守卫：作业详情页**只许走那一个只读 provider**，不许自己碰网络 / 仓库 / 写接口', () {
-      final src = File(
-        'lib/features/chaoxing/presentation/chaoxing_work_detail_screen.dart',
-      ).readAsStringSync();
-      // ① 直连网络 / 仓库一律不许（提交区与题目区都只能走 provider）
-      for (final forbidden in [
-        'chaoxing_repository',
-        'ChaoxingRepository',
-        'chaoxing_mooc_remote_datasource',
-        'chaoxing_http_client',
-        'Dio',
-        'HttpClient',
-        'dio',
-      ]) {
-        expect(
-          src.contains(forbidden),
-          isFalse,
-          reason: '这一页不许自己碰数据层：$forbidden',
-        );
-      }
-      // ② 写 / 提交类符号一个都不许出现（题目是只读展示；提交表单已移除）
-      for (final forbidden in [
-        'submitValidate',
-        'saveWork',
-        'enc_work',
-        'uploadEnc',
-        'workSubmit',
-        'chaoxingSubmit',
-        'TextField',
-        '仅界面预览',
-        '.post(',
-      ]) {
-        expect(
-          src.contains(forbidden),
-          isFalse,
-          reason: '只读纪律：$forbidden 不该出现在这一页',
-        );
-      }
-      // ③ 允许且**必须**走的那条缝：题目 = 按需只读 provider
-      expect(src.contains('chaoxingWorkPaperProvider'), isTrue);
-      // ④ 整个模块（lib 侧）都不许出现提交类符号
+    test('源码守卫（**新红线**）：写接口只允许两个端点，且只许在提交 domain 里出现', () {
       final dir = Directory('lib/features/chaoxing');
-      for (final f in dir.listSync(recursive: true).whereType<File>()) {
-        if (!f.path.endsWith('.dart')) continue;
-        final text = f.readAsStringSync();
+      final files = dir
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.dart'))
+          .toList();
+
+      // ⚠ 只扫**代码**：注释里允许点名「我们探索过但**不调用**」的写接口
+      // （`chaoxing_endpoints.dart` 就靠注释记着这些，删掉反而丢证据）。
+      String codeOf(File f) {
+        var text = f.readAsStringSync();
+        text = text.replaceAll(RegExp(r'/\*[\s\S]*?\*/'), ''); // 块注释
+        text = text.replaceAll(RegExp(r'//[^\n]*'), ''); // 行注释 / 文档注释
+        return text;
+      }
+
+      // ① 只有 `domain/chaoxing_work_submit.dart` 允许出现这两个端点字面量
+      const endpoints = [
+        'addStudentWorkNew',
+        'addStudentWorkNewWeb',
+      ];
+      for (final f in files) {
+        if (f.path.replaceAll('\\', '/').endsWith('domain/chaoxing_work_submit.dart')) {
+          continue;
+        }
+        final text = codeOf(f);
+        for (final e in endpoints) {
+          expect(
+            text.contains(e),
+            isFalse,
+            reason: '${f.path} 的代码里出现了写端点 $e —— 只许在 domain/chaoxing_work_submit.dart',
+          );
+        }
+      }
+
+      // ② 其余写接口符号：**代码里**全模块一律禁止
+      for (final f in files) {
+        final text = codeOf(f);
         for (final forbidden in [
           'submitValidate',
           'removeworkreddot',
+          'batchDeleteTopics',
+          'deleteTopic',
+          'addTopicPraise',
+          'cancelTopicPraise',
           'uploadEnc',
-          'enc_work',
+          'poppptSign',
+          'stuSignajax',
         ]) {
           expect(
             text.contains(forbidden),
             isFalse,
-            reason: '${f.path} 里出现了写接口符号 $forbidden —— 本模块只读',
+            reason: '${f.path} 的代码里出现了写接口符号 $forbidden —— 本模块只允许作业提交两个端点',
           );
         }
       }
+
+      // ③ 界面层：不许自己发请求（只能走 provider），且提交**必须**经过确认
+      final screenFile = File(
+        'lib/features/chaoxing/presentation/chaoxing_work_detail_screen.dart',
+      );
+      final screen = screenFile.readAsStringSync();
+      final screenCode = codeOf(screenFile);
+      for (final forbidden in [
+        'chaoxing_mooc_remote_datasource',
+        'chaoxing_http_client',
+        'Dio',
+        'HttpClient',
+        '.post(',
+        'addStudentWorkNew',
+      ]) {
+        expect(
+          screenCode.contains(forbidden),
+          isFalse,
+          reason: '界面层不许直接发请求 / 拼端点：$forbidden',
+        );
+      }
+      expect(screen.contains('_confirmSubmit'), isTrue, reason: '提交必须经过确认框');
+      expect(
+        screen.contains('chaoxingSubmitConfirm'),
+        isTrue,
+        reason: '确认按钮的 Key 要在（守卫按它点）',
+      );
+      expect(
+        screen.contains('buildChaoxingWorkSubmitRequest'),
+        isTrue,
+        reason: '请求体只许用唯一的构建函数拼（别再手拼一遍）',
+      );
+      // ⚠ 「先确认后请求」的**代码次序**：`_doSubmit` 里 `_confirmSubmit` 必须在 submit 之前
+      final doSubmit = screenCode.substring(
+        screenCode.indexOf('Future<void> _doSubmit('),
+      );
+      final confirmAt = doSubmit.indexOf('_confirmSubmit(');
+      final submitAt = doSubmit.indexOf('.submit(');
+      expect(confirmAt, greaterThanOrEqualTo(0));
+      expect(submitAt, greaterThan(confirmAt), reason: '确认必须发生在发请求之前');
     });
   });
 

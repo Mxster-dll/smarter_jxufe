@@ -57,12 +57,29 @@ ChaoxingWorkPaper parseChaoxingWorkPaper(
 
   final title = _text(doc.querySelector('h2.type_tit, .type_tit, h2'));
   final score = _scoreTextOf(title);
+  // 提交表单（实测 `<form id="form1" action="<提交端点>?…">`）：
+  // 25 个隐藏域 = 提交时请求体的全部内容（`$("#form1").serialize()`）。
+  final form = doc.querySelector('form#form1, form[name="form1"]');
+  final formFields = <String, String>{};
+  if (form != null) {
+    for (final input in form.querySelectorAll('input[name]')) {
+      final name = (input.attributes['name'] ?? '').trim();
+      if (name.isEmpty) continue;
+      formFields[name] = (input.attributes['value'] ?? '').trim();
+    }
+  }
+  final action = (form?.attributes['action'] ?? '').trim();
   return ChaoxingWorkPaper(
     title: title,
     scoreText: score,
     questions: questions,
     attachments: _attachmentsOf(doc),
     gate: gate,
+    formFields: formFields,
+    // 只记**页面原样的 action**（诊断/留档用）；真正发出去的路径由
+    // `domain/chaoxing_work_submit.dart` 的 `buildChaoxingWorkSubmitRequest` 决定
+    // （那里是**唯一**允许出现两个写端点字面量的地方，源码守卫钉着）。
+    answerUrlSubmit: action,
   );
 }
 
