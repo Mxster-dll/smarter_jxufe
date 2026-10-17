@@ -373,28 +373,48 @@ presentation/           主页 + 作业 / 通知 / 课程 / 签到四个二级�
 - 全链路口径、两套前端 DOM（mooc2 `div.TiMu` / mooc1 `div.questionLi`）与逐条实测见
   `reverse_engineering/学习通接口.md` **§12.6**。
 
-## 提交作业：**已移除**（2026-10-17 · 用户判定无用）
+## 提交作业：**从「只做界面」→「移除」→「真接通」**（2026-10-17 三度转向 · 现状 = 真的能交）
 
 时间线要留档，别再走回头路：
 
 - **2026-10-11**：用户原话「我希望要允许提交作业（**先只做UI**）」→ 作业详情页加了一张**纯界面**
   提交卡（多行输入 + 「选择文件」+ 「提交作业」+ `仅界面预览` 标签，点了只出一条 `FluentInfoBar`，
-  不接接口、不发任何请求）。当时的红线从「不做界面」收窄成「**不许真的提交**」。
-- **2026-10-17**：用户看到实物后判定「**底部会有一个完全无用的提交作业卡片，去除**」
-  → 提交卡**连状态 / 控制器 / 四个 Key 一起整体删除**（`_content` / `_submitPressed` /
-  `_attachPressed` / `chaoxingSubmitPickFile` / `chaoxingSubmitButton` /
-  `chaoxingSubmitAttachNotice` / `chaoxingSubmitPreviewNotice` 全部不存在了）。
-- **现在的口径**（最干净的一档）：作业详情页 = **只读**。它只在打开时**自动取一次题目**
-  （2 个请求），除此之外不碰学习通；**写接口一个都不发**。
-- **已完成的作业**仍有一条状态说明（`这门作业已完成` / `这门作业已提交` + 一句「提交内容不在只读
-  接口里，所以看不到你交了什么」）—— 那是**信息**，不是提交入口。
-- **守卫（三道）**：① 行为 —— 「题目自动取 · 提交表单已按用户要求移除」两例（页面上不许有
-  `TextField` / `chaoxingSubmit*` / `仅界面预览`，且看题目**不触发整页刷新**）；② 源码 —— 同文件的
-  `源码守卫：作业详情页**只许走那一个只读 provider**`（不许出现 `ChaoxingRepository` /
-  `chaoxing_mooc_remote_datasource` / `Dio` / `HttpClient` / `TextField` / `.post(` …）；
-  ③ 源码 —— 同一条守卫还**扫 `lib/features/chaoxing` 全目录**，出现提交类符号（提交函数名 /
-  `enc_work` / `uploadEnc` / `removeworkreddot`）即红。**将来真要做提交，这三道守卫必须一起改口径**，
-  别只删守卫。
+  不接接口、不发任何请求）。
+- **2026-10-17（上半场）**：用户看到实物后判定「**底部会有一个完全无用的提交作业卡片，去除**」
+  → 提交卡**连状态 / 控制器 / 四个 Key 一起整体删除**，作业详情页退回**只读**。
+- **2026-10-17（下半场 · 现在）**：用户「我现在提交一个作业，你注意抓包」→ 我用 `mitmdump` 真机抓包
+  摸清 §12.9 那套口径，用户随后拍板「**全都做**」→ 暂存 + 正式提交**真接通**。下面是现在的实现。
+
+### 现在怎么做（`domain/chaoxing_work_submit.dart` + 详情页底部）
+
+| 动作 | 端点 | `saveStatus` | 语义 |
+|---|---|---|---|
+| **暂存到学习通** | `/mooc-ans/work/addStudentWorkNew` | 1 | 只存不交，**不改变作业状态、可反复跑** |
+| **提交作业** | `/mooc-ans/work/addStudentWorkNewWeb` | 0 | **正式提交，不可撤回** |
+
+- 请求体 = 做题页 `<form id="form1">` 的隐藏域（25 个，解析时已收进 `ChaoxingWorkPaper.formFields`）
+  \+ `answerwqbid` + 每题 `answertype<qid>` / `answer<qid>`（答案 = `<p>…</p>` 富文本）。
+  **唯一构建函数 = `buildChaoxingWorkSubmitRequest`**（别在别处手拼）。
+- **`token` 就是 `enc_work`**（页面里没有 `#token`）—— 抓包才发现，猜不到。
+- 成功判定 = HTTP 200 + `{"msg":"success!",…}`；失败**把学习通原话显示出来**（不装作成功）。
+- **不自动重试**（除会话失效换票那一次）—— 提交不能重试，否则可能重复提交。
+- 界面上每题一个 `TextField`（初值 = 学习通回填的答案），两个按钮**各带二次确认**；
+  「提交」那档的确认文案必须写明**不可撤回**。成功后只重取**这一份卷子**，不整页刷新。
+- **附件上传暂未接入**（`upload-ans/ueditorupload/attachment` 的细节已在 §12.9 留档，要接再挖）。
+
+### 红线（2026-10-17 收窄后的唯一口径）
+
+> 写操作**只允许上面两个端点**，且**必须**经过确认对话框；其余写接口（签到提交 / 删帖 / 点赞 /
+> 红点 / 上传签名…）**一个都不许发**。
+
+守卫（三道，改动这块必须一起改）：
+1. **行为** —— `★★ 提交守卫：不确认就一个请求都不发`：点按钮弹框 → **取消 → `calls == 0`**；
+   确认 → `calls == 1` 且 `draft == false`；「暂存」→ `draft == true`；失败态显示学习通原话。
+2. **源码 · 端点唯一出处** —— `源码守卫（新红线）`：扫 `lib/features/chaoxing` 全目录的**代码**
+   （注释豁免，`chaoxing_endpoints.dart` 里的「不调用」清单靠注释留证据），
+   两个端点字面量只许出现在 `domain/chaoxing_work_submit.dart`。
+3. **源码 · 先确认后请求** —— 同一条守卫还断言 `_doSubmit` 里 `_confirmSubmit(` 的位置
+   **必须早于** `.submit(`，且界面层不许出现 `Dio` / `HttpClient` / `.post(` / 端点字面量。
 
 入口 = `lib/features/home/presentation/home_service_catalog.dart` 的「学习通」条目
 （`HomeServiceGroup.study`，强调色 `FeaturePalette.chaoxing = Color(0xFF0D47A1)`）。
