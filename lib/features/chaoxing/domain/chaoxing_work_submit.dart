@@ -1,21 +1,22 @@
-/// 学习通 · **作业提交**（暂存 / 正式提交）—— 2026-10-17 抓包实证后落地。
+/// 学习通 · **作业提交**（暂存 / 正式提交）—— 2026-10-17 抓包实证后落地（两轮抓包）。
 ///
-/// ## 口径来源（`reverse_engineering/学习通接口.md` §12.9，真实提交一次抓包）
+/// ## 口径来源（`reverse_engineering/学习通接口.md` §12.9）
 ///
-/// **暂存**（`saveStatus=1`，成功文案「保存成功！」，**不改变作业状态、可反复跑**）：
-/// ```
-/// POST /mooc-ans/work/addStudentWorkNew?_classId=…&courseid=…&pyFlag=…&token=<enc_work>
-///      &totalQuestionNum=…&wMicroNodeId=0&ua=…&formType=0&saveStatus=1&version=1
-/// ```
-/// **正式提交**（`saveStatus=0`，**不可撤回**）：
-/// ```
-/// POST /mooc-ans/work/addStudentWorkNewWeb?…（同上参数）
-/// ```
-/// 两者的**请求体完全相同**：`$("#form1").serialize()`（做题页里的 25 个隐藏域）
-/// + 每题 `answertype<qid>` / `answer<qid>` + `answerwqbid`（题目 id 逗号分隔）。
-/// 答案是**富文本 HTML**（纯文本要包成 `<p>…</p>`；带图先走 `upload-ans/ueditorupload/attachment`）。
+/// **⚠ 2026-10-17 二轮更正**：首轮我按页面片段猜「暂存 = `addStudentWorkNew` + `saveStatus=1`、
+/// 提交 = `…NewWeb` + `saveStatus=0`」，结果用户实测「暂存似乎就是提交了」。
+/// 再抓一次真暂存、与真提交逐字段对照后确认：**两条路是同一个端点 `…NewWeb`、`saveStatus` 都是 1，
+/// 唯一开关是 `pyFlag`（暂存 1 / 提交 3）**。下面的注释已是更正后的口径。
 ///
-/// 成功判定：HTTP 200 + `{"msg":"success!","stuStatus":3,…}`。
+/// **暂存**（`pyFlag=1`，成功文案「保存成功！」，**不改变作业状态、可反复跑**）：
+/// ```
+/// POST /mooc-ans/work/addStudentWorkNewWeb?_classId=…&courseid=…&token=<enc_work>
+///      &totalQuestionNum=…&wMicroNodeId=&pyFlag=1&ua=pc&formType=post&saveStatus=1&version=1
+/// ```
+/// **正式提交**（`pyFlag=3`，**不可撤回**）：
+/// ```
+/// POST /mooc-ans/work/addStudentWorkNewWeb?…（同上，但 **URL 里没有 pyFlag**）
+/// ```
+/// 两者**端点相同**、`saveStatus` 也相同（都是 1）—— 唯一的开关是 `pyFlag`。
 ///
 /// ⚠ **本模块唯一的写操作**。红线由此收窄为「**写操作只允许这两个端点，且必须经过确认对话框**」
 /// （源码守卫 + 界面守卫双钉，见 `test/chaoxing_screen_test.dart`）。
@@ -81,7 +82,9 @@ class ChaoxingWorkSubmitResult {
 
   bool get hasMessage => message.trim().isNotEmpty;
 
-  /// 容错解析：不是 JSON / 没有 msg → 视为失败（**绝不**把「不知道」当成功）。
+  /// 容错解析：不是 JSON / 没有成功字样 → 视为失败（**绝不**把「不知道」当成功）。
+  ///
+  /// ⚠ 两种成功文案（抓包实测）：正式提交 = `success!`，暂存 = **`保存成功！`**。
   factory ChaoxingWorkSubmitResult.fromJson(
     Object? json, {
     required bool draft,
@@ -92,8 +95,13 @@ class ChaoxingWorkSubmitResult {
     final map = json.map((k, v) => MapEntry('$k', v));
     final msg = (map['msg'] ?? '').toString().trim();
     final status = map['stuStatus'];
+    final isSuccess =
+        msg == 'success!' ||
+        msg == 'success' ||
+        msg == '保存成功！' ||
+        msg == '保存成功';
     return ChaoxingWorkSubmitResult(
-      ok: msg == 'success!' || msg == 'success',
+      ok: isSuccess,
       message: msg,
       stuStatus: status is num
           ? status.toInt()
@@ -145,19 +153,39 @@ class ChaoxingWorkSubmitRequest {
 /// [paper] = 做题页的解析结果（含 25 个隐藏域）；[answers] = 每题作答；
 /// [draft] = true 走「暂存」。
 ///
-/// 实测口径（§12.9）：
+/// ## ⚠ 2026-10-17 二轮抓包更正（用户报「暂存似乎就是提交了」→ 抓包对照后确认）
+///
+/// 首轮我以为「暂存 = `addStudentWorkNew` + `saveStatus=1`、提交 = `…NewWeb` + `saveStatus=0`」——
+/// **错了**。抓两次真请求对照（一次真提交、一次真暂存）实测：
+///
+/// | | 提交 | 暂存 |
+/// |---|---|---|
+/// | 端点 | `addStudentWorkNewWeb` | **同一个** `addStudentWorkNewWeb` |
+/// | `saveStatus` | **1** | **1**（**不是开关**） |
+/// | **`pyFlag`** | **3**（只在 body；URL 里没有） | **1**（URL 和 body 都有） |
+/// | 响应 | `{"msg":"success!","stuStatus":3}` | `{"msg":"保存成功！","status":true}` |
+/// | `formType` | `post`（= `getformType()` → 表单 method） | `post` |
+/// | `ua` | `pc`（= `clientType()`，**不是 UA 串**） | `pc` |
+/// | `wMicroNodeId` | 空 | 空 |
+///
+/// 页面 JS 的旁证：暂存那条路明确写着 `$("#pyFlag").val("1")`；提交走表单原样 action。
+/// 所以**唯一的开关 = `pyFlag`**（1 = 只存，3 = 提交），`saveStatus` 两次都是 1。
+///
 /// - `token` **就是** `enc_work`（页面里没有 `#token`）；
 /// - `totalQuestionNum` 用隐藏域里的 32 位 hex 原值；
 /// - 请求体 = 隐藏域**全部原样** + `answerwqbid` + 每题 `answertype<qid>`/`answer<qid>`；
-/// - URL 上再追加 `ua` / `formType` / `saveStatus` / `version=1`。
+/// - URL 上再追加 `ua=pc` / `formType=post` / `saveStatus=1` / `version=1`（暂存再加 `pyFlag=1`）。
 ChaoxingWorkSubmitRequest buildChaoxingWorkSubmitRequest({
   required Map<String, String> formFields,
   required List<ChaoxingWorkAnswer> answers,
   required bool draft,
-  String userAgent = 'Mozilla/5.0',
-  String formType = '0',
+  String userAgent = 'pc',
+  String formType = 'post',
 }) {
   final fields = Map<String, String>.from(formFields);
+  // 暂存 = 1 / 提交 = 3（抓包实测；页面 JS 里暂存路径显式 `.val("1")`）。
+  final pyFlag = draft ? '1' : '3';
+  fields['pyFlag'] = pyFlag;
 
   // ① 请求体：隐藏域原样 + 逐题作答。
   final body = <String, String>{
@@ -165,6 +193,9 @@ ChaoxingWorkSubmitRequest buildChaoxingWorkSubmitRequest({
       if (e.value.isNotEmpty || e.key == 'jobid' || e.key == 'pyFlag')
         e.key: e.value,
   };
+  body['pyFlag'] = pyFlag;
+  body['mooc2'] ??= '1';
+  body['randomOptions'] ??= 'false';
   final ids = [
     for (final a in answers)
       if (a.questionId.isNotEmpty) a.questionId,
@@ -180,21 +211,21 @@ ChaoxingWorkSubmitRequest buildChaoxingWorkSubmitRequest({
   final query = <String, String>{
     '_classId': fields['classId'] ?? '',
     'courseid': fields['courseId'] ?? '',
-    'pyFlag': fields['pyFlag'] ?? '',
     // ⚠ token = enc_work（页面 JS：`"&token=" + $("#enc_work").val()`）
     'token': fields['enc_work'] ?? '',
     'totalQuestionNum': fields['totalQuestionNum'] ?? '',
-    'wMicroNodeId': '0',
+    'wMicroNodeId': '',
+    // 提交的 URL 里没有 pyFlag（它走表单原样 action）；暂存才有，且 = 1
+    if (draft) 'pyFlag': pyFlag,
     'ua': userAgent,
     'formType': formType,
-    'saveStatus': draft ? '1' : '0',
+    'saveStatus': '1',
     'version': '1',
   };
 
   return ChaoxingWorkSubmitRequest(
-    path: draft
-        ? '/mooc-ans/work/addStudentWorkNew'
-        : '/mooc-ans/work/addStudentWorkNewWeb',
+    // ⚠ 两条路都是 …NewWeb（首轮以为是 …New，抓包证明是同一个端点）
+    path: '/mooc-ans/work/addStudentWorkNewWeb',
     query: query,
     body: body,
     draft: draft,

@@ -387,16 +387,28 @@ presentation/           主页 + 作业 / 通知 / 课程 / 签到四个二级�
 
 ### 现在怎么做（`domain/chaoxing_work_submit.dart` + 详情页底部）
 
-| 动作 | 端点 | `saveStatus` | 语义 |
-|---|---|---|---|
-| **暂存到学习通** | `/mooc-ans/work/addStudentWorkNew` | 1 | 只存不交，**不改变作业状态、可反复跑** |
-| **提交作业** | `/mooc-ans/work/addStudentWorkNewWeb` | 0 | **正式提交，不可撤回** |
+> ⚠ **2026-10-17 二轮更正（用户报「暂存似乎就是提交了」→ 再抓一次真暂存，逐字段对照后确认）**：
+> 首轮我按页面 JS 片段猜「暂存 = `/work/addStudentWorkNew` + `saveStatus=1`、提交 = `…NewWeb` +
+> `saveStatus=0`」——**猜错了，那个错版会让「暂存」真的把作业交上去**。实测两条路**同一个端点**、
+> `saveStatus` 也**都是 1**，唯一开关是 **`pyFlag`**：
+
+| | 正式提交 | 暂存 |
+|---|---|---|
+| 端点 | `/mooc-ans/work/addStudentWorkNewWeb` | **同一个** |
+| `saveStatus` | 1 | 1（**不是开关**） |
+| **`pyFlag`** | **3**（只在 body；URL 里没有） | **1**（URL + body 都有） |
+| 响应 | `{"msg":"success!","stuStatus":3}` | `{"msg":"保存成功！","status":true}` |
+| `formType` / `ua` | `post` / `pc` | `post` / `pc` |
+| `wMicroNodeId` | 空 | 空 |
+
+页面 JS 旁证：暂存那条路明确写着 `$("#pyFlag").val("1")`；`ua` 来自 `clientType()`（返回 `pc` /
+`app`，**不是 UA 串**），`formType` 来自 `getformType()`（= 表单 method `post`）。
 
 - 请求体 = 做题页 `<form id="form1">` 的隐藏域（25 个，解析时已收进 `ChaoxingWorkPaper.formFields`）
   \+ `answerwqbid` + 每题 `answertype<qid>` / `answer<qid>`（答案 = `<p>…</p>` 富文本）。
   **唯一构建函数 = `buildChaoxingWorkSubmitRequest`**（别在别处手拼）。
 - **`token` 就是 `enc_work`**（页面里没有 `#token`）—— 抓包才发现，猜不到。
-- 成功判定 = HTTP 200 + `{"msg":"success!",…}`；失败**把学习通原话显示出来**（不装作成功）。
+- 成功判定：提交 = `success!`、**暂存 = `保存成功！`**（两种都认）；失败**把学习通原话显示出来**。
 - **不自动重试**（除会话失效换票那一次）—— 提交不能重试，否则可能重复提交。
 - 界面上每题一个 `TextField`（初值 = 学习通回填的答案），两个按钮**各带二次确认**；
   「提交」那档的确认文案必须写明**不可撤回**。成功后只重取**这一份卷子**，不整页刷新。

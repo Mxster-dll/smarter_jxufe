@@ -790,7 +790,7 @@ void main() {
       expect(onlyUnknown.metrics.single.raw, isTrue);
     });
 
-    test('★ 提交请求构建（§12.9 抓包口径）：token=enc_work / 逐题字段 / saveStatus', () {
+    test('★ 提交请求构建（2026-10-17 两轮抓包更正）：**pyFlag 才是开关**', () {
       const fields = {
         'courseId': '100000002',
         'classId': '200000002',
@@ -820,27 +820,39 @@ void main() {
         answers: answers,
         draft: true,
       );
-      // ① 暂存：端点 = …New，saveStatus=1
-      expect(draft.path, '/mooc-ans/work/addStudentWorkNew');
-      expect(draft.query['saveStatus'], '1');
-      // ② 提交：端点 = …NewWeb，saveStatus=0
       final submit = buildChaoxingWorkSubmitRequest(
         formFields: fields,
         answers: answers,
         draft: false,
       );
-      expect(submit.path, '/mooc-ans/work/addStudentWorkNewWeb');
-      expect(submit.query['saveStatus'], '0');
 
-      // ③ token 必须 = enc_work（页面里没有 #token 字段，这是抓包才发现的）
+      // ① 两条路**同一个端点**（首轮以为是 …New vs …NewWeb，抓包证明是同一个）
+      expect(draft.path, '/mooc-ans/work/addStudentWorkNewWeb');
+      expect(submit.path, '/mooc-ans/work/addStudentWorkNewWeb');
+
+      // ② `saveStatus` 两次都是 1 —— **不是**开关
+      expect(draft.query['saveStatus'], '1');
+      expect(submit.query['saveStatus'], '1');
+
+      // ③ **唯一开关 = pyFlag**：暂存 1（URL + body 都有），提交 3（只在 body）
+      expect(draft.query['pyFlag'], '1');
+      expect(draft.body['pyFlag'], '1');
+      expect(submit.query.containsKey('pyFlag'), isFalse, reason: '提交的 URL 里没有 pyFlag');
+      expect(submit.body['pyFlag'], '3', reason: '提交走 pyFlag=3（抓包实测）');
+
+      // ④ 其它实测值：ua=pc（不是 UA 串）/ formType=post（不是 0）/ wMicroNodeId 空
+      expect(draft.query['ua'], 'pc');
+      expect(draft.query['formType'], 'post');
+      expect(draft.query['wMicroNodeId'], '');
+      expect(draft.query['version'], '1');
+
+      // ⑤ token 必须 = enc_work（页面里没有 #token 字段，这是抓包才发现的）
       expect(submit.query['token'], 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb');
       expect(submit.query['_classId'], '200000002');
       expect(submit.query['courseid'], '100000002');
       expect(submit.query['totalQuestionNum'], 'cccccccccccccccccccccccccccccccc');
-      expect(submit.query['version'], '1');
-      expect(submit.query['wMicroNodeId'], '0');
 
-      // ④ 请求体：隐藏域原样 + 逐题字段 + answerwqbid（题目 id 逗号分隔、结尾带逗号）
+      // ⑥ 请求体：隐藏域原样 + 逐题字段 + answerwqbid（id 逗号分隔、结尾带逗号）
       expect(submit.body['courseId'], '100000002');
       expect(submit.body['enc_work'], 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb');
       expect(submit.body['standardEnc'], 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
@@ -849,11 +861,14 @@ void main() {
       expect(submit.body['answer111'], '<p>第一题答案</p>');
       expect(submit.body['answer222'], '', reason: '空答案也要发（清空作答）');
       expect(submit.body['answer333'], '<p>已经带标签</p>', reason: '已是 HTML 的原样保留');
-      // ⑤ URL 拼接顺序稳定（便于排错与守卫）
-      expect(submit.urlPath.startsWith('/mooc-ans/work/addStudentWorkNewWeb?_classId='), isTrue);
-      expect(submit.urlPath.contains('&saveStatus=0&version=1'), isTrue);
+      expect(submit.body['mooc2'], '1');
+      expect(submit.body['randomOptions'], 'false');
 
-      // ⑥ HTML 转义（不破坏结构）
+      // ⑦ URL 拼接顺序稳定（便于排错与守卫）
+      expect(submit.urlPath.startsWith('/mooc-ans/work/addStudentWorkNewWeb?_classId='), isTrue);
+      expect(submit.urlPath.contains('&saveStatus=1&version=1'), isTrue);
+
+      // ⑧ HTML 转义（不破坏结构）
       expect(
         const ChaoxingWorkAnswer(questionId: 'x', text: 'a<b>c&d').html,
         '<p>a&lt;b&gt;c&amp;d</p>',
@@ -877,11 +892,17 @@ void main() {
       expect(ok.display, contains('提交成功'));
 
       final draftOk = ChaoxingWorkSubmitResult.fromJson(
+        {'msg': '保存成功！', 'status': true},
+        draft: true,
+      );
+      expect(draftOk.ok, isTrue, reason: '暂存的成功文案是「保存成功！」（抓包实测）');
+      expect(draftOk.display, contains('暂存'));
+
+      final draftOk2 = ChaoxingWorkSubmitResult.fromJson(
         {'msg': 'success', 'stuStatus': 0},
         draft: true,
       );
-      expect(draftOk.ok, isTrue, reason: '不带感叹号的 success 也认');
-      expect(draftOk.display, contains('暂存'));
+      expect(draftOk2.ok, isTrue, reason: '不带感叹号的 success 也认');
 
       final fail = ChaoxingWorkSubmitResult.fromJson(
         {'msg': '提交次数已用完', 'stuStatus': 0},
