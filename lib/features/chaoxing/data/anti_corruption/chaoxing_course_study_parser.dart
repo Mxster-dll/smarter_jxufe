@@ -47,11 +47,16 @@ class ChaoxingStudyMetric {
     this.value = '',
     this.unit = '',
     this.label = '',
+    this.raw = false,
   });
 
   final String value;
   final String unit;
   final String label;
+
+  /// 这条是**接口原始键名**（我们的中文标签表里没有它）—— 界面据此加「原始字段」角标，
+  /// 让人知道那是学习通的字段名、不是我们的说法。
+  final bool raw;
 
   bool get hasData => value.isNotEmpty || label.isNotEmpty;
 
@@ -188,32 +193,51 @@ ChaoxingStudyContext parseChaoxingStudyContext(String html) {
 
 /// JSON 里认识的数值字段 → 中文指标名。
 ///
-/// **白名单口径**：只把这张表里的键显示成人话，其余数值键**不猜**（界面在脚注里说明
-/// 「还有 N 项未展示的字段」），免得把 `cxClassAttachmentCount` 这种东西印给用户。
+/// **2026-10-17 口径变更**（用户：「为什么会有『另有 N 项未展示』这种提示，我希望全都显示」）：
+/// 这张表**只决定「叫什么名字」**，不再当白名单用 —— 表里没有的字段**原样显示键名**
+/// （在 UI 里标注为「原始字段」），保证卡片上**一个数字都不漏**。
 const Map<String, ({String label, String unit})> _studyMetricLabels = {
-  // 章节任务点（GET /study-data/job）
+  // 章节任务点（GET /study-data/job —— 实测 13 个字段）
   'job': (label: '已完成任务点', unit: '个'),
   'publishJobNum': (label: '发布任务点', unit: '个'),
   'jobPer': (label: '完成率', unit: '%'),
+  'jobFinishRate': (label: '任务点完成率', unit: '%'),
   'jobRank': (label: '当前排名', unit: '名'),
   'studentCount': (label: '班级人数', unit: '人'),
   'jobFinishLowRate': (label: '低于班级', unit: '%'),
-  // 课程积分（POST /study-data/point）
+  'isSlowJob': (label: '任务点偏慢', unit: ''),
+  'liveJobCount': (label: '直播任务点', unit: '个'),
+  'liveJobFinishCount': (label: '直播已完成', unit: '个'),
+  'liveAttachmentCount': (label: '直播附件', unit: '个'),
+  'cxClassJobCount': (label: '课程任务点', unit: '个'),
+  'cxClassJobFinishCount': (label: '课程任务点已完成', unit: '个'),
+  'cxClassAttachmentCount': (label: '课程附件', unit: '个'),
+  // 课程积分（POST /study-data/point —— 实测 4 个字段）
   'ponits': (label: '课程积分', unit: '分'),
   'points': (label: '课程积分', unit: '分'),
   'activeLimit': (label: '积分上限', unit: '分'),
   'activityParticipationRate': (label: '活动参与率', unit: '%'),
-  // 签到（POST /study-data/sign）
+  'bbsStatisticType': (label: '统计口径', unit: ''),
+  // 签到（POST /study-data/sign —— 实测 11 个字段，全部对上）
   'attendanceCount': (label: '出勤', unit: '次'),
+  'allCount': (label: '总次数', unit: '次'),
+  'signPer': (label: '出勤率', unit: '%'),
+  'lateCount': (label: '迟到', unit: '次'),
+  'earlyCount': (label: '早退', unit: '次'),
+  'absenceCount': (label: '缺勤', unit: '次'),
+  'realAbsenceCount': (label: '实际缺勤', unit: '次'),
+  'sickCount': (label: '病假', unit: '次'),
+  'personnalCount': (label: '事假', unit: '次'),
+  'publicCount': (label: '公假', unit: '次'),
+  'overdueCount': (label: '已过期', unit: '次'),
+  // 兼容别处见过的写法
   'attendCount': (label: '出勤', unit: '次'),
   'signCount': (label: '签到', unit: '次'),
   'leaveCount': (label: '请假', unit: '次'),
   'absentCount': (label: '缺勤', unit: '次'),
-  'lateCount': (label: '迟到', unit: '次'),
-  'earlyCount': (label: '早退', unit: '次'),
   'attendanceRate': (label: '出勤率', unit: '%'),
   'signRate': (label: '签到率', unit: '%'),
-  // 在线学习（GET /study-data/weekPv）
+  // 在线学习（GET /study-data/weekPv —— counts/dates 走专用解析）
   'weekPv': (label: '本周访问', unit: '次'),
   'pv': (label: '访问量', unit: '次'),
   'studyTime': (label: '学习时长', unit: '分钟'),
@@ -233,32 +257,43 @@ ChaoxingStudyCard? chaoxingStudyCardFromJson(
   final map = _dataMapOf(json);
   if (map == null) return null;
   final metrics = <ChaoxingStudyMetric>[];
-  var ignored = 0;
   for (final e in map.entries) {
-    final meta = _studyMetricLabels[e.key];
     final v = e.value;
-    final isNumber = v is num;
-    if (meta == null) {
-      if (isNumber) ignored++;
-      continue;
-    }
-    // `jobPer`/`jobFinishLowRate` 这类是小数（0.0 / 10.1），`job`/`ponits` 是整数。
-    final text = v is num
-        ? (v == v.roundToDouble() ? v.toInt().toString() : v.toString())
-        : (v?.toString() ?? '');    if (text.isEmpty) continue;
+    // 数组/对象不是「一个数」，交给各自的专用解析（如 weekPv 的 counts/dates）。
+    if (v == null || v is Map || v is List) continue;
+    final meta = _studyMetricLabels[e.key];
+    // ⚠ 未知字段**也显示**（用户 2026-10-17：「我希望全都显示」）—— 名字就用原始键名。
+    final label = meta?.label ?? e.key;
+    final unit = meta?.unit ?? '';
+    // 布尔（如 `isSlowJob`）显示成「是 / 否」；整数不带小数尾巴。
+    final text = switch (v) {
+      bool b => b ? '是' : '否',
+      num n => n == n.roundToDouble() ? n.toInt().toString() : n.toString(),
+      _ => v.toString().trim(),
+    };
+    if (text.isEmpty) continue;
     metrics.add(
-      ChaoxingStudyMetric(value: text, unit: meta.unit, label: meta.label),
+      ChaoxingStudyMetric(
+        value: text,
+        unit: unit,
+        label: label,
+        raw: meta == null,
+      ),
     );
   }
   if (metrics.isEmpty) return null;
   // ⚠ 稳定展示序：接口返回的键序不固定（实测 job 里 `job` 排在 `jobPer` 后面），
   // 直接按 JSON 键序画会让卡片顺序每次不一样 —— 按语义排（做完多少 → 发布多少 →
-  // 完成率 → 排名 → 班级 → 对比），认不出的排最后。
+  // 完成率 → 排名 → 班级 → 对比），认不出的（原始键名）排最后。
   const order = [
-    '已完成任务点', '发布任务点', '完成率', '出勤', '签到', '课程积分', '积分上限',
+    '已完成任务点', '发布任务点', '课程任务点', '课程任务点已完成', '直播任务点',
+    '直播已完成', '任务点完成率', '完成率', '任务点偏慢',
+    '出勤', '总次数', '出勤率', '签到', '签到率',
+    '课程积分', '积分上限', '活动参与率', '统计口径',
     '本周访问', '今日访问', '访问量', '学习时长', '章节学习次数',
-    '当前排名', '班级人数', '低于班级', '活动参与率',
-    '迟到', '早退', '请假', '缺勤', '出勤率', '签到率',
+    '当前排名', '班级人数', '低于班级',
+    '迟到', '早退', '请假', '缺勤', '实际缺勤', '病假', '事假', '公假', '已过期',
+    '课程附件', '直播附件',
   ];
   metrics.sort((a, b) {
     final ia = order.indexOf(a.label);
@@ -272,7 +307,7 @@ ChaoxingStudyCard? chaoxingStudyCardFromJson(
     title: title,
     detailText: detailText,
     metrics: metrics,
-    rankText: ignored > 0 ? '另有 $ignored 项字段未展示' : '',
+    rankText: '',
   );
 }
 

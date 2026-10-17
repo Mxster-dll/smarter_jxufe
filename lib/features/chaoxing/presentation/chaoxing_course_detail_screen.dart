@@ -664,24 +664,52 @@ class _ChaoxingCourseDetailScreenState
           ],
           if (card.metrics.isNotEmpty) ...[
             const SizedBox(height: FluentSpacing.md),
+            // ⚠ 用户 2026-10-17：「我希望全都显示」—— 指标一个不筛，全平铺；
+            // 中文标签表里没有的字段用**原始键名**显示，并标「原始」以示区别。
             Wrap(
-              spacing: FluentSpacing.xl,
+              spacing: FluentSpacing.lg,
               runSpacing: FluentSpacing.md,
               children: [
                 for (final m in card.metrics)
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        m.display,
-                        style: FluentType.bodyStrong.copyWith(color: p.textPrimary),
-                      ),
-                      const SizedBox(height: FluentSpacing.xs),
-                      Text(
-                        m.label,
-                        style: FluentType.caption.copyWith(color: p.textTertiary),
-                      ),
-                    ],
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 84),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          m.display,
+                          style: FluentType.bodyStrong.copyWith(
+                            color: p.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: FluentSpacing.xs),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                m.label,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: FluentType.caption.copyWith(
+                                  color: p.textTertiary,
+                                ),
+                              ),
+                            ),
+                            if (m.raw) ...[
+                              const SizedBox(width: FluentSpacing.xs),
+                              Text(
+                                '原始',
+                                style: FluentType.caption.copyWith(
+                                  color: p.textTertiary,
+                                  fontStyle: FontStyle.italic,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
               ],
             ),

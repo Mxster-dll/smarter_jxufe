@@ -721,17 +721,29 @@ void main() {
         },
       })!;
       expect(job.title, '章节任务点');
-      // 稳定展示序（不跟 JSON 键序走）：做完 → 发布 → 完成率 → 排名 → 班级 → 对比
+      // 稳定展示序（不跟 JSON 键序走）：做完 → 发布 → 完成率 → 偏慢 → 排名 → 班级 → 对比 → 原始
       expect(job.metrics.map((m) => m.display).toList(), [
         '0 个',
         '2 个',
         '0%',
+        '否',
         '11 名',
         '99 人',
         '10.1%',
+        '0 个',
       ]);
-      // ⚠ 白名单以外的数值字段不猜，只报个数（`isSlowJob` 是布尔、不算数值）
-      expect(job.rankText, contains('另有 1 项字段未展示'));
+      // ⚠ 用户 2026-10-17 要求「全都显示」：8 个标量字段一个都不许漏（含布尔 `isSlowJob`）
+      expect(job.metrics.length, 8, reason: 'job 的 8 个标量字段一个都不许漏');
+      expect(job.metrics.where((m) => m.raw), isEmpty, reason: 'job 的键都在中文标签表里');
+      expect(job.rankText, isEmpty, reason: '不再有「另有 N 项未展示」这种提示');
+
+      // 标签表里**没有**的键：也要显示，用原始键名 + raw 标记（这条守卫「全都显示」的兜底路径）
+      final unknown = chaoxingStudyCardFromJson('第三方卡', json: {
+        'someFutureField': 42,
+      })!;
+      expect(unknown.metrics.single.label, 'someFutureField');
+      expect(unknown.metrics.single.display, '42');
+      expect(unknown.metrics.single.raw, isTrue);
 
       // 3) `point` 那种**扁平**形态（POST /study-data/point 实测）
       final point = chaoxingStudyCardFromJson('课程积分', json: {
@@ -740,10 +752,12 @@ void main() {
         'activityParticipationRate': 0.0,
         'bbsStatisticType': 0,
       })!;
+      // 「全都显示」：`bbsStatisticType`（统计口径）也要出现 —— 4 个字段一个不漏
       expect(point.metrics.map((m) => '${m.label}=${m.display}').toList(), [
         '课程积分=0 分',
         '积分上限=300 分',
         '活动参与率=0%',
+        '统计口径=0',
       ]);
 
       // 4) `weekPv`：近 7 天序列 → 两个指标 + 柱状图序列
@@ -763,8 +777,16 @@ void main() {
 
       // 5) 认不出/空 → null（界面据此少一张卡，而不是画一张空卡）
       expect(chaoxingStudyCardFromJson('x', json: '不是 JSON'), isNull);
-      expect(chaoxingStudyCardFromJson('x', json: {'foo': 1}), isNull);
+      expect(
+        chaoxingStudyCardFromJson('x', json: {'data': <String, dynamic>{}}),
+        isNull,
+        reason: '空对象 → 没有可显示的字段',
+      );
       expect(chaoxingStudyWeekPvCard({'data': <String, dynamic>{}}), isNull);
+      // ⚠ 但**有不认识的字段时不许丢卡**（用户要求「全都显示」）
+      final onlyUnknown = chaoxingStudyCardFromJson('x', json: {'foo': 1})!;
+      expect(onlyUnknown.metrics.single.label, 'foo');
+      expect(onlyUnknown.metrics.single.raw, isTrue);
     });
 
     test('按 courseId 查课程名：查不到给空串（详情里不回显裸 id）', () {
