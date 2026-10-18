@@ -1,5 +1,7 @@
-; 智慧尼采 Windows 安装包脚本（Inno Setup 6.7.3）
-#define MyAppName "智慧尼采"
+; 智慧er江财 Windows 安装包脚本（Inno Setup 6.7.3）
+; ⚠ 改名只动 MyAppName（安装向导 / 开始菜单 / 桌面快捷方式 / 卸载项显示名）；
+; AppId 与 DefaultDirName 是升级识别与安装目录的地基，**改名时不许动**。
+#define MyAppName "智慧er江财"
 #define MyAppVersion "2.0.0"
 #define MyAppExeName "smarter_jxufe.exe"
 #define MyAppId "835a6792-e874-4008-9741-62bab6676c5e"
