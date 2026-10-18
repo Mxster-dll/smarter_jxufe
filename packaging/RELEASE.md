@@ -54,6 +54,7 @@ Copy-Item build\app\outputs\flutter-apk\app-release.apk dist\SmartJXUFE-vX.Y.Z-a
 ```
 
 - **切换构建目标前必须删 `build\flutter_assets`**（该目录的增量拷贝非幂等 → `MSB8066 flutter_assemble.rule exited with code 1`）。
+- ⚠ **安装包脚本里的源路径不许带 `..`（2026-10-18 实测）**：ISCC 拿 `Source:` 的**字面串**去开文件，而**长度检查发生在 `..` 归一化之前**。校园百科那批百分号编码的 129 字符文件名，拼上 `packaging\..\` 后是 **271 字符 > MAX_PATH** → 报 `Source file "…" does not exist` 并中止整包编译（实测同一文件：258 字符的规范路径 ✓ / 271 字符的 `..` 路径 ✗）。现 `packaging/smarter_jxufe.iss` 用 `ExtractFileDir(RemoveBackslash(SourcePath))` 求出仓库根，拿到不含 `..` 的绝对路径 —— **别再改回 `..\build\…`**，否则校园百科再加一篇长标题就直接编译失败。
 - **源码包口径（2026-10-10 改 · 用户裁定）：dist 里只放两个安装包，源码包不再自己建** —— 直接让 GitHub 为 tag 生成「Source code (zip / tar.gz)」。理由与代价：
   - 自动源码包**总是**反映 tag 在**当前**指向的内容，所以「脱敏后忘了重新打包」这类「包比代码旧」的失效模式被**从根上消除**（v1.0.0 / v2.0.0 那两个手工包正是这么坏的：构建于 09-09 / 09-19，脱敏在 09-21，包里留着未脱敏的真票据）。
   - 代价一：源码包不再与「发布那一刻的 tag」**内容冻结** —— 日后若重写历史、tag 被重新指向，下载到的就是新内容。对本项目这是**想要的**行为（脱敏能自动生效）。
