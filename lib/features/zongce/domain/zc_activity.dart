@@ -1,5 +1,6 @@
 import 'zc_catalog.dart';
 import 'zc_foreign.dart';
+import 'zc_honor.dart';
 import 'zc_rules.dart';
 
 /// 「材料添加向导」二级页的候选数据源与复合格式拆分。
@@ -171,6 +172,8 @@ List<ZcActivityItem> _contestItems() {
 /// 某类型在二级页展示的候选（数据层已做「枚举括号」拆分与去重）。
 ///
 /// - 竞赛：内置目录（每个候选带类别，选中即回填名称 + 类别）。
+/// - 荣誉称号：学校《荣誉体系》的荣誉名称（`zc_honor.dart`，选中即回填名称 +
+///   按荣誉级别预选档位）。
 /// - 档位带枚举的（如 优秀事迹国家级（征兵入伍/西部计划/三支一扶等））：
 ///   各例项独立成候选并回填名称，另追加「其他 档位」兜底。
 /// - 其余：`levels` 档位逐项作为候选（点选预选档位），名称留表单填写。
@@ -183,6 +186,26 @@ List<ZcActivityItem> zcActivityItems(ZcTypeSpec spec) {
   if (spec.id == ZcTypeId.foreign) {
     for (final cert in zcForeignCertNames) {
       out.add(ZcActivityItem(title: cert, namePrefill: cert));
+    }
+    return out;
+  }
+  // 荣誉称号（个人 / 集体）：用户 2026-10-12「材料库-个人荣誉/团体荣誉可以直接给出
+  // 若干待选项，参考我们的学校的文件《荣誉体系》」→ 候选 = `zc_honor.dart` 的
+  // 荣誉名称（分组 = 国家级 / 校级·综合 / 校级·单项），点选即回填名称，
+  // 并按该荣誉的级别预选「级别 / 档位」（个人表 6 / 集体表 7 的档位表不同，
+  // 所以级别索引必须按类型取对应的那张表算）。
+  if (spec.id == ZcTypeId.honorP || spec.id == ZcTypeId.honorG) {
+    final personal = spec.id == ZcTypeId.honorP;
+    final levels = personal ? zcHonorPLevels : zcHonorGLevels;
+    final catalog = personal ? zcHonorPersonalCatalog : zcHonorCollectiveCatalog;
+    for (final h in catalog) {
+      out.add(ZcActivityItem(
+        title: h.name,
+        group: h.group,
+        namePrefill: h.name,
+        levelIdx: zcHonorLevelIndex(levels, h.level),
+        keywords: h.keywords,
+      ));
     }
     return out;
   }

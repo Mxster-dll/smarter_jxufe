@@ -325,7 +325,13 @@ class MaterialEditDialogState extends State<MaterialEditDialog> {
   /// 表单里按固定项展示（用户 2026-09-17 裁定「不要把比赛名和类别显示为可选，
   /// 而是显示为固定项，自定义竞赛除外」）——只有「其他比赛（手动录入）」与
   /// 编辑既有材料才保留可编辑。
+  ///
+  /// ⚠ **只锁学科竞赛**：外语证书（`namePrefill` = 证书名）与荣誉称号（2026-10-12
+  /// 加的《荣誉体系》候选）同样带 `namePrefill`，但它们**没有类别**、名称也不该
+  /// 被锁死（先前的实现会把它们也画成「比赛项目（目录固定）」，既措辞不对，也
+  /// 让人无法就地修正写错的证书名 / 荣誉名）。
   ZcActivityItem? get _lockedActivity {
+    if (_spec.id != ZcTypeId.contest) return null;
     final a = widget.initialActivity;
     if (widget.existing != null || a == null || a.other) return null;
     final name = a.namePrefill;

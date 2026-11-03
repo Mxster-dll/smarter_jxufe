@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:smarter_jxufe/features/zongce/domain/zc_activity.dart';
 import 'package:smarter_jxufe/features/zongce/domain/zc_catalog.dart';
 import 'package:smarter_jxufe/features/zongce/domain/zc_foreign.dart';
+import 'package:smarter_jxufe/features/zongce/domain/zc_honor.dart';
 import 'package:smarter_jxufe/features/zongce/domain/zc_rules.dart';
 
 void main() {
@@ -131,6 +132,119 @@ void main() {
         items.map((e) => e.title),
         contains('校级（市厅级）好人好事表扬信/入选好事月月评（3 分）'),
       );
+    });
+  });
+
+  // 用户 2026-10-12：「材料库-个人荣誉/团体荣誉可以直接给出若干待选项，
+  // 参考我们的学校的文件《荣誉体系》」→ 候选 = 文件第六条逐项（`zc_honor.dart`）。
+  group('荣誉称号候选（学校《荣誉体系》）', () {
+    test('个人荣誉：候选 = 荣誉名称，点选即回填名称 + 按级别预选档位', () {
+      final items = zcActivityItems(zcTypeSpecOf[ZcTypeId.honorP]!);
+      final names = items.map((e) => e.title).toList();
+      // 国家级个人荣誉（（一））。
+      expect(names, containsAll(['国家奖学金', '国家励志奖学金']));
+      // 校级个人综合荣誉（（二）1）。
+      expect(
+        names,
+        containsAll([
+          '信毅荣誉奖章（校长奖学金）',
+          '“映山红”学生党员先锋',
+          '优秀学生（标兵）',
+          '优秀学生干部（标兵）',
+          '优秀团员',
+          '优秀团干（标兵）',
+          '优秀毕业生',
+          '第二课堂荣誉奖章',
+        ]),
+      );
+      // 校级个人单项荣誉（（二）2，四个系列）。
+      expect(
+        names,
+        containsAll([
+          '道德模范之星',
+          '最美团支部书记',
+          '学业之星',
+          '创美之星',
+          '国防贡献奖',
+          '公益之星',
+          '体育之星',
+          '“三下乡”社会实践先进个人',
+          '自强之星（标兵）',
+          '勤工助学先进个人',
+        ]),
+      );
+      expect(names.length, zcHonorPersonalCatalog.length);
+      expect(
+        items.every((e) => e.namePrefill == e.title),
+        isTrue,
+        reason: '点选即把荣誉名称写进材料名',
+      );
+      expect(
+        items.map((e) => e.group),
+        containsAll(['国家级 · 个人', '校级 · 个人综合', '校级 · 个人单项']),
+      );
+      // 级别索引 = 表 6 档位表的索引（国家级 0 / 校级 3）。
+      expect(items.firstWhere((e) => e.title == '国家奖学金').levelIdx, 0);
+      final schoolIdx = zcHonorPLevels.indexWhere((h) => h.$1 == '校级');
+      expect(
+        items.firstWhere((e) => e.title == '优秀学生（标兵）').levelIdx,
+        schoolIdx,
+      );
+      expect(
+        items.every((e) => e.levelIdx != null),
+        isTrue,
+        reason: '每条荣誉的级别都必须能在表 6 档位里找到',
+      );
+    });
+
+    test('集体荣誉：只出集体项目（个人荣誉不混入）', () {
+      final items = zcActivityItems(zcTypeSpecOf[ZcTypeId.honorG]!);
+      final names = items.map((e) => e.title).toList();
+      expect(
+        names,
+        containsAll([
+          '先进班集体（标兵）',
+          '先进学生党支部',
+          '五四红旗团支部',
+          '优秀团支部',
+          '活跃团支部',
+          '优秀团小组',
+          '“映山红”文明寝室（标兵）',
+          '“三下乡”社会实践优秀服务队',
+        ]),
+      );
+      expect(names.length, zcHonorCollectiveCatalog.length);
+      expect(names, isNot(contains('国家奖学金')));
+      expect(names, isNot(contains('优秀团员')));
+      // 表 7 档位表没有「院级」→ 校级 = 第 3 档（两表前四档相同）。
+      final schoolIdx = zcHonorGLevels.indexWhere((h) => h.$1 == '校级');
+      expect(items.firstWhere((e) => e.title == '优秀团支部').levelIdx, schoolIdx);
+    });
+
+    test('搜索别名：三好学生 / 国奖 / 文明寝室的俗称都能命中', () {
+      final personal = zcActivityItems(zcTypeSpecOf[ZcTypeId.honorP]!);
+      List<String> hit(List<ZcActivityItem> items, String q) => [
+        for (final e in items)
+          if (zcActivityMatches(e, q)) e.title,
+      ];
+      expect(hit(personal, '三好学生'), contains('优秀学生（标兵）'));
+      expect(hit(personal, '国奖'), contains('国家奖学金'));
+      expect(hit(personal, '优干'), contains('优秀学生干部（标兵）'));
+      final collective = zcActivityItems(zcTypeSpecOf[ZcTypeId.honorG]!);
+      expect(hit(collective, '文明寝室'), contains('“映山红”文明寝室（标兵）'));
+      expect(hit(collective, '红旗'), contains('五四红旗团支部'));
+    });
+
+    test('级别文案认不出 → null（不预选、也不会越界）', () {
+      expect(zcHonorLevelIndex(zcHonorPLevels, '国家级'), 0);
+      expect(zcHonorLevelIndex(zcHonorPLevels, '校级'), 3);
+      expect(zcHonorLevelIndex(zcHonorPLevels, '院级'), 4);
+      expect(
+        zcHonorLevelIndex(zcHonorGLevels, '院级'),
+        isNull,
+        reason: '表 7 没有院级档，硬塞会越界',
+      );
+      expect(zcHonorLevelIndex(zcHonorPLevels, '不存在'), isNull);
     });
   });
 }

@@ -698,4 +698,142 @@ void main() {
       expect(saved.single.qty, 3);
     });
   });
+
+  // 用户 2026-10-12：「材料库-个人荣誉/团体荣誉可以直接给出若干待选项，
+  // 参考我们的学校的文件《荣誉体系》」→ 二级页候选 = 文件第六条的荣誉名称
+  // （`lib/features/zongce/domain/zc_honor.dart`），点选回填名称 + 预选级别。
+  group('★ 荣誉称号候选（按学校《荣誉体系》）', () {
+    bool saveEnabled(WidgetTester tester) =>
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, '保存'))
+            .onPressed !=
+        null;
+
+    /// 走进某类荣誉称号的候选页（一级页点类型名）。
+    Future<void> openHonorPicker(WidgetTester tester, String typeLabel) async {
+      tester.view.physicalSize = const Size(1100, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('添加材料'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(typeLabel));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> pickToday(WidgetTester tester) async {
+      final now = DateTime.now();
+      await tapVisible(tester, find.text('选择日期'));
+      await tester.tap(find.byKey(gridDateYearKey(now.year)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(gridDateMonthKey(now.month)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(gridDateDayKey(1)));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('个人荣誉：候选是荣誉名称（分组 + 可搜别名），点选回填名称并预选级别', (
+      tester,
+    ) async {
+      await openHonorPicker(tester, '荣誉称号 · 个人');
+
+      // 候选页不再是「国家级 / 省部级…」档位，而是《荣誉体系》里的荣誉名称。
+      expect(find.textContaining('按学校《荣誉体系》收录'), findsOneWidget);
+      expect(find.text('国家级 · 个人'), findsOneWidget);
+      expect(find.text('校级 · 个人综合'), findsOneWidget);
+      expect(find.text('校级 · 个人单项'), findsOneWidget);
+      expect(find.text('国家奖学金'), findsOneWidget);
+      expect(find.text('优秀学生（标兵）'), findsOneWidget);
+      expect(find.text('学业之星'), findsOneWidget);
+
+      // 搜索别名（三好学生 → 优秀学生（标兵））。
+      await tester.enterText(find.byType(TextField).first, '三好学生');
+      await tester.pumpAndSettle();
+      expect(find.text('国家奖学金'), findsNothing);
+      expect(find.text('优秀学生（标兵）'), findsOneWidget);
+
+      await tester.tap(find.text('优秀学生（标兵）'));
+      await tester.pumpAndSettle();
+
+      // 表单：名称已回填、级别已预选「校级」（表 6 第 3 档）。
+      expect(find.text('添加证明材料'), findsOneWidget);
+      final nameField = tester.widget<TextField>(
+        find.widgetWithText(TextField, '名称（竞赛/论文/荣誉等）'),
+      );
+      expect(nameField.controller!.text, '优秀学生（标兵）');
+      final scheme = Theme.of(
+        tester.element(find.text('校级（2 分）')),
+      ).colorScheme;
+      final chip = tester.widget<Material>(
+        find
+            .ancestor(
+              of: find.text('校级（2 分）'),
+              matching: find.byType(Material),
+            )
+            .first,
+      );
+      expect(chip.color, scheme.primary, reason: '级别按荣誉自动预选，可再改');
+      expect(saveEnabled(tester), isFalse, reason: '日期还没填');
+
+      // 只差日期 → 填上即可保存。
+      await pickToday(tester);
+      expect(saveEnabled(tester), isTrue);
+      await tapVisible(tester, find.text('保存'));
+      await settleSave(tester);
+
+      final saved = await store.loadMaterials().then((l) => l.single);
+      expect(saved.typeId, ZcTypeId.honorP);
+      expect(saved.name, '优秀学生（标兵）');
+      expect(saved.level, zcHonorPLevels.indexWhere((h) => h.$1 == '校级'));
+      expect(zcMaterialValue(saved), 2, reason: '表 6：校级个人荣誉 2 分');
+      // 保存后仍停在候选页，可连续添加。
+      expect(find.textContaining('按学校《荣誉体系》收录'), findsOneWidget);
+    });
+
+    testWidgets('集体荣誉：只列集体项目，点选后级别按表 7 预选', (tester) async {
+      await openHonorPicker(tester, '荣誉称号 · 集体');
+
+      expect(find.text('校级 · 集体综合'), findsOneWidget);
+      expect(find.text('校级 · 集体单项'), findsOneWidget);
+      expect(find.text('先进班集体（标兵）'), findsOneWidget);
+      expect(find.text('五四红旗团支部'), findsOneWidget);
+      expect(
+        find.text('国家奖学金'),
+        findsNothing,
+        reason: '个人荣誉不能出现在集体候选里',
+      );
+
+      await tester.tap(find.text('五四红旗团支部'));
+      await tester.pumpAndSettle();
+
+      final nameField = tester.widget<TextField>(
+        find.widgetWithText(TextField, '名称（竞赛/论文/荣誉等）'),
+      );
+      expect(nameField.controller!.text, '五四红旗团支部');
+      // 表 7：校级集体 1 分 × 主要负责人 1 = 1 分。
+      final scheme = Theme.of(
+        tester.element(find.text('校级（1 分）')),
+      ).colorScheme;
+      final chip = tester.widget<Material>(
+        find
+            .ancestor(
+              of: find.text('校级（1 分）'),
+              matching: find.byType(Material),
+            )
+            .first,
+      );
+      expect(chip.color, scheme.primary);
+
+      await pickToday(tester);
+      await tapVisible(tester, find.text('保存'));
+      await settleSave(tester);
+
+      final saved = await store.loadMaterials().then((l) => l.single);
+      expect(saved.typeId, ZcTypeId.honorG);
+      expect(saved.name, '五四红旗团支部');
+      expect(saved.opt, 0, reason: '默认「主要负责人（×1）」');
+      expect(zcMaterialValue(saved), 1);
+    });
+  });
 }
