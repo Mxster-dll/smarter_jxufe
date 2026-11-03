@@ -780,11 +780,9 @@ void main() {
             .first,
       );
       expect(chip.color, scheme.primary, reason: '级别按荣誉自动预选，可再改');
-      expect(saveEnabled(tester), isFalse, reason: '日期还没填');
+      // ★ 日期不是必填（2026-11-03）：名称 + 级别齐了就能保存。
+      expect(saveEnabled(tester), isTrue, reason: '日期可留空，证书没下来也能先登记');
 
-      // 只差日期 → 填上即可保存。
-      await pickToday(tester);
-      expect(saveEnabled(tester), isTrue);
       await tapVisible(tester, find.text('保存'));
       await settleSave(tester);
 
@@ -792,6 +790,7 @@ void main() {
       expect(saved.typeId, ZcTypeId.honorP);
       expect(saved.name, '优秀学生');
       expect(saved.level, zcHonorPLevels.indexWhere((h) => h.$1 == '校级'));
+      expect(saved.dateIso, isEmpty, reason: '★ 没填日期也能落库');
       expect(zcMaterialValue(saved), 2, reason: '表 6：校级个人荣誉 2 分');
       // 保存后仍停在候选页，可连续添加。
       expect(find.textContaining('按学校《荣誉体系》收录'), findsOneWidget);
@@ -843,6 +842,56 @@ void main() {
       expect(saved.name, '五四红旗团支部');
       expect(saved.opt, 0, reason: '默认「主要负责人（×1）」');
       expect(zcMaterialValue(saved), 1);
+    });
+  });
+
+  // 用户 2026-11-03：「现在这些材料填入都需要时间，但是很多时候证书没有下来，
+  // 就填不了，所以我们希望支持不填入日期就可以添加材料」。
+  group('★ 日期可留空（证书未到也能先登记）', () {
+    bool saveEnabled(WidgetTester tester) =>
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, '保存'))
+            .onPressed !=
+        null;
+
+    testWidgets('不选日期也能保存；表单给出「可以先空着」的说明', (tester) async {
+      tester.view.physicalSize = const Size(1100, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('添加材料'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('荣誉称号 · 个人'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('直接填写').first);
+      await tester.pumpAndSettle();
+
+      // 名称还没填 → 仍然禁用（日期不是唯一必填）。
+      expect(saveEnabled(tester), isFalse);
+      expect(find.textContaining('请填写名称'), findsOneWidget);
+      expect(
+        find.textContaining('请选择日期'),
+        findsNothing,
+        reason: '日期不再是必填，不许再提示',
+      );
+      expect(find.textContaining('日期可以先空着'), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextField, '名称（竞赛/论文/荣誉等）'),
+        '院级优秀志愿者',
+      );
+      await tester.pumpAndSettle();
+      expect(saveEnabled(tester), isTrue, reason: '★ 名称齐了、日期空着也能保存');
+
+      await tapVisible(tester, find.text('保存'));
+      await settleSave(tester);
+
+      final saved = await store.loadMaterials().then((l) => l.single);
+      expect(saved.name, '院级优秀志愿者');
+      expect(saved.dateIso, isEmpty, reason: '★ 没填日期也落库');
+      expect(saved.date, isNull, reason: '模型层把空串读成 null');
     });
   });
 }

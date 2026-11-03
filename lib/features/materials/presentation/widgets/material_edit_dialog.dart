@@ -362,7 +362,11 @@ class MaterialEditDialogState extends State<MaterialEditDialog> {
   bool get _valid {
     final spec = _spec;
     if (spec.needName && _d.name.trim().isEmpty) return false;
-    if (_d.dateIso.isEmpty) return false;
+    // ⚠ **日期不是必填**（用户 2026-11-03：「很多时候证书没有下来，就填不了，
+    // 我们希望支持不填入日期就可以添加材料」）。空日期在模型层本来就是合法值
+    // （`ZcMaterial.date` 返回 null），下游都已按「没有日期」处理：
+    // 列表排序排最后、填表助手的「（2025年）」省略、推免旧规则（2025-01-01 前
+    // 名次 ≥6 折 0.5）不适用（按新规则不折减）、去重键不生成。
     if (spec.needCat && _d.cat.isEmpty) return false;
     if (spec.id == ZcTypeId.foreign) {
       // 外语：目录内**按原始成绩查表 10 档位**（等级类证书无需填分）；
@@ -394,7 +398,6 @@ class MaterialEditDialogState extends State<MaterialEditDialog> {
     if (spec.needName && _d.name.trim().isEmpty) {
       return '请填写名称';
     }
-    if (_d.dateIso.isEmpty) return '请选择日期';
     if (spec.needCat && _d.cat.isEmpty) {
       return '比赛名称未识别出类别，请手动选择类别';
     }
@@ -512,7 +515,7 @@ class MaterialEditDialogState extends State<MaterialEditDialog> {
                             onTap: _pickDate,
                             child: InputDecorator(
                               decoration: const InputDecoration(
-                                labelText: '日期（盖章时间）',
+                                labelText: '日期（盖章时间 · 可留空）',
                                 isDense: true,
                                 border: OutlineInputBorder(),
                               ),
@@ -545,6 +548,15 @@ class MaterialEditDialogState extends State<MaterialEditDialog> {
                         ],
                       ],
                     ),
+                    // 用户 2026-11-03：「很多时候证书没有下来，就填不了」→ 日期可留空。
+                    if (_d.dateIso.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4, left: 4),
+                        child: Text(
+                          '证书还没下来？日期可以先空着，拿到后回来补。',
+                          style: TextStyle(fontSize: 11, color: scheme.outline),
+                        ),
+                      ),
                     const SizedBox(height: 12),
                     if (spec.manualScore)
                       // 外语等：按证书名目选，得分自己填（用户 2026-09-17 裁定）。
