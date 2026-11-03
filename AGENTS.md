@@ -73,6 +73,7 @@ $snap = "$env:FLUTTER_ROOT\bin\cache\flutter_tools.snapshot"
 - **自定义背景与主题色（2026-10-11 立 · 详见 §52 · 三条红线 + 毛玻璃）**：① 背景图 = `lib/design/app_background.dart` 的 `AppBackgroundLayer`（**罩在 `MaterialApp.builder` 里的 `AppWindowChrome` 外面** —— ⚠ 塞进 chrome 的 `child` 会被它那个 `Overlay(initialEntries:)` **冻在首帧**：换图 / 拖遮罩 / 调模糊全都"没反应"，2026-10-11 实测踩过；标题栏画在它上面、不露背景），**垫在卡片下**、遮罩默认浅 `0.85` / 深 `0.88`（两个独立常量）、可调 `0.65~1.0`；**卡片保持不透明** —— 铺背景时只让「页面底那层」透明（主题补丁 `appThemeWithTransparentScaffold` + `CardFrameBackdrop` / 侧栏通栏让位）。② 主题色**只有五档预设**（`lib/design/theme_accent.dart` 的 `ThemeAccent`，**不许任意取色**），**只换 `primary` 那一族**。③ ⚠⚠ **语义色一律不动** —— 五育五色（`ZongceTone`）、等次色、错误红（`AppColors.errorFill` 家族）、及格 / 优秀绿（`TiceTone`）**那些颜色是「意思」不是「装饰」**，换了会让成绩页与综测页说谎（守卫 `test/theme_accent_test.dart` 逐个断言不变）。开屏背景可单独设（留空 = 跟随应用；两张都没设 = 回落图书馆插画，§42）。④ **毛玻璃**（2026-10-11 追加）：**背景图自身**与**两张区域卡**各自可开（滑杆 `0~30σ`，**默认全关**），实现 = `lib/design/glass.dart` 的 `blurSelf`（糊自己）/ `blurBehind`（糊背后，接在 `CardFrame` 的圆角裁剪里），**两处都恒返回同一组件类型、只切 `enabled`**（换组件会重挂子树）；⚠ 卡片毛玻璃时卡底**变半透明**（下限**浅 0.65 / 深 0.70**，正文仍过 WCAG AA）且**不画阴影**（阴影会从半透明底里透进来）。
 - **首页服务目录（2026-09-15 重构）**：唯一条目表 = `lib/features/home/presentation/home_service_catalog.dart` 的 `homeServiceEntries({required void Function(Widget) push})`，**强调色随条目走**（旧铁律「条目与 `_tileColors` 按索引对齐」已作废）。宫格 = `home_service_grid.dart`、侧栏 = `home_sidebar.dart` 共用这一份；分组 = `HomeServiceGroup{ims, study, campus, info, fillForm}`（**只影响侧栏排版**）。增删入口只动 catalog 一处，并同步 `test/home_tile_alignment_test.dart` 的条目数（现 **33** 条）。→ 逐条历史 §50「首页服务目录」、§17、§32、§38
 - **UI 风格基准 = 首页宫格页**：功能卡 `Card(elevation: 0, shape: appCardShape(context))` + `Clip.antiAlias`；节标题用 `appSectionTitle`；列表 `padding: EdgeInsets.fromLTRB(24, …, 24, 48~96)`；卡间 12；图标 22–24 用 **Material Icons**（不用 emoji）。共享件在 `features/score_estimate/presentation/ge_common.dart`（**兼容别名**，新代码用 `appSectionTitle`）。→ 例外与 Fluent 红线 §50.9
+- **卡片右上角纹理（2026-10-12 立 · 用户要求全应用逐处考虑）**：唯一实现 = `lib/design/card_texture.dart`，挂载点 = `app_card.dart` 的 `AppCardShape`（`Material` 的 `foregroundPainter` 会调 `shape.paint`，**改一处 = 全应用所有 `Card` 都有**）。三条红线：**不跟语义色**（恒中性灰）、**小卡自动不画**（宽 <160 或高 <72）、**恒定淡**（浅 4.2% 黑 / 深 5.5% 白）。`CardFrame`（区域 chrome）、首页磁贴（入口）**明确不画**。要例外传 `texture: CardTextureKind.none`。→ 参考图实测、四种画法、逐处决策表、守卫 §54
 - **区域级「卡片形态」= `lib/design/card_frame.dart`（2026-10-09 立 · 侧栏视图 · 详见 §44）**：`CardFrame` + `kCardFrameRadius`（= `kAppCardRadius`）+ `kCardFrameShadowsLight·Dark`（**两层**）。⚠ 与 `app_card.dart` **分工别合并**：那是「页面里的一张卡」、**不画阴影**；本件是「把一块**区域**框成卡片」、**带阴影**。→ 四档口径、间距/圆角账、跨轮次的五个坑 §50.8
 - **学年选择器 = 共享件 `lib/shared/widgets/academic_year_picker.dart` 的 `AcademicYearPicker`（2026-10-11 立）**：`AcademicYearPicker(compact: …, initialYear: …, onChanged: …)`，横向拖动 / 滚轮 / hover 展开邻年，**触摸端可用**（拖动回调刻意不受 hover 门控）。年份范围只有一份 = `kAcademicYearMin`(2018) / `kAcademicYearMax`(2030)；要按学籍裁剪用 `schoolTermPickerRange(enrollYear:, currentYear:)` 再夹进这个范围。**红线**：页面里**不许再手拼「◀ 2026-2027学年 ▶」那对 `IconButton`**，也不许再各存一份范围。采用点：校历页 / 课表 / 成绩 / 填表助手（口径与收敛台账见 §33.1）。
 - **交互必须触摸可用**：手势**不得只挂在 `MouseRegion` hover 开关上**——触摸设备永不产生 hover，被 hover 门控的手势等于没注册。拖拽一律用真实指针事件（`onHorizontalDragStart/Update/End/Cancel`）驱动状态，hover 只做增强。
@@ -107,7 +108,7 @@ Failed assertion: '!semantics.parentDataDirty': is not true.   ← 随后每帧�
 4. **钩子**：`.githooks/pre-commit`（已入库）自动做「文件名检查 + 跑守卫测试」。**新克隆先启用一次**：`git config core.hooksPath .githooks`。逃生口 = `SKIP_PRIVACY_GUARD=1 git commit …`（只跳守卫测试）/ `git commit --no-verify`（全跳）。
 5. **真泄漏了先改口令**，再做工作树脱敏补丁 →（必要时）`git filter-repo` 重写全部历史 + 强推；⚠ GitHub 会保留不可达对象（旧 SHA 仍可取到内容），**彻底清除只有「删除并重建同名仓库」一条路**（止血顺序与四个坑见 §34.7）。
 
-## 分册索引（§4–§52 正身在这里）
+## 分册索引（§4–§54 正身在这里）
 
 | 节 | 标题 | 位置 |
 |---|---|---|
@@ -164,3 +165,4 @@ Failed assertion: '!semantics.parentDataDirty': is not true.   ← 随后每帧�
 | §51 | 四类通知与预警（电费 / 网费 / 出成绩了 / 充值答疑 · 2026-10-11 立 · 搭小组件那趟 job 8802 + 桌面定时器；**通知 id 台账在本册 §51.8**） | `docs/agents/51-四类通知与预警.md` |
 | §52 | 自定义背景与主题色（全应用背景图 / 开屏背景 / 五档主题色 / **毛玻璃（背景图 + 两张区域卡各自可开）** · 2026-10-11 立 · **卡片默认保持不透明** · 遮罩默认浅 0.85 / 深 0.88 · **语义色一律不动**） | `docs/agents/52-自定义背景与主题色.md` |
 | §53 | 江财校园百科（腾讯文档《江财校园百科》的随包只读版：目录 + 检索 + 正文 · 2026-10-11 立 · 资产 `assets/campus_wiki/` 运行时解析 · ⚠ 图片必须「按块成项 + 钉 cacheWidth」，否则长截图会撑爆 imageCache） | `docs/agents/53-江财校园百科.md` |
+| §54 | 卡片角标纹理（每张卡右上角那层极淡花纹 · 四种画法 · `AppCardShape` 一处挂载全覆盖 · 2026-10-12 立 · 三条红线 = 不跟语义色 / 小卡不画 / 恒定淡） | `docs/agents/54-卡片角标纹理.md` |
