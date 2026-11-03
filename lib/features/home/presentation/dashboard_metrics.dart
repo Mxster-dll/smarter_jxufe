@@ -14,6 +14,8 @@ import 'package:smarter_jxufe/design/app_card.dart';
 
 import 'package:smarter_jxufe/design/app_theme.dart';
 
+import 'package:smarter_jxufe/design/card_texture.dart';
+
 import 'package:smarter_jxufe/design/feature_palette.dart';
 
 import 'package:smarter_jxufe/features/comprehensive_service/domain/volunteer_hours_stats.dart';
@@ -75,6 +77,7 @@ Widget dashboardMetrics(BuildContext context, WidgetRef ref) {
               width: width,
               height: DashboardPanel.dashboardMetricCardHeight,
               child: _MetricCard(
+                texture: cardTextureAt(0),
                 icon: Icons.electrical_services,
                 color: f.electricity,
                 label: '电费余额',
@@ -93,6 +96,7 @@ Widget dashboardMetrics(BuildContext context, WidgetRef ref) {
               width: width,
               height: DashboardPanel.dashboardMetricCardHeight,
               child: _MetricCard(
+                texture: cardTextureAt(1),
                 icon: Icons.wifi_outlined,
                 color: f.netFee,
                 label: '校园网',
@@ -115,6 +119,7 @@ Widget dashboardMetrics(BuildContext context, WidgetRef ref) {
               width: width,
               height: DashboardPanel.dashboardMetricCardHeight,
               child: _MetricCard(
+                texture: cardTextureAt(2),
                 icon: Icons.auto_graph_outlined,
                 color: f.grade,
                 label: '课程加权',
@@ -133,6 +138,7 @@ Widget dashboardMetrics(BuildContext context, WidgetRef ref) {
               width: width,
               height: DashboardPanel.dashboardMetricCardHeight,
               child: _MetricCard(
+                texture: cardTextureAt(3),
                 icon: Icons.volunteer_activism,
                 color: f.volunteer,
                 label: '志愿时长',
@@ -378,12 +384,17 @@ class _MetricCard extends StatelessWidget {
   final Widget? trailing;
   final Widget child;
 
+  /// 右上角角标纹理（§54）。首页这四张指标卡是**一排并列**的统计卡，
+  /// 按 index 轮换 —— 参考图那种「一排四张四种纹理」。
+  final CardTextureKind texture;
+
   const _MetricCard({
     required this.icon,
     required this.color,
     required this.label,
     this.onTap,
     this.trailing,
+    this.texture = kCardTextureDefaultKind,
     required this.child,
   });
 
@@ -392,7 +403,7 @@ class _MetricCard extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Material(
       color: Theme.of(context).cardTheme.color,
-      shape: appCardShape(context),
+      shape: appCardShape(context, texture: texture),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
