@@ -97,6 +97,7 @@ class AiClient {
     List<AiToolSpec> tools = const [],
     bool? stream,
     bool includeStreamOptions = true,
+    String? modelOverride,
   }) async* {
     final url = config.chatCompletionsUrl;
     if (url.isEmpty) {
@@ -109,6 +110,7 @@ class AiClient {
       toolWires: [for (final t in tools) t.toWire()],
       streamOverride: stream,
       includeStreamOptions: includeStreamOptions,
+      modelOverride: modelOverride,
     );
     final useStream = stream ?? config.stream;
 

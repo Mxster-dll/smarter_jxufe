@@ -104,6 +104,14 @@ class AiChatMessage {
   /// 本地标记：这条是报错信息（发给端点时会被过滤掉，见 [toWire]）。
   final bool isError;
 
+  /// 这一轮附带的图片（`data:<mime>;base64,...` 数据 URL）。
+  ///
+  /// 只用于**一次性识图请求**（材料库「上传证书 → AI 识别」）：[toWire] 会把它
+  /// 拼成 OpenAI 的 `content: [{type:'text'},{type:'image_url'}]` 多模态数组。
+  /// ⚠ **不落盘**（[toJson] 里没有这个字段）：图片 base64 会让对话历史膨胀到几百 KB，
+  /// 而识图结果已经写进材料了；历史里只保留文字。
+  final List<String> images;
+
   const AiChatMessage({
     required this.id,
     required this.role,
@@ -111,6 +119,7 @@ class AiChatMessage {
     this.toolCalls = const [],
     this.toolCallId,
     this.toolName,
+    this.images = const [],
     required this.createdAt,
     this.isError = false,
   });
@@ -119,16 +128,27 @@ class AiChatMessage {
 
   /// 线上形态。
   ///
-  /// ⚠ 三条容易踩的坑：
+  /// ⚠ 四条容易踩的坑：
   /// 1. `assistant` 带 tool_calls 时 `content` **必须是 null 而不是空串** ——
   ///    部分端点（DeepSeek / 智谱）对空串会报「content 不能为空」；
   /// 2. `tool` 消息必须带 `tool_call_id`；
-  /// 3. 本地造的报错消息（[isError]）不入线上数组 —— 它只是给用户看的。
+  /// 3. 本地造的报错消息（[isError]）不入线上数组 —— 它只是给用户看的；
+  /// 4. 带 [images] 的 user 消息里 `content` 必须变成**数组**（多模态），
+  ///    纯文本字符串与图片数组混用会被端点拒绝。
   Map<String, dynamic> toWire() {
     final map = <String, dynamic>{'role': role.wire};
     if (role == AiRole.assistant && toolCalls.isNotEmpty) {
       map['content'] = content.isEmpty ? null : content;
       map['tool_calls'] = [for (final c in toolCalls) c.toWire()];
+    } else if (images.isNotEmpty) {
+      map['content'] = [
+        if (content.isNotEmpty) {'type': 'text', 'text': content},
+        for (final url in images)
+          {
+            'type': 'image_url',
+            'image_url': {'url': url},
+          },
+      ];
     } else {
       map['content'] = content;
     }
@@ -176,6 +196,7 @@ class AiChatMessage {
   AiChatMessage copyWith({
     String? content,
     List<AiToolCall>? toolCalls,
+    List<String>? images,
     bool? isError,
   }) => AiChatMessage(
     id: id,
@@ -184,6 +205,7 @@ class AiChatMessage {
     toolCalls: toolCalls ?? this.toolCalls,
     toolCallId: toolCallId,
     toolName: toolName,
+    images: images ?? this.images,
     createdAt: createdAt,
     isError: isError ?? this.isError,
   );

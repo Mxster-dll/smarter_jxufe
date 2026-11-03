@@ -144,6 +144,7 @@ void main() {
         presetId: 'deepseek',
         baseUrl: 'https://api.deepseek.com/v1',
         model: 'deepseek-chat',
+        visionModel: 'gpt-4o',
         apiKey: 'sk-abcdefghijklmn',
         temperature: 0.7,
         useTools: false,
@@ -154,12 +155,26 @@ void main() {
       final back = AiConfig.fromJson(c.toJson());
       expect(back.name, c.name);
       expect(back.baseUrl, c.baseUrl);
+      expect(back.visionModel, 'gpt-4o');
       expect(back.apiKey, c.apiKey);
       expect(back.temperature, 0.7);
       expect(back.useTools, isFalse);
       expect(back.stream, isFalse);
       expect(back.includeSnapshot, isFalse);
       expect(back.extraSystemPrompt, '简短点');
+    });
+
+    test('识图模型：留空回落主模型，填了就用它（材料库识图用）', () {
+      const c = AiConfig(
+        id: 'x',
+        name: 'x',
+        presetId: 'custom',
+        baseUrl: 'https://api.deepseek.com/v1',
+        model: 'deepseek-chat',
+      );
+      expect(c.visionModelOrMain, 'deepseek-chat');
+      expect(c.copyWith(visionModel: ' qwen-vl-max ').visionModelOrMain, 'qwen-vl-max');
+      expect(AiConfig.fromJson(c.toJson()).visionModel, isEmpty);
     });
 
     test('ready / missingField 指认第一处缺失', () {

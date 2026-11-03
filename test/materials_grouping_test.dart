@@ -16,7 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:smarter_jxufe/design/app_theme.dart';
-import 'package:smarter_jxufe/features/materials/domain/material_grouping.dart';
+import 'package:smarter_jxufe/features/zongce/domain/material_grouping.dart';
 import 'package:smarter_jxufe/features/materials/presentation/materials_screen.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/calendar_prefs_providers.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_mark.dart';
@@ -209,7 +209,7 @@ void main() {
       'lib/features/materials/presentation/materials_screen.dart',
     ).readAsStringSync();
     final domain = File(
-      'lib/features/materials/domain/material_grouping.dart',
+      'lib/features/zongce/domain/material_grouping.dart',
     ).readAsStringSync();
 
     test('页面走唯一分组实现，旧的按五育分组已删除', () {

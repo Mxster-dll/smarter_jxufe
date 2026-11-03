@@ -6,6 +6,10 @@ import 'package:uuid/uuid.dart';
 
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
+import 'package:smarter_jxufe/features/ai/data/ai_providers.dart';
+import 'package:smarter_jxufe/features/ai/data/ai_settings_store.dart';
+import 'package:smarter_jxufe/features/materials/data/material_image_pick.dart';
+import 'package:smarter_jxufe/features/materials/data/material_scan.dart';
 import 'package:smarter_jxufe/features/zongce/data/zc_providers.dart';
 import 'package:smarter_jxufe/features/zongce/domain/zc_activity.dart';
 import 'package:smarter_jxufe/features/zongce/domain/zc_catalog.dart';
@@ -13,7 +17,7 @@ import 'package:smarter_jxufe/features/zongce/domain/zc_models.dart';
 import 'package:smarter_jxufe/features/zongce/domain/zc_rules.dart';
 import 'package:smarter_jxufe/features/materials/presentation/material_pick_pages.dart';
 import 'package:smarter_jxufe/features/materials/presentation/widgets/material_edit_dialog.dart';
-import 'package:smarter_jxufe/features/materials/domain/material_grouping.dart';
+import 'package:smarter_jxufe/features/zongce/domain/material_grouping.dart';
 import 'package:smarter_jxufe/features/materials/presentation/material_tags.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/calendar_prefs_providers.dart';
@@ -266,10 +270,17 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
     // **二级页留在路由栈上**、由它自己打开表单（用户 2026-09-17：「每添加完
     // 一个赛事后不要回到根页面，而是停留在竞赛选择页，以便连续添加」）——
     // 这样保存成功后就地留在候选页连续添加，也不会闪一下材料库根页。
-    final type = await Navigator.of(context).push<ZcTypeId>(
+    //
+    // 2026-11-03 起一级页还多了一个出口：「上传证书，AI 识别」。
+    final picked = await Navigator.of(context).push<MaterialPickResult>(
       MaterialPageRoute(builder: (_) => const MaterialTypePickerPage()),
     );
-    if (type == null || !mounted) return;
+    if (picked == null || !mounted) return;
+    if (picked is MaterialScanRequested) {
+      await _addMaterialFromScan();
+      return;
+    }
+    final type = (picked as MaterialTypePicked).id;
     final spec = zcTypeSpecOf[type]!;
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
@@ -281,6 +292,116 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
     );
   }
 
+  /// 上传证书 → AI 识图 → 打开表单预填（用户 2026-11-03）。
+  ///
+  /// ⚠ 识别结果**只填表单、不自动保存**：证书上的名称/级别常有出入，必须让用户核对。
+  Future<void> _addMaterialFromScan() async {
+    final config = ref.read(aiActiveConfigProvider);
+    if (config == null || !config.ready) {
+      _toast('先到「设置 → AI 助手」填好接口地址、模型名和 API Key，再来识图。');
+      return;
+    }
+    final source = await _pickScanSource();
+    if (source == null || !mounted) return;
+
+    PickedMaterialImage? picked;
+    try {
+      picked = await pickMaterialScanImage(source);
+    } catch (e) {
+      _toast('选择图片失败：$e');
+      return;
+    }
+    if (picked == null || !mounted) return;
+
+    // 手机原图 3–5 MB：先压到长边 1600 / JPEG q82 再发（在 isolate 里做，不卡界面）。
+    final bytes = await compressMaterialScanImageAsync(picked.bytes);
+    if (!mounted) return;
+
+    MaterialScanResult? scan;
+    String? failure;
+    final dialog = showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const MaterialScanningDialog(),
+    );
+    try {
+      scan = await scanMaterialCertificate(
+        client: ref.read(aiClientProvider),
+        config: config,
+        imageBytes: bytes,
+        // 压缩后统一是 JPEG（见 compressMaterialScanImageAsync）。
+        mime: 'image/jpeg',
+      );
+    } catch (e) {
+      failure = e is MaterialScanException ? e.message : '识别失败：$e';
+    }
+    if (mounted) Navigator.of(context, rootNavigator: true).pop();
+    await dialog;
+    if (!mounted) return;
+    if (failure != null) {
+      _toast(failure);
+      return;
+    }
+    if (scan == null) return;
+    await _openEditor(
+      null,
+      type: scan.typeId,
+      initialDraft: _draftFromScan(scan),
+    );
+  }
+
+  /// AI 结果 → 表单草稿（级别/奖项越界由解析层给 null，这里回落到 0）。
+  MaterialDraft _draftFromScan(MaterialScanResult scan) {
+    final note = [
+      'AI 识别，请核对',
+      if (scan.reason.isNotEmpty) scan.reason,
+      if (scan.lowConfidence) '（模型自评把握不大）',
+    ].join('；');
+    return MaterialDraft(
+      typeId: scan.typeId,
+      name: scan.name,
+      dateIso: scan.dateIso,
+      org: scan.org,
+      level: scan.levelIndex ?? 0,
+      opt: scan.optionIndex ?? 0,
+      note: note,
+    );
+  }
+
+  /// 取图来源选择（拍照只在移动端出现）。
+  Future<MaterialScanSource?> _pickScanSource() {
+    final sources = materialScanSources();
+    return showModalBottomSheet<MaterialScanSource>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final source in sources)
+              ListTile(
+                leading: Icon(
+                  switch (source) {
+                    MaterialScanSource.camera => Icons.photo_camera_outlined,
+                    MaterialScanSource.gallery => Icons.photo_library_outlined,
+                    MaterialScanSource.files => Icons.folder_open_outlined,
+                  },
+                ),
+                title: Text(materialScanSourceLabel(source)),
+                subtitle: Text(materialScanSourceHint(source)),
+                onTap: () => Navigator.of(ctx).pop(source),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _toast(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
   void _editMaterial(ZcMaterial m) {
     _openEditor(m);
   }
@@ -290,6 +411,7 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
     ZcMaterial? existing, {
     ZcTypeId? type,
     ZcActivityItem? activity,
+    MaterialDraft? initialDraft,
   }) async {
     final store = await ref.read(zcStoreProvider.future);
     if (!mounted) return false;
@@ -311,6 +433,7 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
         firstDate: firstDate,
         initialType: type,
         initialActivity: activity,
+        initialDraft: initialDraft,
       ),
     );
     if (result == null || !mounted) return false;
@@ -370,6 +493,40 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
       return false;
     }
     return true;
+  }
+}
+
+/// 「AI 正在识别…」进度弹窗（**由调用方负责关掉**：识别完 / 失败后 pop）。
+///
+/// ⚠ 内容里不放 ListView / GridView（§3.1：AlertDialog 恒用 IntrinsicWidth，
+/// viewport 组件会让弹窗永不渲染）。
+class MaterialScanningDialog extends StatelessWidget {
+  const MaterialScanningDialog({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      content: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(
+            width: 20,
+            height: 20,
+            child: CircularProgressIndicator(strokeWidth: 2.4),
+          ),
+          const SizedBox(width: 14),
+          Flexible(
+            child: Text(
+              'AI 正在识别证书…',
+              style: TextStyle(
+                fontSize: 13.5,
+                color: Theme.of(context).colorScheme.onSurface,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

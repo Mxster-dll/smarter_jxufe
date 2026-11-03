@@ -153,6 +153,12 @@ class MaterialEditDialog extends StatefulWidget {
   /// 向导二级页选中的具体活动（预填 name/级别/类别）。
   final ZcActivityItem? initialActivity;
 
+  /// AI 识图得到的草稿（用户 2026-11-03：「上传材料，调用 AI 自动识图并填入内容」）。
+  ///
+  /// 只在新增时用：直接当表单初始值（名称 / 级别 / 奖项 / 日期 / 单位 / 备注都带上），
+  /// **不自动保存** —— 用户核对后自己点保存。
+  final MaterialDraft? initialDraft;
+
   const MaterialEditDialog({
       super.key,
     
@@ -161,6 +167,7 @@ class MaterialEditDialog extends StatefulWidget {
     required this.firstDate,
     this.initialType,
     this.initialActivity,
+    this.initialDraft,
   });
 
   @override
@@ -183,6 +190,9 @@ class MaterialEditDialogState extends State<MaterialEditDialog> {
     final existing = widget.existing;
     if (existing != null) {
       _d = MaterialDraft.from(existing);
+    } else if (widget.initialDraft != null) {
+      // AI 识图草稿：全字段预填（日期可能为空 —— 证书没下来时允许留空）。
+      _d = widget.initialDraft!;
     } else {
       _d = MaterialDraft(typeId: widget.initialType ?? zcTypeSpecs.first.id);
       final a = widget.initialActivity;

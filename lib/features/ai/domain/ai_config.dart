@@ -130,6 +130,14 @@ class AiConfig {
   /// 额外系统提示词（追加在内置提示词之后）。
   final String extraSystemPrompt;
 
+  /// **识图模型**（可留空 = 用 [model]）。
+  ///
+  /// 材料库「上传证书 → AI 识别」要把图片发给模型，而多数对话模型看不了图
+  /// （DeepSeek-V3 等）；这里让用户单独填一个视觉模型名（`gpt-4o` /
+  /// `qwen-vl-max` / `glm-4v` / `Qwen/Qwen2.5-VL-72B-Instruct`…），
+  /// **同一个接口地址与 Key**，只有 `model` 字段换掉。
+  final String visionModel;
+
   const AiConfig({
     required this.id,
     required this.name,
@@ -137,6 +145,7 @@ class AiConfig {
     required this.baseUrl,
     required this.model,
     this.apiKey = '',
+    this.visionModel = '',
     this.temperature = kAiDefaultTemperature,
     this.useTools = true,
     this.stream = true,
@@ -215,6 +224,7 @@ class AiConfig {
     String? baseUrl,
     String? model,
     String? apiKey,
+    String? visionModel,
     double? temperature,
     bool? useTools,
     bool? stream,
@@ -227,6 +237,7 @@ class AiConfig {
     baseUrl: baseUrl ?? this.baseUrl,
     model: model ?? this.model,
     apiKey: apiKey ?? this.apiKey,
+    visionModel: visionModel ?? this.visionModel,
     temperature: temperature ?? this.temperature,
     useTools: useTools ?? this.useTools,
     stream: stream ?? this.stream,
@@ -241,6 +252,7 @@ class AiConfig {
     'baseUrl': baseUrl,
     'model': model,
     'apiKey': apiKey,
+    'visionModel': visionModel,
     'temperature': temperature,
     'useTools': useTools,
     'stream': stream,
@@ -258,6 +270,7 @@ class AiConfig {
       baseUrl: aiNormalizeBaseUrl(aiStrOf(json['baseUrl'])),
       model: aiStrOf(json['model']).trim(),
       apiKey: aiStrOf(json['apiKey']).trim(),
+      visionModel: aiStrOf(json['visionModel']).trim(),
       temperature: aiDoubleOf(
         json['temperature'],
         kAiDefaultTemperature,
@@ -269,6 +282,12 @@ class AiConfig {
       includeSnapshot: aiBoolOf(json['includeSnapshot'], true),
       extraSystemPrompt: aiStrOf(json['extraSystemPrompt']),
     );
+  }
+
+  /// 识图实际用的模型名：填了 [visionModel] 就用它，否则回落到 [model]。
+  String get visionModelOrMain {
+    final v = visionModel.trim();
+    return v.isEmpty ? model.trim() : v;
   }
 
   /// 脱敏后的 key（设置页展示用：`sk-ab…cd12`）。

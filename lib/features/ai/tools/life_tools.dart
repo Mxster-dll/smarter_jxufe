@@ -14,7 +14,7 @@ import 'package:smarter_jxufe/features/electricity/data/models/electricity_model
 // 与「未绑定返回 null」）。复制一份到这里会变成两份口径，所以直接复用。
 import 'package:smarter_jxufe/features/home/data/providers/dashboard_providers.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/providers/live_class_providers.dart';
-import 'package:smarter_jxufe/features/materials/domain/material_grouping.dart';
+import 'package:smarter_jxufe/features/zongce/domain/material_grouping.dart';
 import 'package:smarter_jxufe/features/net_fee/data/providers/net_fee_providers.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_models.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/school_calendar_providers.dart';

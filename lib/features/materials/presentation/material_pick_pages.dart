@@ -45,7 +45,25 @@ IconData materialTypeIcon(ZcTypeId id) => switch (id) {
   ZcTypeId.dorm => Icons.home_outlined,
 };
 
-/// 第一级页：19 类活动（材料类型）按五育分组，点选返回 [ZcTypeId]。
+/// 一级页的返回值：选了具体类型，或要走「上传证书 → AI 识别」。
+sealed class MaterialPickResult {
+  const MaterialPickResult();
+}
+
+/// 选了某一类材料（走原来的两级向导）。
+class MaterialTypePicked extends MaterialPickResult {
+  const MaterialTypePicked(this.id);
+
+  final ZcTypeId id;
+}
+
+/// 「上传证书，AI 识别」：图片与 AI 调用由调用方（材料库根页）负责。
+class MaterialScanRequested extends MaterialPickResult {
+  const MaterialScanRequested();
+}
+
+/// 第一级页：19 类活动（材料类型）按五育分组，点选返回 [MaterialTypePicked]；
+/// 顶部另有「上传证书，AI 识别」入口（返回 [MaterialScanRequested]）。
 class MaterialTypePickerPage extends StatelessWidget {
   const MaterialTypePickerPage({super.key});
 
@@ -57,8 +75,9 @@ class MaterialTypePickerPage extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
+          _aiScanCard(context),
           Padding(
-            padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
+            padding: const EdgeInsets.fromLTRB(4, 14, 4, 4),
             child: Text(
               '第一步 · 这份证明材料属于哪一类活动？',
               style: TextStyle(fontSize: 12.5, color: scheme.outline),
@@ -66,6 +85,68 @@ class MaterialTypePickerPage extends StatelessWidget {
           ),
           for (final dim in _dimOrder) ..._dimSection(context, dim),
         ],
+      ),
+    );
+  }
+
+  /// 「上传证书，AI 识别」入口（用户 2026-11-03）。
+  ///
+  /// 只负责**发起**：取图 + 调 AI 都在 `materials_screen`（它才拿得到 provider 与 store）。
+  Widget _aiScanCard(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return AppCard(
+      margin: const EdgeInsets.only(top: 4),
+      elevation: 0,
+      shape: appCardShape(context),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(kAppCardRadius),
+        onTap: () => Navigator.of(context).pop(const MaterialScanRequested()),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: AppColors.tint(context, scheme.primary, 0.10),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  Icons.document_scanner_outlined,
+                  size: 20,
+                  color: scheme.primary,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      '上传证书，AI 识别',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '拍 / 选一张证书照片，自动判断类型并填好名称、级别、日期；'
+                      '图片会发送给你在「设置 → AI 助手」配置的服务商。',
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 1.5,
+                        color: scheme.outline,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.arrow_forward, size: 18, color: scheme.primary),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -123,7 +204,7 @@ class MaterialTypePickerPage extends StatelessWidget {
               size: 18,
               color: scheme.outlineVariant,
             ),
-            onTap: () => Navigator.of(context).pop(s.id),
+            onTap: () => Navigator.of(context).pop(MaterialTypePicked(s.id)),
           ),
         ),
     ];

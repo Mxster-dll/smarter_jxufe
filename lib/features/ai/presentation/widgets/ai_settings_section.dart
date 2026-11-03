@@ -313,6 +313,7 @@ class _ProfileEditorState extends ConsumerState<_ProfileEditor> {
   late final TextEditingController _name;
   late final TextEditingController _baseUrl;
   late final TextEditingController _model;
+  late final TextEditingController _vision;
   late final TextEditingController _apiKey;
   late final TextEditingController _extra;
   bool _obscure = true;
@@ -332,6 +333,7 @@ class _ProfileEditorState extends ConsumerState<_ProfileEditor> {
     _name = TextEditingController(text: _draft.name);
     _baseUrl = TextEditingController(text: _draft.baseUrl);
     _model = TextEditingController(text: _draft.model);
+    _vision = TextEditingController(text: _draft.visionModel);
     _apiKey = TextEditingController(text: _draft.apiKey);
     _extra = TextEditingController(text: _draft.extraSystemPrompt);
     // 打开一套**已经填好 Key** 的配置时顺手拉一次官网模型名（用户 2026-09-22：
@@ -349,6 +351,7 @@ class _ProfileEditorState extends ConsumerState<_ProfileEditor> {
     _name.dispose();
     _baseUrl.dispose();
     _model.dispose();
+    _vision.dispose();
     _apiKey.dispose();
     _extra.dispose();
     super.dispose();
@@ -358,6 +361,7 @@ class _ProfileEditorState extends ConsumerState<_ProfileEditor> {
     name: _name.text.trim().isEmpty ? '未命名' : _name.text.trim(),
     baseUrl: aiNormalizeBaseUrl(_baseUrl.text),
     model: _model.text.trim(),
+    visionModel: _vision.text.trim(),
     apiKey: _apiKey.text.trim(),
     extraSystemPrompt: _extra.text,
   );
@@ -370,6 +374,9 @@ class _ProfileEditorState extends ConsumerState<_ProfileEditor> {
       if (preset.defaultModel.isNotEmpty) _model.text = preset.defaultModel;
       // 换了供应商，上一家的模型名立刻失效 —— 不能把 A 家的列表挂在 B 家下面。
       _liveModels = const [];
+      // 识图模型同理：A 家的视觉模型名在 B 家必然不存在，切预设就清空
+      // （留空 = 用主模型，最不容易出错）。
+      _vision.text = '';
     });
     if (_apiKey.text.trim().isNotEmpty) _fetchModels(silent: true);
   }
@@ -608,6 +615,18 @@ class _ProfileEditorState extends ConsumerState<_ProfileEditor> {
                 style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
               ),
             ],
+            const SizedBox(height: 12),
+            TextField(
+              controller: _vision,
+              autocorrect: false,
+              decoration: const InputDecoration(
+                labelText: '识图模型（可选）',
+                hintText: 'gpt-4o / qwen-vl-max / glm-4v',
+                helperText: '材料库「上传证书 → AI 识别」用它；留空 = 上面的模型名。'
+                    '多数对话模型看不了图，识图要填一个能看图的模型。',
+                isDense: true,
+              ),
+            ),
             const SizedBox(height: 12),
             TextField(
               controller: _apiKey,

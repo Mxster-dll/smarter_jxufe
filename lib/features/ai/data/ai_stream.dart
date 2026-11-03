@@ -275,10 +275,12 @@ Map<String, dynamic> buildAiRequestBody({
   List<Map<String, dynamic>> toolWires = const [],
   bool? streamOverride,
   bool includeStreamOptions = true,
+  String? modelOverride,
 }) {
   final stream = streamOverride ?? config.stream;
+  final model = (modelOverride ?? config.model).trim();
   final body = <String, dynamic>{
-    'model': config.model,
+    'model': model,
     'messages': [for (final m in AiChatMessage.wireFiltered(messages)) m.toWire()],
     'temperature': config.temperature,
     'stream': stream,

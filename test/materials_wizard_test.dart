@@ -14,8 +14,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
 import 'package:smarter_jxufe/design/app_theme.dart';
+import 'package:smarter_jxufe/features/ai/data/ai_settings_store.dart';
 import 'package:smarter_jxufe/features/materials/domain/material_award_bridge.dart';
 import 'package:smarter_jxufe/features/materials/presentation/materials_screen.dart';
+import 'package:smarter_jxufe/features/materials/presentation/widgets/material_edit_dialog.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/calendar_prefs_providers.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_mark.dart';
 import 'package:smarter_jxufe/features/zongce/data/zc_providers.dart';
@@ -75,6 +77,10 @@ void main() {
       zcMaterialsProvider.overrideWith((ref) async => store.loadMaterials()),
       calendarViewerProvider.overrideWith(
         (ref) async => CalendarViewer(enrollYear: enrollYear),
+      ),
+      // AI 设置不落盘（Hive 文件 IO 在假异步区不会完成，测试里只关心「未配置」路径）。
+      aiSettingsStoreProvider.overrideWith(
+        (ref) => AiSettingsStore(persist: false),
       ),
     ],
     child: MaterialApp(theme: appLightTheme, home: const MaterialsScreen()),
@@ -892,6 +898,95 @@ void main() {
       expect(saved.name, '院级优秀志愿者');
       expect(saved.dateIso, isEmpty, reason: '★ 没填日期也落库');
       expect(saved.date, isNull, reason: '模型层把空串读成 null');
+    });
+  });
+
+  // 用户 2026-11-03：「直接上传材料，然后调用 AI 的 API 来自动识图并填入内容」。
+  group('★ 上传证书 AI 识别', () {
+    testWidgets('一级页有入口且写明图片会发给 AI 服务商；AI 未配置 → 提示去设置', (tester) async {
+      tester.view.physicalSize = const Size(1100, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('添加材料'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('上传证书，AI 识别'), findsOneWidget);
+      expect(
+        find.textContaining('图片会发送给你在「设置 → AI 助手」配置的服务商'),
+        findsOneWidget,
+        reason: '图片会上传到第三方，必须明示',
+      );
+
+      await tester.tap(find.text('上传证书，AI 识别'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('先到「设置 → AI 助手」'), findsOneWidget);
+    });
+
+    testWidgets('AI 草稿预填表单：名称 / 级别 / 日期 / 单位 / 备注都带上', (tester) async {
+      tester.view.physicalSize = const Size(1100, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final draft = MaterialDraft(
+        typeId: ZcTypeId.honorP,
+        name: '优秀学生',
+        dateIso: '2025-06-01',
+        org: '江西财经大学',
+        level: zcHonorPLevels.indexWhere((h) => h.$1 == '校级'),
+        note: 'AI 识别，请核对；证书抬头',
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appLightTheme,
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => TextButton(
+                key: const Key('openAiDraft'),
+                onPressed: () => showDialog<MaterialEditResult>(
+                  context: ctx,
+                  builder: (_) => MaterialEditDialog(
+                    store: store,
+                    existing: null,
+                    firstDate: DateTime(2020, 1, 1),
+                    initialType: ZcTypeId.honorP,
+                    initialDraft: draft,
+                  ),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const Key('openAiDraft')));
+      await tester.pumpAndSettle();
+
+      final nameField = tester.widget<TextField>(
+        find.widgetWithText(TextField, '名称（竞赛/论文/荣誉等）'),
+      );
+      expect(nameField.controller!.text, '优秀学生');
+      expect(find.text('2025-06-01'), findsOneWidget);
+      final orgField = tester.widget<TextField>(
+        find.widgetWithText(TextField, '发证/组织单位'),
+      );
+      expect(orgField.controller!.text, '江西财经大学');
+      expect(find.textContaining('AI 识别，请核对'), findsOneWidget);
+      // 级别按 AI 给的预选（校级），仍可改。
+      final scheme = Theme.of(
+        tester.element(find.text('校级（2 分）')),
+      ).colorScheme;
+      final chip = tester.widget<Material>(
+        find
+            .ancestor(
+              of: find.text('校级（2 分）'),
+              matching: find.byType(Material),
+            )
+            .first,
+      );
+      expect(chip.color, scheme.primary);
     });
   });
 }
