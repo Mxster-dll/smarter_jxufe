@@ -143,16 +143,21 @@ void main() {
       final names = items.map((e) => e.title).toList();
       // 国家级个人荣誉（（一））。
       expect(names, containsAll(['国家奖学金', '国家励志奖学金']));
-      // 校级个人综合荣誉（（二）1）。
+      // 校级个人综合荣誉（（二）1）。⚠ 「（标兵）」是另一个荣誉 → 拆成两条
+      // （2026-11-03 用户：「优秀学生 / 优秀学生标兵、优秀学生干部 / 优秀学生干部标兵，
+      // 还有一个班集体的，这些应该分开，而不是混为一谈」）。
       expect(
         names,
         containsAll([
           '信毅荣誉奖章（校长奖学金）',
           '“映山红”学生党员先锋',
-          '优秀学生（标兵）',
-          '优秀学生干部（标兵）',
+          '优秀学生',
+          '优秀学生标兵',
+          '优秀学生干部',
+          '优秀学生干部标兵',
           '优秀团员',
-          '优秀团干（标兵）',
+          '优秀团干',
+          '优秀团干标兵',
           '优秀毕业生',
           '第二课堂荣誉奖章',
         ]),
@@ -169,11 +174,22 @@ void main() {
           '公益之星',
           '体育之星',
           '“三下乡”社会实践先进个人',
-          '自强之星（标兵）',
+          '自强之星',
+          '自强之星标兵',
           '勤工助学先进个人',
         ]),
       );
+      expect(
+        names,
+        isNot(contains('优秀学生（标兵）')),
+        reason: '基础荣誉与标兵不许再合并成一个带括注的候选',
+      );
+      expect(
+        names,
+        isNot(contains('优秀学生干部（标兵）')),
+      );
       expect(names.length, zcHonorPersonalCatalog.length);
+      expect(names.length, 24, reason: '国家级 2 + 个人综合 11 + 个人单项 11');
       expect(
         items.every((e) => e.namePrefill == e.title),
         isTrue,
@@ -186,8 +202,9 @@ void main() {
       // 级别索引 = 表 6 档位表的索引（国家级 0 / 校级 3）。
       expect(items.firstWhere((e) => e.title == '国家奖学金').levelIdx, 0);
       final schoolIdx = zcHonorPLevels.indexWhere((h) => h.$1 == '校级');
+      expect(items.firstWhere((e) => e.title == '优秀学生').levelIdx, schoolIdx);
       expect(
-        items.firstWhere((e) => e.title == '优秀学生（标兵）').levelIdx,
+        items.firstWhere((e) => e.title == '优秀学生标兵').levelIdx,
         schoolIdx,
       );
       expect(
@@ -197,28 +214,36 @@ void main() {
       );
     });
 
-    test('集体荣誉：只出集体项目（个人荣誉不混入）', () {
+    test('集体荣誉：只出集体项目（个人荣誉不混入），班集体 / 寝室同样拆标兵', () {
       final items = zcActivityItems(zcTypeSpecOf[ZcTypeId.honorG]!);
       final names = items.map((e) => e.title).toList();
       expect(
         names,
         containsAll([
-          '先进班集体（标兵）',
+          '先进班集体',
+          '先进班集体标兵',
           '先进学生党支部',
           '五四红旗团支部',
           '优秀团支部',
           '活跃团支部',
           '优秀团小组',
-          '“映山红”文明寝室（标兵）',
+          '“映山红”文明寝室',
+          '“映山红”文明寝室标兵',
           '“三下乡”社会实践优秀服务队',
         ]),
       );
+      expect(names, isNot(contains('先进班集体（标兵）')));
       expect(names.length, zcHonorCollectiveCatalog.length);
+      expect(names.length, 10, reason: '集体综合 7 + 集体单项 3');
       expect(names, isNot(contains('国家奖学金')));
       expect(names, isNot(contains('优秀团员')));
       // 表 7 档位表没有「院级」→ 校级 = 第 3 档（两表前四档相同）。
       final schoolIdx = zcHonorGLevels.indexWhere((h) => h.$1 == '校级');
       expect(items.firstWhere((e) => e.title == '优秀团支部').levelIdx, schoolIdx);
+      expect(
+        items.firstWhere((e) => e.title == '先进班集体标兵').levelIdx,
+        schoolIdx,
+      );
     });
 
     test('搜索别名：三好学生 / 国奖 / 文明寝室的俗称都能命中', () {
@@ -227,11 +252,15 @@ void main() {
         for (final e in items)
           if (zcActivityMatches(e, q)) e.title,
       ];
-      expect(hit(personal, '三好学生'), contains('优秀学生（标兵）'));
+      expect(hit(personal, '三好学生'), contains('优秀学生'));
       expect(hit(personal, '国奖'), contains('国家奖学金'));
-      expect(hit(personal, '优干'), contains('优秀学生干部（标兵）'));
+      expect(hit(personal, '优干'), contains('优秀学生干部'));
+      // 「标兵」是一族：搜它要能把这六个标兵都捞出来。
+      final biao = hit(personal, '标兵');
+      expect(biao, containsAll(['优秀学生标兵', '优秀学生干部标兵', '优秀团干标兵', '自强之星标兵']));
       final collective = zcActivityItems(zcTypeSpecOf[ZcTypeId.honorG]!);
-      expect(hit(collective, '文明寝室'), contains('“映山红”文明寝室（标兵）'));
+      expect(hit(collective, '文明寝室'), contains('“映山红”文明寝室'));
+      expect(hit(collective, '标兵'), containsAll(['先进班集体标兵', '“映山红”文明寝室标兵']));
       expect(hit(collective, '红旗'), contains('五四红旗团支部'));
     });
 

@@ -7,10 +7,17 @@
 /// 所属级别**预选**「级别 / 档位」（个人：国家级 10 分 / 校级 2 分…，见
 /// `zcHonorPLevels`；集体：国家级 4 分 / 校级 1 分…，见 `zcHonorGLevels`）。
 ///
-/// ⚠ 名称**照抄文件原文**（含「（标兵）」括注与书名式引号，只把原稿换行残留的空白
-/// 去掉）—— 材料名要参与「材料库 → 推免加分项」的名称匹配
-/// （`material_award_bridge.dart` 的 `_honorMatch`，按「完全相同 / 包含」三级优先），
-/// 擅自改写会让自动带入失配。
+/// ⚠ 名称**照抄文件原文**（只把原稿换行残留的空白去掉）—— 材料名要参与
+/// 「材料库 → 推免加分项」的名称匹配（`material_award_bridge.dart` 的
+/// `_honorMatch`，按「完全相同 / 包含」三级优先），擅自改写会让自动带入失配。
+///
+/// ⚠ **「（标兵）」不是修饰，是另一个荣誉**（2026-11-03 用户：「优秀学生 /
+/// 优秀学生标兵、优秀学生干部 / 优秀学生干部标兵，还有一个班集体的，这些应该
+/// 分开，而不是混为一谈」）→ 文件里写作「优秀学生（标兵）」「优秀学生干部（标兵）」
+/// 「优秀团干（标兵）」「自强之星（标兵）」「先进班集体（标兵）」
+/// 「“映山红”文明寝室（标兵）」的**六处一律拆成两条**：基础荣誉 + 标兵，
+/// 各自独立成候选、各自可被搜到（推免附件里「校优秀学生标兵」与「校优秀学生」
+/// 也是两个档、分值不同，合并会直接写错材料名）。
 ///
 /// 文件里没有逐项列出的是「（四）二级单位荣誉」：由各部门各学院设立、报学工部
 /// （处）核定，**名称不固定** → 不硬编候选，走候选页底部「直接填写」，
@@ -71,16 +78,28 @@ const List<ZcHonorEntry> zcHonorPersonalCatalog = [
     keywords: ['映山红', '党员先锋', '映山红党员先锋'],
   ),
   ZcHonorEntry(
-    '优秀学生（标兵）',
+    '优秀学生',
     group: '校级 · 个人综合',
     level: '校级',
-    keywords: ['三好学生', '优秀学生标兵', '优秀学生'],
+    keywords: ['三好学生', '优秀学生'],
   ),
   ZcHonorEntry(
-    '优秀学生干部（标兵）',
+    '优秀学生标兵',
     group: '校级 · 个人综合',
     level: '校级',
-    keywords: ['优干', '优秀学生干部标兵', '优秀学生干部'],
+    keywords: ['优秀学生标兵', '三好学生标兵', '标兵'],
+  ),
+  ZcHonorEntry(
+    '优秀学生干部',
+    group: '校级 · 个人综合',
+    level: '校级',
+    keywords: ['优干', '优秀学生干部'],
+  ),
+  ZcHonorEntry(
+    '优秀学生干部标兵',
+    group: '校级 · 个人综合',
+    level: '校级',
+    keywords: ['优秀学生干部标兵', '优干标兵', '标兵'],
   ),
   ZcHonorEntry(
     '优秀团员',
@@ -89,10 +108,16 @@ const List<ZcHonorEntry> zcHonorPersonalCatalog = [
     keywords: ['优秀共青团员'],
   ),
   ZcHonorEntry(
-    '优秀团干（标兵）',
+    '优秀团干',
     group: '校级 · 个人综合',
     level: '校级',
-    keywords: ['团干', '优秀共青团干部', '优秀团干标兵'],
+    keywords: ['团干', '优秀共青团干部'],
+  ),
+  ZcHonorEntry(
+    '优秀团干标兵',
+    group: '校级 · 个人综合',
+    level: '校级',
+    keywords: ['优秀团干标兵', '团干标兵', '标兵'],
   ),
   ZcHonorEntry(
     '优秀毕业生',
@@ -159,10 +184,16 @@ const List<ZcHonorEntry> zcHonorPersonalCatalog = [
     keywords: ['三下乡', '社会实践', '社会实践先进个人'],
   ),
   ZcHonorEntry(
-    '自强之星（标兵）',
+    '自强之星',
     group: '校级 · 个人单项',
     level: '校级',
-    keywords: ['弘毅之星', '毅系列', '自强之星标兵', '自强之星'],
+    keywords: ['弘毅之星', '毅系列', '自强之星'],
+  ),
+  ZcHonorEntry(
+    '自强之星标兵',
+    group: '校级 · 个人单项',
+    level: '校级',
+    keywords: ['弘毅之星', '毅系列', '自强之星标兵', '标兵'],
   ),
   ZcHonorEntry(
     '勤工助学先进个人',
@@ -178,10 +209,16 @@ const List<ZcHonorEntry> zcHonorPersonalCatalog = [
 const List<ZcHonorEntry> zcHonorCollectiveCatalog = [
   // ---- 校级集体综合荣誉 ----
   ZcHonorEntry(
-    '先进班集体（标兵）',
+    '先进班集体',
     group: '校级 · 集体综合',
     level: '校级',
     keywords: ['班集体', '先进班级', '优秀班集体'],
+  ),
+  ZcHonorEntry(
+    '先进班集体标兵',
+    group: '校级 · 集体综合',
+    level: '校级',
+    keywords: ['先进班集体标兵', '班集体标兵', '优秀班集体标兵', '标兵'],
   ),
   ZcHonorEntry(
     '先进学生党支部',
@@ -215,10 +252,16 @@ const List<ZcHonorEntry> zcHonorCollectiveCatalog = [
   ),
   // ---- 校级集体单项荣誉 ----
   ZcHonorEntry(
-    '“映山红”文明寝室（标兵）',
+    '“映山红”文明寝室',
     group: '校级 · 集体单项',
     level: '校级',
     keywords: ['文明寝室', '映山红文明寝室', '寝室'],
+  ),
+  ZcHonorEntry(
+    '“映山红”文明寝室标兵',
+    group: '校级 · 集体单项',
+    level: '校级',
+    keywords: ['文明寝室标兵', '映山红文明寝室标兵', '寝室标兵', '标兵'],
   ),
   ZcHonorEntry(
     '“三下乡”社会实践优秀服务队',

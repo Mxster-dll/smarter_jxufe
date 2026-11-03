@@ -744,16 +744,22 @@ void main() {
       expect(find.text('校级 · 个人综合'), findsOneWidget);
       expect(find.text('校级 · 个人单项'), findsOneWidget);
       expect(find.text('国家奖学金'), findsOneWidget);
-      expect(find.text('优秀学生（标兵）'), findsOneWidget);
+      // ⚠ 「（标兵）」是另一个荣誉 → 两条都在（2026-11-03 用户要求分开）。
+      expect(find.text('优秀学生'), findsOneWidget);
+      expect(find.text('优秀学生标兵'), findsOneWidget);
+      expect(find.text('优秀学生干部'), findsOneWidget);
+      expect(find.text('优秀学生干部标兵'), findsOneWidget);
+      expect(find.text('优秀学生（标兵）'), findsNothing);
       expect(find.text('学业之星'), findsOneWidget);
 
-      // 搜索别名（三好学生 → 优秀学生（标兵））。
+      // 搜索别名（三好学生 → 优秀学生 / 优秀学生标兵 都算命中）。
       await tester.enterText(find.byType(TextField).first, '三好学生');
       await tester.pumpAndSettle();
       expect(find.text('国家奖学金'), findsNothing);
-      expect(find.text('优秀学生（标兵）'), findsOneWidget);
+      expect(find.text('优秀学生'), findsOneWidget);
+      expect(find.text('优秀学生标兵'), findsOneWidget);
 
-      await tester.tap(find.text('优秀学生（标兵）'));
+      await tester.tap(find.text('优秀学生'));
       await tester.pumpAndSettle();
 
       // 表单：名称已回填、级别已预选「校级」（表 6 第 3 档）。
@@ -761,7 +767,7 @@ void main() {
       final nameField = tester.widget<TextField>(
         find.widgetWithText(TextField, '名称（竞赛/论文/荣誉等）'),
       );
-      expect(nameField.controller!.text, '优秀学生（标兵）');
+      expect(nameField.controller!.text, '优秀学生');
       final scheme = Theme.of(
         tester.element(find.text('校级（2 分）')),
       ).colorScheme;
@@ -784,7 +790,7 @@ void main() {
 
       final saved = await store.loadMaterials().then((l) => l.single);
       expect(saved.typeId, ZcTypeId.honorP);
-      expect(saved.name, '优秀学生（标兵）');
+      expect(saved.name, '优秀学生');
       expect(saved.level, zcHonorPLevels.indexWhere((h) => h.$1 == '校级'));
       expect(zcMaterialValue(saved), 2, reason: '表 6：校级个人荣誉 2 分');
       // 保存后仍停在候选页，可连续添加。
@@ -796,7 +802,10 @@ void main() {
 
       expect(find.text('校级 · 集体综合'), findsOneWidget);
       expect(find.text('校级 · 集体单项'), findsOneWidget);
-      expect(find.text('先进班集体（标兵）'), findsOneWidget);
+      // 班集体 / 文明寝室的「标兵」也各自独立成条。
+      expect(find.text('先进班集体'), findsOneWidget);
+      expect(find.text('先进班集体标兵'), findsOneWidget);
+      expect(find.text('先进班集体（标兵）'), findsNothing);
       expect(find.text('五四红旗团支部'), findsOneWidget);
       expect(
         find.text('国家奖学金'),
