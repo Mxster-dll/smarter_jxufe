@@ -323,6 +323,7 @@ class _SiteNavScreenState extends ConsumerState<SiteNavScreen> {
         // 全应用只有本页与「规章制度」这么写 —— 用户 2026-09-20 当场指出
         // 「卡片样式与其他页面不同」，故收敛回契约。
         color: appCardColor(context),
+        borderOnForeground: false,
         shape: appCardShape(context),
         clipBehavior: Clip.antiAlias,
         child: InkWell(

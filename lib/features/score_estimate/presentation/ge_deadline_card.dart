@@ -13,6 +13,7 @@ import '../../../design/app_theme.dart';
 import '../../../design/feature_palette.dart';
 import '../domain/ge_deadline.dart';
 import 'ge_common.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 /// 类型配色（随亮度解析：深色下自动提亮档）。
 Color geDeadlineKindColor(BuildContext context, GeDeadlineKind kind) {
@@ -119,7 +120,7 @@ class _GeDeadlineCardState extends State<GeDeadlineCard> {
         if (!geDeadlineDoneNow(d, now)) d,
     ].length;
 
-    return Card(
+    return AppCard(
       margin: EdgeInsets.zero,
       elevation: 0,
       shape: geCardShape(context),

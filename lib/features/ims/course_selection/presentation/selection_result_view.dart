@@ -13,6 +13,7 @@ import 'package:smarter_jxufe/features/ims/course_selection/data/providers/cours
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_models.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_write_check.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 /// 每行「更多」菜单里的动作（目前只有退选；破坏性动作一律走菜单 + 弹窗核对）。
 enum _CourseAction { drop }
@@ -77,7 +78,7 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
                 _summaryCard(context, result, session),
                 const SizedBox(height: 12),
                 if (result.courses.isEmpty)
-                  Card(
+                  AppCard(
                     elevation: 0,
                     shape: geCardShape(context),
                     child: Padding(
@@ -107,7 +108,7 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
   ) {
     final scheme = Theme.of(context).colorScheme;
     final remaining = result.remainingCredits;
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       child: Padding(
@@ -215,7 +216,7 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
     SelectionSession session,
   ) {
     final scheme = Theme.of(context).colorScheme;
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       clipBehavior: Clip.antiAlias,
@@ -477,7 +478,7 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
 
   Widget _errorCard(BuildContext context, String message) {
     final scheme = Theme.of(context).colorScheme;
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       child: Padding(

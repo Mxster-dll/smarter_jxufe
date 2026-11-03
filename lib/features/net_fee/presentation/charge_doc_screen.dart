@@ -192,7 +192,7 @@ class _ChargeDocScreenState extends ConsumerState<ChargeDocScreen> {
       children.add(appSectionTitle(context, text: '常见问题'));
       children.add(const SizedBox(height: 10));
       children.add(
-        Card(
+        AppCard(
           key: const Key('chargeDocFaq'),
           elevation: 0,
           margin: EdgeInsets.zero,
@@ -215,7 +215,7 @@ class _ChargeDocScreenState extends ConsumerState<ChargeDocScreen> {
       children.add(appSectionTitle(context, text: '须知'));
       children.add(const SizedBox(height: 10));
       children.add(
-        Card(
+        AppCard(
           key: const Key('chargeDocLines'),
           elevation: 0,
           margin: EdgeInsets.zero,
@@ -249,7 +249,7 @@ class _ChargeDocScreenState extends ConsumerState<ChargeDocScreen> {
       children.add(appSectionTitle(context, text: kChargePhoneLabel));
       children.add(const SizedBox(height: 10));
       children.add(
-        Card(
+        AppCard(
           key: const Key('chargeDocPhones'),
           elevation: 0,
           margin: EdgeInsets.zero,

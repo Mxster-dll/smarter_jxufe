@@ -122,7 +122,7 @@ class ComprehensiveServiceHomeScreen extends ConsumerWidget {
     return SizedBox(
       width: 280,
       height: 90,
-      child: Card(
+      child: AppCard(
         shape: appCardShape(context),
         child: InkWell(
           onTap: onTap,

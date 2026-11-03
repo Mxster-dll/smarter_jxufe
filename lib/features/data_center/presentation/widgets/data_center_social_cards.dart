@@ -87,7 +87,7 @@ Widget dcExtraCard(
     );
   }
 
-  return Card(
+  return AppCard(
     shape: appCardShape(context),
     child: Padding(
       padding: const EdgeInsets.all(16),
@@ -290,7 +290,7 @@ Widget dcRelationCard(BuildContext context, WidgetRef ref) {
     );
   }
 
-  return Card(
+  return AppCard(
     shape: appCardShape(context),
     child: Padding(
       padding: const EdgeInsets.all(16),

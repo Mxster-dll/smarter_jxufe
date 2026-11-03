@@ -1026,6 +1026,7 @@ class _RulesReaderScreenState extends ConsumerState<RulesReaderScreen> {
               padding: const EdgeInsets.only(bottom: 6),
               child: Material(
                 color: Theme.of(context).cardTheme.color,
+                borderOnForeground: false,
                 shape: appCardShape(context),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(

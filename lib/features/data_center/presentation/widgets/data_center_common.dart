@@ -67,7 +67,7 @@ Widget dcSkeletonCard(
   required IconData icon,
   bool lead = false,
 }) {
-  return Card(
+  return AppCard(
     shape: appCardShape(context),
     child: Padding(
       padding: const EdgeInsets.all(16),
@@ -105,7 +105,7 @@ Widget dcSkeletonCard(
 /// TTL），白转一圈还是失败。
 Widget dcOverviewErrorCard(BuildContext context, WidgetRef ref, Object error) {
   final expired = error is SessionExpiredException;
-  return Card(
+  return AppCard(
     shape: appCardShape(context),
     child: AppErrorState(
       compact: true,

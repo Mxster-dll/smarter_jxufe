@@ -38,7 +38,7 @@ class GradesRankingRow extends StatelessWidget {
     Widget wideCard(int index, int rank, int total) {
       final ratio = rank / total;
       return Expanded(
-        child: Card(
+        child: AppCard(
           color: AppColors.card(context),
           // 三张并排的排名卡 → 按 index 轮换右上角纹理（参考图那种「一排四张四种」）。
           shape: appCardShape(
@@ -224,7 +224,7 @@ class GradesRankingRow extends StatelessWidget {
             maxRankW += 18;
             maxPctW += 8;
 
-            return Card(
+            return AppCard(
               color: AppColors.card(context),
               shape: appCardShape(context).copyWith(
                 side: BorderSide(color: AppColors.errorBorder(context)),

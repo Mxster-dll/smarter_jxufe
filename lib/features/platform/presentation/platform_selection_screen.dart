@@ -85,7 +85,7 @@ class PlatformSelectionScreen extends ConsumerWidget {
     return SizedBox(
       width: 280,
       height: 100,
-      child: Card(
+      child: AppCard(
         shape: appCardShape(context),
         child: InkWell(
           onTap: onTap,

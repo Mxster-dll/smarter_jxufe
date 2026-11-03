@@ -142,6 +142,7 @@ class WikiArticleView extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: Material(
         color: appCardColor(context),
+        borderOnForeground: false,
         shape: appCardShape(context),
         clipBehavior: Clip.antiAlias,
         child: Table(

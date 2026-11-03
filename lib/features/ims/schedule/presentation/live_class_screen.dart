@@ -24,6 +24,7 @@ import 'package:smarter_jxufe/features/school_calendar/domain/teaching_week.dart
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 import 'package:smarter_jxufe/shared/services/notification_service.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 /// 上课实况窗 —— 「上课中 / 下一节课」的常驻倒计时。
 ///
@@ -334,7 +335,7 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
     final state = _resolve();
     final content = state == null ? null : liveNotificationContent(state, _now);
 
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       clipBehavior: Clip.antiAlias,
@@ -425,7 +426,7 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
   }
 
   Widget _buildSwitchCard(BuildContext context) {
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       clipBehavior: Clip.antiAlias,
@@ -452,7 +453,7 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
     final tw = _teachingWeek;
     final scheme = Theme.of(context).colorScheme;
 
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       clipBehavior: Clip.antiAlias,
@@ -550,7 +551,7 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
         : _sessionsOfToday(tw.week);
     final scheme = Theme.of(context).colorScheme;
 
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       clipBehavior: Clip.antiAlias,

@@ -16,6 +16,7 @@ import 'package:smarter_jxufe/features/ims/public_query/data/providers/public_qu
 import 'package:smarter_jxufe/features/ims/public_query/data/public_query_prefs.dart';
 import 'package:smarter_jxufe/features/ims/public_query/domain/public_query_defaults.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 /// 「我的校区」选择入口卡。
 ///
@@ -62,7 +63,7 @@ class SettingsMyCampusTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Card(
+    return AppCard(
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: geCardShape(context),

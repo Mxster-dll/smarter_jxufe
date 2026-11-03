@@ -32,6 +32,7 @@ import 'package:smarter_jxufe/features/school_calendar/domain/school_term.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/teaching_week.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 import 'package:smarter_jxufe/design/settings_section.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 /// 对照班级数的上限（再多也没有实际意义：3 个班同时空的时间很少，还会拉一堆报表）。
 const int kFreeTimeMaxClasses = 6;
@@ -279,7 +280,7 @@ class _FreeTimeScreenState extends ConsumerState<FreeTimeScreen> {
 
   /// 「要对照的班级」卡：已选班级胶囊 + 添加入口。
   Widget _classesCard(BuildContext context, PublicQueryTerm? term) {
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       child: Padding(
@@ -339,7 +340,7 @@ class _FreeTimeScreenState extends ConsumerState<FreeTimeScreen> {
       for (var y = (term?.xn ?? _now.year); y >= (term?.xn ?? _now.year) - 4; y--)
         '$y',
     ];
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       child: Padding(
@@ -508,7 +509,7 @@ class _FreeTimeScreenState extends ConsumerState<FreeTimeScreen> {
 
   /// 「时间条件」卡：周次 / 最短连续 / 含周末。
   Widget _whenCard(BuildContext context) {
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       child: Padding(
@@ -726,7 +727,7 @@ class _FreeTimeScreenState extends ConsumerState<FreeTimeScreen> {
     ),
   );
 
-  Widget _loadingCard(BuildContext context, String text) => Card(
+  Widget _loadingCard(BuildContext context, String text) => AppCard(
     elevation: 0,
     shape: geCardShape(context),
     child: Padding(
@@ -758,7 +759,7 @@ class _FreeTimeScreenState extends ConsumerState<FreeTimeScreen> {
     IconData icon,
     String title,
     String body,
-  ) => Card(
+  ) => AppCard(
     elevation: 0,
     shape: geCardShape(context),
     child: Padding(

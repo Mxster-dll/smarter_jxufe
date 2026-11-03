@@ -124,7 +124,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     bool isCurrent,
   ) {
     final isLoading = _loggingInCardNumber == account.cardNumber;
-    return Card(
+    return AppCard(
       elevation: isCurrent ? 3 : 1,
       // 当前账号那张卡用 2px error 描边强调，其余透明 —— 圆角与纹理走共享口径（§54）。
       shape: appCardShape(context).copyWith(

@@ -20,6 +20,7 @@ import 'package:smarter_jxufe/features/ims/student_info/presentation/account_scr
 import 'package:smarter_jxufe/shared/widgets/account_avatar.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 /// 「我的」页面 —— 左右双列纵排，纯色标题背景。
 ///
@@ -465,7 +466,7 @@ class StudentInfoScreen extends ConsumerWidget {
         : StatusPalette.infoBandInk;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: Card(
+      child: AppCard(
         color: AppColors.card(context),
         clipBehavior: Clip.antiAlias,
         child: Column(

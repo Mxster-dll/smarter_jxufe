@@ -35,6 +35,7 @@ import 'ge_ratio_bar.dart';
 import 'ge_summary_card.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/design/section_title.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 class CourseDetailScreen extends ConsumerStatefulWidget {
   final GeCourse course;
@@ -438,7 +439,7 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
           const SizedBox(height: 12),
           _deadlineCard(),
           const SizedBox(height: 12),
-          Card(
+          AppCard(
             margin: EdgeInsets.zero,
             elevation: 0,
             shape: geCardShape(context),

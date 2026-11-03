@@ -4,6 +4,7 @@ import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/ims/public_query/domain/free_time.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 /// 参与对照的一个对象（一个班 / 一位教师 / 一间教室）。
 class PublicScheduleColumn {
@@ -145,7 +146,7 @@ class _Summary extends StatelessWidget {
     final text = windowCount == 0
         ? '$ownerCount 个对照对象在第 $week 周没有共同空档'
         : '$ownerCount 个对照对象 · 第 $week 周 · $windowCount 段共同空闲（最长 $longest 节）';
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       child: Padding(
@@ -197,7 +198,7 @@ class _GridCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       child: Padding(
@@ -362,7 +363,7 @@ class _WindowList extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     if (windows.isEmpty) {
-      return Card(
+      return AppCard(
         elevation: 0,
         shape: geCardShape(context),
         child: Padding(
@@ -393,7 +394,7 @@ class _WindowList extends StatelessWidget {
     }
     final days = grouped.keys.toList()..sort();
 
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       child: Padding(

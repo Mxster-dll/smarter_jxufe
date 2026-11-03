@@ -26,6 +26,7 @@ import 'package:smarter_jxufe/design/status_palette.dart';
 import 'package:smarter_jxufe/features/ims/graduation_requirements/domain/credit_gap.dart';
 import 'package:smarter_jxufe/features/ims/graduation_requirements/domain/credit_progress.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 /// A 卡（顶部固定卡）：毕业学分缺口。**网上选课与选课结果两个 Tab 都在**。
 ///
@@ -56,7 +57,7 @@ class SelectionCreditGapCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       child: Padding(

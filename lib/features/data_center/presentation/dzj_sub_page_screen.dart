@@ -128,7 +128,7 @@ class _DzjSubPageScreenState extends ConsumerState<DzjSubPageScreen> {
     final text = data.blocks.isEmpty
         ? '这一页暂时没有可展示的数据'
         : '这一页的模块学校侧暂无数据';
-    return Card(
+    return AppCard(
       shape: appCardShape(context),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -155,7 +155,7 @@ class _DzjSubPageScreenState extends ConsumerState<DzjSubPageScreen> {
     final accent = Theme.of(context).colorScheme.primary;
     // 名单类组件同一个 id 下有多路（`slot`）—— key 必须带上路号，否则六张卡撞 key。
     final keySuffix = b.block.slot >= 0 ? '#${b.block.slot}' : '';
-    return Card(
+    return AppCard(
       key: Key('dzjBlock-${b.block.id}$keySuffix'),
       shape: appCardShape(context),
       child: Padding(

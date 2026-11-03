@@ -108,7 +108,7 @@ class _CompetitionDetailScreenState
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 48),
               children: [
                 if (widget.summary != null) ...[
-                  Card(
+                  AppCard(
                     margin: EdgeInsets.zero,
                     child: Padding(
                       padding: const EdgeInsets.all(kAppCardPadding),
@@ -117,7 +117,7 @@ class _CompetitionDetailScreenState
                   ),
                   const SizedBox(height: 12),
                 ],
-                Card(
+                AppCard(
                   margin: EdgeInsets.zero,
                   child: Padding(
                     padding: const EdgeInsets.all(kAppCardPadding),
@@ -140,7 +140,7 @@ class _CompetitionDetailScreenState
                 ),
                 if (_detail!.attachments.isNotEmpty) ...[
                   const SizedBox(height: 12),
-                  Card(
+                  AppCard(
                     margin: EdgeInsets.zero,
                     child: Padding(
                       padding: const EdgeInsets.all(kAppCardPadding),

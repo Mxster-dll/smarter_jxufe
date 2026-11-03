@@ -16,6 +16,7 @@ import 'package:smarter_jxufe/features/ims/public_query/domain/classroom_free.da
 import 'package:smarter_jxufe/features/ims/public_query/domain/free_time.dart';
 import 'package:smarter_jxufe/features/ims/public_query/presentation/free_time_view.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 /// 一节 = 一条「周几第几节」的短标签（`周三 3-5 节`）。
 String classroomSlotLabel(FreeWindow window) {
@@ -99,7 +100,7 @@ class _ClassroomFreeListViewState extends State<ClassroomFreeListView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Card(
+        AppCard(
           elevation: 0,
           shape: geCardShape(context),
           child: Padding(
@@ -150,7 +151,7 @@ class _ClassroomFreeListViewState extends State<ClassroomFreeListView> {
         ),
         const SizedBox(height: 8),
         if (hits.isEmpty)
-          Card(
+          AppCard(
             elevation: 0,
             shape: geCardShape(context),
             child: Padding(
@@ -174,7 +175,7 @@ class _ClassroomFreeListViewState extends State<ClassroomFreeListView> {
             ),
             // 用户 2026-09-20：「教室列表不要显示为按钮，而是一个个胶囊，并按楼层分组
             // 显示出来」→ 每个楼层一张卡，卡内是**胶囊流**（Wrap），不再是整行按钮。
-            Card(
+            AppCard(
               elevation: 0,
               shape: geCardShape(context),
               child: Padding(
@@ -329,7 +330,7 @@ class ClassroomRoomFreeView extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Card(
+        AppCard(
           elevation: 0,
           shape: geCardShape(context),
           child: Padding(
@@ -404,7 +405,7 @@ class ClassroomRoomFreeView extends StatelessWidget {
           accent: accent,
         ),
         const SizedBox(height: 10),
-        Card(
+        AppCard(
           elevation: 0,
           shape: geCardShape(context),
           child: Padding(

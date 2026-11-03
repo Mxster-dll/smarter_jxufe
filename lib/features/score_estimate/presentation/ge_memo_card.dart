@@ -14,6 +14,7 @@ import '../../../design/feature_palette.dart';
 import '../data/ge_memo_importer.dart';
 import '../domain/ge_memo.dart';
 import 'ge_common.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 /// 缩略图边长。
 const double geMemoThumbSize = 84;
@@ -205,7 +206,7 @@ class _GeMemoCardState extends State<GeMemoCard> {
     final scheme = Theme.of(context).colorScheme;
     final memo = widget.memo;
     final sizeText = geMemoSizeText(memo.totalBytes);
-    return Card(
+    return AppCard(
       margin: EdgeInsets.zero,
       elevation: 0,
       shape: geCardShape(context),

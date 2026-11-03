@@ -18,6 +18,7 @@ import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 import 'package:smarter_jxufe/features/settings/data/bottom_nav_prefs.dart';
 import 'package:smarter_jxufe/features/settings/presentation/widgets/settings_cards.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 /// 底部导航栏配置卡。
 class SettingsBottomNavCard extends ConsumerWidget {
@@ -30,7 +31,7 @@ class SettingsBottomNavCard extends ConsumerWidget {
     final store = ref.watch(bottomNavPrefsProvider);
     final config = store.config;
 
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       clipBehavior: Clip.antiAlias,

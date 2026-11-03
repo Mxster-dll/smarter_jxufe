@@ -40,6 +40,7 @@ import 'package:smarter_jxufe/features/school_calendar/domain/school_term.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/teaching_week.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 import 'package:smarter_jxufe/design/settings_section.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 /// 星期 / 节次胶囊之间的间距。
 ///
@@ -468,7 +469,7 @@ class _ClassroomFreeScreenState extends ConsumerState<ClassroomFreeScreen>
   ];
 
   Widget _modeCard(BuildContext context) {
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       child: Padding(
@@ -528,7 +529,7 @@ class _ClassroomFreeScreenState extends ConsumerState<ClassroomFreeScreen>
         ? null
         : ref.watch(publicQueryBuildingsProvider(_campus));
     return [
-      Card(
+      AppCard(
         elevation: 0,
         shape: geCardShape(context),
         child: Padding(
@@ -1097,7 +1098,7 @@ class _ClassroomFreeScreenState extends ConsumerState<ClassroomFreeScreen>
     required Set<int> periods,
     required ({int start, int end})? auto,
   }) {
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       child: Padding(
@@ -1323,7 +1324,7 @@ class _ClassroomFreeScreenState extends ConsumerState<ClassroomFreeScreen>
     final room = _room;
     final request = _roomRequest(term, infos);
     return [
-      Card(
+      AppCard(
         elevation: 0,
         shape: geCardShape(context),
         child: Padding(
@@ -1592,7 +1593,7 @@ class _ClassroomFreeScreenState extends ConsumerState<ClassroomFreeScreen>
     String title,
     String body, {
     Widget? action,
-  }) => Card(
+  }) => AppCard(
     elevation: 0,
     shape: geCardShape(context),
     child: Padding(
@@ -1631,7 +1632,7 @@ class _ClassroomFreeScreenState extends ConsumerState<ClassroomFreeScreen>
     ),
   );
 
-  Widget _errorNotice(BuildContext context, String message) => Card(
+  Widget _errorNotice(BuildContext context, String message) => AppCard(
     elevation: 0,
     shape: geCardShape(context),
     child: Padding(

@@ -27,7 +27,7 @@ class AiAssistantSettingsCard extends ConsumerWidget {
     final active = settings.active;
     final scheme = Theme.of(context).colorScheme;
 
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: appCardShape(context),
       child: ClipRRect(

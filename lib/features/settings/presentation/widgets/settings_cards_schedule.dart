@@ -21,6 +21,7 @@ import 'package:smarter_jxufe/features/school_calendar/data/providers/wxcal_prov
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_mark.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/school_term.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 import 'settings_cards.dart';
 
 /// 「上课实况窗」入口卡（2026-09-15 从首页宫格迁到设置页，用户裁定「主页不要显示」）。
@@ -32,7 +33,7 @@ class SettingsLiveClassCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Card(
+    return AppCard(
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: geCardShape(context),
@@ -107,7 +108,7 @@ class SettingsCalendarDisplayCard extends ConsumerWidget {
         ref.watch(calendarViewerProvider).valueOrNull ?? CalendarViewer.unknown;
     final scheme = Theme.of(context).colorScheme;
 
-    return Card(
+    return AppCard(
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: geCardShape(context),
@@ -229,7 +230,7 @@ class SettingsScheduleDisplayCard extends ConsumerWidget {
         const <ScheduleEntry>[];
     final scheme = Theme.of(context).colorScheme;
 
-    return Card(
+    return AppCard(
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: geCardShape(context),
@@ -357,7 +358,7 @@ class SettingsLibraryEduModeCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final store = ref.watch(tsgxsExamPrefsProvider);
     final scheme = Theme.of(context).colorScheme;
-    return Card(
+    return AppCard(
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: geCardShape(context),

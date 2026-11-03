@@ -12,6 +12,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 import 'package:smarter_jxufe/features/ims/public_query/data/providers/public_query_profile_provider.dart';
 import 'package:smarter_jxufe/features/ims/public_query/data/providers/public_query_providers.dart';
@@ -173,7 +174,7 @@ void main() {
       await _pump(tester);
       expect(tester.takeException(), isNull);
 
-      final card = find.byType(Card).first;
+      final card = find.byType(AppCard).first;
       final scheme = Theme.of(tester.element(card)).colorScheme;
       expect(scheme.surface, const Color(0xFFFFFFFF));
       expect(scheme.surfaceContainerLow, const Color(0xFFFAFAFA));
@@ -187,7 +188,7 @@ void main() {
 
     testWidgets('卡片仍有 outline 细边框（白卡压纯白底也看得见分界）', (tester) async {
       await _pump(tester);
-      final card = tester.widget<Card>(find.byType(Card).first);
+      final card = tester.widget<AppCard>(find.byType(AppCard).first);
       final shape = card.shape! as RoundedRectangleBorder;
       expect(shape.side.width, greaterThan(0));
       expect(shape.side.color.a, greaterThan(0.0));

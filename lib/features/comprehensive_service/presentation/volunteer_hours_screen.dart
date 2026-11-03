@@ -452,7 +452,7 @@ class _VolunteerHoursScreenState extends ConsumerState<VolunteerHoursScreen> {
   }
 
   Widget _buildActivityCard(BuildContext context, VolunteerActivity activity) {
-    return Card(
+    return AppCard(
       shape: appCardShape(context),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),

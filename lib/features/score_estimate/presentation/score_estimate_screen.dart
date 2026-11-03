@@ -36,6 +36,7 @@ import 'ge_ratio_bar.dart';
 import 'course_detail_screen.dart';
 import 'ge_summary_card.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 const _uuid = Uuid();
 
@@ -607,7 +608,7 @@ class _CourseCard extends StatelessWidget {
     // 避免过长被省略号截断（窄屏卡片可用宽度约 200px）。
     final stateText = pending ? score.pendingReason : '';
 
-    return Card(
+    return AppCard(
       margin: EdgeInsets.zero,
       elevation: 0,
       shape: geCardShape(context),

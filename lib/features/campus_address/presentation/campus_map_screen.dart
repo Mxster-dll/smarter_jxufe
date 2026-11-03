@@ -139,6 +139,8 @@ class _CampusMapScreenState extends ConsumerState<CampusMapScreen> {
         final pinned = isMine(e);
         return Material(
           color: Theme.of(context).cardTheme.color,
+          // 形状（描边 + 角标纹理）画在内容之下 —— 纹理不许压 UI（§54）。
+          borderOnForeground: false,
           shape: pinned
               ? appCardShape(context).copyWith(
                   side: BorderSide(color: fp(context).cardAccent),

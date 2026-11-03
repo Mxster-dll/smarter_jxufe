@@ -866,6 +866,7 @@ class _LeaveApplicationScreenState
 
   Widget _card(BuildContext context, {required Widget child}) => Material(
     color: Theme.of(context).cardTheme.color,
+    borderOnForeground: false,
     shape: appCardShape(context),
     clipBehavior: Clip.antiAlias,
     child: child,

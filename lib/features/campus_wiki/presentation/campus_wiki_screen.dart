@@ -319,6 +319,7 @@ class _CampusWikiScreenState extends ConsumerState<CampusWikiScreen> {
       padding: const EdgeInsets.only(bottom: 6),
       child: Material(
         color: appCardColor(context),
+        borderOnForeground: false,
         shape: appCardShape(context),
         clipBehavior: Clip.antiAlias,
         child: InkWell(

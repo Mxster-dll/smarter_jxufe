@@ -33,6 +33,7 @@ import 'package:smarter_jxufe/features/settings/data/theme_prefs.dart';
 // ⚠ 反向 import 桶文件（Dart 允许互相 import，见文件头那段口径）：本件要用桶里
 // 那个共用的 `SettingsSubLabel`。
 import 'package:smarter_jxufe/features/settings/presentation/widgets/settings_cards.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 /// **置顶卡：「我的」**（2026-10-11 立 · 用户原话：
 /// 「把"我的"移入设置页顶部置顶卡片，然后点击进入"我的"页」）。
@@ -61,7 +62,7 @@ class SettingsPinnedAccountCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final accent = fp(context).cardAccent;
-    return Card(
+    return AppCard(
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: geCardShape(context),
@@ -130,7 +131,7 @@ class SettingsEffectCard extends StatelessWidget {
       ],
     ];
 
-    return Card(
+    return AppCard(
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: geCardShape(context),
@@ -207,7 +208,7 @@ class SettingsAppearanceCard extends ConsumerWidget {
     final store = ref.watch(themeModeStoreProvider);
     final background = ref.watch(appBackgroundStoreProvider);
     final accent = fp(context).cardAccent;
-    return Card(
+    return AppCard(
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: geCardShape(context),
@@ -767,7 +768,7 @@ class SettingsHomeLayoutCard extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
     final store = ref.watch(homeLayoutStoreProvider);
     final gridStore = ref.watch(homeGridStoreProvider);
-    return Card(
+    return AppCard(
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: geCardShape(context),

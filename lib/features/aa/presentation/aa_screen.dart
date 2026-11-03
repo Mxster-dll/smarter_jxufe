@@ -284,6 +284,7 @@ class AaScreen extends ConsumerWidget {
     final rows = aaSortedExpenses(data.expenses);
     return Material(
       color: appCardColor(context),
+      borderOnForeground: false,
       shape: appCardShape(context),
       clipBehavior: Clip.antiAlias,
       child: Column(

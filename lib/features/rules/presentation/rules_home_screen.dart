@@ -183,6 +183,7 @@ class _RulesHomeScreenState extends ConsumerState<RulesHomeScreen> {
         // 这里曾是 radius 9 + `scheme.outline` 实线描边，与「网站导航」一样是全应用
         // 唯二偏离契约的卡片 —— 用户 2026-09-20 指出后收敛。
         color: appCardColor(context),
+        borderOnForeground: false,
         shape: appCardShape(context),
         clipBehavior: Clip.antiAlias,
         child: InkWell(

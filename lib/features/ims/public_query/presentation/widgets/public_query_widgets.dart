@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:smarter_jxufe/features/ims/public_query/domain/public_query.dart';
 import 'package:smarter_jxufe/features/ims/public_query/presentation/public_query_option_sheet.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 /// 在候选列表里把代码翻成显示名；查不到就回退显示代码本身。
 String pqLabelOf(List<PublicQueryOption>? list, String code) {
@@ -107,7 +108,7 @@ Widget pqHint(BuildContext context, String text) => Padding(
   ),
 );
 
-Widget pqLoadingCard(BuildContext context, String text) => Card(
+Widget pqLoadingCard(BuildContext context, String text) => AppCard(
   elevation: 0,
   shape: geCardShape(context),
   child: Padding(
@@ -130,7 +131,7 @@ Widget pqErrorCard(
   BuildContext context,
   String text, {
   required VoidCallback onRetry,
-}) => Card(
+}) => AppCard(
   elevation: 0,
   shape: geCardShape(context),
   child: Padding(
@@ -163,7 +164,7 @@ Widget pqInfoCard(
   IconData icon,
   String title,
   String message,
-) => Card(
+) => AppCard(
   elevation: 0,
   shape: geCardShape(context),
   child: Padding(

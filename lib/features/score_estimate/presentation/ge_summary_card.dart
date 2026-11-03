@@ -14,6 +14,7 @@ import '../../../design/app_theme.dart';
 import '../../../design/feature_palette.dart';
 import '../domain/ge_engine.dart';
 import 'ge_common.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 /// 顶部汇总卡：教务已出成绩 + 本模块估计分的学分加权平均。
 class GeWeightedSummaryCard extends StatelessWidget {
@@ -54,7 +55,7 @@ class GeWeightedSummaryCard extends StatelessWidget {
     );
     final without = withoutCourseAverage;
 
-    return Card(
+    return AppCard(
       margin: EdgeInsets.zero,
       elevation: 0,
       shape: geCardShape(context),

@@ -715,6 +715,7 @@ class _GuidGuideScreenState extends ConsumerState<GuidGuideScreen> {
   }) {
     return Material(
       color: color ?? Theme.of(context).cardTheme.color,
+      borderOnForeground: false,
       shape: appCardShape(context),
       clipBehavior: Clip.antiAlias,
       child: child,

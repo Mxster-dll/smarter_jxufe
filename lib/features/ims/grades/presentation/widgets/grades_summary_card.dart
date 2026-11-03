@@ -208,7 +208,7 @@ class GradesSummaryCard extends StatelessWidget {
             final narrowWidth = totalWidth - 16 - (cardData.length - 1) * 1.0;
             final narrowExtra = (narrowWidth - intrinsicSum) / cardData.length;
             final epc = narrowExtra > 0 ? narrowExtra : 0.0;
-            return Card(
+            return AppCard(
               color: AppColors.card(context),
               shape: appCardShape(context).copyWith(
                 side: BorderSide(color: AppColors.errorBorder(context)),

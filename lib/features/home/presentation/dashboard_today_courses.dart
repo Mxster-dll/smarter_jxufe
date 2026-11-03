@@ -44,6 +44,7 @@ Widget dashboardTodayCourses(BuildContext context, WidgetRef ref) {
     return Material(
       key: const Key('dashTodayCard'),
       color: Theme.of(context).cardTheme.color,
+      borderOnForeground: false,
       shape: appCardShape(context),
       clipBehavior: Clip.antiAlias,
       child: InkWell(

@@ -52,7 +52,7 @@ class LibspSyncCard extends ConsumerWidget {
     final state = prefsStore.state;
     final signedIn = account.trim().isNotEmpty;
 
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: appCardShape(context),
       clipBehavior: Clip.antiAlias,

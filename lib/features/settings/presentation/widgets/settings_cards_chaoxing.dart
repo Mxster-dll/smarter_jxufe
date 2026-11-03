@@ -22,6 +22,7 @@ import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_notice_p
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_push.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 class SettingsChaoxingNoticeCard extends ConsumerStatefulWidget {
   const SettingsChaoxingNoticeCard({super.key});
@@ -51,7 +52,7 @@ class _SettingsChaoxingNoticeCardState
         .watch(chaoxingNoticePushRuntimeProvider)
         .runsInBackground;
 
-    return Card(
+    return AppCard(
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: geCardShape(context),

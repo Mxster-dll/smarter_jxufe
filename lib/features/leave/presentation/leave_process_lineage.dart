@@ -20,6 +20,7 @@ class LeaveProcessLineage extends StatelessWidget {
     final hasNext = nextOperation.isNotEmpty;
     return Material(
       color: Theme.of(context).cardTheme.color,
+      borderOnForeground: false,
       shape: appCardShape(context),
       clipBehavior: Clip.antiAlias,
       child: Padding(

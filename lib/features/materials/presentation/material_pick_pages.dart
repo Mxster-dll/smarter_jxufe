@@ -90,7 +90,7 @@ class MaterialTypePickerPage extends StatelessWidget {
         ),
       ),
       for (final s in specs)
-        Card(
+        AppCard(
           margin: const EdgeInsets.only(bottom: 8),
           elevation: 0,
           shape: appCardShape(context),
@@ -279,7 +279,7 @@ class ActivityPickPageState extends State<ActivityPickPage> {
     final icon = it.other
         ? Icons.edit_outlined
         : (_isContest ? Icons.emoji_events_outlined : Icons.tune);
-    return Card(
+    return AppCard(
       margin: const EdgeInsets.only(bottom: 6),
       elevation: 0,
       shape: appCardShape(context),
@@ -319,7 +319,7 @@ class ActivityPickPageState extends State<ActivityPickPage> {
 
   Widget _directCard(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Card(
+    return AppCard(
       margin: EdgeInsets.zero,
       elevation: 0,
       shape: appCardShape(context),

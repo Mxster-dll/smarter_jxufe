@@ -95,7 +95,7 @@ class ImsMenuScreen extends ConsumerWidget {
     required Color color,
     required VoidCallback onTap,
   }) {
-    return Card(
+    return AppCard(
       shape: appCardShape(context),
       child: InkWell(
         onTap: onTap,

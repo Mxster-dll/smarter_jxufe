@@ -267,7 +267,7 @@ String _fmtDate(DateTime d) =>
     '${d.day.toString().padLeft(2, '0')}';
 
 /// 统一卡片外壳（形状 / 底色 / 内边距一律走 `lib/design/app_card.dart`）。
-Widget _card(BuildContext context, {required Widget child}) => Card(
+Widget _card(BuildContext context, {required Widget child}) => AppCard(
   elevation: 0,
   margin: EdgeInsets.zero,
   shape: appCardShape(context),

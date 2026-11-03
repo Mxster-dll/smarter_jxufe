@@ -21,6 +21,7 @@ import 'package:smarter_jxufe/features/alerts/data/providers/alerts_providers.da
 import 'package:smarter_jxufe/features/alerts/domain/alert_prefs.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_state.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 /// 电费阈值的可选档（度）—— 「按你宿舍自己调」（⑦ 原文）。
 const List<double> kAlertElectricityThresholds = [5, 10, 20, 30, 50, 100];
@@ -54,7 +55,7 @@ class _SettingsAlertsCardState extends ConsumerState<SettingsAlertsCard> {
     // （Android = 系统任务，关掉 App 也可能检查；桌面 = 本应用运行期间定时检查）。
     final background = ref.watch(alertsRuntimeProvider).runsInBackground;
 
-    return Card(
+    return AppCard(
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: geCardShape(context),

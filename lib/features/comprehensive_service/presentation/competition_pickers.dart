@@ -11,6 +11,7 @@ import 'package:smarter_jxufe/features/comprehensive_service/data/models/competi
 import 'package:smarter_jxufe/features/comprehensive_service/data/providers/competition_providers.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/presentation/competition_widgets.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 /// 打开比赛目录选择器；返回 null = 用户取消。
 Future<CompetitionGame?> showCompetitionGamePicker(BuildContext context) {
@@ -134,7 +135,7 @@ class _CompetitionGamePickerScreenState
                         itemCount: page.items.length,
                         itemBuilder: (context, index) {
                           final game = page.items[index];
-                          return Card(
+                          return AppCard(
                             margin: const EdgeInsets.only(bottom: 8),
                             child: ListTile(
                               title: Text(
@@ -310,7 +311,7 @@ class _CompetitionStudentPickerScreenState
                           final checked = _selected.containsKey(
                             student.studentId,
                           );
-                          return Card(
+                          return AppCard(
                             margin: const EdgeInsets.only(bottom: 8),
                             child: CheckboxListTile(
                               dense: true,

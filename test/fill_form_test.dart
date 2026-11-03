@@ -21,6 +21,7 @@ import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 import 'package:smarter_jxufe/features/fill_form/data/fill_form_providers.dart';
 import 'package:smarter_jxufe/features/fill_form/domain/docx_fields.dart';
@@ -1091,7 +1092,7 @@ void main() {
       // 用户改一处 → 值进到导出用的那份 map 里
       final nameField = find.ancestor(
         of: find.text('姓名'),
-        matching: find.byType(Card),
+        matching: find.byType(AppCard),
       );
       await tester.enterText(
         find.descendant(of: nameField, matching: find.byType(TextField)),

@@ -801,6 +801,7 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
     return Material(
       color: color ?? Theme.of(context).cardTheme.color,
       // 与 `appCardShape` 逐值同源（圆角 12 + hairline），走共享口径才带右上角纹理（§54）。
+      borderOnForeground: false,
       shape: appCardShape(context),
       clipBehavior: Clip.antiAlias,
       child: child,

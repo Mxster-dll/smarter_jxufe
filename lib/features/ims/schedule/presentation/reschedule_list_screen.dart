@@ -8,6 +8,7 @@ import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_entry.dart';
 import 'package:smarter_jxufe/features/ims/schedule/presentation/reschedule_editor_sheet.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 /// 调课管理页：集中查看/编辑/删除本学期的全部调课记录。
 ///
@@ -214,7 +215,7 @@ class _RescheduleListScreenState extends ConsumerState<RescheduleListScreen> {
     );
   }
 
-  Widget _hintCard(ColorScheme scheme) => Card(
+  Widget _hintCard(ColorScheme scheme) => AppCard(
     elevation: 0,
     shape: geCardShape(context),
     clipBehavior: Clip.antiAlias,
@@ -245,7 +246,7 @@ class _RescheduleListScreenState extends ConsumerState<RescheduleListScreen> {
     ),
   );
 
-  Widget _emptyCard(ColorScheme scheme) => Card(
+  Widget _emptyCard(ColorScheme scheme) => AppCard(
     elevation: 0,
     shape: geCardShape(context),
     clipBehavior: Clip.antiAlias,
@@ -284,7 +285,7 @@ class _RescheduleListScreenState extends ConsumerState<RescheduleListScreen> {
     final scheme = Theme.of(context).colorScheme;
     final color = _markColor(context, r.kind);
 
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       clipBehavior: Clip.antiAlias,

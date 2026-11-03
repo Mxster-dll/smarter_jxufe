@@ -17,6 +17,7 @@ import 'package:smarter_jxufe/features/ims/schedule/data/class_reminder_sync.dar
 import 'package:smarter_jxufe/features/ims/schedule/data/providers/class_reminder_providers.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_start_reminder.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 import 'settings_cards.dart';
 
 /// 桌面小组件卡：一键把「数据一览 / 电费余额 / 课程加权」的八档尺寸固定到桌面。
@@ -149,7 +150,7 @@ class SettingsHomeWidgetCardState extends State<SettingsHomeWidgetCard>
     final placedTotal = _counts.values
         .where((c) => c > 0)
         .fold<int>(0, (sum, c) => sum + c);
-    return Card(
+    return AppCard(
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: geCardShape(context),
@@ -300,7 +301,7 @@ class _SettingsClassReminderCardState
     final store = ref.watch(classReminderPrefsStoreProvider);
     final prefs = store.prefs;
     final accent = fp(context).cardAccent;
-    return Card(
+    return AppCard(
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: geCardShape(context),

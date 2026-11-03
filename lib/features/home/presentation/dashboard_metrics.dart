@@ -403,6 +403,7 @@ class _MetricCard extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Material(
       color: Theme.of(context).cardTheme.color,
+      borderOnForeground: false,
       shape: appCardShape(context, texture: texture),
       clipBehavior: Clip.antiAlias,
       child: InkWell(

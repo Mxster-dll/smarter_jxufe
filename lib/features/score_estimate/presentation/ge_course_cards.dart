@@ -26,6 +26,7 @@ import '../domain/ge_engine.dart';
 import '../domain/ge_models.dart';
 import 'ge_common.dart';
 import 'ge_ratio_bar.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 /// 卡片 2 · 当前课程成绩现状。
 ///
@@ -70,7 +71,7 @@ class GeCourseStatusCard extends StatelessWidget {
     final percent = 100 - course.dailyPercent;
     final hintStyle = TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant);
 
-    return Card(
+    return AppCard(
       margin: EdgeInsets.zero,
       elevation: 0,
       shape: geCardShape(context),
@@ -612,7 +613,7 @@ class GePartCard extends StatelessWidget {
       ),
     );
 
-    return Card(
+    return AppCard(
       margin: EdgeInsets.zero,
       elevation: 0,
       shape: geCardShape(context),
@@ -758,7 +759,7 @@ class GeAddPartCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final accent = fp(context).cardAccent;
-    return Card(
+    return AppCard(
       margin: EdgeInsets.zero,
       elevation: 0,
       shape: geCardShape(context),

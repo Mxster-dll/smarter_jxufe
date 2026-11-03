@@ -235,3 +235,69 @@ Widget appCard(
     child: Padding(padding: padding, child: child),
   ),
 );
+
+/// **带角标纹理的卡片**（全应用页面里写卡片的统一入口，替代裸 `Card(`）。
+///
+/// 为什么要有这一层：`Card` 内部的 `Material` 默认 `borderOnForeground: true` ——
+/// 形状（描边 + 我们的右上角纹理）走的是 `foregroundPainter`，**画在内容之上**。
+/// 纹理虽然在 4% 上下，但"压在正文 / 图标 / 图片上"这件事本身不对：用户 2026-10-12
+/// 的硬口径是「纹理必须在卡片最底层，不能遮挡任何 UI」。
+///
+/// 这里把它翻成 `borderOnForeground: false`：`shape.paint` 改成 `painter`，
+/// 先画形状（底色之上、内容之下），内容随后覆盖上去 —— 纹理、描边**永远在最底层**。
+///
+/// ```dart
+/// AppCard(child: ...)                       // 用主题默认形状（方格纹理）
+/// AppCard(texture: cardTextureAt(i), ...)   // 一排卡轮换纹理
+/// AppCard(shape: appCardShape(context).copyWith(side: ...), ...) // 自定义描边
+/// ```
+///
+/// ⚠ 仍然**不要**在页面里直接写 `Card(`：那样纹理又会跑回内容之上（守卫
+/// `test/card_texture_test.dart` 有判据）。
+class AppCard extends StatelessWidget {
+  const AppCard({
+    super.key,
+    this.texture = kCardTextureDefaultKind,
+    this.color,
+    this.surfaceTintColor,
+    this.shadowColor,
+    this.elevation,
+    this.margin,
+    this.shape,
+    this.clipBehavior,
+    this.semanticContainer = true,
+    required this.child,
+  });
+
+  /// 右上角纹理（只在 [shape] 为空时用来现造形状；传了 `shape` 就以那个形状为准）。
+  final CardTextureKind texture;
+
+  /// 以下与 [Card] 同名参数一一透传。
+  final Color? color;
+  final Color? surfaceTintColor;
+  final Color? shadowColor;
+  final double? elevation;
+  final EdgeInsetsGeometry? margin;
+  final ShapeBorder? shape;
+  final Clip? clipBehavior;
+  final bool semanticContainer;
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      color: color,
+      surfaceTintColor: surfaceTintColor,
+      shadowColor: shadowColor,
+      elevation: elevation,
+      margin: margin,
+      shape: shape ?? appCardShape(context, texture: texture),
+      clipBehavior: clipBehavior,
+      semanticContainer: semanticContainer,
+      // ⚠ 关键：形状画在内容**之下**（否则纹理就压到 UI 上了，见类文档）。
+      borderOnForeground: false,
+      child: child,
+    );
+  }
+}

@@ -202,7 +202,7 @@ class _FillFormScreenState extends ConsumerState<FillFormScreen> {
 
   Widget _introCard(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: appCardShape(context),
       child: Padding(
@@ -250,7 +250,7 @@ class _FillFormScreenState extends ConsumerState<FillFormScreen> {
   }
 
   Widget _errorCard(BuildContext context, ColorScheme scheme) {
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: appCardShape(context),
       child: Padding(
@@ -280,7 +280,7 @@ class _FillFormScreenState extends ConsumerState<FillFormScreen> {
     final form = _form!;
     final filled = _auto.length;
     final total = form.scan.fields.length;
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: appCardShape(context),
       child: Padding(
@@ -342,7 +342,7 @@ class _FillFormScreenState extends ConsumerState<FillFormScreen> {
   /// 或者下载到的是一份**别人已经填过**的版本 —— 两种都不该只给一个空白列表。
   Widget _noFieldCard(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Card(
+    return AppCard(
       key: const Key('fillFormNoField'),
       elevation: 0,
       shape: appCardShape(context),
@@ -437,7 +437,7 @@ class _FillFormScreenState extends ConsumerState<FillFormScreen> {
     );
     final auto = _auto.containsKey(f.id);
     final long = _isLongField(f);
-    return Card(
+    return AppCard(
       margin: const EdgeInsets.only(bottom: 8),
       elevation: 0,
       shape: appCardShape(context),

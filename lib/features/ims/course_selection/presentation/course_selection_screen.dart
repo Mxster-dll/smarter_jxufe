@@ -21,6 +21,7 @@ import 'package:smarter_jxufe/features/ims/course_selection/presentation/selecti
 import 'package:smarter_jxufe/features/ims/course_selection/presentation/selection_result_view.dart';
 import 'package:smarter_jxufe/features/ims/graduation_requirements/data/providers/credit_progress_provider.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 class CourseSelectionScreen extends ConsumerStatefulWidget {
   const CourseSelectionScreen({super.key});
@@ -147,7 +148,7 @@ class _CourseSelectionScreenState extends ConsumerState<CourseSelectionScreen>
   /// 「没取到」与「没有缺口」是两件事（用户 2026-10-11 硬约束）。
   Widget _creditGapCard(AsyncValue<GraduationCreditReport> reportAsync) {
     return reportAsync.when(
-      loading: () => Card(
+      loading: () => AppCard(
         elevation: 0,
         shape: geCardShape(context),
         child: const AppLoadingState(
@@ -156,7 +157,7 @@ class _CourseSelectionScreenState extends ConsumerState<CourseSelectionScreen>
           padding: EdgeInsets.symmetric(vertical: 18),
         ),
       ),
-      error: (error, _) => Card(
+      error: (error, _) => AppCard(
         elevation: 0,
         shape: geCardShape(context),
         child: AppErrorState(

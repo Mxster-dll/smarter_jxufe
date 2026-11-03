@@ -32,6 +32,7 @@ import 'package:smarter_jxufe/features/aa/domain/aa_settlement.dart';
 import 'package:smarter_jxufe/features/aa/presentation/aa_member_sheet.dart';
 import 'package:smarter_jxufe/features/data_center/data/providers/data_center_providers.dart';
 import 'package:smarter_jxufe/features/data_center/domain/dzj_peer.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 class AaMembersScreen extends ConsumerStatefulWidget {
   const AaMembersScreen({super.key});
@@ -134,7 +135,7 @@ class _AaMembersScreenState extends ConsumerState<AaMembersScreen> {
         .where((e) => e.participantIds.contains(m.id))
         .length;
     final detail = m.detail;
-    return Card(
+    return AppCard(
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
         dense: true,

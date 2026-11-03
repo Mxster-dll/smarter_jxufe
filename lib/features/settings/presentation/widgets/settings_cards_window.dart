@@ -18,6 +18,7 @@ import 'package:smarter_jxufe/design/window_title_bar.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 import 'package:smarter_jxufe/features/settings/data/window_bar_prefs.dart';
 import 'package:smarter_jxufe/features/settings/presentation/widgets/settings_cards.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 /// 窗口标题栏两项设置。窗口里没有自绘标题栏时整卡不画。
 class SettingsWindowBarCard extends ConsumerWidget {
@@ -30,7 +31,7 @@ class SettingsWindowBarCard extends ConsumerWidget {
     final accent = fp(context).cardAccent;
     final store = ref.watch(windowBarPrefsProvider);
     final buttonsOnLeft = store.buttonsOnLeft;
-    return Card(
+    return AppCard(
       elevation: 0,
       // 本节（外观）里它是第二张卡：自带 12 的上边距，非 Windows 整块 shrink 时不留空。
       margin: const EdgeInsets.only(top: 12),

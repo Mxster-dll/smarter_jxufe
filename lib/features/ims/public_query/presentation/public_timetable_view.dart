@@ -4,6 +4,7 @@ import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/ims/public_query/domain/public_timetable.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 /// 一张对象课表（一个班 / 一位教师 / 一间教室 / 一门课程）的周网格卡片。
 ///
@@ -42,7 +43,7 @@ class PublicTimetableCard extends StatelessWidget {
     final spans = _periodSpans;
     final periods = spans.keys.toList()..sort();
 
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       clipBehavior: Clip.antiAlias,

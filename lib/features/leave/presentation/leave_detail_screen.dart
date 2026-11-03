@@ -326,6 +326,7 @@ class LeaveDetailScreen extends ConsumerWidget {
   Widget _whiteCard(BuildContext context, {required Widget child}) {
     return Material(
       color: Theme.of(context).cardTheme.color,
+      borderOnForeground: false,
       shape: appCardShape(context),
       clipBehavior: Clip.antiAlias,
       child: child,

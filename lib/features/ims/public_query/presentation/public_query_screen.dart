@@ -17,6 +17,7 @@ import 'package:smarter_jxufe/features/school_calendar/domain/school_term.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/design/settings_section.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 import 'widgets/public_query_widgets.dart';
 
 /// 教务「公共查询」聚合页：按课程 / 教师 / 班级 / 教室查课表，
@@ -239,7 +240,7 @@ class _PublicQueryScreenState extends ConsumerState<PublicQueryScreen> {
   /// 而且只在「班级」类别下出现（切到教室 / 教师 / 课程就整块消失）；
   /// 现在独立成页面，本页只留这个入口（首页也有一个磁贴）。
   Widget _freeTimeCard(BuildContext context) {
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       child: Padding(
@@ -308,7 +309,7 @@ class _PublicQueryScreenState extends ConsumerState<PublicQueryScreen> {
   ///
   /// 放在页面**最后**且与当前类别无关 —— 它是「不挑班级、直接找空教室」的独立工具。
   Widget _findClassroomCard(BuildContext context) {
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       child: Padding(
@@ -573,7 +574,7 @@ class _PublicQueryScreenState extends ConsumerState<PublicQueryScreen> {
   // ---------------- 类别 ----------------
 
   Widget _kindCard(BuildContext context) {
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       child: Padding(
@@ -632,7 +633,7 @@ class _PublicQueryScreenState extends ConsumerState<PublicQueryScreen> {
     List<PublicQueryTerm> terms,
     PublicQueryTerm? effective,
   ) {
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       child: Padding(
@@ -673,7 +674,7 @@ class _PublicQueryScreenState extends ConsumerState<PublicQueryScreen> {
   // ---------------- 过滤条件 ----------------
 
   Widget _filterCard(BuildContext context, PublicQueryTerm? term) {
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       child: Padding(

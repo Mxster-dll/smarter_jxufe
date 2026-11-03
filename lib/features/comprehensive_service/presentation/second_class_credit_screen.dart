@@ -72,7 +72,7 @@ class SecondClassCreditScreen extends ConsumerWidget {
     // 头像的青色点缀：浅色 = 原 `Colors.teal[800]` / `teal[100]` 逐值不变，
     // 深色下由 `AppColors.tone` 提亮、淡底走 `statusFill`（深底上 12% 会看不见，故提高不透明度）。
     final avatarAccent = AppColors.tone(context, Colors.teal[800]!);
-    return Card(
+    return AppCard(
       shape: appCardShape(context),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -133,7 +133,7 @@ class SecondClassCreditScreen extends ConsumerWidget {
     SecondClassOverview overview,
   ) {
     final report = overview.report;
-    return Card(
+    return AppCard(
       shape: appCardShape(context),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
@@ -211,7 +211,7 @@ class SecondClassCreditScreen extends ConsumerWidget {
       0.0,
       1.0,
     );
-    return Card(
+    return AppCard(
       shape: appCardShape(context),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -323,7 +323,7 @@ class SecondClassCreditScreen extends ConsumerWidget {
   // ---- 板块达标预警 ----
 
   Widget _buildBoardCard(BuildContext context, SecondClassOverview overview) {
-    return Card(
+    return AppCard(
       shape: appCardShape(context),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -470,7 +470,7 @@ class SecondClassCreditScreen extends ConsumerWidget {
   ) {
     if (report.platformCredits.isEmpty) return const SizedBox.shrink();
     final tealAccent = AppColors.tone(context, Colors.teal[700]!);
-    return Card(
+    return AppCard(
       shape: appCardShape(context),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -559,7 +559,7 @@ class SecondClassCreditScreen extends ConsumerWidget {
     SecondClassCreditReport report,
   ) {
     if (report.records.isEmpty) return const SizedBox.shrink();
-    return Card(
+    return AppCard(
       shape: appCardShape(context),
       child: Padding(
         padding: const EdgeInsets.all(16),

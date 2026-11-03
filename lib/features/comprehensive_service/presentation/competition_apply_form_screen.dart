@@ -558,7 +558,7 @@ class _CompetitionApplyFormScreenState
     ]);
   }
 
-  Widget _card(ThemeData theme, String title, List<Widget> children) => Card(
+  Widget _card(ThemeData theme, String title, List<Widget> children) => AppCard(
     margin: EdgeInsets.zero,
     child: Padding(
       padding: const EdgeInsets.all(kAppCardPadding),

@@ -141,7 +141,7 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
   Widget _materialRow(BuildContext context, ZcMaterial m) {
     final scheme = Theme.of(context).colorScheme;
     final spec = m.spec;
-    return Card(
+    return AppCard(
       margin: const EdgeInsets.only(bottom: 8),
       elevation: 0,
       shape: appCardShape(context),

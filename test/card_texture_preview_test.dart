@@ -53,7 +53,7 @@ Widget _statCard(
   return SizedBox(
     width: 290,
     height: 160,
-    child: Card(
+    child: AppCard(
       shape: appCardShape(context, texture: texture),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
@@ -113,7 +113,7 @@ Widget _statCard(
 Widget _plainCard(BuildContext context, {int lines = 3, bool wide = true}) {
   return SizedBox(
     width: wide ? 620 : 300,
-    child: Card(
+    child: AppCard(
       shape: appCardShape(context),
       child: Padding(
         padding: const EdgeInsets.all(18),

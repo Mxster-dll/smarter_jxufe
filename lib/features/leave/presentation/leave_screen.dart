@@ -286,6 +286,7 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
   ) {
     return Material(
       color: Theme.of(context).cardTheme.color,
+      borderOnForeground: false,
       shape: appCardShape(context),
       clipBehavior: Clip.antiAlias,
       child: InkWell(

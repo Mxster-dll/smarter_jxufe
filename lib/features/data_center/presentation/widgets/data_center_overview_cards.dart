@@ -34,7 +34,7 @@ Widget dcSubPageCard(BuildContext context, WidgetRef ref) {
   final async = ref.watch(dzjPageTreeProvider);
   final tree = async.valueOrNull;
   final pages = tree?.subPages ?? const <DzjPageNode>[];
-  return Card(
+  return AppCard(
     shape: appCardShape(context),
     child: Padding(
       padding: const EdgeInsets.all(16),
@@ -131,7 +131,7 @@ Widget dcSubPageCard(BuildContext context, WidgetRef ref) {
 
 Widget dcStudentCard(BuildContext context, DataCenterOverview o) {
   final name = o.username.isEmpty ? '?' : o.username;
-  return Card(
+  return AppCard(
     shape: appCardShape(context),
     child: Padding(
       padding: const EdgeInsets.all(16),
@@ -202,7 +202,7 @@ Widget dcStudentCard(BuildContext context, DataCenterOverview o) {
 // ---- 本周课程 ----
 
 Widget dcWeekCard(BuildContext context, DataCenterOverview o) {
-  return Card(
+  return AppCard(
     shape: appCardShape(context),
     child: Padding(
       padding: const EdgeInsets.all(16),
@@ -273,7 +273,7 @@ Widget dcWeekCard(BuildContext context, DataCenterOverview o) {
 // ---- 学业情况 ----
 
 Widget dcAcademicCard(BuildContext context, DataCenterOverview o) {
-  return Card(
+  return AppCard(
     shape: appCardShape(context),
     child: Padding(
       padding: const EdgeInsets.all(16),
@@ -330,7 +330,7 @@ Widget dcAcademicCard(BuildContext context, DataCenterOverview o) {
 // ---- 基础指标 ----
 
 Widget dcMetricsCard(BuildContext context, DataCenterOverview o) {
-  return Card(
+  return AppCard(
     shape: appCardShape(context),
     child: Padding(
       padding: const EdgeInsets.all(16),
@@ -382,7 +382,7 @@ Widget dcMetricsCard(BuildContext context, DataCenterOverview o) {
 // ---- 校园卡消费 ----
 
 Widget dcCardSpendCard(BuildContext context, DataCenterOverview o) {
-  return Card(
+  return AppCard(
     shape: appCardShape(context),
     child: Padding(
       padding: const EdgeInsets.all(16),
@@ -480,7 +480,7 @@ Widget dcConsumeTile(BuildContext context, DzjConsumeRecord r) {
 // ---- 教材 ----
 
 Widget dcTextbookCard(BuildContext context, DataCenterOverview o) {
-  return Card(
+  return AppCard(
     shape: appCardShape(context),
     child: Padding(
       padding: const EdgeInsets.all(16),
@@ -525,7 +525,7 @@ Widget dcTextbookCard(BuildContext context, DataCenterOverview o) {
 
 Widget dcBorrowCard(BuildContext context, DataCenterOverview o) {
   const order = ['本周', '本月', '本年'];
-  return Card(
+  return AppCard(
     shape: appCardShape(context),
     child: Padding(
       padding: const EdgeInsets.all(16),
@@ -574,7 +574,7 @@ Widget dcBorrowCard(BuildContext context, DataCenterOverview o) {
 // ---- 奖助贷勤 ----
 
 Widget dcAwardCard(BuildContext context, DataCenterOverview o) {
-  return Card(
+  return AppCard(
     shape: appCardShape(context),
     child: Padding(
       padding: const EdgeInsets.all(16),
@@ -629,7 +629,7 @@ Widget dcAwardCard(BuildContext context, DataCenterOverview o) {
 // ---- 门户登录趋势 ----
 
 Widget dcLoginTrendCard(BuildContext context, DataCenterOverview o) {
-  return Card(
+  return AppCard(
     shape: appCardShape(context),
     child: Padding(
       padding: const EdgeInsets.all(16),

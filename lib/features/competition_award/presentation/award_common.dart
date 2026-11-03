@@ -81,7 +81,7 @@ Widget awardCard(
   BuildContext context, {
   required Widget child,
   EdgeInsetsGeometry padding = const EdgeInsets.fromLTRB(16, 14, 16, 12),
-}) => Card(
+}) => AppCard(
   elevation: 0,
   margin: EdgeInsets.zero,
   shape: appCardShape(context),

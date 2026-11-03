@@ -17,6 +17,7 @@ import 'package:smarter_jxufe/features/ims/public_query/data/public_query_prefs.
 import 'package:smarter_jxufe/features/platform_guid/presentation/guid_guide_screen.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 import 'settings_cards.dart';
 
 /// 「公共查询」节：默认教学楼（找空闲教室 / 找无课时间用的默认值）。
@@ -32,7 +33,7 @@ class SettingsPublicQueryCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final muted = AppColors.textMuted(context);
     final building = ref.watch(publicQueryPrefsStoreProvider).defaultBuilding;
-    return Card(
+    return AppCard(
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: geCardShape(context),
@@ -108,7 +109,7 @@ class SettingsPlatformGuidCard extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
     final guid = ref.watch(platformGuidProvider).valueOrNull;
     final configured = guid != null && guid.isNotEmpty;
-    return Card(
+    return AppCard(
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: geCardShape(context),
@@ -358,7 +359,7 @@ class SettingsImsSessionCardState extends ConsumerState<SettingsImsSessionCard> 
         '账号 ${session.account.isEmpty ? '—' : session.account} · '
         '${issued == null ? '签发时间未知（本次启动尚未换票）' : '签发 ${_clock(issued)}'}';
 
-    return Card(
+    return AppCard(
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: geCardShape(context),

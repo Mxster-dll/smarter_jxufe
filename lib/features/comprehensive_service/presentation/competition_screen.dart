@@ -348,7 +348,7 @@ class _CompetitionScreenState extends ConsumerState<CompetitionScreen>
 
   Widget _applyCard(CompetitionApply apply) {
     final scheme = Theme.of(context).colorScheme;
-    return Card(
+    return AppCard(
       margin: const EdgeInsets.only(bottom: 10),
       child: InkWell(
         borderRadius: BorderRadius.circular(kAppCardRadius),
@@ -535,7 +535,7 @@ class _CompetitionScreenState extends ConsumerState<CompetitionScreen>
 
   Widget _publicityCard(CompetitionPublicity item) {
     final scheme = Theme.of(context).colorScheme;
-    return Card(
+    return AppCard(
       margin: const EdgeInsets.only(bottom: 10),
       child: InkWell(
         borderRadius: BorderRadius.circular(kAppCardRadius),

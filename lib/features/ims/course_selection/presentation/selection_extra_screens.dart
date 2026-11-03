@@ -9,6 +9,7 @@ import 'package:smarter_jxufe/features/ims/course_selection/data/providers/cours
 import 'package:smarter_jxufe/features/ims/course_selection/domain/data_table_page.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 /// 查询课表（`tableId=5327042`）：本学期开出的课程 + 教学班。
 class SelectionTimetableScreen extends ConsumerWidget {
@@ -154,7 +155,7 @@ class SelectionCancelledScreen extends ConsumerWidget {
                 separatorBuilder: (_, _) => const SizedBox(height: 8),
                 itemBuilder: (context, index) {
                   final course = courses[index];
-                  return Card(
+                  return AppCard(
                     elevation: 0,
                     shape: geCardShape(context),
                     child: ListTile(
@@ -224,7 +225,7 @@ class _DataTableList extends StatelessWidget {
       itemBuilder: (context, index) {
         final row = rows[index];
         final extras = extraOf?.call(row) ?? const <(String, String)>[];
-        return Card(
+        return AppCard(
           elevation: 0,
           shape: geCardShape(context),
           child: Padding(

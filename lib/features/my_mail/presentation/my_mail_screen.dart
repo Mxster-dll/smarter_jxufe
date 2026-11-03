@@ -335,6 +335,7 @@ class _MyMailScreenState extends ConsumerState<MyMailScreen> {
       color: Theme.of(context).cardTheme.color,
       // 手拼的「圆角 + hairline 描边」其实与 `appCardShape` 逐值相同 —— 直接走共享口径，
       // 右上角的角标纹理才带得上（§54）。
+      borderOnForeground: false,
       shape: appCardShape(context),
       clipBehavior: Clip.antiAlias,
       child: Padding(

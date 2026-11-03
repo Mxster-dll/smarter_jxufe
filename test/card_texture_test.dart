@@ -7,6 +7,7 @@
 /// 3. **深色档是白、浅色档是黑** —— 深色下用黑色纹理等于没画（`#1A1A1A` 上再压黑）。
 library;
 
+import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -120,8 +121,8 @@ void main() {
     expect(cardTextureAt(4), cardTextureAt(0));
   });
 
-  testWidgets('走主题的 Card（不写 shape）右上角有纹理、左下角干净', (tester) async {
-    final px = await _render(tester, Card(child: SizedBox.expand()));
+  testWidgets('AppCard 右上角有纹理、左下角干净', (tester) async {
+    final px = await _render(tester, AppCard(child: SizedBox.expand()));
     final corner = px.range(_corner(_box));
     final empty = px.range(_emptyCorner(_box));
     expect(corner.$1, lessThan(253), reason: '右上角应当画出纹理（非纯白）');
@@ -132,7 +133,7 @@ void main() {
     final px = await _render(
       tester,
       Builder(
-        builder: (context) => Card(
+        builder: (context) => AppCard(
           shape: appCardShape(context, texture: CardTextureKind.none),
           child: const SizedBox.expand(),
         ),
@@ -146,7 +147,7 @@ void main() {
     final px = await _render(
       tester,
       Builder(
-        builder: (context) => Card(
+        builder: (context) => AppCard(
           shape: appCardShape(context, texture: CardTextureKind.grid),
           child: const SizedBox.expand(),
         ),
@@ -159,7 +160,7 @@ void main() {
   testWidgets('深色档：纹理是亮的（白 5.5%），不是黑的', (tester) async {
     final px = await _render(
       tester,
-      Card(child: SizedBox.expand()),
+      AppCard(child: SizedBox.expand()),
       theme: appDarkTheme,
     );
     // 深色卡片底 ≈ #1A1A1A（亮度 26）；纹理要抬到 30 以上才看得见。
@@ -176,7 +177,7 @@ void main() {
       final px = await _render(
         tester,
         Builder(
-          builder: (context) => Card(
+          builder: (context) => AppCard(
             shape: appCardShape(context, texture: kind),
             child: const SizedBox.expand(),
           ),
@@ -188,5 +189,60 @@ void main() {
         reason: '${cardTextureLabel(kind)} 应当画出像素',
       );
     }
+  });
+
+  testWidgets('★ 纹理在内容之下：压在纹理区上的内容一个像素都不许变', (tester) async {
+    // 一块中灰（#808080）方块正压在右上角纹理区里。
+    // 纹理画在内容之上时，它会被 4.2% 的黑压暗（128 → 约 123）；
+    // 纹理在最底层时，这 40×40 必须**逐像素仍是 128**。
+    const grey = Color(0xFF808080);
+    final px = await _render(
+      tester,
+      AppCard(
+        child: Align(
+          alignment: Alignment.topRight,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Container(width: 60, height: 60, color: grey),
+          ),
+        ),
+      ),
+    );
+    // Card 自带 margin 4，所以内容框从 4 开始；60×60 的灰块贴在右上角（再内缩 16）。
+    const double m = 4, pad = 16, side = 60;
+    final block = Rect.fromLTRB(
+      _box.width - m - pad - side,
+      m + pad,
+      _box.width - m - pad,
+      m + pad + side,
+    );
+    final (lo, hi) = px.range(block);
+    expect(lo, 128, reason: '中灰块被压暗了 = 纹理画在内容之上');
+    expect(hi, 128, reason: '中灰块被压暗了 = 纹理画在内容之上');
+    // 同时确认同一张卡的空白处确实有纹理（否则"没盖住"可能只是"没画"）。
+    expect(px.range(_corner(_box)).$1, lessThan(253));
+  });
+
+  test('lib 里不许再直接写 `Card(`（纹理要落在最底层，只能走 AppCard）', () {
+    final offenders = <String>[];
+    for (final entity in Directory('lib').listSync(recursive: true)) {
+      if (entity is! File || !entity.path.endsWith('.dart')) continue;
+      final path = entity.path.replaceAll(r'\', '/');
+      if (path.endsWith('lib/design/app_card.dart')) continue;
+      final lines = entity.readAsLinesSync();
+      for (final line in lines) {
+        final trimmed = line.trimLeft();
+        if (trimmed.startsWith('//')) continue;
+        if (RegExp(r'(?<![\w.])Card\(').hasMatch(line)) {
+          offenders.add(path);
+          break;
+        }
+      }
+    }
+    expect(
+      offenders,
+      isEmpty,
+      reason: '卡片请写 AppCard(...)：裸 Card 的纹理会被画到内容之上（§54）',
+    );
   });
 }

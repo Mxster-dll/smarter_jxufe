@@ -22,6 +22,7 @@ import 'package:smarter_jxufe/features/ims/course_selection/presentation/selecti
 import 'package:smarter_jxufe/features/ims/graduation_requirements/data/providers/credit_progress_provider.dart';
 import 'package:smarter_jxufe/features/ims/graduation_requirements/domain/credit_progress.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 
 /// 原页面 `QryData()` 里那句 `alert("需选定年级/专业！")` 的原文。
 const String kSelectionNeedGradeMajorText = '需选定年级/专业！';
@@ -246,7 +247,7 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
   ) {
     final scheme = Theme.of(context).colorScheme;
     final accent = fp(context).cardAccent;
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       child: Padding(
@@ -471,7 +472,7 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
     final departmentOptions =
         departmentAsync?.valueOrNull ?? const <CourseScope>[];
 
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       child: Padding(
@@ -709,7 +710,7 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
     final scheme = Theme.of(context).colorScheme;
     if (filtered.isEmpty) {
       final filteredOut = result.courses.isNotEmpty;
-      return Card(
+      return AppCard(
         elevation: 0,
         shape: geCardShape(context),
         child: Padding(
@@ -747,7 +748,7 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
     final countText = filtered.length == result.courses.length
         ? '可选课程（$total）'
         : '可选课程（${filtered.length}/$total）';
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       clipBehavior: Clip.antiAlias,
@@ -841,7 +842,7 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
 
   Widget _errorCard(BuildContext context, String message) {
     final scheme = Theme.of(context).colorScheme;
-    return Card(
+    return AppCard(
       elevation: 0,
       shape: geCardShape(context),
       child: Padding(

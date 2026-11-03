@@ -719,6 +719,7 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
   }) {
     return Material(
       color: Theme.of(context).cardTheme.color,
+      borderOnForeground: false,
       shape: appCardShape(context),
       clipBehavior: Clip.antiAlias,
       child: Column(
