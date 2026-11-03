@@ -355,6 +355,44 @@ void main() {
       }
     });
 
+    // 2026-11-03 用户：「优秀学生 / 优秀学生标兵、优秀学生干部 / 优秀学生干部标兵，
+    // 还有一个班集体的，这些应该分开，而不是混为一谈」→ 材料库候选已拆成两条；
+    // 这里守「拆开后各自命中推免目录里对应的那一档」（合成一条则永远只落一档），
+    // 同时守「同名不同级不会被抢」：校级材料必须落到「校…」而不是目录里排前面的「省…」。
+    test('基础荣誉与「标兵」是两个档：材料名分开后各自命中对应条目', () {
+      final catalog = _bonusCatalog();
+      final links = materialBonusItemLinks([
+        _typed(typeId: ZcTypeId.honorP, name: '优秀学生', level: 3, date: ''),
+        _typed(typeId: ZcTypeId.honorP, name: '优秀学生标兵', level: 3, date: ''),
+        _typed(typeId: ZcTypeId.honorP, name: '优秀学生干部', level: 3, date: ''),
+        _typed(typeId: ZcTypeId.honorP, name: '优秀学生干部标兵', level: 3, date: ''),
+      ], catalog);
+      final labels = [
+        for (final i in linkedValuesOf(links))
+          catalog.optionById(i.optionId)!.label,
+      ];
+      expect(
+        labels,
+        containsAll([
+          '校优秀学生',
+          '校优秀学生标兵',
+          '校优秀学生干部',
+          '校优秀学生干部标兵',
+        ]),
+      );
+      // 级别是省级时同样只认「省…」那几条（级别不参与挑就会乱落）。
+      final provincial = materialBonusItemLinks([
+        _typed(typeId: ZcTypeId.honorP, name: '优秀学生', level: 1, date: ''),
+      ], catalog);
+      expect(
+        [
+          for (final i in linkedValuesOf(provincial))
+            catalog.optionById(i.optionId)!.label,
+        ],
+        contains('省优秀学生'),
+      );
+    });
+
     test('外语材料不进附加分（明确说明原因）', () {
       final links = materialBonusItemLinks([
         _typed(typeId: ZcTypeId.foreign, name: '大学英语四级'),

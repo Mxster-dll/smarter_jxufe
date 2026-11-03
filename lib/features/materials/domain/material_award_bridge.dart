@@ -575,27 +575,60 @@ BonusMatch? _paperMatch(ZcMaterial m, BonusCatalog catalog) {
   return null;
 }
 
+/// 荣誉材料的「级别」→ 推免目录里同名荣誉的**级别前缀词**。
+///
+/// 目录把同一条荣誉按级别拆成 `全国优秀学生` / `省优秀学生` / `校优秀学生` 三条
+/// （附件原文：`全国优秀学生…` 4 分档、`省优秀学生…` 2 分档、`校优秀学生…` 0.2 分档）。
+/// 材料名只写 `优秀学生` 时三条都「包含」它 —— 不按级别挑就会落到**目录里排在最前**
+/// 的那条（实测：校级优秀学生会匹配成「省优秀学生」，把 0.2 分算成 1 分）。
+///
+/// ⚠ 只对**荣誉类**材料生效：其它类型的 `level` 是别的语义（竞赛级别 / 论文档位 /
+/// 创业年限），拿它当荣誉级别用会静默改分。
+List<String> _honorLevelTokens(ZcMaterial m) {
+  if (m.typeId != ZcTypeId.honorP && m.typeId != ZcTypeId.honorG) {
+    return const <String>[];
+  }
+  return switch (m.level) {
+    0 => const ['全国', '国家'], // 国家级
+    1 => const ['省'], // 省部级
+    2 => const ['市'], // 市级
+    3 => const ['校'], // 校级
+    _ => const ['院'], // 院级（目录里通常没有院级档 → 不参与挑，回落原口径）
+  };
+}
+
 /// 综合类：荣誉 / 奖学金 / 职务 / 事迹等，按名称与目录条目匹配。
 ///
 /// 匹配优先级（**顺序是口径，别改成「最长包含」一把梭**）：
 /// 1. **完全相同** → 直接命中（材料写「校优秀学生干部」时不能落到「校优秀学生干部标兵」）；
 /// 2. 材料名**包含**目录名 → 取最长的目录名（材料写「2026 年校优秀学生干部」）；
 /// 3. 目录名包含材料名 → 取**最短**的目录名（材料只写了「优秀学生干部」）。
+///
+/// 2 / 3 里**同样长**的候选，再按材料自带的级别挑（见 [_honorLevelTokens]）：
+/// 「优秀学生」在目录里有 全国 / 省 / 校 三条，只有级别对得上才算数。
 BonusMatch? _honorMatch(ZcMaterial m, BonusCatalog catalog) {
   final name = _norm(m.name);
   if (name.length < 3) return null;
+  final levelTokens = _honorLevelTokens(m);
+  bool levelOk(String label) =>
+      levelTokens.isEmpty || levelTokens.any((t) => label.startsWith(t));
   final options = catalog.optionsOf(BonusCategory.honor);
   BonusOption? longer;
   var longerLen = 0;
+  var longerLevelOk = false;
   for (final o in options) {
     final label = _norm(o.label);
     if (label.length < 3) continue;
     if (label == name) {
       return BonusMatch(option: o, basis: '综合类荣誉称号：${o.label}');
     }
-    if (name.contains(label) && label.length > longerLen) {
+    if (!name.contains(label)) continue;
+    final ok = levelOk(label);
+    if (label.length > longerLen ||
+        (label.length == longerLen && ok && !longerLevelOk)) {
       longer = o;
       longerLen = label.length;
+      longerLevelOk = ok;
     }
   }
   if (longer != null) {
@@ -603,12 +636,17 @@ BonusMatch? _honorMatch(ZcMaterial m, BonusCatalog catalog) {
   }
   BonusOption? shorter;
   var shorterLen = 1 << 30;
+  var shorterLevelOk = false;
   for (final o in options) {
     final label = _norm(o.label);
     if (label.length < 3) continue;
-    if (label.contains(name) && label.length < shorterLen) {
+    if (!label.contains(name)) continue;
+    final ok = levelOk(label);
+    if (label.length < shorterLen ||
+        (label.length == shorterLen && ok && !shorterLevelOk)) {
       shorter = o;
       shorterLen = label.length;
+      shorterLevelOk = ok;
     }
   }
   if (shorter == null) return null;
