@@ -798,13 +798,10 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
     required Widget child,
     Color? color,
   }) {
-    final scheme = Theme.of(context).colorScheme;
     return Material(
       color: color ?? Theme.of(context).cardTheme.color,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(kAppCardRadius),
-        side: appCardBorderSide(scheme),
-      ),
+      // 与 `appCardShape` 逐值同源（圆角 12 + hairline），走共享口径才带右上角纹理（§54）。
+      shape: appCardShape(context),
       clipBehavior: Clip.antiAlias,
       child: child,
     );

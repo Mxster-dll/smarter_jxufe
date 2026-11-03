@@ -7,8 +7,10 @@ library;
 
 import 'package:flutter/material.dart';
 
+import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/breakpoints.dart';
+import 'package:smarter_jxufe/design/card_texture.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/weighted_grade.dart';
 
 class GradesRankingRow extends StatelessWidget {
@@ -33,17 +35,16 @@ class GradesRankingRow extends StatelessWidget {
     final majorRank = wg?.majorRank ?? 0;
     final gradeRank = wg?.gradeRank ?? 0;
 
-    Widget wideCard(int rank, int total) {
+    Widget wideCard(int index, int rank, int total) {
       final ratio = rank / total;
       return Expanded(
         child: Card(
           color: AppColors.card(context),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(
-              color: AppColors.errorBorder(context),
-            ),
-          ),
+          // 三张并排的排名卡 → 按 index 轮换右上角纹理（参考图那种「一排四张四种」）。
+          shape: appCardShape(
+            context,
+            texture: cardTextureAt(index),
+          ).copyWith(side: BorderSide(color: AppColors.errorBorder(context))),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Column(
@@ -225,11 +226,8 @@ class GradesRankingRow extends StatelessWidget {
 
             return Card(
               color: AppColors.card(context),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(
-                  color: AppColors.errorBorder(context),
-                ),
+              shape: appCardShape(context).copyWith(
+                side: BorderSide(color: AppColors.errorBorder(context)),
               ),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
@@ -248,9 +246,9 @@ class GradesRankingRow extends StatelessWidget {
           }
           return Row(
             children: [
-              wideCard(classRank, classTotal),
-              wideCard(majorRank, majorTotal),
-              wideCard(gradeRank, gradeTotal),
+              wideCard(0, classRank, classTotal),
+              wideCard(1, majorRank, majorTotal),
+              wideCard(2, gradeRank, gradeTotal),
             ],
           );
         },

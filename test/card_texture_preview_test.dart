@@ -74,11 +74,11 @@ Widget _statCard(
                 const SizedBox(width: 10),
                 Text(
                   title,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontFamily: 'PreviewSans',
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFF111317),
+                    color: Theme.of(context).colorScheme.onSurface,
                   ),
                 ),
               ],
@@ -97,10 +97,10 @@ Widget _statCard(
             const SizedBox(height: 8),
             Text(
               caption,
-              style: const TextStyle(
+              style: TextStyle(
                 fontFamily: 'PreviewSans',
                 fontSize: 12,
-                color: Color(0xFF707889),
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
             ),
           ],
@@ -120,13 +120,13 @@ Widget _plainCard(BuildContext context, {int lines = 3, bool wide = true}) {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               '设置 · 常规卡片（文本很多，看纹理会不会压字）',
               style: TextStyle(
                 fontFamily: 'PreviewSans',
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
-                color: Color(0xFF111317),
+                color: Theme.of(context).colorScheme.onSurface,
               ),
             ),
             const SizedBox(height: 10),
@@ -136,11 +136,11 @@ Widget _plainCard(BuildContext context, {int lines = 3, bool wide = true}) {
                 child: Text(
                   '第 $i 行正文：这是一段用来检查纹理与正文关系的示例文字，'
                   '纹理压在右侧留白处，不该让字发灰。',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontFamily: 'PreviewSans',
                     fontSize: 12.5,
                     height: 1.5,
-                    color: Color(0xFF4A4F5C),
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                 ),
               ),
@@ -193,9 +193,13 @@ void main() {
                 builder: (context) => Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
+                    Text(
                       '参考：四张统计卡（四种纹理轮换）',
-                      style: TextStyle(fontFamily: 'PreviewSans', fontSize: 13),
+                      style: TextStyle(
+                        fontFamily: 'PreviewSans',
+                        fontSize: 13,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
                     const SizedBox(height: 12),
                     Row(
@@ -243,9 +247,13 @@ void main() {
                       ],
                     ),
                     const SizedBox(height: 22),
-                    const Text(
+                    Text(
                       '设置页那种"一屏多卡"（默认方格）',
-                      style: TextStyle(fontFamily: 'PreviewSans', fontSize: 13),
+                      style: TextStyle(
+                        fontFamily: 'PreviewSans',
+                        fontSize: 13,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
                     const SizedBox(height: 12),
                     Row(

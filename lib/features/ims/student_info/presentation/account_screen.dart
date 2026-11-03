@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/core/navigation/service_nav.dart';
 import 'package:smarter_jxufe/features/auth/data/providers/account_repository_provider.dart';
@@ -125,8 +126,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     final isLoading = _loggingInCardNumber == account.cardNumber;
     return Card(
       elevation: isCurrent ? 3 : 1,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+      // 当前账号那张卡用 2px error 描边强调，其余透明 —— 圆角与纹理走共享口径（§54）。
+      shape: appCardShape(context).copyWith(
         side: BorderSide(
           color: isCurrent
               ? Theme.of(context).colorScheme.error

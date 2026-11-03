@@ -8,6 +8,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/breakpoints.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/grade.dart';
@@ -209,11 +210,8 @@ class GradesSummaryCard extends StatelessWidget {
             final epc = narrowExtra > 0 ? narrowExtra : 0.0;
             return Card(
               color: AppColors.card(context),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(
-                  color: AppColors.errorBorder(context),
-                ),
+              shape: appCardShape(context).copyWith(
+                side: BorderSide(color: AppColors.errorBorder(context)),
               ),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),

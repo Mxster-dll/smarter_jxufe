@@ -331,13 +331,11 @@ class _MyMailScreenState extends ConsumerState<MyMailScreen> {
   // ---------- 通用小块 ----------
 
   Widget _card(BuildContext context, {required Widget child}) {
-    final scheme = Theme.of(context).colorScheme;
     return Material(
       color: Theme.of(context).cardTheme.color,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(kAppCardRadius),
-        side: appCardBorderSide(scheme),
-      ),
+      // 手拼的「圆角 + hairline 描边」其实与 `appCardShape` 逐值相同 —— 直接走共享口径，
+      // 右上角的角标纹理才带得上（§54）。
+      shape: appCardShape(context),
       clipBehavior: Clip.antiAlias,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
