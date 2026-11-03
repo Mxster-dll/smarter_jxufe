@@ -9,6 +9,9 @@
 /// - 内边距 = 14
 /// - 强调色 = `colorScheme.primary`（浅色校红 `#C3282E` / 深色亮红 `#F2555A`，
 ///   用户裁定：单色强调一律改红）
+/// - **右上角一层极淡纹理**（2026-10-12 追加，用户口径「每张卡右上角一种不同的极淡纹理，
+///   全应用逐处考虑」）：四种画法 + 亮度档 + 小卡自动不画，**唯一实现 = `card_texture.dart`**，
+///   本文件只把它挂进 [AppCardShape]（顺带一句话覆盖全应用所有 `Card(`）。
 ///
 /// 覆盖路径有两条：`lib/main.dart` 的全局 `cardTheme`（所有 `Card(`）+ [appCardShape]
 /// （显式写 shape 的 `Card`/`Material`，含 `geCardShape` 的 48 处调用点）。
@@ -17,6 +20,7 @@ library;
 import 'package:flutter/material.dart';
 
 import 'app_ladder.dart';
+import 'card_texture.dart';
 import 'feature_palette.dart';
 
 /// 卡片圆角。
@@ -51,15 +55,118 @@ BorderSide appCardBorderSide(ColorScheme scheme) => BorderSide(
 );
 
 /// 由 [ColorScheme] 直接构造卡片形状（给 `ThemeData`/`CardThemeData` 这类没有 context 的地方用）。
-RoundedRectangleBorder appCardShapeOf(ColorScheme scheme) =>
-    RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(kAppCardRadius),
-      side: appCardBorderSide(scheme),
-    );
+///
+/// [texture] = 右上角的角标纹理（口径见 `card_texture.dart`）。默认 [kCardTextureDefaultKind]
+/// —— **全应用所有走这套形状的卡片自动带纹理**，调用方一般不传。
+RoundedRectangleBorder appCardShapeOf(
+  ColorScheme scheme, {
+  CardTextureKind texture = kCardTextureDefaultKind,
+}) => AppCardShape(
+  borderRadius: BorderRadius.circular(kAppCardRadius),
+  side: appCardBorderSide(scheme),
+  texture: texture,
+  brightness: scheme.brightness,
+);
 
 /// 卡片形状（页面里给 `Card`/`Material` 用）。
-RoundedRectangleBorder appCardShape(BuildContext context) =>
-    appCardShapeOf(Theme.of(context).colorScheme);
+///
+/// [texture] 给「一行并列的卡片」轮换用（[cardTextureAt]）；同一屏里能不能换、换哪一种，
+/// 是**逐处考虑过的**，不是随手传的。
+RoundedRectangleBorder appCardShape(
+  BuildContext context, {
+  CardTextureKind texture = kCardTextureDefaultKind,
+}) => appCardShapeOf(Theme.of(context).colorScheme, texture: texture);
+
+/// 卡片形状的**具体类型**：圆角 + 描边 + 右上角那一层极淡纹理。
+///
+/// 为什么是 `ShapeBorder` 子类而不是另包一层 widget：`Material` 会把 `shape` 交给
+/// `_ShapeBorderPaint` 去 `paint`（`material.dart` 的 `foregroundPainter`），所以
+/// **一处改写 = 全应用所有 `Card` 都有纹理**（含各页面显式写 `shape:` 的那 150 多处），
+/// 不必逐个卡片改结构、也不会多挂一层 widget。
+///
+/// 继承 `RoundedRectangleBorder` 而不是从头实现 `ShapeBorder`：圆角、描边、路径、
+/// `dimensions`、`lerp` 那套全都现成，`geCardShape` 的返回类型与旧断言也仍然成立。
+class AppCardShape extends RoundedRectangleBorder {
+  const AppCardShape({
+    super.borderRadius,
+    super.side,
+    this.texture = kCardTextureDefaultKind,
+    this.brightness = Brightness.light,
+  });
+
+  /// 右上角的纹理种类（`none` = 不画）。
+  final CardTextureKind texture;
+
+  /// 亮度档（决定纹理是浅色黑还是深色白）。
+  final Brightness brightness;
+
+  @override
+  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) {
+    super.paint(canvas, rect, textDirection: textDirection);
+    paintCardTexture(
+      canvas,
+      rect,
+      clip: getOuterPath(rect, textDirection: textDirection),
+      kind: texture,
+      brightness: brightness,
+    );
+  }
+
+  @override
+  AppCardShape copyWith({
+    BorderSide? side,
+    BorderRadiusGeometry? borderRadius,
+    CardTextureKind? texture,
+    Brightness? brightness,
+  }) => AppCardShape(
+    side: side ?? this.side,
+    borderRadius: borderRadius ?? this.borderRadius,
+    texture: texture ?? this.texture,
+    brightness: brightness ?? this.brightness,
+  );
+
+  @override
+  AppCardShape scale(double t) => AppCardShape(
+    side: side.scale(t),
+    borderRadius: borderRadius * t,
+    texture: texture,
+    brightness: brightness,
+  );
+
+  @override
+  ShapeBorder? lerpFrom(ShapeBorder? a, double t) {
+    if (a is AppCardShape) return AppCardShape.lerp(a, this, t);
+    return super.lerpFrom(a, t);
+  }
+
+  @override
+  ShapeBorder? lerpTo(ShapeBorder? b, double t) {
+    if (b is AppCardShape) return AppCardShape.lerp(this, b, t);
+    return super.lerpTo(b, t);
+  }
+
+  /// 两种带纹理的卡片形状之间插值（主题色切换时 `Material` 会走这里）。
+  static AppCardShape lerp(AppCardShape a, AppCardShape b, double t) {
+    return AppCardShape(
+      side: BorderSide.lerp(a.side, b.side, t),
+      borderRadius: BorderRadiusGeometry.lerp(a.borderRadius, b.borderRadius, t)!,
+      // 纹理种类 / 亮度是离散量：过半就换，避免出现"半张方格半张点阵"。
+      texture: t < 0.5 ? a.texture : b.texture,
+      brightness: t < 0.5 ? a.brightness : b.brightness,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is AppCardShape &&
+      other.side == side &&
+      other.borderRadius == borderRadius &&
+      other.texture == texture &&
+      other.brightness == brightness;
+
+  @override
+  int get hashCode => Object.hash(side, borderRadius, texture, brightness);
+}
 
 /// 全局 `Card` 主题：一次覆盖全应用所有 `Card(`。
 ///
@@ -105,13 +212,16 @@ const Color kAppCardAccentSoft = FeaturePalette.cardAccentSoft;
 ///
 /// 需要点击/涟漪时用 `Material(color: appCardColor(context), shape: appCardShape(context))`，
 /// 而不是本函数。
+///
+/// [texture] = 右上角纹理（与 `Card` 那条路同一个口径，见 `card_texture.dart`）；
+/// 这层**套在 padding 外面**，纹理才贴着卡片自己的右上角而不是内容框的右上角。
 Widget appCard(
   BuildContext context, {
   required Widget child,
   EdgeInsetsGeometry padding = const EdgeInsets.all(kAppCardPadding),
   Color? color,
+  CardTextureKind texture = kCardTextureDefaultKind,
 }) => Container(
-  padding: padding,
   decoration: BoxDecoration(
     color: color ?? appCardColorOf(Theme.of(context).colorScheme),
     borderRadius: BorderRadius.circular(kAppCardRadius),
@@ -119,5 +229,9 @@ Widget appCard(
       color: appCardBorderSide(Theme.of(context).colorScheme).color,
     ),
   ),
-  child: child,
+  child: CardTextureLayer(
+    kind: texture,
+    radius: kAppCardRadius,
+    child: Padding(padding: padding, child: child),
+  ),
 );
