@@ -32,6 +32,7 @@
 - [平台支持](#平台支持)
 - [登录与账号](#登录与账号)
 - [构建与运行](#构建与运行)
+- [命令行（CLI）](#命令行cli)
 - [项目结构](#项目结构)
 - [技术栈](#技术栈)
 - [给开发者](#给开发者)
@@ -220,6 +221,39 @@ git archive --format=zip --prefix=SmartJXUFE-v<版本>/ -o dist/SmartJXUFE-sourc
 - 代码生成产物（`*.g.dart`、`*.freezed.dart`）不应手工修改，统一由 `build_runner` 生成，且**必须提交入库**（本仓无 CI，缺失即编译不过；守卫 = `test/repo_hygiene_test.dart`）。
 - 数据接口均为学校内网/域名服务：能否在校外访问取决于学校网络策略；部分功能（请假审批等）要求按应用内向导完成平台标识配置。
 - 部分历史分支/标签（如 `0.0.7-补充提交`、`252PROC` 等）为开发过程存档，日常开发以 `main` 为准。
+
+## 命令行（CLI）
+
+同一个应用的**第二种启动方式**：`bin/sjxufe.dart` 与 GUI（`lib/main.dart`）共用同一份内核
+`lib/kernel/app_kernel.dart`（Dio / Hive box / 账号 / 会话 / 各域仓库的唯一装配处），
+因此**登录态、缓存、数据目录都是同一份** —— 在 App 里登录过，CLI 直接可用；反之亦然。
+输出默认是给 agent 用的 JSON（`stdout` 只放结果，诊断进 `stderr`），在终端里则自动改人读排版。
+
+```powershell
+# 开发期（需要 Dart SDK）
+dart run bin\sjxufe.dart status            # 登录态 / 账号 / 缓存概览（不联网）
+dart run bin\sjxufe.dart grades --cached   # 离线看成绩缓存 + 加权平均/绩点/挂科
+dart run bin\sjxufe.dart today             # 今天有哪些课
+dart run bin\sjxufe.dart calendar --human  # 学年学期 / 教学周 / 校历假期
+
+# 给 agent 的稳定形态：编译成独立 exe（不依赖 Dart SDK）
+dart build cli --target=bin/sjxufe.dart
+# → build/cli/windows_x64/bundle/bin/sjxufe.exe
+```
+
+```jsonc
+// 成功：sjxufe grades --json
+{"ok": true, "command": "grades", "version": "0.1.0",
+ "data": {"count": 27, "summary": {"weightedAverage": 91.63, "gpa": 4.16, "failedCount": 0}, "courses": [ … ]},
+ "meta": {"account": "2202500001", "dataDir": "…", "durationMs": 812, "source": "network"}}
+
+// 失败：退出码 3 = 未登录；4 = 认证/网络；5 = 缓存未命中
+{"ok": false, "command": "grades", "version": "0.1.0",
+ "error": {"code": "not_logged_in", "message": "…", "hint": "先 `sjxufe login --user <学号>`"}}
+```
+
+命令表、错误码契约、`--data-dir` / `--account` / `--cached` 等全局选项，
+以及「怎么再加一个命令」见 **[§55 CLI 入口与内核](docs/agents/55-CLI入口与内核.md)**。
 
 ## 项目结构
 
