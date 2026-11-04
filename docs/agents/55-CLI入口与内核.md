@@ -25,7 +25,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
   「数据层 + 装配」，不需要 provider 的缓存/生命周期。故 CLI 走内核，
   GUI 走 provider + 内核（见 55.6 的迁移进度）。
 
-## 55.2 命令表（第一批 13 条）
+## 55.2 命令表（15 条）
 
 | 命令 | 作用 | 联网 | 需要登录 |
 |---|---|---|---|
@@ -36,18 +36,20 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 | `grades [--term all\|year\|semester] [--cached]` | 成绩单 + 汇总（加权平均/绩点/挂科） | 是 | 是 |
 | `weighted [--type 1..7]` | 加权成绩与班级/专业/年级排名 | 是 | 是 |
 | `schedule [--week N] [--cached]` | 本学期课表（默认整学期） | 是 | 是 |
-| `today [--date YYYY-MM-DD]` | 今天有哪些课（按教学周+星期） | 是 | 是 |
+| `today [--date] [--no-effects] [--all]` | 今天有哪些课（**认校历**：假期不排课 / 补课日换课 / 调课生效） | 是 | 是 |
 | `student [--refresh] [--cached] [--full]` | 学籍（敏感字段不输出） | 是 | 是 |
 | `terms` | 公共查询可选学年学期 | 是 | 是 |
 | `timetable --kind …` | 教师/班级/教室/课程课表 | 是 | 是 |
 | `free-classroom --campus …` | 找空教室 | 是 | 是 |
+| `electricity [--records]` | 宿舍剩余电量（+ 最近充值记录；**只读**，充值仍在 GUI） | 是 | 是 |
+| `curriculum [--refresh] [--with-terms]` | 本专业培养方案（课程 + 学分 + 开课学期） | 视缓存 | 是 |
 | `calendar [--no-fetch]` | 学年学期 + 教学周 + 校历 + 假期 | 是 | 否 |
 
-**尚未接（下一批）**：`graduation`（毕业学分，模型在
-`graduation_requirements/domain/credit_progress.dart`，含 `GraduationCreditProgress`
-那一整套推算）、`curriculum`（培养方案，模型大）、`zongce`、`volunteer`/`second-class`
-（综合服务，需 SSP 登录链路）、`electricity`/`netfee`（需 `platformGuid` / 绑定信息）、
-`chaoxing`（学习通，装配最重）、`library`（图书馆借阅）、`rules`（校规检索）。
+**尚未接（下一批）**：`graduation`（毕业学分，`buildGraduationCreditProgress` 要 6 路
+provider 的入参）、`zongce`（综测引擎）、`volunteer`/`second-class`/`competition`
+（综合服务，需 SSP 登录链路）、`netfee`（网费，需 `platformGuid` + 数据中台兜底）、
+`chaoxing`（学习通，装配最重：4 个数据源 + ticket fetcher）、`library`（图书馆借阅）、
+`rules`（校规检索，资产走 `rootBundle`，CLI 侧要改成读文件）。
 
 ## 55.3 输出契约（**agent 优先**）
 
@@ -170,12 +172,26 @@ dart 的 native-assets hook 要起子进程、还要走命名管道，被沙箱�
 
 ## 55.9 已知限制（v1）
 
-1. `today` **没有**叠加「校历效应」（补课日换课 / 假期不排课）与本地调课记录
-   —— 那层是 `features/ims/schedule/domain/schedule_board.dart` + `calendar_effect_providers`，
-   接进 CLI 需要 kernel 提供 `CalendarDayEffectIndex`（下一步）。
+1. `today` **已经认校历**（2026-11-04 第二轮落地）：假期只剩「搬到这一天」的课、
+   补课日改取**被补那一周那一星期**的课、本地调课记录（改时间/地点/停课/补课）一并生效
+   —— 唯一实现 = `features/ims/schedule/domain/schedule_board.dart` 的
+   `effectiveClassesOfDate`，与 GUI 首页「今日课程」、实况窗、课前提醒**同一份代码**。
+   校历来源是**内置学期快照**（`AppKernel.calendarEffects()` →
+   `CalendarDayEffectIndex.build(terms: wxcalOfflineToDomain())`，覆盖 2017 秋 ~ 2026 秋），
+   与「当下学期 / 教学周」同源；实时小程序校历（要 GUID）暂未接，快照覆盖范围外
+   自动退回 `--no-effects` 的旧口径（只按星期 + 教学周）。
 2. `free-classroom` 是**只读**的粗判：取该校区（可再按楼房收窄）全部教室课表，
    扣掉「目标星期 + 节次」有课的教室；不区分「临时借用」等动态占用。
-3. `login` 遇到 MFA 会以 `auth_failed` + `details.mfaState` 退出：CLI 无法弹二次验证，
+3. `electricity` **只读**：充值要唤起微信支付，属 GUI 的活。查电量依赖 App 里**绑定过
+   一次宿舍**（绑定记在本地 `electricityBinding` box，key = 学号；服务端仍会校验）。
+   没绑定时返回 `unavailable` + 「去 App 绑一次」的 hint。
+4. `curriculum` 的「本专业」靠**名字**在教务学院/专业列表里对上号（与 GUI 同口径：
+   `AppKernel.myPlanKey()`）；学院/专业列表是懒拉取的，从没打开过相关页面的数据目录
+   第一次跑可能要联网，或先跑一次 `sjxufe student --refresh`。
+5. `login` 遇到 MFA 会以 `auth_failed` + `details.mfaState` 退出：CLI 无法弹二次验证，
    需要用户在手机/浏览器完成验证后带 `--mfa-state` 重跑，或直接在 GUI 登录一次（登录态共用）。
-4. 内核与 GUI provider 的装配**暂时并存**（55.6 的迁移进度），改数据层装配时
+6. 内核与 GUI provider 的装配**暂时并存**（55.6 的迁移进度），改数据层装配时
    **两处一起看**：`lib/kernel/app_kernel.dart` 与对应 provider。
+7. 电费那一族 Dio 配置已抽成 `features/electricity/data/electricity_dio.dart` 的
+   `createWxCourseDio()`（provider 与内核共用）。**网费（netfee）要接时照这个形状抽**，
+   别再往 provider 与内核里各内联一份 `Referer`（少一位就 403）。
