@@ -25,7 +25,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
   「数据层 + 装配」，不需要 provider 的缓存/生命周期。故 CLI 走内核，
   GUI 走 provider + 内核（见 55.6 的迁移进度）。
 
-## 55.2 命令表（15 条）
+## 55.2 命令表（16 条）
 
 | 命令 | 作用 | 联网 | 需要登录 |
 |---|---|---|---|
@@ -43,13 +43,13 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 | `free-classroom --campus …` | 找空教室 | 是 | 是 |
 | `electricity [--records]` | 宿舍剩余电量（+ 最近充值记录；**只读**，充值仍在 GUI） | 是 | 是 |
 | `curriculum [--refresh] [--with-terms]` | 本专业培养方案（课程 + 学分 + 开课学期） | 视缓存 | 是 |
+| `rules [list\|search\|read]` | 校规库检索与读全文（**完全离线**，读随包 `assets/`） | 否 | 否 |
 | `calendar [--no-fetch]` | 学年学期 + 教学周 + 校历 + 假期 | 是 | 否 |
 
 **尚未接（下一批）**：`graduation`（毕业学分，`buildGraduationCreditProgress` 要 6 路
 provider 的入参）、`zongce`（综测引擎）、`volunteer`/`second-class`/`competition`
 （综合服务，需 SSP 登录链路）、`netfee`（网费，需 `platformGuid` + 数据中台兜底）、
-`chaoxing`（学习通，装配最重：4 个数据源 + ticket fetcher）、`library`（图书馆借阅）、
-`rules`（校规检索，资产走 `rootBundle`，CLI 侧要改成读文件）。
+`chaoxing`（学习通，装配最重：4 个数据源 + ticket fetcher）、`library`（图书馆借阅）。
 
 ## 55.3 输出契约（**agent 优先**）
 
@@ -195,3 +195,9 @@ dart 的 native-assets hook 要起子进程、还要走命名管道，被沙箱�
 7. 电费那一族 Dio 配置已抽成 `features/electricity/data/electricity_dio.dart` 的
    `createWxCourseDio()`（provider 与内核共用）。**网费（netfee）要接时照这个形状抽**，
    别再往 provider 与内核里各内联一份 `Referer`（少一位就 403）。
+8. `rules` 读的是**随包资产**（`assets/rules/meta/rules_catalog.json` + `text/*.md`），
+   与 GUI 的差别只有「字节怎么读」：GUI 走 `rootBundle`、CLI 读文件
+   （`AppKernel.rulesCatalog()` / `ruleMarkdown()`，定位逻辑 = 从 cwd / 可执行文件处
+   逐级上溯找 `assets/rules/…`，可用 `--assets-dir` 指定）。
+   ⚠ 因此 `dart build cli` 出来的 exe **要把 `assets/` 一起放过去**才能用 `rules`
+   （其余命令不依赖资产）。

@@ -104,6 +104,7 @@ void main() {
       'free-classroom',
       'electricity',
       'curriculum',
+      'rules',
       'calendar',
     ]) {
       expect(r.out, contains('"name": "$name"'), reason: 'help 里应列出 $name');
@@ -188,6 +189,19 @@ void main() {
     final r = await run(['login', '--user', '2202500001']);
     expect(r.code, CliErrorCode.usage.exitCode);
     expect(r.out, contains('SJXUFE_PASSWORD'));
+  });
+
+  test('rules：校规库随包资产（完全离线，不需要登录）', () async {
+    final r = await run(['rules', 'list']);
+    expect(r.code, 0);
+    expect(r.out, contains('"docs"'));
+    expect(r.out, contains('"source": "assets"'));
+  });
+
+  test('rules search 缺关键词 → usage', () async {
+    final r = await run(['rules', 'search']);
+    expect(r.code, CliErrorCode.usage.exitCode);
+    expect(r.out, contains('关键词'));
   });
 
   test('calendar --no-fetch 只用内置快照（离线可跑）', () async {
