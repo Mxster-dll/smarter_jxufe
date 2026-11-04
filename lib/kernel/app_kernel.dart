@@ -18,6 +18,7 @@
 /// 内核的 repository 取用是**按账号缓存**的，与 provider 的 `keepAlive` 语义一致。
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -38,6 +39,15 @@ import 'package:smarter_jxufe/features/auth/data/datasources/account_local_datas
 import 'package:smarter_jxufe/features/auth/data/datasources/auth_local_datasource.dart';
 import 'package:smarter_jxufe/features/auth/data/datasources/auth_remote_datasource.dart';
 import 'package:smarter_jxufe/features/auth/domain/entities/account.dart';
+import 'package:smarter_jxufe/features/college/data/anti_corruption/college_filter.dart';
+import 'package:smarter_jxufe/features/college/data/anti_corruption/college_mapper.dart';
+import 'package:smarter_jxufe/features/college/data/college_repository.dart';
+import 'package:smarter_jxufe/features/college/data/datasources/college_local_datasource.dart';
+import 'package:smarter_jxufe/features/college/data/datasources/college_remote_datasource.dart';
+import 'package:smarter_jxufe/features/college/domain/college.dart';
+import 'package:smarter_jxufe/features/electricity/data/datasources/electricity_remote_datasource.dart';
+import 'package:smarter_jxufe/features/electricity/data/electricity_dio.dart';
+import 'package:smarter_jxufe/features/electricity/data/models/electricity_models.dart';
 import 'package:smarter_jxufe/features/ims/auth/data/datasource/ims_auth_local_datasource.dart';
 import 'package:smarter_jxufe/features/ims/auth/data/ims_auth_repository.dart';
 import 'package:smarter_jxufe/features/ims/auth/data/ims_session.dart';
@@ -66,14 +76,23 @@ import 'package:smarter_jxufe/features/ims/schedule/data/datasources/schedule_re
 import 'package:smarter_jxufe/features/ims/schedule/data/period_table_repository.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/reschedule_repository.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/schedule_cache_repository.dart';
+import 'package:smarter_jxufe/features/ims/schedule/domain/reschedule.dart';
 import 'package:smarter_jxufe/features/ims/student_info/data/anti_corruption/student_info_mapper.dart';
 import 'package:smarter_jxufe/features/ims/student_info/data/anti_corruption/student_info_xml_parser.dart';
 import 'package:smarter_jxufe/features/ims/student_info/data/datasources/student_info_local_datasource.dart';
 import 'package:smarter_jxufe/features/ims/student_info/data/datasources/student_info_remote_datasource.dart';
 import 'package:smarter_jxufe/features/ims/student_info/data/student_info_repository.dart';
+import 'package:smarter_jxufe/features/major/data/anti_corruption/major_filter.dart';
+import 'package:smarter_jxufe/features/major/data/anti_corruption/major_mapper.dart';
+import 'package:smarter_jxufe/features/major/data/datasources/major_local_datasource.dart';
+import 'package:smarter_jxufe/features/major/data/datasources/major_remote_datasource.dart';
+import 'package:smarter_jxufe/features/major/data/major_repository.dart';
+import 'package:smarter_jxufe/features/major/domain/major.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/anti_corruption/school_calendar_html_parser.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/datasources/school_calendar_remote_datasource.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/school_calendar_repository.dart';
+import 'package:smarter_jxufe/features/school_calendar/data/wxcal_repository.dart';
+import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_effect.dart';
 
 /// 内核未打开就取实例时的错误（CLI 会在 `main()` 里先 `open()`，正常不会见到）。
 class KernelNotOpenError extends StateError {
@@ -440,6 +459,125 @@ class AppKernel {
       'reschedule@$acct',
       () async => RescheduleRepository(account: acct),
     );
+  }
+
+  /// 某学期的调课记录（纯本地；没有记录时返回空列表）。
+  ///
+  /// 装配口径 = `dashboard_providers.dart` 的「先 ensureLoaded 再 recordsOf」，
+  /// 只是这里直接读仓库、不再经过 `RescheduleStore`（那个 store 是 ChangeNotifier，
+  /// 属 Flutter 侧）。
+  Future<List<Reschedule>> reschedulesFor({
+    String? account,
+    required String year,
+    required String semester,
+  }) async {
+    final repo = await rescheduleRepository(account: account);
+    return repo.load(year: year, semester: semester);
+  }
+
+  /// 校历效应索引（假期 / 补课 / 调课）—— **离线可得**，用内置学期快照构建。
+  ///
+  /// 口径 = `calendar_effect_providers.dart`：有实时小程序校历就用实时，否则用
+  /// 内置快照（覆盖 2017 秋 ~ 2026 秋）。CLI 默认走离线快照（一个请求都不发），
+  /// 与「当下学期 / 教学周」用的是同一份数据，因此三者永远自洽。
+  CalendarDayEffectIndex calendarEffects() =>
+      CalendarDayEffectIndex.build(terms: wxcalOfflineToDomain());
+
+  /// 电费数据源（宿舍电量）。装配口径 = `electricity_providers.dart`
+  /// （Dio 走共享工厂 `createWxCourseDio`，provider 用的也是它）。
+  Future<ElectricityRemoteDataSource> electricityDataSource() async => _repo(
+    'electricity',
+    () async => ElectricityRemoteDataSource(createWxCourseDio(deviceProfile)),
+  );
+
+  /// 「我绑定的是哪间宿舍」——电费页记在 `electricityBinding` box（key = 学号）。
+  ///
+  /// 这个绑定是 **App 内快捷记忆**，服务端仍会校验「该学号是否绑过该房间」；
+  /// 没绑过时电费接口会回 `code -1`（CLI 侧翻译成一句可操作的提示）。
+  Future<RoomBindingRecord?> electricityBinding(String account) async {
+    if (account.isEmpty) return null;
+    final bindingBox = await box('electricityBinding');
+    final raw = bindingBox.get(account);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      return RoomBindingRecord.fromJson(decoded.cast<String, Object?>());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 学院列表仓库（培养方案要按学院名定位）。
+  Future<CollegeRepository> collegeRepository({String? account}) async {
+    final acct = (account ?? await resolveAccount()).trim();
+    return _repo('college@$acct', () async {
+      return CollegeRepository(
+        localDataSource: CollegeLocalDataSource(
+          await typedBox<College>(collegeBoxName),
+        ),
+        remoteDataSource: CollegeRemoteDataSource(await imsDio(account: acct)),
+        collegeFilter: CollegeFilter(),
+        collegeMapper: CollegeMapper(),
+      );
+    });
+  }
+
+  /// 专业列表仓库（按学院 + 入学年取）。
+  Future<MajorRepository> majorRepository({String? account}) async {
+    final acct = (account ?? await resolveAccount()).trim();
+    return _repo('major@$acct', () async {
+      return MajorRepository(
+        localDataSource: MajorLocalDataSource(
+          await typedBox<Major>(majorBoxName),
+        ),
+        remoteDataSource: MajorRemoteDataSource(await imsDio(account: acct)),
+        majorFilter: MajorFilter(),
+        majorMapper: MajorMapper(),
+      );
+    });
+  }
+
+  /// 「本专业」的定位三元组：入学年 + 学院 + 专业（都按**名字**在教务列表里对上号）。
+  ///
+  /// 口径 = `my_curriculum_provider.dart` 的 `myPlanKeyProvider`（学籍 → 学院按名匹配
+  /// → 专业按名匹配）。任一步拿不到就返回 null —— 不编。
+  Future<({int year, College college, Major major})?> myPlanKey({
+    String? account,
+  }) async {
+    final acct = (account ?? await resolveAccount()).trim();
+    final info = (await studentInfoRepository(account: acct))
+        .getCachedStudentInfo()
+        .fold((_) => null, (i) => i);
+    if (info == null) return null;
+    final year = int.tryParse(info.enrollYear.trim());
+    if (year == null) return null;
+
+    final colleges = (await collegeRepository(
+      account: acct,
+    ).then((r) => r.getAllCollege())).fold((_) => const <College>[], (l) => l);
+    College? college;
+    for (final c in colleges) {
+      if (c.name == info.college) {
+        college = c;
+        break;
+      }
+    }
+    if (college == null) return null;
+
+    final majors = (await majorRepository(account: acct)
+            .then((r) => r.getAllMajorIn(college!, year: year)))
+        .fold((_) => const <Major>[], (l) => l);
+    Major? major;
+    for (final m in majors) {
+      if (m.name == info.major) {
+        major = m;
+        break;
+      }
+    }
+    if (major == null) return null;
+
+    return (year: year, college: college, major: major);
   }
 
   /// 培养方案仓库。装配口径 = `curriculum_repository_provider.dart`。
