@@ -14,7 +14,7 @@
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive/hive.dart';
 
 /// 平台标识存储 box（key `guid`）。
 final platformGuidBoxProvider = FutureProvider<Box<String>>(

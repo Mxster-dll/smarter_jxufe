@@ -1,4 +1,4 @@
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive/hive.dart';
 
 /// 入馆教育(tsgxs)平台会话 Cookie 本地存储(按账户)。
 class TsgxsAuthLocalDataSource {

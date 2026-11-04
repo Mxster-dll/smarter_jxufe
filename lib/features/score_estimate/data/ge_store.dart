@@ -3,7 +3,7 @@ library;
 
 import 'dart:convert';
 
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive/hive.dart';
 
 import '../domain/ge_models.dart';
 

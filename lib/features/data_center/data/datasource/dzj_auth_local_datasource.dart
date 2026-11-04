@@ -1,4 +1,4 @@
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive/hive.dart';
 
 import 'package:smarter_jxufe/features/data_center/data/datasource/dzj_auth_remote_datasource.dart';
 

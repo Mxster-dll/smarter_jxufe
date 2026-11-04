@@ -7,6 +7,7 @@ import 'package:smarter_jxufe/core/window/window_size_keeper.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pdfrx/pdfrx.dart';
 
+import 'package:smarter_jxufe/core/logging/app_log.dart';
 import 'package:smarter_jxufe/core/navigation/bottom_nav_actions.dart';
 import 'package:smarter_jxufe/core/navigation/bottom_nav_claim.dart';
 import 'package:smarter_jxufe/core/navigation/bottom_nav_controller.dart';
@@ -43,6 +44,7 @@ import 'package:smarter_jxufe/features/settings/data/theme_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/window_bar_prefs.dart';
 import 'package:smarter_jxufe/features/settings/presentation/settings_screen.dart';
 import 'package:smarter_jxufe/features/splash/presentation/splash_screen.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 import 'package:smarter_jxufe/shared/services/notification_service.dart';
 
 /// 桌面小组件后台刷新入口（原生 headless FlutterEngine 用命名入口点调用）。
@@ -72,8 +74,13 @@ Future<void> chaoxingNoticePollMain() => runChaoxingNoticePoll();
 /// `features/qr_login` 的 MFA 对话框，等于让 data 层 import 别家 presentation。
 /// 现在数据层只留一个注册位（`setFallback`），实现放在这里：
 /// 组装根本来就该知道所有模块，feature 之间因此少一条 `qr_login → auth` 的环。
+///
+/// ⚠ 2026-11-04：兜底签名去掉了 `BuildContext`（数据层要能跑在纯 Dart 里，CLI
+/// 入口复用同一套重登逻辑）。**取上下文的责任落到组装根**——就是下面这两行。
 void _installMfaFallback() {
-  mfaReloginService.setFallback((ctx, account, password, mfaState) async {
+  mfaReloginService.setFallback((account, password, mfaState) async {
+    final ctx = navigatorKey.currentContext;
+    if (ctx == null) throw AuthException('无法获取当前页面上下文');
     final container = ProviderScope.containerOf(ctx);
     final qrVm = container.read(qrLoginViewModelProvider.notifier);
     final result = await qrVm.unifiedMfaVerify(
@@ -169,6 +176,12 @@ void _installBottomNav() {
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // 数据层的日志出口接到 `debugPrint`（行为与改造前逐字一致）。
+  // 数据层已不再 import flutter —— 不接这一句的话，那些诊断会走 `appLog` 的
+  // stderr 兜底（GUI 下不可见）。CLI 入口（`bin/sjxufe.dart`）**刻意不接**，
+  // 让诊断留在 stderr、stdout 只留 JSON。
+  appLogHandler = debugPrint;
+
   // pdfrx（pdfium）初始化:必须显式调用，否则首次打开文档会抛
   // `Bad state: Pdfrx getCacheDirectory is not set.`（它负责设置
   // Pdfrx.loadAsset 与 Pdfrx.getCacheDirectory，见 pdfrx_flutter.dart）。
@@ -236,6 +249,11 @@ void main() async {
   final backgroundStore = AppBackgroundStore();
   try {
     await HiveInitializer.init();
+    // 应用内核（GUI 与 CLI 共用的唯一装配处，2026-11-04）：
+    // Hive 已由 HiveInitializer 初始化过 → `initHive: false`（不重复 init）。
+    // 这一步让数据层 provider 能直接 `AppKernel.instance.xxxRepository()`
+    // 取仓库，与 `bin/sjxufe.dart` 走**同一个装配**；失败不致命（内核会按需懒创建）。
+    await AppKernel.open(initHive: false);
     await themeModeStore.ensureLoaded();
     await windowBarStore.ensureLoaded();
     await bottomNavStore.ensureLoaded();

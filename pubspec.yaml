@@ -98,6 +98,11 @@ dependencies:
   # 两者本来就是 pdfrx 的传递依赖（pubspec.lock 里已在），此处只是提升为直接依赖。
   archive: ^4.0.9
   xml: ^6.6.1
+  # `@immutable` / `@visibleForTesting` 这类纯注解：数据层要跑在纯 Dart 里
+  # （CLI 入口 bin/sjxufe.dart），不能为了一条注解去 import flutter/foundation
+  # （那会把 dart:ui 拉进编译闭包）。它本来就是 Flutter 的传递依赖，
+  # 2026-11-04 提升为直接依赖，见 AGENTS.md §55 与 core/logging/app_log.dart。
+  meta: ^1.16.0
 dev_dependencies:
   freezed: ^2.5.2
   json_serializable: ^6.8.0

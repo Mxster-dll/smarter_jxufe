@@ -17,7 +17,7 @@ library;
 import 'dart:async';
 
 import 'package:dartz/dartz.dart';
-import 'package:flutter/foundation.dart';
+import 'package:smarter_jxufe/core/logging/app_log.dart';
 
 import 'package:smarter_jxufe/core/errors/failures.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_endpoints.dart';
@@ -354,10 +354,10 @@ class ChaoxingRepository {
         } on ChaoxingChallengedException catch (e) {
           challenged = true;
           failed.add(course.key);
-          debugPrint('[chaoxing] 命中风控，作业扫描提前收手：$e');
+          appLog('[chaoxing] 命中风控，作业扫描提前收手：$e');
         } catch (e) {
           failed.add(course.key);
-          debugPrint('[chaoxing] 课程 ${course.key} 作业扫描失败：$e');
+          appLog('[chaoxing] 课程 ${course.key} 作业扫描失败：$e');
         }
         // 签到清单（1 个请求）：作业那一步撞了风控就不再发。
         if (!challenged) {
@@ -367,10 +367,10 @@ class ChaoxingRepository {
           } on ChaoxingChallengedException catch (e) {
             challenged = true;
             failedSigns.add(course.key);
-            debugPrint('[chaoxing] 命中风控，签到扫描提前收手：$e');
+            appLog('[chaoxing] 命中风控，签到扫描提前收手：$e');
           } catch (e) {
             failedSigns.add(course.key);
-            debugPrint('[chaoxing] 课程 ${course.key} 签到清单失败：$e');
+            appLog('[chaoxing] 课程 ${course.key} 签到清单失败：$e');
           }
         }
         done += 1;
@@ -662,10 +662,10 @@ class ChaoxingRepository {
       } on ChaoxingChallengedException catch (e) {
         challenged = true;
         failedSigns.add(course.key);
-        debugPrint('[chaoxing] 签到全量更新命中风控，已收手：$e');
+        appLog('[chaoxing] 签到全量更新命中风控，已收手：$e');
       } catch (e) {
         failedSigns.add(course.key);
-        debugPrint('[chaoxing] 课程 ${course.key} 签到清单失败：$e');
+        appLog('[chaoxing] 课程 ${course.key} 签到清单失败：$e');
       }
     }
 
@@ -685,9 +685,9 @@ class ChaoxingRepository {
         merged = _replaceSign(merged, updated);
       } on ChaoxingChallengedException catch (e) {
         challenged = true;
-        debugPrint('[chaoxing] 补签到状态命中风控，已收手：$e');
+        appLog('[chaoxing] 补签到状态命中风控，已收手：$e');
       } catch (e) {
-        debugPrint('[chaoxing] 签到 ${unknown[i].key} 详情失败：$e');
+        appLog('[chaoxing] 签到 ${unknown[i].key} 详情失败：$e');
       }
     }
 
@@ -731,10 +731,10 @@ class ChaoxingRepository {
     } on ChaoxingChallengedException catch (e) {
       // 通知这条命中了风控也要记账：否则自动刷新会在窗口里继续撞。
       _challengedAt = _now();
-      debugPrint('[chaoxing] 通知命中风控：$e');
+      appLog('[chaoxing] 通知命中风控：$e');
       return null;
     } catch (e) {
-      debugPrint('[chaoxing] 通知取数失败：$e');
+      appLog('[chaoxing] 通知取数失败：$e');
       return null;
     }
   }

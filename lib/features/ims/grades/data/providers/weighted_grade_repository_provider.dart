@@ -1,22 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:smarter_jxufe/core/network/dio_providers.dart';
-import 'package:smarter_jxufe/features/ims/auth/data/providers/ims_auth_repository_provider.dart';
-import 'package:smarter_jxufe/features/ims/grades/data/anti_corruption/weighted_grade_html_parser.dart';
-import 'package:smarter_jxufe/features/ims/grades/data/datasources/weighted_grade_remote_datasource.dart';
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/features/ims/grades/data/weighted_grade_repository.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/weighted_grade.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
+/// 加权/排名仓库 —— **装配已上收到内核**（2026-11-04 · 与 CLI 共用一份装配）。
 final weightedGradeRepositoryProvider = FutureProvider<WeightedGradeRepository>(
-  (ref) async {
-    final dio = ref.watch(currentImsDioProvider);
-    final imsAuthRepo = await ref.watch(imsAuthRepositoryProvider.future);
-
-    return WeightedGradeRepository(
-      remoteDataSource: WeightedGradeRemoteDataSource(dio),
-      htmlParser: WeightedGradeHtmlParser(),
-      imsAuthRepo: imsAuthRepo,
-    );
+  (ref) {
+    final account = ref.watch(currentAccountProvider);
+    return AppKernel.instance.weightedGradeRepository(account: account);
   },
 );
 

@@ -12,7 +12,7 @@ library;
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive/hive.dart';
 
 import '../../../core/storage/account_scoped_box.dart';
 import '../../ims/grades/domain/grades_exclusions.dart';

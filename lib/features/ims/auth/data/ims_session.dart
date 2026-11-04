@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
+import 'package:smarter_jxufe/core/logging/app_log.dart';
 
 import 'package:smarter_jxufe/core/network/jw_page_decoding.dart';
 import 'package:smarter_jxufe/features/ims/auth/data/ims_session_renewal.dart';
@@ -130,12 +130,12 @@ class ImsSession {
         gid: redirect.gid,
       );
       await adopt(fresh);
-      debugPrint('[ImsSession] 换票成功 account=$account');
+      appLog('[ImsSession] 换票成功 account=$account');
       return fresh;
     } catch (e, s) {
       _phase = ImsSessionPhase.failed;
       _lastError = e;
-      debugPrint('[ImsSession] 换票失败 account=$account: $e\n$s');
+      appLog('[ImsSession] 换票失败 account=$account: $e\n$s');
       rethrow;
     }
   }
@@ -180,7 +180,7 @@ class ImsSession {
       return ImsProbeResult.unknown;
     } catch (e) {
       _lastError = e;
-      debugPrint('[ImsSession] 探活失败 account=$account: $e');
+      appLog('[ImsSession] 探活失败 account=$account: $e');
       return ImsProbeResult.unknown;
     }
   }
@@ -196,7 +196,7 @@ class ImsSession {
       await _store.write(account, jsessionId);
     } catch (e) {
       // 落盘失败不致命：本次运行仍可用，只是重启后要重新换票。
-      debugPrint('[ImsSession] 会话落盘失败 account=$account: $e');
+      appLog('[ImsSession] 会话落盘失败 account=$account: $e');
     }
   }
 
@@ -217,7 +217,7 @@ class ImsSession {
     try {
       await _store.forget(account);
     } catch (e) {
-      debugPrint('[ImsSession] 清除会话失败 account=$account: $e');
+      appLog('[ImsSession] 清除会话失败 account=$account: $e');
     }
   }
 
@@ -234,7 +234,7 @@ class ImsSession {
       _phase = ImsSessionPhase.ready;
       return cached;
     } catch (e) {
-      debugPrint('[ImsSession] 读取本地会话失败 account=$account: $e');
+      appLog('[ImsSession] 读取本地会话失败 account=$account: $e');
       _phase = ImsSessionPhase.empty;
       return null;
     }

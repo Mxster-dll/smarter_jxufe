@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:smarter_jxufe/core/logging/app_log.dart';
+import 'package:hive/hive.dart';
 
 import 'package:smarter_jxufe/features/ims/curriculum/domain/curriculum_terms.dart';
 
@@ -36,7 +36,7 @@ class CurriculumTermsLocalDataSource {
       if (decoded is! Map<String, dynamic>) return null;
       return CurriculumTerms.fromMap(decoded);
     } catch (e) {
-      debugPrint('[curriculum_terms] 缓存解析失败：$e');
+      appLog('[curriculum_terms] 缓存解析失败：$e');
       return null;
     }
   }

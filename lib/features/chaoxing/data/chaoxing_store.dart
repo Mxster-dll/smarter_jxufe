@@ -13,8 +13,8 @@ library;
 
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:smarter_jxufe/core/logging/app_log.dart';
+import 'package:hive/hive.dart';
 
 import 'package:smarter_jxufe/core/storage/account_scoped_box.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
@@ -42,7 +42,7 @@ class ChaoxingStore {
         decoded.map((k, v) => MapEntry(k.toString(), v)),
       );
     } catch (e) {
-      debugPrint('[chaoxing] 读快照缓存失败：$e');
+      appLog('[chaoxing] 读快照缓存失败：$e');
       return null;
     }
   }
@@ -55,7 +55,7 @@ class ChaoxingStore {
         jsonEncode(snapshot.toJson()),
       );
     } catch (e) {
-      debugPrint('[chaoxing] 写快照缓存失败：$e');
+      appLog('[chaoxing] 写快照缓存失败：$e');
     }
   }
 
@@ -64,7 +64,7 @@ class ChaoxingStore {
     try {
       await _box.delete(kChaoxingSnapshotKey);
     } catch (e) {
-      debugPrint('[chaoxing] 清快照缓存失败：$e');
+      appLog('[chaoxing] 清快照缓存失败：$e');
     }
   }
 

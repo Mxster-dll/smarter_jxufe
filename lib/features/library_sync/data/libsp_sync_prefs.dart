@@ -15,7 +15,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive/hive.dart';
 
 /// 同步偏好的 box 名。
 const String libspSyncPrefsBoxName = 'libspSyncPrefs';

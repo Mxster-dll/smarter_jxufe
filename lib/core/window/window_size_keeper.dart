@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive/hive.dart';
 
 import 'package:smarter_jxufe/core/network/trace_text.dart' show clipForTrace200;
 import 'package:smarter_jxufe/core/window/window_chrome.dart';

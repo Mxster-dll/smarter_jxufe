@@ -12,7 +12,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive/hive.dart';
 
 import 'package:smarter_jxufe/features/library_sync/data/libsp_payload.dart';
 import 'package:smarter_jxufe/features/score_estimate/data/ge_store.dart';

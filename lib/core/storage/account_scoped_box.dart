@@ -1,5 +1,6 @@
-import 'package:flutter/foundation.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:meta/meta.dart';
+import 'package:smarter_jxufe/core/logging/app_log.dart';
+import 'package:hive/hive.dart';
 
 /// 个人数据的**账号级** Hive box 名：`<base>_<账号>`；账号未确定时用
 /// `<base>__none`（**不**回落到旧的无账号 box，避免未登录时就露出上一个
@@ -28,7 +29,7 @@ Future<Box<String>> openAccountScopedBox(String base, String? account) async {
   try {
     await _migrateLegacy(base: base, account: key, target: box);
   } catch (e) {
-    debugPrint('[accountScopedBox] $base → $key 迁移失败：$e');
+    appLog('[accountScopedBox] $base → $key 迁移失败：$e');
   }
   return box;
 }
@@ -54,5 +55,5 @@ Future<void> _migrateLegacy({
     if (value != null) await target.put(name, value);
   }
   await legacy.put(claimedKey, account);
-  debugPrint('[accountScopedBox] $base → $account 已迁移 ${target.length} 条');
+  appLog('[accountScopedBox] $base → $account 已迁移 ${target.length} 条');
 }

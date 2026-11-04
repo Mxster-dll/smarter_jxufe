@@ -1,5 +1,5 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive/hive.dart';
 
 import 'package:smarter_jxufe/core/constants/hive_type_ids.dart';
 import 'package:smarter_jxufe/features/ims/course/data/models/assessment_method.dart';

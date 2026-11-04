@@ -10,7 +10,7 @@ library;
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive/hive.dart';
 
 /// 存储 box 名（与 `schoolCalendarPrefs`、`scheduleCache` 等分开）。
 const schedulePrefsBoxName = 'schedulePrefs';

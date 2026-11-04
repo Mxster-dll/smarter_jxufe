@@ -4,7 +4,7 @@
 /// 整表读写比增量维护简单得多，也不会出现「删了一半」的中间态。
 library;
 
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive/hive.dart';
 
 import '../domain/aa_models.dart';
 

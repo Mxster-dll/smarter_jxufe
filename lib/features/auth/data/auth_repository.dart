@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:dartz/dartz.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
+import 'package:smarter_jxufe/core/logging/app_log.dart';
 
 import 'package:smarter_jxufe/core/errors/failures.dart';
 import 'package:smarter_jxufe/core/network/cas_redirect.dart';
@@ -72,7 +72,7 @@ class AuthRepository {
   /// 应在获取到账户密码后尽早调用（不依赖 login 成功）。
   /// 同时持久化到 Hive，防止 AuthRepository 实例被重建后丢失。
   void cacheCredentials(String username, String password) {
-    debugPrint('[AuthRepo] cacheCredentials: $username');
+    appLog('[AuthRepo] cacheCredentials: $username');
     _cachedUsername = username;
     _cachedPassword = password;
     _localDataSource.saveCachedCredentials(username, password);
@@ -84,7 +84,7 @@ class AuthRepository {
   /// 携带 `trustAgent=true` 时才登记。自动重登没有用户在场，
   /// 靠这份记忆才能持续把 `trustAgent=true` 送上去 → 长期免二次验证。
   Future<void> rememberTrustDevice(String username, bool trusted) async {
-    debugPrint('[AuthRepo] rememberTrustDevice: $username → $trusted');
+    appLog('[AuthRepo] rememberTrustDevice: $username → $trusted');
     _trustUsername = username;
     _trustDevice = trusted;
     await _localDataSource.saveTrustDevice(username, trusted);
@@ -117,7 +117,7 @@ class AuthRepository {
       // （[isCasLoginRedirect]）—— 那边现在同样会抛 [TgcExpiredException]，
       // 「假阳性 = 拿死票免登录 / 换票成功但全线凭证已失效」两条路一起堵住。
       if (isCasLoginRedirect(url)) {
-        debugPrint('[AuthRepo] isTgcAlive：CAS 打回登录页，判定为已失效');
+        appLog('[AuthRepo] isTgcAlive：CAS 打回登录页，判定为已失效');
         return false;
       }
       return true;
@@ -125,7 +125,7 @@ class AuthRepository {
       return false;
     } catch (e) {
       // 网络异常等一律视为「不可用」→ 回落完整登录（失败有明确提示）。
-      debugPrint('[AuthRepo] isTgcAlive 探测失败：$e');
+      appLog('[AuthRepo] isTgcAlive 探测失败：$e');
       return false;
     }
   }
@@ -321,25 +321,25 @@ class AuthRepository {
 
   /// 使用缓存凭据自动重新登录。
   Future<Either<Failure, void>> _relogin() async {
-    debugPrint('[AuthRepo] _relogin 触发');
+    appLog('[AuthRepo] _relogin 触发');
     // 已有重登在进行中 → 等待其结果
     if (_reloginCompleter != null) {
-      debugPrint('[AuthRepo] _relogin 等待中...');
+      appLog('[AuthRepo] _relogin 等待中...');
       return _reloginCompleter!.future;
     }
     if (_cachedUsername == null || _cachedPassword == null) {
-      debugPrint('[AuthRepo] _relogin 跳过：缺少缓存凭据');
+      appLog('[AuthRepo] _relogin 跳过：缺少缓存凭据');
       return Left(UnknownFailure('缺少缓存凭据，无法自动重登'));
     }
 
     final completer = Completer<Either<Failure, void>>();
     _reloginCompleter = completer;
-    debugPrint('[AuthRepo] _relogin 开始，用户=$_cachedUsername');
+    appLog('[AuthRepo] _relogin 开始，用户=$_cachedUsername');
     try {
       // 重新获取 CAS 登录页
       final prepareResult = await prepareLogin();
       if (prepareResult.isLeft()) {
-        debugPrint('[AuthRepo] _relogin 失败：获取登录页失败');
+        appLog('[AuthRepo] _relogin 失败：获取登录页失败');
         completer.complete(prepareResult);
         return prepareResult;
       }
@@ -347,7 +347,7 @@ class AuthRepository {
       // MFA 检测
       final mfaResult = await detectMfa(_cachedUsername!, _cachedPassword!);
       if (mfaResult.isLeft()) {
-        debugPrint('[AuthRepo] _relogin 失败：MFA检测失败');
+        appLog('[AuthRepo] _relogin 失败：MFA检测失败');
         final r = Left<Failure, void>(
           mfaResult.fold((f) => f, (_) => UnknownFailure('MFA检测失败')),
         );
@@ -361,14 +361,14 @@ class AuthRepository {
 
       // 如果重登需要 MFA，通过回调启动 MFA 对话框
       if (mfa.needMfa) {
-        debugPrint('[AuthRepo] _relogin 需要 MFA（此前已信任=$trust）');
+        appLog('[AuthRepo] _relogin 需要 MFA（此前已信任=$trust）');
         bool dialogTrust = false;
         if (onMfaRequired != null) {
           try {
             dialogTrust = await onMfaRequired!(mfa.mfaState);
-            debugPrint('[AuthRepo] MFA 完成（勾选信任=$dialogTrust）');
+            appLog('[AuthRepo] MFA 完成（勾选信任=$dialogTrust）');
           } catch (e) {
-            debugPrint('[AuthRepo] MFA 取消/失败: $e');
+            appLog('[AuthRepo] MFA 取消/失败: $e');
             final r = Left<Failure, void>(UnknownFailure('MFA 验证失败或已取消: $e'));
             completer.complete(r);
             return r;
@@ -380,9 +380,9 @@ class AuthRepository {
               _cachedUsername!,
               _cachedPassword!,
             );
-            debugPrint('[AuthRepo] MFA 完成（兜底，勾选信任=$dialogTrust）');
+            appLog('[AuthRepo] MFA 完成（兜底，勾选信任=$dialogTrust）');
           } catch (e) {
-            debugPrint('[AuthRepo] MFA 取消/失败（兜底）: $e');
+            appLog('[AuthRepo] MFA 取消/失败（兜底）: $e');
             final r = Left<Failure, void>(UnknownFailure('MFA 验证失败或已取消: $e'));
             completer.complete(r);
             return r;
@@ -396,14 +396,14 @@ class AuthRepository {
       }
 
       // 提交登录
-      debugPrint('[AuthRepo] _relogin 提交登录 trust=$trust');
+      appLog('[AuthRepo] _relogin 提交登录 trust=$trust');
       final result = await login(
         _cachedUsername!,
         _cachedPassword!,
         mfa.mfaState,
         trustAgent: trust ? 'true' : '',
       );
-      debugPrint('[AuthRepo] _relogin 结果: ${result.isRight() ? "成功" : "失败"}');
+      appLog('[AuthRepo] _relogin 结果: ${result.isRight() ? "成功" : "失败"}');
       completer.complete(result);
       return result;
     } catch (e) {

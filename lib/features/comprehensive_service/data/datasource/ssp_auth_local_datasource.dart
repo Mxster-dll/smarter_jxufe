@@ -1,4 +1,4 @@
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive/hive.dart';
 
 /// 综合管理服务平台（ssp.jxufe.edu.cn）会话的本地持久化。
 ///

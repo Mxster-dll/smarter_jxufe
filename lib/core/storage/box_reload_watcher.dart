@@ -17,7 +17,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive/hive.dart';
 
 /// 见文件头注释。
 mixin BoxReloadWatcher on ChangeNotifier {
