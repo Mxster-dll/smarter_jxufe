@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:smarter_jxufe/cli/cli_app.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
+import 'package:smarter_jxufe/features/auth/domain/entities/account.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 抓输出的小工具。
@@ -66,6 +67,22 @@ void main() {
     return (code: code, out: out.toString(), err: err.toString());
   }
 
+  /// 在临时数据目录里「造一个已保存的账号」（不登录、不联网）。
+  ///
+  /// 用来测「登录了但缺某块本地数据」这类分支：`--cached` 该报 cache_miss、
+  /// 电费该报「没绑定」、培养方案该报「没学籍」。
+  Future<void> seedAccount({
+    String cardNumber = '2202500001',
+    String password = 'Test123456',
+  }) async {
+    final kernel = await AppKernel.open(dataDir: tmp.path);
+    final repo = await kernel.accountRepository();
+    await repo.saveAccount(
+      Account(cardNumber: cardNumber, password: password),
+    );
+    await kernel.setCurrentAccount(cardNumber);
+  }
+
   test('help --json 列出全部命令与版本', () async {
     final r = await run(['help', '--json']);
     expect(r.code, 0);
@@ -85,6 +102,8 @@ void main() {
       'terms',
       'timetable',
       'free-classroom',
+      'electricity',
+      'curriculum',
       'calendar',
     ]) {
       expect(r.out, contains('"name": "$name"'), reason: 'help 里应列出 $name');
@@ -121,6 +140,28 @@ void main() {
     final r = await run(['grades']);
     expect(r.code, CliErrorCode.notLoggedIn.exitCode);
     expect(r.out, contains('"code": "not_logged_in"'));
+  });
+
+  test('登录后但没有课表缓存：today --cached → cache_miss（退出码 5）', () async {
+    await seedAccount();
+    final r = await run(['today', '--cached']);
+    expect(r.code, CliErrorCode.cacheMiss.exitCode);
+    expect(r.out, contains('"code": "cache_miss"'));
+  });
+
+  test('登录后但没有电费房间绑定：electricity → unavailable（退出码 6）', () async {
+    await seedAccount();
+    final r = await run(['electricity']);
+    expect(r.code, CliErrorCode.unavailable.exitCode);
+    expect(r.out, contains('"code": "unavailable"'));
+    expect(r.out, contains('绑定'));
+  });
+
+  test('登录后但没有学籍缓存：curriculum → unavailable（退出码 6）', () async {
+    await seedAccount();
+    final r = await run(['curriculum']);
+    expect(r.code, CliErrorCode.unavailable.exitCode);
+    expect(r.out, contains('学籍'));
   });
 
   test('空数据目录的 status：能跑、ready=false、不发网络', () async {
