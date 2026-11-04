@@ -23,6 +23,7 @@ import 'package:smarter_jxufe/cli/commands/curriculum_commands.dart';
 import 'package:smarter_jxufe/cli/commands/electricity_commands.dart';
 import 'package:smarter_jxufe/cli/commands/grades_commands.dart';
 import 'package:smarter_jxufe/cli/commands/public_query_commands.dart';
+import 'package:smarter_jxufe/cli/commands/rules_commands.dart';
 import 'package:smarter_jxufe/cli/commands/schedule_commands.dart';
 import 'package:smarter_jxufe/cli/commands/student_commands.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
@@ -46,6 +47,7 @@ List<CliCommand> defaultCliCommands() => [
   FreeClassroomCommand(),
   ElectricityCommand(),
   CurriculumCommand(),
+  RulesCommand(),
   CalendarCommand(),
 ];
 

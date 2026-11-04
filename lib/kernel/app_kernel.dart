@@ -88,6 +88,7 @@ import 'package:smarter_jxufe/features/major/data/datasources/major_local_dataso
 import 'package:smarter_jxufe/features/major/data/datasources/major_remote_datasource.dart';
 import 'package:smarter_jxufe/features/major/data/major_repository.dart';
 import 'package:smarter_jxufe/features/major/domain/major.dart';
+import 'package:smarter_jxufe/features/rules/domain/rule_doc.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/anti_corruption/school_calendar_html_parser.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/datasources/school_calendar_remote_datasource.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/school_calendar_repository.dart';
@@ -177,7 +178,79 @@ class AppKernel {
     return kernel;
   }
 
-  /// 关掉内核（GUI 退出 / CLI 收尾 / 测试清理）。
+  // ─────────────────────────── 随包资产（校规库） ───────────────────────────
+
+  /// 资产根目录（`assets/` 的绝对路径）。
+  ///
+  /// 为什么 GUI 不需要它：GUI 走 `rootBundle`（Flutter 把 `assets/` 打进包里）。
+  /// **CLI 没有 bundle**：`dart run bin/sjxufe.dart` 时资产就在仓库里、
+  /// `dart build cli` 出来的 exe 旁边没有 —— 所以 CLI 按「从 cwd / exe 目录逐级上溯
+  /// 找 `assets/rules/meta/rules_catalog.json`」来定位，找不到时给出明确提示。
+  /// `--assets-dir` 可显式指定（分发 exe 时把 `assets/` 一起放过去即可）。
+  String? _assetsDir;
+
+  set assetsDir(String? value) => _assetsDir = value;
+
+  String get assetsDir => _assetsDir ??= _locateAssetsDir() ?? '';
+
+  static String? _locateAssetsDir() {
+    for (final start in [
+      Directory.current.path,
+      File(Platform.resolvedExecutable).parent.path,
+    ]) {
+      var dir = Directory(start);
+      for (var i = 0; i < 6; i++) {
+        final probe = File(
+          '${dir.path}${Platform.pathSeparator}assets${Platform.pathSeparator}'
+          'rules${Platform.pathSeparator}meta${Platform.pathSeparator}'
+          'rules_catalog.json',
+        );
+        if (probe.existsSync()) {
+          return '${dir.path}${Platform.pathSeparator}assets';
+        }
+        final parent = dir.parent;
+        if (parent.path == dir.path) break;
+        dir = parent;
+      }
+    }
+    return null;
+  }
+
+  /// 规章制度目录（**离线**，直接读随包 JSON；解析器与 GUI 同一份）。
+  Future<RulesCatalog> rulesCatalog() async {
+    final dir = assetsDir;
+    if (dir.isEmpty) {
+      throw StateError('找不到 assets/ 目录（校规库随包资产）。用 `--assets-dir` 指定。');
+    }
+    final file = File(
+      '$dir${Platform.pathSeparator}rules${Platform.pathSeparator}meta'
+      '${Platform.pathSeparator}rules_catalog.json',
+    );
+    return _repo('rulesCatalog', () async {
+      final raw = await file.readAsString();
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) {
+        throw StateError('校规目录格式不对（顶层不是对象）：${file.path}');
+      }
+      return RulesCatalog.fromJson(decoded.cast<String, dynamic>());
+    });
+  }
+
+  /// 某篇校规的 Markdown 原文（离线；`mdAsset` 形如 `assets/rules/text/r01.md`）。
+  Future<String> ruleMarkdown(RuleDoc doc) async {
+    final dir = assetsDir;
+    if (dir.isEmpty) {
+      throw StateError('找不到 assets/ 目录（校规库随包资产）。用 `--assets-dir` 指定。');
+    }
+    // mdAsset 是「以 assets/ 开头」的包内路径 → 去掉前缀，接在 assetsDir 上。
+    final rel = doc.mdAsset.startsWith('assets/')
+        ? doc.mdAsset.substring('assets/'.length)
+        : doc.mdAsset;
+    final path = '$dir${Platform.pathSeparator}'
+        '${rel.replaceAll('/', Platform.pathSeparator)}';
+    return File(path).readAsString();
+  }
+
   Future<void> close() async {
     for (final session in _sessions.values) {
       session.release();
