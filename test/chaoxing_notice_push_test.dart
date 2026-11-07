@@ -495,14 +495,12 @@ void main() {
     });
 
     test('桌面端的投递桥与原生实现逐字对齐（通道名 + 方法名）', () {
-      final dartToast = _read(
-        'lib/features/chaoxing/data/chaoxing_notice_toast_bridge.dart',
-      );
-      final cpp = _read('windows/runner/notice_toast.cpp');
-      expect(dartToast.contains("'smarter_jxufe/notice_toast'"), isTrue);
-      expect(cpp.contains('kChannelName[] = "smarter_jxufe/notice_toast"'), isTrue);
-      for (final method in ['configure', 'notify']) {
-        expect(dartToast.contains("'$method'"), isTrue);
+      final dartTray = _read('lib/core/desktop/tray_bridge.dart');
+      final cpp = _read('windows/runner/tray_icon.cpp');
+      expect(dartTray.contains("'smarter_jxufe/tray'"), isTrue);
+      expect(cpp.contains('kChannelName[] = "smarter_jxufe/tray"'), isTrue);
+      for (final method in ['setCloseToTray', 'notify']) {
+        expect(dartTray.contains("'$method'"), isTrue);
         expect(cpp.contains('"$method"'), isTrue);
       }
       expect(

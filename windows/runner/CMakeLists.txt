@@ -9,10 +9,10 @@ project(runner LANGUAGES CXX)
 add_executable(${BINARY_NAME} WIN32
   "flutter_window.cpp"
   "main.cpp"
-  "notice_toast.cpp"
   "utils.cpp"
   "win32_window.cpp"
   "window_chrome.cpp"
+  "tray_icon.cpp"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
   "Runner.rc"
   "runner.exe.manifest"
@@ -44,7 +44,7 @@ target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
 # SetWindowSubclass / DefSubclassProc（window_chrome.cpp：Flutter 视图子窗口的
 # WM_NCHITTEST 子类化 —— 子窗口不吐命中测试，顶层窗口就一个都收不到）。
 target_link_libraries(${BINARY_NAME} PRIVATE "comctl32.lib")
-# Shell_NotifyIconW（notice_toast.cpp：学习通推送的托盘图标 + 气泡通知）。
+# Shell_NotifyIconW（tray_icon.cpp：常显的系统托盘图标 + 通知气泡 + 右键菜单）。
 target_link_libraries(${BINARY_NAME} PRIVATE "shell32.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 

@@ -8,7 +8,7 @@
 /// | 谁在轮询 | 系统 `JobScheduler`（job 8810）拉起 headless isolate | **App 运行期间的 `Timer`**（主 isolate） |
 /// | 每趟成本 | ≈6~7 个请求（会话不落盘，要重走换证链） | **1 个请求**（复用内存里的会话） |
 /// | 账本存哪 | 原生 SharedPreferences（后台 isolate 不能碰 Hive） | Hive `chaoxingPrefs` |
-/// | 投递 | 原生 `NotificationManager`（`NoticePushBridge`） | 原生托盘气泡（`NoticeToast`） |
+/// | 投递 | 原生 `NotificationManager`（`NoticePushBridge`） | 原生托盘气泡（`tray_icon.cpp`） |
 /// | App 关掉后 | 仍会检查（受系统省电策略影响） | **不会**（纯客户端，没有服务端推送） |
 library;
 
@@ -20,10 +20,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive/hive.dart';
 
+import 'package:smarter_jxufe/core/desktop/tray_bridge.dart';
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_bridge.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_prefs.dart';
-import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_toast_bridge.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_push.dart';
@@ -121,9 +121,6 @@ class ChaoxingNoticePushDesktopRuntime implements ChaoxingNoticePushRuntime {
 
   final Ref _ref;
 
-  /// 托盘图标的租约方标识。
-  static const String _trayOwner = 'chaoxing';
-
   Timer? _timer;
   bool _busy = false;
   Duration _interval = Duration(minutes: chaoxingNoticePushDefaultInterval);
@@ -134,21 +131,16 @@ class ChaoxingNoticePushDesktopRuntime implements ChaoxingNoticePushRuntime {
   @override
   Future<bool> configure(ChaoxingNoticePushConfig config) async {
     _interval = Duration(minutes: config.safeIntervalMinutes);
-    // 托盘图标 = 「推送开着」的可见指示（也解释了为什么托盘里多了个图标）。
-    //
-    // ⚠ 2026-10-11 起走**租约**而不是直接 `configure(enabled:)`：托盘图标现在有
-    // 两个租约方（本模块与「通知与预警」§51），直接摘图标会把对方的气泡一起掐掉。
+    // ⚠ 托盘图标**不归这个开关管**（2026-11-07 起常显，见 docs/agents/57）：
+    // 这里只负责定时器；气泡投得出去与否由每次 `notify` 的返回值说话。
+    // 老的「图标租约」（`acquire` / `release`）与「用开关增删图标」的语义都已撤掉
+    // —— 图标不再是谁的可见指示，只是应用在托盘里的一份存在。
     if (!config.enabled) {
-      await ChaoxingNoticeToastBridge.release(_trayOwner);
       stop();
       return false;
     }
-    final iconReady = await ChaoxingNoticeToastBridge.acquire(
-      _trayOwner,
-      tooltip: '智慧er江财 · 学习通推送已开启',
-    );
     start();
-    return iconReady;
+    return DesktopTrayBridge.isSupported;
   }
 
   /// 启动周期轮询（幂等：重复调用只是把周期对齐到新间隔）。
@@ -174,7 +166,7 @@ class ChaoxingNoticePushDesktopRuntime implements ChaoxingNoticePushRuntime {
   Future<ChaoxingNoticePushState> readState() => _loadState();
 
   @override
-  Future<bool> presentTest() => ChaoxingNoticeToastBridge.notify(
+  Future<bool> presentTest() => DesktopTrayBridge.notify(
     title: '学习通推送测试',
     body: '看到这条说明桌面通知这条路是通的。',
   );
@@ -219,18 +211,21 @@ class ChaoxingNoticePushDesktopRuntime implements ChaoxingNoticePushRuntime {
       var delivered = 0;
       for (final notice in plan.fresh) {
         final text = chaoxingNoticePushText(notice, now: now);
-        if (await ChaoxingNoticeToastBridge.notify(
+        if (await DesktopTrayBridge.notify(
           title: text.title,
           body: text.body,
+          // 点气泡 → 学习通主页（通知、作业、签到都在这一页的区块里）。
+          route: 'chaoxing',
         )) {
           delivered++;
         }
       }
       if (plan.overflow > 0) {
         final text = chaoxingNoticePushOverflowText(plan.overflow);
-        if (await ChaoxingNoticeToastBridge.notify(
+        if (await DesktopTrayBridge.notify(
           title: text.title,
           body: text.body,
+          route: 'chaoxing',
         )) {
           delivered++;
         }

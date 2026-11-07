@@ -7,7 +7,7 @@
 /// |---|---|---|
 /// | 谁在检查 | 系统 `JobScheduler`（job 8802，16 分钟）拉起 headless isolate，搭现成的小组件后台那趟 | **App 运行期间的 `Timer`**（主 isolate） |
 /// | 账本存哪 | 原生 SharedPreferences（后台 isolate 不能碰 Hive） | Hive `alertsPrefs` |
-/// | 投递 | 原生 `NotificationManager`（`HomeWidgetBridge.postAlertNotice`） | 原生托盘气泡（`notice_toast.cpp`） |
+/// | 投递 | 原生 `NotificationManager`（`HomeWidgetBridge.postAlertNotice`） | 原生托盘气泡（`tray_icon.cpp`） |
 /// | App 关掉后 | 仍会检查（受系统省电策略影响） | **不会**（纯客户端，没有服务端推送） |
 ///
 /// ⚠ **平台门控只在 `alertsRuntimeProvider` 一处**（在 `data/providers/alerts_providers.dart`）：
@@ -18,6 +18,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:smarter_jxufe/core/desktop/tray_bridge.dart';
 import 'package:smarter_jxufe/features/alerts/data/alert_codec.dart';
 import 'package:smarter_jxufe/features/alerts/data/alert_state_store.dart';
 import 'package:smarter_jxufe/features/alerts/data/alerts_bridge.dart';
@@ -26,7 +27,6 @@ import 'package:smarter_jxufe/features/alerts/domain/alert_prefs.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_state.dart';
 import 'package:smarter_jxufe/features/alerts/domain/electricity_alert.dart';
 import 'package:smarter_jxufe/features/alerts/domain/net_fee_alert.dart';
-import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_toast_bridge.dart';
 
 /// 电费取数口（桌面端由 provider 注入；测试可换成假闭包）。
 typedef AlertElectricityReader = Future<ElectricityReading?> Function();
@@ -140,9 +140,6 @@ class AlertsDesktopRuntime implements AlertsRuntime {
        _netFeeReader = netFeeReader,
        _gradeReader = gradeReader;
 
-  /// 托盘图标的租约方标识（与学习通推送共用同一个图标，见 `ChaoxingNoticeToastBridge`）。
-  static const String trayOwner = 'alerts';
-
   final String Function() _readAccount;
   final AlertPrefs Function() _readPrefs;
   final AlertElectricityReader _electricityReader;
@@ -155,29 +152,24 @@ class AlertsDesktopRuntime implements AlertsRuntime {
 
   Timer? _timer;
   bool _busy = false;
-  bool _running = false;
 
   @override
   bool get runsInBackground => false;
 
+  /// 托盘图标不再由开关增删（2026-11-07 起常显，见 docs/agents/57）：
+  /// 这里只管定时器；老的「图标租约」与「开关摘图标」的语义都撤了。
   @override
   Future<bool> configure(AlertPrefs prefs) async {
     if (!prefs.anyEnabled) {
-      await ChaoxingNoticeToastBridge.release(trayOwner);
       await stop();
       return false;
     }
-    final iconReady = await ChaoxingNoticeToastBridge.acquire(
-      trayOwner,
-      tooltip: '智慧er江财 · 通知与预警已开启',
-    );
     start();
-    return iconReady;
+    return DesktopTrayBridge.isSupported;
   }
 
   /// 启动周期检查（幂等：重复调用只是把周期对齐）。
   void start() {
-    _running = true;
     _timer?.cancel();
     _timer = Timer.periodic(interval, (_) => unawaited(tick()));
     debugPrint('[alerts] 桌面检查已启动：每 ${interval.inMinutes} 分钟');
@@ -185,7 +177,6 @@ class AlertsDesktopRuntime implements AlertsRuntime {
 
   @override
   Future<void> stop() async {
-    _running = false;
     _timer?.cancel();
     _timer = null;
   }
@@ -200,24 +191,10 @@ class AlertsDesktopRuntime implements AlertsRuntime {
   Future<AlertState> readState() => store.read();
 
   @override
-  Future<bool> presentTest() async {
-    // 只是自测：图标不在托盘上时临时借一下（气泡依附于图标），测完还回去。
-    final borrowed = !ChaoxingNoticeToastBridge.holdsLease(trayOwner);
-    if (borrowed) {
-      await ChaoxingNoticeToastBridge.acquire(
-        trayOwner,
-        tooltip: '智慧er江财 · 通知与预警已开启',
-      );
-    }
-    final ok = await ChaoxingNoticeToastBridge.notify(
-      title: '通知与预警测试',
-      body: '看到这条说明桌面通知这条路是通的。',
-    );
-    if (borrowed && !_running) {
-      await ChaoxingNoticeToastBridge.release(trayOwner);
-    }
-    return ok;
-  }
+  Future<bool> presentTest() => DesktopTrayBridge.notify(
+    title: '通知与预警测试',
+    body: '看到这条说明桌面通知这条路是通的。',
+  );
 
   /// 跑一趟：取数 → 比对账本 → 投递 → 写回状态。
   ///
@@ -263,10 +240,9 @@ class AlertsDesktopRuntime implements AlertsRuntime {
 
       var delivered = 0;
       for (final n in result.notifications) {
-        if (await ChaoxingNoticeToastBridge.notify(
-          title: n.title,
-          body: n.body,
-        )) {
+        // 点气泡会把窗口拉起来；`AlertNotification` 目前不带「跳哪一页」的信息
+        // （电费 / 网费 / 成绩三类混在同一个列表里），所以这里不传 route。
+        if (await DesktopTrayBridge.notify(title: n.title, body: n.body)) {
           delivered++;
         }
       }

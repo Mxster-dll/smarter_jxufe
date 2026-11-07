@@ -2,17 +2,22 @@
 /// 「设置里可以调关于此标题栏的两项：① 交换左侧应用 logo 与右侧三键的位置，变成
 /// 左侧三键，右侧 logo；② 允许选择 win 风格三键与 mac 风格」。
 ///
-/// 归在设置页的**外观**节（紧挨主题卡）：它改的就是应用的外观；两项都即时生效
+/// 2026-11-07 追加第三项「关闭窗口时收进托盘」（用户拍板：做成设置项，默认收进
+/// 托盘）—— 它管的是**窗口**行为，与上面两项同属这张「窗口 / 托盘」卡；托盘图标本身
+/// 常显，不受任何开关控制。口径见 `docs/agents/57-系统托盘.md`。
+///
+/// 归在设置页的**外观**节（紧挨主题卡）：它改的就是应用的外观；几项都即时生效
 /// （`WindowBarPrefsStore` 是 `ChangeNotifier`，标题栏 `watch` 同一个实例）。
 ///
 /// **非 Windows 平台整卡不画**（判据 = `windowTitleBarSupported(context)`）：
 /// Android / iOS 没有窗口 chrome，Linux / macOS 还没实现原生侧 —— 那边标题栏
-/// 根本不存在，摆两个改不动的开关只会让人以为是坏的。
+/// 根本不存在，摆几个改不动的开关只会让人以为是坏的。
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/core/desktop/tray_bridge.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/design/window_title_bar.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
@@ -114,11 +119,46 @@ class SettingsWindowBarCard extends ConsumerWidget {
                 ),
               ),
             ),
+          const Divider(height: 1),
+          // ③ 托盘（2026-11-07 加 · 用户拍板「做成设置项，默认收进托盘」）：
+          // 托盘图标常显与本开关无关；这里只决定 ✕ 是隐藏还是退出。
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+            child: SettingsSubLabel(
+              icon: Icons.desktop_windows_outlined,
+              title: '系统托盘',
+              subtitle: '应用在托盘区常驻一枚图标（Windows 桌面）',
+              accent: accent,
+            ),
+          ),
+          SwitchListTile(
+            key: const Key('windowBarCloseToTray'),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+            dense: true,
+            value: store.closeToTray,
+            onChanged: (value) {
+              store.saveCloseToTray(value);
+              // 落盘之外还要立刻告诉原生：那才是决定 ✕ 行为的地方。
+              DesktopTrayBridge.setCloseToTray(enabled: value);
+            },
+            title: const Text(
+              '关闭窗口时收进托盘',
+              style: TextStyle(fontSize: 13.5),
+            ),
+            subtitle: Text(
+              store.closeToTray
+                  ? '点 ✕ 只是把窗口藏到托盘，应用继续在后台跑（学习通推送 / 通知与预警'
+                        '照常检查）；要彻底退出请右键托盘图标 →「退出」'
+                  : '点 ✕ 直接退出应用（托盘图标仍会随进程出现，但进程一结束就没了）',
+              style: const TextStyle(fontSize: 11.5),
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
             child: Text(
               '标题栏支持拖动、双击最大化 / 还原、右键系统菜单、边缘缩放与贴靠'
-              '（含 Win11 贴靠布局）；这些是系统行为，两种风格都有。',
+              '（含 Win11 贴靠布局）；这些是系统行为，两种风格都有。'
+              '托盘图标单击 / 双击 = 还原并置前，右键 = 显示主窗口 / 隐藏到托盘 / 退出。',
               style: TextStyle(
                 fontSize: 12,
                 height: 1.3,

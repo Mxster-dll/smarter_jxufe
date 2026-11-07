@@ -7,6 +7,7 @@ import 'package:smarter_jxufe/core/window/window_size_keeper.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pdfrx/pdfrx.dart';
 
+import 'package:smarter_jxufe/core/desktop/tray_bridge.dart';
 import 'package:smarter_jxufe/core/logging/app_log.dart';
 import 'package:smarter_jxufe/core/navigation/bottom_nav_actions.dart';
 import 'package:smarter_jxufe/core/navigation/bottom_nav_claim.dart';
@@ -25,7 +26,6 @@ import 'package:smarter_jxufe/features/ai/presentation/ai_floating_ball.dart';
 import 'package:smarter_jxufe/features/auth/data/auth_exception.dart';
 import 'package:smarter_jxufe/features/auth/data/mfa_relogin_service.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_poll_entry.dart';
-import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_toast_bridge.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/presentation/comprehensive_service_home_screen.dart';
 import 'package:smarter_jxufe/features/data_center/presentation/data_center_screen.dart';
 import 'package:smarter_jxufe/features/ehall/presentation/ehall_screen.dart';
@@ -222,11 +222,10 @@ void main() async {
   // 桌面小组件：注册「点小组件唤起 App」的回调（冷启动的待处理路由由首页消费）。
   HomeWidgetLauncher.install();
 
-  // 学习通推送（桌面）：点托盘图标 → 原生已把窗口拉到前台，这里只负责跳页
-  // （与小组件共用同一张路由表，`chaoxing` 这条就是学习通主页）。
-  ChaoxingNoticeToastBridge.installClickHandler(
-    () => HomeWidgetLauncher.openRoute('chaoxing'),
-  );
+  // 系统托盘（Windows）：点**气泡**→ 原生已把窗口拉到前台，这里只负责按路由跳页
+  // （与小组件共用同一张路由表；`chaoxing` 这条就是学习通主页）。
+  // ⚠ 点**托盘图标本身**不再触发任何 Dart 动作 —— 窗口由原生拉起来（2026-11-07）。
+  DesktopTrayBridge.installBalloonClickHandler(HomeWidgetLauncher.openRoute);
 
   _installMfaFallback();
   _installServiceScreens();
@@ -259,6 +258,13 @@ void main() async {
     await bottomNavStore.ensureLoaded();
     await backgroundStore.ensureLoaded();
   } catch (_) {}
+
+  // 系统托盘（Windows）：把「点 ✕ 收进托盘还是直接退出」的选择推给原生。
+  // 原生默认也是收进托盘，所以这条失败不影响默认行为；放在 `runApp` 之前是为了
+  // 让窗口一出现就带着正确的关闭语义（用户可能第一件事就是点 ✕）。
+  unawaited(
+    DesktopTrayBridge.setCloseToTray(enabled: windowBarStore.closeToTray),
+  );
 
   runApp(
     ProviderScope(

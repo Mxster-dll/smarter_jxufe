@@ -28,7 +28,7 @@ import 'package:smarter_jxufe/features/alerts/domain/alert_state.dart';
 import 'package:smarter_jxufe/features/alerts/domain/electricity_alert.dart';
 import 'package:smarter_jxufe/features/alerts/domain/grade_alert.dart';
 import 'package:smarter_jxufe/features/alerts/domain/net_fee_alert.dart';
-import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_toast_bridge.dart';
+import 'package:smarter_jxufe/core/desktop/tray_bridge.dart';
 import 'package:smarter_jxufe/features/settings/presentation/settings_screen.dart';
 
 import 'helpers/hive_test_helper.dart';
@@ -1039,19 +1039,30 @@ void main() {
       }
     });
 
-    test('★ 桌面：托盘图标走租约（两个功能共用，不许互相摘图标）', () {
-      final toast = _read(
-        'lib/features/chaoxing/data/chaoxing_notice_toast_bridge.dart',
+    test('★ 桌面：托盘图标常显，两个功能只投递气泡（不再各建 / 各摘图标）', () {
+      final tray = _read('lib/core/desktop/tray_bridge.dart');
+      expect(tray.contains("'smarter_jxufe/tray'"), isTrue);
+      expect(
+        tray.contains('installBalloonClickHandler'),
+        isTrue,
+        reason: '点气泡才跳页（点图标只把窗口拉起来）',
       );
-      expect(toast.contains('static Future<bool> acquire('), isTrue);
-      expect(toast.contains('static Future<void> release('), isTrue);
+      expect(
+        tray.contains('acquire('),
+        isFalse,
+        reason: '租约随「图标常显」一起撤掉了：图标不归任何功能所有',
+      );
       final chaoxing = _read(
         'lib/features/chaoxing/data/chaoxing_notice_push_runtime.dart',
       );
-      expect(chaoxing.contains('ChaoxingNoticeToastBridge.acquire'), isTrue);
+      expect(chaoxing.contains('DesktopTrayBridge.notify'), isTrue);
       final alerts = _read('lib/features/alerts/data/alerts_runtime.dart');
-      expect(alerts.contains('ChaoxingNoticeToastBridge.acquire'), isTrue);
-      expect(alerts.contains('ChaoxingNoticeToastBridge.release'), isTrue);
+      expect(alerts.contains('DesktopTrayBridge.notify'), isTrue);
+      expect(
+        alerts.contains('configure('),
+        isTrue,
+        reason: '开关只决定定时器：配置入口仍在，但不该再碰托盘图标',
+      );
     });
 
     test('★ GUID 镜像：写明了是用户拍板的例外，且写清镜像的是什么、不是什么', () {
@@ -1124,20 +1135,18 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
 
-      // 截住桌面通知桥：卡片拨完开关应当**立刻**把偏好同步给运行期
-      // （Android 是写镜像，桌面是挂托盘图标）——这是「唯一写入点」的另一半。
+      // 截住托盘通道：拨开关**不该**碰它一下（图标常显，开关只管定时器）。
+      // 这也是老坑的守卫：真的走一趟 `invokeMethod(...).timeout(5s)` 会在假异步区
+      // 里留下永不取消的定时器（2026-10-16 的 `A Timer is still pending`）。
       final toastCalls = <MethodCall>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(ChaoxingNoticeToastBridge.channel, (
-            call,
-          ) async {
+          .setMockMethodCallHandler(DesktopTrayBridge.channel, (call) async {
             toastCalls.add(call);
             return true;
           });
       addTearDown(() {
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(ChaoxingNoticeToastBridge.channel, null);
-        ChaoxingNoticeToastBridge.debugResetTrayLease();
+            .setMockMethodCallHandler(DesktopTrayBridge.channel, null);
       });
 
       final store = AlertPrefsStore(initial: const AlertPrefs());
@@ -1155,7 +1164,6 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(toastCalls, isEmpty, reason: '三个开关都关着：什么都没挂');
 
       await tester.tap(find.byKey(const Key('alertsGradeSwitch')));
       // 拨完开关要走「保存偏好 → 同步运行期 → 弹提示」这条异步链，
@@ -1166,15 +1174,10 @@ void main() {
 
       expect(store.prefs.gradeEnabled, isTrue);
       expect(store.prefs.electricityEnabled, isFalse);
-      final configure = toastCalls
-          .where((c) => c.method == 'configure')
-          .toList();
-      expect(configure, hasLength(1));
-      expect(configure.single.arguments['enabled'], isTrue);
       expect(
-        configure.single.arguments['tooltip'],
-        contains('通知与预警'),
-        reason: '图标是「通知开着」的可见指示，提示语要说清是谁开的',
+        toastCalls,
+        isEmpty,
+        reason: '托盘图标常显：拨通知开关不该动托盘通道（那是 ✕ 行为与气泡的地盘）',
       );
       expect(
         find.byType(SnackBar),

@@ -25,7 +25,7 @@ import 'package:smarter_jxufe/features/alerts/domain/alert_prefs.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_state.dart';
 import 'package:smarter_jxufe/features/alerts/domain/electricity_alert.dart';
 import 'package:smarter_jxufe/features/alerts/domain/net_fee_alert.dart';
-import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_toast_bridge.dart';
+import 'package:smarter_jxufe/core/desktop/tray_bridge.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -57,10 +57,8 @@ void main() {
     // ⚠ 账本落在同一个 Hive box 里：每个用例都要从空账本开始，否则上一个用例
     // 播下的种会让「首轮只播种」这类断言直接失真（§46 的桌面守卫踩过）。
     await Hive.box<String>(alertsPrefsBoxName).clear();
-    // 托盘图标的租约是静态记账，跨用例会残留。
-    ChaoxingNoticeToastBridge.debugResetTrayLease();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(ChaoxingNoticeToastBridge.channel, (call) async {
+        .setMockMethodCallHandler(DesktopTrayBridge.channel, (call) async {
           toastCalls.add(call);
           return true;
         });
@@ -68,7 +66,7 @@ void main() {
 
   tearDown(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(ChaoxingNoticeToastBridge.channel, null);
+        .setMockMethodCallHandler(DesktopTrayBridge.channel, null);
   });
 
   ProviderContainer container(AlertPrefs prefs) {
@@ -98,43 +96,38 @@ void main() {
   List<MethodCall> notifyCalls() =>
       toastCalls.where((c) => c.method == 'notify').toList();
 
-  List<MethodCall> configureCalls() =>
-      toastCalls.where((c) => c.method == 'configure').toList();
-
   test('平台分流：Windows 宿主拿到桌面实现，且如实说「只在 App 运行期间检查」', () {
     final c = container(const AlertPrefs());
     final runtime = runtimeOf(c);
     expect(runtime.runsInBackground, isFalse);
   });
 
-  test('托盘图标走租约：没挂过就不发调用，开了才挂、回落才摘', () async {
+  test('托盘常显（2026-11-07）：开关只决定定时器，不增删托盘图标', () async {
     final c = container(const AlertPrefs());
     final runtime = runtimeOf(c);
 
-    // ① 全关 + **从来没挂过图标** → 一趟平台调用都不许发。
-    // ⚠ 这条不是「省一次调用」：没挂过也去发 `configure(enabled: false)` 的话，
-    // 那趟 `invokeMethod(...).timeout(5s)` 的定时器在 widget 测试的假异步区里
-    // 永远不会到期 → 收尾被判 `A Timer is still pending`
-    //（2026-10-16 实测栈：`_HomeWidgetSyncScopeState._syncAlerts` → … → `release`）。
+    // ① 全关 → 不许碰托盘通道一下（图标常显，没有「摘图标」这回事）。
+    // ⚠ 这条同时守着一个老坑：老实现的 release 会去发 `configure(enabled: false)`，
+    // 那趟 `invokeMethod(...).timeout(5s)` 的定时器在 widget 测试的假异步区里永远
+    // 不会到期 → 收尾被判 `A Timer is still pending`（2026-10-16 实测栈从
+    // `_HomeWidgetSyncScopeState._syncAlerts` 一路走到 `release`）。
     expect(await runtime.configure(const AlertPrefs()), isFalse);
     expect(
-      configureCalls(),
+      toastCalls,
       isEmpty,
-      reason: '没建过图标 → 没有可摘的东西，也不该白走一趟平台通道',
+      reason: '开关不该再动托盘图标：图标是常显的，气泡才依附于它',
     );
 
-    // ② 开一个 → 挂图标 + 启动定时器
-    final prefs = const AlertPrefs(electricityEnabled: true);
-    expect(await runtime.configure(prefs), isTrue);
-    expect(configureCalls().last.arguments['enabled'], isTrue);
+    // ② 打开一个 → 运行期就绪，但依然不碰托盘。
     expect(
-      configureCalls().last.arguments['tooltip'],
-      contains('通知与预警'),
+      await runtime.configure(const AlertPrefs(electricityEnabled: true)),
+      isTrue,
     );
+    expect(toastCalls, isEmpty);
 
-    // ③ 从「开着」回落到全关 → **这时才**真的摘图标
+    // ③ 回落到全关 → 停定时器，同样不碰托盘。
     expect(await runtime.configure(const AlertPrefs()), isFalse);
-    expect(configureCalls().last.arguments['enabled'], isFalse);
+    expect(toastCalls, isEmpty);
     await runtime.stop();
   });
 
@@ -302,11 +295,6 @@ void main() {
     expect(notifyCalls(), hasLength(1));
     expect(notifyCalls().single.arguments['title'], contains('测试'));
     expect((await runtime.readState()).lastCheckAt, isNull);
-    expect(
-      ChaoxingNoticeToastBridge.holdsLease(AlertsDesktopRuntime.trayOwner),
-      isFalse,
-      reason: '只是自测：借来的托盘图标要还回去',
-    );
   });
 
   test('账本落 Hive（桌面那份），读回来能复原', () async {

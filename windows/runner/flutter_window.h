@@ -6,8 +6,8 @@
 
 #include <memory>
 
-#include "notice_toast.h"
 #include "win32_window.h"
+#include "tray_icon.h"
 #include "window_chrome.h"
 
 // A window that does nothing but host a Flutter view.
@@ -35,9 +35,9 @@ class FlutterWindow : public Win32Window {
   // 口径见 `docs/agents/42-….md`。
   std::unique_ptr<WindowChrome> chrome_;
 
-  // 学习通消息推送的桌面投递件（托盘图标 + 气泡通知）。
-  // 口径见 `docs/agents/46-学习通消息推送（后台轮询·本地通知）.md`。
-  std::unique_ptr<NoticeToast> toast_;
+  // 系统托盘里的那枚图标（常显）：右键菜单 / 点 ✕ 收进托盘 / 气泡通知。
+  // 口径见 `docs/agents/57-系统托盘.md`。
+  std::unique_ptr<TrayIcon> tray_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

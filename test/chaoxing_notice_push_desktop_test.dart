@@ -17,7 +17,7 @@ import 'package:hive/hive.dart';
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_prefs.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_runtime.dart';
-import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_toast_bridge.dart';
+import 'package:smarter_jxufe/core/desktop/tray_bridge.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_notice_push_providers.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_push.dart';
@@ -54,11 +54,9 @@ void main() {
     // ⚠ 账本落在同一个 Hive box 里：**每个用例都要从空账本开始**，否则上一个用例
     // 播下的种会让「首轮只播种」这类断言直接失真（实测踩过）。
     await Hive.box<String>(chaoxingPrefsBoxName).clear();
-    // 截住托盘通知桥：桌面上「有没有真的弹出去」在这里看得见。
+    // 截住托盘通道：桌面上「有没有真的弹出去」在这里看得见。
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(ChaoxingNoticeToastBridge.channel, (
-          call,
-        ) async {
+        .setMockMethodCallHandler(DesktopTrayBridge.channel, (call) async {
           toastCalls.add(call);
           return true;
         });
@@ -66,7 +64,7 @@ void main() {
 
   tearDown(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(ChaoxingNoticeToastBridge.channel, null);
+        .setMockMethodCallHandler(DesktopTrayBridge.channel, null);
   });
 
   ProviderContainer container() => ProviderContainer(
@@ -133,6 +131,11 @@ void main() {
       (calls.single.arguments as Map)['body'],
       contains('教师甲'),
       reason: '正文 = 发件人 · 时间 + 摘要',
+    );
+    expect(
+      (calls.single.arguments as Map)['route'],
+      'chaoxing',
+      reason: '点气泡才跳页：学习通那条通知要带着路由走',
     );
 
     // 同一批再来一次：账本已经记下了，不该重复打扰。
