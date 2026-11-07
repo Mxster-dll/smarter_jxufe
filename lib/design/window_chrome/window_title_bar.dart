@@ -47,7 +47,7 @@ class _WindowTitleBarState extends ConsumerState<WindowTitleBar> {
   final Map<Object, Rect> _regions = <Object, Rect>{};
   bool _syncQueued = false;
 
-  /// 「侧栏开关 + 路由历史」这一组的**外侧留白**。
+  /// 「路由历史 + 侧栏开关」这一组的**外侧留白**。
   ///
   /// ⚠ 按**图标墨迹**算，不是按按钮外框（用户 2026-10-10：「距离最边缘的距离还是大了点」）：
   /// 图标在 30×30 的按钮里居中，外框到墨迹还有 `(30 − 18) / 2 = 6` 的死区，
@@ -96,19 +96,26 @@ class _WindowTitleBarState extends ConsumerState<WindowTitleBar> {
         final actionsRow = actions.visible
             ? _region(_actionsToken, Builder(builder: actions.builder!), enabled: true)
             : null;
-        // 中间组：侧栏开关 + 路由历史（宽屏恒居中；窄屏并入动作簇那一侧）。
+        // 中间组：路由历史 + 侧栏开关（宽屏恒居中；窄屏并入动作簇那一侧）。
+        //
+        // ⚠ 顺序 = **路由历史（← → 🕘）在前、侧栏开关在后**（2026-11-07 · 用户：
+        // 「我希望交换顶部『前进/后退』按钮与『收起/展开侧边栏』按钮的位置」）。
+        // 从前是反过来的（侧栏开关贴外侧、历史在内侧），交换后历史那一簇落在簇的
+        // **外沿**：`kTitleBarClusterInset` 是按「簇最外面那一枚的图标墨迹离边 14」
+        // 算的，历史那三枚 28×28 里图标 17（死区 5.5）、侧栏那枚 30×30 里图标 18
+        // （死区 6）—— 差 0.5px，肉眼不可见，故常量不跟着改。
         final centerRow = Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            _region(_historyToken, const WindowTitleBarHistory(), enabled: true),
             if (actions.leadingVisible) ...[
+              const SizedBox(width: 6),
               _region(
                 _leadingToken,
                 Builder(builder: actions.leadingBuilder!),
                 enabled: true,
               ),
-              const SizedBox(width: 6),
             ],
-              _region(_historyToken, const WindowTitleBarHistory(), enabled: true),
           ],
         );
 

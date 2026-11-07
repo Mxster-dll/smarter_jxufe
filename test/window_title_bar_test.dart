@@ -350,6 +350,57 @@ void main() {
     });
   });
 
+  // 2026-11-07 · 用户：「我希望交换顶部『前进/后退』按钮与『收起/展开侧边栏』按钮的位置」。
+  //
+  // 守法是**同一行内的相对位置**（`centerRow` 的两个子件），不用跨区比较 ——
+  // 上一组注释里那条「别断言谁在谁左边」说的是**不同 `AnimatedAlign` 之下**的区，
+  // 坐标语义才不可靠；这里两枚都在同一个 `Row` 里，`getCenter` 的先后就是真实左右序。
+  group('中间组的内部顺序：路由历史在前、侧栏开关在后', () {
+    setUp(() => prepareHive());
+
+    testWidgetsWindows('前进/后退那一簇在侧栏开关左边', (tester) async {
+      tester.view.physicalSize = const Size(900, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(host());
+      await tester.pumpAndSettle();
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(WindowTitleBar)),
+        listen: false,
+      );
+      // 侧栏开关只在侧栏视图下由首页发布；这里直接灌一个探针（同形状的 IconButton）。
+      container.read(windowTitleBarActionsProvider).update(
+            visible: false,
+            leadingVisible: true,
+            leadingBuilder: (_) => const IconButton(
+              key: Key('sidebarToggleProbe'),
+              onPressed: null,
+              icon: Icon(Icons.menu, size: 18),
+            ),
+          );
+      await tester.pump();
+      await tester.pump();
+
+      final back = tester.getCenter(find.byKey(const Key('windowTitleBarBack')));
+      final toggle =
+          tester.getCenter(find.byKey(const Key('sidebarToggleProbe')));
+      expect(
+        back.dx,
+        lessThan(toggle.dx),
+        reason: '★ 顺序是「路由历史（← → 🕘）在前、侧栏开关在后」：'
+            'back=${back.dx}，toggle=${toggle.dx}',
+      );
+      // 两枚都在标题栏那一条带子里（顺序对了、但整簇跑到别处也算坏）。
+      expect(back.dy, inInclusiveRange(0, kWindowTitleBarHeight));
+      expect(toggle.dy, inInclusiveRange(0, kWindowTitleBarHeight));
+
+      container.read(windowTitleBarActionsProvider).clear();
+      await tester.pump();
+      await tester.pump();
+    });
+  });
+
   group('几何上报 · mac 风格', () {
     setUp(() => prepareHive({'buttonsStyle': 'mac'}));
 

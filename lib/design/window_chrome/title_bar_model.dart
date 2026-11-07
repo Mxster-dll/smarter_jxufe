@@ -43,7 +43,7 @@ class TitleBarLayoutModel {
   /// 页面发布的动作簇（头像 + 设置）。窄屏时它还**捎带着中间组**（见 [center]）。
   final TitleBarSlot actions;
 
-  /// 中间组（宽屏）：侧栏开关 + 路由历史。
+  /// 中间组（宽屏）：路由历史 + 侧栏开关（**历史在前**，2026-11-07 交换）。
   ///
   /// 用户 2026-10-10：「我希望顶部标题栏显示 logo 的区域改成显示侧边栏按钮、路由按钮那些，
   /// 然后 logo 显示区彻底删除」—— 品牌区没了，这一组**占原来 logo 的位置**
@@ -95,7 +95,7 @@ class TitleBarLayoutModel {
         narrow: true,
         controls: controls,
         actions: TitleBarSlot.hidden,
-        // 中间组（侧栏开关 + 路由历史）摆三键**对侧**；它不在时整条栏就只剩三键。
+        // 中间组（路由历史 + 侧栏开关）摆三键**对侧**；它不在时整条栏就只剩三键。
         center: hasCenter ? opposite : TitleBarSlot.hidden,
         // 品牌区已删除（恒 hidden）。
         brand: TitleBarSlot.hidden,
@@ -108,7 +108,7 @@ class TitleBarLayoutModel {
       controls: controls,
       // 宽屏：动作簇与三键**同侧紧挨**（桌面上它俩都是窗口级操作）。
       actions: hasActions ? controls : TitleBarSlot.hidden,
-      // 中间组（侧栏开关 + 路由历史）占**原来 logo 的位置** = 三键对侧。
+      // 中间组（路由历史 + 侧栏开关）占**原来 logo 的位置** = 三键对侧。
       center: hasCenter ? opposite : TitleBarSlot.hidden,
       // 品牌区已删除（恒 hidden）。
       brand: TitleBarSlot.hidden,

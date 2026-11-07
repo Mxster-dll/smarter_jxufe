@@ -1032,7 +1032,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   // ⚠ 发布必须**排在构建之后**（post-frame）：标题栏是首页的**祖先**（挂在
   // `MaterialApp.builder` 上，在 Navigator 之上），在 build 里 notify 祖先 =
   // 「build 期间 markNeedsBuild」直接报错。
-  /// 侧栏视图下：把「展开 / 收起侧边栏」那一枚发布到标题栏（品牌组最前面）。
+  /// 侧栏视图下：把「展开 / 收起侧边栏」那一枚发布到标题栏（中间组的**路由历史之后**）。
   ///
   /// 用户 2026-10-09：「我希望展开/收起侧边栏的按钮放在标题栏」—— 从前它是侧栏工具栏
   /// 行尾那枚 chevron（收起后还会落到列表下方），现在**只**在标题栏，侧栏里不再画。
