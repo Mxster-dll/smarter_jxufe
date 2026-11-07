@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:smarter_jxufe/features/tice/domain/tice_overall.dart';
 import 'package:smarter_jxufe/features/tice/domain/tice_standard.dart';
 import 'package:smarter_jxufe/features/tice/presentation/tice_estimate_sheet.dart';
+import 'package:smarter_jxufe/features/tice/presentation/tice_standard_sheet.dart';
 
 void main() {
   group('权重与项目口径', () {
@@ -501,6 +502,60 @@ void main() {
       );
       await tester.pump();
       expect(textOf(tester, 'ticeEstimateScoreField'), '100');
+    });
+  });
+
+  group('标准表（自绘 UI，用户 2026-11-07「不要图片表格」）', () {
+    Future<void> openTable(WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () => showTiceStandardSheet(
+                    context,
+                    sex: TiceSex.male,
+                    level: TiceYearLevel.lower,
+                    initialKind: TiceItemKind.vitalCapacity,
+                    scores: {TiceItemKind.vitalCapacity: 78},
+                    raws: {TiceItemKind.vitalCapacity: 4180},
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('按行渲染国标档位：两列年级段的值都在表里', (tester) async {
+      await openTable(tester);
+      // 100 档：大一大二 5040 / 大三大四 5140
+      expect(find.text('5040'), findsOneWidget);
+      expect(find.text('5140'), findsOneWidget);
+      // 60 档：3100 / 3200
+      expect(find.text('3100'), findsOneWidget);
+      // 20 行档位 + 表头，得分列齐全
+      for (final score in [100, 95, 90, 85, 80, 78, 76, 74, 72]) {
+        expect(find.text('$score'), findsWidgets, reason: 'score=$score');
+      }
+      expect(find.text('肺活量 · 毫升'), findsOneWidget);
+      expect(find.text('权重 15%'), findsOneWidget);
+    });
+
+    testWidgets('切到 BMI：四档区间表（中间满分）', (tester) async {
+      await openTable(tester);
+      await tester.tap(find.text('身高体重'));
+      await tester.pumpAndSettle();
+      expect(find.text('低体重'), findsOneWidget);
+      expect(find.text('≤17.8'), findsOneWidget);
+      expect(find.text('17.9~23.9'), findsOneWidget);
+      expect(find.text('24.0~27.9'), findsOneWidget);
+      expect(find.text('≥28.0'), findsOneWidget);
     });
   });
 

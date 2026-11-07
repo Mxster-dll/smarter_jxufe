@@ -16,6 +16,7 @@ import 'package:smarter_jxufe/features/tice/domain/tice_overall.dart';
 import 'package:smarter_jxufe/features/tice/domain/tice_standard.dart';
 import 'package:smarter_jxufe/features/tice/presentation/tice_band_axis.dart';
 import 'package:smarter_jxufe/features/tice/presentation/tice_estimate_sheet.dart';
+import 'package:smarter_jxufe/features/tice/presentation/tice_standard_sheet.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 
 /// 体测成绩页（仅查当前登录账号本人）。
@@ -384,6 +385,19 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
     await _store.put(_stuNum, _year, row.kind, value);
   }
 
+  /// 打开自绘的国标标准表（用户 2026-11-07：不要图片表格，要我们自己的 UI）。
+  Future<void> _openStandardTable({TiceItemKind kind = TiceItemKind.bmi}) async {
+    final rows = _itemRows(_year);
+    await showTiceStandardSheet(
+      context,
+      sex: _sex,
+      level: _levelOfYear(_year),
+      initialKind: kind,
+      scores: {for (final row in rows) row.kind: row.score},
+      raws: {for (final row in rows) row.kind: row.raw},
+    );
+  }
+
   static String _yearLabel(int year) => '$year-${year + 1}';
 
   @override
@@ -654,6 +668,7 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
         _buildLegendRow(),
         const SizedBox(height: 10),
         Text(
+          '点任意一行可估分 · 分项卡右上角「标准表」是自绘的国标完整表\n'
           '数据来源：赛康精益体测平台 · '
           '单项得分与分段按《国家学生体质健康标准（2014 年修订）》大学表\n'
           '耐力跑男生 1000 米、女生 800 米；末项男生为引体向上、女生为仰卧起坐'
@@ -937,13 +952,22 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+            padding: const EdgeInsets.fromLTRB(16, 12, 12, 4),
             child: Row(
               children: [
                 Expanded(child: _buildSectionTitle('${_yearLabel(_year)} 学年分项')),
-                Text(
-                  '点任意一行估分',
-                  style: TextStyle(fontSize: 11, color: scheme.outline),
+                // 国标完整表入口（自绘，不是图片）
+                TextButton.icon(
+                  key: const Key('ticeStandardTableEntry'),
+                  onPressed: () => _openStandardTable(),
+                  icon: const Icon(Icons.grid_on_outlined, size: 15),
+                  label: const Text('标准表', style: TextStyle(fontSize: 12)),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(0, 32),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
                 ),
               ],
             ),

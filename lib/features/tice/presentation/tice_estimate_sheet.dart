@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:smarter_jxufe/features/tice/data/tice_estimate_prefs.dart';
 import 'package:smarter_jxufe/features/tice/domain/tice_standard.dart';
 import 'package:smarter_jxufe/features/tice/presentation/tice_band_axis.dart';
+import 'package:smarter_jxufe/features/tice/presentation/tice_standard_sheet.dart';
 
 /// 估分结果：保存的值，或「清掉估分」。
 class TiceEstimateSheetResult {
@@ -276,12 +277,41 @@ class _TiceEstimateSheetState extends State<_TiceEstimateSheet> {
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          Text(
-            _hintText(),
-            style: TextStyle(fontSize: 11, color: scheme.outline, height: 1.35),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _hintText(),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: scheme.outline,
+                    height: 1.35,
+                  ),
+                ),
+              ),
+              // 对照国标完整表（自绘，不是图片）
+              TextButton(
+                key: const Key('ticeEstimateStandardTable'),
+                onPressed: () => showTiceStandardSheet(
+                  context,
+                  sex: widget.sex,
+                  level: widget.level,
+                  initialKind: widget.kind,
+                  scores: {widget.kind: _score},
+                  raws: {widget.kind: _raw},
+                ),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: const Size(0, 30),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text('标准表', style: TextStyle(fontSize: 11.5)),
+              ),
+            ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 4),
           Row(
             children: [
               if (hasEstimate)

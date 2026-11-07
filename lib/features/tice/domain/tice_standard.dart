@@ -289,12 +289,19 @@ class TiceBmiBand {
     required this.from,
     required this.to,
     required this.label,
+    required this.range,
   });
 
   final double score;
   final double from;
   final double to;
   final String label;
+
+  /// 原始表里那一格怎么写（`≤17.8` / `17.9~23.9` / `≥28.0`）。
+  ///
+  /// 与 [from] / [to] 分开：轴上的区间是被两端夹住画出来的（14~32），
+  /// 但表里写的是**开区间**的原文，两者不能互相推导。
+  final String range;
 }
 
 /// BMI 轴的下界（低于此值一律按最外侧显示）。
@@ -309,11 +316,36 @@ const double kTiceBmiAxisMax = 32;
 /// 女生低体重 / 正常的分界是 17.1 / 17.2（其余相同）。
 List<TiceBmiBand> ticeBmiBands(TiceSex sex) {
   final normalFrom = sex == TiceSex.male ? 17.9 : 17.2;
+  final lowTo = sex == TiceSex.male ? '≤17.8' : '≤17.1';
   return [
-    TiceBmiBand(score: 80, from: kTiceBmiAxisMin, to: normalFrom, label: '低体重'),
-    TiceBmiBand(score: 100, from: normalFrom, to: 24.0, label: '正常'),
-    TiceBmiBand(score: 80, from: 24.0, to: 28.0, label: '超重'),
-    TiceBmiBand(score: 60, from: 28.0, to: kTiceBmiAxisMax, label: '肥胖'),
+    TiceBmiBand(
+      score: 80,
+      from: kTiceBmiAxisMin,
+      to: normalFrom,
+      label: '低体重',
+      range: lowTo,
+    ),
+    TiceBmiBand(
+      score: 100,
+      from: normalFrom,
+      to: 24.0,
+      label: '正常',
+      range: '${ticeNumberText(normalFrom)}~23.9',
+    ),
+    const TiceBmiBand(
+      score: 80,
+      from: 24.0,
+      to: 28.0,
+      label: '超重',
+      range: '24.0~27.9',
+    ),
+    TiceBmiBand(
+      score: 60,
+      from: 28.0,
+      to: kTiceBmiAxisMax,
+      label: '肥胖',
+      range: '≥28.0',
+    ),
   ];
 }
 
