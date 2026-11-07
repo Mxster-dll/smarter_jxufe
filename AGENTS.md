@@ -168,3 +168,4 @@ Failed assertion: '!semantics.parentDataDirty': is not true.   ← 随后每帧�
 | §53 | 江财校园百科（腾讯文档《江财校园百科》的随包只读版：目录 + 检索 + 正文 · 2026-10-11 立 · 资产 `assets/campus_wiki/` 运行时解析 · ⚠ 图片必须「按块成项 + 钉 cacheWidth」，否则长截图会撑爆 imageCache） | `docs/agents/53-江财校园百科.md` |
 | §54 | 卡片角标纹理（每张卡右上角那层极淡花纹 · 四种画法 · `AppCardShape` 一处挂载全覆盖 · 2026-10-12 立 · 三条红线 = 不跟语义色 / 小卡不画 / 恒定淡） | `docs/agents/54-卡片角标纹理.md` |
 | §55 | CLI 入口与内核（`bin/sjxufe.dart` + `lib/kernel/app_kernel.dart`：同一个应用两种启动方式 · 13 条命令 · JSON 信封与稳定错误码/退出码 · 数据目录与登录态与 GUI 共用 · 「纯 Dart」改造台账（hive_flutter→hive / debugPrint→appLog / MFA 签名去 BuildContext） · 2026-11-04 立） | `docs/agents/55-CLI入口与内核.md` |
+| §56 | 体测页：总评 / 估分 / 分段轴（前三次平均 × 50% + 第四次 × 50%、< 50 分不发毕业证 · 估分两框联动 · BMI 中间满分 · 20 档细刻度轴 · 表值逐档录入 + 抓包反算 67.8 自校验 · 2026-11-07 立） | `docs/agents/56-体测总评与估分.md` |
