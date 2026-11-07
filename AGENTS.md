@@ -82,6 +82,7 @@ $snap = "$env:FLUTTER_ROOT\bin\cache\flutter_tools.snapshot"
 - **Dio 引导的唯一入口（2026-10-08 立 · 架构审计第二轮）**：`lib/core/network/dio_factory.dart` 的 `createAppDio({baseUrl, userAgent, headers, connectTimeout = 12s, receiveTimeout = 20s, sendTimeout, followRedirects = true, validateStatus = acceptAnyStatus, responseType, responseDecoder})`，外加 `acceptAnyStatus` / `rejectNon2xxStatus` / `extractCharset` + `gbkAwareResponseDecoder({allowMalformed})`。**默认值取「校园站点抓取」这一族的多数派，少数派一律显式传参**；**唯一例外不套工厂 = AI 客户端**（语义相反）。守卫：除白名单外 `lib/` 下不许再出现 `BaseOptions(`。→ 收敛起点与 GBK 真 bug §50.12
 - **桌面窗口标题栏 = 全局一条自绘栏（2026-10-09 立 · Windows 专属 · 详见 §43）**：系统标题栏已隐藏、**系统原生边框保留**（`WM_NCCALCSIZE`），顶部那条栏由 `lib/design/window_title_bar.dart` 画，**命中测试交回系统**（`HTCAPTION`/`HTMINBUTTON`/`HTMAXBUTTON`/`HTCLOSE`）。它挂在 `MaterialApp.builder` 上（**在 Navigator 之上**）→ 页面里 `Navigator.of(context)` 拿不到路由，标题栏内的动作一律用页面自己的 context + `mounted` 守卫。⚠ **通用坑**：`AnimatedAlign`/`AnimatedContainer`/`AnimatedPositioned` 只驱动 RenderObject、**不重建 State** —— 几何上报若只挂在 `build` 里，动画期间原生拿的还是旧矩形。→ 偏好在设置页哪一节、mac 三键留白、32 例守卫 §50.13
 - ⚠ **`windows/runner/*.cpp` 是 UTF-8 中文注释**：`windows/runner/CMakeLists.txt` 里已加 `/utf-8`（本工程带 `/WX`，不加的话 MSVC 按 GBK 读源码 → C4819/续行符直接把编译打断）。**新加 C++ 文件不用再加，但别把这条选项删掉。**
+- **系统托盘（2026-11-07 立 · Windows 专属 · 详见 §57）**：唯一实现 = 原生 `windows/runner/tray_icon.cpp`（常显图标 / 右键菜单 / `WM_CLOSE` 收托盘 / 气泡）+ Dart `lib/core/desktop/tray_bridge.dart`（`setCloseToTray` / `notify` / 点气泡回调）。四条口径：① 图标**常显**，与「学习通推送 / 通知与预警」两个开关**解耦**（别再拿开关去增删图标）；② ✕ 收不收托盘是设置项 `closeToTray`（**默认收**）—— 原生靠 `WM_CLOSE` 拦截，**「退出」必须先置 `quitting_` 否则退不掉**；③ 最小化**不进**托盘；④ 点图标只还原窗口，**点气泡**才跳页（路由走 `HomeWidgetLauncher.openRoute`）。⚠ 托盘回调消息只发到**顶层窗口**（`WM_APP+21`），别挂到 Flutter 视图子窗口上。
 - **CLI 入口与内核（2026-11-04 立 · 用户：「cli 和 gui 不是两个应用，而是同一个应用的不同启动方式」「UI 和 CLI 共同调用内核」）**：GUI = `lib/main.dart`、CLI = `bin/sjxufe.dart`，**都只许调内核** `lib/kernel/app_kernel.dart`（Dio / Hive box / 账号 / 会话 / 各域 repository 的唯一装配处）。三条红线：① `bin/` 与 `lib/kernel/` 的 import 闭包**不许出现 `package:flutter*`**（守卫 `test/cli_kernel_purity_test.dart`）——数据层要诊断输出用 `core/logging/app_log.dart` 的 `appLog`（**别用 `debugPrint`**），Hive 用 `package:hive/hive.dart`（**只有 `hive_initializer.dart` 能用 `hive_flutter`**）；② CLI **stdout 只放结果**（JSON 信封 + 稳定错误码/退出码，agent 靠它分流），诊断走 stderr；③ 改数据层装配时**内核与对应 provider 两处一起看**（迁移进度与命令表见 §55）。
 
 ### 3.1 ⚠️ AlertDialog 里禁止放 ListView / GridView / CustomScrollView
@@ -109,7 +110,7 @@ Failed assertion: '!semantics.parentDataDirty': is not true.   ← 随后每帧�
 4. **钩子**：`.githooks/pre-commit`（已入库）自动做「文件名检查 + 跑守卫测试」。**新克隆先启用一次**：`git config core.hooksPath .githooks`。逃生口 = `SKIP_PRIVACY_GUARD=1 git commit …`（只跳守卫测试）/ `git commit --no-verify`（全跳）。
 5. **真泄漏了先改口令**，再做工作树脱敏补丁 →（必要时）`git filter-repo` 重写全部历史 + 强推；⚠ GitHub 会保留不可达对象（旧 SHA 仍可取到内容），**彻底清除只有「删除并重建同名仓库」一条路**（止血顺序与四个坑见 §34.7）。
 
-## 分册索引（§4–§55 正身在这里）
+## 分册索引（§4–§57 正身在这里）
 
 | 节 | 标题 | 位置 |
 |---|---|---|
@@ -169,3 +170,4 @@ Failed assertion: '!semantics.parentDataDirty': is not true.   ← 随后每帧�
 | §54 | 卡片角标纹理（每张卡右上角那层极淡花纹 · 四种画法 · `AppCardShape` 一处挂载全覆盖 · 2026-10-12 立 · 三条红线 = 不跟语义色 / 小卡不画 / 恒定淡） | `docs/agents/54-卡片角标纹理.md` |
 | §55 | CLI 入口与内核（`bin/sjxufe.dart` + `lib/kernel/app_kernel.dart`：同一个应用两种启动方式 · 13 条命令 · JSON 信封与稳定错误码/退出码 · 数据目录与登录态与 GUI 共用 · 「纯 Dart」改造台账（hive_flutter→hive / debugPrint→appLog / MFA 签名去 BuildContext） · 2026-11-04 立） | `docs/agents/55-CLI入口与内核.md` |
 | §56 | 体测页：总评 / 估分 / 分段轴（前三次平均 × 50% + 第四次 × 50%、< 50 分不发毕业证 · 估分两框联动 · BMI 中间满分 · 20 档细刻度轴 · 表值逐档录入 + 抓包反算 67.8 自校验 · 2026-11-07 立） | `docs/agents/56-体测总评与估分.md` |
+| §57 | 系统托盘（常显图标 / 右键菜单 显示·隐藏·退出 / ✕ 收托盘是设置项 `closeToTray` 默认收 / 最小化不进托盘 / 点气泡才跳页 · 2026-11-07 立） | `docs/agents/57-系统托盘.md` |
