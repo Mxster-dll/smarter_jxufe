@@ -154,6 +154,29 @@ class TiceRemoteDataSource {
     );
   }
 
+  /// 一次查多个学年（总评要看前三次 + 第四次，共 4 个学年）。
+  ///
+  /// 两段式：先查最新的那一个学年 —— 接口的 `stuResult` 是个数组，实测一次
+  /// 可能带回多个学年，已经覆盖的年份就不再重复请求；剩下的并行查。
+  /// 非查询时段（[TiceResult.isNotice]）直接收工：其余年份必然被同样的理由拒掉。
+  Future<Map<int, TiceResult>> queryYears(String stuNum, List<int> years) async {
+    if (years.isEmpty) return const {};
+    final out = <int, TiceResult>{};
+    final ordered = [...years]..sort();
+    final newest = ordered.removeLast();
+    final first = await query(stuNum, newest);
+    out[newest] = first;
+    if (first.isNotice) return out;
+    final covered = <int>{newest, for (final y in first.years) y.year};
+    final rest = ordered.where((y) => !covered.contains(y)).toList();
+    if (rest.isEmpty) return out;
+    final results = await Future.wait(rest.map((y) => query(stuNum, y)));
+    for (var i = 0; i < rest.length; i++) {
+      out[rest[i]] = results[i];
+    }
+    return out;
+  }
+
   String _dioMessage(DioException e) {
     return switch (e.type) {
       DioExceptionType.connectionTimeout ||
