@@ -1,58 +1,58 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="2048" height="3072" viewBox="0 0 2048 3072">
 <rect width="2048" height="3072" fill="#ffffff"/>
-<polygon points="1498,412 1734,412 1734,546 1848,546 1848,1153 1848,1198 1848,1198 1848,1547 1848,1547 1848,1647 1848,1656 1848,1768 1848,1768 1848,1955 1848,1961 1848,2083 1848,2083 1848,2089 1848,2089 1848,2465 1847,2465 1847,2723 1498,2723 1498,2465 709,2465 709,2723 262,2723 262,2465 209,2465 209,2280 209,2280 209,2271 209,2271 209,2089 209,2083 209,2083 209,1961 209,1768 209,1768 209,1647 209,1647 209,1547 209,1547 209,1445 305,1445 305,1198 209,1198 209,844 209,844 209,749 209,749 209,546 209,546 209,500 709,500 709,749 1498,749" fill="#f2f3f5" stroke="#1c1c1e" stroke-width="8" stroke-linejoin="miter"/>
-<polygon points="709,850 1234,850 1234,2271 709,2271" fill="#ffffff" stroke="#1c1c1e" stroke-width="6"/>
-<rect x="209" y="1201" width="414" height="254" fill="#ffffff" stroke="#1c1c1e" stroke-width="6"/>
-<text x="416.0" y="1264.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="32" font-weight="bold" fill="#1c1c1e" text-anchor="middle" dominant-baseline="central">女洗手间</text>
-<text x="416.0" y="1391.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="32" font-weight="bold" fill="#1c1c1e" text-anchor="middle" dominant-baseline="central">男洗手间</text>
-<rect x="1589" y="1447" width="259" height="200" fill="#ffffff" stroke="#1c1c1e" stroke-width="6"/>
-<text x="1718.5" y="1547.0" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="32" font-weight="bold" fill="#1c1c1e" text-anchor="middle" dominant-baseline="central">交流室</text>
-<rect x="1589" y="456" width="258" height="388" fill="#ffffff" stroke="#1c1c1e" stroke-width="6"/>
-<text x="1718.0" y="520.7" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="32" font-weight="bold" fill="#1c1c1e" text-anchor="middle" dominant-baseline="central">女洗手间</text>
-<text x="1718.0" y="650.0" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="32" font-weight="bold" fill="#1c1c1e" text-anchor="middle" dominant-baseline="central">男洗手间</text>
-<text x="1718.0" y="779.3" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="32" font-weight="bold" fill="#1c1c1e" text-anchor="middle" dominant-baseline="central">教师休息室</text>
-<rect x="209" y="850" width="414" height="348" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
-<text x="416.0" y="1024.0" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="56" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3105</text>
-<rect x="209" y="500" width="414" height="344" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
-<text x="416.0" y="672.0" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="56" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3106</text>
-<rect x="209" y="1773" width="414" height="310" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
-<text x="416.0" y="1897.0" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="50" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3103</text>
-<text x="416.0" y="1965.0" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="40" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">MBA</text>
-<rect x="209" y="1458" width="414" height="310" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
-<text x="416.0" y="1582.0" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="50" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3104</text>
-<text x="416.0" y="1650.0" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="40" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">MBA</text>
-<rect x="1588" y="1961" width="260" height="312" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
-<text x="1718.0" y="2117.0" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="56" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3113</text>
-<rect x="1589" y="1650" width="259" height="305" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
-<text x="1718.5" y="1802.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="56" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3111</text>
-<rect x="1234" y="851" width="264" height="296" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
-<text x="1366.0" y="999.0" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="56" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3108</text>
-<rect x="1234" y="1961" width="264" height="310" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
-<text x="1366.0" y="2085.0" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="50" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3116</text>
-<text x="1366.0" y="2153.0" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="40" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">MBA</text>
-<rect x="1589" y="850" width="258" height="297" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
-<text x="1718.0" y="998.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="56" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3107</text>
-<rect x="1589" y="1153" width="259" height="291" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
-<text x="1718.5" y="1298.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="56" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3109</text>
-<rect x="1234" y="1656" width="264" height="299" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
-<text x="1366.0" y="1774.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="50" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3114</text>
-<text x="1366.0" y="1842.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="40" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">MBA</text>
-<rect x="209" y="2089" width="414" height="185" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
-<text x="416.0" y="2150.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="50" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3102</text>
-<text x="416.0" y="2218.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="40" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">监控室</text>
-<rect x="1234" y="1153" width="264" height="287" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
-<text x="1366.0" y="1265.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="50" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3110</text>
-<text x="1366.0" y="1333.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="40" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">MBA</text>
-<rect x="209" y="2280" width="413" height="185" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
-<text x="415.5" y="2341.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="50" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3101</text>
-<text x="415.5" y="2409.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="40" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">试卷分发室</text>
-<rect x="1234" y="1445" width="264" height="202" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
-<text x="1366.0" y="1546.0" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="56" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3112</text>
-<g stroke="#1c1c1e" stroke-width="5" fill="none"><rect x="231.0" y="2479.0" width="160.0" height="160.0" fill="#ffffff"/><line x1="253.9" y1="2484.0" x2="253.9" y2="2634.0"/><line x1="276.7" y1="2484.0" x2="276.7" y2="2634.0"/><line x1="299.6" y1="2484.0" x2="299.6" y2="2634.0"/><line x1="322.4" y1="2484.0" x2="322.4" y2="2634.0"/><line x1="345.3" y1="2484.0" x2="345.3" y2="2634.0"/><line x1="368.1" y1="2484.0" x2="368.1" y2="2634.0"/></g>
-<g stroke="#1c1c1e" stroke-width="5" fill="none"><rect x="1666.0" y="2287.0" width="160.0" height="160.0" fill="#ffffff"/><line x1="1688.9" y1="2292.0" x2="1688.9" y2="2442.0"/><line x1="1711.7" y1="2292.0" x2="1711.7" y2="2442.0"/><line x1="1734.6" y1="2292.0" x2="1734.6" y2="2442.0"/><line x1="1757.4" y1="2292.0" x2="1757.4" y2="2442.0"/><line x1="1780.3" y1="2292.0" x2="1780.3" y2="2442.0"/><line x1="1803.1" y1="2292.0" x2="1803.1" y2="2442.0"/></g>
-<path d="M 973.5 2823.0 L 1028.5 2753.0 L 1083.5 2823.0" fill="none" stroke="#1c1c1e" stroke-width="9" stroke-linejoin="miter"/>
-<text x="1028.5" y="2898.0" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="44" font-weight="bold" fill="#1c1c1e" text-anchor="middle" dominant-baseline="central">主出入口</text>
-<text x="1028.5" y="452.0" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="40" font-weight="bold" fill="#1c1c1e" text-anchor="middle" dominant-baseline="central">出入口</text>
+<polygon points="1643,273 1643,599 1803,599 1803,695 1804,695 1804,2504 1803,2504 1803,2777 1454,2777 1454,2750 735,2750 735,2762 382,2762 382,2504 297,2504 297,1535 382,1535 382,1308 237,1308 237,599 424,599 424,489 753,489 753,680 982,680 982,273" fill="#f2f3f5" stroke="#1c1c1e" stroke-width="8" stroke-linejoin="miter"/>
+<polygon points="753,959 1202,959 1202,2328 753,2328" fill="#ffffff" stroke="#1c1c1e" stroke-width="6"/>
+<rect x="237" y="1311" width="412" height="235" fill="#ffffff" stroke="#1c1c1e" stroke-width="6"/>
+<text x="443.0" y="1369.8" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="32" font-weight="bold" fill="#1c1c1e" text-anchor="middle" dominant-baseline="central">女洗手间</text>
+<text x="443.0" y="1487.2" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="32" font-weight="bold" fill="#1c1c1e" text-anchor="middle" dominant-baseline="central">男洗手间</text>
+<rect x="1552" y="1538" width="252" height="208" fill="#ffffff" stroke="#1c1c1e" stroke-width="6"/>
+<text x="1678.0" y="1642.0" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="32" font-weight="bold" fill="#1c1c1e" text-anchor="middle" dominant-baseline="central">交流室</text>
+<rect x="1552" y="317" width="252" height="641" fill="#ffffff" stroke="#1c1c1e" stroke-width="6"/>
+<text x="1678.0" y="423.8" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="32" font-weight="bold" fill="#1c1c1e" text-anchor="middle" dominant-baseline="central">女洗手间</text>
+<text x="1678.0" y="637.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="32" font-weight="bold" fill="#1c1c1e" text-anchor="middle" dominant-baseline="central">男洗手间</text>
+<text x="1678.0" y="851.2" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="32" font-weight="bold" fill="#1c1c1e" text-anchor="middle" dominant-baseline="central">教师休息室</text>
+<rect x="237" y="599" width="412" height="353" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
+<text x="443.0" y="775.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="56" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3106</text>
+<rect x="237" y="959" width="412" height="349" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
+<text x="443.0" y="1133.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="56" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3105</text>
+<rect x="300" y="1549" width="349" height="294" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
+<text x="474.5" y="1665.0" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="50" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3104</text>
+<text x="474.5" y="1733.0" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="40" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">MBA</text>
+<rect x="300" y="1851" width="349" height="271" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
+<text x="474.5" y="1955.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="50" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3103</text>
+<text x="474.5" y="2023.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="40" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">MBA</text>
+<rect x="1202" y="960" width="252" height="301" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
+<text x="1328.0" y="1110.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="56" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3108</text>
+<rect x="1552" y="964" width="252" height="296" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
+<text x="1678.0" y="1112.0" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="56" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3107</text>
+<rect x="1552" y="1749" width="251" height="285" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
+<text x="1677.5" y="1891.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="56" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3111</text>
+<rect x="1552" y="2042" width="251" height="278" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
+<text x="1677.5" y="2181.0" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="56" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3113</text>
+<rect x="1202" y="2042" width="251" height="291" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
+<text x="1327.5" y="2156.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="50" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3116</text>
+<text x="1327.5" y="2224.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="40" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">MBA</text>
+<rect x="1552" y="1268" width="252" height="267" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
+<text x="1678.0" y="1401.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="56" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3109</text>
+<rect x="1202" y="1757" width="251" height="277" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
+<text x="1327.5" y="1864.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="50" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3114</text>
+<text x="1327.5" y="1932.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="40" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">MBA</text>
+<rect x="1202" y="1268" width="251" height="268" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
+<text x="1327.5" y="1371.0" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="50" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3110</text>
+<text x="1327.5" y="1439.0" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="40" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">MBA</text>
+<rect x="299" y="2130" width="350" height="191" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
+<text x="474.0" y="2194.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="50" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3102</text>
+<text x="474.0" y="2262.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="40" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">监控室</text>
+<rect x="297" y="2328" width="352" height="176" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
+<text x="473.0" y="2385.0" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="50" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3101</text>
+<text x="473.0" y="2453.0" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="40" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">试卷分发室</text>
+<rect x="1202" y="1543" width="251" height="207" fill="#1f6faf" stroke="#1c1c1e" stroke-width="6"/>
+<text x="1327.5" y="1646.5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="56" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">M3112</text>
+<g stroke="#1c1c1e" stroke-width="5" fill="none"><rect x="259.0" y="2518.0" width="160.0" height="160.0" fill="#ffffff"/><line x1="281.9" y1="2523.0" x2="281.9" y2="2673.0"/><line x1="304.7" y1="2523.0" x2="304.7" y2="2673.0"/><line x1="327.6" y1="2523.0" x2="327.6" y2="2673.0"/><line x1="350.4" y1="2523.0" x2="350.4" y2="2673.0"/><line x1="373.3" y1="2523.0" x2="373.3" y2="2673.0"/><line x1="396.1" y1="2523.0" x2="396.1" y2="2673.0"/></g>
+<g stroke="#1c1c1e" stroke-width="5" fill="none"><rect x="1622.0" y="2334.0" width="160.0" height="160.0" fill="#ffffff"/><line x1="1644.9" y1="2339.0" x2="1644.9" y2="2489.0"/><line x1="1667.7" y1="2339.0" x2="1667.7" y2="2489.0"/><line x1="1690.6" y1="2339.0" x2="1690.6" y2="2489.0"/><line x1="1713.4" y1="2339.0" x2="1713.4" y2="2489.0"/><line x1="1736.3" y1="2339.0" x2="1736.3" y2="2489.0"/><line x1="1759.1" y1="2339.0" x2="1759.1" y2="2489.0"/></g>
+<path d="M 965.5 2877.0 L 1020.5 2807.0 L 1075.5 2877.0" fill="none" stroke="#1c1c1e" stroke-width="9" stroke-linejoin="miter"/>
+<text x="1020.5" y="2952.0" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="44" font-weight="bold" fill="#1c1c1e" text-anchor="middle" dominant-baseline="central">主出入口</text>
+<text x="1020.5" y="313.0" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="40" font-weight="bold" fill="#1c1c1e" text-anchor="middle" dominant-baseline="central">出入口</text>
 <g fill="none" stroke="#1c1c1e" stroke-width="5"><circle cx="300.0" cy="205.0" r="118.0"/><circle cx="300.0" cy="205.0" r="87.3"/></g><path d="M 410.9 205.0 L 330.0 235.0 L 300.0 315.9 L 270.0 235.0 L 189.1 205.0 L 270.0 175.0 L 300.0 94.1 L 330.0 175.0 Z" fill="#1c1c1e"/><circle cx="300.0" cy="205.0" r="15.3" fill="#ffffff"/><text x="300.0" y="43.0" font-family="Georgia, 'Times New Roman', serif" font-size="59" font-weight="bold" fill="#1c1c1e" text-anchor="middle" dominant-baseline="central">W</text><text x="466.0" y="205.0" font-family="Georgia, 'Times New Roman', serif" font-size="59" font-weight="bold" fill="#1c1c1e" text-anchor="middle" dominant-baseline="central">N</text><text x="300.0" y="367.0" font-family="Georgia, 'Times New Roman', serif" font-size="59" font-weight="bold" fill="#1c1c1e" text-anchor="middle" dominant-baseline="central">E</text><text x="134.0" y="205.0" font-family="Georgia, 'Times New Roman', serif" font-size="59" font-weight="bold" fill="#1c1c1e" text-anchor="middle" dominant-baseline="central">S</text>
 <rect x="880" y="55" width="300" height="190" rx="46" fill="#3b2010"/>
 <text x="1030.0" y="154.0" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="118" font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">1F</text>
