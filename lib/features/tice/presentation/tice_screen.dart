@@ -398,6 +398,32 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
     );
   }
 
+  /// 某一学年在四次里的那一条（不在四次里 → null，例如年度条翻到第五年）。
+  TiceScoreRun? _runOfYear(int year) {
+    for (final run in _overall.runs) {
+      if (run.year == year) return run;
+    }
+    return null;
+  }
+
+  /// 分项卡表头那行小字：学年总分 + 它是怎么算出来的。
+  ///
+  /// 总分 = **当前有成绩的项**按权重归一（分母只算这些项的权重之和），
+  /// 所以缺测/没填的项不会把总分拖低 —— 用户 2026-11-09 拍板的口径。
+  String _runSummaryText(TiceScoreRun run) {
+    final value = run.effective;
+    if (value == null) return '总分 — · 这一学年还没有成绩';
+    final head = '总分 ${value.toStringAsFixed(1)}';
+    final total = TiceScoreRun.itemCount;
+    if (run.hasEstimate) {
+      return '$head · 估分，按已填 ${run.scoredItems}/$total 项折算';
+    }
+    if (!run.isComplete) {
+      return '$head · 缺 ${run.missingItems} 项，按已测 ${run.scoredItems}/$total 项折算';
+    }
+    return '$head · 实测';
+  }
+
   static String _yearLabel(int year) => '$year-${year + 1}';
 
   @override
@@ -669,6 +695,8 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
         const SizedBox(height: 10),
         Text(
           '点任意一行可估分 · 分项卡右上角「标准表」是自绘的国标完整表\n'
+          '学年总分 = 当前有成绩的项按权重归一（如只出了 2 项，分母就是这 2 项的权重之和），'
+          '缺测的项不会把总分拖低\n'
           '数据来源：赛康精益体测平台 · '
           '单项得分与分段按《国家学生体质健康标准（2014 年修订）》大学表\n'
           '耐力跑男生 1000 米、女生 800 米；末项男生为引体向上、女生为仰卧起坐'
@@ -781,13 +809,15 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
     );
   }
 
-  /// 第四次只估了几项时的说明 —— 别让人把「按 1 项折算出来的分」当成结论。
+  /// 第四次没测齐时的说明 —— 别让人把「按几项折算出来的分」当成最终结论。
   String _partialHint(TiceOverall overall) {
     final fourth = overall.fourth;
-    if (fourth == null || !fourth.usesProjection) return '';
-    final total = TiceItemKind.values.length;
+    if (fourth == null || fourth.effective == null) return '';
+    final total = TiceScoreRun.itemCount;
     if (fourth.scoredItems >= total) return '';
-    return ' · 第四次按已估 ${fourth.scoredItems}/$total 项折算';
+    return fourth.hasEstimate
+        ? ' · 第四次按已估 ${fourth.scoredItems}/$total 项折算'
+        : ' · 第四次按已测 ${fourth.scoredItems}/$total 项折算';
   }
 
   Widget _thresholdChip(bool passed, bool hasValue) {
@@ -946,6 +976,7 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
     final scheme = Theme.of(context).colorScheme;
     final rows = _itemRows(_year);
     final unknown = _unknownItems(_year);
+    final run = _runOfYear(_year);
     return _card(
       scheme,
       padding: EdgeInsets.zero,
@@ -955,7 +986,26 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
             padding: const EdgeInsets.fromLTRB(16, 12, 12, 4),
             child: Row(
               children: [
-                Expanded(child: _buildSectionTitle('${_yearLabel(_year)} 学年分项')),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _buildSectionTitle('${_yearLabel(_year)} 学年分项'),
+                      if (run != null) ...[
+                        const SizedBox(height: 2),
+                        // 学年总分 + 它是怎么来的（缺项时按已有项权重归一）
+                        Text(
+                          _runSummaryText(run),
+                          key: const Key('ticeYearTotalLine'),
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
                 // 国标完整表入口（自绘，不是图片）
                 TextButton.icon(
                   key: const Key('ticeStandardTableEntry'),

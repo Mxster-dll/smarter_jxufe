@@ -8,7 +8,14 @@
 ///
 /// 「第四学年」= 入学年 + 学制 − 1（四年制 → 大四那年；学制取不到时按 4 年算），
 /// 前三个学年 = 入学后第 1 / 2 / 3 学年。
+///
+/// **单学年总分不是「七项固定权重、缺的项算 0」**（用户 2026-11-09：
+/// 「不是固定比例计算最终成绩，而是当前成绩的加权，例如 a 0.15、b 0.25、c 0.6，
+/// 只出了 a、b 时应该算 a×0.15/0.4 + b×0.25/0.4，而不是 a×0.15 + b×0.25」）
+/// —— 分母只算**当前有成绩的项**的权重之和，见 [TiceScoreRun.usesProjection]。
 library;
+
+import 'tice_standard.dart';
 
 /// 毕业总评的及格线（< 50 分不发毕业证）。
 const double ticeOverallPassLine = 50;
@@ -45,9 +52,25 @@ class TiceScoreRun {
 
   bool get hasEstimate => estimatedItems > 0;
 
-  /// 有估分就按估分算（用户要的是「如果这样考会怎样」），否则用官方总分。
+  /// 一学年应有几项（7）。
+  static int get itemCount => TiceItemKind.values.length;
+
+  /// 这一学年七项都拿到分了没有。
+  bool get isComplete => scoredItems >= itemCount;
+
+  /// 还差几项（0 = 齐了）。
+  int get missingItems => itemCount - scoredItems;
+
+  /// 用哪个分参与总评。
+  ///
+  /// 1. 有估分 → 按估分（`projectedTotal` 本来就是「当前有成绩的项归一」）；
+  /// 2. 没有官方总分 → 按当前项归一（当年还没出成绩、只估了几项）；
+  /// 3. 官方总分是按**七项固定权重**算的（缺测的项按 0 计入）→ **只有七项都测了
+  ///    才认它**；少一项就按当前有成绩的项归一，否则总分会被缺测项拖低
+  ///    （用户 2026-11-09 拍板：`a×0.15/0.4 + b×0.25/0.4`，不是 `a×0.15 + b×0.25`）。
   bool get usesProjection =>
-      projectedTotal != null && (estimatedItems > 0 || actualTotal == null);
+      projectedTotal != null &&
+      (estimatedItems > 0 || actualTotal == null || !isComplete);
 
   /// 参与总评的那一个分数。
   double? get effective => usesProjection ? projectedTotal : actualTotal;
@@ -55,8 +78,18 @@ class TiceScoreRun {
   /// 界面上标在分数后面的来源小字。
   String get sourceLabel {
     if (effective == null) return '未测';
-    return usesProjection ? '估分' : '实测';
+    if (!usesProjection) return '实测';
+    return estimatedItems > 0 ? '估分' : '折算';
   }
+
+  /// 折算说明（只在「有实测分、但缺项导致按当前项归一」时给）。
+  String? get partialHint {
+    if (!usesProjection || !isPartial) return null;
+    return '按已测 $scoredItems/$itemCount 项折算';
+  }
+
+  /// 有实测分但没测齐。
+  bool get isPartial => hasActual && !isComplete;
 
   /// 半估分状态：既有实测数据、又被用户改过预想分数。
   bool get isMixed => usesProjection && hasActual;

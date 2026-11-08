@@ -332,6 +332,66 @@ void main() {
     test('一项都没有 → null', () {
       expect(ticeWeightedTotal(const {}), isNull);
     });
+
+    test('用户 2026-11-09 的例子：只出 a、b 时按这两项的权重归一', () {
+      // 口径：(80×0.15 + 70×0.25) / 0.4 = 73.75；
+      // 不是 80×0.15 + 70×0.25 = 29.5，也不是把缺项按 0 补齐。
+      const a = 80.0, b = 70.0;
+      const normalized = (a * 0.15 + b * 0.25) / (0.15 + 0.25);
+      expect(normalized, closeTo(73.75, 1e-9));
+      expect(normalized, isNot(closeTo(a * 0.15 + b * 0.25, 1e-9)));
+
+      // 换成表里真实的权重（BMI 15 + 50 米 20）：分母 35 而不是 100
+      final partial = {TiceItemKind.bmi: a, TiceItemKind.sprint50: b};
+      expect(ticeWeightedTotal(partial), closeTo(74.2857, 1e-4));
+    });
+  });
+
+  group('学年总分：缺项时按已有项归一（用户 2026-11-09）', () {
+    test('七项齐了才认官方 totalScore（它可能含附加分）', () {
+      final run = TiceScoreRun(
+        year: 2025,
+        actualTotal: 101.5,
+        projectedTotal: 98,
+        scoredItems: 7,
+      );
+      expect(run.isComplete, isTrue);
+      expect(run.usesProjection, isFalse);
+      expect(run.effective, 101.5);
+      expect(run.sourceLabel, '实测');
+      expect(run.partialHint, isNull);
+    });
+
+    test('只测了 5 项 → 用 5 项归一的加权分，不用官方那个「缺项算 0」的总分', () {
+      final run = TiceScoreRun(
+        year: 2025,
+        actualTotal: 60, // 平台按七项固定权重、缺的两项算 0
+        projectedTotal: 82.6, // 五项归一
+        scoredItems: 5,
+      );
+      expect(run.isComplete, isFalse);
+      expect(run.usesProjection, isTrue);
+      expect(run.effective, 82.6);
+      expect(run.sourceLabel, '折算');
+      expect(run.partialHint, '按已测 5/7 项折算');
+      expect(run.missingItems, 2);
+      expect(run.isMixed, isTrue);
+    });
+
+    test('有估分 → 按估分走（不再看官方总分），标签仍是「估分」', () {
+      final run = TiceScoreRun(
+        year: 2025,
+        actualTotal: 60,
+        projectedTotal: 88,
+        scoredItems: 7,
+        estimatedItems: 1,
+      );
+      expect(run.usesProjection, isTrue);
+      expect(run.effective, 88);
+      expect(run.sourceLabel, '估分');
+      // 七项齐了但动过估分 → 不需要「折算」提示
+      expect(run.partialHint, isNull);
+    });
   });
 
   group('总评成绩（前三次平均 × 50% + 第四次 × 50%）', () {
