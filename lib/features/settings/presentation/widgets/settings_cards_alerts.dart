@@ -318,7 +318,7 @@ class _SettingsAlertsCardState extends ConsumerState<SettingsAlertsCard> {
             ),
             subtitle: Text(
               '国家学生体质健康测试的**学年总评**（分数 / 等级）有变化就提醒，'
-              '分项单项变了不单独提醒。体测服务只在 6:00–21:00 提供查询，'
+              '分项单项变了不单独提醒。体测服务只在 9:00–21:00 提供查询，'
               '时段外那一趟只记账不判定。',
               style: TextStyle(
                 fontSize: 12.5,

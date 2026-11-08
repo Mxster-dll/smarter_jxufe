@@ -277,7 +277,7 @@ AlertCheckResult runAlertCheck({
   } else if (ticeReading == null) {
     ticeStatus = '本次没取到体测成绩（网络失败），下一趟再试';
   } else if (ticeReading.isNotice) {
-    // 服务端只在查询时段提供成绩（用户 2026-11-09 更正为 6:00–21:00）：
+    // 服务端只在查询时段提供成绩（用户 2026-11-09 拍板为 9:00–21:00）：
     // 时段外**只写状态行，账本一个字节都不动** —— 把「没查到」当成「没变化」是错的。
     ticeStatus = '体测服务本次不提供查询：${ticeReading.message}（本次不判定）';
   } else if (ticeReading.kind == TiceReadingKind.noRecord) {

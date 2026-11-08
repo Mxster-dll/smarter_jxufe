@@ -438,7 +438,7 @@ void main() {
         gradeNames: null,
         tice: const TiceReading(
           kind: TiceReadingKind.notice,
-          message: '允许学校学生成绩查询的时间为:6:00:00~21:00:00。',
+          message: '允许学校学生成绩查询的时间为:9:00:00~21:00:00。',
         ),
         now: _t0,
       );

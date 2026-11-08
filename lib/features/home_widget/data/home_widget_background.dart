@@ -344,7 +344,7 @@ Future<GradeSnapshot?> _refreshGradeSnapshot(Map<String, Object?> auth) async {
 ///
 /// - 学号 = 快照里的登录账号：用户 2026-11-09「体测用的就是登录账号的学号」；
 /// - 学年窗口 = 入学年起四个学年（`ticeQueryYears`，会裁掉还没发生的学年）；
-/// - 服务端只在查询时段（6:00–21:00）提供成绩，**时段外返回纯文本提示** →
+/// - 服务端只在查询时段（9:00–21:00）提供成绩，**时段外返回纯文本提示** →
 ///   这里原样交给领域层，由它写「本次不判定」并**不动账本**（时段文案不硬编码）。
 Future<TiceReading?> _refreshTice(Map<String, Object?> auth) async {
   final stuNum = (auth['username'] as String?)?.trim() ?? '';
