@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 
 import 'package:smarter_jxufe/core/navigation/navigator_key.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_screen.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/presentation/volunteer_hours_screen.dart';
 import 'package:smarter_jxufe/features/electricity/presentation/electricity_screen.dart';
 import 'package:smarter_jxufe/features/home_widget/data/home_widget_bridge.dart';
 import 'package:smarter_jxufe/features/ims/menu/domain/ims_tab.dart';
 import 'package:smarter_jxufe/features/ims/splash/presentation/ims_splash_screen.dart';
 import 'package:smarter_jxufe/features/net_fee/presentation/net_fee_screen.dart';
+import 'package:smarter_jxufe/features/tice/presentation/tice_screen.dart';
 
 /// 「点桌面小组件 / 点学习通通知 → 打开 App 对应页面」的路由处理。
 ///
@@ -17,8 +19,9 @@ import 'package:smarter_jxufe/features/net_fee/presentation/net_fee_screen.dart'
 /// ⚠ **三个原生来源共用这一份路由表**：桌面小组件（`MetricWidgetRenderer` 写入
 /// `dashboard` / `electricity` / `grades`）、学习通通知（`NoticePushBridge` 写入
 /// `chaoxing`）、通知与预警（`AlertsBridge.postNotice` 写入
-/// `electricity` / `netfee` / `grades`）。新增路由值必须同时改这里与对应的原生
-/// 写入点，否则点了没反应（未知路由是静默 no-op，不会报错）。
+/// `electricity` / `netfee` / `grades` / `tice` / `volunteer` —— 映射的唯一出处是
+/// `alertRouteOf`）。新增路由值必须同时改这里与对应的原生写入点，
+/// 否则点了没反应（未知路由是静默 no-op，不会报错）。
 class HomeWidgetLauncher {
   HomeWidgetLauncher._();
 
@@ -33,6 +36,10 @@ class HomeWidgetLauncher {
       'chaoxing' => const ChaoxingScreen(),
       // 网费预警点开 → 校园网页（余额 / 计费周期 / 充值都在那一页）。
       'netfee' => const NetFeeScreen(),
+      // 体测预警点开 → 体测页（总评 / 各学年 / 估分都在那一页）。
+      'tice' => const TiceScreen(),
+      // 志愿时长预警点开 → 志愿活动时长统计页。
+      'volunteer' => const VolunteerHoursScreen(),
       // 仪表盘小组件点开就是首页（冷启动本来就落在首页，热启动只需把 App 唤到前台）。
       'dashboard' => null,
       _ => null,

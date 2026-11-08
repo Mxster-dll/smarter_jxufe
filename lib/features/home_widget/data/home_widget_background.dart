@@ -7,12 +7,18 @@ import 'package:smarter_jxufe/core/network/device_profile_repository.dart';
 import 'package:smarter_jxufe/core/network/dio_factory.dart';
 import 'package:smarter_jxufe/features/alerts/data/alert_codec.dart';
 import 'package:smarter_jxufe/features/alerts/data/alerts_bridge.dart';
+import 'package:smarter_jxufe/features/alerts/data/tice_reading_mapper.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_check.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_prefs.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_state.dart';
 import 'package:smarter_jxufe/features/alerts/domain/electricity_alert.dart';
+import 'package:smarter_jxufe/features/alerts/domain/grade_score_alert.dart';
 import 'package:smarter_jxufe/features/alerts/domain/net_fee_alert.dart';
+import 'package:smarter_jxufe/features/alerts/domain/rank_alert.dart';
+import 'package:smarter_jxufe/features/alerts/domain/tice_alert.dart';
 import 'package:smarter_jxufe/features/auth/data/datasources/auth_remote_datasource.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/data/datasource/ssp_auth_remote_datasource.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/data/datasource/volunteer_hours_remote_datasource.dart';
 import 'package:smarter_jxufe/features/home_widget/data/home_widget_bridge.dart';
 import 'package:smarter_jxufe/features/home_widget/data/home_widget_exception.dart';
 import 'package:smarter_jxufe/features/home_widget/domain/home_widget_snapshot.dart';
@@ -25,6 +31,7 @@ import 'package:smarter_jxufe/features/ims/grades/domain/grades_query_params.dar
 import 'package:smarter_jxufe/features/ims/grades/domain/time_limit.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/weighted_grade.dart';
 import 'package:smarter_jxufe/features/network_service/data/datasources/network_service_remote_datasource.dart';
+import 'package:smarter_jxufe/features/tice/data/tice_remote_datasource.dart';
 
 /// 后台刷新入口实现（真正的入口点在 `lib/main.dart` 的 `homeWidgetBackgroundMain`，
 /// 因为 Flutter 只在 root library 里解析命名入口点）。
@@ -43,6 +50,10 @@ import 'package:smarter_jxufe/features/network_service/data/datasources/network_
 /// 2026-10-11 起**它还兼职「通知与预警」的检查**（电费 / 网费 / 出成绩了，
 /// 见 `docs/agents/51-…md`）：三类预警的取数链路与小组件刷新**本来就是同一条**
 /// （电费与加权成绩已经在这里刷），所以预警搭这趟 16 分钟的后台任务，不另立排程。
+///
+/// 2026-11-09 追加四条（成绩分数 / 排名 / 体测 / 志愿）：排名复用上面那趟加权成绩
+/// （**不额外发请求**），成绩分数复用同一次成绩 HTML，体测零鉴权（只要学号），
+/// 志愿时长用一次综合管理平台的 CAS 换证（只用已有 TGC，**不新增凭据镜像**）。
 @pragma('vm:entry-point')
 Future<void> runHomeWidgetBackground() async {
   debugPrint('[home_widget] 后台入口 homeWidgetBackgroundMain 已启动');
@@ -85,10 +96,30 @@ Future<void> refreshWidgetsInBackground() async {
   // 网费：**只在开了网费预警时取**（一趟 3 个请求，不给所有人白花这笔钱）。
   final netFee = prefs.netFeeEnabled ? await _refreshNetFee(auth) : null;
 
-  // 成绩逐门比对：**只在开了成绩通知时取**（避免每 16 分钟白拉一次成绩 HTML）。
-  final courseNames = prefs.gradeEnabled
-      ? await _refreshCourseNames(auth)
+  // 成绩（课程名 + 分数）：**只在开了「出成绩了 / 分数变了」时取**
+  // （避免每 16 分钟白拉一次成绩 HTML）。
+  final gradeSnapshot = (prefs.gradeEnabled || prefs.gradeScoreEnabled)
+      ? await _refreshGradeSnapshot(auth)
       : null;
+
+  // 体测：零鉴权（只要学号），但服务端只在查询时段提供成绩。
+  final tice = prefs.ticeEnabled ? await _refreshTice(auth) : null;
+
+  // 志愿时长：要重走一次综合管理平台的 CAS 换证（3~4 个请求），只在开关打开时取。
+  final volunteer = prefs.volunteerEnabled
+      ? await _refreshVolunteerHours(auth)
+      : null;
+
+  // 排名与「加权成绩」同源：上面那趟 `_refreshGrades` 已经拿到了名次，
+  // 这里只做转译 —— **不为排名多打一个请求**（别人分数变了名次也会动，
+  // 我们每趟都读到的本来就是最新名次）。
+  final rank = grade == null
+      ? null
+      : WeightedRankReading(
+          classRank: grade.classRank,
+          majorRank: grade.majorRank,
+          gradeRank: grade.gradeRank,
+        );
 
   if (prefs.anyEnabled) {
     await _runAlerts(
@@ -97,7 +128,10 @@ Future<void> refreshWidgetsInBackground() async {
       roomId: roomId,
       electricity: electricity,
       netFee: netFee,
-      courseNames: courseNames,
+      gradeSnapshot: gradeSnapshot,
+      rank: rank,
+      tice: tice,
+      volunteerHours: volunteer,
     );
   }
 
@@ -127,7 +161,10 @@ Future<void> _runAlerts({
   required int roomId,
   required ({String balance, String unit, String roomNo})? electricity,
   required NetFeeReading? netFee,
-  required List<String>? courseNames,
+  required GradeSnapshot? gradeSnapshot,
+  required WeightedRankReading? rank,
+  required TiceReading? tice,
+  required double? volunteerHours,
 }) async {
   try {
     final raw = await AlertsBridge.readState();
@@ -155,7 +192,11 @@ Future<void> _runAlerts({
       state: aligned,
       electricity: reading,
       netFee: netFee,
-      gradeNames: courseNames,
+      gradeNames: gradeSnapshot?.names,
+      gradeScores: gradeSnapshot?.scores,
+      rank: rank,
+      tice: tice,
+      volunteerHours: volunteerHours,
       now: DateTime.now(),
     );
 
@@ -164,7 +205,7 @@ Future<void> _runAlerts({
         id: n.id,
         title: n.title,
         body: n.body,
-        route: _alertRouteOf(n.id),
+        route: n.route,
       );
     }
     await AlertsBridge.writeState(encodeAlertState(result.state));
@@ -176,13 +217,6 @@ Future<void> _runAlerts({
     // 预警坏了不许影响小组件刷新（它在同一个后台 isolate 里）。
     debugPrint('[alerts] 后台检查失败: $e');
   }
-}
-
-/// 点预警通知跳到哪一页（取值与 `HomeWidgetLauncher.openRoute` 的 switch 一致）。
-String _alertRouteOf(int id) {
-  if (id == alertElectricityNotifyId) return 'electricity';
-  if (id == alertNetFeeNotifyId) return 'netfee';
-  return 'grades';
 }
 
 // ---------- 电费 ----------
@@ -269,13 +303,13 @@ Future<WeightedGrade?> _refreshGrades(Map<String, Object?> auth) async {
   }
 }
 
-/// 取**逐门课程名**（「出成绩了」的判据 = 课程集合的差，不是加权分差）。
+/// 取**逐门课程名 + 分数**（一次 HTML 同时供给「出成绩了」与「分数变了」）。
 ///
 /// ⚠ 与 `_fetchWeightedGrade` 共用同一条教务会话链路（`_withImsSession`：
 /// 快照里的 JSESSIONID → 失效则用 TGC 静默续期一次），**不另起一条换证链**。
 /// 取不到（没镜像入学年 / 会话拿不到 / 网络失败）返回 null —— 调用方会把
-/// 「没取到」如实写进状态行，**绝不当成「没有新增」**。
-Future<List<String>?> _refreshCourseNames(Map<String, Object?> auth) async {
+/// 「没取到」如实写进状态行，**绝不当成「没有新增」「没有变化」**。
+Future<GradeSnapshot?> _refreshGradeSnapshot(Map<String, Object?> auth) async {
   final enrollYear = (auth['enrollYear'] as String?)?.trim() ?? '';
   if (enrollYear.isEmpty) {
     debugPrint('[alerts] 快照里没有入学年份，本次不检查成绩');
@@ -294,9 +328,89 @@ Future<List<String>?> _refreshCourseNames(Map<String, Object?> auth) async {
     );
     final parsed = GradesHtmlParser().parseHtml(html);
     debugPrint('[alerts] 成绩逐门比对：拿到 ${parsed.grades.length} 门');
-    return [for (final grade in parsed.grades) grade.courseName];
+    return GradeSnapshot(
+      names: [for (final grade in parsed.grades) grade.courseName],
+      scores: {for (final grade in parsed.grades) grade.courseName: grade.score},
+    );
   } catch (e) {
     debugPrint('[alerts] 成绩取数失败: $e');
+    return null;
+  }
+}
+
+// ---------- 体测 ----------
+
+/// 取体测学年总评（赛康精益，**零鉴权**：只要学号 + 学年）。
+///
+/// - 学号 = 快照里的登录账号：用户 2026-11-09「体测用的就是登录账号的学号」；
+/// - 学年窗口 = 入学年起四个学年（`ticeQueryYears`，会裁掉还没发生的学年）；
+/// - 服务端只在查询时段（6:00–21:00）提供成绩，**时段外返回纯文本提示** →
+///   这里原样交给领域层，由它写「本次不判定」并**不动账本**（时段文案不硬编码）。
+Future<TiceReading?> _refreshTice(Map<String, Object?> auth) async {
+  final stuNum = (auth['username'] as String?)?.trim() ?? '';
+  if (stuNum.isEmpty) {
+    debugPrint('[alerts] 快照里没有学号，本次不检查体测');
+    return null;
+  }
+  final enrollYear = int.tryParse(
+    (auth['enrollYear'] as String?)?.trim() ?? '',
+  );
+  try {
+    final years = ticeQueryYears(
+      enrollYear: enrollYear,
+      now: DateTime.now().year,
+    );
+    final results = await TiceRemoteDataSource().queryYears(stuNum, years);
+    final reading = ticeReadingFromResults(results);
+    debugPrint(
+      '[alerts] 体测取数：kind=${reading.kind.name} '
+      '学年=${reading.years.length} 提示=${reading.message.isEmpty ? '—' : reading.message}',
+    );
+    return reading;
+  } catch (e) {
+    debugPrint('[alerts] 体测取数失败: $e');
+    return null;
+  }
+}
+
+// ---------- 志愿时长 ----------
+
+/// 取**累计认定志愿时长**（综合管理平台「学生活动时长统计」列表求和）。
+///
+/// ⚠ 后台不碰 Hive，**读不到 App 缓存的那份 SSP 会话**，所以这里重走一次
+/// CAS 换证：`/sso/login.html`（拿匿名 JSESSIONID + CAS 地址）→ 用快照里的
+/// TGC 跟随重定向拿回调 → 激活会话 → 拉列表。
+/// 纯 HTTP、**不需要镜像任何新凭据**（只用已有的 TGC）。
+///
+/// 列表页本身就有 `recognizedHours`（每行的认定时长），所以**只要 1 个数据请求**；
+/// 活动日期要另外下《认定登记表》Word 原件，预警用不上它（累计口径不看日期）。
+Future<double?> _refreshVolunteerHours(Map<String, Object?> auth) async {
+  final tgc = (auth['tgc'] as String?)?.trim() ?? '';
+  if (tgc.isEmpty) {
+    debugPrint('[alerts] 快照里没有 TGC，无法换综合管理平台会话（本次不检查志愿时长）');
+    return null;
+  }
+  try {
+    final ssp = SspAuthRemoteDataSource(_sspDio());
+    final entry = await ssp.fetchSsoLoginEntry();
+    final callbackUrl = await AuthRemoteDataSource(
+      _casDio(),
+    ).getCasRedirectUrl(tgc, entry.casLoginUrl);
+    final sessionId = await ssp.activateSession(
+      callbackUrl: callbackUrl,
+      jsessionId: entry.jsessionId,
+    );
+    final rows = await VolunteerHoursRemoteDataSource(
+      _sspDio(),
+    ).fetchVolunteerActivities(sessionId: sessionId);
+    var total = 0.0;
+    for (final row in rows) {
+      total += row.hours;
+    }
+    debugPrint('[alerts] 志愿时长取数：${rows.length} 条活动 · 累计 $total 小时');
+    return total;
+  } catch (e) {
+    debugPrint('[alerts] 志愿时长取数失败: $e');
     return null;
   }
 }
@@ -518,6 +632,26 @@ Dio _casDio() => createAppDio(
   connectTimeout: const Duration(seconds: 10),
   receiveTimeout: const Duration(seconds: 20),
   userAgent: const DeviceProfileRepository().userAgent,
+);
+
+/// 综合管理平台（ssp）侧 Dio：只给「志愿时长」预警用。
+///
+/// ⚠ 与 App 侧 `sspDioProvider` **参数逐条相同**（同一个 base、同样的接受头、
+/// 不跟随重定向 —— 换证那两步要靠 `Location` 头）。后台 isolate 用不了 Riverpod，
+/// 所以在这里自己建一份；**别在这里加 Cookie 默认头**（会话由调用方显式传）。
+Dio _sspDio() => createAppDio(
+  baseUrl: 'http://ssp.jxufe.edu.cn',
+  connectTimeout: const Duration(seconds: 15),
+  receiveTimeout: const Duration(seconds: 30),
+  followRedirects: false,
+  userAgent: const DeviceProfileRepository().userAgent,
+  headers: {
+    'Accept':
+        'text/html,application/xhtml+xml,application/xml;q=0.9,'
+        'image/avif,image/webp,image/apng,*/*;q=0.8,'
+        'application/signed-exchange;v=b3;q=0.7',
+    'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8,en-GB;q=0.7,en-US;q=0.6',
+  },
 );
 
 /// 读取已有快照：失败时若桌面已有可用数据（state=ok）则保留，

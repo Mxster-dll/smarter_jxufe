@@ -25,8 +25,9 @@ import io.flutter.plugin.common.MethodChannel
  *
  * Dart → 原生：
  * - `readPrefs` / `writePrefs`：预警偏好（电费模式 / 阈值 / 网费提前天数 / 手动到期日 /
- *   三个开关）的**运行期镜像** —— 真身在 Dart 侧 Hive `alertsPrefs`；
- * - `readState` / `writeState`：预警账本（余量历史 + 已提醒标记 + 成绩课程集合）JSON；
+ *   七个开关）的**运行期镜像** —— 真身在 Dart 侧 Hive `alertsPrefs`；
+ * - `readState` / `writeState`：预警账本（余量历史 + 已提醒标记 + 成绩课程 / 分数 /
+ *   排名 / 体测 / 志愿四份账本）JSON；
  * - `postNotice{id, title, body, route}`：**原生发一条系统通知**（本桥的核心）；
  * - `requestCheckNow`：排一次性的后台检查（设置页「立即检查一次」）。
  *
@@ -59,7 +60,7 @@ class AlertsBridge(
         const val CHANNEL_ID = "alerts"
 
         private const val CHANNEL_NAME = "通知与预警"
-        private const val CHANNEL_DESC = "电费余量、校园网计费周期、出成绩了的提醒"
+        private const val CHANNEL_DESC = "电费余量、校园网计费周期、出成绩了、成绩分数变更、排名、体测与志愿时长的提醒"
 
         private const val TAG = "AlertsBridge"
 

@@ -1,8 +1,10 @@
 /// 「通知与预警」卡（设置页最后一节）。
 ///
-/// 口径出处 = `docs/待办细化-2026-10-11.md` ⑦（用户 2026-10-11 拍板）：
+/// 口径出处 = `docs/待办细化-2026-10-11.md` ⑦（用户 2026-10-11 拍板）+
+/// 2026-11-09 追加的四条（成绩分数 / 排名 / 体测 / 志愿，见 §51.14）：
 /// 电费四种模式（默认 a、阈值 20 度、时间阈值 2 天）/ 网费「距计费周期截止 ≤ N 天」
-/// （一级取数 = `account.expireAt`，二级兜底 = 手动设置的到期日）/ 出成绩了。
+/// （一级取数 = `account.expireAt`，二级兜底 = 手动设置的到期日）/ 出成绩了 /
+/// 成绩分数更新 / 排名更新 / 体测成绩更新 / 志愿时长更新。
 /// 全文见 `docs/agents/51-四类通知与预警.md`。
 ///
 /// ⚠ 卡里**不许判平台**（`dart:io` 那套）：门控下沉在 `AlertsSync` 与运行期
@@ -232,6 +234,140 @@ class _SettingsAlertsCardState extends ConsumerState<SettingsAlertsCard> {
 
           Divider(height: 1, thickness: 1, color: AppColors.stroke(context)),
 
+          // ---------- 成绩分数更新（已出成绩的课，分数变了） ----------
+          SwitchListTile(
+            key: const Key('alertsGradeScoreSwitch'),
+            value: prefs.gradeScoreEnabled,
+            onChanged: (next) => _save(
+              context,
+              prefs.copyWith(gradeScoreEnabled: next),
+              next ? '已开启「成绩分数更新」' : '已关闭「成绩分数更新」',
+            ),
+            contentPadding: const EdgeInsets.fromLTRB(16, 8, 12, 4),
+            secondary: _iconBox(context, accent, Icons.edit_note_outlined),
+            title: const Text(
+              '成绩分数更新',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text(
+              '已经出过成绩的课**分数变了**也提醒（成绩更正 / 重修刷分转正 / '
+              '老师改分）。与上面「出成绩了」分工：那条管新出与撤回。'
+              '同一门课原地更新，不刷屏。',
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.3,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          _detail(
+            context,
+            enabled: prefs.gradeScoreEnabled,
+            children: [_status(context, '分数', state.gradeScoreStatus)],
+          ),
+
+          Divider(height: 1, thickness: 1, color: AppColors.stroke(context)),
+
+          // ---------- 排名更新（加权成绩的班级 / 专业 / 年级） ----------
+          SwitchListTile(
+            key: const Key('alertsRankSwitch'),
+            value: prefs.rankEnabled,
+            onChanged: (next) => _save(
+              context,
+              prefs.copyWith(rankEnabled: next),
+              next ? '已开启「排名更新」' : '已关闭「排名更新」',
+            ),
+            contentPadding: const EdgeInsets.fromLTRB(16, 8, 12, 4),
+            secondary: _iconBox(context, accent, Icons.leaderboard_outlined),
+            title: const Text(
+              '排名更新',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text(
+              '教务加权成绩的**班级 / 专业 / 年级**名次变了就提醒。'
+              '你的分数没变、但别人的成绩变了导致名次变动，也会提醒。',
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.3,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          _detail(
+            context,
+            enabled: prefs.rankEnabled,
+            children: [_status(context, '排名', state.rankStatus)],
+          ),
+
+          Divider(height: 1, thickness: 1, color: AppColors.stroke(context)),
+
+          // ---------- 体测成绩更新（学年总评） ----------
+          SwitchListTile(
+            key: const Key('alertsTiceSwitch'),
+            value: prefs.ticeEnabled,
+            onChanged: (next) => _save(
+              context,
+              prefs.copyWith(ticeEnabled: next),
+              next ? '已开启「体测成绩更新」' : '已关闭「体测成绩更新」',
+            ),
+            contentPadding: const EdgeInsets.fromLTRB(16, 8, 12, 4),
+            secondary: _iconBox(context, accent, Icons.directions_run_outlined),
+            title: const Text(
+              '体测成绩更新',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text(
+              '国家学生体质健康测试的**学年总评**（分数 / 等级）有变化就提醒，'
+              '分项单项变了不单独提醒。体测服务只在 6:00–21:00 提供查询，'
+              '时段外那一趟只记账不判定。',
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.3,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          _detail(
+            context,
+            enabled: prefs.ticeEnabled,
+            children: [_status(context, '体测', state.ticeStatus)],
+          ),
+
+          Divider(height: 1, thickness: 1, color: AppColors.stroke(context)),
+
+          // ---------- 志愿时长更新（累计认定） ----------
+          SwitchListTile(
+            key: const Key('alertsVolunteerSwitch'),
+            value: prefs.volunteerEnabled,
+            onChanged: (next) => _save(
+              context,
+              prefs.copyWith(volunteerEnabled: next),
+              next ? '已开启「志愿时长更新」' : '已关闭「志愿时长更新」',
+            ),
+            contentPadding: const EdgeInsets.fromLTRB(16, 8, 12, 4),
+            secondary: _iconBox(context, accent, Icons.volunteer_activism_outlined),
+            title: const Text(
+              '志愿时长更新',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text(
+              '综合管理平台认定的**累计志愿时长**变了就提醒'
+              '（按活动列表的认定时长求和，不看活动日期）。',
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.3,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          _detail(
+            context,
+            enabled: prefs.volunteerEnabled,
+            children: [_status(context, '志愿', state.volunteerStatus)],
+          ),
+
+          Divider(height: 1, thickness: 1, color: AppColors.stroke(context)),
+
           // ---------- 动作与状态 ----------
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
@@ -274,7 +410,9 @@ class _SettingsAlertsCardState extends ConsumerState<SettingsAlertsCard> {
                         '关掉 App 也可能检查；实际触发时间由系统省电策略决定。\n'
                         '· 电费接口免鉴权，后台直接读你绑定的宿舍；网费 / 成绩要凭据，'
                         '平台标识（GUID）与入学年会镜像一份到后台那份快照里'
-                        '（用户 2026-10-11 拍板的例外，见 §51）。'
+                        '（用户 2026-10-11 拍板的例外，见 §51）。\n'
+                        '· 体测只要学号（登录账号就是体测学号）；志愿时长会用一次'
+                        '综合管理平台的单点登录换证（手机端不需要多存任何凭据）。'
                   : '· 桌面端**只在 App 运行期间**能检查（纯客户端没有服务端推送），'
                         '关掉 App 就收不到。\n'
                         '· 检查周期约 16 分钟，与手机端那趟同频；桌面通知走托盘气泡。',
@@ -395,7 +533,7 @@ class _SettingsAlertsCardState extends ConsumerState<SettingsAlertsCard> {
     bool background,
   ) {
     if (!prefs.anyEnabled) {
-      return '三个开关都关着 —— 打开后会在${background ? '后台' : '本应用运行期间'}定时检查。';
+      return '开关都关着 —— 打开后会在${background ? '后台' : '本应用运行期间'}定时检查。';
     }
     final last = state.lastCheckAt;
     final where = background ? '后台' : '本应用运行期间';

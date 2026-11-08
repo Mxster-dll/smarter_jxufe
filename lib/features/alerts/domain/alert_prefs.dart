@@ -1,6 +1,7 @@
-/// 「通知与预警」的用户偏好（电费 / 网费 / 出成绩了）。
+/// 「通知与预警」的用户偏好（电费 / 网费 / 出成绩了 / 成绩分数 / 排名 / 体测 / 志愿）。
 ///
-/// 口径出处 = `docs/待办细化-2026-10-11.md` ⑦（用户 2026-10-11 拍板）：
+/// 口径出处 = `docs/待办细化-2026-10-11.md` ⑦（用户 2026-10-11 拍板）+
+/// 2026-11-09 追加的四条（成绩分数变化 / 加权排名 / 体测成绩 / 志愿时长）：
 /// - 电费允许**四种模式**（a 阈值 / b 按日均算时间 / c 或 / d 与），默认 a；
 /// - 阈值默认 **20 度**、时间阈值默认 **2 天**（用户原话「时间阈值默认 2 天」）；
 /// - 网费预警 = 「距计费周期截止 ≤ N 天」，一级取数 = `account.expireAt`，
@@ -102,6 +103,40 @@ const int alertNetFeeNotifyId = alertNotifyIdBase + 1;
 /// 「发送测试通知」用的固定 id（不碰账本）。
 const int alertTestNotifyId = alertNotifyIdBase + 2;
 
+// ---------- 2026-11-09 追加的四条（成绩分数 / 排名 / 体测 / 志愿） ----------
+
+/// 体测成绩更新的固定通知 id（多学年的变化并进同一条，重复提醒时原地更新）。
+const int alertTiceNotifyId = 977000;
+
+/// 加权排名（班级 / 专业 / 年级）更新的固定通知 id。
+const int alertRankNotifyId = 977001;
+
+/// 志愿时长更新的固定通知 id。
+const int alertVolunteerNotifyId = 977002;
+
+/// 成绩**分数**变更的汇总 id（单门仍走 `gradeAlertNotifyId` 那段区间，
+/// 与「出成绩了」共用同一门课的同一条通知）。
+const int gradeScoreOverflowNotifyId = 977003;
+
+/// 一条通知 id → 点开跳哪一页。
+///
+/// **唯一实现**：Android 后台那趟（`home_widget_background.dart` 的 `_alertRouteOf`
+/// 转发到这里）、桌面端托盘气泡、以及设置页说明都看这一份 —— 从前这条映射在后台
+/// 那趟里只有三行 `if`，加一类通知就得记得改两处。
+///
+/// 取值与 `HomeWidgetLauncher.openRoute` 的 switch 一致：
+/// `electricity` / `netfee` / `grades` / `tice` / `volunteer` / `dashboard`。
+String alertRouteOf(int id) {
+  if (id == alertTiceNotifyId) return 'tice';
+  if (id == alertVolunteerNotifyId) return 'volunteer';
+  if (id == alertElectricityNotifyId) return 'electricity';
+  if (id == alertNetFeeNotifyId) return 'netfee';
+  // 测试通知只把 App 拉到前台（它不对应任何一页的数据）。
+  if (id == alertTestNotifyId) return 'dashboard';
+  // 成绩（出成绩了 / 分数变了 / 两条汇总）与排名都落在成绩页。
+  return 'grades';
+}
+
 // 成绩变更的通知 id 区间在 `lib/shared/domain/grade_change_text.dart`
 // （`gradeAlertNotifyIdBase` = 972000）—— 它必须被「共享层的通知服务」看见，
 // 所以不能住在这里（那会让 shared 反过来 import feature）。
@@ -123,6 +158,10 @@ class AlertPrefs {
     this.netFeeDays = alertNetFeeDefaultDays,
     this.netFeeManualExpireOn,
     this.gradeEnabled = false,
+    this.gradeScoreEnabled = false,
+    this.rankEnabled = false,
+    this.ticeEnabled = false,
+    this.volunteerEnabled = false,
   });
 
   /// 电费预警总开关。**默认关**：它要用户先绑定宿舍才有意义。
@@ -147,11 +186,33 @@ class AlertPrefs {
   /// 只在「一级取数」失效时才用（⑦ 的二级兜底），界面必须标明这是手动值。
   final DateTime? netFeeManualExpireOn;
 
-  /// 「出成绩了」总开关。**默认关**。
+  /// 「出成绩了」总开关（课程集合多一门 / 少一门）。**默认关**。
   final bool gradeEnabled;
 
-  /// 三大预警里有任何一个开着 → 后台那趟要真的干活。
-  bool get anyEnabled => electricityEnabled || netFeeEnabled || gradeEnabled;
+  /// 「成绩分数更新」总开关（已出成绩的课分数变了）。**默认关**。
+  ///
+  /// 与 [gradeEnabled] 分开：前者管「新出 / 撤回」，后者管「分变了」
+  /// （成绩更正 / 重修刷分转正），用户 2026-11-09 拍板要两条分开。
+  final bool gradeScoreEnabled;
+
+  /// 「排名更新」总开关（加权成绩的班级 / 专业 / 年级）。**默认关**。
+  final bool rankEnabled;
+
+  /// 「体测成绩更新」总开关（学年总评分数 / 等级）。**默认关**。
+  final bool ticeEnabled;
+
+  /// 「志愿时长更新」总开关（累计认定时长）。**默认关**。
+  final bool volunteerEnabled;
+
+  /// 七条预警里有任何一个开着 → 后台那趟要真的干活。
+  bool get anyEnabled =>
+      electricityEnabled ||
+      netFeeEnabled ||
+      gradeEnabled ||
+      gradeScoreEnabled ||
+      rankEnabled ||
+      ticeEnabled ||
+      volunteerEnabled;
 
   /// 夹紧后的阈值（脏存档不许把阈值拖成负数 / 天文数字）。
   double get safeElectricityThreshold =>
@@ -181,6 +242,10 @@ class AlertPrefs {
     DateTime? netFeeManualExpireOn,
     bool clearManualExpire = false,
     bool? gradeEnabled,
+    bool? gradeScoreEnabled,
+    bool? rankEnabled,
+    bool? ticeEnabled,
+    bool? volunteerEnabled,
   }) => AlertPrefs(
     electricityEnabled: electricityEnabled ?? this.electricityEnabled,
     electricityMode: electricityMode ?? this.electricityMode,
@@ -193,6 +258,10 @@ class AlertPrefs {
         ? null
         : (netFeeManualExpireOn ?? this.netFeeManualExpireOn),
     gradeEnabled: gradeEnabled ?? this.gradeEnabled,
+    gradeScoreEnabled: gradeScoreEnabled ?? this.gradeScoreEnabled,
+    rankEnabled: rankEnabled ?? this.rankEnabled,
+    ticeEnabled: ticeEnabled ?? this.ticeEnabled,
+    volunteerEnabled: volunteerEnabled ?? this.volunteerEnabled,
   );
 
   Map<String, dynamic> toJson() => {
@@ -204,6 +273,10 @@ class AlertPrefs {
     'netFeeDays': safeNetFeeDays,
     'netFeeManualExpireOn': alertDateKey(safeManualExpireOn),
     'gradeEnabled': gradeEnabled,
+    'gradeScoreEnabled': gradeScoreEnabled,
+    'rankEnabled': rankEnabled,
+    'ticeEnabled': ticeEnabled,
+    'volunteerEnabled': volunteerEnabled,
   };
 
   /// 容错解析：脏字段各自回落默认值（旧数据不该让页面崩）。
@@ -226,6 +299,10 @@ class AlertPrefs {
           : alertNetFeeDefaultDays,
       netFeeManualExpireOn: alertParseDateKey(json['netFeeManualExpireOn']),
       gradeEnabled: json['gradeEnabled'] == true,
+      gradeScoreEnabled: json['gradeScoreEnabled'] == true,
+      rankEnabled: json['rankEnabled'] == true,
+      ticeEnabled: json['ticeEnabled'] == true,
+      volunteerEnabled: json['volunteerEnabled'] == true,
     );
   }
 
@@ -239,7 +316,11 @@ class AlertPrefs {
       other.netFeeEnabled == netFeeEnabled &&
       other.safeNetFeeDays == safeNetFeeDays &&
       other.safeManualExpireOn == safeManualExpireOn &&
-      other.gradeEnabled == gradeEnabled;
+      other.gradeEnabled == gradeEnabled &&
+      other.gradeScoreEnabled == gradeScoreEnabled &&
+      other.rankEnabled == rankEnabled &&
+      other.ticeEnabled == ticeEnabled &&
+      other.volunteerEnabled == volunteerEnabled;
 
   @override
   int get hashCode => Object.hash(
@@ -251,6 +332,10 @@ class AlertPrefs {
     safeNetFeeDays,
     safeManualExpireOn,
     gradeEnabled,
+    gradeScoreEnabled,
+    rankEnabled,
+    ticeEnabled,
+    volunteerEnabled,
   );
 
   @override
@@ -258,7 +343,8 @@ class AlertPrefs {
       'AlertPrefs(电费=$electricityEnabled/${electricityMode.key}/'
       '$safeElectricityThreshold度/$safeElectricityDaysThreshold天, '
       '网费=$netFeeEnabled/$safeNetFeeDays天/手动=${alertDateKey(safeManualExpireOn)}, '
-      '成绩=$gradeEnabled)';
+      '成绩=$gradeEnabled, 分数=$gradeScoreEnabled, 排名=$rankEnabled, '
+      '体测=$ticeEnabled, 志愿=$volunteerEnabled)';
 }
 
 // ---------- 日期小工具（全模块共用一份，别再各写一套） ----------

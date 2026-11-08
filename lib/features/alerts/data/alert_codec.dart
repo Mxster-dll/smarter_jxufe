@@ -20,7 +20,7 @@ String encodeAlertPrefs(AlertPrefs prefs) => jsonEncode(prefs.toJson());
 /// 账本 → JSON。
 String encodeAlertState(AlertState state) => jsonEncode(state.toJson());
 
-/// JSON → 偏好（空串 / 坏串 / 非对象一律回落**默认值 = 三个开关全关**）。
+/// JSON → 偏好（空串 / 坏串 / 非对象一律回落**默认值 = 七类开关全关**）。
 AlertPrefs decodeAlertPrefs(String raw) {
   final map = _decodeMap(raw, '偏好镜像');
   return map == null ? const AlertPrefs() : AlertPrefs.fromJson(map);

@@ -48,11 +48,25 @@ class AlertState {
     this.netFeeAlertedFor = '',
     this.gradeNames = const [],
     this.gradeSeeded = false,
+    this.gradeScores = const {},
+    this.gradeScoreSeeded = false,
+    this.rankClass = 0,
+    this.rankMajor = 0,
+    this.rankGrade = 0,
+    this.rankSeeded = false,
+    this.ticeSignatures = const {},
+    this.ticeSeeded = false,
+    this.volunteerTotal,
+    this.volunteerSeeded = false,
     this.lastCheckAt,
     this.lastResult = '',
     this.electricityStatus = '',
     this.netFeeStatus = '',
     this.gradeStatus = '',
+    this.gradeScoreStatus = '',
+    this.rankStatus = '',
+    this.ticeStatus = '',
+    this.volunteerStatus = '',
   });
 
   /// 账本归属的账号（学号）：换了账号整份重置。
@@ -80,19 +94,55 @@ class AlertState {
   /// 是否已经「播种」过：**首轮只记账、一条都不推**（⑦ 拍板，同 §46 口径）。
   final bool gradeSeeded;
 
+  /// 成绩**分数**账本 = 上一次看到的「课程名 → 分数」（含空串 = 还没录分）。
+  ///
+  /// 与 [gradeNames] 分开两份：一份管「新出 / 撤回」，一份管「分变了」
+  /// （用户 2026-11-09 拍板要两条通知）。
+  final Map<String, String> gradeScores;
+
+  /// 分数账本是否播种过（与 [gradeSeeded] **不同步**：两个开关可能先后打开）。
+  final bool gradeScoreSeeded;
+
+  /// 加权排名账本：上一次看到的班级 / 专业 / 年级名次（`0` = 未上榜）。
+  final int rankClass;
+  final int rankMajor;
+  final int rankGrade;
+
+  /// 排名账本是否播种过。
+  final bool rankSeeded;
+
+  /// 体测账本 = 学年（字符串，如 `'2025'`）→ 签名（`'78.5|良好'`）。
+  ///
+  /// 用「签名」而不是整个对象：账本只需要「跟上次一样不一样」，
+  /// 而 JSON 里一个短字符串比嵌套对象抗脏存档得多。
+  final Map<String, String> ticeSignatures;
+
+  /// 体测账本是否播种过。
+  final bool ticeSeeded;
+
+  /// 志愿时长账本 = 上一次看到的**累计认定时长**（小时）。
+  final double? volunteerTotal;
+
+  /// 志愿账本是否播种过。
+  final bool volunteerSeeded;
+
   /// 上一次真的检查完的时刻。
   final DateTime? lastCheckAt;
 
   /// 上一次的结果文案（设置页状态行，**不含任何凭据**）。
   final String lastResult;
 
-  /// 三类各自的**状态行**（上一次检查的判据与结果，设置页逐行显示）。
+  /// 七类各自的**状态行**（上一次检查的判据与结果，设置页逐行显示）。
   ///
   /// 存在账本里而不是页面现算：页面拿不到「后台那趟看到的余量与日均」
   /// （那是另一个 isolate 的取数结果），照实回显比在页面上猜一个数字诚实。
   final String electricityStatus;
   final String netFeeStatus;
   final String gradeStatus;
+  final String gradeScoreStatus;
+  final String rankStatus;
+  final String ticeStatus;
+  final String volunteerStatus;
 
   AlertState copyWith({
     String? account,
@@ -101,11 +151,25 @@ class AlertState {
     String? netFeeAlertedFor,
     List<String>? gradeNames,
     bool? gradeSeeded,
+    Map<String, String>? gradeScores,
+    bool? gradeScoreSeeded,
+    int? rankClass,
+    int? rankMajor,
+    int? rankGrade,
+    bool? rankSeeded,
+    Map<String, String>? ticeSignatures,
+    bool? ticeSeeded,
+    double? volunteerTotal,
+    bool? volunteerSeeded,
     DateTime? lastCheckAt,
     String? lastResult,
     String? electricityStatus,
     String? netFeeStatus,
     String? gradeStatus,
+    String? gradeScoreStatus,
+    String? rankStatus,
+    String? ticeStatus,
+    String? volunteerStatus,
   }) => AlertState(
     account: account ?? this.account,
     electricitySamples: electricitySamples ?? this.electricitySamples,
@@ -113,11 +177,25 @@ class AlertState {
     netFeeAlertedFor: netFeeAlertedFor ?? this.netFeeAlertedFor,
     gradeNames: gradeNames ?? this.gradeNames,
     gradeSeeded: gradeSeeded ?? this.gradeSeeded,
+    gradeScores: gradeScores ?? this.gradeScores,
+    gradeScoreSeeded: gradeScoreSeeded ?? this.gradeScoreSeeded,
+    rankClass: rankClass ?? this.rankClass,
+    rankMajor: rankMajor ?? this.rankMajor,
+    rankGrade: rankGrade ?? this.rankGrade,
+    rankSeeded: rankSeeded ?? this.rankSeeded,
+    ticeSignatures: ticeSignatures ?? this.ticeSignatures,
+    ticeSeeded: ticeSeeded ?? this.ticeSeeded,
+    volunteerTotal: volunteerTotal ?? this.volunteerTotal,
+    volunteerSeeded: volunteerSeeded ?? this.volunteerSeeded,
     lastCheckAt: lastCheckAt ?? this.lastCheckAt,
     lastResult: lastResult ?? this.lastResult,
     electricityStatus: electricityStatus ?? this.electricityStatus,
     netFeeStatus: netFeeStatus ?? this.netFeeStatus,
     gradeStatus: gradeStatus ?? this.gradeStatus,
+    gradeScoreStatus: gradeScoreStatus ?? this.gradeScoreStatus,
+    rankStatus: rankStatus ?? this.rankStatus,
+    ticeStatus: ticeStatus ?? this.ticeStatus,
+    volunteerStatus: volunteerStatus ?? this.volunteerStatus,
   );
 
   Map<String, dynamic> toJson() => {
@@ -129,11 +207,25 @@ class AlertState {
     'netFeeAlertedFor': netFeeAlertedFor,
     'gradeNames': gradeNames,
     'gradeSeeded': gradeSeeded,
+    'gradeScores': gradeScores,
+    'gradeScoreSeeded': gradeScoreSeeded,
+    'rankClass': rankClass,
+    'rankMajor': rankMajor,
+    'rankGrade': rankGrade,
+    'rankSeeded': rankSeeded,
+    'ticeSignatures': ticeSignatures,
+    'ticeSeeded': ticeSeeded,
+    'volunteerTotal': volunteerTotal,
+    'volunteerSeeded': volunteerSeeded,
     'lastCheckAt': lastCheckAt?.toIso8601String(),
     'lastResult': lastResult,
     'electricityStatus': electricityStatus,
     'netFeeStatus': netFeeStatus,
     'gradeStatus': gradeStatus,
+    'gradeScoreStatus': gradeScoreStatus,
+    'rankStatus': rankStatus,
+    'ticeStatus': ticeStatus,
+    'volunteerStatus': volunteerStatus,
   };
 
   /// 容错解析：每个字段各坏各的，互不牵连。
@@ -162,6 +254,7 @@ class AlertState {
       }
     }
 
+    final rawVolunteer = json['volunteerTotal'];
     return AlertState(
       account: json['account']?.toString().trim() ?? '',
       electricitySamples: trimmed,
@@ -169,11 +262,27 @@ class AlertState {
       netFeeAlertedFor: json['netFeeAlertedFor']?.toString().trim() ?? '',
       gradeNames: names,
       gradeSeeded: json['gradeSeeded'] == true,
+      gradeScores: _stringMap(json['gradeScores'], max: gradeAlertNamesMax),
+      gradeScoreSeeded: json['gradeScoreSeeded'] == true,
+      rankClass: _int(json['rankClass']),
+      rankMajor: _int(json['rankMajor']),
+      rankGrade: _int(json['rankGrade']),
+      rankSeeded: json['rankSeeded'] == true,
+      ticeSignatures: _stringMap(json['ticeSignatures'], max: 16),
+      ticeSeeded: json['ticeSeeded'] == true,
+      volunteerTotal: rawVolunteer is num && rawVolunteer.toDouble().isFinite
+          ? rawVolunteer.toDouble()
+          : null,
+      volunteerSeeded: json['volunteerSeeded'] == true,
       lastCheckAt: _date(json['lastCheckAt']),
       lastResult: json['lastResult']?.toString() ?? '',
       electricityStatus: json['electricityStatus']?.toString() ?? '',
       netFeeStatus: json['netFeeStatus']?.toString() ?? '',
       gradeStatus: json['gradeStatus']?.toString() ?? '',
+      gradeScoreStatus: json['gradeScoreStatus']?.toString() ?? '',
+      rankStatus: json['rankStatus']?.toString() ?? '',
+      ticeStatus: json['ticeStatus']?.toString() ?? '',
+      volunteerStatus: json['volunteerStatus']?.toString() ?? '',
     );
   }
 
@@ -188,7 +297,33 @@ class AlertState {
       'AlertState(account=$account, 样本=${electricitySamples.length}, '
       '电费已提醒=$electricityAlerted, 网费已提醒=$netFeeAlertedFor, '
       '成绩=${gradeNames.length}门/播种=$gradeSeeded, '
+      '分数=${gradeScores.length}门/播种=$gradeScoreSeeded, '
+      '排名=$rankClass/$rankMajor/$rankGrade/播种=$rankSeeded, '
+      '体测=${ticeSignatures.length}学年/播种=$ticeSeeded, '
+      '志愿=$volunteerTotal/播种=$volunteerSeeded, '
       'last=${lastCheckAt?.toIso8601String() ?? '—'})';
+}
+
+/// 脏存档里的 `Map<String, String>`：只留 key / value 都非空、且条数有上限。
+Map<String, String> _stringMap(Object? raw, {required int max}) {
+  if (raw is! Map) return const {};
+  final out = <String, String>{};
+  for (final entry in raw.entries) {
+    final key = entry.key?.toString().trim() ?? '';
+    final value = entry.value?.toString().trim() ?? '';
+    if (key.isEmpty) continue;
+    out[key] = value;
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/// 脏存档里的非负整数（解析不出 = 0，与「未上榜」同义）。
+int _int(Object? raw) {
+  if (raw is int) return raw < 0 ? 0 : raw;
+  if (raw is num) return raw.toInt() < 0 ? 0 : raw.toInt();
+  final parsed = int.tryParse(raw?.toString().trim() ?? '');
+  return parsed == null || parsed < 0 ? 0 : parsed;
 }
 
 /// 把账本对齐到当前账号：**换了账号就整份重置**（只留账号名）。

@@ -24,7 +24,10 @@ import 'package:smarter_jxufe/features/alerts/data/providers/alerts_providers.da
 import 'package:smarter_jxufe/features/alerts/domain/alert_prefs.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_state.dart';
 import 'package:smarter_jxufe/features/alerts/domain/electricity_alert.dart';
+import 'package:smarter_jxufe/features/alerts/domain/grade_score_alert.dart';
 import 'package:smarter_jxufe/features/alerts/domain/net_fee_alert.dart';
+import 'package:smarter_jxufe/features/alerts/domain/rank_alert.dart';
+import 'package:smarter_jxufe/features/alerts/domain/tice_alert.dart';
 import 'package:smarter_jxufe/core/desktop/tray_bridge.dart';
 
 void main() {
@@ -35,6 +38,10 @@ void main() {
   late ElectricityReading? electricity;
   late NetFeeReading? netFee;
   late List<String>? gradeNames;
+  late Map<String, String> gradeScores;
+  late WeightedRankReading? rank;
+  late TiceReading? tice;
+  late double? volunteerHours;
 
   setUpAll(() async {
     tempDir = Directory.systemTemp.createTempSync('alerts_desktop');
@@ -54,6 +61,10 @@ void main() {
     electricity = null;
     netFee = null;
     gradeNames = null;
+    gradeScores = {};
+    rank = null;
+    tice = null;
+    volunteerHours = null;
     // ⚠ 账本落在同一个 Hive box 里：每个用例都要从空账本开始，否则上一个用例
     // 播下的种会让「首轮只播种」这类断言直接失真（§46 的桌面守卫踩过）。
     await Hive.box<String>(alertsPrefsBoxName).clear();
@@ -80,7 +91,16 @@ void main() {
           () async => electricity,
         ),
         alertNetFeeReaderProvider.overrideWithValue(() async => netFee),
-        alertGradeReaderProvider.overrideWithValue(() async => gradeNames),
+        alertGradeReaderProvider.overrideWithValue(
+          () async => gradeNames == null
+              ? null
+              : GradeSnapshot(names: gradeNames!, scores: gradeScores),
+        ),
+        alertRankReaderProvider.overrideWithValue(() async => rank),
+        alertTiceReaderProvider.overrideWithValue(() async => tice),
+        alertVolunteerReaderProvider.overrideWithValue(
+          () async => volunteerHours,
+        ),
       ],
     );
     addTearDown(c.dispose);
@@ -256,7 +276,10 @@ void main() {
         alertElectricityReaderProvider.overrideWithValue(() async => null),
         alertNetFeeReaderProvider.overrideWithValue(() async => null),
         alertGradeReaderProvider.overrideWithValue(
-          () async => ['B 的课程一', 'B 的课程二'],
+          () async => const GradeSnapshot(
+            names: ['B 的课程一', 'B 的课程二'],
+            scores: {'B 的课程一': '80', 'B 的课程二': '90'},
+          ),
         ),
       ],
     );

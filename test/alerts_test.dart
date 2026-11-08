@@ -856,6 +856,24 @@ void main() {
       expect(gradeAlertNotifyIdBase, 972000);
       expect(gradeAlertNotifyIdSpan, 4000);
       expect(gradeAlertOverflowNotifyId, 976000);
+      // 2026-11-09 追加的四条（体测 / 排名 / 志愿 / 分数汇总）——都不许与上面撞。
+      expect(alertTiceNotifyId, 977000);
+      expect(alertRankNotifyId, 977001);
+      expect(alertVolunteerNotifyId, 977002);
+      expect(gradeScoreOverflowNotifyId, 977003);
+      expect(
+        {alertTiceNotifyId, alertRankNotifyId, alertVolunteerNotifyId,
+              gradeScoreOverflowNotifyId}
+            .length,
+        4,
+      );
+      // 点通知跳哪一页：映射只有一处（`alertRouteOf`），且五类各有去处。
+      expect(alertRouteOf(alertTiceNotifyId), 'tice');
+      expect(alertRouteOf(alertVolunteerNotifyId), 'volunteer');
+      expect(alertRouteOf(alertElectricityNotifyId), 'electricity');
+      expect(alertRouteOf(alertNetFeeNotifyId), 'netfee');
+      expect(alertRouteOf(alertRankNotifyId), 'grades');
+      expect(alertRouteOf(gradeAlertNotifyId('高等数学')), 'grades');
       // 桌面 / 安卓那两处写死的 job id 不许被本模块占用
       final scheduler = _read(
         'android/app/src/main/kotlin/com/example/smarter_jxufe/widget/WidgetRefreshScheduler.kt',
