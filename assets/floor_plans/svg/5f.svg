@@ -1,4 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="2048" height="3818" viewBox="0 0 2048 3818">
+<svg xmlns="http://www.w3.org/2000/svg" width="49152.0mm" height="91632.0mm" viewBox="0 0 2048 3818">
+<!-- 1 drawing unit = 24.000 mm (0.6 m x 0.6 m floor tile = 25 units); sheet is 49.15 m x 91.63 m -->
 <rect width="2048" height="3818" fill="#ffffff"/>
 <polygon points="1919,921 1919,1319 1898,1319 1898,1776 1919,1776 1919,2003 1898,2003 1898,2688 1890,2688 1898,3258 1622,3258 1622,3531 1539,3531 1539,3258 1255,3258 1255,3029 1272,3029 1272,2345 1255,2345 1272,2333 1272,2003 1255,2003 1255,1776 1272,1776 1272,1319 1547,1319 1547,921" fill="#fcfcfd"/>
 <rect x="1272" y="2345" width="267" height="343" fill="#2b7cb5"/>
