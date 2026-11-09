@@ -21,13 +21,16 @@ import 'package:smarter_jxufe/design/app_page_transitions.dart';
 ///    且 `main.dart` 必须真的把转场表挂进 `ThemeData`。
 void main() {
   group('转场表', () {
-    test('桌面 / 安卓 / Fuchsia = 横向共享轴（不是 zoom）', () {
-      for (final platform in <TargetPlatform>[
-        TargetPlatform.android,
-        TargetPlatform.windows,
-        TargetPlatform.linux,
-        TargetPlatform.fuchsia,
-      ]) {
+    test('所有非 Cupertino 平台使用横向共享轴，覆盖鸿蒙新增枚举', () {
+      expect(
+        appPageTransitionsTheme.builders.keys.toSet(),
+        TargetPlatform.values.toSet(),
+        reason: '每个平台必须显式配置，否则会回退到默认 zoom',
+      );
+      for (final platform in TargetPlatform.values) {
+        if (platform == TargetPlatform.iOS || platform == TargetPlatform.macOS) {
+          continue;
+        }
         expect(
           appPageTransitionsTheme.builders[platform],
           isA<AppPageTransitionsBuilder>(),

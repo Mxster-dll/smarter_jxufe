@@ -132,14 +132,16 @@ class AppPageTransitionsBuilder extends PageTransitionsBuilder {
 ///
 /// ⚠️ 表里**不含**任何 `ZoomPageTransitionsBuilder`；`test/app_page_transitions_test.dart`
 /// 对此有守卫（这正是用户报的那个「由中心向外扩张」）。
-const PageTransitionsTheme appPageTransitionsTheme = PageTransitionsTheme(
-  builders: <TargetPlatform, PageTransitionsBuilder>{
-    TargetPlatform.android: AppPageTransitionsBuilder(),
-    TargetPlatform.fuchsia: AppPageTransitionsBuilder(),
-    TargetPlatform.linux: AppPageTransitionsBuilder(),
-    TargetPlatform.windows: AppPageTransitionsBuilder(),
-    // iOS / macOS 不回退到自定义转场：Cupertino 那条带系统回滑返回手势。
-    TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-    TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
-  },
+// 枚举全部平台，兼容 Flutter OH 增加的 ohos；缺项会回退到默认 zoom。
+// 不直接引用 TargetPlatform.ohos，以便上游 Flutter 仍能编译。
+final PageTransitionsTheme appPageTransitionsTheme = PageTransitionsTheme(
+  builders: Map<TargetPlatform, PageTransitionsBuilder>.unmodifiable({
+    for (final platform in TargetPlatform.values)
+      platform: switch (platform) {
+        // Cupertino 保留系统回滑返回手势。
+        TargetPlatform.iOS || TargetPlatform.macOS =>
+          const CupertinoPageTransitionsBuilder(),
+        _ => const AppPageTransitionsBuilder(),
+      },
+  }),
 );
