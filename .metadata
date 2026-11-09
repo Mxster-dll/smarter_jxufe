@@ -18,6 +18,9 @@ migration:
     - platform: windows
       create_revision: 3b62efc2a3da49882f43c372e0bc53daef7295a6
       base_revision: 3b62efc2a3da49882f43c372e0bc53daef7295a6
+    - platform: ohos
+      create_revision: 8320f6ded3f0bdc5409545e26dcd2596bf054203
+      base_revision: 8320f6ded3f0bdc5409545e26dcd2596bf054203
 
   # User provided section
 

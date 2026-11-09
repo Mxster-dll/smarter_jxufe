@@ -1,0 +1,27 @@
+/node_modules
+/oh_modules
+/local.properties
+# 签名材料与本机签名配置不入库。
+/signing/
+/build-profile.local.json5
+*.p12
+*.pfx
+*.cer
+*.p7b
+/.idea
+**/build
+/.hvigor
+.cxx
+/.clangd
+/.clang-format
+/.clang-tidy
+**/.test
+**/BuildProfile.ets
+**/oh-package-lock.json5
+/package.json
+/package-lock.json
+
+**/src/main/resources/rawfile/flutter_assets/
+**/libs/**/libapp.so
+**/libs/**/libflutter.so
+**/libs/**/libvmservice_snapshot.so
