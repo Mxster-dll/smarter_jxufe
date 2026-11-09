@@ -123,4 +123,42 @@ hdc -t <device-id> install <signed-hap>
 1. 目标先做自己真机安装，还是以应用市场发布为当前交付目标？这影响签名和发布验收范围。
 2. 是否有可连接的 NEXT 真机，其系统版本是什么？模拟器可验证首帧与多数页面，但外部支付应用、系统卡片及后台行为仍需目标真机。
 
-正式安装或全局配置改动前按用户约定确认。本轮只新增此评估文档，未改业务代码或依赖，未生成 HAP，未作工期保证。
+正式安装或全局配置改动前按用户约定确认。初次调研仅新增本评估；后续已生成宿主与核心移动端适配，实施状态见[鸿蒙工程说明](../../ohos/README.md)。尚未生成 HAP，未作工期保证。
+
+## 实施后补核：可固定的版本候选
+
+核查日期同为 2026-11-09。只查询远端引用及读取原始清单，没有安装工具或切换项目依赖。
+
+### Flutter OH
+
+对维护方仓库执行 `git ls-remote --tags`，确认以下正式命名标签实际存在，而非 README 占位符：
+
+| 标签 | 指向的提交 | 状态 |
+| --- | --- | --- |
+| 3.41.10-ohos-1.0.0 | 244a0e8abb3085e8675589b13e219af8c41cb7aa | 注解标签解引用后的提交 |
+| 3.41.10-ohos-1.0.1 | adaf911c35c9136a7d18fc424d714c9ec7724e60 | 建议优先验证的具体候选 |
+| 3.41.9+ohos-1.0.2 | 62357a93d653bf844f730bb1f4b7cc9e2139d14e | 另一个正式命名标签，未比较发布先后 |
+
+3.44 系列本次查询可见的标签带 canary/beta 后缀，不能仅因版本号较大就当作正式版。以上不宣称涵盖所有版本或最新版本；真正安装后还需核对 Dart、Engine 与本项目依赖解析。
+
+一手来源：[SDK 标签页](https://atomgit.com/CPF-Flutter/flutter_flutter/tags)及[候选标签原始 README](https://raw.atomgit.com/CPF-Flutter/flutter_flutter/raw/3.41.10-ohos-1.0.1/README.md)。候选 README 明确其基于上游 Flutter 3.41.9；标签名字与上游基线版本不完全相同。
+
+### 原生插件
+
+| 插件候选 | 已核实的提交 | 清单证据 |
+| --- | --- | --- |
+| path_provider 2.1.5，br_path_provider-v2.1.5_ohos 分支 | d4e49daa0acbd0bc419d58b1da27d64d44fab54b | Dart ^3.6.0、Flutter >=3.27.0，声明 ohos 默认实现 |
+| url_launcher 6.3.2，url_launcher_v6.3.2-ohos-1.0.2 标签 | f31db0d72e7a1d91dd023325a23dc2fba4b6ce4b | Dart ^3.6.0、Flutter >=3.27.0，声明 ohos 默认实现 |
+| image_picker 1.2.1，image_picker-v1.2.1-ohos-1.0.1 标签 | 1a027ce4c1739b26356fe30556c027bfad47aa94 | Dart ^3.7.0、Flutter >=3.29.0，声明 ohos 默认实现 |
+
+对应原始清单：[path_provider](https://raw.atomgit.com/CPF-Flutter/flutter_packages/raw/d4e49daa0acbd0bc419d58b1da27d64d44fab54b/packages/path_provider/path_provider/pubspec.yaml)、[url_launcher](https://raw.atomgit.com/CPF-Flutter/flutter_packages/raw/f31db0d72e7a1d91dd023325a23dc2fba4b6ce4b/packages/url_launcher/url_launcher/pubspec.yaml)、[image_picker](https://raw.atomgit.com/CPF-Flutter/flutter_packages/raw/1a027ce4c1739b26356fe30556c027bfad47aa94/packages/image_picker/image_picker/pubspec.yaml)。
+
+三个根包虽然都有适合现代 Dart 的清单，但其 `_ohos` 子包仍引用旧组织 URL 或浮动分支。实施时须验证旧地址可用性，并把子包也统一到维护方仓库的确定提交；只固定根包不能固定整个依赖图。这些候选尚未经过本项目 pub get 或 API/真机验证。
+
+特别需要避免：维护方仓库 [master 下的 url_launcher 清单](https://raw.atomgit.com/CPF-Flutter/flutter_packages/raw/master/packages/url_launcher/url_launcher/pubspec.yaml)本次返回版本 6.1.12、Dart >=2.17.0 <3.0.0，与本项目不兼容。不要把仓库归属正确等同于默认分支可用。
+
+WebView 的 [ohos 子包清单](https://raw.atomgit.com/CPF-Flutter/flutter_inappwebview/raw/br_v6.1.5_ohos/flutter_inappwebview_ohos/pubspec.yaml)确认注册了 InAppWebViewFlutterPlugin 与 OhosInAppWebViewPlatform。仍需固定整套联邦插件提交并验证 Cookie API。
+
+PDF 的 [适配仓库根工作区清单](https://raw.atomgit.com/oh-flutter/pdfrx/raw/main/pubspec.yaml)本次声明 Dart ^3.13.0；这增加了与计划 SDK 的配套风险。子包清单抓取返回 HTTP 403，因此尚不能确定子包能否脱离该工作区、其实际 SDK 下限或与当前 pdfrx 2.2.24 的 API 差异。不能据仓库介绍就把它直接接入项目。
+
+安装授权仍待用户答复；上述读取没有改变项目依赖、安装软件、使用签名账号或接入真机。
