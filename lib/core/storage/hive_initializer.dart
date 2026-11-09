@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:hive_flutter/hive_flutter.dart';
 
+import 'package:smarter_jxufe/core/platform/app_platform.dart';
 import 'package:smarter_jxufe/core/storage/data_dir.dart';
 import 'package:smarter_jxufe/core/storage/hive_adapters.dart';
 /// GUI 侧的 Hive 启动器（**只有它需要 `hive_flutter` 的 `initFlutter`**）。
@@ -42,7 +43,7 @@ class HiveInitializer {
     //
     // 正解：移动端**不传参数**，让 `Hive.initFlutter()` 用它自己的默认值
     // （`getApplicationDocumentsDirectory()` = 应用私有目录，Android 上可写）。
-    if (Platform.isAndroid || Platform.isIOS) {
+    if (isMobileAppPlatform(Platform.operatingSystem)) {
       await Hive.initFlutter();
     } else {
       // ⚠ 之所以要传**绝对**路径给 `initFlutter`：它内部是

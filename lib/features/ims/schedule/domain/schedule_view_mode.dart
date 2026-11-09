@@ -10,6 +10,7 @@
 library;
 
 import 'package:flutter/foundation.dart' show TargetPlatform;
+import 'package:smarter_jxufe/core/platform/app_platform.dart';
 
 /// 手机端排版断点：短边（或桌面窗口宽度）小于它即按手机排版。
 ///
@@ -27,7 +28,7 @@ enum ScheduleViewMode {
 
 /// 是否手机平台 —— 决定「是否按横竖屏自动选视图 / 是否显示切换按钮」。
 bool scheduleAutoViewByOrientation(TargetPlatform platform) =>
-    platform == TargetPlatform.android || platform == TargetPlatform.iOS;
+    isMobileAppPlatform(platform.name);
 
 /// 当前该用哪个视图。
 ///

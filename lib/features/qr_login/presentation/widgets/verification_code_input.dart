@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:smarter_jxufe/core/platform/app_platform.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
@@ -43,8 +43,7 @@ class VerificationCodeInputState extends State<VerificationCodeInput>
   /// 移动端软键盘桥：桌面用 [Focus] + onKeyEvent 接物理键盘；
   /// 手机没有硬件键盘，需真实 TextField 附着系统输入法，软键盘才会弹出。
   bool get _useSystemKeyboard =>
-      defaultTargetPlatform == TargetPlatform.android ||
-      defaultTargetPlatform == TargetPlatform.iOS;
+      isMobileAppPlatform(defaultTargetPlatform.name);
   final TextEditingController _hiddenCtrl = TextEditingController();
   final FocusNode _hiddenFocus = FocusNode();
   bool _ctrlDown = false;

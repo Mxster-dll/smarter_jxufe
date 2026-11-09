@@ -1,5 +1,5 @@
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:smarter_jxufe/core/platform/app_platform.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -224,8 +224,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       // 使用全局 navigatorKey 获取当前 context，避免原 widget 销毁后 context 失效。
       final qrVm = ref.read(qrLoginViewModelProvider.notifier);
       final isDesktop =
-          defaultTargetPlatform != TargetPlatform.iOS &&
-          defaultTargetPlatform != TargetPlatform.android;
+          !isMobileAppPlatform(defaultTargetPlatform.name);
       // 用**函数声明**而不是 `final f = (…) async {…}`（lint：声明比变量赋值更清楚，
       // 也免得一个 264 行闭包被当成值传来传去）。类型同 `AuthMfaHandler`。
       Future<bool> mfaHandler(String mfaState) async {
@@ -281,8 +280,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
         if (!mounted) return;
         final qrViewModel = ref.read(qrLoginViewModelProvider.notifier);
         final isDesktop =
-            Theme.of(context).platform != TargetPlatform.iOS &&
-            Theme.of(context).platform != TargetPlatform.android;
+            !isMobileAppPlatform(Theme.of(context).platform.name);
         final result = await qrViewModel.unifiedMfaVerify(
           context,
           account.cardNumber,

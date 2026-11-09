@@ -1,5 +1,5 @@
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:smarter_jxufe/core/platform/app_platform.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -86,8 +86,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       // 使用全局 navigatorKey 获取当前 context，避免原 widget 销毁后 context 失效。
       final qrVm = ref.read(qrLoginViewModelProvider.notifier);
       final isDesktop =
-          defaultTargetPlatform != TargetPlatform.iOS &&
-          defaultTargetPlatform != TargetPlatform.android;
+          !isMobileAppPlatform(defaultTargetPlatform.name);
       final mfaHandler = (String mfaState) async {
         final ctx = navigatorKey.currentContext;
         if (ctx == null) throw AuthException('无法获取当前页面上下文');
@@ -143,8 +142,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
         if (!mounted) return;
         final qrViewModel = ref.read(qrLoginViewModelProvider.notifier);
         final isDesktop =
-            Theme.of(context).platform != TargetPlatform.iOS &&
-            Theme.of(context).platform != TargetPlatform.android;
+            !isMobileAppPlatform(Theme.of(context).platform.name);
         final result = await qrViewModel.unifiedMfaVerify(
           context,
           account.cardNumber,

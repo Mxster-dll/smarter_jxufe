@@ -1,5 +1,5 @@
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:smarter_jxufe/core/platform/app_platform.dart';
 import 'package:flutter/material.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:smarter_jxufe/core/errors/failures.dart';
@@ -69,8 +69,7 @@ class LoginViewModel extends _$LoginViewModel {
       // 使用全局 navigatorKey 获取当前 context，避免原 widget 销毁后 context 失效。
       final qrVm = ref.read(qrLoginViewModelProvider.notifier);
       final isDesktop =
-          defaultTargetPlatform != TargetPlatform.iOS &&
-          defaultTargetPlatform != TargetPlatform.android;
+          !isMobileAppPlatform(defaultTargetPlatform.name);
       authRepo.onMfaRequired = (mfaState) async {
         final ctx = navigatorKey.currentContext;
         if (ctx == null) throw AuthException('无法获取当前页面上下文');
@@ -135,8 +134,7 @@ class LoginViewModel extends _$LoginViewModel {
         if (!context.mounted) return;
         final qrViewModel = ref.read(qrLoginViewModelProvider.notifier);
         final isDesktop =
-            defaultTargetPlatform != TargetPlatform.iOS &&
-            defaultTargetPlatform != TargetPlatform.android;
+            !isMobileAppPlatform(defaultTargetPlatform.name);
         final result = await qrViewModel.unifiedMfaVerify(
           context,
           account,
