@@ -474,18 +474,13 @@ void main() {
       expect(find.text('关于期中考试安排的通知'), findsOneWidget);
       expect(find.textContaining('线性代数(工)'), findsWidgets);
 
-      // 切到「课程」分类 → 我的课程与课程行走的是同一个组件
-      await tester.tap(find.text('课程'));
+      // 切到「课程」分类 → 完整课程列表直接可用，不再先看预览再点“查看全部”。
+      await tester.tap(find.text('课程').first);
       await tester.pumpAndSettle();
-      expect(find.textContaining('我的课程'), findsWidgets);
+      expect(find.byKey(const Key('chaoxingListSearch')), findsOneWidget);
       expect(find.textContaining('线性代数(工)'), findsWidgets);
-      // ⚠ 判据用「查看全部作业」而不是 `textContaining('待做作业')`：后者会命中
-      // 常驻头部的指标卡标签（指标卡在所有分类下都在）。
-      expect(
-        find.text('查看全部作业'),
-        findsNothing,
-        reason: '分类页只画这一类（作业区块整块不在）',
-      );
+      expect(find.text('查看全部作业'), findsNothing);
+      expect(find.text('查看全部课程'), findsNothing);
 
       expect(tester.takeException(), isNull);
     });
@@ -968,7 +963,7 @@ void main() {
         reason: '主页不再只是跳「全部通知」，本行就得能看全文',
       );
       expect(find.textContaining('所属课程'), findsNothing);
-      expect(find.textContaining('教务处'), findsOneWidget);
+      expect(find.text('教务处'), findsOneWidget);
 
       await tester.pageBack();
       await tester.pumpAndSettle();
@@ -1190,7 +1185,7 @@ void main() {
       await tester.tap(find.text('第二章 矩阵'));
       await tester.pumpAndSettle();
       expect(find.text('这门作业已完成'), findsOneWidget);
-      expect(find.textContaining('看不到你交了什么'), findsOneWidget);
+      expect(find.textContaining('未返回已有作答'), findsOneWidget);
       expect(find.byKey(const Key('chaoxingSubmitWorkButton')), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
@@ -1322,7 +1317,8 @@ void main() {
         await tester.pumpWidget(_app(const ChaoxingCoursesScreen(), controller));
         await tester.pumpAndSettle();
 
-        expect(find.text('无作业记录'), findsOneWidget, reason: '条数那行照旧（它是「已知条数」）');
+        expect(find.text('暂无已获取的作业记录'), findsOneWidget,
+          reason: '未扫到时不能把旧快照中的零条说成确认没有');
         expect(find.textContaining('本轮未扫到'), findsOneWidget);
 
         await tester.tap(find.textContaining('线性代数'));

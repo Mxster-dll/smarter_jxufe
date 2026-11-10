@@ -31,7 +31,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/navigation/page_auto_refresh.dart';
-import 'package:smarter_jxufe/design/breakpoints.dart';
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
+import 'package:smarter_jxufe/features/chaoxing/presentation/widgets/chaoxing_overview_links.dart';
 import 'package:smarter_jxufe/design/fluent/fluent.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_repository.dart';
@@ -86,6 +87,14 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
 
   /// 当前分类（页内分类条；默认「概览」）。
   _ChaoxingTab _tab = _ChaoxingTab.overview;
+
+  /// 只挂载用户访问过的分类，挂载后用 IndexedStack 保留其搜索与筛选状态。
+  final Set<_ChaoxingTab> _visitedTabs = {_ChaoxingTab.overview};
+
+  /// 指标卡筛选请求版本；普通分类切换不递增，因此不会重设筛选。
+  int _filterRequest = 0;
+  ChaoxingWorkFilter? _requestedWorkFilter;
+  int? _requestedNoticeFilter;
 
   @override
   void initState() {
@@ -212,155 +221,152 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
   }
 
   Widget _buildBody(ChaoxingSnapshot snapshot, bool busy, Object? error) {
-    return RefreshIndicator(
-      onRefresh: () => _refresh(force: true),
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(
-          FluentSpacing.lg,
-          FluentSpacing.md,
-          FluentSpacing.lg,
-          48,
-        ),
-        children: [
-          if (error != null) ...[
-            FluentInfoBar(
-              severity: FluentInfoSeverity.error,
-              title: '取数失败',
-              message: '$error\n下面显示的可能是上一次的数据。',
-            ),
-            const SizedBox(height: FluentSpacing.md),
-          ],
-          _buildMetrics(snapshot, busy),
-          const SizedBox(height: FluentSpacing.sm),
-          _buildStatusLine(snapshot, busy),
-          ..._buildAnomalies(snapshot),
-          const SizedBox(height: FluentSpacing.md),
-          FluentSelectorBar(
+    final overview = _tab == _ChaoxingTab.overview;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(FluentSpacing.lg, FluentSpacing.md, FluentSpacing.lg, 0),
+          child: FluentSelectorBar(
             items: _kChaoxingTabLabels,
             selectedIndex: _tab.index,
-            onChanged: (i) => setState(() => _tab = _ChaoxingTab.values[i]),
+            onChanged: (i) => _selectTab(_ChaoxingTab.values[i]),
           ),
-          const SizedBox(height: FluentSpacing.md),
-          ..._buildTabContent(snapshot, busy),
-        ],
-      ),
+        ),
+        if (!overview) Padding(
+          padding: const EdgeInsets.symmetric(horizontal: FluentSpacing.lg),
+          child: _buildStatusLine(snapshot, busy),
+        ),
+        Expanded(
+          child: overview ? RefreshIndicator(
+            onRefresh: () => _refresh(force: true),
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(FluentSpacing.lg, FluentSpacing.lg, FluentSpacing.lg, 48),
+              children: [
+                Text('学习动态', style: FluentType.title.copyWith(color: fluent(context).textPrimary)),
+                const SizedBox(height: FluentSpacing.xs),
+                Text('先处理待办，再查看课程进展', style: FluentType.body.copyWith(color: fluent(context).textSecondary)),
+                const SizedBox(height: FluentSpacing.lg),
+                ChaoxingOverviewLinks(snapshot: snapshot, now: _now,
+                  onSelected: (i) => _selectOverviewMetric(i)),
+                const SizedBox(height: FluentSpacing.md),
+                _buildStatusLine(snapshot, busy),
+                if (error != null) FluentInfoBar(
+                  severity: FluentInfoSeverity.error, title: '取数失败',
+                  message: '${friendlyErrorText(error)}\n下面显示的可能是上一次的数据。',
+                ),
+                ..._buildAnomalies(snapshot),
+                const SizedBox(height: FluentSpacing.xl),
+                ..._workSections(snapshot, busy, preview: kChaoxingPreviewWorks, withHints: true),
+                const SizedBox(height: FluentSpacing.md),
+                _signSection(snapshot, busy, preview: kChaoxingPreviewSigns),
+                const SizedBox(height: FluentSpacing.md),
+                _noticeSection(snapshot, busy, preview: kChaoxingPreviewNotices),
+              ],
+            ),
+          ) : _buildCategoryStack(),
+        ),
+      ],
     );
+  }
+  void _selectTab(_ChaoxingTab tab) {
+    if (!mounted) return;
+    setState(() {
+      _tab = tab;
+      _visitedTabs.add(tab);
+    });
   }
 
-  /// 四张指标卡：很宽 4 列（≥`extraWide`）、常规 2 列、很窄 1 列。
-  ///
-  /// ⚠ 门槛取 `extraWide`(1000) 而不是 `wide`(720)：4 列时（800 逻辑宽）单卡可用宽度
-  /// 只有 ~180，`FluentMetricCard` 的 40/600 大数字加标签会挤成一团 —— 2 列更好读。
-  Widget _buildMetrics(ChaoxingSnapshot snapshot, bool busy) {
-    final p = fluent(context);
-    final openSigns = snapshot.openSignsAt(_now).length;
-    final scanned = snapshot.courses.length - snapshot.skippedCourseKeys.length;
-    final cards = <Widget>[
-      FluentMetricCard(
-        key: const Key('chaoxingTodoCount'),
-        label: '待做作业',
-        value: '${snapshot.todoCount}',
-        description: '共 ${snapshot.works.length} 条作业记录',
-      ),
-      FluentMetricCard(
-        key: const Key('chaoxingUnreadCount'),
-        label: '未读通知',
-        value: snapshot.noticesAvailable ? '${snapshot.unreadNoticeCount}' : '—',
-        description: snapshot.noticesAvailable ? null : '通知这次没取到',
-      ),
-      FluentMetricCard(
-        key: const Key('chaoxingSignCount'),
-        // ⚠ 标签叫「签到次数」而不是「签到」：分类条里已有「签到」，
-        // 两者同名会让 `find.text('签到')` 命中两个（守卫实测）。
-        label: '签到次数',
-        value: '${snapshot.signs.length}',
-        // 两个分解数各占一个 Key（守卫按 Key 找；文案与改造前一致）。
-        // ⚠ 用 `Wrap` 而不是 `Row`：4 列布局下卡片可用宽度只有 ~180，两段文字
-        // 横排会 `RenderFlex overflowed`（实测 800 宽视口溢出 22px）。
-        footer: Wrap(
-          spacing: FluentSpacing.md,
-          children: [
-            Text(
-              '进行中 $openSigns',
-              key: const Key('chaoxingOpenSignCount'),
-              style: FluentType.caption.copyWith(color: p.textSecondary),
-            ),
-            Text(
-              '已确认未签 ${snapshot.absentSignCount}',
-              key: const Key('chaoxingAbsentSignCount'),
-              style: FluentType.caption.copyWith(color: p.textSecondary),
-            ),
-          ],
-        ),
-      ),
-      FluentMetricCard(
-        key: const Key('chaoxingCourseCount'),
-        // ⚠ 标签带「数」：分类条里已有「课程」，同名会让 `find.text('课程')` 命中两个。
-        label: '课程数',
-        value: '${snapshot.courses.length}',
-        description: snapshot.courses.isEmpty
-            ? null
-            : '只扫当下学期（$scanned/${snapshot.courses.length} 门）',
-      ),
-    ];
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        final perRow = width >= Breakpoints.extraWide
-            ? 4
-            : (width >= Breakpoints.tight ? 2 : 1);
-        final cardWidth =
-            (width - (perRow - 1) * FluentSpacing.md) / perRow;
-        return Wrap(
-          spacing: FluentSpacing.md,
-          runSpacing: FluentSpacing.md,
-          children: [
-            for (final card in cards) SizedBox(width: cardWidth, child: card),
-          ],
-        );
-      },
-    );
+  void _selectOverviewMetric(int index) {
+    switch (index) {
+      case 1:
+        _requestWorkFilter(ChaoxingWorkFilter.todo);
+      case 2:
+        _requestNoticeFilter(1);
+      default:
+        _selectTab(_ChaoxingTab.values[index]);
+    }
   }
+
+  void _requestWorkFilter(ChaoxingWorkFilter filter) {
+    setState(() {
+      _tab = _ChaoxingTab.works;
+      _visitedTabs.add(_ChaoxingTab.works);
+      _requestedWorkFilter = filter;
+      _filterRequest++;
+    });
+  }
+
+  void _requestNoticeFilter(int filter) {
+    setState(() {
+      _tab = _ChaoxingTab.notices;
+      _visitedTabs.add(_ChaoxingTab.notices);
+      _requestedNoticeFilter = filter;
+      _filterRequest++;
+    });
+  }
+
+  Widget _buildCategoryStack() => IndexedStack(
+    index: _tab.index,
+    children: [
+      const SizedBox.shrink(),
+      _visitedTabs.contains(_ChaoxingTab.works)
+          ? ChaoxingWorksScreen(
+              embedded: true,
+              filterRequest: _filterRequest,
+              requestedFilter: _requestedWorkFilter,
+            )
+          : const SizedBox.shrink(),
+      _visitedTabs.contains(_ChaoxingTab.notices)
+          ? ChaoxingNoticesScreen(
+              embedded: true,
+              filterRequest: _filterRequest,
+              requestedFilter: _requestedNoticeFilter,
+            )
+          : const SizedBox.shrink(),
+      _visitedTabs.contains(_ChaoxingTab.signs)
+          ? const ChaoxingSignsScreen(embedded: true)
+          : const SizedBox.shrink(),
+      _visitedTabs.contains(_ChaoxingTab.courses)
+          ? const ChaoxingCoursesScreen(embedded: true)
+          : const SizedBox.shrink(),
+    ],
+  );
 
   /// 一行状态：更新时刻 + 正在更新的进度（「刷新必须看得见」，§3）。
   Widget _buildStatusLine(ChaoxingSnapshot snapshot, bool busy) {
     final p = fluent(context);
     final progress = ref.watch(chaoxingProgressProvider);
+    final error = ref.watch(chaoxingControllerProvider).hasError;
     final updated = snapshot.fetchedAt;
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            busy ? (_progressText(progress) ?? '正在更新…') : '数据已更新',
-            style: FluentType.caption.copyWith(
-              fontWeight: busy ? FontWeight.w600 : null,
-              color: busy ? p.accent : p.textSecondary,
-            ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: FluentSpacing.sm),
+      child: Row(
+        children: [
+          Icon(busy ? Icons.sync : error ? Icons.warning_amber_outlined
+            : updated == null ? Icons.cloud_download_outlined : Icons.cloud_done_outlined,
+            size: 20, color: busy ? p.accent : p.textSecondary),
+          const SizedBox(width: FluentSpacing.sm),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(busy ? (_progressText(progress) ?? '正在更新…')
+              : error ? '更新失败，保留上次数据' : updated == null ? '尚未更新数据' : '数据已更新',
+              style: FluentType.caption.copyWith(color: busy ? p.accent : p.textSecondary)),
+            if (updated != null) Text('更新于 ${_hmss(updated)}',
+              style: FluentType.caption.copyWith(color: p.textTertiary)),
+            if (busy) Padding(padding: const EdgeInsets.only(top: FluentSpacing.xs),
+              child: FluentProgressBar(value: progress?.fraction ?? 0, height: 4)),
+          ])),
+          PopupMenuButton<String>(
+            tooltip: '更多操作',
+            onSelected: (value) { if (value == 'clear') unawaited(_confirmClear()); },
+            itemBuilder: (_) => [PopupMenuItem(value: 'clear', enabled: !busy,
+              child: const Text('清除本机数据'))],
+            icon: const Icon(Icons.more_horiz),
           ),
-        ),
-        if (busy) ...[
-          SizedBox(
-            width: 96,
-            child: FluentProgressBar(value: progress?.fraction ?? 0, height: 4),
-          ),
-          const SizedBox(width: FluentSpacing.md),
-        ] else if (updated != null) ...[
-          Text(
-            '更新于 ${_hmss(updated)}',
-            style: FluentType.caption.copyWith(color: p.textTertiary),
-          ),
-          const SizedBox(width: FluentSpacing.md),
         ],
-        FluentButton(
-          label: '清除本机数据',
-          dense: true,
-          onPressed: _confirmClear,
-        ),
-      ],
+      ),
     );
   }
-
   /// 「本轮没扫全」这类异常：压缩成一条 InfoBar，别埋在一行 12px 灰字里。
   List<Widget> _buildAnomalies(ChaoxingSnapshot snapshot) {
     final parts = <String>[
@@ -371,7 +377,7 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
         '${snapshot.failedSignCourseKeys.length} 门课的签到没取到',
       if (snapshot.pendingCourseKeys.isNotEmpty)
         '另有 ${snapshot.pendingCourseKeys.length} 门课本轮还没跑到',
-      if (!snapshot.noticesAvailable) '通知这次没取到（会话里没有收件箱 token）',
+      if (!snapshot.noticesAvailable) '通知这次没取到，保留上次数据',
     ];
     if (parts.isEmpty) return const [];
     return [
@@ -381,37 +387,6 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
         message: '${parts.join(' · ')}。可能因此有遗漏。',
       ),
     ];
-  }
-
-  List<Widget> _buildTabContent(ChaoxingSnapshot snapshot, bool busy) {
-    switch (_tab) {
-      case _ChaoxingTab.overview:
-        return [
-          ..._workSections(
-            snapshot,
-            busy,
-            preview: kChaoxingPreviewWorks,
-            withHints: true,
-          ),
-          const SizedBox(height: FluentSpacing.md),
-          _noticeSection(snapshot, busy, preview: kChaoxingPreviewNotices),
-          const SizedBox(height: FluentSpacing.md),
-          _signSection(snapshot, busy, preview: kChaoxingPreviewSigns),
-        ];
-      case _ChaoxingTab.works:
-        return _workSections(
-          snapshot,
-          busy,
-          preview: kChaoxingTabWorks,
-          withHints: false,
-        );
-      case _ChaoxingTab.notices:
-        return [_noticeSection(snapshot, busy, preview: kChaoxingTabNotices)];
-      case _ChaoxingTab.signs:
-        return [_signSection(snapshot, busy, preview: kChaoxingTabSigns)];
-      case _ChaoxingTab.courses:
-        return [_courseSection(snapshot, busy, preview: kChaoxingTabCourses)];
-    }
   }
 
   List<Widget> _workSections(
@@ -510,7 +485,7 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
           ChaoxingEmptyHint(
             text: snapshot.noticesAvailable
                 ? (busy ? '正在读取通知…' : '暂时没有通知')
-                : '通知暂不可用（本次会话没取到收件箱 token）',
+                : '通知暂不可用，请稍后刷新',
             icon: Icons.notifications_none,
           )
         else
@@ -572,39 +547,6 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
           for (final sign in previewSigns) _signRow(sign),
         if (snapshot.signs.length > previewSigns.length)
           _moreLine('还有 ${snapshot.signs.length - previewSigns.length} 条未显示'),
-      ],
-    );
-  }
-
-  Widget _courseSection(
-    ChaoxingSnapshot snapshot,
-    bool busy, {
-    required int preview,
-  }) {
-    final courses = snapshot.courses;
-    final byCourse = chaoxingWorksByCourse(snapshot);
-    return ChaoxingSectionCard(
-      title: '我的课程',
-      trailing: courses.isEmpty ? null : _countChip('${courses.length} 门'),
-      onSeeAll: courses.isEmpty ? null : () => _openChild(const ChaoxingCoursesScreen()),
-      seeAllLabel: '查看全部课程',
-      children: [
-        if (courses.isEmpty)
-          ChaoxingEmptyHint(
-            text: busy ? '正在读取课程…' : '没有读到课程（学习通侧可能没有本学期课程）',
-            icon: Icons.school_outlined,
-          )
-        else
-          for (final course in courses.take(preview))
-            ChaoxingCourseRow(
-              course: course,
-              workCount: byCourse[course.key]?.length ?? 0,
-              todoCount:
-                  byCourse[course.key]?.where((w) => w.status.isOpen).length ?? 0,
-              note: chaoxingCourseScanNote(snapshot, course.key),
-            ),
-        if (courses.length > preview)
-          _moreLine('还有 ${courses.length - preview} 门未显示'),
       ],
     );
   }

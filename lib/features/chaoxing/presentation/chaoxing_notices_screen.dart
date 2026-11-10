@@ -1,63 +1,87 @@
-/// 学习通 · 全部通知（二级页）。
-///
-/// 点一条通知进**独立详情页**（`openChaoxingNoticeDetail` → `chaoxing_notice_detail_screen.dart`，
-/// 2026-10-11 从弹窗改成页面；主页「通知消息」区块与「通知里的作业提醒」卡共用同一个入口）。
-/// **不做「标记已读」**：本模块是只读接入，任何写操作都得先在 AGENTS 里立案（见模块 README）。
-///
-/// 2026-10-11 起整页 Fluent（§13）：`FluentPageBackground` + 行间 `FluentDivider`，
-/// 行件本身与主页共用（`ChaoxingNoticeRow`，内部已是 `FluentTappableRow`）。
+/// 通知完整列表：本地检索、未读筛选；阅读不写入学习通已读状态。
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:smarter_jxufe/design/fluent/fluent.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_query.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_common.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_notice_detail_screen.dart';
+import 'package:smarter_jxufe/features/chaoxing/presentation/widgets/chaoxing_list_toolbar.dart';
 
-/// 全部通知页。
-class ChaoxingNoticesScreen extends ConsumerWidget {
-  const ChaoxingNoticesScreen({super.key});
+class ChaoxingNoticesScreen extends ConsumerStatefulWidget {
+  const ChaoxingNoticesScreen({super.key, this.embedded = false,
+    this.filterRequest = 0, this.requestedFilter});
+  final bool embedded;
+
+  /// 主页指标卡的筛选请求版本；普通分类切换不改变它。
+  final int filterRequest;
+  final int? requestedFilter;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ChaoxingNoticesScreen> createState() => _ChaoxingNoticesScreenState();
+}
+
+class _ChaoxingNoticesScreenState extends ConsumerState<ChaoxingNoticesScreen> {
+  String _query = '';
+  late int _filter = widget.requestedFilter ?? 0;
+
+  @override
+  void didUpdateWidget(covariant ChaoxingNoticesScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.filterRequest != widget.filterRequest &&
+        widget.requestedFilter != null) {
+      setState(() => _filter = widget.requestedFilter!);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final snapshot = ref.watch(chaoxingControllerProvider).valueOrNull;
     final now = DateTime.now();
-    final notices = snapshot?.notices ?? const [];
-    final available = snapshot?.noticesAvailable ?? true;
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('通知消息'), centerTitle: true),
-      body: FluentPageBackground(
-        maxContentWidth: 1000,
-        child: notices.isEmpty
-            ? Center(
-                child: ChaoxingEmptyHint(
-                  text: available ? '暂时没有通知' : '通知暂不可用（本次会话没取到收件箱 token）',
-                  icon: Icons.notifications_none,
-                ),
-              )
-            : ListView.separated(
-                padding: const EdgeInsets.fromLTRB(
-                  FluentSpacing.lg,
-                  FluentSpacing.sm,
-                  FluentSpacing.lg,
-                  32,
-                ),
-                itemCount: notices.length,
-                separatorBuilder: (_, _) => const FluentDivider(
-                  indent: FluentSpacing.md,
-                  endIndent: FluentSpacing.md,
-                ),
-                itemBuilder: (context, i) => ChaoxingNoticeRow(
-                  notice: notices[i],
-                  now: now,
-                  snippetLength: 120,
-                  onTap: () => openChaoxingNoticeDetail(context, notices[i]),
-                ),
-              ),
+    final all = snapshot?.notices ?? const [];
+    final notices = all.where((n) => (_filter != 1 || !n.read) &&
+      (_filter != 2 || n.top) && chaoxingMatchesQuery(_query, [n.title, n.sender, n.content])).toList();
+    final body = Column(children: [
+      ChaoxingListToolbar(
+        hint: '搜索通知、发件人或正文',
+        onChanged: (q) => setState(() => _query = q),
+        summary: '共 ${notices.length} 条通知 · 阅读后不会标记已读',
+        filters: FluentSelectorBar(
+          items: ['全部（${all.length}）', '未读（${all.where((n) => !n.read).length}）', '置顶'],
+          selectedIndex: _filter,
+          onChanged: (i) => setState(() => _filter = i),
+        ),
       ),
+      if (snapshot?.noticesAvailable == false)
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: FluentSpacing.lg),
+          child: FluentInfoBar(severity: FluentInfoSeverity.warning,
+            message: '通知这次没取到，下面保留上次的内容。'),
+        ),
+      Expanded(child: notices.isEmpty
+        ? Center(child: ChaoxingEmptyHint(
+            text: _query.trim().isNotEmpty ? '没有匹配的通知，试试其他关键词'
+              : snapshot?.noticesAvailable == false ? '通知暂不可用，请稍后刷新'
+              : snapshot?.fetchedAt == null ? '尚未读取通知，请先刷新学习通' : '暂时没有通知',
+            icon: Icons.notifications_none,
+          ))
+        : ListView.separated(
+            key: const PageStorageKey('chaoxingNoticesList'),
+            padding: const EdgeInsets.fromLTRB(FluentSpacing.lg, 0, FluentSpacing.lg, 48),
+            itemCount: notices.length,
+            separatorBuilder: (_, _) => const FluentDivider(indent: FluentSpacing.md, endIndent: FluentSpacing.md),
+            itemBuilder: (context, i) => ChaoxingNoticeRow(
+              notice: notices[i], now: now, snippetLength: 120,
+              onTap: () => openChaoxingNoticeDetail(context, notices[i]),
+            ),
+          )),
+    ]);
+    if (widget.embedded) return body;
+    return Scaffold(
+      appBar: AppBar(title: const Text('通知消息'), centerTitle: false),
+      body: FluentPageBackground(maxContentWidth: 1000, child: body),
     );
   }
 }

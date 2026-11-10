@@ -31,37 +31,54 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_common.dart';
+import 'widgets/sign_filters.dart';
 
 class ChaoxingSignsScreen extends ConsumerStatefulWidget {
-  const ChaoxingSignsScreen({super.key});
+  const ChaoxingSignsScreen({super.key, this.embedded = false});
+
+  /// 主页内嵌时由主页统一刷新，不再注册独立的自动刷新器。
+  final bool embedded;
 
   @override
   ConsumerState<ChaoxingSignsScreen> createState() => _ChaoxingSignsScreenState();
 }
 
 class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
-  late final PageAutoRefresher _autoRefresh = PageAutoRefresher(
-    onRefresh: _autoRefreshAll,
-  );
+  PageAutoRefresher? _autoRefresh;
+  String _query = '';
+  ChaoxingSignFilter _filter = ChaoxingSignFilter.all;
+  bool _fullUpdateRunning = false;
 
   DateTime _now = DateTime.now();
 
   @override
   void initState() {
     super.initState();
-    _autoRefresh.start();
+    _configureAutoRefresh();
   }
 
   @override
   void dispose() {
-    _autoRefresh.dispose();
+    _autoRefresh?.dispose();
     super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant ChaoxingSignsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.embedded != widget.embedded) _configureAutoRefresh();
+  }
+
+  void _configureAutoRefresh() {
+    _autoRefresh?.dispose();
+    _autoRefresh = widget.embedded ? null :
+        (PageAutoRefresher(onRefresh: _autoRefreshAll)..start());
   }
 
   /// 从子页面返回 / 回前台：按主页同一口径刷一次（**受 1 分钟闸门约束**，
   /// 不传 `force` —— 自动刷新要尊重风控冷却）。
   void _autoRefreshAll() {
-    if (!mounted) return;
+    if (!mounted || widget.embedded) return;
     final snapshot = ref.read(chaoxingControllerProvider).valueOrNull;
     final gate = ref.read(chaoxingRefreshGateProvider);
     if (snapshot != null && !snapshot.isEmpty && !gate.allowsAutoRefresh) {
@@ -84,6 +101,7 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
 
   /// 手动全量更新（清单 + 状态）。[allCourses] = 含往期课程。
   Future<void> _fullUpdate({required bool allCourses}) async {
+    if (_fullUpdateRunning) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -93,7 +111,7 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
           width: 380,
           child: Text(
             allCourses
-                ? '会把**全部课程**（含往期学期）的签到清单重新取一遍，再逐条补「我的状态」。\n\n'
+                ? '会把全部课程（含往期学期）的签到清单重新取一遍，再逐条补「我的状态」。\n\n'
                       '学习通有请求配额：约 60 个请求就会回验证码页（实测），'
                       '所以这次可能只完成一部分 —— 已拿到的照算，剩下的下次再补。'
                 : '会逐条打开每个签到活动的详情页来取「我的状态」（1 个活动 = 1 个请求）。\n\n'
@@ -116,10 +134,18 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
       ),
     );
     if (ok != true || !mounted) return;
-    await ref
-        .read(chaoxingControllerProvider.notifier)
-        .refreshSignsFull(allCourses: allCourses);
-    if (mounted) setState(() => _now = DateTime.now());
+    setState(() => _fullUpdateRunning = true);
+    try {
+      await ref.read(chaoxingControllerProvider.notifier)
+          .refreshSignsFull(allCourses: allCourses);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _fullUpdateRunning = false;
+          _now = DateTime.now();
+        });
+      }
+    }
   }
 
   @override
@@ -127,57 +153,88 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
     final async = ref.watch(chaoxingControllerProvider);
     final snapshot = async.valueOrNull ?? ChaoxingSnapshot.empty;
     final progress = ref.watch(chaoxingProgressProvider);
-    final busy = progress?.phase == ChaoxingPhase.signs;
-    final byCourse = snapshot.signsByCourse();
+    final busy = _fullUpdateRunning || async.isLoading || progress != null;
     final courseNames = {
       for (final c in snapshot.courses) c.courseId: c.name,
     };
 
+    final failedCourseNames = snapshot.failedSignCourseKeys
+        .map((key) => courseNames[key.split('/').first] ?? '')
+        .where((name) => name.isNotEmpty).toSet();
+    final failedCourseNote = failedCourseNames.isEmpty
+        ? '' : '受影响课程：${failedCourseNames.join('、')}。';
+    final visible = filterChaoxingSigns(
+      snapshot.signs,
+      query: _query,
+      filter: _filter,
+      now: _now,
+      courseNames: courseNames,
+    );
+    final byCourse = <String, List<ChaoxingSign>>{};
+    for (final sign in visible) {
+      byCourse.putIfAbsent(sign.courseId, () => []).add(sign);
+    }
+    final body = FluentPageBackground(
+      maxContentWidth: 1000,
+      child: ListView(
+        key: const PageStorageKey('chaoxingSignsList'),
+        padding: const EdgeInsets.fromLTRB(
+          FluentSpacing.lg, FluentSpacing.md, FluentSpacing.lg, 48,
+        ),
+        children: [
+          _buildActionsCard(snapshot, busy, progress),
+          const SizedBox(height: FluentSpacing.md),
+          ChaoxingSignFilters(
+            summary: '显示 ${visible.length} / ${snapshot.signs.length} 条签到记录',
+            filter: _filter,
+            onQueryChanged: (value) => setState(() => _query = value),
+            onFilterChanged: (value) => setState(() {
+              _filter = value;
+              _now = DateTime.now();
+            }),
+          ),
+          const SizedBox(height: FluentSpacing.md),
+          if (snapshot.failedSignCourseKeys.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: FluentSpacing.md),
+              child: FluentInfoBar(
+                severity: FluentInfoSeverity.warning,
+                title: '部分签到记录未更新',
+                message: '${snapshot.failedSignCourseKeys.length} 门课的签到清单本轮没取到，'
+                    '已有记录沿用上次数据。$failedCourseNote',
+              ),
+            ),
+          if (visible.isEmpty)
+            ChaoxingSectionCard(
+              title: '签到记录',
+              children: [
+                ChaoxingEmptyHint(
+                  text: snapshot.signs.isNotEmpty
+                      ? '没有符合搜索或筛选条件的签到记录。'
+                      : snapshot.failedSignCourseKeys.isEmpty
+                          ? '还没有签到记录 —— 学习通里这门/这些课还没有签到活动，'
+                              '或者本轮还没扫到（切到主页下拉刷新一次）。'
+                          : '签到记录没取到：${snapshot.failedSignCourseKeys.length} 门课失败'
+                              '（可能是请求太密触发了学习通的安全验证，过一两分钟再试）。',
+                  icon: Icons.how_to_reg_outlined,
+                ),
+              ],
+            )
+          else
+            for (final entry in byCourse.entries) ...[
+              _buildCourseCard(
+                courseNames[entry.key] ?? entry.value.first.courseName,
+                entry.value,
+              ),
+              const SizedBox(height: FluentSpacing.md),
+            ],
+        ],
+      ),
+    );
+    if (widget.embedded) return body;
     return Scaffold(
       appBar: AppBar(title: const Text('全部签到')),
-      body: PaneBody(
-        padding: EdgeInsets.zero,
-        child: FluentPageBackground(
-          maxContentWidth: 1000,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(
-              FluentSpacing.lg,
-              FluentSpacing.md,
-              FluentSpacing.lg,
-              48,
-            ),
-            children: [
-              _buildActionsCard(snapshot, busy, progress),
-              const SizedBox(height: FluentSpacing.md),
-              if (snapshot.signs.isEmpty)
-                ChaoxingSectionCard(
-                  title: '签到记录',
-                  children: [
-                    ChaoxingEmptyHint(
-                      text: snapshot.failedSignCourseKeys.isEmpty
-                          ? '还没有签到记录 —— 学习通里这门/这些课还没有签到活动，'
-                                '或者本轮还没扫到（切到主页下拉刷新一次）。'
-                          : '签到记录没取到：${snapshot.failedSignCourseKeys.length} 门课失败'
-                                '（可能是请求太密触发了学习通的安全验证，'
-                                '过一两分钟再试）。',
-                      icon: Icons.how_to_reg_outlined,
-                    ),
-                  ],
-                )
-              else
-                for (final entry in byCourse.entries) ...[
-                  _buildCourseCard(
-                    courseNames[entry.key] ?? entry.value.first.courseName,
-                    entry.key,
-                    entry.value,
-                    snapshot,
-                  ),
-                  const SizedBox(height: FluentSpacing.md),
-                ],
-            ],
-          ),
-        ),
-      ),
+      body: PaneBody(padding: EdgeInsets.zero, child: body),
     );
   }
 
@@ -198,13 +255,16 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
       children: [
         Text(
           '签到清单是 1 个请求/课；「我的状态」（已签 / 未签 / 迟到…）学习通只在'
-          '每个活动的详情页给，所以默认不查 —— 点开某条会顺手查（1 个请求），'
+          '每个活动的详情页给，所以默认不查 —— 点开某条可查询（1 个请求），'
           '也可以用下面的按钮一次补全。',
           style: FluentType.caption.copyWith(height: 1.45, color: p.textTertiary),
         ),
         if (busy) ...[
           const SizedBox(height: FluentSpacing.sm),
-          FluentProgressBar(value: progress?.fraction ?? 0, height: 4),
+          FluentProgressBar(
+            value: progress?.fraction ?? 0, height: 4,
+            semanticLabel: '签到更新进度',
+          ),
           const SizedBox(height: FluentSpacing.xs),
           Text(
             '正在更新签到 ${progress?.done ?? 0}/${progress?.total ?? 0} 步'
@@ -244,26 +304,12 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
 
   Widget _buildCourseCard(
     String courseName,
-    String courseId,
     List<ChaoxingSign> signs,
-    ChaoxingSnapshot snapshot,
   ) {
-    final p = fluent(context);
-    final failed = snapshot.failedSignCourseKeys.any(
-      (k) => k.split('/').first == courseId,
-    );
     return ChaoxingSectionCard(
       title: courseName.isEmpty ? '（未知课程）' : courseName,
       trailing: _countChip(chaoxingSignCourseSummary(signs)),
       children: [
-        if (failed)
-          Padding(
-            padding: const EdgeInsets.only(bottom: FluentSpacing.xs),
-            child: Text(
-              '这门课的签到清单本轮没取到，显示的是上次数据。',
-              style: FluentType.caption.copyWith(color: p.critical),
-            ),
-          ),
         for (final sign in signs)
           ChaoxingSignRow(
             sign: sign,
