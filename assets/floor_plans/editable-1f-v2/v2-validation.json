@@ -1,0 +1,724 @@
+{
+  "file": "第三教学楼-1F-精修v2.svg",
+  "viewBox": [
+    0,
+    0,
+    1503,
+    2788
+  ],
+  "roomCount": 15,
+  "elements": {
+    "svg": 1,
+    "rect": 23,
+    "g": 173,
+    "polygon": 234,
+    "path": 312,
+    "circle": 5,
+    "line": 1717,
+    "polyline": 1630,
+    "ellipse": 16,
+    "text": 35
+  },
+  "seatComponents": 198,
+  "traceRegions": {
+    "west-upper-exterior-1": 2,
+    "west-upper-exterior-2": 2,
+    "west-lower-exterior-1": 6,
+    "west-lower-exterior-2": 4,
+    "west-lower-exterior-3": 6,
+    "west-lower-exterior-4": 2,
+    "west-upper-corridor-1": 1,
+    "west-upper-corridor-2": 2,
+    "west-lower-corridor-1": 1,
+    "west-lower-corridor-2": 3,
+    "west-lower-corridor-3": 2,
+    "west-lower-corridor-4": 5,
+    "inner-east-courtyard-1": 7,
+    "inner-east-courtyard-2": 5,
+    "inner-east-courtyard-3": 1,
+    "inner-east-courtyard-4": 4,
+    "inner-east-courtyard-5": 2,
+    "inner-east-corridor-1": 3,
+    "inner-east-corridor-2": 2,
+    "inner-east-corridor-3": 5,
+    "inner-east-corridor-4": 1,
+    "inner-east-corridor-5": 1,
+    "outer-east-corridor-upper-1": 1,
+    "outer-east-corridor-upper-2": 3,
+    "outer-east-corridor-lower-1": 1,
+    "outer-east-corridor-lower-2": 1,
+    "outer-east-exterior-upper-1": 1,
+    "outer-east-exterior-upper-2": 5,
+    "outer-east-exterior-lower-1": 1,
+    "outer-east-exterior-lower-2": 1,
+    "partition-west-upper-757": 1,
+    "partition-west-upper-1067": 1,
+    "partition-west-upper-1380": 1,
+    "partition-west-lower-1581": 1,
+    "partition-west-lower-1844": 1,
+    "partition-west-lower-2106": 1,
+    "partition-west-lower-2237": 2,
+    "partition-west-lower-2367": 3,
+    "partition-inner-east-1069": 2,
+    "partition-inner-east-1315": 1,
+    "partition-inner-east-1557": 1,
+    "partition-inner-east-1717": 1,
+    "partition-inner-east-1966": 1,
+    "partition-inner-east-2210": 1,
+    "partition-outer-east-upper-1070": 1,
+    "partition-outer-east-upper-1316": 2,
+    "partition-outer-east-upper-1559": 2,
+    "partition-outer-east-lower-1719": 1,
+    "partition-outer-east-lower-1967": 4,
+    "partition-outer-east-lower-2210": 1,
+    "north-west-stair-top": 1,
+    "north-west-stair-left": 1,
+    "north-west-stair-right": 1,
+    "north-west-stair-divider": 3,
+    "west-stair-left": 4,
+    "west-stair-bottom": 1,
+    "west-stair-right": 1,
+    "west-toilet-left": 7,
+    "west-toilet-bottom": 1,
+    "west-toilet-partition": 1,
+    "west-toilet-divider": 4,
+    "west-service-right": 2,
+    "east-stair-top": 4,
+    "east-stair-right": 1,
+    "east-service-outer": 2,
+    "east-service-top": 4,
+    "east-service-divider-1": 1,
+    "east-service-divider-2": 1,
+    "east-service-door-side": 8,
+    "east-middle-outer": 3,
+    "east-middle-divider": 2,
+    "east-middle-door-side": 2,
+    "east-exchange-box": 1,
+    "east-south-outer": 1,
+    "east-south-divider": 1,
+    "east-south-door-side": 1,
+    "west-corridor-courtyard-side": 22,
+    "courtyard-north-edge": 1,
+    "courtyard-south-edge": 1,
+    "west-north-link-edge": 5,
+    "west-corridor-top": 1,
+    "east-spine-upper-top": 1,
+    "east-spine-upper-outer": 1,
+    "east-spine-upper-left": 2,
+    "east-spine-outer-middle": 2,
+    "auditorium-top": 4,
+    "auditorium-left": 1,
+    "west-bottom-landing": 1,
+    "south-entrance-edge": 4,
+    "south-west-stair-left": 1,
+    "south-west-stair-bottom": 1,
+    "south-west-stair-inner": 1,
+    "south-west-stair-right": 1,
+    "south-east-stair-right": 1,
+    "south-east-stair-bottom": 1,
+    "south-east-stair-inner": 1,
+    "south-east-landing-top": 1,
+    "south-east-stair-left": 1,
+    "stair-north-west": 1,
+    "door-north-west-internal": 5,
+    "door-north-west-corridor": 3,
+    "stair-north-east": 2,
+    "stair-north-east-upper": 1,
+    "stair-west-middle": 1,
+    "stair-east-middle": 1,
+    "stair-south-west": 1,
+    "stair-south-east": 11,
+    "door-top-link": 7,
+    "door-courtyard-north": 4,
+    "door-courtyard-south": 1,
+    "doors-auditorium-east": 6,
+    "door-east-stair-top": 2,
+    "door-west-toilets": 2,
+    "door-west-stair-corridor": 1,
+    "sanitary-west": 1,
+    "sanitary-east-top": 1,
+    "sanitary-east-middle": 3,
+    "sanitary-east-bottom": 1,
+    "door-south-west-exit": 6,
+    "door-south-east-exit": 4,
+    "door-south-east-room": 6,
+    "entrance-bar-01": 1,
+    "entrance-bar-02": 1,
+    "entrance-bar-03": 1,
+    "entrance-bar-04": 1,
+    "entrance-bar-05": 1,
+    "entrance-bar-06": 2,
+    "entrance-bar-07": 1,
+    "entrance-bar-08": 1,
+    "entrance-bar-09": 1,
+    "entrance-bar-10": 1,
+    "entrance-bar-11": 1,
+    "entrance-bar-12": 1,
+    "wall-hatching-west-top": 1,
+    "wall-hatching-stage": 1
+  },
+  "skeletonRegions": {
+    "tiles-west": 681,
+    "tiles-north-link": 220,
+    "tiles-north-crossing": 526,
+    "tiles-east-upper": 76,
+    "tiles-east-upper-left": 112,
+    "tiles-east-upper-right": 61,
+    "tiles-east-spine": 614,
+    "tiles-south": 631,
+    "tiles-entrance-apron": 344,
+    "stage-steps-left": 33,
+    "stage-steps-right": 37
+  },
+  "registration": {
+    "originalShape": [
+      5760,
+      4320,
+      3
+    ],
+    "scanShape": [
+      3235,
+      1744,
+      3
+    ],
+    "matches": 1419,
+    "inliers": 968,
+    "medianResidualPx": 1.28462624549865,
+    "p95ResidualPx": 2.57474970817565,
+    "HPhotoReducedToScanPreview": [
+      [
+        1.20392401089169,
+        0.03081038028543,
+        -356.40374202587026
+      ],
+      [
+        -0.02441811331417,
+        1.20587497375639,
+        -7.21870805692193
+      ],
+      [
+        7.21125061064629e-06,
+        -2.48717779532350e-06,
+        1.0
+      ]
+    ],
+    "regions": [
+      {
+        "y": [
+          300,
+          800
+        ],
+        "n": 221,
+        "median": 1.42795729637146,
+        "p95": 2.46895551681518
+      },
+      {
+        "y": [
+          800,
+          1300
+        ],
+        "n": 245,
+        "median": 1.28837406635284,
+        "p95": 2.62079334259033
+      },
+      {
+        "y": [
+          1300,
+          1800
+        ],
+        "n": 201,
+        "median": 1.37935328483581,
+        "p95": 2.47683119773864
+      },
+      {
+        "y": [
+          1800,
+          2300
+        ],
+        "n": 132,
+        "median": 1.10555338859558,
+        "p95": 2.18832015991210
+      },
+      {
+        "y": [
+          2300,
+          2700
+        ],
+        "n": 153,
+        "median": 0.96842068433761,
+        "p95": 2.51276564598083
+      }
+    ],
+    "HOriginalToScanPreview": [
+      [
+        0.50163500453820,
+        0.01283765845226,
+        -356.40374202587026
+      ],
+      [
+        -0.01017421388090,
+        0.50244790573183,
+        -7.21870805692193
+      ],
+      [
+        3.00468775443595e-06,
+        -1.03632408138479e-06,
+        1.0
+      ]
+    ],
+    "tileMeasurements": [
+      {
+        "region": "north-west",
+        "box": [
+          548,
+          800,
+          710,
+          906
+        ],
+        "x": {
+          "peaksPreview": [
+            554.5,
+            570.5,
+            588.0,
+            604.5,
+            622.0,
+            638.5,
+            655.5,
+            672.5,
+            689.5,
+            706.5
+          ],
+          "medianPitchPx": 17.0,
+          "pitchesPx": [
+            16.0,
+            17.5,
+            16.5,
+            17.5,
+            16.5,
+            17.0,
+            17.0,
+            17.0,
+            17.0
+          ]
+        },
+        "y": {
+          "peaksPreview": [
+            805.0,
+            821.5,
+            838.5,
+            855.0,
+            871.5,
+            888.0
+          ],
+          "medianPitchPx": 16.5,
+          "pitchesPx": [
+            16.5,
+            17.0,
+            16.5,
+            16.5,
+            16.5
+          ]
+        }
+      },
+      {
+        "region": "north-middle",
+        "box": [
+          750,
+          944,
+          1055,
+          1050
+        ],
+        "x": {
+          "peaksPreview": [
+            757.0,
+            774.0,
+            791.0,
+            807.0,
+            825.0,
+            840.5,
+            857.5,
+            874.5,
+            891.5,
+            908.0,
+            924.5,
+            942.5,
+            958.5,
+            975.5,
+            992.0,
+            1009.5,
+            1026.0,
+            1043.5
+          ],
+          "medianPitchPx": 17.0,
+          "pitchesPx": [
+            17.0,
+            17.0,
+            16.0,
+            18.0,
+            15.5,
+            17.0,
+            17.0,
+            17.0,
+            16.5,
+            16.5,
+            18.0,
+            16.0,
+            17.0,
+            16.5,
+            17.5,
+            16.5,
+            17.5
+          ]
+        },
+        "y": {
+          "peaksPreview": [
+            949.5,
+            965.5,
+            982.5,
+            999.0,
+            1015.5,
+            1032.5
+          ],
+          "medianPitchPx": 16.5,
+          "pitchesPx": [
+            16.0,
+            17.0,
+            16.5,
+            16.5,
+            17.0
+          ]
+        }
+      },
+      {
+        "region": "south-west",
+        "box": [
+          550,
+          2220,
+          790,
+          2348
+        ],
+        "x": {
+          "peaksPreview": [
+            553.0,
+            569.5,
+            586.5,
+            603.5,
+            620.5,
+            637.5,
+            654.5,
+            671.5,
+            688.5,
+            705.5,
+            722.5,
+            739.0,
+            756.0,
+            773.0
+          ],
+          "medianPitchPx": 17.0,
+          "pitchesPx": [
+            16.5,
+            17.0,
+            17.0,
+            17.0,
+            17.0,
+            17.0,
+            17.0,
+            17.0,
+            17.0,
+            17.0,
+            16.5,
+            17.0,
+            17.0
+          ]
+        },
+        "y": {
+          "peaksPreview": [
+            2227.5,
+            2244.5,
+            2261.0,
+            2278.5,
+            2295.0,
+            2312.0,
+            2329.0,
+            2346.0
+          ],
+          "medianPitchPx": 17.0,
+          "pitchesPx": [
+            17.0,
+            16.5,
+            17.5,
+            16.5,
+            17.0,
+            17.0,
+            17.0
+          ]
+        }
+      },
+      {
+        "region": "south-east",
+        "box": [
+          810,
+          2220,
+          1070,
+          2348
+        ],
+        "x": {
+          "peaksPreview": [
+            824.0,
+            840.5,
+            858.0,
+            875.0,
+            891.5,
+            908.5,
+            925.0,
+            943.0,
+            959.0,
+            976.0,
+            993.0,
+            1010.0,
+            1027.0,
+            1044.0,
+            1061.0
+          ],
+          "medianPitchPx": 17.0,
+          "pitchesPx": [
+            16.5,
+            17.5,
+            17.0,
+            16.5,
+            17.0,
+            16.5,
+            18.0,
+            16.0,
+            17.0,
+            17.0,
+            17.0,
+            17.0,
+            17.0,
+            17.0
+          ]
+        },
+        "y": {
+          "peaksPreview": [
+            2229.0,
+            2246.0,
+            2262.5,
+            2280.0,
+            2296.5,
+            2313.5,
+            2330.0
+          ],
+          "medianPitchPx": 16.75,
+          "pitchesPx": [
+            17.0,
+            16.5,
+            17.5,
+            16.5,
+            17.0,
+            16.5
+          ]
+        }
+      },
+      {
+        "region": "east-top",
+        "box": [
+          1102,
+          414,
+          1200,
+          481
+        ],
+        "x": {
+          "peaksPreview": [
+            1114.5,
+            1132.0,
+            1149.0,
+            1165.5,
+            1183.0
+          ],
+          "medianPitchPx": 17.25,
+          "pitchesPx": [
+            17.5,
+            17.0,
+            16.5,
+            17.5
+          ]
+        },
+        "y": {
+          "peaksPreview": [
+            427.5,
+            444.0,
+            461.5,
+            478.0
+          ],
+          "medianPitchPx": 16.5,
+          "pitchesPx": [
+            16.5,
+            17.5,
+            16.5
+          ]
+        }
+      },
+      {
+        "region": "west-spine",
+        "box": [
+          486,
+          1600,
+          520,
+          1790
+        ],
+        "x": {
+          "peaksPreview": [
+            498.5,
+            515.0
+          ],
+          "medianPitchPx": 16.5,
+          "pitchesPx": [
+            16.5
+          ]
+        },
+        "y": {
+          "peaksPreview": [
+            1610.0,
+            1626.0,
+            1643.5,
+            1659.5,
+            1676.0,
+            1692.5,
+            1709.5,
+            1726.0,
+            1743.0,
+            1759.0,
+            1776.0
+          ],
+          "medianPitchPx": 16.5,
+          "pitchesPx": [
+            16.0,
+            17.5,
+            16.0,
+            16.5,
+            16.5,
+            17.0,
+            16.5,
+            17.0,
+            16.0,
+            17.0
+          ]
+        }
+      },
+      {
+        "region": "east-spine",
+        "box": [
+          1100,
+          1120,
+          1140,
+          1290
+        ],
+        "x": {
+          "peaksPreview": [
+            1111.5,
+            1128.0
+          ],
+          "medianPitchPx": 16.5,
+          "pitchesPx": [
+            16.5
+          ]
+        },
+        "y": {
+          "peaksPreview": [
+            1133.0,
+            1149.5,
+            1166.5,
+            1182.5,
+            1199.5,
+            1216.0,
+            1233.0,
+            1249.5,
+            1266.5,
+            1282.0
+          ],
+          "medianPitchPx": 16.5,
+          "pitchesPx": [
+            16.5,
+            17.0,
+            16.0,
+            17.0,
+            16.5,
+            17.0,
+            16.5,
+            17.0,
+            15.5
+          ]
+        }
+      }
+    ]
+  },
+  "renderVerified": true,
+  "limitations": [
+    "Registration is image-to-image, not a surveyed orthographic solution.",
+    "Painted room faces obscure some doorway geometry in the source.",
+    "600 mm tiles give a reference only; no construction accuracy is asserted."
+  ],
+  "browserAudit": {
+    "svgRoot": true,
+    "textCount": 35,
+    "outside": [],
+    "zeroLines": [],
+    "pageErrors": []
+  },
+  "imageSpaceChecks": [
+    {
+      "region": "north-crossing",
+      "units": "scan preview pixels; NOT site measurement error",
+      "v1": {
+        "predictedInkP95Distance": 4.0,
+        "sourceInkWithin3px": 0.96470289487049
+      },
+      "v2": {
+        "predictedInkP95Distance": 3.19689989089965,
+        "sourceInkWithin3px": 0.98527171152869
+      }
+    },
+    {
+      "region": "west-spine",
+      "units": "scan preview pixels; NOT site measurement error",
+      "v1": {
+        "predictedInkP95Distance": 4.0,
+        "sourceInkWithin3px": 0.95538694992412
+      },
+      "v2": {
+        "predictedInkP95Distance": 3.0,
+        "sourceInkWithin3px": 0.98057663125948
+      }
+    },
+    {
+      "region": "east-spine",
+      "units": "scan preview pixels; NOT site measurement error",
+      "v1": {
+        "predictedInkP95Distance": 4.0,
+        "sourceInkWithin3px": 0.93421846710923
+      },
+      "v2": {
+        "predictedInkP95Distance": 2.0,
+        "sourceInkWithin3px": 1.0
+      }
+    },
+    {
+      "region": "south-crossing",
+      "units": "scan preview pixels; NOT site measurement error",
+      "v1": {
+        "predictedInkP95Distance": 4.0,
+        "sourceInkWithin3px": 0.96165704355625
+      },
+      "v2": {
+        "predictedInkP95Distance": 2.0,
+        "sourceInkWithin3px": 0.99372162116710
+      }
+    }
+  ],
+  "sourceSHA256": {
+    "1F原图.jpg": "6842cc0916639784f5002c57c2b80bda1967cfe3e46d5d8504db5bfb134a61fb",
+    "1F扫描.jpg": "4d3ceac4aca4fb098e35bb3eeb659cec4476233ed67168cf63c700377cfcde3e"
+  },
+  "svgSHA256": "981fc4d61c94f33e4558f6aa2260f0d34ffb5603d76099341bb36ada8b3e970d",
+  "nonWhitePixelFraction": 0.30341636191987
+}

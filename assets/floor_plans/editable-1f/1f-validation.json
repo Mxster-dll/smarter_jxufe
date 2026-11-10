@@ -1,0 +1,348 @@
+{
+  "source": "../src/1F扫描.jpg",
+  "reference": "../src/1F原图.jpg",
+  "viewBox": [
+    0,
+    0,
+    1503,
+    2788
+  ],
+  "elements": {
+    "svg": 1,
+    "rect": 7,
+    "g": 90,
+    "polygon": 245,
+    "line": 733,
+    "path": 101,
+    "polyline": 42,
+    "circle": 5,
+    "text": 35
+  },
+  "uniqueIds": 1197,
+  "roomCount": 15,
+  "extractedSeatShapes": 189,
+  "details": {
+    "west-upper-facade": 4,
+    "west-lower-facade": 2,
+    "west-upper-doors": 2,
+    "west-lower-doors": 1,
+    "inner-east-windows": 1,
+    "inner-east-doors": 1,
+    "outer-east-doors": 1,
+    "outer-east-doors-lower": 1,
+    "outer-east-facade": 1,
+    "outer-east-facade-lower": 1,
+    "east-service-door-edge": 2,
+    "east-middle-stair-doors": 2,
+    "east-south-doors": 1,
+    "west-corridor-bottom": 1,
+    "south-entrance-edge": 1,
+    "individual-seat-shapes": 189,
+    "stage-steps-left": 2,
+    "stage-steps-right": 2,
+    "tiles-west-corridor": 126,
+    "tiles-north-link": 30,
+    "tiles-north-crossing": 67,
+    "tiles-east-upper": 13,
+    "tiles-east-upper-left": 18,
+    "tiles-east-upper-right": 13,
+    "tiles-east-spine": 118,
+    "tiles-south-crossing": 72,
+    "tiles-entrance-apron": 234,
+    "stair-north-west": 1,
+    "door-north-west-internal": 2,
+    "door-north-west-corridor": 2,
+    "stair-north-east": 3,
+    "stair-north-east-upper": 1,
+    "stair-west-middle": 1,
+    "stair-east-middle": 3,
+    "stair-south-west": 2,
+    "stair-south-east": 1,
+    "door-top-link": 8,
+    "door-courtyard-north": 2,
+    "door-courtyard-south": 2,
+    "doors-auditorium-east": 1,
+    "door-east-stair-top": 4,
+    "door-west-toilets": 3,
+    "door-west-stair-corridor": 1,
+    "sanitary-west": 5,
+    "sanitary-east-top": 3,
+    "sanitary-east-middle": 4,
+    "sanitary-east-bottom": 1,
+    "door-south-west-exit": 5,
+    "door-south-east-exit": 5,
+    "door-south-east-room": 2,
+    "entrance-bar-01": 1,
+    "entrance-bar-02": 1,
+    "entrance-bar-03": 1,
+    "entrance-bar-04": 1,
+    "entrance-bar-05": 1,
+    "entrance-bar-06": 1,
+    "entrance-bar-07": 1,
+    "entrance-bar-08": 1,
+    "entrance-bar-09": 1,
+    "entrance-bar-10": 1,
+    "entrance-bar-11": 1,
+    "entrance-bar-12": 1,
+    "wall-hatching-west-top": 1,
+    "wall-hatching-stage": 1
+  },
+  "geometry": "Scan-relative coordinates; no verified metric rectification.",
+  "scale": "User reports 600 x 600 mm tiles; not a global CAD scale.",
+  "renderVerified": true,
+  "browserAudit": {
+    "svgRoot": true,
+    "forbidden": 0,
+    "textCount": 35,
+    "textBounds": [
+      {
+        "text": "M3106",
+        "x": 239.6015625,
+        "y": 881,
+        "w": 146.796875,
+        "h": 55
+      },
+      {
+        "text": "M3105",
+        "x": 239.6015625,
+        "y": 1197,
+        "w": 146.796875,
+        "h": 55
+      },
+      {
+        "text": "M3104",
+        "x": 271.6015625,
+        "y": 1667,
+        "w": 146.8935546875,
+        "h": 55
+      },
+      {
+        "text": "MBA",
+        "x": 303.109375,
+        "y": 1711,
+        "w": 84.205078125,
+        "h": 45
+      },
+      {
+        "text": "M3103",
+        "x": 269.6015625,
+        "y": 1930,
+        "w": 146.796875,
+        "h": 55
+      },
+      {
+        "text": "MBA",
+        "x": 301.109375,
+        "y": 1974,
+        "w": 84.205078125,
+        "h": 45
+      },
+      {
+        "text": "M3102",
+        "x": 267.6015625,
+        "y": 2126,
+        "w": 146.796875,
+        "h": 55
+      },
+      {
+        "text": "监 控 室",
+        "x": 290.65625,
+        "y": 2176,
+        "w": 100.6875,
+        "h": 37
+      },
+      {
+        "text": "M3101",
+        "x": 266.6015625,
+        "y": 2256,
+        "w": 146.796875,
+        "h": 55
+      },
+      {
+        "text": "试卷分发室",
+        "x": 270,
+        "y": 2306,
+        "w": 140,
+        "h": 37
+      },
+      {
+        "text": "M3108",
+        "x": 934.0859375,
+        "y": 1170,
+        "w": 125.828125,
+        "h": 47
+      },
+      {
+        "text": "M3110",
+        "x": 934.0859375,
+        "y": 1397,
+        "w": 125.828125,
+        "h": 47
+      },
+      {
+        "text": "MBA",
+        "x": 955.109375,
+        "y": 1435,
+        "w": 84.205078125,
+        "h": 45
+      },
+      {
+        "text": "M3112",
+        "x": 934.0859375,
+        "y": 1613,
+        "w": 125.828125,
+        "h": 47
+      },
+      {
+        "text": "M3114",
+        "x": 934.0859375,
+        "y": 1801,
+        "w": 126.623046875,
+        "h": 47
+      },
+      {
+        "text": "MBA",
+        "x": 955.109375,
+        "y": 1839,
+        "w": 84.205078125,
+        "h": 45
+      },
+      {
+        "text": "M3116",
+        "x": 934.0859375,
+        "y": 2051,
+        "w": 125.828125,
+        "h": 47
+      },
+      {
+        "text": "MBA",
+        "x": 955.109375,
+        "y": 2089,
+        "w": 84.205078125,
+        "h": 45
+      },
+      {
+        "text": "M3107",
+        "x": 1181.0859375,
+        "y": 1170,
+        "w": 125.828125,
+        "h": 47
+      },
+      {
+        "text": "M3109",
+        "x": 1181.0859375,
+        "y": 1415,
+        "w": 125.828125,
+        "h": 47
+      },
+      {
+        "text": "M3111",
+        "x": 1181.0859375,
+        "y": 1820,
+        "w": 125.828125,
+        "h": 47
+      },
+      {
+        "text": "M3113",
+        "x": 1181.0859375,
+        "y": 2062,
+        "w": 125.828125,
+        "h": 47
+      },
+      {
+        "text": "W",
+        "x": 259.296875,
+        "y": 253,
+        "w": 16,
+        "h": 33
+      },
+      {
+        "text": "E",
+        "x": 259.296875,
+        "y": 492,
+        "w": 15.40625,
+        "h": 33
+      },
+      {
+        "text": "S",
+        "x": 139.296875,
+        "y": 371,
+        "w": 15.40625,
+        "h": 33
+      },
+      {
+        "text": "N",
+        "x": 380.296875,
+        "y": 371,
+        "w": 15.40625,
+        "h": 33
+      },
+      {
+        "text": "出入口",
+        "x": 573.5,
+        "y": 583,
+        "w": 105,
+        "h": 46
+      },
+      {
+        "text": "主出入口",
+        "x": 732,
+        "y": 2696,
+        "w": 160,
+        "h": 52
+      },
+      {
+        "text": "女洗手间",
+        "x": 285,
+        "y": 1474,
+        "w": 104,
+        "h": 35
+      },
+      {
+        "text": "男洗手间",
+        "x": 285,
+        "y": 1534,
+        "w": 104,
+        "h": 35
+      },
+      {
+        "text": "女洗手间",
+        "x": 1223,
+        "y": 853,
+        "w": 104,
+        "h": 35
+      },
+      {
+        "text": "男洗手间",
+        "x": 1223,
+        "y": 934,
+        "w": 104,
+        "h": 35
+      },
+      {
+        "text": "教师休息室",
+        "x": 1196,
+        "y": 1012,
+        "w": 130,
+        "h": 35
+      },
+      {
+        "text": "交流室",
+        "x": 1236,
+        "y": 1579,
+        "w": 78,
+        "h": 35
+      },
+      {
+        "text": "1F",
+        "x": 649.6640625,
+        "y": 66,
+        "w": 192.671875,
+        "h": 217
+      }
+    ],
+    "outside": [],
+    "pageErrors": []
+  },
+  "nonWhitePixelFraction": 0.28654312608642113
+}
