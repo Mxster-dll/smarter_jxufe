@@ -176,8 +176,8 @@ class ChaoxingMoocRemoteDataSource {
   ///
   /// ⚠ 两个端点**只允许这两个**（源码守卫钉着；字面量唯一出处 =
   /// `domain/chaoxing_work_submit.dart` 的 `buildChaoxingWorkSubmitRequest`）：
-  /// - `draft: true` → 暂存端点（`saveStatus=1`，**不改变作业状态、可反复跑**）
-  /// - `draft: false` → 提交端点（`saveStatus=0`，**不可撤回**）
+  /// - `draft: true` → 暂存端点（`pyFlag=1`，`saveStatus=1`，**不正式提交**）
+  /// - `draft: false` → 提交端点（`pyFlag=3`，**不可撤回**）
   ///
   /// 请求体 = 做题页 `<form id="form1">` 的隐藏域 + 每题作答（见
   /// `buildChaoxingWorkSubmitRequest`）。成功后学习通回 `{"msg":"success!","stuStatus":3,…}`。
