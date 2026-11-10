@@ -102,7 +102,7 @@ class FluentIndexBadge extends StatelessWidget {
   }
 }
 
-/// Fluent 图标按钮：36×36 命中区、4px 圆角、hover / pressed 填充。
+/// Fluent 图标按钮：默认 36×36 视觉，触摸平台 48×48 命中区。
 class FluentIconButton extends StatefulWidget {
   const FluentIconButton({
     super.key,
@@ -147,30 +147,35 @@ class _FluentIconButtonState extends State<FluentIconButton> {
 
     return Tooltip(
       message: widget.tooltip,
-      child: MouseRegion(
-        cursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
-        onEnter: (_) => _set(hovered: true),
-        onExit: (_) => _set(hovered: false, pressed: false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: enabled ? (_) => _set(pressed: true) : null,
-          onTapUp: enabled ? (_) => _set(pressed: false) : null,
-          onTapCancel: enabled ? () => _set(pressed: false) : null,
-          onTap: widget.onPressed,
-          child: AnimatedContainer(
-            duration: FluentMotion.fast,
-            curve: FluentMotion.easyEase,
-            width: widget.size,
-            height: widget.size,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: fill,
-              borderRadius: FluentRadius.controlAll,
-            ),
-            child: Icon(
-              widget.icon,
-              size: widget.iconSize,
-              color: enabled ? p.textPrimary : p.textDisabled,
+      child: FluentKeyboardAction(
+        onActivate: widget.onPressed,
+        label: widget.tooltip,
+        child: MouseRegion(
+          cursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
+          onEnter: (_) => _set(hovered: true),
+          onExit: (_) => _set(hovered: false, pressed: false),
+          child: GestureDetector(
+            excludeFromSemantics: true,
+            behavior: HitTestBehavior.opaque,
+            onTapDown: enabled ? (_) => _set(pressed: true) : null,
+            onTapUp: enabled ? (_) => _set(pressed: false) : null,
+            onTapCancel: enabled ? () => _set(pressed: false) : null,
+            onTap: widget.onPressed,
+            child: AnimatedContainer(
+              duration: FluentMotion.fast,
+              curve: FluentMotion.easyEase,
+              width: widget.size,
+              height: widget.size,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: fill,
+                borderRadius: FluentRadius.controlAll,
+              ),
+              child: Icon(
+                widget.icon,
+                size: widget.iconSize,
+                color: enabled ? p.textPrimary : p.textDisabled,
+              ),
             ),
           ),
         ),
@@ -248,40 +253,45 @@ class _FluentButtonState extends State<FluentButton> {
         ? FluentType.bodyStrong
         : FluentType.body;
 
-    return MouseRegion(
-      cursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
-      onEnter: (_) => _set(hovered: true),
-      onExit: (_) => _set(hovered: false, pressed: false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: enabled ? (_) => _set(pressed: true) : null,
-        onTapUp: enabled ? (_) => _set(pressed: false) : null,
-        onTapCancel: enabled ? () => _set(pressed: false) : null,
-        onTap: widget.onPressed,
-        child: AnimatedContainer(
-          duration: FluentMotion.fast,
-          curve: FluentMotion.easyEase,
-          height: height,
-          padding: EdgeInsets.symmetric(
-            horizontal: widget.dense ? FluentSpacing.md : FluentSpacing.lg,
-          ),
-          decoration: BoxDecoration(
-            color: fill,
-            border: Border.all(color: stroke),
-            borderRadius: FluentRadius.controlAll,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (widget.icon != null) ...[
-                Icon(widget.icon, size: 16, color: label),
-                const SizedBox(width: FluentSpacing.sm),
+    return FluentKeyboardAction(
+      onActivate: widget.onPressed,
+      label: widget.label,
+      child: MouseRegion(
+        cursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
+        onEnter: (_) => _set(hovered: true),
+        onExit: (_) => _set(hovered: false, pressed: false),
+        child: GestureDetector(
+            excludeFromSemantics: true,
+          behavior: HitTestBehavior.opaque,
+          onTapDown: enabled ? (_) => _set(pressed: true) : null,
+          onTapUp: enabled ? (_) => _set(pressed: false) : null,
+          onTapCancel: enabled ? () => _set(pressed: false) : null,
+          onTap: widget.onPressed,
+          child: AnimatedContainer(
+            duration: FluentMotion.fast,
+            curve: FluentMotion.easyEase,
+            height: height,
+            padding: EdgeInsets.symmetric(
+              horizontal: widget.dense ? FluentSpacing.md : FluentSpacing.lg,
+            ),
+            decoration: BoxDecoration(
+              color: fill,
+              border: Border.all(color: stroke),
+              borderRadius: FluentRadius.controlAll,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (widget.icon != null) ...[
+                  Icon(widget.icon, size: 16, color: label),
+                  const SizedBox(width: FluentSpacing.sm),
+                ],
+                Text(widget.label, style: textStyle.copyWith(color: label)),
               ],
-              Text(widget.label, style: textStyle.copyWith(color: label)),
-            ],
+            ),
           ),
         ),
-      ),
+        ),
     );
   }
 }

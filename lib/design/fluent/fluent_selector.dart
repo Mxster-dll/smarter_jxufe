@@ -1,6 +1,92 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'fluent_tokens.dart';
+
+/// 控件共用的键盘与无障碍动作。视觉尺寸不变，触摸平台扩展到 48 命中区。
+///
+/// 放在手势表面外层：命中新增留白时也能激活，避免只增加布局而没扩大点击区。
+class FluentKeyboardAction extends StatefulWidget {
+  const FluentKeyboardAction({
+    super.key,
+    required this.child,
+    required this.onActivate,
+    this.label,
+    this.selected,
+  });
+
+  final Widget child;
+  final VoidCallback? onActivate;
+  final String? label;
+  final bool? selected;
+
+  @override
+  State<FluentKeyboardAction> createState() => _FluentKeyboardActionState();
+}
+
+class _FluentKeyboardActionState extends State<FluentKeyboardAction> {
+  bool _showFocus = false;
+  bool _hasFocus = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onActivate != null;
+    final touch = switch (Theme.of(context).platform) {
+      TargetPlatform.android || TargetPlatform.iOS || TargetPlatform.fuchsia => true,
+      _ => false,
+    };
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      focusable: enabled,
+      focused: _hasFocus,
+      selected: widget.selected,
+      label: widget.label,
+      excludeSemantics: widget.label != null,
+      onTap: widget.onActivate,
+      child: FocusableActionDetector(
+        enabled: enabled,
+        onFocusChange: (value) => setState(() => _hasFocus = value),
+        onShowFocusHighlight: (value) => setState(() => _showFocus = value),
+        shortcuts: const <ShortcutActivator, Intent>{
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+        },
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
+            widget.onActivate?.call();
+            return null;
+          }),
+        },
+        child: GestureDetector(
+          excludeFromSemantics: true,
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onActivate,
+          child: DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              borderRadius: FluentRadius.controlAll,
+              border: _showFocus && enabled
+                  ? Border.all(color: fluent(context).accent, width: 2)
+                  : null,
+            ),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minWidth: touch ? 48 : 0,
+                minHeight: touch ? 48 : 0,
+              ),
+              child: Align(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: widget.child,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// 页内分类条（WinUI 3 `SelectorBar` 的等效件）。
 ///
@@ -77,49 +163,56 @@ class _FluentSelectorItemState extends State<FluentSelectorItem> {
   Widget build(BuildContext context) {
     final p = fluent(context);
     final style = widget.selected ? FluentType.bodyStrong : FluentType.body;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: FluentMotion.fast,
-          curve: FluentMotion.easyEase,
-          // 上下各 12：文字 20 + 12×2 + 指示条 2 = 46，触摸友好；左右 12 是
-          // SelectorBar 的规范内边距（再宽就会把 5 个条目挤出窄面板）。
-          padding: const EdgeInsets.symmetric(horizontal: FluentSpacing.md),
-          color: _hovered && !widget.selected
-              ? p.controlSecondary
-              : Colors.transparent,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(height: FluentSpacing.md),
-              Text(
-                widget.label,
-                style: style.copyWith(
-                  color: widget.selected ? p.textPrimary : p.textSecondary,
-                ),
-              ),
-              const SizedBox(height: FluentSpacing.md),
-              SizedBox(
-                height: 2,
-                child: Center(
-                  child: AnimatedContainer(
-                    duration: FluentMotion.normal,
-                    curve: FluentMotion.easyEase,
-                    width: widget.selected ? 20 : 0,
-                    height: 2,
-                    color: p.accent,
+    return FluentKeyboardAction(
+      onActivate: widget.onTap,
+      label: widget.label,
+      selected: widget.selected,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+            excludeFromSemantics: true,
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: FluentMotion.fast,
+            curve: FluentMotion.easyEase,
+            // 上下各 12：文字 20 + 12×2 + 指示条 2 = 46，触摸友好；左右 12 是
+            // SelectorBar 的规范内边距（再宽就会把 5 个条目挤出窄面板）。
+            padding: const EdgeInsets.symmetric(horizontal: FluentSpacing.md),
+            color: _hovered && !widget.selected
+                ? p.controlSecondary
+                : Colors.transparent,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(height: FluentSpacing.md),
+                Text(
+                  widget.label,
+                  style: style.copyWith(
+                    color: widget.selected ? p.textPrimary : p.textSecondary,
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(height: FluentSpacing.md),
+                SizedBox(
+                  height: 2,
+                  child: Center(
+                    widthFactor: 1,
+                    child: AnimatedContainer(
+                      duration: FluentMotion.normal,
+                      curve: FluentMotion.easyEase,
+                      width: widget.selected ? 20 : 0,
+                      height: 2,
+                      color: p.accent,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-      ),
+        ),
     );
   }
 }
@@ -168,7 +261,7 @@ class _FluentTappableRowState extends State<FluentTappableRow> {
   @override
   Widget build(BuildContext context) {
     final p = fluent(context);
-    final fill = _pressed
+    final fill = widget.onTap == null ? Colors.transparent : _pressed
         ? p.controlTertiary
         : (_hovered ? p.controlSecondary : Colors.transparent);
     final row = AnimatedContainer(
@@ -183,22 +276,27 @@ class _FluentTappableRowState extends State<FluentTappableRow> {
       ),
       child: widget.child,
     );
-    return MouseRegion(
-      cursor: widget.onTap == null
-          ? MouseCursor.defer
-          : SystemMouseCursors.click,
-      onEnter: (_) => _set(hovered: true),
-      onExit: (_) => _set(hovered: false, pressed: false),
-      child: widget.onTap == null
-          ? row
-          : GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTapDown: (_) => _set(pressed: true),
-              onTapUp: (_) => _set(pressed: false),
-              onTapCancel: () => _set(pressed: false),
-              onTap: widget.onTap,
-              child: row,
-            ),
+    if (widget.onTap == null) return row;
+    return FluentKeyboardAction(
+      onActivate: widget.onTap,
+      child: MouseRegion(
+        cursor: widget.onTap == null
+            ? MouseCursor.defer
+            : SystemMouseCursors.click,
+        onEnter: (_) => _set(hovered: true),
+        onExit: (_) => _set(hovered: false, pressed: false),
+        child: widget.onTap == null
+            ? row
+            : GestureDetector(
+                excludeFromSemantics: true,
+                behavior: HitTestBehavior.opaque,
+                onTapDown: (_) => _set(pressed: true),
+                onTapUp: (_) => _set(pressed: false),
+                onTapCancel: () => _set(pressed: false),
+                onTap: widget.onTap,
+                child: row,
+              ),
+        ),
     );
   }
 }
