@@ -69,6 +69,72 @@ void main() {
       expect(tickets, 2);
     });
 
+    test('runOnce 遇到会话过期不重放，下一次显式调用才重新换票', () async {
+      var tickets = 0;
+      var calls = 0;
+      final coordinator = _session((_) async {
+        tickets++;
+        return _alive();
+      });
+
+      await expectLater(
+        coordinator.runOnce<void>((_) async {
+          calls++;
+          throw ChaoxingSessionExpiredException('expired');
+        }),
+        throwsA(isA<ChaoxingSessionExpiredException>()),
+      );
+      expect(calls, 1);
+      expect(tickets, 1);
+
+      expect(await coordinator.runOnce((_) async {
+        calls++;
+        return 'done';
+      }), 'done');
+      expect(calls, 2);
+      expect(tickets, 2);
+    });
+
+    test('runOnce 普通错误也只执行一次且不换票', () async {
+      var tickets = 0;
+      var calls = 0;
+      final coordinator = _session((_) async {
+        tickets++;
+        return _alive();
+      });
+
+      await expectLater(
+        coordinator.runOnce<void>((_) async {
+          calls++;
+          throw StateError('result unknown');
+        }),
+        throwsStateError,
+      );
+      expect(calls, 1);
+      expect(tickets, 1);
+    });
+
+    test('runOnce 不清除并发期间已经更新的会话', () async {
+      final gate = Completer<void>();
+      var tickets = 0;
+      final coordinator = _session((_) async {
+        tickets++;
+        return _alive();
+      });
+      final old = await coordinator.getSession();
+      final writing = coordinator.runOnce<void>((session) async {
+        expect(identical(session, old), isTrue);
+        await gate.future;
+        throw ChaoxingSessionExpiredException('expired');
+      });
+
+      final fresh = await coordinator.getSession(force: true);
+      gate.complete();
+      await expectLater(writing, throwsA(isA<ChaoxingSessionExpiredException>()));
+      expect(identical(await coordinator.getSession(), fresh), isTrue);
+      expect(tickets, 2);
+    });
+
     test('风控和普通写入错误不会触发重换票或自动重试', () async {
       var tickets = 0;
       var calls = 0;

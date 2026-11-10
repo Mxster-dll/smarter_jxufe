@@ -252,15 +252,15 @@ class ChaoxingRepository {
 
   /// **提交 / 暂存作业**（2026-10-17 起本模块**唯一**的写操作）。
   ///
-  /// ⚠ 只有「会话失效」会重换一次票再试（那一次没有真的提交成功）；
-  /// **其它任何错误一律不重试** —— 提交不能自动重试，否则可能重复提交。
+  /// ⚠ **不自动重试**：会话过期也只丢弃旧会话并返回错误；用户可重新确认后再试。
+  /// 写操作的响应不确定时不能重放，否则可能重复提交。
   /// ⚠ 调用方必须已经过**用户确认**（界面守卫钉着：未确认不许调到这里）。
   Future<ChaoxingWorkSubmitResult> submitWork({
     required ChaoxingWorkSubmitRequest request,
     required String referer,
   }) async {
     try {
-      return await _sessions.run(
+      return await _sessions.runOnce(
         (session) => _mooc.submitWork(
           session,
           request: request,

@@ -63,6 +63,20 @@ class ChaoxingSessionCoordinator {
     }
   }
 
+  /// Executes a potentially side-effecting action at most once.
+  ///
+  /// If the action reports an expired session, discard it only if it is still
+  /// current. The caller receives the error and may explicitly retry later.
+  Future<T> runOnce<T>(Future<T> Function(ChaoxingSession session) action) async {
+    final session = await getSession();
+    try {
+      return await action(session);
+    } on ChaoxingSessionExpiredException {
+      if (identical(_current, session)) _current = null;
+      rethrow;
+    }
+  }
+
   Future<ChaoxingSession> _createSession() async {
     final result = await _fetchTicket(ChaoxingEndpoints.casServiceUrl);
     final ticketUrl = result.fold(
