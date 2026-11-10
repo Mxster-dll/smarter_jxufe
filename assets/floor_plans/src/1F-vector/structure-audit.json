@@ -1,0 +1,1244 @@
+{
+  "geometry_count": 137,
+  "entries": [
+    {
+      "id": "auditorium-isolated-1",
+      "x": 847,
+      "y": 411,
+      "width": 10,
+      "height": 12,
+      "geometry": "isolated-column",
+      "source": "audit-structure-top.png: two isolated squares"
+    },
+    {
+      "id": "auditorium-isolated-2",
+      "x": 973,
+      "y": 411,
+      "width": 10,
+      "height": 12,
+      "geometry": "isolated-column",
+      "source": "audit-structure-top.png: two isolated squares"
+    },
+    {
+      "id": "auditorium-top-left",
+      "x": 735,
+      "y": 403,
+      "width": 12,
+      "height": 13,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-top.png / audit-structure-upper-hall.png"
+    },
+    {
+      "id": "auditorium-right-top",
+      "x": 1076,
+      "y": 411,
+      "width": 12,
+      "height": 13,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-top.png / audit-structure-upper-hall.png"
+    },
+    {
+      "id": "auditorium-right-upper",
+      "x": 1076,
+      "y": 545,
+      "width": 12,
+      "height": 13,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-top.png / audit-structure-upper-hall.png"
+    },
+    {
+      "id": "auditorium-right-middle",
+      "x": 1076,
+      "y": 670,
+      "width": 12,
+      "height": 13,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-top.png / audit-structure-upper-hall.png"
+    },
+    {
+      "id": "auditorium-right-stage",
+      "x": 1076,
+      "y": 797,
+      "width": 12,
+      "height": 13,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-top.png / audit-structure-upper-hall.png"
+    },
+    {
+      "id": "auditorium-left-stage",
+      "x": 724,
+      "y": 789,
+      "width": 17,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-top.png / audit-structure-upper-hall.png"
+    },
+    {
+      "id": "right-passage-top-corner",
+      "x": 1199,
+      "y": 410,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-top.png / audit-structure-upper-hall.png"
+    },
+    {
+      "id": "right-passage-setback",
+      "x": 1182,
+      "y": 539,
+      "width": 12,
+      "height": 15,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-top.png / audit-structure-upper-hall.png"
+    },
+    {
+      "id": "right-stair-upper-return",
+      "x": 1147,
+      "y": 726,
+      "width": 12,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-top.png / audit-structure-upper-hall.png"
+    },
+    {
+      "id": "right-stair-upper-outer",
+      "x": 1292,
+      "y": 726,
+      "width": 11,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-top.png / audit-structure-upper-hall.png"
+    },
+    {
+      "id": "left-stair-upper-outer",
+      "x": 299,
+      "y": 645,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-top.png / audit-structure-upper-hall.png"
+    },
+    {
+      "id": "left-stair-upper-divider",
+      "x": 454,
+      "y": 645,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-top.png / audit-structure-upper-hall.png"
+    },
+    {
+      "id": "left-stair-upper-inner",
+      "x": 519,
+      "y": 645,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-top.png / audit-structure-upper-hall.png"
+    },
+    {
+      "id": "left-passage-top-corner",
+      "x": 519,
+      "y": 760,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-top.png / audit-structure-upper-hall.png"
+    },
+    {
+      "id": "upper-landing-top-left",
+      "x": 535,
+      "y": 794,
+      "width": 12,
+      "height": 10,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-top.png / audit-structure-upper-hall.png"
+    },
+    {
+      "id": "upper-landing-bottom-left",
+      "x": 535,
+      "y": 918,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-top.png / audit-structure-upper-hall.png"
+    },
+    {
+      "id": "upper-landing-passage-junction",
+      "x": 519,
+      "y": 910,
+      "width": 12,
+      "height": 20,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-top.png / audit-structure-upper-hall.png"
+    },
+    {
+      "id": "upper-hall-left-junction",
+      "x": 519,
+      "y": 1075,
+      "width": 12,
+      "height": 20,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-upper-hall.png / audit-structure-bottom.png"
+    },
+    {
+      "id": "upper-hall-door-center",
+      "x": 704,
+      "y": 1073,
+      "width": 18,
+      "height": 10,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-upper-hall.png / audit-structure-bottom.png"
+    },
+    {
+      "id": "upper-hall-courtyard-corner",
+      "x": 899,
+      "y": 1087,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-upper-hall.png / audit-structure-bottom.png"
+    },
+    {
+      "id": "lower-hall-left-junction",
+      "x": 535,
+      "y": 2222,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-upper-hall.png / audit-structure-bottom.png"
+    },
+    {
+      "id": "lower-hall-door-center",
+      "x": 704,
+      "y": 2222,
+      "width": 18,
+      "height": 10,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-upper-hall.png / audit-structure-bottom.png"
+    },
+    {
+      "id": "main-entry-left-junction",
+      "x": 535,
+      "y": 2359,
+      "width": 15,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-upper-hall.png / audit-structure-bottom.png"
+    },
+    {
+      "id": "main-entry-first-center",
+      "x": 708,
+      "y": 2361,
+      "width": 21,
+      "height": 10,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-upper-hall.png / audit-structure-bottom.png"
+    },
+    {
+      "id": "main-entry-second-center",
+      "x": 895,
+      "y": 2361,
+      "width": 21,
+      "height": 10,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-upper-hall.png / audit-structure-bottom.png"
+    },
+    {
+      "id": "main-entry-right-junction",
+      "x": 1077,
+      "y": 2361,
+      "width": 15,
+      "height": 10,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-upper-hall.png / audit-structure-bottom.png"
+    },
+    {
+      "id": "lower-right-service-divider",
+      "x": 1147,
+      "y": 2300,
+      "width": 12,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-upper-hall.png / audit-structure-bottom.png"
+    },
+    {
+      "id": "lower-right-service-outer-divider",
+      "x": 1322,
+      "y": 2300,
+      "width": 12,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-upper-hall.png / audit-structure-bottom.png"
+    },
+    {
+      "id": "lower-right-service-bottom-corner",
+      "x": 1320,
+      "y": 2365,
+      "width": 13,
+      "height": 13,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-upper-hall.png / audit-structure-bottom.png"
+    },
+    {
+      "id": "left-bottom-stair-divider-outer",
+      "x": 267,
+      "y": 2519,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-upper-hall.png / audit-structure-bottom.png"
+    },
+    {
+      "id": "left-bottom-stair-divider-end",
+      "x": 443,
+      "y": 2519,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-upper-hall.png / audit-structure-bottom.png"
+    },
+    {
+      "id": "right-bottom-stair-divider-start",
+      "x": 1124,
+      "y": 2519,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-upper-hall.png / audit-structure-bottom.png"
+    },
+    {
+      "id": "right-bottom-stair-divider-end",
+      "x": 1301,
+      "y": 2519,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "audit-structure-upper-hall.png / audit-structure-bottom.png"
+    },
+    {
+      "id": "left-middle-stair-upper-pier",
+      "x": 455,
+      "y": 1380,
+      "width": 14,
+      "height": 10,
+      "geometry": "wall-return",
+      "source": "audit-structure-left-services.png"
+    },
+    {
+      "id": "left-middle-stair-upper-return",
+      "x": 441,
+      "y": 1380,
+      "width": 5,
+      "height": 28,
+      "geometry": "wall-return",
+      "source": "audit-structure-left-services.png"
+    },
+    {
+      "id": "left-middle-stair-return-base",
+      "x": 441,
+      "y": 1403,
+      "width": 28,
+      "height": 5,
+      "geometry": "wall-return",
+      "source": "audit-structure-left-services.png"
+    },
+    {
+      "id": "left-middle-stair-bottom-outer",
+      "x": 267,
+      "y": 1452,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-return",
+      "source": "audit-structure-left-services.png"
+    },
+    {
+      "id": "left-middle-stair-bottom-inner",
+      "x": 399,
+      "y": 1452,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-return",
+      "source": "audit-structure-left-services.png"
+    },
+    {
+      "id": "left-service-lower-return",
+      "x": 441,
+      "y": 1556,
+      "width": 5,
+      "height": 28,
+      "geometry": "wall-return",
+      "source": "audit-structure-left-services.png"
+    },
+    {
+      "id": "left-service-lower-return-top",
+      "x": 441,
+      "y": 1556,
+      "width": 28,
+      "height": 5,
+      "geometry": "wall-return",
+      "source": "audit-structure-left-services.png"
+    },
+    {
+      "id": "left-service-bottom-pier",
+      "x": 455,
+      "y": 1574,
+      "width": 14,
+      "height": 10,
+      "geometry": "wall-return",
+      "source": "audit-structure-left-services.png"
+    },
+    {
+      "id": "M3104-corridor-1417",
+      "x": 457,
+      "y": 1712.7358490566037,
+      "width": 12,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: corridor-side wall, source preview y=1417"
+    },
+    {
+      "id": "M3103-corridor-1633",
+      "x": 457,
+      "y": 1978.4746543778801,
+      "width": 12,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: corridor-side wall, source preview y=1633"
+    },
+    {
+      "id": "M3108-corridor-1045",
+      "x": 1069,
+      "y": 1246.0452261306532,
+      "width": 12,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: corridor-side wall, source preview y=1045"
+    },
+    {
+      "id": "M3110-corridor-1178",
+      "x": 1069,
+      "y": 1409.3417085427136,
+      "width": 12,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: corridor-side wall, source preview y=1178"
+    },
+    {
+      "id": "M3114-corridor-1574",
+      "x": 1069,
+      "y": 1899.6969696969697,
+      "width": 12,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: corridor-side wall, source preview y=1574"
+    },
+    {
+      "id": "M3116-corridor-1706",
+      "x": 1069,
+      "y": 2060.024630541872,
+      "width": 12,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: corridor-side wall, source preview y=1706"
+    },
+    {
+      "id": "M3107-corridor-1048",
+      "x": 1154,
+      "y": 1238.2089552238806,
+      "width": 12,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: corridor-side wall, source preview y=1048"
+    },
+    {
+      "id": "M3109-corridor-1182",
+      "x": 1154,
+      "y": 1402.4444444444443,
+      "width": 12,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: corridor-side wall, source preview y=1182"
+    },
+    {
+      "id": "M3111-corridor-1579",
+      "x": 1154,
+      "y": 1888.9396984924624,
+      "width": 12,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: corridor-side wall, source preview y=1579"
+    },
+    {
+      "id": "M3113-corridor-1710",
+      "x": 1154,
+      "y": 2048.8507462686566,
+      "width": 12,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: corridor-side wall, source preview y=1710"
+    },
+    {
+      "id": "partition-480-1584",
+      "x": 457,
+      "y": 1578,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-left-a/b.png / reference-pier-right-a/b.png"
+    },
+    {
+      "id": "partition-480-1848",
+      "x": 457,
+      "y": 1842,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-left-a/b.png / reference-pier-right-a/b.png"
+    },
+    {
+      "id": "partition-480-2112",
+      "x": 457,
+      "y": 2106,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-left-a/b.png / reference-pier-right-a/b.png"
+    },
+    {
+      "id": "partition-480-2244",
+      "x": 457,
+      "y": 2238,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-left-a/b.png / reference-pier-right-a/b.png"
+    },
+    {
+      "id": "partition-480-2376",
+      "x": 457,
+      "y": 2370,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-left-a/b.png / reference-pier-right-a/b.png"
+    },
+    {
+      "id": "partition-1092-1572",
+      "x": 1069,
+      "y": 1566,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-left-a/b.png / reference-pier-right-a/b.png"
+    },
+    {
+      "id": "partition-1092-1734",
+      "x": 1069,
+      "y": 1728,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-left-a/b.png / reference-pier-right-a/b.png"
+    },
+    {
+      "id": "partition-1092-2222",
+      "x": 1069,
+      "y": 2216,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-left-a/b.png / reference-pier-right-a/b.png"
+    },
+    {
+      "id": "partition-1143-1083",
+      "x": 1154,
+      "y": 1077,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-left-a/b.png / reference-pier-right-a/b.png"
+    },
+    {
+      "id": "partition-1143-1572",
+      "x": 1154,
+      "y": 1566,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-left-a/b.png / reference-pier-right-a/b.png"
+    },
+    {
+      "id": "partition-1143-1734",
+      "x": 1154,
+      "y": 1728,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-left-a/b.png / reference-pier-right-a/b.png"
+    },
+    {
+      "id": "partition-1143-2222",
+      "x": 1154,
+      "y": 2216,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-left-a/b.png / reference-pier-right-a/b.png"
+    },
+    {
+      "id": "courtyard-major-1025",
+      "x": 535,
+      "y": 1229.4213362068965,
+      "width": 13,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: left corridor courtyard edge source y=1025"
+    },
+    {
+      "id": "courtyard-major-1152",
+      "x": 535,
+      "y": 1385.2974137931035,
+      "width": 13,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: left corridor courtyard edge source y=1152"
+    },
+    {
+      "id": "courtyard-major-1212",
+      "x": 535,
+      "y": 1458.9396551724137,
+      "width": 13,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: left corridor courtyard edge source y=1212"
+    },
+    {
+      "id": "courtyard-major-1314",
+      "x": 535,
+      "y": 1584.1314655172414,
+      "width": 13,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: left corridor courtyard edge source y=1314"
+    },
+    {
+      "id": "courtyard-major-1419",
+      "x": 535,
+      "y": 1713.0053879310344,
+      "width": 13,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: left corridor courtyard edge source y=1419"
+    },
+    {
+      "id": "courtyard-major-1527",
+      "x": 535,
+      "y": 1845.561422413793,
+      "width": 13,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: left corridor courtyard edge source y=1527"
+    },
+    {
+      "id": "courtyard-major-1637",
+      "x": 535,
+      "y": 1980.572198275862,
+      "width": 13,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: left corridor courtyard edge source y=1637"
+    },
+    {
+      "id": "courtyard-major-1743",
+      "x": 535,
+      "y": 2110.6734913793102,
+      "width": 13,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: left corridor courtyard edge source y=1743"
+    },
+    {
+      "id": "courtyard-small-963",
+      "x": 535,
+      "y": 1156.3243534482758,
+      "width": 6,
+      "height": 8,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: left corridor courtyard edge source y=963"
+    },
+    {
+      "id": "courtyard-small-1089",
+      "x": 535,
+      "y": 1310.9730603448277,
+      "width": 6,
+      "height": 8,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: left corridor courtyard edge source y=1089"
+    },
+    {
+      "id": "courtyard-small-1263",
+      "x": 535,
+      "y": 1524.5355603448274,
+      "width": 6,
+      "height": 8,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: left corridor courtyard edge source y=1263"
+    },
+    {
+      "id": "courtyard-small-1370",
+      "x": 535,
+      "y": 1655.8642241379312,
+      "width": 6,
+      "height": 8,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: left corridor courtyard edge source y=1370"
+    },
+    {
+      "id": "courtyard-small-1473",
+      "x": 535,
+      "y": 1782.283405172414,
+      "width": 6,
+      "height": 8,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: left corridor courtyard edge source y=1473"
+    },
+    {
+      "id": "courtyard-small-1581",
+      "x": 535,
+      "y": 1914.8394396551726,
+      "width": 6,
+      "height": 8,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: left corridor courtyard edge source y=1581"
+    },
+    {
+      "id": "courtyard-small-1690",
+      "x": 535,
+      "y": 2048.622844827586,
+      "width": 6,
+      "height": 8,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: left corridor courtyard edge source y=1690"
+    },
+    {
+      "id": "M3106-outer-680",
+      "x": 141,
+      "y": 815.765625,
+      "width": 8,
+      "height": 8,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=680"
+    },
+    {
+      "id": "M3106-outer-760",
+      "x": 137,
+      "y": 909.390625,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=760"
+    },
+    {
+      "id": "M3106-outer-823",
+      "x": 142,
+      "y": 987.1953125,
+      "width": 7,
+      "height": 7,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=823"
+    },
+    {
+      "id": "M3105-outer-950",
+      "x": 142,
+      "y": 1142.2460317460318,
+      "width": 7,
+      "height": 7,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=950"
+    },
+    {
+      "id": "M3105-outer-1013",
+      "x": 137,
+      "y": 1218.2460317460318,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=1013"
+    },
+    {
+      "id": "M3105-outer-1077",
+      "x": 142,
+      "y": 1300.4920634920636,
+      "width": 7,
+      "height": 7,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=1077"
+    },
+    {
+      "id": "M3104-outer-1358",
+      "x": 210,
+      "y": 1646.5,
+      "width": 7,
+      "height": 7,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=1358"
+    },
+    {
+      "id": "M3104-outer-1412",
+      "x": 205,
+      "y": 1711.245283018868,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=1412"
+    },
+    {
+      "id": "M3104-outer-1464",
+      "x": 210,
+      "y": 1778.5,
+      "width": 7,
+      "height": 7,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=1464"
+    },
+    {
+      "id": "M3103-outer-1570",
+      "x": 210,
+      "y": 1909.8831775700935,
+      "width": 7,
+      "height": 7,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=1570"
+    },
+    {
+      "id": "M3103-outer-1625",
+      "x": 205,
+      "y": 1975.233644859813,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=1625"
+    },
+    {
+      "id": "M3103-outer-1678",
+      "x": 210,
+      "y": 2043.1168224299065,
+      "width": 7,
+      "height": 7,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=1678"
+    },
+    {
+      "id": "M3102-outer-1785",
+      "x": 210,
+      "y": 2175.1168224299067,
+      "width": 7,
+      "height": 7,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=1785"
+    },
+    {
+      "id": "M3101-outer-1897",
+      "x": 205,
+      "y": 2310.1111111111113,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=1897"
+    },
+    {
+      "id": "outer-left-corner-146-760",
+      "x": 143,
+      "y": 755,
+      "width": 12,
+      "height": 10,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: visible exterior corner/partition mass"
+    },
+    {
+      "id": "outer-left-corner-146-1066",
+      "x": 143,
+      "y": 1061,
+      "width": 12,
+      "height": 10,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: visible exterior corner/partition mass"
+    },
+    {
+      "id": "outer-left-corner-146-1380",
+      "x": 143,
+      "y": 1375,
+      "width": 12,
+      "height": 10,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: visible exterior corner/partition mass"
+    },
+    {
+      "id": "outer-left-corner-214-1584",
+      "x": 211,
+      "y": 1579,
+      "width": 12,
+      "height": 10,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: visible exterior corner/partition mass"
+    },
+    {
+      "id": "outer-left-corner-214-1848",
+      "x": 211,
+      "y": 1843,
+      "width": 12,
+      "height": 10,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: visible exterior corner/partition mass"
+    },
+    {
+      "id": "outer-left-corner-214-2112",
+      "x": 211,
+      "y": 2107,
+      "width": 12,
+      "height": 10,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: visible exterior corner/partition mass"
+    },
+    {
+      "id": "outer-left-corner-214-2244",
+      "x": 211,
+      "y": 2239,
+      "width": 12,
+      "height": 10,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: visible exterior corner/partition mass"
+    },
+    {
+      "id": "outer-left-corner-214-2376",
+      "x": 211,
+      "y": 2371,
+      "width": 12,
+      "height": 10,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: visible exterior corner/partition mass"
+    },
+    {
+      "id": "left-partition-mid-1848",
+      "x": 340.5,
+      "y": 1839,
+      "width": 13,
+      "height": 9,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-left-partitions.png: upward partition projection"
+    },
+    {
+      "id": "left-partition-mid-2112",
+      "x": 340.5,
+      "y": 2103,
+      "width": 13,
+      "height": 9,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-left-partitions.png: upward partition projection"
+    },
+    {
+      "id": "left-partition-mid-2244",
+      "x": 340.5,
+      "y": 2235,
+      "width": 13,
+      "height": 9,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-left-partitions.png: upward partition projection"
+    },
+    {
+      "id": "left-partition-mid-2376",
+      "x": 340.5,
+      "y": 2367,
+      "width": 13,
+      "height": 9,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-left-partitions.png: upward partition projection"
+    },
+    {
+      "id": "M3108-outer-978",
+      "x": 900,
+      "y": 1171.0196078431372,
+      "width": 8,
+      "height": 8,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=978"
+    },
+    {
+      "id": "M3108-outer-1041",
+      "x": 894,
+      "y": 1244.299019607843,
+      "width": 14,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=1041"
+    },
+    {
+      "id": "M3110-outer-1172",
+      "x": 894,
+      "y": 1404.0761421319796,
+      "width": 14,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=1172"
+    },
+    {
+      "id": "M3110-outer-1237",
+      "x": 900,
+      "y": 1486.9238578680204,
+      "width": 8,
+      "height": 8,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=1237"
+    },
+    {
+      "id": "M3112-outer-1365",
+      "x": 900,
+      "y": 1645.2615384615385,
+      "width": 8,
+      "height": 8,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=1365"
+    },
+    {
+      "id": "M3114-outer-1499",
+      "x": 900,
+      "y": 1810.7761194029852,
+      "width": 8,
+      "height": 8,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=1499"
+    },
+    {
+      "id": "M3114-outer-1567",
+      "x": 894,
+      "y": 1891.0,
+      "width": 14,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=1567"
+    },
+    {
+      "id": "M3116-outer-1700",
+      "x": 894,
+      "y": 2052.86,
+      "width": 14,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=1700"
+    },
+    {
+      "id": "M3116-outer-1767",
+      "x": 900,
+      "y": 2136.93,
+      "width": 8,
+      "height": 8,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=1767"
+    },
+    {
+      "id": "M3107-outer-985",
+      "x": 1327,
+      "y": 1163.3712871287128,
+      "width": 8,
+      "height": 8,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=985"
+    },
+    {
+      "id": "M3107-outer-1051",
+      "x": 1327,
+      "y": 1241.0742574257426,
+      "width": 14,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=1051"
+    },
+    {
+      "id": "M3109-outer-1184",
+      "x": 1327,
+      "y": 1403.6666666666667,
+      "width": 14,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=1184"
+    },
+    {
+      "id": "M3109-outer-1251",
+      "x": 1327,
+      "y": 1488.5555555555557,
+      "width": 8,
+      "height": 8,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=1251"
+    },
+    {
+      "id": "M3111-outer-1515",
+      "x": 1327,
+      "y": 1814.029702970297,
+      "width": 8,
+      "height": 8,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=1515"
+    },
+    {
+      "id": "M3111-outer-1581",
+      "x": 1327,
+      "y": 1891.4059405940593,
+      "width": 14,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=1581"
+    },
+    {
+      "id": "M3113-outer-1717",
+      "x": 1327,
+      "y": 2056.0746268656717,
+      "width": 14,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=1717"
+    },
+    {
+      "id": "M3113-outer-1782",
+      "x": 1327,
+      "y": 2137.3333333333335,
+      "width": 8,
+      "height": 8,
+      "geometry": "wall-attached-pier",
+      "source": "1F original: exterior wall source y=1782"
+    },
+    {
+      "id": "inner-bank-partition-1083",
+      "x": 894,
+      "y": 1076.0,
+      "width": 14,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-right-inner-outer.png: partition junction"
+    },
+    {
+      "id": "inner-bank-partition-1330",
+      "x": 894,
+      "y": 1326.0,
+      "width": 14,
+      "height": 8,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-right-inner-outer.png: partition junction"
+    },
+    {
+      "id": "inner-bank-partition-1572",
+      "x": 894,
+      "y": 1565.0,
+      "width": 14,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-right-inner-outer.png: partition junction"
+    },
+    {
+      "id": "inner-bank-partition-1734",
+      "x": 894,
+      "y": 1723.0,
+      "width": 14,
+      "height": 22,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-right-inner-outer.png: partition junction"
+    },
+    {
+      "id": "inner-bank-partition-1980",
+      "x": 894,
+      "y": 1976.0,
+      "width": 14,
+      "height": 8,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-right-inner-outer.png: partition junction"
+    },
+    {
+      "id": "inner-bank-partition-2222",
+      "x": 894,
+      "y": 2215.0,
+      "width": 14,
+      "height": 14,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-right-inner-outer.png: partition junction"
+    },
+    {
+      "id": "outer-bank-partition-1083",
+      "x": 1327,
+      "y": 1077.0,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-right-outer-outer.png: partition junction"
+    },
+    {
+      "id": "outer-bank-partition-1330",
+      "x": 1327,
+      "y": 1324.0,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-right-outer-outer.png: partition junction"
+    },
+    {
+      "id": "outer-bank-partition-1572",
+      "x": 1327,
+      "y": 1566.0,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-right-outer-outer.png: partition junction"
+    },
+    {
+      "id": "outer-bank-partition-1734",
+      "x": 1327,
+      "y": 1728.0,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-right-outer-outer.png: partition junction"
+    },
+    {
+      "id": "outer-bank-partition-1980",
+      "x": 1327,
+      "y": 1976.0,
+      "width": 12,
+      "height": 8,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-right-outer-outer.png: partition junction"
+    },
+    {
+      "id": "outer-bank-partition-2222",
+      "x": 1327,
+      "y": 2216.0,
+      "width": 12,
+      "height": 12,
+      "geometry": "wall-attached-pier",
+      "source": "reference-pier-right-outer-outer.png: partition junction"
+    },
+    {
+      "id": "M3112-M3114-wide-partition",
+      "x": 905,
+      "y": 1728,
+      "width": 176,
+      "height": 12,
+      "geometry": "thickened-partition-wall",
+      "source": "reference-pier-right-inner-outer.png: broad double partition y1430..1443"
+    },
+    {
+      "id": "left-courtyard-wall-edge",
+      "x": 535,
+      "y": 1087,
+      "width": 5,
+      "height": 1131,
+      "geometry": "wall-edge",
+      "source": "reference-pier-left-a/b/middle.png: dark edge inside white window-like strips"
+    }
+  ],
+  "notes": [
+    "Counts represent drawn geometry pieces, not an engineering column count.",
+    "Visible wall-attached masses, corner returns and isolated squares are structural geometry, not floor finish.",
+    "Dimensions and registration are estimated from the photograph; no load-bearing classification is inferred.",
+    "Main-entrance broad parallel bars remain unclassified; this audit does not relabel them as columns."
+  ]
+}

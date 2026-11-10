@@ -1,0 +1,759 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="2800" viewBox="0 0 1500 2800" role="img" aria-labelledby="title description">
+  <title id="title">第三教学楼 1F 平面图 · 矢量重绘试版</title>
+  <desc id="description">依据1F原图重绘，扫描图仅辅助核对。规整后的示意图，非测绘或施工图。地砖网格17单位示意600毫米，不保证全图统一实际比例。报告厅顶部原图有疑似遮挡，保留可见空白；座位、门窗、楼梯和洁具为示意，数量和尺寸不可用于工程。方向沿用原图：上西、右北、下东、左南。</desc>
+  <metadata>Source: ../1F原图.jpg; cross-check: ../1F扫描.jpg. Version: 1.1 tile-boundary refinement. No embedded raster. Tile reference: 600 x 600 mm; drawing cell: 17 x 17 units; joint-grid origin: (480,403). Corridor boundary axes are on full-cell joints. Upper-right passage changes from seven to six to three tile columns; transition heights remain approximate. Room boundaries manually regularized. No inferred missing room labels.</metadata>
+  <defs>
+    <pattern id="tiles" x="480" y="403" width="17" height="17" patternUnits="userSpaceOnUse">
+      <rect x="0" y="0" width="17" height="17" fill="#fff" stroke="none" stroke-width="0" />
+      <path d="M17 0H0V17" fill="none" stroke="#404746" stroke-width="1.35" stroke-linejoin="miter" />
+    </pattern>
+    <clipPath id="visible-seating-area">
+      <path d="M735 516 L1092 603 V790 Q914 737 735 790Z" fill="#fff" stroke="none" stroke-width="0" stroke-linejoin="miter" />
+    </clipPath>
+  </defs>
+  <rect x="0" y="0" width="1500" height="2800" fill="#fff" stroke="none" stroke-width="0" />
+  <g id="floor-heading">
+    <rect x="647" y="80" width="205" height="200" fill="#311e23" stroke="none" stroke-width="0" rx="24" />
+    <text x="750" y="184" fill="#fff" font-size="123" font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-weight="800" text-anchor="middle" dominant-baseline="middle">1F</text>
+  </g>
+  <g id="corridors-tile-reference">
+    <rect x="480" y="760" width="51" height="1649" fill="url(#tiles)" stroke="#171b1c" stroke-width="5" id="left-corridor" data-tile-columns="3" data-tile-rows="97" />
+    <rect x="531" y="930" width="561" height="153" fill="url(#tiles)" stroke="#171b1c" stroke-width="5" id="upper-cross-corridor" data-tile-columns="33" data-tile-rows="9" />
+    <rect x="531" y="794" width="204" height="136" fill="url(#tiles)" stroke="#171b1c" stroke-width="5" id="upper-entry-landing" data-tile-columns="12" data-tile-rows="8" />
+    <rect x="531" y="2222" width="561" height="153" fill="url(#tiles)" stroke="#171b1c" stroke-width="5" id="lower-cross-corridor" data-tile-columns="33" data-tile-rows="9" />
+    <rect x="548" y="2375" width="544" height="153" fill="url(#tiles)" stroke="#171b1c" stroke-width="5" id="main-entry-floor" data-tile-columns="32" data-tile-rows="9" />
+    <path d="M1092 403 L1211 403 L1211 539 L1194 539 L1194 726 L1143 726 L1143 2375 L1092 2375 Z" fill="url(#tiles)" stroke="#171b1c" stroke-width="5" stroke-linejoin="miter" id="right-corridor" />
+  </g>
+  <g id="rooms">
+    <g id="room-M3106">
+      <title>M3106</title>
+      <rect x="146" y="760" width="334" height="306" fill="#286482" stroke="#171b1c" stroke-width="6" />
+    </g>
+    <g id="room-M3105">
+      <title>M3105</title>
+      <rect x="146" y="1066" width="334" height="314" fill="#286482" stroke="#171b1c" stroke-width="6" />
+    </g>
+    <g id="room-M3104">
+      <title>M3104 MBA</title>
+      <rect x="214" y="1584" width="266" height="264" fill="#286482" stroke="#171b1c" stroke-width="6" />
+    </g>
+    <g id="room-M3103">
+      <title>M3103 MBA</title>
+      <rect x="214" y="1848" width="266" height="264" fill="#286482" stroke="#171b1c" stroke-width="6" />
+    </g>
+    <g id="room-M3102">
+      <title>M3102 监控室</title>
+      <rect x="214" y="2112" width="266" height="132" fill="#286482" stroke="#171b1c" stroke-width="6" />
+    </g>
+    <g id="room-M3101">
+      <title>M3101 试卷分发室</title>
+      <rect x="214" y="2244" width="266" height="132" fill="#286482" stroke="#171b1c" stroke-width="6" />
+    </g>
+    <g id="room-M3108">
+      <title>M3108</title>
+      <rect x="905" y="1083" width="187" height="247" fill="#286482" stroke="#171b1c" stroke-width="6" />
+    </g>
+    <g id="room-M3110">
+      <title>M3110 MBA</title>
+      <rect x="905" y="1330" width="187" height="242" fill="#286482" stroke="#171b1c" stroke-width="6" />
+    </g>
+    <g id="room-M3112">
+      <title>M3112</title>
+      <rect x="905" y="1572" width="187" height="162" fill="#286482" stroke="#171b1c" stroke-width="6" />
+    </g>
+    <g id="room-M3114">
+      <title>M3114 MBA</title>
+      <rect x="905" y="1734" width="187" height="246" fill="#286482" stroke="#171b1c" stroke-width="6" />
+    </g>
+    <g id="room-M3116">
+      <title>M3116 MBA</title>
+      <rect x="905" y="1980" width="187" height="242" fill="#286482" stroke="#171b1c" stroke-width="6" />
+    </g>
+    <g id="room-M3107">
+      <title>M3107</title>
+      <rect x="1143" y="1083" width="187" height="247" fill="#286482" stroke="#171b1c" stroke-width="6" />
+    </g>
+    <g id="room-M3109">
+      <title>M3109</title>
+      <rect x="1143" y="1330" width="187" height="242" fill="#286482" stroke="#171b1c" stroke-width="6" />
+    </g>
+    <g id="room-M3111">
+      <title>M3111</title>
+      <rect x="1143" y="1734" width="187" height="246" fill="#286482" stroke="#171b1c" stroke-width="6" />
+    </g>
+    <g id="room-M3113">
+      <title>M3113</title>
+      <rect x="1143" y="1980" width="187" height="242" fill="#286482" stroke="#171b1c" stroke-width="6" />
+    </g>
+  </g>
+  <g id="room-labels">
+    <text x="313.0" y="913.0" fill="#fff" font-size="44" font-family="Georgia, Times New Roman, serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">M3106</text>
+    <text x="313.0" y="1223.0" fill="#fff" font-size="44" font-family="Georgia, Times New Roman, serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">M3105</text>
+    <text x="347.0" y="1702.0" fill="#fff" font-size="44" font-family="Georgia, Times New Roman, serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">M3104</text>
+    <text x="347.0" y="1743.0" fill="#fff" font-size="31" font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">MBA</text>
+    <text x="347.0" y="1966.0" fill="#fff" font-size="44" font-family="Georgia, Times New Roman, serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">M3103</text>
+    <text x="347.0" y="2007.0" fill="#fff" font-size="31" font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">MBA</text>
+    <text x="347.0" y="2164.0" fill="#fff" font-size="44" font-family="Georgia, Times New Roman, serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">M3102</text>
+    <text x="347.0" y="2205.0" fill="#fff" font-size="26" font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">监控室</text>
+    <text x="347.0" y="2296.0" fill="#fff" font-size="44" font-family="Georgia, Times New Roman, serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">M3101</text>
+    <text x="347.0" y="2337.0" fill="#fff" font-size="26" font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">试卷分发室</text>
+    <text x="998.5" y="1206.5" fill="#fff" font-size="35" font-family="Georgia, Times New Roman, serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">M3108</text>
+    <text x="998.5" y="1437.0" fill="#fff" font-size="35" font-family="Georgia, Times New Roman, serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">M3110</text>
+    <text x="998.5" y="1478.0" fill="#fff" font-size="31" font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">MBA</text>
+    <text x="998.5" y="1653.0" fill="#fff" font-size="35" font-family="Georgia, Times New Roman, serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">M3112</text>
+    <text x="998.5" y="1843.0" fill="#fff" font-size="35" font-family="Georgia, Times New Roman, serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">M3114</text>
+    <text x="998.5" y="1884.0" fill="#fff" font-size="31" font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">MBA</text>
+    <text x="998.5" y="2087.0" fill="#fff" font-size="35" font-family="Georgia, Times New Roman, serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">M3116</text>
+    <text x="998.5" y="2128.0" fill="#fff" font-size="31" font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">MBA</text>
+    <text x="1236.5" y="1206.5" fill="#fff" font-size="35" font-family="Georgia, Times New Roman, serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">M3107</text>
+    <text x="1236.5" y="1451.0" fill="#fff" font-size="35" font-family="Georgia, Times New Roman, serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">M3109</text>
+    <text x="1236.5" y="1857.0" fill="#fff" font-size="35" font-family="Georgia, Times New Roman, serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">M3111</text>
+    <text x="1236.5" y="2101.0" fill="#fff" font-size="35" font-family="Georgia, Times New Roman, serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">M3113</text>
+  </g>
+  <g id="service-rooms">
+    <rect x="1143" y="838" width="187" height="90" fill="#fff" stroke="#171b1c" stroke-width="4" />
+    <text x="1236.5" y="883.0" fill="#171b1c" font-size="25" font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-weight="400" text-anchor="middle" dominant-baseline="middle">女洗手间</text>
+    <rect x="1143" y="928" width="187" height="74" fill="#fff" stroke="#171b1c" stroke-width="4" />
+    <text x="1236.5" y="965.0" fill="#171b1c" font-size="25" font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-weight="400" text-anchor="middle" dominant-baseline="middle">男洗手间</text>
+    <rect x="1143" y="1002" width="187" height="81" fill="#fff" stroke="#171b1c" stroke-width="4" />
+    <text x="1236.5" y="1042.5" fill="#171b1c" font-size="25" font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-weight="400" text-anchor="middle" dominant-baseline="middle">教师休息室</text>
+    <rect x="1143" y="1572" width="187" height="77" fill="#fff" stroke="#171b1c" stroke-width="4" />
+    <text x="1236.5" y="1610.5" fill="#171b1c" font-size="25" font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-weight="400" text-anchor="middle" dominant-baseline="middle">交流室</text>
+    <rect x="267" y="1458" width="138" height="68" fill="#fff" stroke="#171b1c" stroke-width="4" />
+    <text x="336.0" y="1492.0" fill="#171b1c" font-size="23" font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-weight="400" text-anchor="middle" dominant-baseline="middle">女洗手间</text>
+    <rect x="267" y="1526" width="138" height="58" fill="#fff" stroke="#171b1c" stroke-width="4" />
+    <text x="336.0" y="1555.0" fill="#171b1c" font-size="23" font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-weight="400" text-anchor="middle" dominant-baseline="middle">男洗手间</text>
+    <rect x="405" y="1458" width="75" height="126" fill="#fff" stroke="#171b1c" stroke-width="4" />
+    <rect x="1143" y="2222" width="187" height="153" fill="#fff" stroke="#171b1c" stroke-width="5" />
+    <line x1="1143" y1="2307" x2="1310" y2="2307" stroke="#171b1c" stroke-width="4" />
+  </g>
+  <g id="stairs">
+    <rect x="299" y="645" width="232" height="115" fill="#fff" stroke="#171b1c" stroke-width="5" />
+    <path d="M435.88 670.3 H350.04 V731.25 H435.88" fill="none" stroke="#171b1c" stroke-width="3" stroke-linejoin="miter" />
+    <line x1="390.38480000000004" y1="700.775" x2="435.88" y2="700.775" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="390.38480000000004" y1="703.8225" x2="435.88" y2="703.8225" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="390.38480000000004" y1="706.87" x2="435.88" y2="706.87" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="390.38480000000004" y1="709.9175" x2="435.88" y2="709.9175" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="390.38480000000004" y1="712.965" x2="435.88" y2="712.965" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="390.38480000000004" y1="716.0124999999999" x2="435.88" y2="716.0124999999999" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="390.38480000000004" y1="719.06" x2="435.88" y2="719.06" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="390.38480000000004" y1="722.1075" x2="435.88" y2="722.1075" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="390.38480000000004" y1="725.155" x2="435.88" y2="725.155" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="390.38480000000004" y1="728.2025" x2="435.88" y2="728.2025" stroke="#171b1c" stroke-width="1.5" />
+    <path d="M390.38480000000004 731.25 L435.88 700.775 V731.25" fill="none" stroke="#171b1c" stroke-width="2" stroke-linejoin="miter" />
+    <rect x="267" y="1380" width="213" height="78" fill="#fff" stroke="#171b1c" stroke-width="5" />
+    <path d="M392.67 1397.16 H313.86 V1438.5 H392.67" fill="none" stroke="#171b1c" stroke-width="3" stroke-linejoin="miter" />
+    <line x1="350.90070000000003" y1="1417.8300000000002" x2="392.67" y2="1417.8300000000002" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="350.90070000000003" y1="1419.8970000000002" x2="392.67" y2="1419.8970000000002" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="350.90070000000003" y1="1421.9640000000002" x2="392.67" y2="1421.9640000000002" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="350.90070000000003" y1="1424.0310000000002" x2="392.67" y2="1424.0310000000002" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="350.90070000000003" y1="1426.0980000000002" x2="392.67" y2="1426.0980000000002" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="350.90070000000003" y1="1428.1650000000002" x2="392.67" y2="1428.1650000000002" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="350.90070000000003" y1="1430.2320000000002" x2="392.67" y2="1430.2320000000002" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="350.90070000000003" y1="1432.2990000000002" x2="392.67" y2="1432.2990000000002" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="350.90070000000003" y1="1434.3660000000002" x2="392.67" y2="1434.3660000000002" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="350.90070000000003" y1="1436.4330000000002" x2="392.67" y2="1436.4330000000002" stroke="#171b1c" stroke-width="1.5" />
+    <path d="M350.90070000000003 1438.5 L392.67 1417.8300000000002 V1438.5" fill="none" stroke="#171b1c" stroke-width="2" stroke-linejoin="miter" />
+    <rect x="1143" y="726" width="160" height="112" fill="#fff" stroke="#171b1c" stroke-width="5" />
+    <path d="M1237.4 750.64 H1178.2 V810.0 H1237.4" fill="none" stroke="#171b1c" stroke-width="3" stroke-linejoin="miter" />
+    <line x1="1206.0240000000001" y1="780.3199999999999" x2="1237.4" y2="780.3199999999999" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1206.0240000000001" y1="783.2879999999999" x2="1237.4" y2="783.2879999999999" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1206.0240000000001" y1="786.256" x2="1237.4" y2="786.256" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1206.0240000000001" y1="789.2239999999999" x2="1237.4" y2="789.2239999999999" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1206.0240000000001" y1="792.1919999999999" x2="1237.4" y2="792.1919999999999" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1206.0240000000001" y1="795.16" x2="1237.4" y2="795.16" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1206.0240000000001" y1="798.1279999999999" x2="1237.4" y2="798.1279999999999" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1206.0240000000001" y1="801.0959999999999" x2="1237.4" y2="801.0959999999999" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1206.0240000000001" y1="804.064" x2="1237.4" y2="804.064" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1206.0240000000001" y1="807.0319999999999" x2="1237.4" y2="807.0319999999999" stroke="#171b1c" stroke-width="1.5" />
+    <path d="M1206.0240000000001 810.0 L1237.4 780.3199999999999 V810.0" fill="none" stroke="#171b1c" stroke-width="2" stroke-linejoin="miter" />
+    <rect x="1143" y="1649" width="187" height="85" fill="#fff" stroke="#171b1c" stroke-width="5" />
+    <path d="M1253.3300000000002 1667.7 H1184.14 V1712.75 H1253.3300000000002" fill="none" stroke="#171b1c" stroke-width="3" stroke-linejoin="miter" />
+    <line x1="1216.6593" y1="1690.2250000000001" x2="1253.3300000000002" y2="1690.2250000000001" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1216.6593" y1="1692.4775000000002" x2="1253.3300000000002" y2="1692.4775000000002" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1216.6593" y1="1694.7300000000002" x2="1253.3300000000002" y2="1694.7300000000002" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1216.6593" y1="1696.9825" x2="1253.3300000000002" y2="1696.9825" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1216.6593" y1="1699.2350000000001" x2="1253.3300000000002" y2="1699.2350000000001" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1216.6593" y1="1701.4875000000002" x2="1253.3300000000002" y2="1701.4875000000002" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1216.6593" y1="1703.7400000000002" x2="1253.3300000000002" y2="1703.7400000000002" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1216.6593" y1="1705.9925" x2="1253.3300000000002" y2="1705.9925" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1216.6593" y1="1708.2450000000001" x2="1253.3300000000002" y2="1708.2450000000001" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1216.6593" y1="1710.4975000000002" x2="1253.3300000000002" y2="1710.4975000000002" stroke="#171b1c" stroke-width="1.5" />
+    <path d="M1216.6593 1712.75 L1253.3300000000002 1690.2250000000001 V1712.75" fill="none" stroke="#171b1c" stroke-width="2" stroke-linejoin="miter" />
+    <rect x="267" y="2376" width="264" height="187" fill="#fff" stroke="#171b1c" stroke-width="5" />
+    <path d="M422.76 2417.14 H325.08 V2516.25 H422.76" fill="none" stroke="#171b1c" stroke-width="3" stroke-linejoin="miter" />
+    <line x1="370.9896" y1="2466.6949999999997" x2="422.76" y2="2466.6949999999997" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="370.9896" y1="2471.6504999999997" x2="422.76" y2="2471.6504999999997" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="370.9896" y1="2476.6059999999998" x2="422.76" y2="2476.6059999999998" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="370.9896" y1="2481.5615" x2="422.76" y2="2481.5615" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="370.9896" y1="2486.517" x2="422.76" y2="2486.517" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="370.9896" y1="2491.4725" x2="422.76" y2="2491.4725" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="370.9896" y1="2496.428" x2="422.76" y2="2496.428" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="370.9896" y1="2501.3835" x2="422.76" y2="2501.3835" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="370.9896" y1="2506.3389999999995" x2="422.76" y2="2506.3389999999995" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="370.9896" y1="2511.2944999999995" x2="422.76" y2="2511.2944999999995" stroke="#171b1c" stroke-width="1.5" />
+    <path d="M370.9896 2516.25 L422.76 2466.6949999999997 V2516.25" fill="none" stroke="#171b1c" stroke-width="2" stroke-linejoin="miter" />
+    <rect x="1092" y="2375" width="221" height="188" fill="#fff" stroke="#171b1c" stroke-width="5" />
+    <path d="M1222.3899999999999 2416.36 H1140.62 V2516.0 H1222.3899999999999" fill="none" stroke="#171b1c" stroke-width="3" stroke-linejoin="miter" />
+    <line x1="1179.0519" y1="2466.1800000000003" x2="1222.3899999999999" y2="2466.1800000000003" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1179.0519" y1="2471.1620000000003" x2="1222.3899999999999" y2="2471.1620000000003" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1179.0519" y1="2476.1440000000002" x2="1222.3899999999999" y2="2476.1440000000002" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1179.0519" y1="2481.126" x2="1222.3899999999999" y2="2481.126" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1179.0519" y1="2486.108" x2="1222.3899999999999" y2="2486.108" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1179.0519" y1="2491.09" x2="1222.3899999999999" y2="2491.09" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1179.0519" y1="2496.072" x2="1222.3899999999999" y2="2496.072" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1179.0519" y1="2501.054" x2="1222.3899999999999" y2="2501.054" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1179.0519" y1="2506.0360000000005" x2="1222.3899999999999" y2="2506.0360000000005" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1179.0519" y1="2511.0180000000005" x2="1222.3899999999999" y2="2511.0180000000005" stroke="#171b1c" stroke-width="1.5" />
+    <path d="M1179.0519 2516.0 L1222.3899999999999 2466.1800000000003 V2516.0" fill="none" stroke="#171b1c" stroke-width="2" stroke-linejoin="miter" />
+    <line x1="454" y1="645" x2="454" y2="747" stroke="#171b1c" stroke-width="4" />
+    <line x1="267" y1="2525" x2="451" y2="2525" stroke="#171b1c" stroke-width="4" />
+    <line x1="1130" y1="2525" x2="1313" y2="2525" stroke="#171b1c" stroke-width="4" />
+    <line x1="1168" y1="504" x2="1205" y2="504" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1168" y1="508" x2="1205" y2="508" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1168" y1="512" x2="1205" y2="512" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1168" y1="516" x2="1205" y2="516" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1168" y1="520" x2="1205" y2="520" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1168" y1="524" x2="1205" y2="524" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1168" y1="528" x2="1205" y2="528" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1168" y1="532" x2="1205" y2="532" stroke="#171b1c" stroke-width="1.5" />
+    <line x1="1168" y1="536" x2="1205" y2="536" stroke="#171b1c" stroke-width="1.5" />
+    <path d="M1168 539V508L1205 494V539" fill="none" stroke="#171b1c" stroke-width="2" stroke-linejoin="miter" />
+  </g>
+  <g id="auditorium">
+    <rect x="735" y="403" width="357" height="527" fill="#fff" stroke="#171b1c" stroke-width="6" />
+    <path d="M735 516 L1092 603 V780 Q914 727 735 780Z" fill="#202333" stroke="none" stroke-width="0" stroke-linejoin="miter" />
+    <path d="M735 780 Q914 727 1092 780 V846 H735Z" fill="#783d3b" stroke="#171b1c" stroke-width="2" stroke-linejoin="miter" />
+    <path d="M735 846H1092V920H735Z" fill="#b76341" stroke="#171b1c" stroke-width="2" stroke-linejoin="miter" />
+    <path d="M794 846Q914 787 1033 846L1010 920H819Z" fill="#cc7850" stroke="#171b1c" stroke-width="2" stroke-linejoin="miter" />
+    <g id="auditorium-seats-schematic" clip-path="url(#visible-seating-area)">
+      <title>按原图可见座位区示意排列，不代表核实后的座位数量</title>
+      <rect x="851.0" y="562" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="863.8" y="562" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="876.6" y="562" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="889.4" y="562" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="902.2" y="562" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="915.0" y="562" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="927.8" y="562" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="940.6" y="562" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="953.4" y="562" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="966.2" y="562" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="851.0" y="583" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="863.8" y="583" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="876.6" y="583" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="889.4" y="583" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="902.2" y="583" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="915.0" y="583" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="927.8" y="583" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="940.6" y="583" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="953.4" y="583" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="966.2" y="583" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="851.0" y="604" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="863.8" y="604" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="876.6" y="604" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="889.4" y="604" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="902.2" y="604" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="915.0" y="604" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="927.8" y="604" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="940.6" y="604" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="953.4" y="604" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="966.2" y="604" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="851.0" y="625" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="863.8" y="625" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="876.6" y="625" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="889.4" y="625" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="902.2" y="625" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="915.0" y="625" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="927.8" y="625" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="940.6" y="625" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="953.4" y="625" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="966.2" y="625" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="851.0" y="646" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="863.8" y="646" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="876.6" y="646" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="889.4" y="646" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="902.2" y="646" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="915.0" y="646" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="927.8" y="646" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="940.6" y="646" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="953.4" y="646" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="966.2" y="646" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="851.0" y="667" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="863.8" y="667" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="876.6" y="667" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="889.4" y="667" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="902.2" y="667" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="915.0" y="667" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="927.8" y="667" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="940.6" y="667" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="953.4" y="667" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="966.2" y="667" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="851.0" y="688" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="863.8" y="688" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="876.6" y="688" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="889.4" y="688" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="902.2" y="688" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="915.0" y="688" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="927.8" y="688" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="940.6" y="688" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="953.4" y="688" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="966.2" y="688" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="851.0" y="709" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="863.8" y="709" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="876.6" y="709" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="889.4" y="709" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="902.2" y="709" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="915.0" y="709" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="927.8" y="709" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="940.6" y="709" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="953.4" y="709" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="966.2" y="709" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="851.0" y="730" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="863.8" y="730" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="876.6" y="730" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="889.4" y="730" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="902.2" y="730" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="915.0" y="730" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="927.8" y="730" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="940.6" y="730" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="953.4" y="730" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="966.2" y="730" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="851.0" y="751" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="863.8" y="751" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="876.6" y="751" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="889.4" y="751" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="902.2" y="751" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="915.0" y="751" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="927.8" y="751" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="940.6" y="751" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="953.4" y="751" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="966.2" y="751" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" />
+      <rect x="760" y="532.0" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 760 532.0)" />
+      <rect x="1000" y="592" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1000 592)" />
+      <rect x="772" y="528.7" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 772 528.7)" />
+      <rect x="1012" y="596" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1012 596)" />
+      <rect x="784" y="525.4" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 784 525.4)" />
+      <rect x="1024" y="600" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1024 600)" />
+      <rect x="796" y="522.1" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 796 522.1)" />
+      <rect x="1036" y="604" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1036 604)" />
+      <rect x="808" y="518.8" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 808 518.8)" />
+      <rect x="1048" y="608" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1048 608)" />
+      <rect x="760" y="554.0" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 760 554.0)" />
+      <rect x="1000" y="609" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1000 609)" />
+      <rect x="772" y="550.7" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 772 550.7)" />
+      <rect x="1012" y="613" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1012 613)" />
+      <rect x="784" y="547.4" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 784 547.4)" />
+      <rect x="1024" y="617" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1024 617)" />
+      <rect x="796" y="544.1" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 796 544.1)" />
+      <rect x="1036" y="621" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1036 621)" />
+      <rect x="808" y="540.8" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 808 540.8)" />
+      <rect x="1048" y="625" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1048 625)" />
+      <rect x="760" y="576.0" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 760 576.0)" />
+      <rect x="1000" y="626" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1000 626)" />
+      <rect x="772" y="572.7" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 772 572.7)" />
+      <rect x="1012" y="630" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1012 630)" />
+      <rect x="784" y="569.4" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 784 569.4)" />
+      <rect x="1024" y="634" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1024 634)" />
+      <rect x="796" y="566.1" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 796 566.1)" />
+      <rect x="1036" y="638" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1036 638)" />
+      <rect x="808" y="562.8" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 808 562.8)" />
+      <rect x="1048" y="642" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1048 642)" />
+      <rect x="760" y="598.0" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 760 598.0)" />
+      <rect x="1000" y="643" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1000 643)" />
+      <rect x="772" y="594.7" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 772 594.7)" />
+      <rect x="1012" y="647" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1012 647)" />
+      <rect x="784" y="591.4" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 784 591.4)" />
+      <rect x="1024" y="651" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1024 651)" />
+      <rect x="796" y="588.1" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 796 588.1)" />
+      <rect x="1036" y="655" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1036 655)" />
+      <rect x="808" y="584.8" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 808 584.8)" />
+      <rect x="1048" y="659" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1048 659)" />
+      <rect x="760" y="620.0" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 760 620.0)" />
+      <rect x="1000" y="660" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1000 660)" />
+      <rect x="772" y="616.7" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 772 616.7)" />
+      <rect x="1012" y="664" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1012 664)" />
+      <rect x="784" y="613.4" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 784 613.4)" />
+      <rect x="1024" y="668" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1024 668)" />
+      <rect x="796" y="610.1" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 796 610.1)" />
+      <rect x="1036" y="672" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1036 672)" />
+      <rect x="808" y="606.8" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 808 606.8)" />
+      <rect x="1048" y="676" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1048 676)" />
+      <rect x="760" y="642.0" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 760 642.0)" />
+      <rect x="1000" y="677" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1000 677)" />
+      <rect x="772" y="638.7" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 772 638.7)" />
+      <rect x="1012" y="681" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1012 681)" />
+      <rect x="784" y="635.4" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 784 635.4)" />
+      <rect x="1024" y="685" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1024 685)" />
+      <rect x="796" y="632.1" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 796 632.1)" />
+      <rect x="1036" y="689" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1036 689)" />
+      <rect x="808" y="628.8" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 808 628.8)" />
+      <rect x="1048" y="693" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1048 693)" />
+      <rect x="760" y="664.0" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 760 664.0)" />
+      <rect x="1000" y="694" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1000 694)" />
+      <rect x="772" y="660.7" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 772 660.7)" />
+      <rect x="1012" y="698" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1012 698)" />
+      <rect x="784" y="657.4" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 784 657.4)" />
+      <rect x="1024" y="702" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1024 702)" />
+      <rect x="796" y="654.1" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 796 654.1)" />
+      <rect x="1036" y="706" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1036 706)" />
+      <rect x="808" y="650.8" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 808 650.8)" />
+      <rect x="1048" y="710" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1048 710)" />
+      <rect x="760" y="686.0" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 760 686.0)" />
+      <rect x="1000" y="711" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1000 711)" />
+      <rect x="772" y="682.7" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 772 682.7)" />
+      <rect x="1012" y="715" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1012 715)" />
+      <rect x="784" y="679.4" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 784 679.4)" />
+      <rect x="1024" y="719" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1024 719)" />
+      <rect x="796" y="676.1" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 796 676.1)" />
+      <rect x="1036" y="723" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1036 723)" />
+      <rect x="808" y="672.8" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 808 672.8)" />
+      <rect x="1048" y="727" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1048 727)" />
+      <rect x="760" y="708.0" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 760 708.0)" />
+      <rect x="1000" y="728" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1000 728)" />
+      <rect x="772" y="704.7" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 772 704.7)" />
+      <rect x="1012" y="732" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1012 732)" />
+      <rect x="784" y="701.4" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 784 701.4)" />
+      <rect x="1024" y="736" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1024 736)" />
+      <rect x="796" y="698.1" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 796 698.1)" />
+      <rect x="1036" y="740" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1036 740)" />
+      <rect x="808" y="694.8" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 808 694.8)" />
+      <rect x="1048" y="744" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1048 744)" />
+      <rect x="760" y="730.0" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 760 730.0)" />
+      <rect x="1000" y="745" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1000 745)" />
+      <rect x="772" y="726.7" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 772 726.7)" />
+      <rect x="1012" y="749" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1012 749)" />
+      <rect x="784" y="723.4" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 784 723.4)" />
+      <rect x="1024" y="753" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1024 753)" />
+      <rect x="796" y="720.1" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 796 720.1)" />
+      <rect x="1036" y="757" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1036 757)" />
+      <rect x="808" y="716.8" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 808 716.8)" />
+      <rect x="1048" y="761" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1048 761)" />
+      <rect x="760" y="752.0" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 760 752.0)" />
+      <rect x="1000" y="762" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1000 762)" />
+      <rect x="772" y="748.7" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 772 748.7)" />
+      <rect x="1012" y="766" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1012 766)" />
+      <rect x="784" y="745.4" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 784 745.4)" />
+      <rect x="1024" y="770" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1024 770)" />
+      <rect x="796" y="742.1" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 796 742.1)" />
+      <rect x="1036" y="774" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(17 1036 774)" />
+      <rect x="808" y="738.8" width="9" height="9" fill="#faf9ee" stroke="none" stroke-width="0" rx="2" transform="rotate(-17 808 738.8)" />
+    </g>
+    <rect x="841" y="846" width="137" height="8" fill="#edab72" stroke="none" stroke-width="0" />
+    <rect x="850" y="857" width="11" height="8" fill="#d6a058" stroke="#342721" stroke-width="1" rx="3" />
+    <rect x="866" y="857" width="11" height="8" fill="#d6a058" stroke="#342721" stroke-width="1" rx="3" />
+    <rect x="882" y="857" width="11" height="8" fill="#d6a058" stroke="#342721" stroke-width="1" rx="3" />
+    <rect x="898" y="857" width="11" height="8" fill="#d6a058" stroke="#342721" stroke-width="1" rx="3" />
+    <rect x="914" y="857" width="11" height="8" fill="#d6a058" stroke="#342721" stroke-width="1" rx="3" />
+    <rect x="930" y="857" width="11" height="8" fill="#d6a058" stroke="#342721" stroke-width="1" rx="3" />
+    <rect x="946" y="857" width="11" height="8" fill="#d6a058" stroke="#342721" stroke-width="1" rx="3" />
+    <rect x="962" y="857" width="11" height="8" fill="#d6a058" stroke="#342721" stroke-width="1" rx="3" />
+    <rect x="841" y="886" width="137" height="8" fill="#edab72" stroke="none" stroke-width="0" />
+    <rect x="850" y="897" width="11" height="8" fill="#d6a058" stroke="#342721" stroke-width="1" rx="3" />
+    <rect x="866" y="897" width="11" height="8" fill="#d6a058" stroke="#342721" stroke-width="1" rx="3" />
+    <rect x="882" y="897" width="11" height="8" fill="#d6a058" stroke="#342721" stroke-width="1" rx="3" />
+    <rect x="898" y="897" width="11" height="8" fill="#d6a058" stroke="#342721" stroke-width="1" rx="3" />
+    <rect x="914" y="897" width="11" height="8" fill="#d6a058" stroke="#342721" stroke-width="1" rx="3" />
+    <rect x="930" y="897" width="11" height="8" fill="#d6a058" stroke="#342721" stroke-width="1" rx="3" />
+    <rect x="946" y="897" width="11" height="8" fill="#d6a058" stroke="#342721" stroke-width="1" rx="3" />
+    <rect x="962" y="897" width="11" height="8" fill="#d6a058" stroke="#342721" stroke-width="1" rx="3" />
+    <rect x="847" y="411" width="10" height="12" fill="#171b1c" stroke="none" stroke-width="0" />
+    <rect x="973" y="411" width="10" height="12" fill="#171b1c" stroke="none" stroke-width="0" />
+  </g>
+  <g id="entrance-columns">
+    <rect x="560" y="2375" width="12" height="116" fill="#171b1c" stroke="none" stroke-width="0" />
+    <rect x="608" y="2375" width="12" height="116" fill="#171b1c" stroke="none" stroke-width="0" />
+    <rect x="656" y="2375" width="12" height="116" fill="#171b1c" stroke="none" stroke-width="0" />
+    <rect x="704" y="2375" width="12" height="116" fill="#171b1c" stroke="none" stroke-width="0" />
+    <rect x="752" y="2375" width="12" height="116" fill="#171b1c" stroke="none" stroke-width="0" />
+    <rect x="800" y="2375" width="12" height="116" fill="#171b1c" stroke="none" stroke-width="0" />
+    <rect x="848" y="2375" width="12" height="116" fill="#171b1c" stroke="none" stroke-width="0" />
+    <rect x="896" y="2375" width="12" height="116" fill="#171b1c" stroke="none" stroke-width="0" />
+    <rect x="944" y="2375" width="12" height="116" fill="#171b1c" stroke="none" stroke-width="0" />
+    <rect x="992" y="2375" width="12" height="116" fill="#171b1c" stroke="none" stroke-width="0" />
+    <rect x="1040" y="2375" width="12" height="116" fill="#171b1c" stroke="none" stroke-width="0" />
+    <rect x="531" y="2488" width="12" height="50" fill="#171b1c" stroke="none" stroke-width="0" />
+    <rect x="718" y="2488" width="12" height="50" fill="#171b1c" stroke="none" stroke-width="0" />
+    <rect x="905" y="2488" width="12" height="50" fill="#171b1c" stroke="none" stroke-width="0" />
+    <rect x="1092" y="2488" width="12" height="50" fill="#171b1c" stroke="none" stroke-width="0" />
+  </g>
+  <g id="door-symbols-schematic">
+    <g transform="translate(590 794) rotate(0)">
+      <line x1="0" y1="0" x2="28" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-28 M0 -28 A28 28 0 0 1 28 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(622 794) rotate(0)">
+      <line x1="0" y1="0" x2="28" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-28 M0 -28 A28 28 0 0 1 28 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(654 794) rotate(0)">
+      <line x1="0" y1="0" x2="28" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-28 M0 -28 A28 28 0 0 1 28 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(690 1083) rotate(180)">
+      <line x1="0" y1="0" x2="28" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-28 M0 -28 A28 28 0 0 1 28 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(690 2222) rotate(0)">
+      <line x1="0" y1="0" x2="28" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-28 M0 -28 A28 28 0 0 1 28 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(724 1083) rotate(180)">
+      <line x1="0" y1="0" x2="28" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-28 M0 -28 A28 28 0 0 1 28 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(724 2222) rotate(0)">
+      <line x1="0" y1="0" x2="28" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-28 M0 -28 A28 28 0 0 1 28 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(582 2375) rotate(180)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(625 2375) rotate(180)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(668 2375) rotate(180)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(780 2375) rotate(180)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(823 2375) rotate(180)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(866 2375) rotate(180)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(978 2375) rotate(180)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(1021 2375) rotate(180)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(480 1019) rotate(90)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(480 1350) rotate(90)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(480 1606) rotate(90)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(480 1874) rotate(90)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(480 2140) rotate(90)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(480 2342) rotate(90)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(1143 1190) rotate(90)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(1143 1420) rotate(90)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(1143 1690) rotate(90)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(1143 1870) rotate(90)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(1143 2072) rotate(90)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(1143 2285) rotate(90)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(1092 1204) rotate(270)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(1092 1433) rotate(270)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(1092 1642) rotate(270)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(1092 1870) rotate(270)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(1092 2082) rotate(270)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(484 760) rotate(0)">
+      <line x1="0" y1="0" x2="24" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-24 M0 -24 A24 24 0 0 1 24 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(454 680) rotate(90)">
+      <line x1="0" y1="0" x2="24" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-24 M0 -24 A24 24 0 0 1 24 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(1195 726) rotate(0)">
+      <line x1="0" y1="0" x2="24" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-24 M0 -24 A24 24 0 0 1 24 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(1143 799) rotate(90)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(1143 1020) rotate(90)">
+      <line x1="0" y1="0" x2="22" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-22 M0 -22 A22 22 0 0 1 22 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(1139 2375) rotate(180)">
+      <line x1="0" y1="0" x2="24" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-24 M0 -24 A24 24 0 0 1 24 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(488 2409) rotate(180)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(455 2525) rotate(0)">
+      <line x1="0" y1="0" x2="25" y2="0" stroke="#fff" stroke-width="7" />
+      <path d="M0 0V-25 M0 -25 A25 25 0 0 1 25 0" fill="none" stroke="#555c5b" stroke-width="1.4" stroke-linejoin="miter" />
+    </g>
+  </g>
+  <g id="windows-schematic">
+    <line x1="146" y1="825" x2="146" y2="883" stroke="#fff" stroke-width="5" />
+    <line x1="146" y1="825" x2="146" y2="883" stroke="#404746" stroke-width="1.2" />
+    <line x1="146" y1="923" x2="146" y2="981" stroke="#fff" stroke-width="5" />
+    <line x1="146" y1="923" x2="146" y2="981" stroke="#404746" stroke-width="1.2" />
+    <line x1="146" y1="1110" x2="146" y2="1168" stroke="#fff" stroke-width="5" />
+    <line x1="146" y1="1110" x2="146" y2="1168" stroke="#404746" stroke-width="1.2" />
+    <line x1="146" y1="1210" x2="146" y2="1268" stroke="#fff" stroke-width="5" />
+    <line x1="146" y1="1210" x2="146" y2="1268" stroke="#404746" stroke-width="1.2" />
+    <line x1="214" y1="1620" x2="214" y2="1678" stroke="#fff" stroke-width="5" />
+    <line x1="214" y1="1620" x2="214" y2="1678" stroke="#404746" stroke-width="1.2" />
+    <line x1="214" y1="1710" x2="214" y2="1768" stroke="#fff" stroke-width="5" />
+    <line x1="214" y1="1710" x2="214" y2="1768" stroke="#404746" stroke-width="1.2" />
+    <line x1="214" y1="1885" x2="214" y2="1943" stroke="#fff" stroke-width="5" />
+    <line x1="214" y1="1885" x2="214" y2="1943" stroke="#404746" stroke-width="1.2" />
+    <line x1="214" y1="1990" x2="214" y2="2048" stroke="#fff" stroke-width="5" />
+    <line x1="214" y1="1990" x2="214" y2="2048" stroke="#404746" stroke-width="1.2" />
+    <line x1="214" y1="2140" x2="214" y2="2198" stroke="#fff" stroke-width="5" />
+    <line x1="214" y1="2140" x2="214" y2="2198" stroke="#404746" stroke-width="1.2" />
+    <line x1="214" y1="2280" x2="214" y2="2338" stroke="#fff" stroke-width="5" />
+    <line x1="214" y1="2280" x2="214" y2="2338" stroke="#404746" stroke-width="1.2" />
+    <line x1="905" y1="1130" x2="905" y2="1188" stroke="#fff" stroke-width="5" />
+    <line x1="905" y1="1130" x2="905" y2="1188" stroke="#404746" stroke-width="1.2" />
+    <line x1="905" y1="1210" x2="905" y2="1268" stroke="#fff" stroke-width="5" />
+    <line x1="905" y1="1210" x2="905" y2="1268" stroke="#404746" stroke-width="1.2" />
+    <line x1="905" y1="1380" x2="905" y2="1438" stroke="#fff" stroke-width="5" />
+    <line x1="905" y1="1380" x2="905" y2="1438" stroke="#404746" stroke-width="1.2" />
+    <line x1="905" y1="1470" x2="905" y2="1528" stroke="#fff" stroke-width="5" />
+    <line x1="905" y1="1470" x2="905" y2="1528" stroke="#404746" stroke-width="1.2" />
+    <line x1="905" y1="1630" x2="905" y2="1688" stroke="#fff" stroke-width="5" />
+    <line x1="905" y1="1630" x2="905" y2="1688" stroke="#404746" stroke-width="1.2" />
+    <line x1="905" y1="1790" x2="905" y2="1848" stroke="#fff" stroke-width="5" />
+    <line x1="905" y1="1790" x2="905" y2="1848" stroke="#404746" stroke-width="1.2" />
+    <line x1="905" y1="1900" x2="905" y2="1958" stroke="#fff" stroke-width="5" />
+    <line x1="905" y1="1900" x2="905" y2="1958" stroke="#404746" stroke-width="1.2" />
+    <line x1="905" y1="2035" x2="905" y2="2093" stroke="#fff" stroke-width="5" />
+    <line x1="905" y1="2035" x2="905" y2="2093" stroke="#404746" stroke-width="1.2" />
+    <line x1="905" y1="2140" x2="905" y2="2198" stroke="#fff" stroke-width="5" />
+    <line x1="905" y1="2140" x2="905" y2="2198" stroke="#404746" stroke-width="1.2" />
+    <line x1="1330" y1="1130" x2="1330" y2="1188" stroke="#fff" stroke-width="5" />
+    <line x1="1330" y1="1130" x2="1330" y2="1188" stroke="#404746" stroke-width="1.2" />
+    <line x1="1330" y1="1235" x2="1330" y2="1293" stroke="#fff" stroke-width="5" />
+    <line x1="1330" y1="1235" x2="1330" y2="1293" stroke="#404746" stroke-width="1.2" />
+    <line x1="1330" y1="1390" x2="1330" y2="1448" stroke="#fff" stroke-width="5" />
+    <line x1="1330" y1="1390" x2="1330" y2="1448" stroke="#404746" stroke-width="1.2" />
+    <line x1="1330" y1="1490" x2="1330" y2="1548" stroke="#fff" stroke-width="5" />
+    <line x1="1330" y1="1490" x2="1330" y2="1548" stroke="#404746" stroke-width="1.2" />
+    <line x1="1330" y1="1800" x2="1330" y2="1858" stroke="#fff" stroke-width="5" />
+    <line x1="1330" y1="1800" x2="1330" y2="1858" stroke="#404746" stroke-width="1.2" />
+    <line x1="1330" y1="1900" x2="1330" y2="1958" stroke="#fff" stroke-width="5" />
+    <line x1="1330" y1="1900" x2="1330" y2="1958" stroke="#404746" stroke-width="1.2" />
+    <line x1="1330" y1="2040" x2="1330" y2="2098" stroke="#fff" stroke-width="5" />
+    <line x1="1330" y1="2040" x2="1330" y2="2098" stroke="#404746" stroke-width="1.2" />
+    <line x1="1330" y1="2150" x2="1330" y2="2208" stroke="#fff" stroke-width="5" />
+    <line x1="1330" y1="2150" x2="1330" y2="2208" stroke="#404746" stroke-width="1.2" />
+  </g>
+  <g id="sanitary-fixtures-schematic">
+    <ellipse cx="1155" cy="848" rx="5" ry="4" fill="none" stroke="#454b4a" stroke-width="1.5" />
+    <ellipse cx="1172" cy="848" rx="5" ry="4" fill="none" stroke="#454b4a" stroke-width="1.5" />
+    <ellipse cx="1189" cy="848" rx="5" ry="4" fill="none" stroke="#454b4a" stroke-width="1.5" />
+    <ellipse cx="1155" cy="980" rx="5" ry="4" fill="none" stroke="#454b4a" stroke-width="1.5" />
+    <ellipse cx="1172" cy="980" rx="5" ry="4" fill="none" stroke="#454b4a" stroke-width="1.5" />
+    <ellipse cx="1189" cy="980" rx="5" ry="4" fill="none" stroke="#454b4a" stroke-width="1.5" />
+    <ellipse cx="414" cy="1470" rx="5" ry="4" fill="none" stroke="#454b4a" stroke-width="1.5" />
+    <ellipse cx="414" cy="1487" rx="5" ry="4" fill="none" stroke="#454b4a" stroke-width="1.5" />
+    <ellipse cx="414" cy="1504" rx="5" ry="4" fill="none" stroke="#454b4a" stroke-width="1.5" />
+    <ellipse cx="414" cy="1521" rx="5" ry="4" fill="none" stroke="#454b4a" stroke-width="1.5" />
+    <ellipse cx="414" cy="1538" rx="5" ry="4" fill="none" stroke="#454b4a" stroke-width="1.5" />
+  </g>
+  <g id="compass">
+    <circle cx="270" cy="386" r="74" fill="none" stroke="#171b1c" stroke-width="2.5" />
+    <circle cx="270" cy="386" r="64" fill="none" stroke="#171b1c" stroke-width="2.5" />
+    <g transform="translate(270 386) rotate(0)">
+      <path d="M0 0L-7 -14L0 -99L7 -14Z" fill="#fff" stroke="#171b1c" stroke-width="2" stroke-linejoin="miter" />
+      <path d="M0 0L0 -99L7 -14Z" fill="#171b1c" stroke="none" stroke-width="0" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(270 386) rotate(45)">
+      <path d="M0 0L-7 -14L0 -61L7 -14Z" fill="#fff" stroke="#171b1c" stroke-width="2" stroke-linejoin="miter" />
+      <path d="M0 0L0 -61L7 -14Z" fill="#171b1c" stroke="none" stroke-width="0" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(270 386) rotate(90)">
+      <path d="M0 0L-7 -14L0 -99L7 -14Z" fill="#fff" stroke="#171b1c" stroke-width="2" stroke-linejoin="miter" />
+      <path d="M0 0L0 -99L7 -14Z" fill="#171b1c" stroke="none" stroke-width="0" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(270 386) rotate(135)">
+      <path d="M0 0L-7 -14L0 -61L7 -14Z" fill="#fff" stroke="#171b1c" stroke-width="2" stroke-linejoin="miter" />
+      <path d="M0 0L0 -61L7 -14Z" fill="#171b1c" stroke="none" stroke-width="0" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(270 386) rotate(180)">
+      <path d="M0 0L-7 -14L0 -99L7 -14Z" fill="#fff" stroke="#171b1c" stroke-width="2" stroke-linejoin="miter" />
+      <path d="M0 0L0 -99L7 -14Z" fill="#171b1c" stroke="none" stroke-width="0" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(270 386) rotate(225)">
+      <path d="M0 0L-7 -14L0 -61L7 -14Z" fill="#fff" stroke="#171b1c" stroke-width="2" stroke-linejoin="miter" />
+      <path d="M0 0L0 -61L7 -14Z" fill="#171b1c" stroke="none" stroke-width="0" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(270 386) rotate(270)">
+      <path d="M0 0L-7 -14L0 -99L7 -14Z" fill="#fff" stroke="#171b1c" stroke-width="2" stroke-linejoin="miter" />
+      <path d="M0 0L0 -99L7 -14Z" fill="#171b1c" stroke="none" stroke-width="0" stroke-linejoin="miter" />
+    </g>
+    <g transform="translate(270 386) rotate(315)">
+      <path d="M0 0L-7 -14L0 -61L7 -14Z" fill="#fff" stroke="#171b1c" stroke-width="2" stroke-linejoin="miter" />
+      <path d="M0 0L0 -61L7 -14Z" fill="#171b1c" stroke="none" stroke-width="0" stroke-linejoin="miter" />
+    </g>
+    <text x="270" y="270" fill="#171b1c" font-size="29" font-family="Georgia, serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">W</text>
+    <text x="395" y="386" fill="#171b1c" font-size="29" font-family="Georgia, serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">N</text>
+    <text x="270" y="507" fill="#171b1c" font-size="29" font-family="Georgia, serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">E</text>
+    <text x="149" y="386" fill="#171b1c" font-size="29" font-family="Georgia, serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">S</text>
+  </g>
+  <g id="entrance-labels">
+    <circle cx="626" cy="510" r="57" fill="#fff" stroke="#171b1c" stroke-width="5" />
+    <path d="M626 468L593 534L626 513L659 534Z" fill="#171b1c" stroke="none" stroke-width="0" stroke-linejoin="miter" />
+    <text x="626" y="611" fill="#171b1c" font-size="35" font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">出入口</text>
+    <circle cx="817" cy="2638" r="57" fill="#fff" stroke="#171b1c" stroke-width="5" />
+    <path d="M817 2596L784 2662L817 2641L850 2662Z" fill="#171b1c" stroke="none" stroke-width="0" stroke-linejoin="miter" />
+    <text x="817" y="2739" fill="#171b1c" font-size="35" font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">主出入口</text>
+  </g>
+</svg>
