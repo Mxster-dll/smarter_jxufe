@@ -14,7 +14,7 @@ class ChaoxingCourseStudyView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final study = ref.watch(chaoxingCourseStudyProvider(course.courseId));
     return study.when(
-      loading: () => chaoxingDetailLoading(context, '正在取学习记录…（1~2 个请求）'),
+      loading: () => chaoxingDetailLoading(context, '正在读取课程统计…（5个统计请求）'),
       error: (e, _) => chaoxingDetailError(
         context,
         '学习记录没取到',

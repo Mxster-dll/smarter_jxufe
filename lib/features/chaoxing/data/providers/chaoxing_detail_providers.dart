@@ -112,10 +112,9 @@ final chaoxingCourseMaterialProvider =
 
 /// 课程页的**学习记录**（打开课程页的「学习记录」分类时取；2026-10-17 立）。
 ///
-/// - 成本 = **1~2 个请求**（`stat2-ans/study-data/index`；缺 `stuenc` 时先取一次章节页），
+/// - 成本 = **页面 + 四个统计请求**，首次可能额外取一次章节页取得stuenc；
 ///   **不进刷新链**；`keepAlive()`：同进程内再看同一门课不再请求；
-/// - ⚠ 少 `t`/`stuenc` 时该页回 403 占位页 —— 参数配方见
-///   `chaoxing_endpoints.dart` 的 `studyRecordPath` 注释。
+/// - contextPath/pEnc来自页面HTML，XHR使用该页面的真实Referer；统计异常时不显示占位数据；
 final chaoxingCourseStudyProvider =
     FutureProvider.family<ChaoxingCourseStudy, String>((ref, courseId) async {
       ref.keepAlive();

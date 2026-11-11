@@ -39,6 +39,7 @@ class _Reads {
   int materials = 0;
   int study = 0;
   int paper = 0;
+  ChaoxingCourseStudy? studyData;
   int get courseReads => chapters + materials + study;
 }
 
@@ -59,7 +60,7 @@ Future<void> _mount(WidgetTester tester, _Controller controller, _Reads reads,
       reads.materials++; return const ChaoxingCourseMaterial();
     }),
     chaoxingCourseStudyProvider.overrideWith((ref, key) async {
-      reads.study++; return const ChaoxingCourseStudy();
+      reads.study++; return reads.studyData ?? const ChaoxingCourseStudy();
     }),
     chaoxingWorkPaperProvider.overrideWith((ref, key) async {
       reads.paper++; return const ChaoxingWorkPaper();
@@ -180,6 +181,26 @@ void main() {
     expect(controller.refreshes, 0, reason: '讨论说明和课程分类导航不能暗发扫描或写操作');
   });
 
+  testWidgets('课程学习记录分类将真实统计卡数值渲染到页面', (tester) async {
+    final reads = _Reads()
+      ..studyData = const ChaoxingCourseStudy(cards: [
+        ChaoxingStudyCard(title: '章节任务点', metrics: [
+          ChaoxingStudyMetric(value: '7', unit: '个', label: '已完成任务点'),
+        ]),
+      ]);
+    final controller = _controller();
+    await _mount(tester, controller, reads);
+    await tester.tap(_mainRow);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('学习记录').first);
+    await tester.pumpAndSettle();
+    expect(reads.study, 1);
+    expect(find.text('章节任务点'), findsOneWidget);
+    expect(find.text('7 个'), findsOneWidget);
+    expect(find.text('已完成任务点'), findsOneWidget);
+    expect(find.text('学习记录页里没有可解析的统计卡。'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('章节和学习记录课程入口都在320窄屏/2倍字号仍能到达', (tester) async {
     final reads = _Reads();
     await _mount(tester, _controller(), reads, width: 320, scale: 2);

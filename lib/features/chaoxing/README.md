@@ -486,12 +486,12 @@ presentation/           主页 + 作业 / 通知 / 课程 / 签到四个二级�
 | **章节** | `/mooc2-ans/mycourse/studentcourse`（HTML） | 1 请求 | ✅ 进度环 + 章进度条 + 每节「N 个待完成」 |
 | **作业** | 快照按课程过滤（待做在前，可点进作业详情） | 0 | ✅ |
 | **资料** | `/mooc2-ans/coursedata/stu-datalist`（HTML 表格） | 1 请求 | ✅ 名字 / 大小 / 上传者 / 时间 + 类型图标 |
-| **学习记录** | `stat2-ans.chaoxing.com`：页面（拿 `pEnc`）+ **四张卡的接口** | **5 请求** | ✅ 真数字（见下） |
+| **学习记录** | 页面（拿 `pEnc/contextPath`）+ **四个统计XHR** | **1 + 4 请求**（首次可另取章节enc） | ✅ 真数据；全失败时报错，不用HTML占位伪装 |
 
 ### ⚠ 学习记录：HTML 里的数字**全是空占位**（用户 2026-10-17：「为什么学习记录里面基本都是空数据」）
 
 这条要记牢，别再踩：**`/study-data/index` 的 HTML 里数字是空的** —— `span.strong` 恒为 `0`、
-「低于班级 __% 的同学」中间缺数。真值由 `/stat2/js/student/studyData.js` **一张卡打一个 XHR** 后填：
+「低于班级 __% 的同学」中间缺数。真值由 `/stat2/js/student/studyData.js` **一张卡打一个 XHR** 后填。`statRequest.js` 将 `contextPath` 与卡路径直接拼接，并统一追加 `clazzid/courseid/cpi/ut/pEnc`。XHR必须使用HTML中`contextPath`拼接 `/study-data/*`，统一带`clazzid/courseid/cpi/ut/pEnc`，并用HTML响应`realUri`作为Referer。旧实现将Referer错拼为`/stat2/study-data/index`，导致job/weekPv/point/sign全403；由于错误回退解析HTML静态空占位，页面看似有卡片但没有真数据。现已修正：各统计卡分别校验HTTP结果，统计全失败抛错而不回退占位；部分成功只展示成功卡片，用户可重试。
 
 | 卡 | 方法 | 路径 | 实测字段 |
 |---|---|---|---|
@@ -500,9 +500,7 @@ presentation/           主页 + 作业 / 通知 / 课程 / 签到四个二级�
 | 课程积分 | POST | `/study-data/point` | `ponits`（原文拼写）/ `activeLimit` / `activityParticipationRate` |
 | 签到 | POST | `/study-data/sign` | `attendanceCount` / `lateCount` / `earlyCount` / … |
 
-所以「学习记录」是**唯一要 5 个请求**的分类：页面 1（**只为 `pEnc`** —— 实测它**不等于**
-章节页那个 `enc`，所以省不掉）+ 四张卡各 1。只读口径不变（两个 POST 是站方学生端自己的**读**接口，
-与签到 `activeList` 同类；写操作一个都不发）。
+所以「学习记录」是**一个页面请求 + 四个统计请求**（首次可能再取章节页拿 `stuenc`）。四个XHR必须使用HTML的实际地址作Referer；上一版错误将Referer拼为 `/stat2/study-data/index`，导致统计接口全部403，却把HTML空卡误显示为数据。当前单测覆盖正确contextPath/Referer；统计全失败时只报错、不回退伪数据。只读口径不变（两个POST是站方学生端自己的读接口；写操作不发）。
 
 **真机验证**（`--study=<courseId>`，直接调生产类）：
 ```

@@ -202,27 +202,20 @@ class ChaoxingMoocRemoteDataSource {
     return ChaoxingWorkSubmitResult.fromJson(_tryJson(body), draft: request.draft);
   }
 
-  /// 课程页的**学习记录**（**1 + 4 个请求**；2026-10-17 二轮：改成取真数据）。
+  /// 课程页的**学习记录**（页面壳 + 4 个真实统计请求）。
   ///
-  /// ⚠ **为什么是 5 个请求**（实测口径，别以为是浪费）：
-  /// 那一页 HTML 里的数字**全是空占位**（`span.strong` 恒为 `0`，「低于班级 __% 的同学」缺数），
-  /// 真值由 `/stat2/js/student/studyData.js` 一张卡一个 XHR 后填：
-  /// `GET /study-data/job`（任务点）、`GET /study-data/weekPv`（在线学习）、
-  /// `POST /study-data/point`（积分）、`POST /study-data/sign`（签到）。
-  /// 这些请求都要带页面里的 **`pEnc`**（`statRequest.js` 的 `request()` 统一追加
-  /// `clazzid/courseid/cpi/ut/pEnc`），而 `pEnc` **不等于**章节页那个 `enc`（实测不同值）
-  /// —— 所以第 1 个请求（拿页面）**省不掉**。
-  ///
-  /// 失败策略：四张卡各自容错（少一张就少一张）；全失败才回落到解析 HTML（数字会是 0），
-  /// 那时如实告诉界面「这一页没给可解析的统计卡」。
+  /// 页面HTML里的数字是空占位，必须请求其脚本登记的 `/stat2/study-data/*`。
+  /// 每个统计接口独立容错；四个接口均失败时抛错，绝不把静态HTML占位画成数据。
   Future<ChaoxingCourseStudy> courseStudy(
     ChaoxingSession session,
     ChaoxingCourse course,
   ) async {
     var stuenc = _stuencByCourse[course.courseId] ?? '';
+    var stuencRequests = 0;
     if (stuenc.isEmpty) {
       await courseProgress(session, course);
       stuenc = _stuencByCourse[course.courseId] ?? '';
+      stuencRequests = 1;
     }
     final t = DateTime.now().millisecondsSinceEpoch;
     final page = await _http.get(
@@ -237,9 +230,10 @@ class ChaoxingMoocRemoteDataSource {
     );
     final pageBody = _body(page);
     ChaoxingHttpClient.ensureUsable(page, pageBody);
+    final pageReferer = page.realUri.toString();
     final ctx = parseChaoxingStudyContext(pageBody);
 
-    var requests = 1;
+    var requests = 1 + stuencRequests;
     final cards = <ChaoxingStudyCard>[];
     if (ctx.usable) {
       final common = {
@@ -249,68 +243,70 @@ class ChaoxingMoocRemoteDataSource {
         'ut': 's',
         'pEnc': ctx.pEnc,
       };
-      final base = 'https://${ChaoxingEndpoints.studyRecordHost}'
-          '${ChaoxingEndpoints.studyRecordPath.replaceFirst('/study-data/index', '')}';
-      // 卡 1/2：GET
+      final contextPath = _studyContextPath(ctx.contextPath);
+      final base = 'https://${ChaoxingEndpoints.studyRecordHost}$contextPath';
+      // Each card is independent; session expiry/challenge still abort the course read.
       for (final spec in const [
         (name: 'job', title: '章节任务点'),
         (name: 'weekPv', title: '在线学习'),
       ]) {
-        final q = common.entries.map((e) => '${e.key}=${e.value}').join('&');
-        final r = await _http.get(
-          '$base/study-data/${spec.name}?$q',
-          jar: session.jar,
-          referer: 'https://${ChaoxingEndpoints.studyRecordHost}'
-              '${ChaoxingEndpoints.studyRecordPath}',
-          followRedirects: true,
-          throttle: true,
-        );
-        requests++;
-        final json = _tryJson(_body(r));
-        // `weekPv` 给的是近 7 天序列，单独解析（出柱状图）；其余走通用白名单解析。
-        final card = spec.name == 'weekPv'
-            ? chaoxingStudyWeekPvCard(json)
-            : chaoxingStudyCardFromJson(spec.title, json: json);
-        if (card != null) cards.add(card);
+        try {
+          final q = common.entries.map((e) => '${e.key}=${e.value}').join('&');
+          final r = await _http.get(
+            '$base/study-data/${spec.name}?$q',
+            jar: session.jar,
+            referer: pageReferer,
+            followRedirects: true,
+            throttle: true,
+          );
+          requests++;
+          final body = _body(r);
+          ChaoxingHttpClient.ensureUsable(r, body);
+          if ((r.statusCode ?? 0) < 200 || (r.statusCode ?? 0) >= 300) continue;
+          final json = _tryJson(body);
+          final card = spec.name == 'weekPv'
+              ? chaoxingStudyWeekPvCard(json)
+              : chaoxingStudyCardFromJson(spec.title, json: json);
+          if (card != null) cards.add(card);
+        } on ChaoxingChallengedException {
+          rethrow;
+        } on ChaoxingSessionExpiredException {
+          rethrow;
+        } on ChaoxingSessionException {
+          continue;
+        }
       }
-      // 卡 3/4：POST（站方学生端自己的**读**接口，与签到 activeList 同类）
       for (final spec in const [
         (name: 'point', title: '课程积分'),
         (name: 'sign', title: '签到'),
       ]) {
-        final r = await _http.post(
-          '$base/study-data/${spec.name}',
-          jar: session.jar,
-          form: common,
-          referer: 'https://${ChaoxingEndpoints.studyRecordHost}'
-              '${ChaoxingEndpoints.studyRecordPath}',
-          throttle: true,
-        );
-        requests++;
-        final card = chaoxingStudyCardFromJson(
-          spec.title,
-          json: _tryJson(_body(r)),
-        );
-        if (card != null) cards.add(card);
+        try {
+          final r = await _http.post(
+            '$base/study-data/${spec.name}',
+            jar: session.jar,
+            form: common,
+            referer: pageReferer,
+            throttle: true,
+          );
+          requests++;
+          final body = _body(r);
+          ChaoxingHttpClient.ensureUsable(r, body);
+          if ((r.statusCode ?? 0) < 200 || (r.statusCode ?? 0) >= 300) continue;
+          final card = chaoxingStudyCardFromJson(spec.title, json: _tryJson(body));
+          if (card != null) cards.add(card);
+        } on ChaoxingChallengedException {
+          rethrow;
+        } on ChaoxingSessionExpiredException {
+          rethrow;
+        } on ChaoxingSessionException {
+          continue;
+        }
       }
     }
 
     if (cards.isEmpty) {
-      final fallback = parseChaoxingCourseStudy(
-        pageBody,
-        courseId: course.courseId,
-      );
-      if (!fallback.hasData) {
-        throw ChaoxingPageException(
-          '学习记录页里解析不出统计卡（页面 ${pageBody.length} B / pEnc=${ctx.usable ? '有' : '无'}）',
-        );
-      }
-      return ChaoxingCourseStudy(
-        courseId: fallback.courseId,
-        headerText: fallback.headerText,
-        cards: fallback.cards,
-        remindText: ctx.remindText,
-        requests: requests,
+      throw ChaoxingPageException(
+        '学习记录统计接口没有返回可用数据，页面空占位不作为学习数据',
       );
     }
     return ChaoxingCourseStudy(
@@ -526,6 +522,17 @@ class ChaoxingMoocRemoteDataSource {
     fileName: attachment.name,
     referer: referer,
   );
+
+  static String _studyContextPath(String value) {
+    final path = value.trim();
+    if (path.isEmpty || path == '/') return '/stat2';
+    if (!path.startsWith('/') || path.startsWith('//') ||
+        path.split('/').any((part) => part == '..') ||
+        path.contains('\\') || path.contains('?') || path.contains('#')) {
+      throw ChaoxingPageException('学习记录页面返回了无效上下文路径');
+    }
+    return path.endsWith('/') ? path.substring(0, path.length - 1) : path;
+  }
 
   /// 尽力解析 JSON（不是 JSON 就返回 null，由调用方按「不能做」处理）。
   static Object? _tryJson(String body) {
