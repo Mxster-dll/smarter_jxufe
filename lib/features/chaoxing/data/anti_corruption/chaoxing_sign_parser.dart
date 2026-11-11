@@ -1,4 +1,4 @@
-/// 学习通 · 签到解析（活动清单 JSON + 单活动详情页 HTML）。
+/// 学习通 · 签到解析（个人统计JSON + 兼容旧活动清单与详情HTML）。
 ///
 /// 实测（2026-10-09，真机）：
 /// ```
@@ -15,13 +15,85 @@
 ///
 /// ⚠ 三条实测口径（别再猜）：
 /// 1. 清单项里的 **`userStatus` 恒为 `null`**（加 `stuid` / `uid` / `studentId` /
-///    `showUserStatus` 都不变）→ 我的状态**只能**从详情页拿；
+///    `showUserStatus` 都不变）；新signStat统计列表可以批量给出个人状态；
 /// 2. 一个活动是签到还是别的（选人 / 抢答 / 投票…）看 **`activeType == 2`**；
 /// 3. 详情页里 `activeStatus` 是**活动**的状态（`2` = 已结束），**不是**我的签到状态 ——
 ///    要挑的是那个带 `Color` 类名的 `<span>` 文案（实测「签到成功」）。
 library;
 
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
+
+/// 统计列表的容错解析；坏条目跳过，完整性由数据源按total二次验证。
+/// 活动status独立于个人userStatus，统计未提供结束时间与全班人数，不推算。
+List<ChaoxingSign> parseChaoxingSignStatistics(
+  Object? json, {
+  required String courseId,
+  required String classId,
+  required String courseName,
+}) {
+  final data = json is Map ? json['data'] : null;
+  final list = data is Map ? data['list'] : null;
+  if (list is! List) return const [];
+  final out = <ChaoxingSign>[];
+  final seen = <String>{};
+  for (final item in list) {
+    if (item is! Map || _exactInt(item['activeType']) != chaoxingSignActiveType) continue;
+    final id = _str(item['activeid']);
+    if (!RegExp(r'^[0-9]{13}$').hasMatch(id) || !seen.add(id)) continue;
+    final status = ChaoxingSignStatus.fromCode(item['userStatus']);
+    final name = _str(item['name']);
+    final fallbackName = switch (_exactInt(item['other_id'])) {
+      2 => '二维码签到',
+      3 => '手势签到',
+      4 => '位置签到',
+      _ => '签到',
+    };
+    final submitted = switch (status) {
+      ChaoxingSignStatus.signed || ChaoxingSignStatus.proxy ||
+      ChaoxingSignStatus.late || ChaoxingSignStatus.earlyLeave =>
+        _statisticsDate(item['submittime']),
+      _ => null,
+    };
+    out.add(ChaoxingSign(
+      activeId: id, courseId: courseId, classId: classId, courseName: courseName,
+      typeName: name.isNotEmpty ? name : fallbackName,
+      startAt: _statisticsDate(item['starttime']),
+      activityStatus: _exactInt(item['status']),
+      status: status, statusLoaded: status.isKnown, signedAt: submitted,
+    ));
+  }
+  out.sort((a, b) {
+    final da = a.startAt, db = b.startAt;
+    if (da == null && db == null) return b.activeId.compareTo(a.activeId);
+    if (da == null) return 1;
+    if (db == null) return -1;
+    return db.compareTo(da);
+  });
+  return out;
+}
+
+int? _exactInt(Object? value) {
+  if (value is num) {
+    return value.isFinite && value == value.roundToDouble() ? value.toInt() : null;
+  }
+  return int.tryParse(_str(value));
+}
+
+DateTime? _statisticsDate(Object? value) {
+  final raw = _str(value);
+  // Only the source's date-time format is accepted. Zero/epoch sentinels are not times.
+  final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?$')
+      .firstMatch(raw);
+  if (match == null) return null;
+  final date = DateTime.tryParse(raw);
+  if (date == null || date.year <= 1970) return null;
+  final expected = [for (var i = 1; i <= 6; i++) int.parse(match.group(i)!)];
+  final actual = [date.year, date.month, date.day, date.hour, date.minute, date.second];
+  for (var i = 0; i < expected.length; i++) {
+    if (expected[i] != actual[i]) return null;
+  }
+  return date;
+}
 
 /// 清单接口的响应是不是「成功」（`result == 1`）。
 bool chaoxingSignListOk(Object? json) {

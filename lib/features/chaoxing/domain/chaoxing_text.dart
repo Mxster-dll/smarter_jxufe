@@ -86,8 +86,8 @@ String chaoxingSignTimeText(DateTime? start, DateTime? end) {
 
 /// 签到状态文案（`已签` / `未签` / `状态未知` …）。
 ///
-/// ⚠ `statusLoaded == false` 时说「状态未知」而**不是**「未签」——清单接口不给我
-/// 自己的状态（见 `chaoxing_sign.dart`），把「没查」说成「没签」就是骗人。
+/// ⚠ `statusLoaded == false` 时说「状态未知」而**不是**「未签」——旧缓存或统计接口未给出
+/// 可识别的个人状态（见 `chaoxing_sign.dart`）。
 String chaoxingSignStatusText(ChaoxingSign sign) =>
     sign.statusLoaded ? sign.status.label : '状态未知';
 

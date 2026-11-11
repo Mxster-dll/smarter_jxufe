@@ -66,7 +66,7 @@ class _ChaoxingSignDetailDialogState
 
   ChaoxingSign _currentSign() =>
       ref.read(chaoxingControllerProvider).valueOrNull?.signs
-          .where((s) => s.key == widget.sign.key).firstOrNull ?? widget.sign;
+          .where((s) => s.key == widget.sign.key && s.classId == widget.sign.classId).firstOrNull ?? widget.sign;
 
   Future<void> _query() async {
     if (_busy || widget.onRefresh == null) return;
@@ -92,7 +92,7 @@ class _ChaoxingSignDetailDialogState
   Widget build(BuildContext context) {
     final sign = ref.watch(chaoxingControllerProvider.select(
       (value) => value.valueOrNull?.signs
-          .where((s) => s.key == widget.sign.key).firstOrNull,
+          .where((s) => s.key == widget.sign.key && s.classId == widget.sign.classId).firstOrNull,
     )) ?? widget.sign;
     final p = fluent(context);
     final unknown = !sign.statusLoaded || !sign.status.isKnown;

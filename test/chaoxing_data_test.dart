@@ -1462,11 +1462,11 @@ void main() {
           body: fixture('chaoxing_work_empty.html'),
           contentType: 'text/html; charset=utf-8',
         ),
-        // 签到清单（**POST** `widget/pcpick/stu/activeList`）：1 请求/课；
+        // 签到统计GET：一课一次请求返回全部记录与个人状态；
         // 假适配器只按 URL 分发，四门课拿到同一份（4 条签到）。
         _Route(
-          (url) => url.contains('pcpick/stu/activeList'),
-          body: fixture('chaoxing_sign_list.json'),
+          (url) => url.contains('signStat/getActiveList'),
+          body: fixture('chaoxing_sign_statistics.json'),
           contentType: Headers.jsonContentType,
         ),
         // 我的状态：**按需**逐活动取（1 请求/活动）。
@@ -1528,23 +1528,22 @@ void main() {
       expect(snapshot.signsOfCourse('100000001').length, 4);
       expect(
         adapter.calls
-            .where((c) => c.uri.toString().contains('pcpick/stu/activeList'))
+            .where((c) => c.uri.toString().contains('signStat/getActiveList'))
             .length,
         4,
         reason: '签到清单是**每门课 1 个请求**',
       );
       expect(
         adapter.calls
-            .firstWhere((c) => c.uri.toString().contains('activeList'))
-            .data
-            .toString(),
+            .firstWhere((c) => c.uri.toString().contains('signStat/getActiveList'))
+            .queryParameters.toString(),
         contains('courseId'),
-        reason: '清单是 POST form（courseId / classId / puid）',
+        reason: '统计清单GET带courseId/classId/puid',
       );
       expect(
         snapshot.unknownSignStatusCount,
-        16,
-        reason: '清单接口不给我的状态 → 全部「未查」（**不是**未签）',
+        4,
+        reason: '每课仅一条未给状态，其余由批量接口一次返回',
       );
 
       // 进度：会话 → 课程 → 作业（逐门）→ 完成

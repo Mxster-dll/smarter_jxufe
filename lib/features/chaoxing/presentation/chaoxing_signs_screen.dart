@@ -1,20 +1,5 @@
-/// 学习通 · 「全部签到」页（按课程分组 + 手动全量更新）。
-///
-/// 用户 2026-10-09：「我希望还能接入学习通里的签到记录」；拍板：**主页区块 + 独立页**、
-/// 自动刷新**只扫本学期课程**、**允许手动全量更新**。
-///
-/// 成本口径（决定这一页的两个按钮长什么样）：
-/// - 自动刷新（进页面/返回/1 分钟闸门）：签到清单 **1 请求 / 课**，只扫本学期；
-/// - 手动「补全全部状态」：清单 + **逐活动**查我的状态（**1 请求 / 活动**）；
-/// - 手动「含往期课程」：连**全部课程**的清单一起扫（课程数 × 1 请求）。
-///
-/// ⚠ 学习通有请求配额（实测 ≈60 个/窗口就回验证码页），所以两个手动动作都要
-/// 先弹确认、跑的时候显示进度、撞风控立刻收手（仓库层已实现），并把
-/// 「已拿到的照算」如实说 —— 详见 `docs/agents/30` 与 `chaoxing_limits.dart`。
-///
-/// 2026-10-11 起整页 Fluent（§13）：动作卡与按课分组的卡片都是 `ChaoxingSectionCard`
-/// （内部 `FluentCard`），两个手动动作换成 `FluentButton`（主/次分明），
-/// 进度条换成 `FluentProgressBar`。**键与文案一个都没动**（守卫钉着）。
+/// 每门课程的签到记录：一次统计请求读取全部记录与个人状态。
+/// 查询/筛选使用缓存；本课更新只读一个接口，不逐活动补查。
 library;
 
 import 'dart:async';
@@ -134,11 +119,11 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
     }
   }
 
-  /// 手动全量更新（清单 + 状态）。[allCourses] = 含往期课程。
+  /// 课程内一次请求更新；兼容批量多课入口仍先说明范围。
   Future<void> _fullUpdate({required bool allCourses}) async {
     if (_fullUpdateRunning) return;
     final course = widget.course;
-    final ok = await showDialog<bool>(
+    final ok = course != null ? true : await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         icon: const Icon(Icons.sync_problem_outlined),
@@ -147,17 +132,9 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
         content: SizedBox(
           width: 380,
           child: Text(
-            course != null
-                ? '只重新读取「${course.displayName}」当前班级的签到清单，再补全本课未知状态。'
-                    '不会查询其他课程或其他班级。\n\n'
-                    '遇到学习通安全验证会停止，已获取的结果保留。'
-                : allCourses
-                ? '会把全部课程（含往期学期）的签到清单重新取一遍，再逐条补「我的状态」。\n\n'
-                      '学习通有请求配额：约 60 个请求就会回验证码页（实测），'
-                      '所以这次可能只完成一部分 —— 已拿到的照算，剩下的下次再补。'
-                : '会逐条打开每个签到活动的详情页来取「我的状态」（1 个活动 = 1 个请求）。\n\n'
-                      '学习通有请求配额：约 60 个请求就会回验证码页（实测），'
-                      '所以这次可能只完成一部分 —— 已拿到的照算，剩下的下次再补。',
+            allCourses
+                ? '会按课程读取全部课程（含往期学期）的签到记录与个人状态，每门课1个请求。\n\n遇到学习通安全验证会停止，保留已获取和上次结果。'
+                : '会读取当下学期各门课程的签到记录与个人状态，每门课1个请求。\n\n遇到学习通安全验证会停止，保留已获取和上次结果。',
             style: const TextStyle(fontSize: 13, height: 1.5),
           ),
         ),
@@ -234,9 +211,21 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
         children: [
           Text('签到记录', style: FluentType.title.copyWith(color: fluent(context).textPrimary)),
           const SizedBox(height: FluentSpacing.xs),
-          Text('只查询记录，不会执行签到；单条状态由你按需查询。',
+          Text('更新时一次读取本课的签到记录与个人状态；只查询，不会执行签到。',
             style: FluentType.body.copyWith(color: fluent(context).textSecondary)),
           const SizedBox(height: FluentSpacing.md),
+          if (course != null) ...[
+            Align(alignment: Alignment.centerLeft, child: FluentButton(
+              key: const Key('chaoxingSignFillStatus'),
+              label: _fullUpdateRunning ? '正在更新…' : '更新本课签到',
+              icon: Icons.refresh,
+              onPressed: busy ? null : () => _fullUpdate(allCourses: false),
+            )),
+            const SizedBox(height: FluentSpacing.xs),
+            Text('1个请求读取本课当前班级的全部记录与个人状态。',
+              style: FluentType.caption.copyWith(color: fluent(context).textSecondary)),
+            const SizedBox(height: FluentSpacing.md),
+          ],
           ChaoxingSignFilters(
             hint: course == null ? '搜索课程、签到方式或状态' : '搜索本课签到方式或状态',
             summary: '显示 ${visible.length} / ${scopedSigns.length} 条 · 当前活动优先',
@@ -319,7 +308,7 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
               ),
               const SizedBox(height: FluentSpacing.md),
             ],
-          _buildActionsCard(snapshot, busy, progress,
+          if (course == null) _buildActionsCard(snapshot, busy, progress,
             scopedSigns.where((sign) => !sign.statusLoaded || !sign.status.isKnown).length),
         ],
       );
@@ -355,8 +344,8 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
           padding: const EdgeInsets.symmetric(horizontal: FluentSpacing.md),
           child: Text(
             course == null
-                ? '手动补全会逐活动查询；含往期课程会额外扫描更大范围。每次都先确认，遇安全验证会停止，已拿到的结果保留。'
-                : '只读取本课当前班级的签到清单并补全本课未知状态；每次先确认，遇安全验证会停止。',
+                ? '按课程批量读取记录与个人状态，每门课1个请求；含往期课程会扩大课程范围，遇安全验证停止。'
+                : '只读取本课当前班级的签到记录与个人状态，遇安全验证会停止。',
             style: FluentType.caption.copyWith(height: 1.45, color: p.textSecondary),
           ),
         ),
@@ -405,7 +394,7 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
     title: '正在进行的签到',
     trailing: _countChip('${signs.length} 场'),
     children: [
-      Text('清单不含个人状态；“状态未知”不等于未签到。',
+      Text('统计接口未返回或未识别的状态仍显示“状态未知”，不会推断为未签到。',
         style: FluentType.caption.copyWith(color: fluent(context).textSecondary)),
       for (final sign in signs)
         ChaoxingSignRow(

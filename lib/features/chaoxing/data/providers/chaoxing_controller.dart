@@ -121,8 +121,8 @@ class ChaoxingController extends AsyncNotifier<ChaoxingSnapshot> {
 
   /// **按需**取一条签到活动的状态（成本 1 个请求）。
   ///
-  /// 用于「点开某条签到」：清单接口不给我自己的状态（见 `chaoxing_sign.dart`），
-  /// 所以状态是**点开才补**的。已有结论（`statusLoaded`）的条目不再重复请求。
+  /// 用于旧缓存或统计接口未给出可识别状态的人工兜底（见 `chaoxing_sign.dart`），
+  /// 仅在用户主动查询时补读。已有结论（`statusLoaded`）的条目不再重复请求。
   /// 失败不抛出，返回 false（界面照旧显示「状态未知」）。
   Future<bool> loadSignDetail(ChaoxingSign sign) => _operations.run(() async {
     final current = state.valueOrNull;
@@ -139,10 +139,10 @@ class ChaoxingController extends AsyncNotifier<ChaoxingSnapshot> {
     }
   });
 
-  /// **手动全量更新签到**（清单 + 我的状态；见仓库的 `refreshSignsFull`）。
+  /// **手动批量更新签到**（每课程一个统计请求返回记录与个人状态）。
   ///
-  /// ⚠ 这是本模块唯一可能一次发几十个请求的入口（≈60 个/窗口就撞风控），
-  /// 所以只由用户点按钮触发，并如实回报「撞风控就停、已拿到的照算」。
+  /// 单课程一次请求；兼容多课程调用时每课一个请求，
+  /// 仅由用户点按钮触发，并如实回报失败/风控与旧结果保留。
   Future<void> refreshSignsFull({bool allCourses = false, ChaoxingCourse? course}) =>
       _operations.run(() async {
         final repository = await ref.read(chaoxingRepositoryProvider.future);

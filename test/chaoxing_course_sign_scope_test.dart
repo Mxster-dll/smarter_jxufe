@@ -36,7 +36,8 @@ void main() {
     final old = _sign(_oldCourse, 'old');
     final incoming = _sign(_target, 'new');
     const legacy = ChaoxingSign(courseId: 'course-a', activeId: 'legacy');
-    final signSource = _Signs([target, incoming, legacy,
+    final signSource = _Signs([target.copyWith(
+      status: ChaoxingSignStatus.signed, statusLoaded: true), incoming, legacy,
       _sign(_otherClass, 'leaked-class'), _sign(_otherCourse, 'leaked-course')]);
     final store = _Store();
     final repository = _repository(signSource, store);
@@ -50,7 +51,7 @@ void main() {
     final next = await repository.refreshSignsFull(previous,
       course: _target, allCourses: true);
     expect(signSource.listCalls, [_target.key]);
-    expect(signSource.detailCalls.map((s) => s.activeId), ['target', 'new', 'legacy']);
+    expect(signSource.detailCalls, isEmpty, reason: '统计清单一次返回状态，批量更新不发逐活动请求');
     expect(signSource.detailCalls.every((s) => s.courseId == _target.courseId &&
       (s.classId.isEmpty || s.classId == _target.classId)), isTrue);
     expect(next.signs.where((s) => s.classId == _otherClass.classId).single,
@@ -59,6 +60,8 @@ void main() {
     expect(next.signs.contains(old), isTrue);
     expect(next.signs.any((s) => s.activeId.startsWith('leaked-')), isFalse);
     expect(next.failedSignCourseKeys, [_otherClass.key, _otherCourse.key]);
+    expect(next.signs.firstWhere((s) => s.activeId == 'target' && s.classId == _target.classId).status,
+      ChaoxingSignStatus.signed, reason: '个人状态由本课批量响应直接保存');
     expect(store.saved, same(next));
   });
 
@@ -70,11 +73,11 @@ void main() {
     final next = await repository.refreshSignsFull(ChaoxingSnapshot(
       courses: const [_target, _oldCourse], signs: [active, old]));
     expect(signSource.listCalls, [_target.key]);
-    expect(signSource.detailCalls.map((s) => s.activeId), ['target']);
+    expect(signSource.detailCalls, isEmpty);
     expect(next.signs.contains(old), isTrue);
   });
 
-  test('本课清单失败仍仅补全本课缓存未知，保留其它课班覆盖标记', () async {
+  test('本课批量接口失败保留旧记录且不逐条补查，保留其它课班覆盖标记', () async {
     final cached = _sign(_target, 'cached');
     final other = _sign(_otherClass, 'other');
     final source = _Signs([])..failList = true;
@@ -83,7 +86,7 @@ void main() {
         failedSignCourseKeys: [_target.key, _otherClass.key]),
       course: _target);
     expect(source.listCalls, [_target.key]);
-    expect(source.detailCalls.map((s) => s.activeId), ['cached']);
+    expect(source.detailCalls, isEmpty, reason: '统计接口失败也不悄悄降级为逐条请求');
     expect(next.signs.contains(other), isTrue);
     expect(next.failedSignCourseKeys.toSet(), {_target.key, _otherClass.key});
     expect(next.failedSignCourseKeys.length, 2, reason: '失败标记不能重复或跨班清除');

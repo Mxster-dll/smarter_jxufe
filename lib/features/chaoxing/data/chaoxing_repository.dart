@@ -243,7 +243,7 @@ class ChaoxingRepository {
   Future<List<ChaoxingWork>> _worksOfCourse(ChaoxingCourse course) =>
       _sessions.run((session) => _mooc.worksOf(session, course));
 
-  /// 一门课的**签到清单**（1 个请求）；失效重换口径同作业读取。
+  /// 一门课的签到记录与个人状态（统计接口1个请求）；失效重换口径同作业读取。
   Future<List<ChaoxingSign>> _signsOfCourse(ChaoxingCourse course) =>
       _sessions.run((session) => _sign.signsOf(session, course));
 
@@ -367,15 +367,9 @@ class ChaoxingRepository {
     }
   }
 
-  /// **手动全量更新签到**（用户点按钮才走这条；自动刷新永远不碰）。
-  ///
-  /// 两步（都带节流 260ms，撞风控立刻收手）：
-  /// 1. 逐课取签到清单 —— [allCourses] = false 时**只扫当下学期**（与自动刷新同口径），
-  ///    true 时扫**全部课程**（含往期学期，请求数 = 课程数）；
-  /// 2. 逐条补「我的状态」（1 请求 / 活动）—— 只补 `statusLoaded == false` 的那些。
-  ///
-  /// ⚠ 这是本模块**唯一**可能一次发几十个请求的入口（实测 ≈60 个/窗口就撞验证码页），
-  /// 所以只允许用户明确触发，并把「撞风控就停、已拿到的照算」如实回报。
+  /// 按课程批量读取签到记录与个人状态，每门课一个统计接口请求。
+  /// 显式course限定当前课程/班级；兼容旧全课程调用的学期选择。
+  /// 未识别的个人状态继续未知，不在此处自动逐活动补查。
   Future<ChaoxingSnapshot> refreshSignsFull(
     ChaoxingSnapshot current, {
     bool allCourses = false,
@@ -391,7 +385,6 @@ class ChaoxingRepository {
     bool belongsTo(ChaoxingSign sign, ChaoxingCourse target) =>
         sign.courseId == target.courseId &&
         (sign.classId.isEmpty || sign.classId == target.classId);
-    bool inScope(ChaoxingSign sign) => pool.any((target) => belongsTo(sign, target));
 
     var merged = current.signs;
     final failedSigns = <String>{};
@@ -423,35 +416,12 @@ class ChaoxingRepository {
       }
     }
 
-    // ② 状态：只补还没查过的（一条一个请求）。
-    final unknown = [for (final s in merged)
-      if (inScope(s) && (!s.statusLoaded || !s.status.isKnown)) s];
-    for (var i = 0; i < unknown.length; i++) {
-      if (challenged) break;
-      onProgress?.call(
-        ChaoxingProgress(
-          phase: ChaoxingPhase.signs,
-          done: pool.length + i,
-          total: pool.length + unknown.length,
-        ),
-      );
-      try {
-        final updated = await _signDetail(unknown[i]);
-        merged = _replaceSign(merged, updated);
-      } on ChaoxingChallengedException catch (e) {
-        challenged = true;
-        appLog('[chaoxing] 补签到状态命中风控，已收手：$e');
-      } catch (e) {
-        appLog('[chaoxing] 签到 ${unknown[i].key} 详情失败：$e');
-      }
-    }
-
     if (challenged) _challengedAt = _now();
     onProgress?.call(
       ChaoxingProgress(
         phase: ChaoxingPhase.signs,
-        done: pool.length + unknown.length,
-        total: pool.length + unknown.length,
+        done: pool.length,
+        total: pool.length,
       ),
     );
 

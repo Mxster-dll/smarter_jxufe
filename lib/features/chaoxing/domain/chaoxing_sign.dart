@@ -1,23 +1,14 @@
 /// 学习通「签到」记录模型（只读）。
 ///
-/// 口径来源（2026-10-09 真机实测，见 `reverse_engineering/学习通接口.md` §10）：
-/// - **清单** = `POST mobilelearn.chaoxing.com/widget/pcpick/stu/activeList`
-///   （form `courseId` / `classId` / `puid`）→ `data.startList`（进行中）+
-///   `data.endList`（已结束），**1 个请求 / 门课**；
-/// - **我的状态**只能逐活动再取一次详情页
-///   （`GET …/widget/sign/pcStuSignController/preSign?activeId=…`，1 个请求 / 活动），
-///   所以状态是**按需补全**的（[statusLoaded] 区分「查过了」与「还没查」）。
-///
-/// ⚠ 清单接口的 `userStatus` **恒为 null**（实测：加 `stuid` / `uid` / `studentId` /
-/// `showUserStatus` 都不变；`/v2/apis/sign/*` 与 `/pptSign/*` 全部 500）——
-/// 别再指望「一个请求带全部状态」。
+/// 课程统计列表一次返回活动与个人状态；旧活动清单/详情页仍兼容历史缓存。
+/// `userStatus` 是个人状态，`status` 是活动状态，两者必须分别保存。
 library;
 
 /// 一次签到活动的「我的状态」。
 ///
 /// 码值字典出自站方 `util2.js`（`activeType == 2` 分支）：
 /// `0 未签 / 1 已签 / 2 代签 / 4 请假 / 5 缺勤 / 7 病假 / 8 事假 / 9 迟到 / 10 早退 /
-/// 11 签到已过期`。清单接口不给这个字段，只有详情页给**文案**，故两套解析都在这里。
+/// 11 签到已过期 / 12 公假`。统计列表给码值，旧详情页给文案，两套解析共用字典。
 enum ChaoxingSignStatus {
   unsigned('未签'),
   signed('已签'),
@@ -29,6 +20,7 @@ enum ChaoxingSignStatus {
   late('迟到'),
   earlyLeave('早退'),
   expired('签到已过期'),
+  publicLeave('公假'),
 
   /// 还没查过 / 查了但认不出（界面要说「状态未知」，别说成「未签」）。
   unknown('');
@@ -48,7 +40,9 @@ enum ChaoxingSignStatus {
 
   /// 码值 → 状态（[code] 为 null / 认不出时给 [unknown]）。
   static ChaoxingSignStatus fromCode(Object? code) {
-    final n = code is num ? code.toInt() : int.tryParse('${code ?? ''}');
+    final n = code is num
+        ? code.isFinite && code == code.roundToDouble() ? code.toInt() : null
+        : int.tryParse('${code ?? ''}');
     return switch (n) {
       0 => unsigned,
       1 => signed,
@@ -60,6 +54,7 @@ enum ChaoxingSignStatus {
       9 => late,
       10 => earlyLeave,
       11 => expired,
+      12 => publicLeave,
       _ => unknown,
     };
   }
@@ -76,6 +71,7 @@ enum ChaoxingSignStatus {
       ('已过期', expired),
       ('迟到', late),
       ('早退', earlyLeave),
+      ('公假', publicLeave),
       ('病假', sickLeave),
       ('事假', personalLeave),
       ('请假', leave),
@@ -108,6 +104,7 @@ class ChaoxingSign {
     this.status = ChaoxingSignStatus.unknown,
     this.signedAt,
     this.statusLoaded = false,
+    this.activityStatus,
   });
 
   /// 活动 id（`activeId`，13 位数字）。
@@ -130,20 +127,28 @@ class ChaoxingSign {
   /// 参与人数（清单里的 `attendNum`，是**全班**的签到人数，不是我的）。
   final int attendCount;
 
-  /// 我的状态（清单接口不给 → 默认 [ChaoxingSignStatus.unknown]）。
+  /// 我的状态（统计列表给出；缺失或无法识别时保持unknown）。
   final ChaoxingSignStatus status;
 
   /// 我的签到时刻（详情页 `#st`；只有签上了才有）。
   final DateTime? signedAt;
 
-  /// 是否已经查过详情（[status] 可信；false 时状态未知 ≠ 未签）。
+  /// 是否已读取并识别个人状态（统计列表或旧详情）；false不等于未签。
   final bool statusLoaded;
+
+  /// 活动状态，2为结束、1为进行中；旧缓存/未识别值保留时间语义。
+  final int? activityStatus;
 
   /// 唯一键（跨课不会撞：`activeId` 本身全局唯一，带上 `courseId` 便于按课过滤）。
   String get key => '$courseId/$activeId';
 
   /// 这门课里这一次签到现在还在进行中。
   bool isOpenAt(DateTime now) {
+    if (activityStatus == 2) return false;
+    if (activityStatus == 1) {
+      final start = startAt;
+      return start == null || !now.isBefore(start);
+    }
     final end = endAt;
     if (end != null) return !now.isAfter(end);
     final start = startAt;
@@ -170,6 +175,7 @@ class ChaoxingSign {
     ChaoxingSignStatus? status,
     DateTime? signedAt,
     bool? statusLoaded,
+    int? activityStatus,
   }) => ChaoxingSign(
     activeId: activeId,
     courseId: courseId,
@@ -182,6 +188,7 @@ class ChaoxingSign {
     status: status ?? this.status,
     signedAt: signedAt ?? this.signedAt,
     statusLoaded: statusLoaded ?? this.statusLoaded,
+    activityStatus: activityStatus ?? this.activityStatus,
   );
 
   Map<String, dynamic> toJson() => {
@@ -196,6 +203,7 @@ class ChaoxingSign {
     'status': status.name,
     'signedAt': signedAt?.toIso8601String(),
     'statusLoaded': statusLoaded,
+    'activityStatus': activityStatus,
   };
 
   /// 容错解析（旧缓存没有的字段一律走默认值）。
@@ -216,10 +224,16 @@ class ChaoxingSign {
       ),
       signedAt: _date(json['signedAt']),
       statusLoaded: json['statusLoaded'] == true,
+      activityStatus: _nullableInt(json['activityStatus']),
     );
   }
 
   static String _str(Object? v) => v == null ? '' : '$v';
+
+  static int? _nullableInt(Object? v) {
+    if (v is num) return v.isFinite && v == v.roundToDouble() ? v.toInt() : null;
+    return int.tryParse('${v ?? ''}');
+  }
 
   static int _int(Object? v) {
     if (v is num) return v.toInt();

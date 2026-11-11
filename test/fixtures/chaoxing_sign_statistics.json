@@ -1,0 +1,15 @@
+{
+  "result": 1,
+  "data": {
+    "total": 4,
+    "pageSize": 9999,
+    "page": 1,
+    "pageNum": 1,
+    "list": [
+      {"activeid": 6000000000001, "activeType": 2, "name": "二维码签到", "other_id": 2, "status": 1, "starttime": "2026-10-09 15:00:00.0", "userStatus": 1, "submittime": "2026-10-09 15:01:00"},
+      {"activeid": 6000000000003, "activeType": 2, "name": "二维码签到", "other_id": 2, "status": 2, "starttime": "2026-10-08 18:26:00", "userStatus": 9, "submittime": "2026-10-08 18:30:00"},
+      {"activeid": 6000000000004, "activeType": 2, "name": "手势签到", "other_id": 3, "status": 2, "starttime": "2026-09-24 18:38:06", "userStatus": 4},
+      {"activeid": 6000000000005, "activeType": 2, "name": "位置签到", "other_id": 4, "status": 2, "starttime": "2026-09-21 19:41:35", "userStatus": null}
+    ]
+  }
+}

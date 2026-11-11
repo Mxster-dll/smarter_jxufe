@@ -6,7 +6,7 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
 /// 签到「我的状态」标签。
 ///
 /// ⚠ 三档不能混：
-/// - `statusLoaded == false` → **灰标签「状态未知」**（清单接口不给状态，还没查而已，
+/// - `statusLoaded == false` → **灰标签「状态未知」**（旧缓存或统计接口未给出可识别状态，
 ///   说成「未签」就是骗人 —— 见 `domain/chaoxing_sign.dart`）；
 /// - 签上了（已签 / 代签）→ 绿（Fluent `success`）；
 /// - 没签上（未签 / 缺勤 / 已过期）→ 红（Fluent `critical`）；

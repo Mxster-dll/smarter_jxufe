@@ -34,7 +34,7 @@ class ChaoxingSnapshot {
 
   /// 全部签到活动（**扁平**，跨课程；只含 `activeType == 2` 的签到）。
   ///
-  /// ⚠ `status` 默认是「未查」而不是「未签」：清单接口不给我自己的状态
+  /// ⚠ `status` 默认是「未查」而不是「未签」：旧缓存或统计接口未给出可识别的个人状态
   /// （见 `chaoxing_sign.dart`），只有 `statusLoaded == true` 的那几条才有结论。
   final List<ChaoxingSign> signs;
 

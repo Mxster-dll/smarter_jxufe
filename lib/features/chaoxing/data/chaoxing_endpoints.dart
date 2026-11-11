@@ -102,11 +102,17 @@ class ChaoxingEndpoints {
   /// 本模块永不调用）。
   static const String signListPath = '/widget/pcpick/stu/activeList';
 
+  /// 课程个人签到统计列表（GET，一次返回所有记录与个人状态）。
+  static const String signStatisticsListPath = '/v2/apis/signStat/getActiveList';
+
+  /// 签到统计页，仅用作Referer，不读取页面/姓名/班级/汇总。
+  static const String signStatisticsPagePath = '/page/sign/signStatisticsDetail';
+
   /// 学生端活动首页（清单请求的 Referer；`?courseId=&jclassId=`）。
   static const String signPagePath = '/widget/pcpick/stu/index';
 
   /// 单个签到活动的详情页（GET，`?activeId=&classId=&courseId=`）——
-  /// 「我的状态 + 签到时刻」**只有**这里给，故按需逐个取（1 请求 / 活动）。
+  /// 保留兼容旧按需详情；统计列表已可一次读取个人状态。
   static const String signDetailPath = '/widget/sign/pcStuSignController/preSign';
 
   /// 课程页 host（**mooc2 新版前端**；课程主页 / 章节都在这个域）。
