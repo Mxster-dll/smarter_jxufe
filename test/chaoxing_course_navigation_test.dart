@@ -12,6 +12,7 @@ import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_provider
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course_progress.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_paper.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_course_detail_screen.dart';
@@ -85,6 +86,34 @@ Future<void> _focusAndActivate(WidgetTester tester, Finder control,
 }
 
 void main() {
+  testWidgets('课程内签到仅展示本课本班，不因打开分类请求远端', (tester) async {
+    final reads = _Reads();
+    final controller = _Controller(const ChaoxingSnapshot(
+      courses: [_course], works: [_work],
+      signs: [
+        ChaoxingSign(activeId: 'a1', courseId: 'course-a', classId: 'class-a',
+          typeName: '本课签到甲'),
+        ChaoxingSign(activeId: 'a2', courseId: 'course-b', classId: 'class-b',
+          typeName: '其它课签到'),
+        ChaoxingSign(activeId: 'a3', courseId: 'course-a', classId: 'other-class',
+          typeName: '同课另一班签到'),
+      ],
+    ));
+    await _mount(tester, controller, reads);
+    await tester.tap(find.text('示例课程甲'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('chaoxingCourseOpenSigns')));
+    await tester.tap(find.byKey(const Key('chaoxingCourseOpenSigns')));
+    await tester.pumpAndSettle();
+    expect(find.text('本课签到甲'), findsOneWidget);
+    expect(find.text('其它课签到'), findsNothing);
+    expect(find.text('同课另一班签到'), findsNothing);
+    expect(reads.courseReads, 0);
+    expect(controller.refreshes, 0);
+    expect(find.byKey(const Key('chaoxingSignFullUpdate')), findsNothing,
+      reason: '课程页不能触发含往期课程的跨课扫描');
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('课程名称直接进入工作区，概览只读快照，分类显式进入才加载', (tester) async {
     final reads = _Reads();
     final controller = _controller();

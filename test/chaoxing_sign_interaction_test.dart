@@ -31,6 +31,7 @@ class _SignController extends ChaoxingController {
   int loads = 0;
   int fullUpdates = 0;
   bool? allCourses;
+  ChaoxingCourse? updatedCourse;
   bool succeeds = true;
   Completer<void>? pending;
 
@@ -59,17 +60,22 @@ class _SignController extends ChaoxingController {
   }
 
   @override
-  Future<void> refreshSignsFull({bool allCourses = false}) async {
+  Future<void> refreshSignsFull({bool allCourses = false, ChaoxingCourse? course}) async {
     fullUpdates++;
     this.allCourses = allCourses;
+    updatedCourse = course;
     if (pending != null) await pending!.future;
   }
 }
 
-Widget _app(_SignController controller, Widget child) => ProviderScope(
+Widget _app(_SignController controller, Widget child, {double scale = 1}) => ProviderScope(
   overrides: [chaoxingControllerProvider.overrideWith(() => controller)],
   child: MaterialApp(
     theme: ThemeData(platform: TargetPlatform.android),
+    builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+      child: child!,
+    ),
     home: Scaffold(body: child),
   ),
 );
@@ -216,6 +222,132 @@ void main() {
     controller.pending!.complete();
     await tester.pumpAndSettle();
   });
+
+  testWidgets('本课签到嵌入父ListView，仅显示当前课程班级并兼容旧空班级记录', (tester) async {
+    final controller = _SignController(ChaoxingSnapshot(
+      courses: const [_course],
+      signs: const [
+        _unknown,
+        ChaoxingSign(activeId: 'same-class', courseId: 'course-a', classId: 'class-a',
+          typeName: '本课记录'),
+        ChaoxingSign(activeId: 'wrong-class', courseId: 'course-a', classId: 'class-b',
+          typeName: '其他班记录'),
+        ChaoxingSign(activeId: 'other-course', courseId: 'course-b', classId: 'class-a',
+          typeName: '其他课记录'),
+      ],
+      failedSignCourseKeys: const ['course-b/class-a', 'course-a/class-b'],
+      pendingCourseKeys: const ['course-b/class-a'],
+      skippedCourseKeys: const ['course-a/class-b'],
+      fetchedAt: DateTime(2026, 11, 10),
+    ));
+    await tester.pumpWidget(_app(controller, ListView(children: const [
+      Text('父课程标题'), ChaoxingSignsScreen(course: _course),
+    ])));
+    await tester.pumpAndSettle();
+    expect(find.byType(Scaffold), findsOneWidget);
+    expect(controller.refreshes, 0);
+    final list = tester.widget<ListView>(find.byKey(
+      const PageStorageKey('chaoxingSignsList:course-a/class-a')));
+    expect(list.shrinkWrap, isTrue);
+    expect(list.physics, isA<NeverScrollableScrollPhysics>());
+    expect(find.text('显示 2 / 2 条 · 当前活动优先'), findsOneWidget);
+    expect(find.text('其他班记录'), findsNothing);
+    expect(find.text('其他课记录'), findsNothing);
+    expect(find.text('本课签到记录未更新'), findsNothing);
+    expect(find.text('本课签到覆盖范围'), findsNothing);
+    expect(find.textContaining('本课未知状态 2 条'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('chaoxingListSearch')), '其他班');
+    await tester.pumpAndSettle();
+    expect(find.text('显示 0 / 2 条 · 当前活动优先'), findsOneWidget);
+    expect(controller.loads, 0);
+  });
+
+  testWidgets('本课签到320宽双倍字号在父ListView可滚动且批量确认可达', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 1400);
+    addTearDown(tester.view.reset);
+    final now = DateTime.now();
+    final controller = _SignController(ChaoxingSnapshot(
+      courses: const [_course], signs: [
+        _unknown.copyWith(startAt: now.subtract(const Duration(minutes: 1)),
+          endAt: now.add(const Duration(minutes: 5))),
+        const ChaoxingSign(activeId: 'historic', courseId: 'course-a', classId: 'class-a',
+          typeName: '本课历史签到记录较长名称'),
+      ],
+      failedSignCourseKeys: [_course.key],
+    ));
+    await tester.pumpWidget(_app(controller, ListView(children: const [
+      Text('父课程标题'), ChaoxingSignsScreen(course: _course),
+    ]), scale: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('正在进行的签到'), findsOneWidget);
+    expect(find.text('历史签到'), findsOneWidget);
+    final bulk = find.byKey(const Key('chaoxingSignBulkActions'));
+    final toggle = find.descendant(of: bulk, matching: find.byIcon(Icons.expand_more));
+    final outerScroll = tester.state<ScrollableState>(find.byType(Scrollable).first);
+    outerScroll.position.jumpTo(outerScroll.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    final update = find.byKey(const Key('chaoxingSignFillStatus'));
+    outerScroll.position.jumpTo(outerScroll.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    await tester.tap(update);
+    await tester.pumpAndSettle();
+    expect(find.text('更新本课签到状态？'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(controller.fullUpdates, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('本课批量更新明确确认且不能包含往期课程，course参数正确传递', (tester) async {
+    final controller = _SignController(const ChaoxingSnapshot(signs: [_unknown]));
+    await tester.pumpWidget(_app(controller, ListView(children: const [
+      ChaoxingSignsScreen(course: _course, embedded: true),
+    ])));
+    await tester.pumpAndSettle();
+    final bulk = find.byKey(const Key('chaoxingSignBulkActions'));
+    await tester.ensureVisible(bulk);
+    await tester.tap(find.descendant(of: bulk, matching: find.byIcon(Icons.expand_more)));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('chaoxingSignFullUpdate')), findsNothing);
+    await tester.ensureVisible(find.byKey(const Key('chaoxingSignFillStatus')));
+    await tester.tap(find.byKey(const Key('chaoxingSignFillStatus')));
+    await tester.pumpAndSettle();
+    expect(controller.fullUpdates, 0);
+    expect(find.text('更新本课签到状态？'), findsOneWidget);
+    expect(find.textContaining('不会查询其他课程或其他班级'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('chaoxingSignFullUpdateConfirm')));
+    await tester.pumpAndSettle();
+    expect(controller.fullUpdates, 1);
+    expect(controller.updatedCourse?.key, _course.key);
+    expect(controller.allCourses, isFalse);
+    expect(controller.refreshes, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final coverage in ['failed', 'pending', 'skipped']) {
+    testWidgets('本课$coverage覆盖提示不会把空清单当成无签到', (tester) async {
+      final controller = _SignController(ChaoxingSnapshot(
+        courses: const [_course],
+        fetchedAt: DateTime(2026, 11, 10),
+        failedSignCourseKeys: coverage == 'failed' ? [_course.key] : [],
+        pendingCourseKeys: coverage == 'pending' ? [_course.key] : [],
+        skippedCourseKeys: coverage == 'skipped' ? [_course.key] : [],
+      ));
+      await tester.pumpWidget(_app(controller, ListView(children: const [
+        ChaoxingSignsScreen(course: _course),
+      ])));
+      await tester.pumpAndSettle();
+      expect(find.text('本课没有签到记录。'), findsNothing);
+      expect(find.text(coverage == 'failed' ? '本课签到记录未更新' : '本课签到覆盖范围'),
+        findsOneWidget);
+      expect(controller.refreshes, 0);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('课程覆盖未知不写无作业，整行可用键盘进入详情', (tester) async {
     var calls = 0;

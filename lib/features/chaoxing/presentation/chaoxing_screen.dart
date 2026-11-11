@@ -1,4 +1,4 @@
-/// 学习通任务工作台：先展示需要处理的事项，再提供作业、通知、签到和课程分类。
+/// 学习通任务工作台：先展示需要处理的事项，再提供作业、通知和课程分类；签到记录归属各门课程。
 ///
 /// 总览以本地快照排序，不额外轮询；各分类、搜索与筛选都在同一持久工作区里，
 /// 只有打开具体记录或用户主动刷新才会产生对应的远端读取。作业暂存与正式提交仍分别确认。
@@ -31,14 +31,13 @@ import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_common.dar
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_courses_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_notice_detail_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_notices_screen.dart';
-import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_signs_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_work_detail_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_works_screen.dart';
 
 /// 页内分类（`FluentSelectorBar` 的档位）。
-enum _ChaoxingTab { overview, works, notices, signs, courses }
+enum _ChaoxingTab { overview, works, notices, courses }
 
-const List<String> _kChaoxingTabLabels = ['今天', '作业', '通知', '签到', '课程'];
+const List<String> _kChaoxingTabLabels = ['今天', '作业', '通知', '课程'];
 
 /// 学习通主页。
 class ChaoxingScreen extends ConsumerStatefulWidget {
@@ -213,9 +212,6 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
                       requestedFilter: _requestedNoticeFilter,
                     )
                   : const SizedBox.shrink(),
-              _visitedTabs.contains(_ChaoxingTab.signs)
-                  ? const ChaoxingSignsScreen(embedded: true)
-                  : const SizedBox.shrink(),
               _visitedTabs.contains(_ChaoxingTab.courses)
                   ? const ChaoxingCoursesScreen(embedded: true)
                   : const SizedBox.shrink(),
@@ -272,7 +268,7 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
                 for (final sign in activeSigns) _signRow(sign),
                 if (snapshot.openSignsAt(_now).length > activeSigns.length)
                   Align(alignment: Alignment.centerLeft, child: TextButton(
-                    onPressed: () => _selectTab(_ChaoxingTab.signs),
+                    onPressed: () => _selectTab(_ChaoxingTab.courses),
                     child: Text('查看其余 ${snapshot.openSignsAt(_now).length - activeSigns.length} 场签到'),
                   )),
               ],
@@ -370,7 +366,7 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
       case 2:
         _requestNoticeFilter(1);
       default:
-        _selectTab(_ChaoxingTab.values[index]);
+        _selectTab(_ChaoxingTab.courses);
     }
   }
 

@@ -129,7 +129,7 @@ class _FakeController extends ChaoxingController {
   }
 
   @override
-  Future<void> refreshSignsFull({bool allCourses = false}) async {
+  Future<void> refreshSignsFull({bool allCourses = false, ChaoxingCourse? course}) async {
     signFullCalls++;
     signFullAllCourses = allCourses;
   }
@@ -458,8 +458,8 @@ void main() {
       expect(find.byKey(const Key('chaoxingAbsentSignCount')), findsOneWidget);
       expect(find.text('1'), findsWidgets, reason: '待做 1 / 未读 1 / 课程 1');
 
-      // 分类条：五个档位都在
-      for (final label in ['今天', '作业', '通知', '签到']) {
+      // 分类条仅今天、作业、通知、课程，签到归属课程
+      for (final label in ['今天', '作业', '通知']) {
         expect(find.text(label), findsOneWidget, reason: '分类条要有「$label」');
       }
       expect(find.text('课程'), findsWidgets,
@@ -1446,7 +1446,7 @@ void main() {
       expect(find.text('手势签到'), findsNothing,
         reason: '已签历史折叠收纳，不挤占当前待办');
 
-      // 签到快捷指标只代表进行中的场次，全部记录仍留在签到分类。
+      // 签到快捷指标只代表进行中的场次，记录归属各门课程。
       expect(find.byKey(const Key('chaoxingSignCount')), findsOneWidget);
       expect(find.byKey(const Key('chaoxingOpenSignCount')), findsOneWidget);
       expect(find.byKey(const Key('chaoxingAbsentSignCount')), findsOneWidget);
@@ -1464,9 +1464,13 @@ void main() {
       await tester.pumpWidget(_app(const ChaoxingScreen(), controller));
       await tester.pumpAndSettle();
 
+      await tester.tap(find.text('课程').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('chaoxingCourseOpen:${_course.key}')));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('签到').first);
       await tester.pumpAndSettle();
-      expect(find.text('部分签到记录未更新'), findsOneWidget);
+      expect(find.text('本课签到记录未更新'), findsOneWidget);
       expect(find.textContaining('签到清单本轮没取到'), findsOneWidget);
     });
 
@@ -1499,6 +1503,10 @@ void main() {
 
       final controller = _FakeController(signSnapshot());
       await tester.pumpWidget(_app(const ChaoxingScreen(), controller));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('课程').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('chaoxingCourseOpen:${_course.key}')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('签到').first);
       await tester.pumpAndSettle();

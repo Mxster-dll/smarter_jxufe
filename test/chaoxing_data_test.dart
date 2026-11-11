@@ -2406,6 +2406,7 @@ class _FakeRepository implements ChaoxingRepository {
   Future<ChaoxingSnapshot> refreshSignsFull(
     ChaoxingSnapshot current, {
     bool allCourses = false,
+    ChaoxingCourse? course,
     void Function(ChaoxingProgress progress)? onProgress,
   }) async {
     signFullCalls++;

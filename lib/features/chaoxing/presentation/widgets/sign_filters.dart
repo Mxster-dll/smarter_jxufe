@@ -59,8 +59,10 @@ class ChaoxingSignFilters extends StatelessWidget {
     required this.onQueryChanged,
     required this.onFilterChanged,
     required this.onReset,
+    this.hint = '搜索课程、签到方式或状态',
   });
 
+  final String hint;
   final String summary;
   final String query;
   final ChaoxingSignFilter filter;
@@ -70,7 +72,7 @@ class ChaoxingSignFilters extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ChaoxingListToolbar(
-    hint: '搜索课程、签到方式或状态',
+    hint: hint,
     query: query,
     hasActiveFilters: filter != ChaoxingSignFilter.all,
     onChanged: onQueryChanged,

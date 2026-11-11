@@ -379,16 +379,23 @@ class ChaoxingRepository {
   Future<ChaoxingSnapshot> refreshSignsFull(
     ChaoxingSnapshot current, {
     bool allCourses = false,
+    ChaoxingCourse? course,
     void Function(ChaoxingProgress progress)? onProgress,
   }) async {
-    final pool = allCourses
+    // A course page always wins over the legacy allCourses flag. Never widen a
+    // targeted request to another class of the same course.
+    final pool = course != null ? [course] : allCourses
         ? current.courses
         : chaoxingScanTargets(current.courses, currentTermCode: currentTermCode);
     if (pool.isEmpty) return current;
+    bool belongsTo(ChaoxingSign sign, ChaoxingCourse target) =>
+        sign.courseId == target.courseId &&
+        (sign.classId.isEmpty || sign.classId == target.classId);
+    bool inScope(ChaoxingSign sign) => pool.any((target) => belongsTo(sign, target));
 
     var merged = current.signs;
     final failedSigns = <String>{};
-    final okIds = <String>{};
+    final okKeys = <String>{};
     var challenged = false;
 
     // ① 清单：逐课（串行 —— 与流水线并发相比，这里更在意「可预期地撞上冷却」）。
@@ -400,11 +407,11 @@ class ChaoxingRepository {
       );
       try {
         final list = await _signsOfCourse(course);
-        okIds.add(course.courseId);
+        okKeys.add(course.key);
         merged = [
           for (final s in merged)
-            if (s.courseId != course.courseId) s,
-          ...list,
+            if (!belongsTo(s, course)) s,
+          ...list.where((sign) => belongsTo(sign, course)),
         ];
       } on ChaoxingChallengedException catch (e) {
         challenged = true;
@@ -417,7 +424,8 @@ class ChaoxingRepository {
     }
 
     // ② 状态：只补还没查过的（一条一个请求）。
-    final unknown = [for (final s in merged) if (!s.statusLoaded) s];
+    final unknown = [for (final s in merged)
+      if (inScope(s) && (!s.statusLoaded || !s.status.isKnown)) s];
     for (var i = 0; i < unknown.length; i++) {
       if (challenged) break;
       onProgress?.call(
@@ -453,7 +461,7 @@ class ChaoxingRepository {
       failedSignCourseKeys: [
         ...failedSigns,
         ...current.failedSignCourseKeys.where(
-          (k) => !okIds.contains(k.split('/').first),
+          (k) => !okKeys.contains(k) && !failedSigns.contains(k),
         ),
       ],
       throttled: challenged,
@@ -468,7 +476,8 @@ class ChaoxingRepository {
     ChaoxingSign updated,
   ) => [
     for (final s in signs)
-      if (s.key == updated.key) updated else s,
+      if (s.key == updated.key && s.classId == updated.classId)
+        updated else s,
   ];
 
   /// 通知：取不到返回 null（不抛 —— 通知挂了不该让整次刷新失败）。

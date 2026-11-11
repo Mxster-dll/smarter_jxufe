@@ -96,7 +96,7 @@ class ChaoxingOverviewLinks extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('共 ${snapshot.signs.length} 条记录',
+                            Text('共 ${snapshot.signs.length} 条 · 到课程查看',
                               style: FluentType.caption.copyWith(color: p.textSecondary)),
                             Text('已确认未签 ${snapshot.absentSignCount}',
                               key: const Key('chaoxingAbsentSignCount'),

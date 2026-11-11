@@ -12,6 +12,7 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_common.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_notice_detail_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_work_detail_screen.dart';
+import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_signs_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/widgets/detail_layout.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/widgets/detail_course_chapters.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/widgets/detail_course_materials.dart';
@@ -23,7 +24,7 @@ Future<void> openChaoxingCourseDetail(BuildContext context, ChaoxingCourse cours
 
 enum ChaoxingCourseTab {
   overview('概览'), chapters('章节'), works('作业'), material('资料'),
-  study('学习记录'), discuss('讨论');
+  signs('签到'), study('学习记录'), discuss('讨论');
   const ChaoxingCourseTab(this.label);
   final String label;
 }
@@ -64,6 +65,8 @@ class _ChaoxingCourseDetailScreenState extends ConsumerState<ChaoxingCourseDetai
             ChaoxingCourseTab.chapters => ChaoxingCourseChapters(course: course),
             ChaoxingCourseTab.works => _works(snapshot, works, now),
             ChaoxingCourseTab.material => ChaoxingCourseMaterials(course: course),
+            ChaoxingCourseTab.signs => ChaoxingSignsScreen(
+              key: ValueKey('courseSigns:${course.key}'), course: course, embedded: true),
             ChaoxingCourseTab.study => ChaoxingCourseStudyView(course: course),
             ChaoxingCourseTab.discuss => const FluentInfoBar(
               severity: FluentInfoSeverity.warning, title: '讨论话题暂不可读取',
@@ -75,7 +78,8 @@ class _ChaoxingCourseDetailScreenState extends ConsumerState<ChaoxingCourseDetai
   }
 
   Widget _overview(ChaoxingSnapshot snapshot, List<ChaoxingWork> works, DateTime now) {
-    final signs = snapshot.signs.where((s) => s.courseId == course.courseId).toList();
+    final signs = snapshot.signs.where((s) => s.courseId == course.courseId &&
+        (s.classId.isEmpty || s.classId == course.classId)).toList();
     final notices = snapshot.notices.where((n) => n.courseId == course.courseId).toList();
     final note = chaoxingCourseScanNote(snapshot, course.key);
     final signFailed = snapshot.failedSignCourseKeys.contains(course.key);
@@ -131,18 +135,14 @@ class _ChaoxingCourseDetailScreenState extends ConsumerState<ChaoxingCourseDetai
           description: '${works.length} 条 · 待做 ${works.where((w) => w.status.isOpen).length} 条',
           trailing: const Icon(Icons.chevron_right),
           onTap: () => setState(() => _tab = ChaoxingCourseTab.works)),
-        ExpansionTile(title: const Text('签到'),
-          subtitle: Text('${signs.length} 次${signCoverage.isEmpty ? '' : ' · $signCoverage'}'),
-          tilePadding: const EdgeInsets.symmetric(horizontal: FluentSpacing.md),
-          children: [
-            if (signs.isEmpty) Padding(padding: const EdgeInsets.all(FluentSpacing.lg),
-              child: Text(signCoverage.isEmpty ? '这门课没有签到记录' : signCoverage)),
-            for (final sign in signs) ChaoxingSignRow(sign: sign, now: now,
-              showCourse: false, onTap: () => showChaoxingSignDetail(context, sign,
-                now: now, onRefresh: () async {
-                  await ref.read(chaoxingControllerProvider.notifier).loadSignDetail(sign);
-                }, queryOnOpen: true)),
-          ]),
+        FluentListRow(
+          key: const Key('chaoxingCourseOpenSigns'),
+          title: '签到记录',
+          description: '${signs.length} 次${signCoverage.isEmpty ? '' : ' · $signCoverage'}',
+          leading: const Icon(Icons.how_to_reg_outlined),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => setState(() => _tab = ChaoxingCourseTab.signs),
+        ),
         ExpansionTile(title: const Text('通知'),
           subtitle: Text(snapshot.noticesAvailable ? '${notices.length} 条' : '本轮通知没取到'),
           tilePadding: const EdgeInsets.symmetric(horizontal: FluentSpacing.md),

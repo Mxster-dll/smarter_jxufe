@@ -62,6 +62,23 @@ Future<void> _mount(WidgetTester tester, Widget child, _Controller controller,
 }
 
 void main() {
+  testWidgets('学习通一级分类不再提供签到子页，签到与课程计数都进入课程', (tester) async {
+    final controller = _Controller(_data());
+    await _mount(tester, const ChaoxingScreen(), controller);
+    expect(find.text('签到'), findsNothing);
+    await tester.ensureVisible(find.byKey(const Key('chaoxingSignCount')));
+    await tester.tap(find.byKey(const Key('chaoxingSignCount')));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, '搜索课程'), findsOneWidget);
+    expect(find.text('签到记录'), findsNothing);
+    await tester.tap(find.text('今天').first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('chaoxingCourseCount')));
+    await tester.tap(find.byKey(const Key('chaoxingCourseCount')));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, '搜索课程'), findsOneWidget);
+    expect(controller.refreshes, 1, reason: '只有主页原有首帧更新，快捷导航不额外扫描');
+  });
   test('全部作业保留未知状态；搜索按多个关键词匹配且不改变原快照', () {
     final data = _data();
     final before = data.toJson();

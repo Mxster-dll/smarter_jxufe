@@ -6,6 +6,7 @@ import 'package:smarter_jxufe/core/logging/app_log.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_repository.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 
@@ -142,7 +143,7 @@ class ChaoxingController extends AsyncNotifier<ChaoxingSnapshot> {
   ///
   /// ⚠ 这是本模块唯一可能一次发几十个请求的入口（≈60 个/窗口就撞风控），
   /// 所以只由用户点按钮触发，并如实回报「撞风控就停、已拿到的照算」。
-  Future<void> refreshSignsFull({bool allCourses = false}) =>
+  Future<void> refreshSignsFull({bool allCourses = false, ChaoxingCourse? course}) =>
       _operations.run(() async {
         final repository = await ref.read(chaoxingRepositoryProvider.future);
         final previous = state.valueOrNull;
@@ -152,6 +153,7 @@ class ChaoxingController extends AsyncNotifier<ChaoxingSnapshot> {
           final next = await repository.refreshSignsFull(
             previous,
             allCourses: allCourses,
+            course: course,
             onProgress: progress.set,
           );
           state = AsyncValue<ChaoxingSnapshot>.data(next);
