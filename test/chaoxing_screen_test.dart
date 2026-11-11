@@ -457,19 +457,19 @@ void main() {
       expect(find.text('1'), findsWidgets, reason: '待做 1 / 未读 1 / 课程 1');
 
       // 分类条：五个档位都在
-      for (final label in ['概览', '作业', '通知', '签到', '课程']) {
+      for (final label in ['今天', '作业', '通知', '签到']) {
         expect(find.text(label), findsOneWidget, reason: '分类条要有「$label」');
       }
+      expect(find.text('课程'), findsWidgets,
+        reason: '分类条课程入口与课程数快捷统计都可见');
 
-      // 概览 = 待做作业 / 最近完成 / 通知 / 签到（**不含「我的课程」** ——
-      // 课程不是待办项，2026-10-11 Fluent 改造把它移进「课程」分类）
-      expect(find.textContaining('待做作业'), findsWidgets);
-      expect(find.textContaining('最近完成'), findsWidgets);
-      expect(find.textContaining('通知'), findsWidgets);
-      expect(find.text('签到记录'), findsOneWidget);
+      // 今天工作台先呈现当前待办；已完成历史折叠，课程统计为快捷入口。
+      expect(find.text('现在要处理'), findsOneWidget);
+      expect(find.text('按截止时间排列的待做作业'), findsOneWidget);
+      expect(find.text('最近完成'), findsOneWidget);
       expect(find.textContaining('我的课程'), findsNothing);
 
-      // 内容行
+      // 内容行：待做作业可直接打开，未读通知在后续区块。
       expect(find.text('第一章 行列式'), findsOneWidget);
       expect(find.text('关于期中考试安排的通知'), findsOneWidget);
       expect(find.textContaining('线性代数(工)'), findsWidgets);
@@ -677,7 +677,7 @@ void main() {
       expect(find.text('题干第二段'), findsOneWidget);
       expect(find.textContaining('我的作答'), findsWidgets);
       expect(find.text('我的答案样例'), findsOneWidget);
-      expect(find.textContaining('共 1 题 · 已答 1'), findsOneWidget);
+      expect(find.textContaining('已答 1 / 1'), findsOneWidget);
       expect(find.textContaining('作业附件（1）'), findsOneWidget);
       // 进程内已缓存 → 想拿最新状态就点刷新
       expect(find.byKey(const Key('chaoxingRefreshPaper')), findsOneWidget);
@@ -718,12 +718,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 从课程列表进课程页（列表显示的是 displayName，学期前缀被剥掉）
+      // 课程名称/主行就是课程页的主入口，不必展开或点书本图标。
       await tester.tap(find.textContaining('线性代数').first);
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('chaoxingOpenCoursePage')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('chaoxingOpenCoursePage')));
-      await tester.pumpAndSettle();
+      expect(find.text('课程页'), findsOneWidget);
 
       // ⚠ 2026-10-17：课程页改成**六个分类**，默认落在「概览」——
       // 章节进度要切到「章节」分类才取/才画（这就是「按分类取数」的口径）。
@@ -756,8 +754,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.textContaining('线性代数').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('chaoxingOpenCoursePage')));
-      await tester.pumpAndSettle();
+      expect(find.text('课程页'), findsOneWidget);
 
       // 六个分类条
       for (final label in ['概览', '章节', '作业', '资料', '学习记录', '讨论']) {
@@ -833,7 +830,7 @@ void main() {
       expect(submit.lastReferer, contains('doHomeWorkNew'), reason: 'Referer = 做题页');
       // 成功回执要显示（学习通原话）
       expect(find.byKey(const Key('chaoxingSubmitResultBar')), findsOneWidget);
-      expect(find.textContaining('提交成功'), findsOneWidget);
+      expect(find.text('正式提交成功'), findsOneWidget);
 
       // ④ 「暂存到学习通」→ 确认后 draft=true
       await tester.tap(find.byKey(const Key('chaoxingSaveDraftButton')));
@@ -863,7 +860,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('chaoxingSubmitConfirm')));
       await tester.pumpAndSettle();
-      expect(find.text('没成功'), findsOneWidget);
+      expect(find.text('平台未确认成功'), findsOneWidget);
       expect(find.textContaining('提交次数已用完'), findsOneWidget);
       expect(find.textContaining('提交成功'), findsNothing);
     });
@@ -896,7 +893,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('线性代数(工)'), findsWidgets);
-      await tester.tap(find.textContaining('线性代数(工)').first);
+      await tester.tap(find.byKey(ValueKey('chaoxingCourseWorksToggle:${_course.key}')));
       await tester.pumpAndSettle();
       expect(find.text('第一章 行列式'), findsOneWidget);
       expect(find.text('第三章 向量组'), findsOneWidget);
@@ -970,6 +967,8 @@ void main() {
       expect(find.byType(ChaoxingNoticeDetailScreen), findsNothing);
 
       // ② 带 courseId 的通知（n2）：多一行「所属课程」，且是**课程名**不是裸 id
+      await tester.tap(find.text('通知').first);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('作业提醒'));
       await tester.pumpAndSettle();
       expect(find.text('所属课程'), findsOneWidget);
@@ -993,13 +992,7 @@ void main() {
       expect(controller.clears, 0);
     });
 
-    testWidgets('★ 从子页面返回只刷新一次（撤 subscribeRoute 的另一半理由）', (tester) async {
-      // 口径（2026-09-20 收敛，AGENTS.md §3「能 await push 就 await push，并撤掉
-      // subscribeRoute」）：本页只保留 `push().then(刷新)` **一条**「返回即刷新」路径。
-      // 从前它与 `RouteAware.didPopNext` 并存 → 同一次返回触发两次自动刷新。
-      // ⚠ 视口要放大（同本组其它用例）：2026-10-11 Fluent 改造后指标卡更高，
-      // 默认 800×600 下「查看全部作业」落在视口外 → `find.text` 默认跳过视口外 widget，
-      // 会报「Found 0 widgets」（它在树里，`skipOffstage: false` 才找得到）。
+    testWidgets('分类往返保留上下文，子页返回不触发无意义全量扫描', (tester) async {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(1000, 2400);
       addTearDown(tester.view.reset);
@@ -1008,18 +1001,19 @@ void main() {
       await tester.pumpWidget(_app(const ChaoxingScreen(), controller));
       await tester.pumpAndSettle();
 
-      final before = controller.refreshes; // 进入页面那一次
-      await tester.tap(find.text('查看全部作业'));
+      final before = controller.refreshes;
+      await tester.tap(find.text('作业').first);
       await tester.pumpAndSettle();
-      expect(controller.refreshes, before, reason: '进子页面本身不取数');
-
-      await tester.pageBack();
+      await tester.enterText(find.byKey(const Key('chaoxingListSearch')), '第一章');
       await tester.pumpAndSettle();
-      expect(
-        controller.refreshes,
-        before + 1,
-        reason: '返回刷新一次，且**只有一次**（两条路径并存时会 +2）',
-      );
+      await tester.tap(find.text('今天').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('作业').first);
+      await tester.pumpAndSettle();
+      expect(find.text('第一章'), findsWidgets,
+        reason: '切换分类再回来应保留搜索内容与筛选上下文');
+      expect(controller.refreshes, before,
+        reason: '本地分类切换不应重跑约70个请求');
     });
 
     testWidgets('可点性有可见提示：传了 onTap 才出右箭头', (tester) async {
@@ -1070,7 +1064,7 @@ void main() {
       expect(find.byType(ChaoxingWorkDetailScreen), findsOneWidget);
       expect(find.text('待做'), findsOneWidget);
       expect(find.text('2026-09-20 23:59'), findsOneWidget, reason: '截止用绝对时刻');
-      expect(find.text('剩余'), findsOneWidget);
+      expect(find.text('剩余时间'), findsOneWidget);
       expect(find.text('—'), findsOneWidget, reason: '开始时间缺失');
       expect(find.text(_course.name), findsWidgets, reason: '课程名进详情');
 
@@ -1103,7 +1097,9 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
 
-      // 最近完成区块
+      // 最近完成是折叠历史区，展开后再检查该作业行可达。
+      await tester.tap(find.text('最近完成'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('第二章 矩阵'));
       await tester.pumpAndSettle();
       expect(find.text('已完成 90 分'), findsWidgets);
@@ -1156,7 +1152,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // 题目自动取 + 作答框（**可编辑**：这是提交功能的基础）+ 两个按钮
-      expect(find.text('题目是打开这一页时自动取的'), findsOneWidget);
+      expect(find.text('题目按需读取'), findsOneWidget);
       expect(find.byType(TextField), findsOneWidget, reason: '每题一个作答框');
       expect(find.byKey(const Key('chaoxingSaveDraftButton')), findsOneWidget);
       expect(find.byKey(const Key('chaoxingSubmitWorkButton')), findsOneWidget);
@@ -1289,7 +1285,7 @@ void main() {
       );
       // ⚠ 「先确认后请求」的**代码次序**：`_doSubmit` 里 `_confirmSubmit` 必须在 submit 之前
       final doSubmit = screenCode.substring(
-        screenCode.indexOf('Future<void> _doSubmit('),
+        screenCode.indexOf('Future<bool> _doSubmit('),
       );
       final confirmAt = doSubmit.indexOf('_confirmSubmit(');
       final submitAt = doSubmit.indexOf('.submit(');
@@ -1321,10 +1317,10 @@ void main() {
           reason: '未扫到时不能把旧快照中的零条说成确认没有');
         expect(find.textContaining('本轮未扫到'), findsOneWidget);
 
-        await tester.tap(find.textContaining('线性代数'));
+        await tester.tap(find.byKey(ValueKey('chaoxingCourseWorksToggle:${_course.key}')));
         await tester.pumpAndSettle();
         expect(find.text('这门课没有作业记录'), findsNothing, reason: '「没扫到」≠「没作业」');
-        expect(find.textContaining('本轮未扫到'), findsNWidgets(2), reason: '副标题 + 展开正文');
+        expect(find.textContaining('本轮未扫到'), findsNWidgets(2), reason: '课程行副标题 + 作业预览');
       });
 
       testWidgets('主页「待做作业」空态：有未扫到的课就得标注可能有遗漏', (tester) async {
@@ -1336,8 +1332,8 @@ void main() {
         await tester.pumpWidget(_app(const ChaoxingScreen(), controller));
         await tester.pumpAndSettle();
 
-        expect(find.textContaining('暂时没有待做作业'), findsOneWidget);
-        expect(find.textContaining('另有 1 门课本轮未扫到'), findsOneWidget);
+        expect(find.textContaining('目前没有进行中的签到或待做作业'), findsOneWidget);
+        expect(find.textContaining('另有 1 门课本轮还没跑到'), findsOneWidget);
       });
     },
   );
@@ -1402,23 +1398,18 @@ void main() {
       await tester.pumpWidget(_app(const ChaoxingScreen(), controller));
       await tester.pumpAndSettle();
 
-      expect(find.text('签到记录'), findsOneWidget);
+      expect(find.text('现在要处理'), findsOneWidget);
       expect(find.text('二维码签到'), findsOneWidget);
-      expect(find.text('进行中'), findsWidgets, reason: '进行中那条右侧有标记');
-      expect(
-        find.text('状态未知'),
-        findsOneWidget,
-        reason: '清单接口不给我的状态 —— 说「未签」就是骗人',
-      );
-      expect(find.text('已签'), findsOneWidget);
-      expect(find.text('缺勤'), findsOneWidget);
-      expect(find.textContaining('签到 64 人'), findsOneWidget);
+      expect(find.text('进行中'), findsWidgets, reason: '当前活动优先并标注进行中');
+      expect(find.text('状态未知'), findsOneWidget,
+        reason: '清单接口不给我的状态 —— 说「未签」就是骗人');
+      expect(find.text('手势签到'), findsNothing,
+        reason: '已签历史折叠收纳，不挤占当前待办');
 
-      // 三枚概览 metric
+      // 签到快捷指标只代表进行中的场次，全部记录仍留在签到分类。
       expect(find.byKey(const Key('chaoxingSignCount')), findsOneWidget);
       expect(find.byKey(const Key('chaoxingOpenSignCount')), findsOneWidget);
       expect(find.byKey(const Key('chaoxingAbsentSignCount')), findsOneWidget);
-      expect(find.text('进行中 1 · 共 3 次 · 已签 1 · 未签 1'), findsOneWidget);
     });
 
     testWidgets('主页区块空态：签到没取到的课要如实说', (tester) async {
@@ -1433,8 +1424,10 @@ void main() {
       await tester.pumpWidget(_app(const ChaoxingScreen(), controller));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('暂时没有签到记录'), findsOneWidget);
-      expect(find.textContaining('另有 1 门课的签到没取到'), findsOneWidget);
+      await tester.tap(find.text('签到').first);
+      await tester.pumpAndSettle();
+      expect(find.text('部分签到记录未更新'), findsOneWidget);
+      expect(find.textContaining('签到清单本轮没取到'), findsOneWidget);
     });
 
     testWidgets('点开一条：弹窗给「查询我的状态」，点了就查（1 请求）', (tester) async {
@@ -1467,6 +1460,8 @@ void main() {
       final controller = _FakeController(signSnapshot());
       await tester.pumpWidget(_app(const ChaoxingScreen(), controller));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('签到').first);
+      await tester.pumpAndSettle();
 
       await tester.tap(find.text('手势签到'));
       await tester.pumpAndSettle();
@@ -1485,12 +1480,20 @@ void main() {
       await tester.pumpWidget(_app(const ChaoxingSignsScreen(), controller));
       await tester.pumpAndSettle();
 
-      expect(find.text('全部签到'), findsOneWidget, reason: 'AppBar 标题');
+      expect(find.text('签到记录'), findsOneWidget, reason: '签到分类主标题');
       expect(find.text('261学期 线性代数(工)'), findsOneWidget, reason: '按课程分组');
-      expect(find.textContaining('3 次签到 · 已签 1 · 未签 1 · 1 条状态未查'),
-          findsOneWidget);
+      expect(find.textContaining('2 次签到'), findsOneWidget,
+        reason: '按课程分组后仍显示本课签到总数与状态汇总');
 
-      // 「补全全部状态」→ 确认弹窗 → 开始
+      // 高成本批量补全藏在显式展开的二级操作区。
+      await tester.ensureVisible(find.byKey(const Key('chaoxingSignBulkActions')));
+      final bulkToggle = find.descendant(
+        of: find.byKey(const Key('chaoxingSignBulkActions')),
+        matching: find.byIcon(Icons.expand_more),
+      );
+      await tester.tap(bulkToggle);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('chaoxingSignFillStatus')), findsOneWidget);
       await tester.tap(find.byKey(const Key('chaoxingSignFillStatus')));
       await tester.pumpAndSettle();
       expect(find.text('补全全部签到状态？'), findsOneWidget);

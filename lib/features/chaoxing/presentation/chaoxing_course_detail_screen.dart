@@ -101,7 +101,7 @@ class _ChaoxingCourseDetailScreenState extends ConsumerState<ChaoxingCourseDetai
               showCourse: false, onTap: () => showChaoxingSignDetail(context, sign,
                 now: now, onRefresh: () async {
                   await ref.read(chaoxingControllerProvider.notifier).loadSignDetail(sign);
-                })),
+                }, queryOnOpen: true)),
           ]),
         ExpansionTile(title: const Text('通知'),
           subtitle: Text(snapshot.noticesAvailable ? '${notices.length} 条' : '本轮通知没取到'),

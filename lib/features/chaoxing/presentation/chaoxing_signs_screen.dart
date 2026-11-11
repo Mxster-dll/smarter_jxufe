@@ -22,6 +22,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
+
 import 'package:smarter_jxufe/core/navigation/page_auto_refresh.dart';
 import 'package:smarter_jxufe/design/fluent/fluent.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
@@ -48,6 +50,7 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
   String _query = '';
   ChaoxingSignFilter _filter = ChaoxingSignFilter.all;
   bool _fullUpdateRunning = false;
+  final Set<String> _queryingSignKeys = {};
 
   DateTime _now = DateTime.now();
 
@@ -95,8 +98,30 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
   }
 
   Future<void> _loadStatus(ChaoxingSign sign) async {
-    await ref.read(chaoxingControllerProvider.notifier).loadSignDetail(sign);
-    if (mounted) setState(() => _now = DateTime.now());
+    if (!_queryingSignKeys.add(sign.key)) return;
+    if (mounted) {
+      setState(() {});
+    }
+    try {
+      await ref.read(chaoxingControllerProvider.notifier).loadSignDetail(sign);
+    } finally {
+      _queryingSignKeys.remove(sign.key);
+      if (mounted) {
+        setState(() => _now = DateTime.now());
+      }
+    }
+  }
+
+  Future<void> _queryStatusInline(ChaoxingSign sign) async {
+    try {
+      await _loadStatus(sign);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(friendlyErrorText(error))),
+        );
+      }
+    }
   }
 
   /// 手动全量更新（清单 + 状态）。[allCourses] = 含往期课程。
@@ -170,8 +195,9 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
       now: _now,
       courseNames: courseNames,
     );
+    final active = visible.where((sign) => sign.isOpenAt(_now)).toList();
     final byCourse = <String, List<ChaoxingSign>>{};
-    for (final sign in visible) {
+    for (final sign in visible.where((item) => !item.isOpenAt(_now))) {
       byCourse.putIfAbsent(sign.courseId, () => []).add(sign);
     }
     final body = FluentPageBackground(
@@ -182,15 +208,23 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
           FluentSpacing.lg, FluentSpacing.md, FluentSpacing.lg, 48,
         ),
         children: [
-          _buildActionsCard(snapshot, busy, progress),
+          Text('签到记录', style: FluentType.title.copyWith(color: fluent(context).textPrimary)),
+          const SizedBox(height: FluentSpacing.xs),
+          Text('只查询记录，不会执行签到；单条状态由你按需查询。',
+            style: FluentType.body.copyWith(color: fluent(context).textSecondary)),
           const SizedBox(height: FluentSpacing.md),
           ChaoxingSignFilters(
-            summary: '显示 ${visible.length} / ${snapshot.signs.length} 条签到记录',
+            summary: '显示 ${visible.length} / ${snapshot.signs.length} 条 · 当前活动优先',
+            query: _query,
             filter: _filter,
             onQueryChanged: (value) => setState(() => _query = value),
             onFilterChanged: (value) => setState(() {
               _filter = value;
               _now = DateTime.now();
+            }),
+            onReset: () => setState(() {
+              _query = '';
+              _filter = ChaoxingSignFilter.all;
             }),
           ),
           const SizedBox(height: FluentSpacing.md),
@@ -204,6 +238,18 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
                     '已有记录沿用上次数据。$failedCourseNote',
               ),
             ),
+          if (busy && progress != null) ...[
+            FluentProgressBar(value: progress.fraction, height: 4,
+              semanticLabel: '签到更新进度'),
+            const SizedBox(height: FluentSpacing.sm),
+            Text('正在更新签到 ${progress.done}/${progress.total} 步；遇到安全验证会自动停止。',
+              style: FluentType.caption.copyWith(color: fluent(context).textSecondary)),
+            const SizedBox(height: FluentSpacing.md),
+          ],
+          if (active.isNotEmpty) ...[
+            _buildActiveCard(active),
+            const SizedBox(height: FluentSpacing.md),
+          ],
           if (visible.isEmpty)
             ChaoxingSectionCard(
               title: '签到记录',
@@ -212,10 +258,9 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
                   text: snapshot.signs.isNotEmpty
                       ? '没有符合搜索或筛选条件的签到记录。'
                       : snapshot.failedSignCourseKeys.isEmpty
-                          ? '还没有签到记录 —— 学习通里这门/这些课还没有签到活动，'
-                              '或者本轮还没扫到（切到主页下拉刷新一次）。'
-                          : '签到记录没取到：${snapshot.failedSignCourseKeys.length} 门课失败'
-                              '（可能是请求太密触发了学习通的安全验证，过一两分钟再试）。',
+                          ? '还没有签到记录；部分课程可能尚未扫描到。'
+                          : '签到清单暂不可用：${snapshot.failedSignCourseKeys.length} 门课失败，'
+                              '保留上次数据供查看。',
                   icon: Icons.how_to_reg_outlined,
                 ),
               ],
@@ -228,6 +273,7 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
               ),
               const SizedBox(height: FluentSpacing.md),
             ],
+          _buildActionsCard(snapshot, busy, progress),
         ],
       ),
     );
@@ -246,61 +292,79 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
     final p = fluent(context);
     final unknown = snapshot.unknownSignStatusCount;
     final caption = FluentType.caption.copyWith(color: p.textTertiary);
-    return ChaoxingSectionCard(
-      title: '签到',
-      trailing: Text(
-        chaoxingSignSummary(snapshot, _now),
-        style: FluentType.caption.copyWith(color: p.textSecondary),
-      ),
+    return ExpansionTile(
+      key: const Key('chaoxingSignBulkActions'),
+      tilePadding: const EdgeInsets.symmetric(horizontal: FluentSpacing.md),
+      initiallyExpanded: false,
+      title: const Text('更多更新操作'),
+      subtitle: Text('补全未知状态 $unknown 条 · 可选择包含往期课程', style: caption),
       children: [
-        Text(
-          '签到清单是 1 个请求/课；「我的状态」（已签 / 未签 / 迟到…）学习通只在'
-          '每个活动的详情页给，所以默认不查 —— 点开某条可查询（1 个请求），'
-          '也可以用下面的按钮一次补全。',
-          style: FluentType.caption.copyWith(height: 1.45, color: p.textTertiary),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: FluentSpacing.md),
+          child: Text(
+            '手动补全会逐活动查询；含往期课程会额外扫描更大范围。每次都先确认，遇安全验证会停止，已拿到的结果保留。',
+            style: FluentType.caption.copyWith(height: 1.45, color: p.textSecondary),
+          ),
         ),
         if (busy) ...[
           const SizedBox(height: FluentSpacing.sm),
-          FluentProgressBar(
-            value: progress?.fraction ?? 0, height: 4,
-            semanticLabel: '签到更新进度',
-          ),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: FluentSpacing.md),
+            child: FluentProgressBar(
+              value: progress?.fraction ?? 0, height: 4,
+              semanticLabel: '签到更新进度',
+            )),
           const SizedBox(height: FluentSpacing.xs),
-          Text(
-            '正在更新签到 ${progress?.done ?? 0}/${progress?.total ?? 0} 步'
-            '（撞上学习通安全验证会自动停下，已拿到的照算）',
-            style: caption,
-          ),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: FluentSpacing.md),
+            child: Text(
+              '正在更新签到 ${progress?.done ?? 0}/${progress?.total ?? 0} 步；'
+              '遇到学习通安全验证会停止。', style: caption)),
         ],
-        const SizedBox(height: FluentSpacing.sm),
-        Wrap(
-          spacing: FluentSpacing.sm,
-          runSpacing: FluentSpacing.xs,
-          children: [
-            FluentButton(
-              key: const Key('chaoxingSignFillStatus'),
-              label: unknown > 0 ? '补全全部状态（$unknown 条）' : '补全全部状态',
-              accent: true,
-              onPressed: busy ? null : () => _fullUpdate(allCourses: false),
-            ),
-            FluentButton(
-              key: const Key('chaoxingSignFullUpdate'),
-              label: '含往期课程一起更新',
-              onPressed: busy ? null : () => _fullUpdate(allCourses: true),
-            ),
-          ],
+        Padding(
+          padding: const EdgeInsets.all(FluentSpacing.md),
+          child: Wrap(
+            spacing: FluentSpacing.sm,
+            runSpacing: FluentSpacing.xs,
+            children: [
+              FluentButton(
+                key: const Key('chaoxingSignFillStatus'),
+                label: unknown > 0 ? '补全全部状态（$unknown 条）' : '补全全部状态',
+                onPressed: busy ? null : () => _fullUpdate(allCourses: false),
+              ),
+              FluentButton(
+                key: const Key('chaoxingSignFullUpdate'),
+                label: '含往期课程一起更新',
+                onPressed: busy ? null : () => _fullUpdate(allCourses: true),
+              ),
+            ],
+          ),
         ),
-        if (snapshot.throttled) ...[
-          const SizedBox(height: FluentSpacing.sm),
-          Text(
-            '上一轮撞上了学习通的安全验证（限流），本轮沿用了上次数据 ——'
-            '过一两分钟再试更稳。',
-            style: FluentType.caption.copyWith(color: p.critical),
-          ),
-        ],
+        if (snapshot.throttled)
+          Padding(padding: const EdgeInsets.fromLTRB(FluentSpacing.md, 0, FluentSpacing.md, FluentSpacing.md),
+            child: Text('上一轮触发学习通安全验证，本轮沿用了上次数据；过一两分钟再试更稳。',
+              style: FluentType.caption.copyWith(color: p.critical))),
       ],
     );
   }
+
+  Widget _buildActiveCard(List<ChaoxingSign> signs) => ChaoxingSectionCard(
+    title: '正在进行的签到',
+    trailing: _countChip('${signs.length} 场'),
+    children: [
+      Text('清单不含个人状态；“状态未知”不等于未签到。',
+        style: FluentType.caption.copyWith(color: fluent(context).textSecondary)),
+      for (final sign in signs)
+        ChaoxingSignRow(
+          sign: sign,
+          now: _now,
+          onTap: () => showChaoxingSignDetail(
+            context, sign, now: _now,
+            onRefresh: () => _loadStatus(sign),
+          ),
+          onQuery: () => _queryStatusInline(sign),
+          queryBusy: _queryingSignKeys.contains(sign.key),
+        ),
+    ],
+  );
 
   Widget _buildCourseCard(
     String courseName,
@@ -321,6 +385,8 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
               now: _now,
               onRefresh: () => _loadStatus(sign),
             ),
+            onQuery: () => _queryStatusInline(sign),
+            queryBusy: _queryingSignKeys.contains(sign.key),
           ),
       ],
     );

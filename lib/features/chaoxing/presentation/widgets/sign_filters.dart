@@ -54,20 +54,27 @@ class ChaoxingSignFilters extends StatelessWidget {
   const ChaoxingSignFilters({
     super.key,
     required this.summary,
+    required this.query,
     required this.filter,
     required this.onQueryChanged,
     required this.onFilterChanged,
+    required this.onReset,
   });
 
   final String summary;
+  final String query;
   final ChaoxingSignFilter filter;
   final ValueChanged<String> onQueryChanged;
   final ValueChanged<ChaoxingSignFilter> onFilterChanged;
+  final VoidCallback onReset;
 
   @override
   Widget build(BuildContext context) => ChaoxingListToolbar(
     hint: '搜索课程、签到方式或状态',
+    query: query,
+    hasActiveFilters: filter != ChaoxingSignFilter.all,
     onChanged: onQueryChanged,
+    onReset: onReset,
     summary: summary,
     filters: FluentSelectorBar(
       key: const Key('chaoxingSignFilter'),

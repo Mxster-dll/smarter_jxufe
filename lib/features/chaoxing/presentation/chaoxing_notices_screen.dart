@@ -43,11 +43,16 @@ class _ChaoxingNoticesScreenState extends ConsumerState<ChaoxingNoticesScreen> {
     final all = snapshot?.notices ?? const [];
     final notices = all.where((n) => (_filter != 1 || !n.read) &&
       (_filter != 2 || n.top) && chaoxingMatchesQuery(_query, [n.title, n.sender, n.content])).toList();
-    final body = Column(children: [
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
       ChaoxingListToolbar(
         hint: '搜索通知、发件人或正文',
+        query: _query,
+        hasActiveFilters: _filter != 0,
         onChanged: (q) => setState(() => _query = q),
-        summary: '共 ${notices.length} 条通知 · 阅读后不会标记已读',
+        onReset: () => setState(() { _query = ''; _filter = 0; }),
+        summary: '显示 ${notices.length} 条 · 阅读不会标记已读',
         filters: FluentSelectorBar(
           items: ['全部（${all.length}）', '未读（${all.where((n) => !n.read).length}）', '置顶'],
           selectedIndex: _filter,

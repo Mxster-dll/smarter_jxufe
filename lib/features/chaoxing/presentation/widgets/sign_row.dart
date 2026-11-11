@@ -50,17 +50,22 @@ class ChaoxingSignRow extends StatelessWidget {
     required this.now,
     this.showCourse = true,
     this.onTap,
+    this.onQuery,
+    this.queryBusy = false,
   });
 
   final ChaoxingSign sign;
   final DateTime now;
   final bool showCourse;
   final VoidCallback? onTap;
+  final VoidCallback? onQuery;
+  final bool queryBusy;
 
   @override
   Widget build(BuildContext context) {
     final p = fluent(context);
     final open = sign.isOpenAt(now);
+    final unknown = !sign.statusLoaded || !sign.status.isKnown;
     final meta = <String>[
       if (showCourse) sign.courseName,
       chaoxingSignTimeText(sign.startAt, sign.endAt),
@@ -68,7 +73,10 @@ class ChaoxingSignRow extends StatelessWidget {
     ].where((s) => s.trim().isNotEmpty).join(' · ');
     return FluentTappableRow(
       onTap: onTap,
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
@@ -133,7 +141,20 @@ class ChaoxingSignRow extends StatelessWidget {
               ),
             ),
           ],
-        ],
+          ],
+        ),
+        if (unknown && onQuery != null) Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            key: ValueKey('chaoxingSignQuery:${sign.key}'),
+            onPressed: queryBusy ? null : onQuery,
+            icon: queryBusy
+                ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.manage_search_outlined, size: 18),
+            label: Text(queryBusy ? '正在查询…' : '查询我的状态'),
+          ),
+        ),
+      ],
       ),
     );
   }

@@ -41,18 +41,53 @@ class _ChaoxingWorksScreenState extends ConsumerState<ChaoxingWorksScreen> {
     }
   }
 
+  String _coverageSummary(ChaoxingSnapshot snapshot, int visibleCount) {
+    final scope = (snapshot.courses.length - snapshot.skippedCourseKeys.length)
+        .clamp(0, snapshot.courses.length);
+    final unresolved = snapshot.unscannedCourseKeys.length;
+    final confirmed = (scope - unresolved).clamp(0, scope);
+    return '显示 $visibleCount 条 · 当下学期已确认 $confirmed/$scope 门'
+      '${unresolved > 0 ? ' · 本轮未确认 $unresolved 门' : ''}'
+      '${snapshot.skippedCourseKeys.isNotEmpty ? ' · 往期未扫描 ${snapshot.skippedCourseKeys.length} 门' : ''}';
+  }
+
+  String _emptyText(ChaoxingSnapshot snapshot) {
+    if (_query.trim().isNotEmpty) return '没有匹配的作业，试试其他关键词';
+    if (snapshot.fetchedAt == null) return '还没有读取作业清单，请先更新学习通';
+    final scope = (snapshot.courses.length - snapshot.skippedCourseKeys.length)
+        .clamp(0, snapshot.courses.length);
+    final unresolved = snapshot.unscannedCourseKeys.length;
+    final label = _filter == ChaoxingWorkFilter.all ? '作业' : '${_filter.label}作业';
+    if (unresolved > 0 || snapshot.skippedCourseKeys.isNotEmpty) {
+      final uncertain = [
+        if (unresolved > 0) '本轮仍有 $unresolved 门课程未确认',
+        if (snapshot.skippedCourseKeys.isNotEmpty)
+          '${snapshot.skippedCourseKeys.length} 门往期课程未扫描',
+      ].join('；');
+      return '已确认扫描的当下学期课程中没有$label；$uncertain。';
+    }
+    return scope == 0 ? '当前没有可确认的课程作业范围。'
+      : '已扫描的 $scope 门当下学期课程中没有$label。';
+  }
+
   @override
   Widget build(BuildContext context) {
     final snapshot = ref.watch(chaoxingControllerProvider).valueOrNull ?? ChaoxingSnapshot.empty;
     final now = DateTime.now();
     final works = chaoxingFilteredWorks(snapshot, filter: _filter, query: _query);
     final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ChaoxingListToolbar(
           hint: '搜索作业或课程',
+          query: _query,
+          hasActiveFilters: _filter != ChaoxingWorkFilter.all,
           onChanged: (q) => setState(() => _query = q),
-          summary: '共 ${works.length} 条作业'
-            '${snapshot.unscannedCourseCount > 0 ? ' · ${snapshot.unscannedCourseCount} 门课本轮未扫到，可能有遗漏' : ''}',
+          onReset: () => setState(() {
+            _query = '';
+            _filter = ChaoxingWorkFilter.all;
+          }),
+          summary: _coverageSummary(snapshot, works.length),
           filters: FluentSelectorBar(
             items: [for (final f in ChaoxingWorkFilter.values)
               '${f.label}（${chaoxingFilteredWorks(snapshot, filter: f).length}）'],
@@ -63,9 +98,7 @@ class _ChaoxingWorksScreenState extends ConsumerState<ChaoxingWorksScreen> {
         Expanded(
           child: works.isEmpty
             ? Center(child: ChaoxingEmptyHint(
-                text: _query.trim().isNotEmpty ? '没有匹配的作业，试试其他关键词'
-                  : snapshot.fetchedAt == null ? '尚未读取作业，请先刷新学习通'
-                  : '这一档里没有作业',
+                text: _emptyText(snapshot),
                 icon: Icons.assignment_outlined,
               ))
             : ListView.separated(

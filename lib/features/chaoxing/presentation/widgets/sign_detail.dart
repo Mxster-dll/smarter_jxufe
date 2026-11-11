@@ -14,6 +14,7 @@ Future<void> showChaoxingSignDetail(
   required DateTime now,
   String? courseName,
   Future<void> Function()? onRefresh,
+  bool queryOnOpen = false,
 }) => showDialog<void>(
   context: context,
   builder: (_) => ChaoxingSignDetailDialog(
@@ -21,6 +22,7 @@ Future<void> showChaoxingSignDetail(
     now: now,
     courseName: courseName,
     onRefresh: onRefresh,
+    queryOnOpen: queryOnOpen,
   ),
 );
 
@@ -32,12 +34,14 @@ class ChaoxingSignDetailDialog extends ConsumerStatefulWidget {
     required this.now,
     this.courseName,
     this.onRefresh,
+    this.queryOnOpen = false,
   });
 
   final ChaoxingSign sign;
   final DateTime now;
   final String? courseName;
   final Future<void> Function()? onRefresh;
+  final bool queryOnOpen;
 
   @override
   ConsumerState<ChaoxingSignDetailDialog> createState() =>
@@ -48,6 +52,17 @@ class _ChaoxingSignDetailDialogState
     extends ConsumerState<ChaoxingSignDetailDialog> {
   bool _busy = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final unknown = !widget.sign.statusLoaded || !widget.sign.status.isKnown;
+    if (widget.queryOnOpen && unknown && widget.onRefresh != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _query();
+      });
+    }
+  }
 
   ChaoxingSign _currentSign() =>
       ref.read(chaoxingControllerProvider).valueOrNull?.signs
@@ -121,8 +136,9 @@ class _ChaoxingSignDetailDialogState
               ),
             if (unknown)
               Text(
-                '学习通只在每个活动的详情页给出「我的状态」，'
-                '点下面这颗按钮查一次（1 个请求）。',
+                widget.queryOnOpen
+                    ? '你打开了这条记录，正在向学习通查询本活动状态（1 个请求）。'
+                    : '学习通只在活动详情中提供我的状态；点击下方按钮查询一次（1 个请求）。',
                 style: FluentType.caption.copyWith(
                   height: 1.4, color: p.textTertiary,
                 ),

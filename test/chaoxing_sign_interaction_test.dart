@@ -169,7 +169,7 @@ void main() {
     expect(controller.refreshes, 0);
     await tester.tap(find.text('状态已知'));
     await tester.pumpAndSettle();
-    expect(find.text('显示 1 / 2 条签到记录'), findsOneWidget);
+    expect(find.text('显示 1 / 2 条 · 当前活动优先'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('chaoxingListSearch')), '不存在');
     await tester.pumpAndSettle();
     expect(find.text('没有符合搜索或筛选条件的签到记录。'), findsOneWidget);
@@ -177,11 +177,31 @@ void main() {
     expect(controller.refreshes, 0);
   });
 
+  testWidgets('单条状态仅由该行明确按钮查询且成功后行内更新', (tester) async {
+    final controller = _SignController(ChaoxingSnapshot(
+      courses: const [_course], signs: const [_unknown],
+    ));
+    await tester.pumpWidget(_app(controller,
+      const ChaoxingSignsScreen(embedded: true)));
+    await tester.pumpAndSettle();
+    expect(controller.loads, 0, reason: '列表渲染不自动逐活动查询');
+    final query = find.byKey(ValueKey('chaoxingSignQuery:${_unknown.key}'));
+    expect(query, findsOneWidget);
+    await tester.tap(query);
+    await tester.pumpAndSettle();
+    expect(controller.loads, 1);
+    expect(find.text('已签'), findsOneWidget);
+    expect(find.byKey(ValueKey('chaoxingSignQuery:${_unknown.key}')), findsNothing);
+  });
+
   testWidgets('批量更新先确认且等待期间禁止重复触发', (tester) async {
     final controller = _SignController(const ChaoxingSnapshot(signs: [_unknown]))
       ..pending = Completer<void>();
     await tester.pumpWidget(_app(controller,
       const ChaoxingSignsScreen(embedded: true)));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('chaoxingSignBulkActions')));
+    await tester.tap(find.byKey(const Key('chaoxingSignBulkActions')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('chaoxingSignFullUpdate')));
     await tester.pumpAndSettle();

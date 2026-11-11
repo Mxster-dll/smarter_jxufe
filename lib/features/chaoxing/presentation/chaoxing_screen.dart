@@ -1,22 +1,8 @@
-/// 学习通（超星）服务主页 —— 只读：课程 / 作业 / 签到 / 通知。
+/// 学习通任务工作台：先展示需要处理的事项，再提供作业、通知、签到和课程分类。
 ///
-/// **2026-10-11 整页 Fluent**（用户 `/fluent-design` 立项，原话：「我希望重构学习通页的
-/// UI，现在的这个功能太难查看各类信息了」）。
-///
-/// 版面（自上而下）：
-/// 1. **4 张 `FluentMetricCard`**：待做作业 / 未读通知 / 签到 / 课程 —— 一屏看清
-///    「现在有什么」（窄面板 2 列、宽面板 4 列，见 `Breakpoints`）；
-/// 2. **`FluentSelectorBar` 分类条**：概览 / 作业 / 通知 / 签到 / 课程 → 点一下**只看那一类**。
-///    改造前是 6 个区块纵向堆成一条瀑布、每块只铺 3~5 条，想找某一类得一路滚 —— 这是痛点本身；
-/// 3. **概览** = 「要你动手 / 刚发生」的摘要（待做作业 + 最近完成 + 通知 + 签到），
-///    **分类页** = 该类的深列表（铺得更多）+ 「查看全部」进二级页。
-///
-/// 边界（有意为之）：
-/// - **筛选器仍只留在二级页**（作业四档 / 课程按学期 / 签到的手动补全），主页不复制一套，
-///   避免同一套筛选逻辑两处实现（§3「唯一实现」纪律）；
-/// - 「我的课程」只在**课程分类**里铺（概览不放：课程不是待办项，指标卡已给出总数）；
-/// - 刷新仍走 chrome（AppBar 与 `PaneBody.actions` 各一颗，见 §19），
-///   指标卡里**不再重复挂**刷新按钮 —— 一颗页面只留一处，测试按 tooltip 找得到。
+/// 总览以本地快照排序，不额外轮询；各分类、搜索与筛选都在同一持久工作区里，
+/// 只有打开具体记录或用户主动刷新才会产生对应的远端读取。作业暂存与正式提交仍分别确认。
+/// 详情、提交和只读/请求配额等数据契约见模块 README 与 docs/agents/58。
 ///
 /// 数据来源 = 学习通网页端（`i.chaoxing.com` + `mooc1.chaoxing.com` +
 /// `mobilelearn.chaoxing.com` + `notice.chaoxing.com`），
@@ -49,25 +35,10 @@ import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_signs_scre
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_work_detail_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_works_screen.dart';
 
-/// 主页每个区块最多直接铺几条（其余走「查看全部」）。
-const int kChaoxingPreviewWorks = 5;
-const int kChaoxingPreviewNotices = 4;
-const int kChaoxingPreviewCourses = 6;
-const int kChaoxingPreviewSigns = 4;
-
-/// 分类页每类最多直接铺几条（比概览铺得多，仍留「查看全部」进二级页）。
-const int kChaoxingTabWorks = 10;
-const int kChaoxingTabNotices = 10;
-const int kChaoxingTabSigns = 10;
-const int kChaoxingTabCourses = 12;
-
-/// 主页「通知里的作业提醒」最多显示几条。
-const int kChaoxingPreviewWorkHints = 3;
-
 /// 页内分类（`FluentSelectorBar` 的档位）。
 enum _ChaoxingTab { overview, works, notices, signs, courses }
 
-const List<String> _kChaoxingTabLabels = ['概览', '作业', '通知', '签到', '课程'];
+const List<String> _kChaoxingTabLabels = ['今天', '作业', '通知', '签到', '课程'];
 
 /// 学习通主页。
 class ChaoxingScreen extends ConsumerStatefulWidget {
@@ -91,8 +62,10 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
   /// 只挂载用户访问过的分类，挂载后用 IndexedStack 保留其搜索与筛选状态。
   final Set<_ChaoxingTab> _visitedTabs = {_ChaoxingTab.overview};
 
-  /// 指标卡筛选请求版本；普通分类切换不递增，因此不会重设筛选。
-  int _filterRequest = 0;
+  /// 分类专属的一次性快捷筛选请求，避免作业指标意外重设通知筛选，反之亦然。
+  int _workFilterRequest = 0;
+  int _noticeFilterRequest = 0;
+  final Set<String> _loadingSignKeys = {};
   ChaoxingWorkFilter? _requestedWorkFilter;
   int? _requestedNoticeFilter;
 
@@ -152,23 +125,7 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
     );
     if (confirmed != true || !mounted) return;
     await ref.read(chaoxingControllerProvider.notifier).clear();
-    if (mounted) setState(() {});
-  }
-
-  /// 子页面入口 —— 返回后刷新一次（**本页唯一**的「返回即刷新」路径）。
-  ///
-  /// ⚠ 本页**刻意不挂 `subscribeRoute`**（约定见 AGENTS.md §3「能 `await push` 就
-  /// `await push`，并撤掉 `subscribeRoute`」，2026-09-20 收敛）：
-  /// - 两条路径并存 → 同一次返回会触发两次自动刷新，而学习通一次取数是 ~70 个请求，
-  ///   这正是历史上「刷新会刷新没」（并发双扫撞风控）的成因之一；
-  /// - **弹窗也是路由** —— 挂 `subscribeRoute` 时，关掉任意一个通知 / 作业详情
-  ///   弹窗都会让本页收到 `didPopNext` 白刷一次。
-  void _openChild(Widget screen) {
-    unawaited(
-      Navigator.of(context)
-          .push(MaterialPageRoute<void>(builder: (_) => screen))
-          .then((_) => _autoRefreshAll()),
-    );
+    if (mounted) { setState(() {}); }
   }
 
   @override
@@ -223,6 +180,7 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
   Widget _buildBody(ChaoxingSnapshot snapshot, bool busy, Object? error) {
     final overview = _tab == _ChaoxingTab.overview;
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(FluentSpacing.lg, FluentSpacing.md, FluentSpacing.lg, 0),
@@ -237,38 +195,166 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
           child: _buildStatusLine(snapshot, busy),
         ),
         Expanded(
-          child: overview ? RefreshIndicator(
-            onRefresh: () => _refresh(force: true),
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(FluentSpacing.lg, FluentSpacing.lg, FluentSpacing.lg, 48),
-              children: [
-                Text('学习动态', style: FluentType.title.copyWith(color: fluent(context).textPrimary)),
-                const SizedBox(height: FluentSpacing.xs),
-                Text('先处理待办，再查看课程进展', style: FluentType.body.copyWith(color: fluent(context).textSecondary)),
-                const SizedBox(height: FluentSpacing.lg),
-                ChaoxingOverviewLinks(snapshot: snapshot, now: _now,
-                  onSelected: (i) => _selectOverviewMetric(i)),
-                const SizedBox(height: FluentSpacing.md),
-                _buildStatusLine(snapshot, busy),
-                if (error != null) FluentInfoBar(
-                  severity: FluentInfoSeverity.error, title: '取数失败',
-                  message: '${friendlyErrorText(error)}\n下面显示的可能是上一次的数据。',
-                ),
-                ..._buildAnomalies(snapshot),
-                const SizedBox(height: FluentSpacing.xl),
-                ..._workSections(snapshot, busy, preview: kChaoxingPreviewWorks, withHints: true),
-                const SizedBox(height: FluentSpacing.md),
-                _signSection(snapshot, busy, preview: kChaoxingPreviewSigns),
-                const SizedBox(height: FluentSpacing.md),
-                _noticeSection(snapshot, busy, preview: kChaoxingPreviewNotices),
-              ],
-            ),
-          ) : _buildCategoryStack(),
+          child: IndexedStack(
+            index: _tab.index,
+            children: [
+              _buildOverview(snapshot, busy, error),
+              _visitedTabs.contains(_ChaoxingTab.works)
+                  ? ChaoxingWorksScreen(
+                      embedded: true,
+                      filterRequest: _workFilterRequest,
+                      requestedFilter: _requestedWorkFilter,
+                    )
+                  : const SizedBox.shrink(),
+              _visitedTabs.contains(_ChaoxingTab.notices)
+                  ? ChaoxingNoticesScreen(
+                      embedded: true,
+                      filterRequest: _noticeFilterRequest,
+                      requestedFilter: _requestedNoticeFilter,
+                    )
+                  : const SizedBox.shrink(),
+              _visitedTabs.contains(_ChaoxingTab.signs)
+                  ? const ChaoxingSignsScreen(embedded: true)
+                  : const SizedBox.shrink(),
+              _visitedTabs.contains(_ChaoxingTab.courses)
+                  ? const ChaoxingCoursesScreen(embedded: true)
+                  : const SizedBox.shrink(),
+            ],
+          ),
         ),
       ],
     );
   }
+  Widget _buildOverview(ChaoxingSnapshot snapshot, bool busy, Object? error) {
+    final activeSigns = snapshot.openSignsAt(_now).take(2).toList();
+    final openWorks = snapshot.openWorks.take(3).toList();
+    final unread = snapshot.notices.where((notice) => !notice.read).take(3).toList();
+    final hints = chaoxingNoticeWorkHints(snapshot).take(2).toList();
+    final p = fluent(context);
+    final hasImmediateAction = activeSigns.isNotEmpty || openWorks.isNotEmpty;
+
+    return RefreshIndicator(
+      onRefresh: () => _refresh(force: true),
+      child: ListView(
+        key: const PageStorageKey('chaoxingTodayWorkspace'),
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(
+          FluentSpacing.lg, FluentSpacing.md, FluentSpacing.lg, 48),
+        children: [
+          Row(children: [
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('今天先做什么', style: FluentType.title.copyWith(color: p.textPrimary)),
+              const SizedBox(height: FluentSpacing.xs),
+              Text('优先处理进行中的签到和最近截止的作业。',
+                style: FluentType.body.copyWith(color: p.textSecondary)),
+            ])),
+
+          ]),
+          _buildStatusLine(snapshot, busy),
+          if (error != null) ...[
+            const SizedBox(height: FluentSpacing.sm),
+            FluentInfoBar(severity: FluentInfoSeverity.error, title: '同步未完成',
+              message: '${friendlyErrorText(error)} 仍显示上次保存的数据。'),
+          ],
+          ..._buildAnomalies(snapshot),
+          const SizedBox(height: FluentSpacing.md),
+          ChaoxingSectionCard(
+            title: '现在要处理',
+            trailing: _countChip('${snapshot.openSignsAt(_now).length + snapshot.todoCount} 项'),
+            children: [
+              if (!hasImmediateAction)
+                ChaoxingEmptyHint(
+                  text: busy ? '正在读取当前待办…' : '目前没有进行中的签到或待做作业。',
+                  icon: Icons.task_alt_outlined,
+                ),
+              if (activeSigns.isNotEmpty) ...[
+                Text('正在进行的签到', style: FluentType.bodyStrong.copyWith(color: p.textSecondary)),
+                for (final sign in activeSigns) _signRow(sign),
+                if (snapshot.openSignsAt(_now).length > activeSigns.length)
+                  Align(alignment: Alignment.centerLeft, child: TextButton(
+                    onPressed: () => _selectTab(_ChaoxingTab.signs),
+                    child: Text('查看其余 ${snapshot.openSignsAt(_now).length - activeSigns.length} 场签到'),
+                  )),
+              ],
+              if (openWorks.isNotEmpty) ...[
+                if (activeSigns.isNotEmpty) const SizedBox(height: FluentSpacing.sm),
+                Text('按截止时间排列的待做作业', style: FluentType.bodyStrong.copyWith(color: p.textSecondary)),
+                for (final work in openWorks) _workRow(work),
+                if (snapshot.todoCount > openWorks.length)
+                  Align(alignment: Alignment.centerLeft, child: TextButton(
+                    onPressed: () => _requestWorkFilter(ChaoxingWorkFilter.todo),
+                    child: Text('查看其余 ${snapshot.todoCount - openWorks.length} 项待做'),
+                  )),
+              ],
+            ],
+          ),
+          const SizedBox(height: FluentSpacing.md),
+          ChaoxingOverviewLinks(snapshot: snapshot, now: _now,
+            onSelected: _selectOverviewMetric),
+          if (hints.isNotEmpty) ...[
+            const SizedBox(height: FluentSpacing.md),
+            ChaoxingSectionCard(
+              title: '通知里的作业提醒',
+              children: [
+                Text('通知里发现作业提醒，但本地清单尚未匹配到。',
+                  style: FluentType.caption.copyWith(color: p.textSecondary)),
+                for (final notice in hints)
+                ChaoxingNoticeRow(notice: notice, now: _now,
+                  onTap: () => openChaoxingNoticeDetail(context, notice))],
+            ),
+          ],
+          if (unread.isNotEmpty) ...[
+            const SizedBox(height: FluentSpacing.md),
+            ChaoxingSectionCard(
+              title: '未读通知',
+              trailing: _countChip('${snapshot.unreadNoticeCount} 条'),
+              onSeeAll: () => _requestNoticeFilter(1),
+              seeAllLabel: '查看未读',
+              children: [for (final notice in unread)
+                ChaoxingNoticeRow(notice: notice, now: _now,
+                  onTap: () => openChaoxingNoticeDetail(context, notice))],
+            ),
+          ],
+          if (snapshot.finishedWorks.isNotEmpty) ...[
+            const SizedBox(height: FluentSpacing.md),
+            ExpansionTile(
+              tilePadding: const EdgeInsets.symmetric(horizontal: FluentSpacing.md),
+              title: Text('最近完成', style: FluentType.bodyStrong.copyWith(color: p.textPrimary)),
+              subtitle: Text('${snapshot.finishedWorks.length} 条已完成',
+                style: FluentType.caption.copyWith(color: p.textSecondary)),
+              children: [for (final work in snapshot.finishedWorks.take(3)) _workRow(work)],
+            ),
+          ],
+          const SizedBox(height: FluentSpacing.md),
+          _buildCoverageSummary(snapshot),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCoverageSummary(ChaoxingSnapshot snapshot) {
+    final scannedCurrent = (snapshot.courses.length - snapshot.skippedCourseKeys.length).clamp(0, snapshot.courses.length);
+    final failed = snapshot.failedCourseKeys.length;
+    final pending = snapshot.pendingCourseKeys.length;
+    final skipped = snapshot.skippedCourseKeys.length;
+    final parts = [
+      '当下学期扫描范围 $scannedCurrent 门',
+      if (pending > 0) '本轮尚未扫描 $pending 门',
+      if (failed > 0) '作业清单读取失败 $failed 门',
+      if (skipped > 0) '往期课程未扫描 $skipped 门',
+    ];
+    return ExpansionTile(
+      tilePadding: const EdgeInsets.symmetric(horizontal: FluentSpacing.md),
+      title: const Text('扫描范围与数据完整性'),
+      subtitle: Text(parts.join(' · ')),
+      children: [
+        Padding(padding: const EdgeInsets.fromLTRB(FluentSpacing.md, 0, FluentSpacing.md, FluentSpacing.md),
+          child: Text('作业数据只在本轮覆盖范围内确认；往期课程不会自动扫描。未扫描、失败和可信空结果相互区分，不会把未知覆盖说成没有作业。',
+            style: FluentType.caption.copyWith(color: fluent(context).textSecondary))),
+      ],
+    );
+  }
+
   void _selectTab(_ChaoxingTab tab) {
     if (!mounted) return;
     setState(() {
@@ -293,7 +379,7 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
       _tab = _ChaoxingTab.works;
       _visitedTabs.add(_ChaoxingTab.works);
       _requestedWorkFilter = filter;
-      _filterRequest++;
+      _workFilterRequest++;
     });
   }
 
@@ -302,36 +388,9 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
       _tab = _ChaoxingTab.notices;
       _visitedTabs.add(_ChaoxingTab.notices);
       _requestedNoticeFilter = filter;
-      _filterRequest++;
+      _noticeFilterRequest++;
     });
   }
-
-  Widget _buildCategoryStack() => IndexedStack(
-    index: _tab.index,
-    children: [
-      const SizedBox.shrink(),
-      _visitedTabs.contains(_ChaoxingTab.works)
-          ? ChaoxingWorksScreen(
-              embedded: true,
-              filterRequest: _filterRequest,
-              requestedFilter: _requestedWorkFilter,
-            )
-          : const SizedBox.shrink(),
-      _visitedTabs.contains(_ChaoxingTab.notices)
-          ? ChaoxingNoticesScreen(
-              embedded: true,
-              filterRequest: _filterRequest,
-              requestedFilter: _requestedNoticeFilter,
-            )
-          : const SizedBox.shrink(),
-      _visitedTabs.contains(_ChaoxingTab.signs)
-          ? const ChaoxingSignsScreen(embedded: true)
-          : const SizedBox.shrink(),
-      _visitedTabs.contains(_ChaoxingTab.courses)
-          ? const ChaoxingCoursesScreen(embedded: true)
-          : const SizedBox.shrink(),
-    ],
-  );
 
   /// 一行状态：更新时刻 + 正在更新的进度（「刷新必须看得见」，§3）。
   Widget _buildStatusLine(ChaoxingSnapshot snapshot, bool busy) {
@@ -389,168 +448,6 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
     ];
   }
 
-  List<Widget> _workSections(
-    ChaoxingSnapshot snapshot,
-    bool busy, {
-    required int preview,
-    required bool withHints,
-  }) {
-    final open = snapshot.openWorks;
-    final finished = snapshot.finishedWorks;
-    final previewWorks = open.take(preview).toList();
-    final hints = withHints ? chaoxingNoticeWorkHints(snapshot) : const [];
-    return [
-      ChaoxingSectionCard(
-        title: '待做作业',
-        trailing: _countChip('${open.length} 条'),
-        onSeeAll: open.isEmpty ? null : () => _openChild(const ChaoxingWorksScreen()),
-        seeAllLabel: '查看全部作业',
-        children: [
-          if (previewWorks.isEmpty)
-            ChaoxingEmptyHint(
-              // ⚠ 未扫到的课**不能**算进「没有待做作业」：它们显示的是上次数据，
-              // 里面可能正藏着一条没交的作业（用户 2026-09-20 报的就是这个场景）。
-              text: snapshot.unscannedCourseCount > 0
-                  ? '暂时没有待做作业'
-                        '（另有 ${snapshot.unscannedCourseCount} 门课本轮未扫到，可能有遗漏）'
-                  : '暂时没有待做作业',
-              icon: Icons.check_circle_outline,
-            )
-          else
-            for (final work in previewWorks) _workRow(work),
-          if (open.length > previewWorks.length) _moreLine('还有 ${open.length - previewWorks.length} 条未显示'),
-        ],
-      ),
-      // 「通知里的作业提醒」（用户 2026-09-20 选定的 B 方案）：作业是学习通里唯一
-      // 没有统一接口的数据，只能逐课扫；扫不到时（往期课不扫 / 撞风控收手）用**统一
-      // 接口的通知**兜底 —— 老师发布作业时平台会自动发一条 `作业:《课程名》标题`。
-      // 已经扫到的那些在 `chaoxingNoticeWorkHints` 里按标题包含关系去重，不会重复。
-      if (hints.isNotEmpty) ...[
-        const SizedBox(height: FluentSpacing.md),
-        ChaoxingSectionCard(
-          title: '通知里的作业提醒',
-          trailing: _countChip('${hints.length} 条'),
-          children: [
-            for (final notice in hints.take(kChaoxingPreviewWorkHints))
-              ChaoxingNoticeRow(
-                notice: notice,
-                now: _now,
-                onTap: () => openChaoxingNoticeDetail(context, notice),
-              ),
-            Padding(
-              padding: const EdgeInsets.only(top: FluentSpacing.xs),
-              child: Text(
-                '这些作业在通知里，但作业列表还没扫到 —— 可能属于往期课程，或这一轮没跑到。',
-                style: FluentType.caption.copyWith(
-                  color: fluent(context).textTertiary,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
-      if (finished.isNotEmpty) ...[
-        const SizedBox(height: FluentSpacing.md),
-        ChaoxingSectionCard(
-          title: '最近完成',
-          trailing: _countChip('${finished.length} 条'),
-          children: [
-            for (final work in finished.take(3)) _workRow(work),
-          ],
-        ),
-      ],
-      if (busy && snapshot.works.isEmpty) ...[
-        const SizedBox(height: FluentSpacing.md),
-        const ChaoxingSectionCard(
-          title: '作业',
-          children: [ChaoxingEmptyHint(text: '正在扫描各门课程的作业…')],
-        ),
-      ],
-    ];
-  }
-
-  Widget _noticeSection(
-    ChaoxingSnapshot snapshot,
-    bool busy, {
-    required int preview,
-  }) {
-    final notices = snapshot.notices;
-    return ChaoxingSectionCard(
-      title: '通知消息',
-      trailing: notices.isEmpty ? null : _countChip('${notices.length} 条'),
-      onSeeAll: notices.isEmpty ? null : () => _openChild(const ChaoxingNoticesScreen()),
-      seeAllLabel: '查看全部通知',
-      children: [
-        if (notices.isEmpty)
-          ChaoxingEmptyHint(
-            text: snapshot.noticesAvailable
-                ? (busy ? '正在读取通知…' : '暂时没有通知')
-                : '通知暂不可用，请稍后刷新',
-            icon: Icons.notifications_none,
-          )
-        else
-          for (final notice in notices.take(preview))
-            ChaoxingNoticeRow(
-              notice: notice,
-              now: _now,
-              // 主页区块里的行**直接可点看详情**（此前只有「全部通知」页能点，
-              // 用户 2026-09-19：「我希望消息可以点击看详情」）。
-              // 2026-10-11 起详情是**独立页**（不再是弹窗）：`openChaoxingNoticeDetail`。
-              onTap: () => openChaoxingNoticeDetail(context, notice),
-            ),
-        if (notices.length > preview)
-          _moreLine('还有 ${notices.length - preview} 条未显示'),
-      ],
-    );
-  }
-
-  /// 「签到记录」区块（用户 2026-10-09：「我希望还能接入学习通里的签到记录」）。
-  ///
-  /// 口径：
-  /// - 进行中的签到排最前（那才是「现在要不要签」），其余按时间倒序；
-  /// - **状态是「点开才查」的**（清单接口不给我的状态），所以这里显示「状态未知」
-  ///   而不是「未签」；点开某条 → 弹窗里一键查（1 个请求）；
-  /// - 区块底部给「查看全部签到」入口 → 那一页有**手动全量更新**（清单 + 状态）。
-  Widget _signSection(
-    ChaoxingSnapshot snapshot,
-    bool busy, {
-    required int preview,
-  }) {
-    final now = _now;
-    final open = snapshot.openSignsAt(now);
-    final openIds = {for (final s in open) s.key};
-    final rest = [
-      for (final s in snapshot.signs)
-        if (!openIds.contains(s.key)) s,
-    ];
-    final previewSigns = [...open, ...rest].take(preview).toList();
-    final failedSignCourses = snapshot.failedSignCourseKeys.length;
-    return ChaoxingSectionCard(
-      title: '签到记录',
-      trailing: _countChip(chaoxingSignSummary(snapshot, now)),
-      onSeeAll: snapshot.signs.isEmpty && !busy
-          ? null
-          : () => _openChild(const ChaoxingSignsScreen()),
-      seeAllLabel: '查看全部签到',
-      children: [
-        if (previewSigns.isEmpty)
-          ChaoxingEmptyHint(
-            // ⚠ 「本轮没取到」与「这门课没有签到」必须分开说。
-            text: busy
-                ? '正在读取各门课程的签到…'
-                : (failedSignCourses > 0
-                      ? '暂时没有签到记录（另有 $failedSignCourses 门课的签到没取到，可能有遗漏）'
-                      : '暂时没有签到记录'),
-            icon: Icons.how_to_reg_outlined,
-          )
-        else
-          for (final sign in previewSigns) _signRow(sign),
-        if (snapshot.signs.length > previewSigns.length)
-          _moreLine('还有 ${snapshot.signs.length - previewSigns.length} 条未显示'),
-      ],
-    );
-  }
-
   /// 一条作业行 + **点开作业详情页**（`openChaoxingWorkDetail` 是全模块唯一入口）。
   ///
   /// ⚠ 详情是**独立页**，但从它返回**不**触发本页自动刷新：详情只读已取到的快照，
@@ -572,12 +469,34 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
       now: _now,
       onRefresh: () => _loadSignStatus(sign),
     ),
+    onQuery: () => _querySignStatusInline(sign),
+    queryBusy: _loadingSignKeys.contains(sign.key),
   );
 
   /// 按需取这条签到的「我的状态」（1 个请求）—— 取完刷新本页。
   Future<void> _loadSignStatus(ChaoxingSign sign) async {
-    await ref.read(chaoxingControllerProvider.notifier).loadSignDetail(sign);
-    if (mounted) setState(() {});
+    if (!_loadingSignKeys.add(sign.key)) return;
+    if (mounted) { setState(() {}); }
+    try {
+      await ref.read(chaoxingControllerProvider.notifier).loadSignDetail(sign);
+    } finally {
+      _loadingSignKeys.remove(sign.key);
+      if (mounted) {
+        setState(() {});
+      }
+    }
+  }
+
+  Future<void> _querySignStatusInline(ChaoxingSign sign) async {
+    try {
+      await _loadSignStatus(sign);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(friendlyErrorText(error))),
+        );
+      }
+    }
   }
 
   /// 区块标题行右侧的小标签（计数 / 汇总）。
@@ -585,15 +504,6 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
     text: text,
     tone: fluent(context).textSecondary,
     background: fluent(context).neutralBg,
-  );
-
-  /// 「还有 N 条未显示」这类收敛提示。
-  Widget _moreLine(String text) => Padding(
-    padding: const EdgeInsets.only(top: FluentSpacing.xs),
-    child: Text(
-      text,
-      style: FluentType.caption.copyWith(color: fluent(context).textTertiary),
-    ),
   );
 
   String? _progressText(ChaoxingProgress? progress) {

@@ -22,12 +22,15 @@ const _work = ChaoxingWork(workId: 'work-a', title: '示例作业',
   courseId: 'course-a', courseName: '示例课程', status: ChaoxingWorkStatus.todo);
 const _course = ChaoxingCourse(courseId: 'course-a', classId: 'class-a',
   cpi: 'student-a', name: '示例课程');
-ChaoxingWorkPaper _paper(String answer) => ChaoxingWorkPaper(
+ChaoxingWorkPaper _paper(String answer, {int questionCount = 1}) => ChaoxingWorkPaper(
   gate: const ChaoxingWorkGate(open: true),
-  formFields: const {'workRelationId': 'work-a', 'enc_work': '<REDACTED>',
-    'answertypequestion-a': '4'},
-  questions: [ChaoxingWorkQuestion(id: 'question-a', index: 1,
-    typeName: '简答题', stems: const ['请说明你的观点。'], myAnswer: answer)],
+  formFields: {
+    'workRelationId': 'work-a', 'enc_work': '<REDACTED>',
+    for (var i = 0; i < questionCount; i++) 'answertypequestion-$i': '4',
+  },
+  questions: [for (var i = 0; i < questionCount; i++) ChaoxingWorkQuestion(
+    id: 'question-$i', index: i + 1, typeName: '简答题',
+    stems: const ['请说明你的观点。'], myAnswer: answer)],
 );
 
 class _SnapshotController extends ChaoxingController {
@@ -76,9 +79,9 @@ Widget _app({Widget? child, _Submit? submit,
 ], child: MaterialApp(home: child ?? ChaoxingWorkDetailScreen(
   work: _work, now: DateTime(2026, 11, 10))));
 
-void _size(WidgetTester tester, {double width = 1000}) {
+void _size(WidgetTester tester, {double width = 1000, double height = 2800}) {
   tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = Size(width, 2800);
+  tester.view.physicalSize = Size(width, height);
   addTearDown(tester.view.reset);
 }
 
@@ -96,9 +99,9 @@ void main() {
       addTearDown(editor.dispose);
       final paper = _paper('<p>原答案</p>');
       editor.reconcile(paper);
-      expect(editor.field('question-a').text, '原答案');
+      expect(editor.field('question-0').text, '原答案');
       expect(editor.answers(paper).single.text, '<p>原答案</p>');
-      editor.field('question-a').text = '新答案';
+      editor.field('question-0').text = '新答案';
       expect(editor.dirty, isTrue);
       expect(editor.answers(paper).single.text, '新答案');
       expect(editor.answeredCount(paper), 1);
@@ -108,14 +111,14 @@ void main() {
       final editor = ChaoxingWorkEditor();
       addTearDown(editor.dispose);
       editor.reconcile(_paper('原答案'));
-      editor.field('question-a').text = '编辑答案';
+      editor.field('question-0').text = '编辑答案';
       editor.prepareRefresh(keepEdits: true);
       editor.reconcile(_paper('服务器新答案'));
-      expect(editor.field('question-a').text, '编辑答案');
+      expect(editor.field('question-0').text, '编辑答案');
       expect(editor.dirty, isTrue);
       editor.prepareRefresh(keepEdits: false);
       editor.reconcile(_paper('服务器新答案'));
-      expect(editor.field('question-a').text, '服务器新答案');
+      expect(editor.field('question-0').text, '服务器新答案');
       expect(editor.dirty, isFalse);
     });
 
@@ -124,25 +127,25 @@ void main() {
       addTearDown(editor.dispose);
       final paper = _paper('原答案');
       editor.reconcile(paper);
-      editor.field('question-a').text = '已保存答案';
+      editor.field('question-0').text = '已保存答案';
       editor.markSaved(paper);
       editor.reconcile(_paper('滞后回填'));
-      expect(editor.field('question-a').text, '已保存答案');
+      expect(editor.field('question-0').text, '已保存答案');
       expect(editor.answers(paper).single.text, '<p>已保存答案</p>');
       expect(editor.dirty, isFalse);
       editor.prepareRefresh(keepEdits: true);
       editor.reconcile(_paper('服务器最新答案'));
-      expect(editor.field('question-a').text, '服务器最新答案');
+      expect(editor.field('question-0').text, '服务器最新答案');
     });
 
     test('门控或空题目不会丢掉已编辑答案', () {
       final editor = ChaoxingWorkEditor();
       addTearDown(editor.dispose);
       editor.reconcile(_paper('原答案'));
-      editor.field('question-a').text = '仍需保留';
+      editor.field('question-0').text = '仍需保留';
       editor.reconcile(const ChaoxingWorkPaper());
       editor.reconcile(_paper('旧回填'));
-      expect(editor.field('question-a').text, '仍需保留');
+      expect(editor.field('question-0').text, '仍需保留');
       expect(editor.dirty, isTrue);
     });
   });
@@ -152,19 +155,19 @@ void main() {
     final submit = _Submit()..ok = false;
     await tester.pumpWidget(_app(submit: submit));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('chaoxingAnswerField_question-a')), '');
+    await tester.enterText(find.byKey(const Key('chaoxingAnswerField_question-0')), '');
     await tester.pump();
     await _tapKey(tester, 'chaoxingSubmitWorkButton');
     expect(find.textContaining('已答 0 / 1 题 · 未答 1 题'), findsOneWidget);
     expect(find.textContaining('不可撤回'), findsWidgets);
     await _tapKey(tester, 'chaoxingSubmitCancel');
     expect(submit.calls, 0);
-    await tester.enterText(find.byKey(const Key('chaoxingAnswerField_question-a')), '重试前保留');
+    await tester.enterText(find.byKey(const Key('chaoxingAnswerField_question-0')), '重试前保留');
     await tester.pump();
     await _tapKey(tester, 'chaoxingSubmitWorkButton');
     await _tapKey(tester, 'chaoxingSubmitConfirm');
     expect(submit.calls, 1);
-    expect(submit.request!.body['answerquestion-a'], '<p>重试前保留</p>');
+    expect(submit.request!.body['answerquestion-0'], '<p>重试前保留</p>');
     expect(find.textContaining('提交次数已用完'), findsOneWidget);
     expect(find.text('有未暂存的修改'), findsOneWidget);
     expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '重试前保留');
@@ -187,6 +190,8 @@ void main() {
     expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '结果未知时保留');
     expect(find.text('有未暂存的修改'), findsOneWidget);
     expect(find.byKey(const Key('chaoxingSubmitResultBar')), findsNothing);
+    expect(find.text('暂存成功'), findsNothing);
+    expect(find.text('正式提交成功'), findsNothing);
     await tester.pump(const Duration(seconds: 2));
     expect(submit.calls, 1);
   });
@@ -263,13 +268,101 @@ void main() {
     await tester.pump();
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.text('离开并放弃修改？'), findsOneWidget);
+    expect(find.text('还有未暂存的修改'), findsOneWidget);
     await _tapKey(tester, 'chaoxingKeepEditing');
-    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '未保存答案');
+    expect(tester.widget<TextField>(find.byType(TextField).first).controller!.text, '未保存答案');
     await tester.pageBack();
     await tester.pumpAndSettle();
     await _tapKey(tester, 'chaoxingDiscardAndLeave');
     expect(find.text('打开作业'), findsOneWidget);
+  });
+
+  testWidgets('长作业滚动时行动栏固定可见并实时显示已答未答与修改状态', (tester) async {
+    _size(tester, width: 360, height: 760);
+    final paper = _paper('', questionCount: 14);
+    await tester.pumpWidget(_app(loadPaper: () async => paper));
+    await tester.pumpAndSettle();
+
+    final bar = find.byKey(const Key('chaoxingWorkActionBar'));
+    expect(bar, findsOneWidget);
+    expect(find.text('已答 0 / 14'), findsOneWidget);
+    expect(find.text('未答 14'), findsOneWidget);
+    expect(find.byKey(const Key('chaoxingSaveDraftButton')), findsOneWidget);
+    expect(find.byKey(const Key('chaoxingSubmitWorkButton')), findsOneWidget);
+    final before = tester.getRect(bar);
+    expect(before.bottom, lessThanOrEqualTo(tester.view.physicalSize.height));
+
+    await tester.drag(find.byType(ListView), const Offset(0, -1600));
+    await tester.pumpAndSettle();
+    final after = tester.getRect(bar);
+    expect(after.top, before.top);
+    expect(after.bottom, before.bottom);
+    expect(find.text('已答 0 / 14'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('chaoxingAnswerField_question-0')), '第一题答案');
+    await tester.pump();
+    expect(find.text('已答 1 / 14'), findsOneWidget);
+    expect(find.text('未答 13'), findsOneWidget);
+    expect(find.text('有未暂存的修改'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('暂存后退出先走原确认；取消不离开，明确成功后才离开', (tester) async {
+    _size(tester, width: 420, height: 800);
+    final submit = _Submit();
+    await tester.pumpWidget(_app(submit: submit, child: Builder(builder: (context) => Scaffold(
+      body: TextButton(onPressed: () => openChaoxingWorkDetail(context, _work,
+        now: DateTime(2026, 11, 10)), child: const Text('打开作业'))))));
+    await tester.tap(find.text('打开作业'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('chaoxingAnswerField_question-0')), '离开前暂存');
+    await tester.pump();
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('还有未暂存的修改'), findsOneWidget);
+    await _tapKey(tester, 'chaoxingSaveAndLeave');
+    expect(find.text('暂存到学习通？'), findsOneWidget);
+    expect(submit.calls, 0);
+    await _tapKey(tester, 'chaoxingSubmitCancel');
+    expect(find.text('作业详情'), findsOneWidget);
+    expect(submit.calls, 0);
+    expect(tester.widget<TextField>(find.byType(TextField).first).controller!.text, '离开前暂存');
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await _tapKey(tester, 'chaoxingSaveAndLeave');
+    await _tapKey(tester, 'chaoxingSubmitConfirm');
+    await tester.pumpAndSettle();
+    expect(submit.calls, 1);
+    expect(submit.request!.draft, isTrue);
+    expect(submit.request!.body['answerquestion-0'], '<p>离开前暂存</p>');
+    expect(find.text('打开作业'), findsOneWidget);
+    expect(find.text('作业详情'), findsNothing);
+  });
+
+  testWidgets('暂存结果不明确时保留编辑并留在详情页', (tester) async {
+    _size(tester, width: 420, height: 800);
+    final submit = _Submit()..error = StateError('暂存响应中断');
+    await tester.pumpWidget(_app(submit: submit, child: Builder(builder: (context) => Scaffold(
+      body: TextButton(onPressed: () => openChaoxingWorkDetail(context, _work,
+        now: DateTime(2026, 11, 10)), child: const Text('打开作业'))))));
+    await tester.tap(find.text('打开作业'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('chaoxingAnswerField_question-0')), '结果未知');
+    await tester.pump();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await _tapKey(tester, 'chaoxingSaveAndLeave');
+    await _tapKey(tester, 'chaoxingSubmitConfirm');
+    await tester.pumpAndSettle();
+
+    expect(submit.calls, 1);
+    expect(find.text('作业详情'), findsOneWidget);
+    expect(find.byKey(const Key('chaoxingSubmitErrorBar')), findsOneWidget);
+    expect(find.text('暂存成功'), findsNothing);
+    expect(find.text('正式提交成功'), findsNothing);
+    expect(tester.widget<TextField>(find.byType(TextField).first).controller!.text, '结果未知');
+    expect(find.text('有未暂存的修改'), findsOneWidget);
   });
 
   testWidgets('课程概览不取章节，切到章节才取且重复切换复用缓存', (tester) async {

@@ -46,16 +46,17 @@ ChaoxingSnapshot _dataWithNotices() {
 }
 
 Future<void> _mount(WidgetTester tester, Widget child, _Controller controller,
-  {double width = 900, double scale = 1}) async {
-  tester.view.physicalSize = Size(width, 1000);
+  {double width = 900, double height = 1000, double scale = 1}) async {
+  tester.view.physicalSize = Size(width, height);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(ProviderScope(
+    key: UniqueKey(),
     overrides: [chaoxingControllerProvider.overrideWith(() => controller)],
     child: MaterialApp(builder: (context, child) => MediaQuery(
       data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)), child: child!),
-      home: child),
+      home: KeyedSubtree(key: UniqueKey(), child: child)),
   ));
   await tester.pumpAndSettle();
 }
@@ -82,6 +83,8 @@ void main() {
 
     await tester.tap(find.text('通知').first);
     await tester.pumpAndSettle();
+    await tester.tap(find.text('今天').first);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('作业').first);
     await tester.pumpAndSettle();
     expect(find.byWidgetPredicate((w) => w is Text && w.data == '练习 23'), findsNothing);
@@ -89,12 +92,44 @@ void main() {
     expect(tester.widget<TextField>(find.byType(TextField).first).controller?.text ??
       tester.widget<EditableText>(find.byType(EditableText).first).controller.text, '练习 23');
 
-    await tester.tap(find.text('概览').first);
+    await tester.tap(find.text('今天').first);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('chaoxingTodoCount')));
     await tester.pumpAndSettle();
     expect(find.text('待做（23）'), findsOneWidget);
     expect(find.byWidgetPredicate((w) => w is Text && w.data == '练习 23'), findsNothing);
+  });
+
+  testWidgets('作业与通知快捷指标互不重设对方筛选状态', (tester) async {
+    await _mount(tester, const ChaoxingScreen(), _Controller(_dataWithNotices()));
+
+    await tester.tap(find.text('作业').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全部（24）'));
+    await tester.pumpAndSettle();
+    expect(find.text('全部（24）'), findsOneWidget,
+      reason: '通知筛选命令不应改动作业列表的“全部”筛选');
+
+    await tester.tap(find.text('今天').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('chaoxingUnreadCount')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全部（2）'));
+    await tester.pumpAndSettle();
+    expect(find.text('已读通知'), findsOneWidget);
+    expect(find.text('未读通知'), findsOneWidget);
+
+    await tester.tap(find.text('今天').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('chaoxingTodoCount')));
+    await tester.pumpAndSettle();
+    expect(find.text('待做（23）'), findsOneWidget,
+      reason: '待做指标作为明确快捷命令，应重设作业筛选为待做');
+    await tester.tap(find.text('通知').first);
+    await tester.pumpAndSettle();
+    expect(find.text('已读通知'), findsOneWidget,
+      reason: '作业快捷筛选不应把通知列表从“全部”重设回旧的未读条件');
+    expect(find.text('未读通知'), findsOneWidget);
   });
 
   testWidgets('未读通知指标直接进入未读筛选', (tester) async {
@@ -106,11 +141,67 @@ void main() {
     expect(find.text('已读通知'), findsNothing);
   });
 
+  testWidgets('窄屏首屏先出现待处理事项，统计摘要不挤占任务', (tester) async {
+    await _mount(tester, const ChaoxingScreen(), _Controller(_data()),
+      width: 320, height: 700);
+    final actionHeading = tester.getRect(find.text('现在要处理'));
+    final firstWork = tester.getRect(find.text('练习 0'));
+    expect(actionHeading.top, lessThan(320));
+    expect(firstWork.top, lessThan(600),
+      reason: '320px窄屏中真实待做项应在首屏可见，不必先滚过统计卡瀑布');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('搜索可一键清空，筛选与搜索可一次重置', (tester) async {
+    await _mount(tester, const ChaoxingScreen(), _Controller(_data()));
+    await tester.tap(find.text('作业').first);
+    await tester.pumpAndSettle();
+    final search = find.byKey(const Key('chaoxingListSearch'));
+    await tester.enterText(search, '练习 23');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('chaoxingClearSearch')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('chaoxingClearSearch')));
+    await tester.pumpAndSettle();
+    expect(find.text('练习 0'), findsOneWidget);
+
+    await tester.tap(find.text('待做（23）'));
+    await tester.pumpAndSettle();
+    await tester.enterText(search, '练习 23');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('chaoxingResetListConditions')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('chaoxingResetListConditions')));
+    await tester.pumpAndSettle();
+    expect(find.text('全部（24）'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('练习 23'), 250,
+      scrollable: find.byType(Scrollable).last);
+    expect(find.text('练习 23'), findsOneWidget);
+  });
+
+  testWidgets('作业空态区分可信空结果、失败覆盖与往期未扫描', (tester) async {
+    final data = _data();
+    final emptyData = ChaoxingSnapshot(courses: data.courses, fetchedAt: data.fetchedAt);
+    await _mount(tester, const ChaoxingWorksScreen(), _Controller(emptyData));
+    expect(find.textContaining('已扫描的 1 门当下学期课程中没有作业'), findsOneWidget);
+
+    await _mount(tester, const ChaoxingWorksScreen(), _Controller(ChaoxingSnapshot(
+      courses: data.courses, skippedCourseKeys: [data.courses.first.key],
+      fetchedAt: data.fetchedAt,
+    )));
+    expect(find.textContaining('已确认扫描的当下学期课程中没有作业'), findsOneWidget,
+      reason: '快照范围覆盖不到往期课程时，空态不声称全部课程没有作业');
+
+    await _mount(tester, const ChaoxingWorksScreen(), _Controller(ChaoxingSnapshot(
+      courses: data.courses, pendingCourseKeys: [data.courses.first.key],
+      fetchedAt: data.fetchedAt,
+    )));
+    expect(find.textContaining('本轮仍有 1 门课程未确认'), findsOneWidget);
+  });
+
   testWidgets('主页直接打开完整分类并本地搜索，分类不额外刷新', (tester) async {
     final controller = _Controller(_data());
     await _mount(tester, const ChaoxingScreen(), controller);
     final before = controller.refreshes;
-    expect(tester.getTopLeft(find.text('概览')).dy,
+    expect(tester.getTopLeft(find.text('今天')).dy,
       tester.getTopLeft(find.text('课程').first).dy,
       reason: '宽屏分类应同一行，不能每项撑满整行');
     await tester.tap(find.text('作业').first);
