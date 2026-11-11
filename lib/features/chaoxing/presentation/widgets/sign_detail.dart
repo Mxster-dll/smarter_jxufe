@@ -137,8 +137,8 @@ class _ChaoxingSignDetailDialogState
             if (unknown)
               Text(
                 widget.queryOnOpen
-                    ? '你打开了这条记录，正在向学习通查询本活动状态（1 个请求）。'
-                    : '学习通只在活动详情中提供我的状态；点击下方按钮查询一次（1 个请求）。',
+                    ? '你打开了这条记录，正在查询统计接口未能识别的个人状态（1个请求）。'
+                    : '统计记录没有可识别的个人状态；点击下方按钮查询一次（1个请求）。',
                 style: FluentType.caption.copyWith(
                   height: 1.4, color: p.textTertiary,
                 ),

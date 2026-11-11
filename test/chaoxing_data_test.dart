@@ -1542,8 +1542,8 @@ void main() {
       );
       expect(
         snapshot.unknownSignStatusCount,
-        4,
-        reason: '每课仅一条未给状态，其余由批量接口一次返回',
+        0,
+        reason: '统计页缺失userStatus返回缺勤(未参与)，不标未知',
       );
 
       // 进度：会话 → 课程 → 作业（逐门）→ 完成

@@ -332,6 +332,23 @@ void main() {
     expect(controller.fullUpdates, 0);
     expect(find.text('正在进行的签到'), findsNothing);
   });
+  testWidgets('统计接口未参与显示缺勤(未参与)，而不是未知', (tester) async {
+    final absent = _unknown.copyWith(statusLoaded: true,
+      status: ChaoxingSignStatus.absentNotParticipating);
+    final controller = _SignController(ChaoxingSnapshot(
+      courses: const [_course], signs: [absent],
+    ));
+    await tester.pumpWidget(_app(controller, ListView(children: const [
+      ChaoxingSignsScreen(course: _course, embedded: true),
+    ])));
+    await tester.pumpAndSettle();
+    expect(find.text('缺勤(未参与)'), findsOneWidget);
+    expect(find.descendant(of: find.byType(ChaoxingSignStatusChip), matching: find.text('状态未知')),
+      findsNothing);
+    expect(find.byKey(ValueKey('chaoxingSignQuery:${absent.key}')), findsNothing);
+    expect(controller.loads, 0);
+    expect(controller.fullUpdates, 0);
+  });
   for (final coverage in ['failed', 'pending', 'skipped']) {
     testWidgets('本课$coverage覆盖提示不会把空清单当成无签到', (tester) async {
       final controller = _SignController(ChaoxingSnapshot(

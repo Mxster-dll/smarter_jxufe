@@ -76,11 +76,13 @@ void main() {
     expect(byId['1700000000001']!.signedAt, DateTime(2026, 10, 8, 18, 26, 25));
     expect(byId['1700000000002']!.status, ChaoxingSignStatus.leave);
     expect(byId['1700000000002']!.signedAt, isNull);
-    expect(byId['1700000000003']!.status, ChaoxingSignStatus.unknown);
-    expect(byId['1700000000003']!.statusLoaded, isFalse);
+    expect(byId['1700000000003']!.status, ChaoxingSignStatus.absentNotParticipating);
+    expect(byId['1700000000003']!.statusLoaded, isTrue);
     expect(byId['1700000000004']!.status, ChaoxingSignStatus.publicLeave);
     expect(byId['1700000000004']!.signedAt, isNull);
-    expect(byId['1700000000005']!.status, ChaoxingSignStatus.unsigned);
+    expect(byId['1700000000005']!.status, ChaoxingSignStatus.absentNotParticipating);
+    expect(signs.where((s) => s.status.isAbsent), hasLength(2));
+    expect(signs.where((s) => !s.statusLoaded), isEmpty);
     expect(signs.every((s) => s.courseId == _course.courseId && s.classId == _course.classId), isTrue);
     expect(signs.every((s) => s.endAt == null && s.attendCount == 0), isTrue);
     expect(signs.every((s) => !s.isOpenAt(DateTime(2030))), isTrue,
@@ -102,7 +104,7 @@ void main() {
     expect(referer.queryParameters['classId'], _course.classId);
   });
 
-  test('姓名空缺使用other_id，缺失个人userStatus不退成活动status或0', () {
+  test('姓名空缺使用other_id，缺失个人userStatus按统计页默认缺勤未参与', () {
     final signs = _parse(_payload([
       _row(1, name: '原名优先', otherId: 2),
       _row(2, otherId: 2), _row(3, otherId: 3), _row(4, otherId: 4),
@@ -114,11 +116,11 @@ void main() {
     expect(byId['1700000000003']!.typeName, '手势签到');
     expect(byId['1700000000004']!.typeName, '位置签到');
     expect(byId['1700000000005']!.typeName, '签到');
-    expect(byId['1700000000005']!.statusLoaded, isFalse);
-    expect(byId['1700000000005']!.status, ChaoxingSignStatus.unknown);
+    expect(byId['1700000000005']!.statusLoaded, isTrue);
+    expect(byId['1700000000005']!.status, ChaoxingSignStatus.absentNotParticipating);
   });
 
-  test('统计页状态字典包括公假且null/未知码保持未知', () {
+  test('统计页状态字典包括公假，空值是缺勤未参与，未知码保持未知', () {
     const expected = {0: ChaoxingSignStatus.unsigned, 1: ChaoxingSignStatus.signed,
       2: ChaoxingSignStatus.proxy, 4: ChaoxingSignStatus.leave,
       5: ChaoxingSignStatus.absent, 7: ChaoxingSignStatus.sickLeave,
@@ -128,6 +130,14 @@ void main() {
     for (final entry in expected.entries) {
       expect(ChaoxingSignStatus.fromCode(entry.key), entry.value);
       expect(ChaoxingSignStatus.fromCode('${entry.key}'), entry.value);
+    }
+    for (final empty in [null, false, 0, '0', '']) {
+      expect(ChaoxingSignStatus.fromStatisticsCode(empty),
+        ChaoxingSignStatus.absentNotParticipating);
+      expect(ChaoxingSignStatus.fromStatisticsCode(empty).label, '缺勤(未参与)');
+    }
+    for (final bad in [99, 'bad', true, 1.2, double.nan, double.infinity]) {
+      expect(ChaoxingSignStatus.fromStatisticsCode(bad), ChaoxingSignStatus.unknown);
     }
     for (final bad in [null, '', 99, 'bad', false, 1.2, double.nan, double.infinity]) {
       expect(ChaoxingSignStatus.fromCode(bad), ChaoxingSignStatus.unknown);

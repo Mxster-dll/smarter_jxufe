@@ -6,11 +6,11 @@ library;
 
 /// 一次签到活动的「我的状态」。
 ///
-/// 码值字典出自站方 `util2.js`（`activeType == 2` 分支）：
-/// `0 未签 / 1 已签 / 2 代签 / 4 请假 / 5 缺勤 / 7 病假 / 8 事假 / 9 迟到 / 10 早退 /
-/// 11 签到已过期 / 12 公假`。统计列表给码值，旧详情页给文案，两套解析共用字典。
+/// 码值字典出自站方 `dealSignStatus`：`0/null 缺勤(未参与) / 1 已签 / 2 代签 / 4 请假 / 5 缺勤 /
+/// 7 病假 / 8 事假 / 9 迟到 / 10 早退 / 11 签到已过期 / 12 公假`。统计列表与详情文案共用状态类别。
 enum ChaoxingSignStatus {
   unsigned('未签'),
+  absentNotParticipating('缺勤(未参与)'),
   signed('已签'),
   proxy('代签'),
   leave('请假'),
@@ -33,7 +33,8 @@ enum ChaoxingSignStatus {
   bool get isSigned => this == signed || this == proxy;
 
   /// 计入「没签上」的档（未签 / 缺勤 / 已过期）。
-  bool get isAbsent => this == unsigned || this == absent || this == expired;
+  bool get isAbsent => this == unsigned || this == absentNotParticipating ||
+      this == absent || this == expired;
 
   /// 状态是否已确认（[unknown] = 还没查或认不出）。
   bool get isKnown => this != unknown;
@@ -59,6 +60,14 @@ enum ChaoxingSignStatus {
     };
   }
 
+  /// 统计页 `dealSignStatus` 对0/null/空值的原站显示（假），只用于统计列表解析。
+  static ChaoxingSignStatus fromStatisticsCode(Object? code) {
+    if (code == null || code == false || code == 0 || code == '0' || code == '') {
+      return absentNotParticipating;
+    }
+    return fromCode(code);
+  }
+
   /// 详情页文案 → 状态（「签到成功」是实测真值；其余按同族措辞兜）。
   static ChaoxingSignStatus fromText(String text) {
     final t = text.trim();
@@ -66,6 +75,7 @@ enum ChaoxingSignStatus {
     // ⚠ 顺序要紧：「未签到」含子串「签到」，「签到已过期」含「签到」。
     for (final pair in const [
       ('未签', unsigned),
+      ('缺勤(未参与)', absentNotParticipating),
       ('缺勤', absent),
       ('签到已过期', expired),
       ('已过期', expired),

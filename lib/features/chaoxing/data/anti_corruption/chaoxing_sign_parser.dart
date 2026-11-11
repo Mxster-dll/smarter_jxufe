@@ -40,7 +40,7 @@ List<ChaoxingSign> parseChaoxingSignStatistics(
     if (item is! Map || _exactInt(item['activeType']) != chaoxingSignActiveType) continue;
     final id = _str(item['activeid']);
     if (!RegExp(r'^[0-9]{13}$').hasMatch(id) || !seen.add(id)) continue;
-    final status = ChaoxingSignStatus.fromCode(item['userStatus']);
+    final status = ChaoxingSignStatus.fromStatisticsCode(item['userStatus']);
     final name = _str(item['name']);
     final fallbackName = switch (_exactInt(item['other_id'])) {
       2 => '二维码签到',
