@@ -104,6 +104,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // 顶部不再展示个人信息卡；档案仍可供内部计分逻辑使用。
+    expect(find.text('同学甲'), findsNothing);
+    expect(find.textContaining('学号'), findsNothing);
+
     // ① 总评卡在：前三个学年有成绩、第四次还没测 → 按已出 3 次折算（不再显示「待测」）
     expect(find.text('总评成绩'), findsOneWidget);
     expect(find.text('待测'), findsNothing);

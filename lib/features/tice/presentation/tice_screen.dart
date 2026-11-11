@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/section_title.dart';
-import 'package:smarter_jxufe/design/status_palette.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/school_calendar_providers.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/wxcal_providers.dart';
 import 'package:smarter_jxufe/features/tice/data/models/tice_models.dart';
@@ -546,141 +545,13 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
 
   // ---------- 数据内容 ----------
 
-  /// 学生档案（任一命中年份带回的 `stuInfo`）。
-  TiceStuInfo? get _stuInfo {
-    for (final result in _results.values) {
-      final info = result.info;
-      if (info != null) return info;
-    }
-    return null;
-  }
-
-  /// 学生档案卡（姓名 / 性别 / 学号 / 学院）。
-  Widget _buildInfoCard(TiceStuInfo info) {
-    final scheme = Theme.of(context).colorScheme;
-    return _card(
-      scheme,
-      padding: const EdgeInsets.all(16),
-      child: Row(
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: AppColors.tint(context, scheme.primary, 0.10),
-              borderRadius: BorderRadius.circular(22),
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              info.stuName.isEmpty ? '生' : info.stuName.characters.first,
-              style: TextStyle(
-                color: scheme.primary,
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        info.stuName.isEmpty ? '（未返回姓名）' : info.stuName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    if (info.stuSex.isNotEmpty) ...[
-                      const SizedBox(width: 8),
-                      _sexChip(info.stuSex),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '学号 ${info.stuNum}',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-                if (info.deptName.isNotEmpty) ...[
-                  const SizedBox(height: 3),
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.account_balance_outlined,
-                        size: 13,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 5),
-                      Expanded(
-                        child: Text(
-                          info.deptName,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            height: 1.35,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _sexChip(String sex) {
-    final isMale = sex == '男';
-    // 男 = 信息蓝（= `Colors.blue.shade800`，浅色逐值不变）；
-    // 女 = 玫红，未登记进功能色板 → 走 `AppColors.tone` 深色下自动提亮。
-    final color = isMale
-        ? AppColors.info(context)
-        : AppColors.tone(context, StatusPalette.ticeFemale);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
-      decoration: BoxDecoration(
-        color: AppColors.tint(context, color, 0.10),
-        borderRadius: BorderRadius.circular(5),
-      ),
-      child: Text(
-        sex,
-        style: TextStyle(
-          fontSize: 11.5,
-          color: color,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
-  }
-
   Widget _buildContent() {
     final result = _results[_year];
     final yearResult = _yearResultOf(_year);
     final overall = _overall;
-    final info = _stuInfo;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
       children: [
-        if (info != null) ...[
-          _buildInfoCard(info),
-          const SizedBox(height: 12),
-        ],
         _buildOverallCard(overall),
         const SizedBox(height: 12),
         if (result != null && result.isNotice) ...[
