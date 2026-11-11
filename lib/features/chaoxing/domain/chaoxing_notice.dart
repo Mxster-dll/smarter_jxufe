@@ -176,6 +176,11 @@ class ChaoxingNoticeAttachment {
     this.url = '',
     this.courseId = '',
     this.iconUrl = '',
+    this.cloudObjectId = '',
+    this.cloudResid = '',
+    this.cloudSuffix = '',
+    this.cloudSize = '',
+    this.cloudDownloadForbidden = false,
   });
 
   /// `attachmentType`（25 = 作业/考试这类关联卡片）。
@@ -199,6 +204,22 @@ class ChaoxingNoticeAttachment {
   /// `att_web.logo`（图标，仅留档）。
   final String iconUrl;
 
+  /// 云盘对象ID（来自 `att_clouddisk.objectId`；运行期下载才提交给站方）。
+  final String cloudObjectId;
+
+  /// 云盘资源ID（来自 `att_clouddisk.resid`）。
+  final String cloudResid;
+
+  final String cloudSuffix;
+  final String cloudSize;
+
+  /// 站方的 `forbidDownload` 标记；为真时禁用下载入口。
+  final bool cloudDownloadForbidden;
+
+  bool get isCloudFile => cloudObjectId.isNotEmpty && cloudResid.isNotEmpty;
+
+  bool get canDownloadFile => isCloudFile && !cloudDownloadForbidden;
+
   /// 是不是「作业 / 考试」这类可与我们自己的作业列表对上号的关联。
   bool get isWorkLike => kind.contains('作业') || kind.contains('考试');
 
@@ -210,6 +231,11 @@ class ChaoxingNoticeAttachment {
     'url': url,
     'courseId': courseId,
     'iconUrl': iconUrl,
+    'cloudObjectId': cloudObjectId,
+    'cloudResid': cloudResid,
+    'cloudSuffix': cloudSuffix,
+    'cloudSize': cloudSize,
+    'cloudDownloadForbidden': cloudDownloadForbidden,
   };
 
   /// 容错解析：**两种形态都认** —— ① 服务端原始形态（字段嵌在 `att_web` 里）；
@@ -222,6 +248,10 @@ class ChaoxingNoticeAttachment {
     final w = web is Map
         ? web.map((k, v) => MapEntry('$k', v))
         : const <String, dynamic>{};
+    final cloud = json['att_clouddisk'];
+    final c = cloud is Map
+        ? cloud.map((k, v) => MapEntry('$k', v))
+        : const <String, dynamic>{};
     String pick(String flat, String nested) {
       final own = json[flat];
       if (own != null && own.toString().trim().isNotEmpty) {
@@ -230,17 +260,34 @@ class ChaoxingNoticeAttachment {
       final raw = w[nested];
       return raw == null ? '' : raw.toString().trim();
     }
+    String cloudPick(String flat, String nested) {
+      final own = json[flat];
+      if (own != null && own.toString().trim().isNotEmpty) {
+        return own.toString().trim();
+      }
+      final raw = c[nested];
+      return raw == null ? '' : raw.toString().trim();
+    }
+    final forbiddenRaw = json['cloudDownloadForbidden'] ?? c['forbidDownload'];
+    final forbidden = forbiddenRaw == true ||
+        forbiddenRaw == 1 || forbiddenRaw == '1';
 
     return ChaoxingNoticeAttachment(
-      type: json['type'] is num
-          ? (json['type'] as num).toInt()
-          : int.tryParse('${json['type'] ?? ''}') ?? 0,
+      type: (json['type'] ?? json['attachmentType']) is num
+          ? ((json['type'] ?? json['attachmentType']) as num).toInt()
+          : int.tryParse('${json['type'] ?? json['attachmentType'] ?? ''}') ?? 0,
       kind: pick('kind', 'examOrWork'),
-      title: pick('title', 'title'),
+      title: pick('title', 'title').isNotEmpty
+          ? pick('title', 'title') : cloudPick('title', 'name'),
       summary: pick('summary', 'content'),
       url: pick('url', 'url'),
       courseId: pick('courseId', 'courseId'),
       iconUrl: pick('iconUrl', 'logo'),
+      cloudObjectId: cloudPick('cloudObjectId', 'objectId'),
+      cloudResid: cloudPick('cloudResid', 'resid'),
+      cloudSuffix: cloudPick('cloudSuffix', 'suffix'),
+      cloudSize: cloudPick('cloudSize', 'fileSize'),
+      cloudDownloadForbidden: forbidden,
     );
   }
 }

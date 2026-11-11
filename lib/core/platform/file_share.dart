@@ -110,7 +110,10 @@ class FileShare {
   /// 用系统默认程序打开本地文件（桌面端提示用，失败返回 false）。
   static Future<bool> openFile(String path) async {
     try {
-      return await launchUrl(Uri.file(path));
+      return await launchUrl(
+        Uri.file(path),
+        mode: LaunchMode.externalApplication,
+      );
     } catch (error) {
       debugPrint('[file_share] 打开文件失败: $error');
       return false;

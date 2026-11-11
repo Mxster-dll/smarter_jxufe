@@ -76,11 +76,18 @@ class ChaoxingEndpoints {
   /// 收件箱 host。
   static const String noticeHost = 'notice.chaoxing.com';
 
+  /// 通知只读详情路径（列表已含正文；这里仅作为附件权限/Referer上下文）。
+  static const String noticeDetailPath = '/pc/notice';
+
   /// 通知列表（**JSON**）。
   static const String noticeListPath = '/pc/notice/getNoticeList';
 
   /// 收件箱页面（`?s=<token>`，只用来做 Referer 与取 token 的锚点）。
   static const String noticeInboxPath = '/pc/notice/myNotice';
+
+  /// 通知内云盘附件下载地址解析（读取型 GET；需要当前用户的 UID 与 Cookie）。
+  static const String noticeAttachmentHost = 'noteyd.chaoxing.com';
+  static const String noticeAttachmentStatusPath = '/screen/note_note/files/status';
 
   /// 未读红点（`msg` 是布尔）。
   static const String noticeCountPath = '/base/getNoticeCount';

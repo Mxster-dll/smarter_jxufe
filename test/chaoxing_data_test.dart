@@ -34,6 +34,7 @@ import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_wo
 import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_notice_remote_datasource.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_sign_remote_datasource.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_attachment.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course_progress.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
@@ -328,6 +329,34 @@ void main() {
       expect(n.readCount, 12);
       expect(n.hasRichBody, isTrue);
 
+      final cloudFile = ChaoxingNoticeAttachment.fromJson({
+        'attachmentType': 18,
+        'att_clouddisk': {
+          'objectId': 'synthetic-object-01',
+          'resid': 'synthetic-resid-01',
+          'name': '样例资料.pdf',
+          'suffix': 'pdf',
+          'fileSize': '2048',
+          'forbidDownload': 0,
+        },
+      });
+      expect(cloudFile.title, '样例资料.pdf');
+      expect(cloudFile.cloudObjectId, 'synthetic-object-01');
+      expect(cloudFile.cloudResid, 'synthetic-resid-01');
+      expect(cloudFile.canDownloadFile, isTrue);
+      final forbidden = ChaoxingNoticeAttachment.fromJson({
+        'cloudObjectId': 'synthetic-object-02',
+        'cloudResid': 'synthetic-resid-02',
+        'cloudDownloadForbidden': true,
+      });
+      expect(forbidden.canDownloadFile, isFalse,
+        reason: '服务端禁止下载必须fail-closed');
+      final cloudRoundTrip = ChaoxingNoticeAttachment.fromJson(
+        jsonDecode(jsonEncode(cloudFile.toJson())) as Map<String, dynamic>,
+      );
+      expect(cloudRoundTrip.canDownloadFile, isTrue);
+      expect(cloudRoundTrip.cloudSuffix, 'pdf');
+
       // 坏数据一律不抛：非 JSON 串 / null / 元素不是 Map
       expect(chaoxingNoticeAttachments('不是 JSON').isEmpty, isTrue);
       expect(chaoxingNoticeAttachments(null).isEmpty, isTrue);
@@ -437,9 +466,13 @@ void main() {
           </div>
           <ul class="Cy_ulTop"><li>A. 选项甲</li><li>B. 选项乙</li></ul>
         </div>
-        <div class="workAttach"><a href="#">样例附件.pdf</a></div>
+        <div class="workAttach"><a href="/workAttach/sample.pdf">样例附件.pdf</a>
+          <a href="javascript:alert(1)">危险伪链接</a></div>
         </body></html>''';
-      final p2 = parseChaoxingWorkPaper(mooc2);
+      final p2 = parseChaoxingWorkPaper(
+        mooc2,
+        baseUrl: 'https://mooc1.chaoxing.com/mooc-ans/work/doHomeWorkNew',
+      );
       expect(p2.title, contains('简答题'));
       expect(p2.scoreText, '共2题，100分');
       expect(p2.questionCount, 2);
@@ -452,7 +485,11 @@ void main() {
       // 第二题：选项解析（⚠ 简答题那题的 `ul.Zy_ulTk > li` 里是作答框，不能被当成选项）
       expect(p2.questions.first.options, isEmpty);
       expect(p2.questions[1].options, ['A. 选项甲', 'B. 选项乙']);
-      expect(p2.attachments, ['样例附件.pdf']);
+      expect(p2.attachments, ['样例附件.pdf', '危险伪链接']);
+      expect(p2.attachmentFiles, hasLength(1));
+      expect(p2.attachmentFiles.single.name, '样例附件.pdf');
+      expect(p2.attachmentFiles.single.url,
+        'https://mooc1.chaoxing.com/workAttach/sample.pdf');
 
       // mooc1：另一套 DOM（h3.mark_name 题干 + stem_answer 作答区）
       const mooc1 = '''
@@ -2271,6 +2308,18 @@ class _FakeRepository implements ChaoxingRepository {
     await gate?.future;
     return const ChaoxingSnapshot();
   }
+
+  @override
+  Future<ChaoxingAttachmentFile> downloadNoticeAttachment(
+    ChaoxingNotice notice,
+    ChaoxingNoticeAttachment attachment,
+  ) => throw UnimplementedError();
+
+  @override
+  Future<ChaoxingAttachmentFile> downloadWorkAttachment(
+    ChaoxingWorkAttachment attachment, {
+    required String referer,
+  }) => throw UnimplementedError();
 
   @override
   Future<List<ChaoxingNotice>?> fetchNoticesOnly() async => null;

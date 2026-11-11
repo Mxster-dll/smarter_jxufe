@@ -15,9 +15,11 @@ import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_co
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_course_study_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_work_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_work_paper_parser.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_attachment_downloader.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_endpoints.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_http_client.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_session.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_attachment.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course_progress.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
@@ -486,7 +488,11 @@ class ChaoxingMoocRemoteDataSource {
     );
     final body = _body(response);
     ChaoxingHttpClient.ensureUsable(response, body);
-    final paper = parseChaoxingWorkPaper(body, gate: gate);
+    final paper = parseChaoxingWorkPaper(
+      body,
+      gate: gate,
+      baseUrl: response.realUri.toString(),
+    );
     if (!paper.hasQuestions) {
       throw ChaoxingPageException(
         '这份作业的做题页里解析不出题目（页面 ${body.length} B）——'
@@ -499,6 +505,7 @@ class ChaoxingMoocRemoteDataSource {
       scoreText: paper.scoreText,
       questions: paper.questions,
       attachments: paper.attachments,
+      attachmentFiles: paper.attachmentFiles,
       gate: paper.gate,
       formFields: paper.formFields,
       answerUrlDraft: paper.answerUrlDraft,
@@ -507,6 +514,18 @@ class ChaoxingMoocRemoteDataSource {
           '${ChaoxingEndpoints.moocWorkPaperPath}?$rawQuery',
     );
   }
+
+  /// 用户点击时下载作业题页附件；严格按HTTPS受信任域名校验并使用当前登录Cookie。
+  Future<ChaoxingAttachmentFile> downloadWorkAttachment(
+    ChaoxingSession session, {
+    required ChaoxingWorkAttachment attachment,
+    required String referer,
+  }) => ChaoxingAttachmentDownloader(_http).download(
+    session: session,
+    url: attachment.url,
+    fileName: attachment.name,
+    referer: referer,
+  );
 
   /// 尽力解析 JSON（不是 JSON 就返回 null，由调用方按「不能做」处理）。
   static Object? _tryJson(String body) {

@@ -98,7 +98,10 @@ class ChaoxingNoticeAttachmentRow extends StatelessWidget {
     final sub = [
       if (att.kind.isNotEmpty) att.kind,
       if (att.summary.isNotEmpty) att.summary,
-      if (onTap == null) '要回学习通里打开' else '点开看作业详情',
+      if (att.cloudDownloadForbidden) '发件人禁止下载'
+       else if (onTap != null && att.isWorkLike) '点开看作业详情'
+       else if (att.canDownloadFile && onTap != null) '点开预览或下载'
+       else if (onTap == null) '当前附件类型暂不支持下载',
     ].join(' · ');
     return FluentTappableRow(
       onTap: onTap,

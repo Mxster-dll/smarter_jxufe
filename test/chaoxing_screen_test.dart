@@ -17,6 +17,7 @@ import 'package:smarter_jxufe/core/navigation/page_auto_refresh.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_course_material_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_course_study_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_attachment.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course_progress.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
@@ -26,6 +27,7 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_paper.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_submit.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_common.dart';
+import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_attachment_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_courses_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_notice_detail_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_notices_screen.dart';
@@ -620,6 +622,35 @@ void main() {
       expect(find.byType(ChaoxingWorkDetailScreen), findsOneWidget);
     });
 
+    testWidgets('通知云盘附件可以进入按需预览/下载页，打开详情不自动读取文件', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(900, 1800);
+      addTearDown(tester.view.reset);
+      const fileNotice = ChaoxingNotice(
+        id: 'notice-synthetic',
+        title: '含附件的通知',
+        content: '合成通知正文',
+        sender: '学习通知',
+        attachments: [ChaoxingNoticeAttachment(
+          type: 18,
+          title: '课程讲义.pdf',
+          cloudObjectId: 'synthetic-object-01',
+          cloudResid: 'synthetic-resid-01',
+          cloudSuffix: 'pdf',
+        )],
+      );
+      final controller = _FakeController(ChaoxingSnapshot(notices: const [fileNotice]));
+      await tester.pumpWidget(_app(
+        const ChaoxingNoticeDetailScreen(notice: fileNotice), controller));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('课程讲义.pdf').last);
+      await tester.pumpAndSettle();
+      expect(find.byType(ChaoxingAttachmentScreen), findsOneWidget);
+      expect(find.byKey(const Key('chaoxingAttachmentPreview')), findsOneWidget);
+      expect(find.byKey(const Key('chaoxingAttachmentDownload')), findsOneWidget);
+      expect(controller.refreshes, 0);
+    });
+
     testWidgets('★ 题目自动取：进页面就有（无需点按钮）；门控时照学习通原话说明', (tester) async {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(1000, 2400);
@@ -667,6 +698,10 @@ void main() {
               ),
             ],
             attachments: const ['样例附件.pdf'],
+            attachmentFiles: const [ChaoxingWorkAttachment(
+              name: '样例附件.pdf',
+              url: 'https://mooc1.chaoxing.com/workAttach/sample.pdf',
+            )],
           ),
         ),
       );
@@ -683,6 +718,11 @@ void main() {
       expect(find.byKey(const Key('chaoxingRefreshPaper')), findsOneWidget);
       // 只读口径要写在页面上
       expect(find.textContaining('我的作答'), findsWidgets);
+      await tester.tap(find.byKey(const Key(
+        'chaoxingWorkAttachment:样例附件.pdf')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ChaoxingAttachmentScreen), findsOneWidget);
+      expect(find.byKey(const Key('chaoxingAttachmentDownload')), findsOneWidget);
     });
 
     testWidgets('★ 课程页「章节」分类：进度环 + 章进度条 + 节「待完成」', (tester) async {

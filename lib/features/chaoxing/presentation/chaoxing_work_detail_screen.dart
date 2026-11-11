@@ -11,6 +11,7 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_paper.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_submit.dart';
+import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_attachment_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/widgets/detail_layout.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/widgets/detail_work_question.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/widgets/editor_work_answers.dart';
@@ -178,11 +179,25 @@ class _ChaoxingWorkDetailScreenState extends ConsumerState<ChaoxingWorkDetailScr
       ],
       if (paper.attachments.isNotEmpty) ...[
         ChaoxingDetailSection(title: '作业附件（${paper.attachments.length}）',
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          description: '下载后可保存；PDF和图片支持页内预览。',
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (final attachment in paper.attachmentFiles)
+              FluentListRow(
+                key: ValueKey('chaoxingWorkAttachment:${attachment.name}'),
+                title: attachment.name,
+                description: '查看或下载附件',
+                leading: const Icon(Icons.attach_file),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => openChaoxingAttachment(context,
+                  title: attachment.name,
+                  load: () async => (await ref.read(chaoxingRepositoryProvider.future))
+                    .downloadWorkAttachment(attachment, referer: paper.pageUrl)),
+              ),
             for (final attachment in paper.attachments)
-              Padding(padding: const EdgeInsets.only(bottom: FluentSpacing.sm),
-                child: Text(attachment,
-                  style: FluentType.body.copyWith(color: p.textPrimary))),
+              if (!paper.attachmentFiles.any((file) => file.name == attachment))
+                Padding(padding: const EdgeInsets.only(bottom: FluentSpacing.sm),
+                  child: Text(attachment,
+                    style: FluentType.body.copyWith(color: p.textPrimary))),
           ])),
       ],
     ]);

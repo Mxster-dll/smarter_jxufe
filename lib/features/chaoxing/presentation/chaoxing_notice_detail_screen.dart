@@ -11,6 +11,7 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_common.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_work_detail_screen.dart';
+import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_attachment_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/widgets/detail_layout.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/widgets/detail_notice_content.dart';
 
@@ -64,7 +65,7 @@ class ChaoxingNoticeDetailScreen extends ConsumerWidget {
             ChaoxingDetailSection(title: '附件与关联（${notice.attachments.length}）',
               child: Column(children: [
                 for (final attachment in notice.attachments)
-                  _attachment(context, snapshot, attachment),
+                  _attachment(context, ref, snapshot, attachment),
               ])),
           ],
           if (related.isNotEmpty) ...[
@@ -77,18 +78,27 @@ class ChaoxingNoticeDetailScreen extends ConsumerWidget {
             ])),
           ],
           const SizedBox(height: FluentSpacing.xl),
-          Text('在这里阅读不会把这条通知标为已读。可识别的作业关联可直接查看；'
-            '其他附件和内嵌页面请到学习通打开。',
+          Text('在这里阅读不会把这条通知标为已读。作业关联可直接查看；允许下载的文件附件可在此预览或保存。'
+            '不支持的类型仍可回学习通打开。',
             style: FluentType.caption.copyWith(height: 1.5, color: p.textTertiary)),
         ]))),
     );
   }
 
-  Widget _attachment(BuildContext context, ChaoxingSnapshot snapshot,
+  Widget _attachment(BuildContext context, WidgetRef ref, ChaoxingSnapshot snapshot,
       ChaoxingNoticeAttachment attachment) {
     final work = chaoxingNoticeAttachmentWork(snapshot, attachment, notice);
-    return ChaoxingNoticeAttachmentRow(att: attachment, onTap: work == null
-      ? null : () => openChaoxingWorkDetail(context, work, now: DateTime.now(),
-        courseName: work.courseName));
+    return ChaoxingNoticeAttachmentRow(
+      att: attachment,
+      onTap: work != null
+          ? () => openChaoxingWorkDetail(context, work, now: DateTime.now(),
+              courseName: work.courseName)
+          : attachment.canDownloadFile
+              ? () => openChaoxingAttachment(context,
+                  title: attachment.title,
+                  load: () async => (await ref.read(chaoxingRepositoryProvider.future))
+                      .downloadNoticeAttachment(notice, attachment))
+              : null,
+    );
   }
 }

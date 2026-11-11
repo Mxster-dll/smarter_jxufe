@@ -15,6 +15,8 @@
 /// `lib/features/chaoxing` 里不许出现它们）。
 library;
 
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_attachment.dart';
+
 /// `/mooc-ans/work/isExpire` 的结果：这份作业**能不能做**、以及做题页要的 `standardEnc`。
 class ChaoxingWorkGate {
   const ChaoxingWorkGate({
@@ -105,6 +107,7 @@ class ChaoxingWorkPaper {
     this.scoreText = '',
     this.questions = const [],
     this.attachments = const [],
+    this.attachmentFiles = const [],
     this.gate = const ChaoxingWorkGate(),
     this.formFields = const {},
     this.answerUrlDraft = '',
@@ -123,6 +126,9 @@ class ChaoxingWorkPaper {
 
   /// 作业附件（`名字` 或 `名字 · 链接`，来自 `attach` 那一族）。
   final List<String> attachments;
+
+  /// 同一附件列表中带真实href的条目；无URL的老页面仍保留在 [attachments]。
+  final List<ChaoxingWorkAttachment> attachmentFiles;
 
   /// 「能不能做」的判定（[ChaoxingWorkGate.open] 为假时下面几项必然为空）。
   final ChaoxingWorkGate gate;

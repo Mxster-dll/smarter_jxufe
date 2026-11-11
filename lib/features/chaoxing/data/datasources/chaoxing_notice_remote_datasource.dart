@@ -5,6 +5,11 @@ library;
 
 import 'dart:convert';
 
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_attachment_downloader.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_sign_remote_datasource.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_attachment.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
+
 import 'package:dio/dio.dart';
 
 import 'package:smarter_jxufe/core/network/trace_text.dart';
@@ -12,7 +17,6 @@ import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_no
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_endpoints.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_http_client.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_session.dart';
-import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
 
 /// 通知远端数据源。
 class ChaoxingNoticeRemoteDataSource {
@@ -75,6 +79,77 @@ class ChaoxingNoticeRemoteDataSource {
     }
     return parseChaoxingNotices(decoded);
   }
+
+  /// 用户主动下载通知里的云盘附件：先取下载地址，再按可信CDN逐跳取字节。
+  /// 仅发送读取型GET；尊重 `forbidDownload`，不标已读、不调用页面写接口。
+  Future<ChaoxingAttachmentFile> downloadAttachment(
+    ChaoxingSession session, {
+    required ChaoxingNotice notice,
+    required ChaoxingNoticeAttachment attachment,
+  }) async {
+    if (attachment.cloudDownloadForbidden) {
+      throw ChaoxingPageException('发件人禁止下载这个附件');
+    }
+
+    var downloadUrl = attachment.url.trim();
+    if (attachment.isCloudFile) {
+      final objectId = attachment.cloudObjectId;
+      final resid = attachment.cloudResid;
+      if (!RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(objectId) ||
+          !RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(resid)) {
+        throw ChaoxingPageException('附件定位信息不完整');
+      }
+      final puid = ChaoxingSignRemoteDataSource.uidOf(session);
+      if (puid.isEmpty) throw ChaoxingSessionException('当前会话没有学习通用户标识，附件暂不可下载');
+      final referer = notice.id.isEmpty
+          ? 'https://${ChaoxingEndpoints.noticeHost}${ChaoxingEndpoints.noticeInboxPath}'
+          : 'https://${ChaoxingEndpoints.noticeHost}'
+              '${ChaoxingEndpoints.noticeDetailPath}?id=${Uri.encodeQueryComponent(notice.id)}';
+      final response = await _http.get(
+        'https://${ChaoxingEndpoints.noticeAttachmentHost}'
+        '${ChaoxingEndpoints.noticeAttachmentStatusPath}/${Uri.encodeComponent(objectId)}',
+        jar: session.jar,
+        query: {'resid': resid, 'puid': puid},
+        referer: referer,
+        throttle: true,
+      );
+      final body = _body(response);
+      ChaoxingHttpClient.ensureUsable(response, body);
+      if ((response.statusCode ?? 0) < 200 || (response.statusCode ?? 0) >= 300) {
+        throw ChaoxingPageException('学习通没有返回附件下载地址（HTTP ${response.statusCode ?? 0}）');
+      }
+      final decoded = _tryJson(body);
+      if (decoded is! Map || !_truthy(decoded['status'])) {
+        throw ChaoxingPageException('学习通暂不允许下载这个附件');
+      }
+      final data = decoded['data'];
+      final link = data is Map ? data['download'] : decoded['download'];
+      downloadUrl = link?.toString().trim() ?? '';
+      if (downloadUrl.isEmpty) throw ChaoxingPageException('学习通没有提供附件下载地址');
+    }
+
+    if (downloadUrl.isEmpty || attachment.isWorkLike) {
+      throw ChaoxingPageException('这项通知关联不是可下载文件');
+    }
+    var fileName = attachment.title.isEmpty ? '学习通通知附件' : attachment.title;
+    final suffix = attachment.cloudSuffix.trim().replaceFirst(RegExp(r'^\\.'), '');
+    if (suffix.isNotEmpty && !fileName.toLowerCase().endsWith('.${suffix.toLowerCase()}')) {
+      fileName = '$fileName.$suffix';
+    }
+    return ChaoxingAttachmentDownloader(_http).download(
+      session: session,
+      url: downloadUrl,
+      fileName: fileName,
+      referer: 'https://${ChaoxingEndpoints.noticeHost}/pc/notice/',
+    );
+  }
+
+  static Object? _tryJson(String body) {
+    try { return jsonDecode(body); } catch (_) { return null; }
+  }
+
+  static bool _truthy(Object? value) =>
+      value == true || value == 1 || value == '1' || value == 'true';
 
   static String _body(Response<dynamic> response) =>
       response.data?.toString() ?? '';

@@ -30,6 +30,7 @@ import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_auth_r
 import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_mooc_remote_datasource.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_notice_remote_datasource.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_sign_remote_datasource.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_attachment.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_scan.dart';
@@ -311,6 +312,30 @@ class ChaoxingRepository {
     ChaoxingWork work,
   ) => _readWithChallengeAccounting(
     (session) => _mooc.workPaper(session, course: course, work: work),
+  );
+
+  /// 按需下载通知内的普通附件（不写缓存/不改变通知已读状态）。
+  Future<ChaoxingAttachmentFile> downloadNoticeAttachment(
+    ChaoxingNotice notice,
+    ChaoxingNoticeAttachment attachment,
+  ) => _readWithChallengeAccounting(
+    (session) => _notice.downloadAttachment(
+      session,
+      notice: notice,
+      attachment: attachment,
+    ),
+  );
+
+  /// 按需下载作业题页里的附件。
+  Future<ChaoxingAttachmentFile> downloadWorkAttachment(
+    ChaoxingWorkAttachment attachment, {
+    required String referer,
+  }) => _readWithChallengeAccounting(
+    (session) => _mooc.downloadWorkAttachment(
+      session,
+      attachment: attachment,
+      referer: referer,
+    ),
   );
 
   Future<T> _readWithChallengeAccounting<T>(

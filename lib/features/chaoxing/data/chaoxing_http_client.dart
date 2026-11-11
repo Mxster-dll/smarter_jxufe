@@ -86,6 +86,7 @@ class ChaoxingHttpClient {
     Duration timeout = const Duration(seconds: 25),
     bool followRedirects = false,
     bool throttle = false,
+    ResponseType responseType = ResponseType.plain,
     List<String>? trace,
   }) async {
     if (throttle) await _waitTurn();
@@ -101,6 +102,7 @@ class ChaoxingHttpClient {
         headers,
         referer,
         timeout,
+        responseType,
       );
       if (!followRedirects || hop >= maxRedirectHops) return response;
 
@@ -170,6 +172,7 @@ class ChaoxingHttpClient {
     Map<String, String>? headers,
     String? referer,
     Duration timeout,
+    ResponseType responseType,
   ) async {
     final cookie = jar?.headerFor(uri.host) ?? '';
     try {
@@ -179,7 +182,7 @@ class ChaoxingHttpClient {
         options: Options(
           followRedirects: false,
           validateStatus: (_) => true,
-          responseType: ResponseType.plain,
+          responseType: responseType,
           receiveTimeout: timeout,
           headers: {
             if (cookie.isNotEmpty) 'Cookie': cookie,

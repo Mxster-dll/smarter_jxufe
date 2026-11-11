@@ -28,6 +28,7 @@ library;
 import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html_parser;
 
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_attachment.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_paper.dart';
 
 /// `isExpire` 的 JSON → 门控判定。
@@ -38,6 +39,7 @@ ChaoxingWorkGate parseChaoxingWorkGate(Object? json) =>
 ChaoxingWorkPaper parseChaoxingWorkPaper(
   String html, {
   ChaoxingWorkGate gate = const ChaoxingWorkGate(),
+  String baseUrl = '',
 }) {
   if (html.trim().isEmpty) return ChaoxingWorkPaper(gate: gate);
   final Document doc;
@@ -74,6 +76,7 @@ ChaoxingWorkPaper parseChaoxingWorkPaper(
     scoreText: score,
     questions: questions,
     attachments: _attachmentsOf(doc),
+    attachmentFiles: _attachmentFilesOf(doc, baseUrl),
     gate: gate,
     formFields: formFields,
     // 只记**页面原样的 action**（诊断/留档用）；真正发出去的路径由
@@ -145,6 +148,25 @@ List<String> _attachmentsOf(Document doc) {
     final name = _text(a);
     if (name.isEmpty || out.contains(name)) continue;
     out.add(name);
+  }
+  return out;
+}
+
+List<ChaoxingWorkAttachment> _attachmentFilesOf(Document doc, String baseUrl) {
+  final out = <ChaoxingWorkAttachment>[];
+  final base = Uri.tryParse(baseUrl);
+  for (final a in doc.querySelectorAll(
+    '.workAttach a, .attach a, .attachNew a, ul.attachList a',
+  )) {
+    final name = _text(a);
+    final href = (a.attributes['href'] ?? '').trim();
+    if (name.isEmpty || href.isEmpty || href == '#') continue;
+    final parsed = Uri.tryParse(href);
+    if (parsed == null) continue;
+    final uri = parsed.hasScheme ? parsed : base?.resolveUri(parsed);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) continue;
+    if (out.any((item) => item.url == uri.toString())) continue;
+    out.add(ChaoxingWorkAttachment(name: name, url: uri.toString()));
   }
   return out;
 }

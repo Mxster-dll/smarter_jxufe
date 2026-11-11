@@ -213,6 +213,12 @@ void main() {
       );
     });
 
+    test('通知附件下载状态端点属于note云盘域，路径形状固定', () {
+      expect(ChaoxingEndpoints.noticeAttachmentHost, 'noteyd.chaoxing.com');
+      expect(ChaoxingEndpoints.noticeAttachmentStatusPath,
+          '/screen/note_note/files/status');
+    });
+
     test('换证回跳 = 学习空间（与图书馆链路的唯一差别）', () {
       expect(ChaoxingEndpoints.spaceRefer, 'https://i.chaoxing.com');
       expect(ChaoxingEndpoints.spaceBase, 'https://i.chaoxing.com/base');
