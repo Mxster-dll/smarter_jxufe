@@ -13,7 +13,7 @@
 - 分类搜索可一键清除，筛选与搜索可一次重置；作业空态区分已确认扫描范围、本轮未确认/失败和往期未扫描，可信空才说“没有”。全部为本地过滤，不增加请求。
 - 课程列表主行点击直接进入课程工作区；课程概览显式提供“章节与任务点 / 学习记录 / 课程资料 / 讨论区”快捷入口，减少仅靠顶部窄分类条发现功能的认知负担。“作业 N 条”是独立展开/收起控件，仅展开缓存行。章节 / 资料 / 学习记录仍仅主动打开对应分类才读取。
 - 讨论区入口和分类保留，但现有 `getTopicList` 返回「你没有权限操作」，需独立 `Discuss.circle` 会话；由于缺少可验证的只读WebView请求隔离，本模块不嵌入带写操作的原讨论页面，也不把权限失败伪装成没有话题。
-- 签到记录归属每门课程：课程概览的“签到记录”入口与课程内“签到”分类只显示本课本班；进入课程/切换签到仅过滤缓存，不自动请求。未知状态行保留显式单条查询，本课批量更新需确认且不扫描其它课程。主页保留进行中提醒和计数快捷入口，历史记录从课程进入，不再提供全局签到子页。
+- 签到记录归属每门课程：课程概览的“签到记录”入口与课程内“签到”分类只显示本课本班；进入课程/切换签到仅过滤缓存，不自动请求。签到使用个人统计列表，一课1个GET同时读取全部记录与个人状态；“更新本课签到”直接刷新本课，不逐活动补查、不扫描其它课程。旧缓存或未识别状态保留显式单条查询兜底。主页保留进行中提醒和计数快捷入口，历史记录从课程进入，不再提供全局签到子页。
 - 作业详情的暂存 / 正式提交与答题计数固定在底部，可在长卷任意位置操作；dirty退出增加“暂存后退出”，仅平台明确成功才退出并显示回执，列表标明下次同步更新。写协议、结果未知不重试、失败答案保留不变。
 - 作业题页中带HTTPS链接的附件、通知中的云盘文件附件可点入统一预览/下载页；PDF/图片可原位预览，其它文件保存后交给系统打开。只有用户主动点查看/下载才发请求；会话Cookie仅投递给可信学习通域，CDN重定向逐跳校验，最大50MB；保留 `forbidDownload` 并发件人禁止时禁用下载，不改变通知已读状态。某些旧页面只给附件名时如实展示、不猜文件地址。
 - `data/coordination/` 管会话单飞、扫描与快照操作串行；Provider 分为装配、Controller、详情与提交文件，原入口兼容导出同一实例。`presentation/widgets/` 管共享行、详情内容和编辑会话。
@@ -63,8 +63,8 @@
 | 作业列表 | `GET /mooc-ans/work/getAllWork?<原样 query>` | **HTML**：`li > .titTxt > a.inspectTask[data]` + 三个 `span.pt5`（开始/截止/状态）+ `div.titOper`（已完成时 `90分`）。⚠ query 必须**原样拼进 URL**，走 `queryParameters` 会再编码 → 签名对不上 |
 | 通知 | `GET notice.chaoxing.com/pc/notice/getNoticeList?s=<token>` | JSON，一次最近 20 条；发件人字段是 **`createrName`**（没有 `senderName`）、已读是 **`isread`**（小写 r） |
 | 红点 | `GET i.chaoxing.com/base/getNoticeCount` | `msg` 是**布尔**不是条数（实测 20 条通知时也是 `false`）→ **不用于界面计数** |
-| 签到清单 | `POST mobilelearn.chaoxing.com/widget/pcpick/stu/activeList` | **POST form**（`courseId`/`classId`/`puid`）→ JSON `data.startList` + `data.endList`；只认 `activeType == 2`（签到），**1 请求/课** |
-| 我的签到状态 | `GET /widget/sign/pcStuSignController/preSign?activeId=&classId=&courseId=` | HTML；`<span class="greenColor">签到成功</span>` + `<em id="st">` 时刻；**1 请求/活动**，按需取 |
+| 签到记录与个人状态 | `GET mobilelearn.chaoxing.com/v2/apis/signStat/getActiveList` | `courseId/classId/puid/pageSize=9999`，`puid`从当前会话Cookie动态读取；JSON `data.list/total/pageNum`，一次返回本课记录及`userStatus`。校验完整性，未知码不当未签；活动`status`单独保存。**1 请求/课** |
+| 我的签到状态 | `GET /widget/sign/pcStuSignController/preSign?activeId=&classId=&courseId=` | HTML；`<span class="greenColor">签到成功</span>` + `<em id="st">` 时刻；**1 请求/活动**，仅旧缓存或统计状态未知时用户显式查询兜底，不在刷新中自动遍历 |
 | ⚠ 作废 | `POST /mooc-ans/api/workTestPendingNew` | 恒返回 `[]`（7 种变体全试过）→ 别拿它当「待做作业」筛选器 |
 | ⚠ 未破解 | 通知翻页 | `lastGetId` / `lastPage` / `page` / `pageNum` 都返回同一页 → 只取第一页 |
 
