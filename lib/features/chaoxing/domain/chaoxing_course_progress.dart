@@ -38,7 +38,7 @@
 ///
 /// ⚠ **这一页一次只返回一章**（实测：带不带 `searchKeyFlag=1` 都只给第 1 章 + 它的节）。
 /// 所以 [ChaoxingCourseProgress] 是「本次拿到的那一章」，不是全课程；界面要如实写。
-/// 学习记录接口（`stat2-ans.chaoxing.com/study-data`）实测 **403**（要别的东西），没接。
+/// 学习记录页的统计XHR需使用HTML中contextPath、pEnc和实际页面Referer。
 library;
 
 /// 一个**任务点小节**（章下的一节）。

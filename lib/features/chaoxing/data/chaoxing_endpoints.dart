@@ -123,7 +123,7 @@ class ChaoxingEndpoints {
   /// 里面用 `data-url` 登记了 10 个 tab 的数据地址：
   /// 章节 `/mooc2-ans/mycourse/studentcourse`、作业 `mooc1.chaoxing.com/mooc2/work/list`、
   /// 考试 `exam-ans/mooc2/exam/exam-list`、资料 `/mooc2-ans/coursedata/stu-datalist`、
-  /// 错题 `/mooc2-ans/wrongque/page`、学习记录 `stat2-ans.chaoxing.com/study-data/index`（**403**）、
+  /// 错题 `/mooc2-ans/wrongque/page`、学习记录 `stat2-ans.chaoxing.com/study-data/index`、
   /// 图谱 `stat2-ans.chaoxing.com/study-knowledge/index`、讨论 `groupweb.chaoxing.com/…`、
   /// 任务 `mobilelearn.chaoxing.com/page/active/stuActiveList`、AI 助教 `course-ans/ai/getStuAiWorkBench`。
   static const String mooc2AnsHost = 'mooc2-ans.chaoxing.com';
@@ -133,8 +133,9 @@ class ChaoxingEndpoints {
 
   /// 课程页的**学习记录**（HTML；**stat2 域**）。
   ///
-  /// ⚠ 必须按壳的 JS 配方拼参数：`?courseid=&clazzid=&cpi=&ut=s&t=<毫秒>&stuenc=<课程页 enc>`。
-  /// 少 `t`/`stuenc` → **403 + 1302 B**（「您长时间没有操作，或没有此页面访问权限…1003」）。
+  /// 页面请求按壳参数带 `courseid/clazzid/cpi/ut/t/stuenc`；页面返回`contextPath/pEnc`。
+  /// 后续study-data XHR路径以contextPath拼接，Referer必须用响应的实际页面URL。
+  /// 少页面参数会返回403，统计XHR Referer错误也会403。
   static const String studyRecordHost = 'stat2-ans.chaoxing.com';
   static const String studyRecordPath = '/study-data/index';
 
