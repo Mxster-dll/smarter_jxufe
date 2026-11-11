@@ -1,7 +1,7 @@
 // 体测页「总评 + 估分」的端到端守卫（不联网）。
 //
 // 守的是用户 2026-11-07 的三条：
-// ① 顶部有总评成绩（前三次平均 × 50% + 第四次 × 50%），第四次没成绩就是「待测」；
+// ① 顶部有总评成绩（前三次各 1/6 + 第四次 1/2，按已出学年归一），第四次没成绩也算得出来；
 // ② 当年没出成绩也能估分（点行 → 填原始成绩 → 自动出分 → 保存）；
 // ③ 估完立刻反映到分项、第四次明细与总评上。
 //
@@ -104,10 +104,12 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // ① 总评卡在、第四次没成绩 → 待测
+    // ① 总评卡在：前三个学年有成绩、第四次还没测 → 按已出 3 次折算（不再显示「待测」）
     expect(find.text('总评成绩'), findsOneWidget);
-    expect(find.text('待测'), findsOneWidget);
-    expect(find.textContaining('前三次平均 70.0'), findsOneWidget);
+    expect(find.text('待测'), findsNothing);
+    expect(find.textContaining('按已出 3/4 次折算'), findsOneWidget);
+    // (80 + 70 + 60) / 6 = 35 → 前三次各 1/6、第四次没有 → 总评 = 70.0
+    expect(find.text('70.0'), findsWidgets);
 
     // ② 当年七项都在、且都是「未测」
     for (final name in ['身高体重', '肺活量', '50 米跑', '坐位体前屈', '立定跳远',
@@ -135,7 +137,7 @@ void main() {
     await tester.tap(find.byKey(const Key('ticeEstimateSave')));
     await tester.pumpAndSettle();
 
-    // ④ 估分立刻生效：第四次 100 分 → 总评 = 70 × 50% + 100 × 50% = 85.0
+    // ④ 估分立刻生效：第四次 100 分 → 总评 = 前三次 35 + 100×1/2 = 85.0
     expect(find.text('85.0'), findsOneWidget);
     expect(find.text('达线'), findsOneWidget);
     expect(find.text('估分'), findsOneWidget);

@@ -394,7 +394,7 @@ void main() {
     });
   });
 
-  group('总评成绩（前三次平均 × 50% + 第四次 × 50%）', () {
+  group('总评成绩（前三次各 1/6 + 第四次 1/2，按已出学年归一）', () {
     TiceScoreRun run(int year, double? score, {int estimates = 0}) =>
         TiceScoreRun(
           year: year,
@@ -414,22 +414,68 @@ void main() {
       expect(overall.passed, isTrue);
     });
 
-    test('缺考的年次不计入平均（不是按 0 分补位）', () {
+    test('缺考的年次不计入（不是按 0 分补位），权重按固定档位归一', () {
       final overall = TiceOverall(
         runs: [run(2022, 80), run(2023, null), run(2024, 60), run(2025, 50)],
       );
       expect(overall.firstThreeAverage, 70); // (80 + 60) / 2
-      expect(overall.overall, 60);
+      // 关键：第 2 次缺考，它的 1/6 **不会**摊到别处，而是从分母里去掉：
+      // (80×1/6 + 60×1/6 + 50×1/2) / (1/6 + 1/6 + 1/2) = 58.0
+      expect(overall.overall, closeTo(58.0, 1e-9));
+      expect(overall.coverageHint, '按已出 3/4 次折算');
       expect(overall.missingHint, contains('第 2 次'));
     });
 
-    test('第四学年还没成绩 → 总评算不出来（显示待测），不是按 0 算', () {
+    test('第四学年还没成绩 → 仍按已出的三次折算，不是算不出来', () {
       final overall = TiceOverall(
         runs: [run(2022, 90), run(2023, 90), run(2024, 90), run(2025, null)],
       );
-      expect(overall.overall, isNull);
-      expect(overall.passed, isFalse);
+      // 三次 90 各 1/6 → 权重和 1/2 → 90
+      expect(overall.overall, 90);
+      expect(overall.passed, isTrue);
+      expect(overall.hasAllRuns, isFalse);
+      expect(overall.coverageHint, '按已出 3/4 次折算');
       expect(overall.missingHint, contains('第 4 次'));
+    });
+
+    test('只出了第 1 次 → 总评就是那一次的分（按 1/6 归一到它自己）', () {
+      final overall = TiceOverall(
+        runs: [run(2022, 82.5), run(2023, null), run(2024, null), run(2025, null)],
+      );
+      expect(overall.overall, 82.5);
+      expect(overall.coverageHint, '按已出 1/4 次折算');
+    });
+
+    test('只出前两次 → 两次平均；只出第 1 次与第四次 → 按 1/6 与 1/2 归一到 2/3', () {
+      final two = TiceOverall(
+        runs: [run(2022, 80), run(2023, 70), run(2024, null), run(2025, null)],
+      );
+      expect(two.overall, 75); // (80+70)/2
+
+      final firstAndFourth = TiceOverall(
+        runs: [run(2022, 80), run(2023, null), run(2024, null), run(2025, 50)],
+      );
+      // (80×1/6 + 50×1/2) / (1/6 + 1/2) = 57.5
+      expect(firstAndFourth.overall, closeTo(57.5, 1e-9));
+      expect(firstAndFourth.coverageHint, '按已出 2/4 次折算');
+    });
+
+    test('一次都没出 → null（这时候才真的「待测」）', () {
+      final none = TiceOverall(
+        runs: [run(2022, null), run(2023, null), run(2024, null), run(2025, null)],
+      );
+      expect(none.overall, isNull);
+      expect(none.passed, isFalse);
+      expect(none.countedRuns, isEmpty);
+    });
+
+    test('四次权重：前三次各 1/6、第四次 1/2，合计 1（所以全出时等价于 50/50）', () {
+      expect(TiceOverall.weightAt(0), closeTo(1 / 6, 1e-9));
+      expect(TiceOverall.weightAt(1), closeTo(1 / 6, 1e-9));
+      expect(TiceOverall.weightAt(2), closeTo(1 / 6, 1e-9));
+      expect(TiceOverall.weightAt(3), closeTo(0.5, 1e-9));
+      final sum = [0, 1, 2, 3].map(TiceOverall.weightAt).reduce((a, b) => a + b);
+      expect(sum, closeTo(1, 1e-9));
     });
 
     test('50 分是分界：正好 50 达线，49.9 不达线（不发毕业证）', () {

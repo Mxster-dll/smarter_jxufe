@@ -711,7 +711,7 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
     );
   }
 
-  /// 总评成绩卡（前三次平均 × 50% + 第四次 × 50%，< 50 分不发毕业证）。
+  /// 总评成绩卡（前三次各 1/6 + 第四次 1/2，按已出学年归一；< 50 分不发毕业证）。
   Widget _buildOverallCard(TiceOverall overall) {
     final scheme = Theme.of(context).colorScheme;
     final value = overall.overall;
@@ -719,11 +719,6 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
     final gradeColor = value == null
         ? scheme.outline
         : (passed ? AppColors.success(context) : AppColors.critical(context));
-    final avg = overall.firstThreeAverage;
-    final fourth = overall.fourthScore;
-    final avgText = avg == null ? '—' : avg.toStringAsFixed(1);
-    final fourthText = fourth == null ? '—' : fourth.toStringAsFixed(1);
-    final missing = overall.missingHint;
 
     return _card(
       scheme,
@@ -789,9 +784,8 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-            '总评 = 前三次平均 $avgText × 50% + 第四学年 $fourthText × 50%'
-            '${missing.isEmpty ? '' : ' · 还缺 $missing'}'
-            '${_partialHint(overall)}',
+            _overallFormula(overall),
+            key: const Key('ticeOverallFormula'),
             style: TextStyle(fontSize: 11.5, color: scheme.outline, height: 1.4),
           ),
           const SizedBox(height: 10),
@@ -801,12 +795,34 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
           const SizedBox(height: 2),
           Text(
             '总评不足 ${ticeOverallPassLine.toStringAsFixed(0)} 分不颁发毕业证书。'
-            '每次成绩按「前三个学年逐次累积平均」计入，缺考的年次不计入平均。',
+            '总评 = 已出学年按权重加权（前三次各 1/6 · 第四次 1/2）再除以这些权重的和'
+            '—— 四次全出时等于「前三次平均 × 50% + 第四次 × 50%」，'
+            '缺几次就按已出的几次折算。',
             style: TextStyle(fontSize: 11, color: scheme.outline, height: 1.4),
           ),
         ],
       ),
     );
+  }
+
+  /// 总评那行公式说明：四次全出时就是「前三次平均 × 50% + 第四次 × 50%」，
+  /// 没出齐则说明「按已出几次按权重折算」（前三次各 1/6 · 第四次 1/2）。
+  String _overallFormula(TiceOverall overall) {
+    final partial = _partialHint(overall);
+    final missing = overall.missingHint;
+    if (overall.overall == null) {
+      return '总评 = 还没有任何成绩${missing.isEmpty ? '' : ' · 还缺 $missing'}';
+    }
+    if (overall.hasAllRuns) {
+      final avg = overall.firstThreeAverage;
+      final fourth = overall.fourthScore;
+      final avgText = avg == null ? '—' : avg.toStringAsFixed(1);
+      final fourthText = fourth == null ? '—' : fourth.toStringAsFixed(1);
+      return '总评 = 前三次平均 $avgText × 50% + 第四学年 $fourthText × 50%$partial';
+    }
+    final hint = overall.coverageHint ?? '按权重折算';
+    return '总评 = $hint（前三次各 1/6 · 第四次 1/2）'
+        '${missing.isEmpty ? '' : ' · 还缺 $missing'}$partial';
   }
 
   /// 第四次没测齐时的说明 —— 别让人把「按几项折算出来的分」当成最终结论。

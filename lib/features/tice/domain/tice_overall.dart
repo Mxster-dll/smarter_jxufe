@@ -109,9 +109,21 @@ class TiceOverall {
   /// 第四次（毕业当年）。
   TiceScoreRun? get fourth => runs.length > 3 ? runs[3] : null;
 
+  /// 每一次的**权重**：前三次各 1/6（三个加起来 = 50%），第四次 1/2。
+  ///
+  /// 用户 2026-11-11：「我们的前三个学年不是各 1/6 么，第四个学期 1/2，那么就应该
+  /// 把已经出了的学年按权重加权，然后除以总权重」—— 四次全出时权重和正好 1，
+  /// 回到「前三次平均 × 50% + 第四次 × 50%」；缺几次就只按已出的那几次归一，
+  /// 不再因为「第四次还没测」而整张总评显示不出来。
+  static double weightAt(int index) => index < 3 ? 1 / 6 : 1 / 2;
+
   /// 前三次里有成绩的年次。
   List<TiceScoreRun> get countedFirstThree =>
       firstThree.where((r) => r.effective != null).toList();
+
+  /// 四次里有成绩的年次。
+  List<TiceScoreRun> get countedRuns =>
+      runs.where((r) => r.effective != null).toList();
 
   /// 前三次平均（缺的年次不计入；一次都没有 → null）。
   double? get firstThreeAverage {
@@ -126,27 +138,42 @@ class TiceOverall {
   /// 第四次的分数。
   double? get fourthScore => fourth?.effective;
 
-  /// 总评 = 前三次平均 × 50% + 第四次 × 50%；缺任何一边 → null（显示「待测」）。
+  /// 四次都出成绩了没有（决定要不要标「按已出 N/4 次折算」）。
+  bool get hasAllRuns =>
+      runs.isNotEmpty && countedRuns.length >= runs.length;
+
+  /// 总评 = **已出学年按各自权重加权，再除以这些权重的和**。
+  ///
+  /// 四次全出 → 与 `前三次平均 × 50% + 第四次 × 50%` 是同一个数（权重和 = 1）；
+  /// 只出了两次 → `(s1×1/6 + s2×1/6) / (1/6 + 1/6)`；一次都没出 → null。
   double? get overall {
-    final avg = firstThreeAverage;
-    final last = fourthScore;
-    if (avg == null || last == null) return null;
-    return avg * 0.5 + last * 0.5;
+    var sum = 0.0;
+    var weight = 0.0;
+    for (var i = 0; i < runs.length; i++) {
+      final value = runs[i].effective;
+      if (value == null) continue;
+      final w = weightAt(i);
+      sum += value * w;
+      weight += w;
+    }
+    if (weight <= 0) return null;
+    return sum / weight;
   }
 
   /// 是否达线（< 50 分不发毕业证书）。
   bool get passed => overall != null && overall! >= ticeOverallPassLine;
 
+  /// 折算说明：四次没出齐时告诉用户「这个总评是几次折出来的」。
+  String? get coverageHint {
+    if (runs.isEmpty || hasAllRuns) return null;
+    return '按已出 ${countedRuns.length}/${runs.length} 次折算';
+  }
+
   /// 还缺哪几次（用于界面提示）。
   String get missingHint {
     final missing = <String>[];
-    for (var i = 0; i < firstThree.length; i++) {
-      if (firstThree[i].effective == null) missing.add('第 ${i + 1} 次');
-    }
-    if (fourth == null) {
-      missing.add('第 4 次');
-    } else if (fourthScore == null) {
-      missing.add('第 4 次');
+    for (var i = 0; i < runs.length; i++) {
+      if (runs[i].effective == null) missing.add('第 ${i + 1} 次');
     }
     return missing.join('、');
   }
