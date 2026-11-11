@@ -66,8 +66,8 @@ class _ChaoxingCourseDetailScreenState extends ConsumerState<ChaoxingCourseDetai
             ChaoxingCourseTab.material => ChaoxingCourseMaterials(course: course),
             ChaoxingCourseTab.study => ChaoxingCourseStudyView(course: course),
             ChaoxingCourseTab.discuss => const FluentInfoBar(
-              severity: FluentInfoSeverity.warning, title: '讨论区暂未接入',
-              message: '学习通返回「你没有权限操作」，目前无法在这里读取讨论内容。'
+              severity: FluentInfoSeverity.warning, title: '讨论话题暂不可读取',
+              message: '讨论列表接口返回「你没有权限操作」，且需要独立的 Discuss.circle 会话参数；目前不能确认本课程是否有话题。'
                   '请到学习通查看和参与讨论。'),
           },
         ]))),
@@ -82,7 +82,47 @@ class _ChaoxingCourseDetailScreenState extends ConsumerState<ChaoxingCourseDetai
     final signCoverage = signFailed ? '本轮没取到，显示上次记录'
         : note.isNotEmpty ? '本轮扫描不完整，记录可能有遗漏' : '';
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      ChaoxingDetailSection(
+        title: '课程学习工具',
+        description: '章节、统计和资料只在你打开时读取；讨论区目前受学习通权限限制。',
+        child: Column(children: [
+          FluentListRow(
+            key: const Key('chaoxingCourseOpenChapters'),
+            title: '章节与任务点',
+            description: '查看本次可读取章节、完成进度和待完成任务点 · 1 个请求',
+            leading: const Icon(Icons.account_tree_outlined),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => setState(() => _tab = ChaoxingCourseTab.chapters),
+          ),
+          FluentListRow(
+            key: const Key('chaoxingCourseOpenStudy'),
+            title: '学习记录',
+            description: '章节任务、在线学习、课程积分与签到统计 · 按需读取',
+            leading: const Icon(Icons.insights_outlined),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => setState(() => _tab = ChaoxingCourseTab.study),
+          ),
+          FluentListRow(
+            key: const Key('chaoxingCourseOpenMaterials'),
+            title: '课程资料',
+            description: '查看教师上传的课件和资料 · 1 个请求',
+            leading: const Icon(Icons.folder_open_outlined),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => setState(() => _tab = ChaoxingCourseTab.material),
+          ),
+          FluentListRow(
+            key: const Key('chaoxingCourseOpenDiscuss'),
+            title: '讨论区',
+            description: '讨论页面需要独立权限；目前无法读取话题内容',
+            leading: const Icon(Icons.forum_outlined),
+            trailing: const Icon(Icons.info_outline),
+            onTap: () => setState(() => _tab = ChaoxingCourseTab.discuss),
+          ),
+        ]),
+      ),
+      const SizedBox(height: FluentSpacing.lg),
       if (note.isNotEmpty) ...[
+
         FluentInfoBar(severity: FluentInfoSeverity.warning, message: note),
         const SizedBox(height: FluentSpacing.md),
       ],

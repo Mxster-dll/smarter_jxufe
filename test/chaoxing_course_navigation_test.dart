@@ -112,6 +112,61 @@ void main() {
     expect(controller.refreshes, 0);
   });
 
+  testWidgets('课程概览显式提供章节、学习记录、资料和讨论入口且按需读取', (tester) async {
+    final reads = _Reads();
+    final controller = _controller();
+    await _mount(tester, controller, reads);
+    await tester.tap(find.text('示例课程甲'));
+    await tester.pumpAndSettle();
+
+    for (final key in [
+      'chaoxingCourseOpenChapters',
+      'chaoxingCourseOpenStudy',
+      'chaoxingCourseOpenMaterials',
+      'chaoxingCourseOpenDiscuss',
+    ]) {
+      expect(find.byKey(Key(key)), findsOneWidget);
+    }
+    expect(reads.courseReads, 0, reason: '课程概览仍然只显示入口，不发章节/资料/学习记录请求');
+
+    await tester.tap(find.byKey(const Key('chaoxingCourseOpenChapters')));
+    await tester.pumpAndSettle();
+    expect(reads.chapters, 1);
+    expect(reads.study, 0);
+
+    // 通过章节内的主分类即可继续访问学习记录；只有点入该页才读取。
+    await tester.tap(find.text('学习记录'));
+    await tester.pumpAndSettle();
+    expect(reads.study, 1);
+    expect(reads.materials, 0);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('示例课程甲'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('chaoxingCourseOpenDiscuss')));
+    await tester.pumpAndSettle();
+    expect(find.text('讨论话题暂不可读取'), findsOneWidget);
+    expect(find.textContaining('没有权限操作'), findsOneWidget);
+    expect(controller.refreshes, 0, reason: '讨论说明和课程分类导航不能暗发扫描或写操作');
+  });
+
+  testWidgets('章节和学习记录课程入口都在320窄屏/2倍字号仍能到达', (tester) async {
+    final reads = _Reads();
+    await _mount(tester, _controller(), reads, width: 320, scale: 2);
+    await tester.tap(find.text('示例课程甲'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('chaoxingCourseOpenChapters')));
+    await tester.tap(find.byKey(const Key('chaoxingCourseOpenChapters')));
+    await tester.pumpAndSettle();
+    expect(reads.chapters, 1);
+    await tester.ensureVisible(find.text('学习记录'));
+    await tester.tap(find.text('学习记录'));
+    await tester.pumpAndSettle();
+    expect(reads.study, 1);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('主行留白真实触摸进入工作区，书本仅为装饰图标', (tester) async {
     final reads = _Reads();
     await _mount(tester, _controller(), reads);

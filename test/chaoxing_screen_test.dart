@@ -784,7 +784,7 @@ void main() {
       // 切到「讨论」：如实写「未接入」，不编内容
       await tester.tap(find.text('讨论'));
       await tester.pumpAndSettle();
-      expect(find.text('讨论区暂未接入'), findsOneWidget);
+      expect(find.text('讨论话题暂不可读取'), findsOneWidget);
       expect(find.textContaining('你没有权限操作'), findsOneWidget);
 
       // 全程不触发整页刷新
