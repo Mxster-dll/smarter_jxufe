@@ -2336,10 +2336,19 @@ class _FakeRepository implements ChaoxingRepository {
   int courseMaterialCalls = 0;
 
   @override
-  Future<ChaoxingCourseMaterial> courseMaterial(ChaoxingCourse course) async {
+  Future<ChaoxingCourseMaterial> courseMaterial(ChaoxingCourse course, {
+    ChaoxingCourseMaterial? current,
+    ChaoxingMaterialRow? folder,
+  }) async {
     courseMaterialCalls++;
     return ChaoxingCourseMaterial(courseId: course.courseId);
   }
+
+  @override
+  Future<ChaoxingAttachmentFile> downloadCourseMaterial(ChaoxingCourse course, {
+    required ChaoxingCourseMaterial material,
+    required ChaoxingMaterialRow row,
+  }) async => throw UnimplementedError();
 
   /// 课程页「学习记录」（1~2 请求/课）。
   int courseStudyCalls = 0;

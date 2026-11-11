@@ -131,6 +131,10 @@ class ChaoxingEndpoints {
   /// 课程页的**资料清单**（HTML 表格）；`?courseid=&clazzid=&cpi=&ut=s`。
   static const String moocMaterialPath = '/mooc2-ans/coursedata/stu-datalist';
 
+  /// 课程资料下载（仅行`isdown=1`时开放，需dataId/classId/cpi/courseId/ut）。
+  static const String materialDownloadHost = 'mooc1.chaoxing.com';
+  static const String materialDownloadPath = '/coursedata/downloadData';
+
   /// 课程页的**学习记录**（HTML；**stat2 域**）。
   ///
   /// 页面请求按壳参数带 `courseid/clazzid/cpi/ut/t/stuenc`；页面返回`contextPath/pEnc`。

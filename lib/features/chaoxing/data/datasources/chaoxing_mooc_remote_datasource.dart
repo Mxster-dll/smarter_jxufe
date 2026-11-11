@@ -325,21 +325,79 @@ class ChaoxingMoocRemoteDataSource {
   /// ⚠ 只读：页面里的「移动 / 删除」（`popMove*`）对应的接口**永不调用**。
   Future<ChaoxingCourseMaterial> courseMaterial(
     ChaoxingSession session,
-    ChaoxingCourse course,
-  ) async {
+    ChaoxingCourse course, {
+    ChaoxingCourseMaterial? current,
+    ChaoxingMaterialRow? folder,
+  }) async {
+    if ((current == null) != (folder == null) ||
+        (folder != null && (!folder.isFolder || folder.dataId.isEmpty))) {
+      throw ChaoxingPageException('资料目录参数无效');
+    }
+    final uri = folder == null
+        ? Uri.https(ChaoxingEndpoints.mooc2AnsHost,
+            ChaoxingEndpoints.moocMaterialPath, {
+            'courseid': course.courseId,
+            'clazzid': course.classId,
+            'cpi': course.cpi,
+            'ut': 's',
+          })
+        : Uri.https(ChaoxingEndpoints.mooc2AnsHost,
+            ChaoxingEndpoints.moocMaterialPath, {
+            'courseid': course.courseId,
+            'dataName': folder.name,
+            'dataId': folder.dataId,
+            'type': '1',
+            'parent': current!.parentIds.join(','),
+            'flag': '0',
+            'clazzid': course.classId,
+            'enc': current.enc,
+            'ut': 's',
+            'cpi': course.cpi,
+            't': current.timeToken,
+            'microTopicId': current.microTopicId,
+          });
     final response = await _http.get(
-      'https://${ChaoxingEndpoints.mooc2AnsHost}'
-      '${ChaoxingEndpoints.moocMaterialPath}'
-      '?courseid=${course.courseId}&clazzid=${course.classId}'
-      '&cpi=${course.cpi}&ut=s',
+      uri.toString(),
       jar: session.jar,
-      referer: 'https://${ChaoxingEndpoints.mooc2AnsHost}/mooc2-ans/mycourse/stu',
+      referer: current?.pageUrl.isNotEmpty == true
+          ? current!.pageUrl
+          : 'https://${ChaoxingEndpoints.mooc2AnsHost}/mooc2-ans/mycourse/stu',
       followRedirects: true,
       throttle: true,
     );
     final body = _body(response);
     ChaoxingHttpClient.ensureUsable(response, body);
-    return parseChaoxingCourseMaterial(body, courseId: course.courseId);
+    return parseChaoxingCourseMaterial(
+      body, courseId: course.courseId, pageUrl: response.realUri.toString());
+  }
+
+  Future<ChaoxingAttachmentFile> downloadCourseMaterial(
+    ChaoxingSession session, {
+    required ChaoxingCourse course,
+    required ChaoxingCourseMaterial material,
+    required ChaoxingMaterialRow row,
+  }) async {
+    if (!row.canDownload) {
+      throw ChaoxingPageException('该课程资料不允许下载或缺少资料标识');
+    }
+    final uri = Uri.https(ChaoxingEndpoints.materialDownloadHost,
+        ChaoxingEndpoints.materialDownloadPath, {
+      'dataId': row.dataId,
+      'classId': course.classId,
+      'cpi': course.cpi,
+      'courseId': course.courseId,
+      'ut': 's',
+    });
+    final referer = material.pageUrl.isNotEmpty
+        ? material.pageUrl
+        : 'https://${ChaoxingEndpoints.mooc2AnsHost}${ChaoxingEndpoints.moocMaterialPath}';
+    return await ChaoxingAttachmentDownloader(_http).download(
+      session: session,
+      url: uri.toString(),
+      fileName: row.name,
+      referer: referer,
+      allowTrustedChaoxingCookie: true,
+    );
   }
 
   /// 课程页的**章节与任务点进度**（**1 个请求**，HTML，服务端渲染）。

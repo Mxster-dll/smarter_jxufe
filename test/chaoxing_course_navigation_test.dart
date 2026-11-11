@@ -40,6 +40,7 @@ class _Reads {
   int study = 0;
   int paper = 0;
   ChaoxingCourseStudy? studyData;
+  ChaoxingCourseMaterial? materialData;
   int get courseReads => chapters + materials + study;
 }
 
@@ -57,7 +58,7 @@ Future<void> _mount(WidgetTester tester, _Controller controller, _Reads reads,
       reads.chapters++; return const ChaoxingCourseProgress();
     }),
     chaoxingCourseMaterialProvider.overrideWith((ref, key) async {
-      reads.materials++; return const ChaoxingCourseMaterial();
+      reads.materials++; return reads.materialData ?? const ChaoxingCourseMaterial();
     }),
     chaoxingCourseStudyProvider.overrideWith((ref, key) async {
       reads.study++; return reads.studyData ?? const ChaoxingCourseStudy();
@@ -199,6 +200,33 @@ void main() {
     expect(find.text('7 个'), findsOneWidget);
     expect(find.text('已完成任务点'), findsOneWidget);
     expect(find.text('学习记录页里没有可解析的统计卡。'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('课程资料行显示按权限启用的下载和资料夹入口', (tester) async {
+    final reads = _Reads()..materialData = const ChaoxingCourseMaterial(rows: [
+      ChaoxingMaterialRow(name: '讲义.pdf', size: '1 MB', dataId: 'file-1',
+        type: 'pdf', downloadAllowed: true),
+      ChaoxingMaterialRow(name: '受限.pdf', dataId: 'file-2', type: 'pdf'),
+      ChaoxingMaterialRow(name: '课件', dataId: 'folder-1', type: 'afolder'),
+    ]);
+    await _mount(tester, _controller(), reads, width: 320, scale: 2);
+    await tester.tap(_mainRow);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('资料').first);
+    await tester.tap(find.text('资料').first);
+    await tester.pumpAndSettle();
+    expect(reads.materials, 1);
+    await tester.ensureVisible(find.byTooltip('下载 讲义.pdf'));
+    expect(find.text('讲义.pdf'), findsOneWidget);
+    expect(find.text('课件'), findsOneWidget);
+    expect(find.byTooltip('下载 讲义.pdf'), findsOneWidget);
+    expect(find.byTooltip('该资料不可下载'), findsOneWidget);
+    final downloadButton = find.ancestor(of: find.byTooltip('下载 讲义.pdf'), matching: find.byType(IconButton));
+    final blockedButton = find.ancestor(of: find.byTooltip('该资料不可下载'), matching: find.byType(IconButton));
+    expect(tester.widget<IconButton>(downloadButton.first).onPressed, isNotNull);
+    expect(tester.widget<IconButton>(blockedButton.first).onPressed, isNull);
+    expect(find.byTooltip('打开资料夹'), findsOneWidget);
+    expect(find.textContaining('文件本体要回学习通下载'), findsNothing);
     expect(tester.takeException(), isNull);
   });
   testWidgets('章节和学习记录课程入口都在320窄屏/2倍字号仍能到达', (tester) async {

@@ -22,15 +22,22 @@ class ChaoxingAttachmentDownloader {
     required String url,
     required String fileName,
     required String referer,
+    bool allowTrustedChaoxingCookie = false,
   }) async {
     var uri = _trustedUri(url);
-    final refererHost = Uri.tryParse(referer)?.host;
+    final refererUri = Uri.tryParse(referer);
+    final refererHost = refererUri?.host;
+    bool sendSession(Uri target) => target.host == refererHost ||
+        (allowTrustedChaoxingCookie &&
+            refererHost != null &&
+            target.host.endsWith('.chaoxing.com') &&
+            refererHost.endsWith('.chaoxing.com'));
     Response<dynamic>? response;
     for (var hop = 0; hop <= ChaoxingHttpClient.maxRedirectHops; hop++) {
       response = await _http.get(
         uri.toString(),
-        jar: uri.host == refererHost ? session.jar : null,
-        referer: uri.host == refererHost ? referer : null,
+        jar: sendSession(uri) ? session.jar : null,
+        referer: uri == Uri.parse(url) && sendSession(uri) ? referer : null,
         followRedirects: false,
         throttle: true,
         responseType: ResponseType.stream,

@@ -286,10 +286,21 @@ class ChaoxingRepository {
   /// **按需**取一门课的**资料清单**（用户打开课程页的「资料」分类才走这条；2026-10-17 加）。
   ///
   /// 成本 = **1 个请求**（`/mooc2-ans/coursedata/stu-datalist`，HTML）。不进刷新链；只读。
-  Future<ChaoxingCourseMaterial> courseMaterial(ChaoxingCourse course) =>
-      _readWithChallengeAccounting(
-        (session) => _mooc.courseMaterial(session, course),
-      );
+  Future<ChaoxingCourseMaterial> courseMaterial(
+    ChaoxingCourse course, {
+    ChaoxingCourseMaterial? current,
+    ChaoxingMaterialRow? folder,
+  }) => _readWithChallengeAccounting(
+    (session) => _mooc.courseMaterial(session, course,
+      current: current, folder: folder),
+  );
+
+  Future<ChaoxingAttachmentFile> downloadCourseMaterial(
+    ChaoxingCourse course, {
+    required ChaoxingCourseMaterial material,
+    required ChaoxingMaterialRow row,
+  }) => _readWithChallengeAccounting((session) => _mooc.downloadCourseMaterial(
+    session, course: course, material: material, row: row));
 
   /// **按需**取一门课的**章节与任务点进度**（用户点开课程页才走这条；2026-10-17 加）。
   ///

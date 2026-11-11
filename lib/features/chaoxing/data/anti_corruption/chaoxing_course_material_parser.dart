@@ -49,6 +49,9 @@ class ChaoxingMaterialRow {
     this.creator = '',
     this.time = '',
     this.iconUrl = '',
+    this.dataId = '',
+    this.type = '',
+    this.downloadAllowed = false,
   });
 
   /// 文件名（`a.rename_title`）。
@@ -66,6 +69,18 @@ class ChaoxingMaterialRow {
   /// 文件类型图标（`li.dataBody_file img[src]`，只留档，界面按扩展名自己给图标）。
   final String iconUrl;
 
+  /// 资料行的站方数据ID（下载和目录打开使用）。
+  final String dataId;
+
+  /// 站方资料类型；`afolder`为资料夹。
+  final String type;
+
+  /// 资料行`isdown=1`时站方允许下载。
+  final bool downloadAllowed;
+
+  bool get isFolder => type == 'afolder';
+  bool get canDownload => !isFolder && downloadAllowed && dataId.isNotEmpty;
+
   bool get hasData => name.isNotEmpty;
 
   /// 扩展名（小写，不含点）；认不出为空串。
@@ -82,6 +97,11 @@ class ChaoxingCourseMaterial {
     this.courseId = '',
     this.rows = const [],
     this.folderName = '',
+    this.enc = '',
+    this.timeToken = '0',
+    this.microTopicId = '0',
+    this.parentIds = const [],
+    this.pageUrl = '',
   });
 
   final String courseId;
@@ -91,6 +111,12 @@ class ChaoxingCourseMaterial {
 
   /// 当前目录名（页面上有面包屑时才认得出；认不出空串）。
   final String folderName;
+
+  final String enc;
+  final String timeToken;
+  final String microTopicId;
+  final List<String> parentIds;
+  final String pageUrl;
 
   int get count => rows.length;
 
@@ -114,6 +140,7 @@ class ChaoxingCourseMaterial {
 ChaoxingCourseMaterial parseChaoxingCourseMaterial(
   String html, {
   String courseId = '',
+  String pageUrl = '',
 }) {
   if (html.trim().isEmpty) {
     return ChaoxingCourseMaterial(courseId: courseId);
@@ -144,15 +171,27 @@ ChaoxingCourseMaterial parseChaoxingCourseMaterial(
         creator: _text(scope.querySelector('.dataBody_creater_stu')),
         time: _text(scope.querySelector('.dataBody_time_stu')),
         iconUrl: scope.querySelector('.dataBody_file img')?.attributes['src']?.trim() ?? '',
+        dataId: scope.attributes['id']?.trim() ?? '',
+        type: scope.attributes['type']?.trim() ?? '',
+        downloadAllowed: scope.attributes['isdown'] == '1',
       ),
     );
   }
 
   final crumb = _text(doc.querySelector('.crumbs, .breadcrumb, #folderName'));
+  String hidden(String id, [String fallback = '']) =>
+      doc.querySelector('#$id')?.attributes['value']?.trim() ?? fallback;
+  final parentIds = hidden('parent').split(',').map((v) => v.trim())
+      .where((v) => v.isNotEmpty).toList();
   return ChaoxingCourseMaterial(
     courseId: courseId,
     rows: rows,
     folderName: crumb,
+    enc: hidden('enc'),
+    timeToken: hidden('t', '0'),
+    microTopicId: hidden('microTopicId', '0'),
+    parentIds: parentIds,
+    pageUrl: pageUrl,
   );
 }
 

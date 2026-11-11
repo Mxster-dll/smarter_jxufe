@@ -808,7 +808,7 @@ void main() {
       await tester.tap(find.text('资料'));
       await tester.pumpAndSettle();
       expect(find.text('第一章 课件.pdf'), findsOneWidget);
-      expect(find.textContaining('移动 / 删除'), findsOneWidget);
+      expect(find.textContaining('不会移动或删除'), findsOneWidget);
 
       // 切到「学习记录」：显示统计卡（真值口径）
       await tester.tap(find.text('学习记录'));
