@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/core/navigation/bottom_nav_claim.dart';
-import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/ims/data/ims_exception.dart';
 import 'package:smarter_jxufe/design/settings_section.dart';
@@ -59,8 +58,12 @@ class ScheduleScreen extends ConsumerStatefulWidget {
 
 class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
   List<ScheduleEntry>? _entries;
+  RescheduleTerm? _entriesTerm;
   String? _error;
   bool _isLoading = true;
+  bool _isRefreshing = false;
+  bool _refreshFailed = false;
+  int _loadRequest = 0;
   bool _isHorizontal = false;
 
   /// 正在查看的学年 / 学期。
@@ -315,35 +318,44 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
   }
 
   Future<void> _loadData() async {
+    final term = _term;
+    final request = ++_loadRequest;
+    final hasTermCache = _entries != null && _entriesTerm == term;
     setState(() {
-      _isLoading = true;
+      _isLoading = !hasTermCache;
+      _isRefreshing = hasTermCache;
+      _refreshFailed = false;
       _error = null;
     });
 
     try {
       if (_serialNo.isEmpty) throw ImsApiException('未获取到学籍信息');
 
-      // 调课记录：纯本地，先load（失败也不该拦住课表）
-      await _rescheduleStore.ensureLoaded(_term);
-      if (!mounted) return;
-      setState(() => _reschedules = _rescheduleStore.recordsOf(_term));
+      await _rescheduleStore.ensureLoaded(term);
+      if (!mounted || request != _loadRequest) return;
+      setState(() => _reschedules = _rescheduleStore.recordsOf(term));
 
       final repository = await ref.read(scheduleRepositoryProvider.future);
       final data = await repository.getSchedule(
-        year: _selectedYear.toString(),
-        semester: _selectedSemester,
+        year: term.year,
+        semester: term.semester,
         studentId: _serialNo,
       );
-      if (!mounted) return;
+      if (!mounted || request != _loadRequest) return;
       setState(() {
         _entries = data;
+        _entriesTerm = term;
         _isLoading = false;
+        _isRefreshing = false;
+        _refreshFailed = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || request != _loadRequest) return;
       setState(() {
-        _error = e.toString();
         _isLoading = false;
+        _isRefreshing = false;
+        _refreshFailed = hasTermCache;
+        _error = hasTermCache ? null : e.toString();
       });
     }
   }
@@ -448,6 +460,22 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
           _buildFilters(context),
           const SizedBox(height: 8),
         ],
+        if (_isRefreshing)
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 12),
+            child: AppRefreshIndicator(),
+          ),
+        if (_refreshFailed)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: AppRefreshIndicator(
+                message: '刷新失败，仍显示已加载课表',
+                active: false,
+              ),
+            ),
+          ),
         // 正文（课表网格）让开底部系统导航栏：课表恒适应高度，被导航栏盖住的
         // 那一截会让最后一节 / 最后一天看不见（见 `ScheduleBodyArea`）。
         // 只包正文、不包上面的筛选栏（它在顶部，与导航栏无关）。
@@ -709,31 +737,19 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
   void _toggleView() => setState(() => _isHorizontal = !_isHorizontal);
 
   Widget _buildBody(bool horizontal, ScheduleCalendarContext calendar) {
-    if (_isLoading) {
+    final hasSelectedTermData = _entries != null && _entriesTerm == _term;
+    if (!hasSelectedTermData && _isLoading) {
       return const AppLoadingState();
     }
-    if (_error != null) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.error_outline,
-              size: 48,
-              color: AppColors.critical(context),
-            ),
-            const SizedBox(height: 16),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Text('加载失败: $_error', textAlign: TextAlign.center),
-            ),
-            const SizedBox(height: 16),
-            ElevatedButton(onPressed: _loadData, child: const Text('重试')),
-          ],
-        ),
+    if (!hasSelectedTermData && _error != null) {
+      return AppErrorState(
+        title: '课表加载失败',
+        error: _error!,
+        retryIcon: false,
+        onRetry: _loadData,
       );
     }
-    if (_entries == null || _entries!.isEmpty) {
+    if (!hasSelectedTermData || _entries!.isEmpty) {
       // 尚未开学的学期（开学前第 0 周 / 假期里看下一学期）课表为空是正常的
       final pending = _termNotStarted;
       return Center(
