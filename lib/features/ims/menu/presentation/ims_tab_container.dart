@@ -8,6 +8,7 @@ import 'package:smarter_jxufe/features/ims/student_info/presentation/student_inf
 import 'package:smarter_jxufe/features/ims/grades/presentation/grades_screen.dart';
 import 'package:smarter_jxufe/features/ims/grades/presentation/grades_viewmodel.dart';
 import 'package:smarter_jxufe/features/ims/graduation_requirements/presentation/graduation_requirements_screen.dart';
+import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/design/settings_section.dart';
 
@@ -75,19 +76,15 @@ class _ImsTabContainerState extends ConsumerState<ImsTabContainer> {
       const SizedBox(width: 8),
       Builder(
         builder: (context) {
-          final params = ref.read(gradesViewModelProvider).params;
+          final params = ref.watch(gradesViewModelProvider).params;
           final isLoading = ref.watch(gradesProvider(params)).isLoading;
           return Padding(
             padding: const EdgeInsets.only(right: 12),
             child: IconButton(
               icon: isLoading
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
+                  ? const AppLoadingPulse(size: 20)
                   : const Icon(Icons.refresh),
-              tooltip: '',
+              tooltip: isLoading ? '正在更新…' : '刷新成绩',
               onPressed: isLoading
                   ? null
                   : () {
