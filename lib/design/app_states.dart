@@ -1,35 +1,15 @@
-/// 三态组件（加载 / 空 / 错误）的**唯一实现** —— 2026-09-20 立（架构审查 ⑤）。
+/// 三态组件（加载 / 空 / 错误）的唯一实现。
 ///
-/// 由来：审计实测「横向没有地基」的具体表现之一 —— `lib/presentation` 下
-/// **39 个文件**各自手写一遍 `Text('重试')` 的错误块，加载态是 107 处裸
-/// `CircularProgressIndicator`、空态是「`暂无…` 文案 + 自己拼的 `Center`」。
-/// 于是同一个 App 里：
-///
-/// - 错误文案有的剥了 `Exception: ` 前缀、有的没剥（`'$e'` 直接把英文类名印给用户）；
-/// - 重试按钮一会儿 `ElevatedButton` / 一会儿 `FilledButton.tonal` / 一会儿 `TextButton`；
-/// - 图标有 48 的、有 32 的、还有干脆不画的。
-///
-/// 三件套的**契约**：
-///
-/// | 组件 | 管什么 | 不管什么 |
-/// |---|---|---|
-/// | `AppLoadingState` | 转圈 + 一句「正在做什么」 | 骨架屏（各页差异太大，不做） |
-/// | `AppErrorState` | 图标 + 标题 + **异常 → 人话**（走 `friendlyErrorText`）+ 重试 | 具体错误分类（`error` 原样收下） |
-/// | `AppEmptyState` | 图标（可选）+ 灰字一句 + 可选操作按钮 | 空态的业务分支（调用方自己判 `isEmpty`） |
-///
-/// ⚠ 三个都**自带 `Center` + `Padding`**，直接塞进 `AsyncValue.when` 的
-/// `loading:` / `error:` 分支即可；要放进 `ListView` 时把 `compact: true` 打开
-/// （图标 32、间距收紧），别自己再包一层。
-///
-/// ⚠ **不要**在这里 import riverpod —— 设计层保持「只认 flutter」，需要
-/// `AsyncValue` 糖的调用方自己在页面里写 `when`（页面本来就知道刷哪个 provider）。
+/// 页面壳、筛选与已有内容先显示；[AppLoadingState] 只占待加载区域。
+/// 缓存刷新时保留正文，在区域旁显示 [AppRefreshIndicator]。
+/// 设计层不依赖 Riverpod，数据归属与首次/刷新状态由调用方判断。
 library;
 
 import 'package:flutter/material.dart';
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 
-/// 加载中：转圈 + 可选的一句说明（「首次取数要把当下学期的课逐门扫一遍」这种）。
+/// 首次加载的区域骨架；紧凑档用于卡片与列表中的一个区块。
 class AppLoadingState extends StatelessWidget {
   const AppLoadingState({
     super.key,
@@ -38,43 +18,229 @@ class AppLoadingState extends StatelessWidget {
     this.padding = const EdgeInsets.all(24),
   });
 
-  /// 可选说明。**别写「加载中…」**（转圈已经在说这件事）—— 写就写清在等什么。
   final String? message;
-
-  /// 紧凑档（放进列表 / 卡片里用）：转圈小一号、间距收紧。
   final bool compact;
-
   final EdgeInsetsGeometry padding;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: padding,
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              width: compact ? 20 : 28,
-              height: compact ? 20 : 28,
-              child: const CircularProgressIndicator(strokeWidth: 2.6),
-            ),
-            if (message != null) ...[
-              SizedBox(height: compact ? 10 : 14),
-              Text(
-                message!,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: AppColors.textMuted(context),
-                  fontSize: compact ? 12.5 : 13.5,
-                ),
+    return Semantics(
+      label: message ?? '正在加载内容',
+      liveRegion: true,
+      child: ExcludeSemantics(
+        child: Padding(
+          padding: padding,
+          child: Align(
+            alignment: Alignment.topCenter,
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: compact ? 56 : 168,
+                      child: _LoadingVisual(skeleton: true, compact: compact),
+                    ),
+                  ),
+                  if (message != null) ...[
+                    SizedBox(height: compact ? 10 : 14),
+                    Text(
+                      message!,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: AppColors.textMuted(context),
+                        fontSize: compact ? 12.5 : 13.5,
+                      ),
+                    ),
+                  ],
+                ],
               ),
-            ],
-          ],
+            ),
+          ),
         ),
       ),
     );
   }
+}
+
+/// 轻量流光，用于已有内容旁或狭小区域，不拦截交互。
+class AppLoadingPulse extends StatelessWidget {
+  const AppLoadingPulse({super.key, this.size = 24});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: size,
+    height: size,
+    child: const _LoadingVisual(skeleton: false),
+  );
+}
+
+/// 缓存更新提示；应与原内容同时显示，不覆盖也不淡化正文。
+class AppRefreshIndicator extends StatelessWidget {
+  const AppRefreshIndicator({
+    super.key,
+    this.message = '正在更新…',
+    this.active = true,
+  });
+
+  final String message;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: message,
+    liveRegion: true,
+    child: ExcludeSemantics(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (active)
+            const AppLoadingPulse(size: 18)
+          else
+            Icon(Icons.cloud_off_outlined,
+                size: 18, color: AppColors.textMuted(context)),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              message,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: AppColors.textMuted(context),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _LoadingVisual extends StatefulWidget {
+  const _LoadingVisual({required this.skeleton, this.compact = false});
+
+  final bool skeleton;
+  final bool compact;
+
+  @override
+  State<_LoadingVisual> createState() => _LoadingVisualState();
+}
+
+class _LoadingVisualState extends State<_LoadingVisual>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _motion = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1600),
+  );
+  bool _animate = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _animate = !MediaQuery.disableAnimationsOf(context) && TickerMode.of(context);
+    if (_animate) {
+      if (!_motion.isAnimating) _motion.repeat();
+    } else {
+      _motion.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _motion.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return RepaintBoundary(
+      child: CustomPaint(
+        painter: _LoadingPainter(
+          motion: _motion,
+          animate: _animate,
+          skeleton: widget.skeleton,
+          compact: widget.compact,
+          base: scheme.surfaceContainerHighest,
+          highlight: scheme.surface,
+          accent: scheme.primary,
+        ),
+      ),
+    );
+  }
+}
+
+class _LoadingPainter extends CustomPainter {
+  _LoadingPainter({
+    required this.motion,
+    required this.animate,
+    required this.skeleton,
+    required this.compact,
+    required this.base,
+    required this.highlight,
+    required this.accent,
+  }) : super(repaint: motion);
+
+  final Animation<double> motion;
+  final bool animate;
+  final bool skeleton;
+  final bool compact;
+  final Color base;
+  final Color highlight;
+  final Color accent;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final paint = Paint()..color = skeleton ? base : accent.withValues(alpha: .24);
+    if (animate) {
+      final x = motion.value * 3 - 1.5;
+      paint.shader = LinearGradient(
+        begin: Alignment(x - 1, 0),
+        end: Alignment(x + 1, 0),
+        colors: skeleton
+            ? [base, highlight, base]
+            : [accent.withValues(alpha: .24), accent, accent.withValues(alpha: .24)],
+        stops: const [0, .5, 1],
+      ).createShader(Offset.zero & size);
+    }
+    void bar(double x, double y, double width, double height) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, y, width, height),
+          Radius.circular(height / 3),
+        ),
+        paint,
+      );
+    }
+    if (!skeleton) {
+      bar(0, (size.height - 4) / 2, size.width, 4);
+      return;
+    }
+    final rowHeight = compact ? size.height : size.height / 3;
+    for (var i = 0; i < (compact ? 1 : 3); i++) {
+      final y = rowHeight * i;
+      final iconSize = (rowHeight * .64).clamp(0.0, size.width * .25);
+      bar(0, y + rowHeight * .1, iconSize, iconSize);
+      final textX = (iconSize + 12).clamp(0.0, size.width);
+      final available = size.width - textX;
+      bar(textX, y + rowHeight * .16,
+          available * (i.isEven ? .62 : .48), rowHeight * .18);
+      bar(textX, y + rowHeight * .52, available * .9, rowHeight * .125);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LoadingPainter oldDelegate) =>
+      oldDelegate.animate != animate ||
+      oldDelegate.skeleton != skeleton ||
+      oldDelegate.compact != compact ||
+      oldDelegate.base != base ||
+      oldDelegate.highlight != highlight ||
+      oldDelegate.accent != accent;
 }
 
 /// 出错：图标 + 可选标题 + **人话文案** + 可选重试。

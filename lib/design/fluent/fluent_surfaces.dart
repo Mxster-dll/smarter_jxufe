@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:smarter_jxufe/design/app_states.dart';
 
 import 'fluent_tokens.dart';
 
@@ -239,36 +240,14 @@ class FluentInfoBar extends StatelessWidget {
   }
 }
 
-/// 全页加载态：Fluent ProgressRing + 说明文字。
+/// Fluent 数据区域加载态，复用统一骨架与无障碍动效策略。
 class FluentLoading extends StatelessWidget {
   const FluentLoading({super.key, this.message});
 
   final String? message;
 
   @override
-  Widget build(BuildContext context) {
-    final p = fluent(context);
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            width: 28,
-            height: 28,
-            child: CircularProgressIndicator(strokeWidth: 2.5, color: p.accent),
-          ),
-          if (message != null) ...[
-            const SizedBox(height: FluentSpacing.lg),
-            Text(
-              message!,
-              textAlign: TextAlign.center,
-              style: FluentType.caption.copyWith(color: p.textSecondary),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => AppLoadingState(message: message);
 }
 
 /// Fluent 指标卡：顶部标签 + 关键数字（40/600）+ 单位 + 说明 + 自定义页脚。

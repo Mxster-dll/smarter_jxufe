@@ -292,7 +292,9 @@ void main() {
 
       expect(find.text('智慧江财'), findsOneWidget);
       expect(find.text('正在把统一认证登录态交给内嵌浏览器…'), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.bySemanticsLabel('正在把统一认证登录态交给内嵌浏览器…'),
+          findsOneWidget);
       expect(seen, isEmpty, reason: '还没解析出请求就不该建内嵌页');
 
       completer.complete(
