@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/core/navigation/bottom_nav_claim.dart';
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/design/section_title.dart';
 import 'package:uuid/uuid.dart';
 
@@ -36,6 +37,8 @@ class MaterialsScreen extends ConsumerStatefulWidget {
 }
 
 class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
+  String? _loadedMaterialsAccount;
+
   // ---------- 主体 ----------
   @override
   Widget build(BuildContext context) {
@@ -43,7 +46,18 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
     return BottomNavClaim(
       id: 'materials',
       child: Scaffold(
-        appBar: paneAppBar(context, title: const Text('材料库'), centerTitle: false),
+        appBar: paneAppBar(
+          context,
+          title: const Text('材料库'),
+          centerTitle: false,
+          actions: [
+            IconButton(
+              tooltip: '刷新材料',
+              onPressed: () => _refreshMaterials(),
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
+        ),
         floatingActionButton: FloatingActionButton.extended(
           onPressed: _addMaterial,
           icon: const Icon(Icons.add),
@@ -55,74 +69,92 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
   }
 
   Widget _buildBody(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final account = ref.watch(currentAccountProvider);
     final matsAsync = ref.watch(zcMaterialsProvider);
-    return matsAsync.when(
-      loading: () => const AppLoadingState(),
-      error: (e, _) => AppErrorState(
-        title: '材料加载失败',
-        error: e,
-        retryIcon: false,
-        onRetry: () => ref.invalidate(zcMaterialsProvider),
-      ),
-      data: (all) {
-        // 材料**不分学年**（用户 2026-09-17：「所有的材料本身不分学年，只手动填入
-        // 时间」）→ 全部材料一屏，不再按学年过滤/切换；综测侧也全量计入。
-        final mats = all;
-        if (mats.isEmpty) {
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(24, 12, 24, 120),
-            children: [
-              const SizedBox(height: 36),
-              Icon(Icons.folder_open, size: 56, color: scheme.outlineVariant),
-              const SizedBox(height: 16),
-              const Text(
-                '还没有证明材料',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                '竞赛证书、奖状、评优证明等按类型录入留档，综合测评会自动读取计分，可附加证书照片作证明。\n材料不分学年，填好发生时间即可；综测会把全部材料计入。',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: scheme.outline,
-                  height: 1.6,
-                ),
-              ),
-            ],
-          );
-        }
-        // 分组口径 = **二级分类**（材料类型：学科竞赛获奖 / 论文 · 专利 / 外语水平…），
-        // 不再按综测的「五育」分（用户 2026-09-18：「我希望材料库条目显示不要按综测
-        // 分类，而是直接按二级分类分类，比如学科竞赛这样的」）。分组与组内排序的
-        // 唯一实现 = `groupMaterialsByType`（lib/features/materials/domain/
-        // material_grouping.dart），页面不再自己按 dim 分一遍。
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
-          children: [
-            for (final group in groupMaterialsByType(mats))
-              ..._materialSection(context, group),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 10, 4, 4),
-              child: Text(
-                '提示：证明材料仅在本档案中维护，不区分学年；综合测评会读取全部材料计分，'
-                '分值口径与测评页计分明细一致。\n'
-                '这里的竞赛获奖 / 专利 / 荣誉 / 论文会自动带入「推免成绩」与'
-                '「竞赛奖励」的加分项（改这里，那两页当场跟着变）。',
-                key: const Key('materialsAutoFillHint'),
-                style: TextStyle(
-                  fontSize: 11,
-                  color: scheme.outline,
-                  height: 1.5,
-                ),
-              ),
-            ),
-          ],
-        );
-      },
+    if (matsAsync is AsyncData<List<ZcMaterial>>) {
+      _loadedMaterialsAccount = account;
+    }
+    final hasOwnedCache =
+        matsAsync.hasValue && _loadedMaterialsAccount == account;
+    return Column(
+      children: [
+        if (matsAsync.isRefreshing && hasOwnedCache)
+          const AppRefreshIndicator()
+        else if (matsAsync.hasError && hasOwnedCache)
+          const AppRefreshIndicator(
+            message: '刷新失败，仍显示已加载材料',
+            active: false,
+          ),
+        Expanded(
+          child: matsAsync.when(
+            loading: () => hasOwnedCache
+                ? _buildMaterialsList(context, matsAsync.value!)
+                : const AppLoadingState(),
+            error: (e, _) => hasOwnedCache
+                ? _buildMaterialsList(context, matsAsync.value!)
+                : AppErrorState(
+                    title: '材料加载失败',
+                    error: e,
+                    retryIcon: false,
+                    onRetry: _refreshMaterials,
+                  ),
+            data: (all) => _buildMaterialsList(context, all),
+          ),
+        ),
+      ],
     );
+  }
+
+  Widget _buildMaterialsList(BuildContext context, List<ZcMaterial> mats) {
+    final scheme = Theme.of(context).colorScheme;
+    if (mats.isEmpty) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(24, 12, 24, 120),
+        children: [
+          const SizedBox(height: 36),
+          Icon(Icons.folder_open, size: 56, color: scheme.outlineVariant),
+          const SizedBox(height: 16),
+          const Text(
+            '还没有证明材料',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '竞赛证书、奖状、评优证明等按类型录入留档，综合测评会自动读取计分，可附加证书照片作证明。\n材料不分学年，填好发生时间即可；综测会把全部材料计入。',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12, color: scheme.outline, height: 1.6),
+          ),
+        ],
+      );
+    }
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
+      children: [
+        for (final group in groupMaterialsByType(mats))
+          ..._materialSection(context, group),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 10, 4, 4),
+          child: Text(
+            '提示：证明材料仅在本档案中维护，不区分学年；综合测评会读取全部材料计分，'
+            '分值口径与测评页计分明细一致。\n'
+            '这里的竞赛获奖 / 专利 / 荣誉 / 论文会自动带入「推免成绩」与'
+            '「竞赛奖励」的加分项（改这里，那两页当场跟着变）。',
+            key: const Key('materialsAutoFillHint'),
+            style: TextStyle(fontSize: 11, color: scheme.outline, height: 1.5),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _refreshMaterials() async {
+    ref.invalidate(zcMaterialsProvider);
+    try {
+      await ref.read(zcMaterialsProvider.future);
+    } catch (_) {}
   }
 
   /// 一个二级分类分组 = 一行节标题（3px 竖条 + 类型名 + 条数）+ 该类型的材料行。
