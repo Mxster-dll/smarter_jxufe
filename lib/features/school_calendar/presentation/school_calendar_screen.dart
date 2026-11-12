@@ -80,17 +80,51 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
       body: Column(
         children: [
           _buildTermSwitcher(context),
+          if (calendarAsync.isRefreshing || wxArrangements.isRefreshing)
+            const AppRefreshIndicator()
+          else if ((calendarAsync.hasError && calendarAsync.hasValue) ||
+              (wxArrangements.hasError && wxArrangements.hasValue))
+            const AppRefreshIndicator(
+              message: '刷新失败，仍显示已加载校历',
+              active: false,
+            ),
           Expanded(
             child: RefreshIndicator(
               onRefresh: () async {
-                ref.invalidate(schoolCalendarProvider(_term));
-                await ref.read(schoolCalendarProvider(_term).future);
+                final term = _term;
+                ref.invalidate(schoolCalendarProvider(term));
+                try {
+                  await ref.read(schoolCalendarProvider(term).future);
+                } catch (_) {
+                  return;
+                }
                 ref.invalidate(wxArrangementsProvider);
-                await ref.read(wxArrangementsProvider.future);
+                try {
+                  await ref.read(wxArrangementsProvider.future);
+                } catch (_) {}
               },
               child: calendarAsync.when(
                 loading: () => const AppLoadingState(),
-                error: (error, _) => _buildError(context, error),
+                error: (error, _) => calendarAsync.hasValue
+                    ? _buildCalendar(
+                        context,
+                        calendarAsync.value!,
+                        wxArrangements,
+                        guid,
+                        markIndex,
+                        prefs.badgeStyle,
+                      )
+                    : AppErrorState(
+                        title: '校历加载失败',
+                        error: error,
+                        onRetry: () async {
+                          final term = _term;
+                          ref.invalidate(schoolCalendarProvider(term));
+                          try {
+                            await ref.read(schoolCalendarProvider(term).future);
+                          } catch (_) {}
+                        },
+                      ),
                 data: (calendar) => _buildCalendar(
                   context,
                   calendar,
@@ -165,49 +199,6 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
             ],
           ),
         ],
-      ),
-    );
-  }
-
-  // ---------- 错误 / 空状态 ----------
-
-  Widget _buildError(BuildContext context, Object error) {
-    final textTheme = Theme.of(context).textTheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.error_outline,
-              size: 44,
-              color: AppColors.critical(context),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              '校历加载失败',
-              style: textTheme.titleMedium,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '$error',
-              style: textTheme.bodySmall,
-              textAlign: TextAlign.center,
-              maxLines: 4,
-              overflow: TextOverflow.ellipsis,
-            ),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: () {
-                ref.invalidate(schoolCalendarProvider(_term));
-              },
-              icon: const Icon(Icons.refresh),
-              label: const Text('重试'),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -519,7 +510,13 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
           ),
         ),
       ],
-      error: (e, _) => [Text('学期安排加载失败：$e', style: textTheme.bodySmall)],
+      error: (e, _) => wxArrangements.hasValue
+          ? _officialBody(
+              context,
+              AsyncData<List<WxSemesterArrangement>>(wxArrangements.value!),
+              guid,
+            )
+          : [Text('学期安排加载失败：$e', style: textTheme.bodySmall)],
       data: (all) {
         final arrangement = WxcalRepository.findByTerm(all, xn: _xn, xq: _xq);
         if (arrangement == null) {

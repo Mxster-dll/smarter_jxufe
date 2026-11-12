@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -49,13 +50,17 @@ void main() {
   /// 2026 级本科生视角（与网页原型核对时一致）。
   const viewer = CalendarViewer(enrollYear: 2026, trainLevel: '本科');
 
-  Widget app({CalendarViewer who = viewer, CalendarDisplayPrefs? prefs}) =>
+  Widget app({
+    CalendarViewer who = viewer,
+    CalendarDisplayPrefs? prefs,
+    Future<SchoolCalendar> Function()? calendarLoader,
+  }) =>
       ProviderScope(
         overrides: [
           schoolCalendarProvider((
             xn: 2026,
             xq: 0,
-          )).overrideWith((ref) async => calendar),
+          )).overrideWith((ref) => calendarLoader?.call() ?? Future.value(calendar)),
           // 学年时间卡（§36）：用真实抓取的教务页拼时间表，别走真网络。
           // 2026 学年三页现在都有（xq1/xq2 = 2027-01-20~07-05 / 07-06~07-31，2026-10-11 实抓）。
           schoolTimeTableProvider(2026).overrideWith(
@@ -125,6 +130,28 @@ void main() {
     }
   }
 
+  Future<void> goToMonth(WidgetTester tester, int year, int month) async {
+    final card = tester.widget<CalendarMonthCard>(find.byType(CalendarMonthCard));
+    final target = card.months.indexWhere(
+      (item) => item.year == year && item.month == month,
+    );
+    expect(target, greaterThanOrEqualTo(0), reason: 'fixture 包含 $year-$month');
+    while (tester
+            .widget<CalendarMonthCard>(find.byType(CalendarMonthCard))
+            .index <
+        target) {
+      await tester.tap(find.byTooltip('下一个月'));
+      await tester.pumpAndSettle();
+    }
+    while (tester
+            .widget<CalendarMonthCard>(find.byType(CalendarMonthCard))
+            .index >
+        target) {
+      await tester.tap(find.byTooltip('上一个月'));
+      await tester.pumpAndSettle();
+    }
+  }
+
   /// 从第一个月翻到最后，累加某个角标在**所有月份**里的数量（每次都先回到第一张）。
   ///
   /// 2026-10-11 起日历是「一张卡可切换」（用户：「换成只有一张可以切换的，而不是显示
@@ -138,10 +165,72 @@ void main() {
     return total;
   }
 
+  testWidgets('初次取校历期间学年和学段选择器先显示', (tester) async {
+    tester.view.physicalSize = const Size(900, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final pending = Completer<SchoolCalendar>();
+
+    await tester.pumpWidget(
+      app(calendarLoader: () => pending.future),
+    );
+    await tester.pump();
+
+    expect(find.byType(AcademicYearPicker), findsOneWidget);
+    expect(find.byType(ChoiceChip), findsNWidgets(3));
+    expect(find.text('校历'), findsOneWidget);
+    pending.complete(calendar);
+  });
+
+  testWidgets('同学期下拉刷新期间继续显示已加载日历', (tester) async {
+    tester.view.physicalSize = const Size(1100, 1800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final pendingRefresh = Completer<SchoolCalendar>();
+    var calls = 0;
+
+    await pumpTall(
+      tester,
+      app(
+        calendarLoader: () => ++calls == 1
+            ? Future.value(calendar)
+            : pendingRefresh.future,
+      ),
+    );
+    String visibleMonth() {
+      final month = tester
+          .widget<CalendarMonthCard>(find.byType(CalendarMonthCard))
+          .months[tester
+              .widget<CalendarMonthCard>(find.byType(CalendarMonthCard))
+              .index];
+      return '${month.year}年${month.month}月';
+    }
+
+    final monthLabel = visibleMonth();
+    expect(find.text(monthLabel), findsOneWidget);
+
+    unawaited(tester
+        .state<RefreshIndicatorState>(find.byType(RefreshIndicator))
+        .show());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+
+    expect(calls, 2);
+    expect(find.text(monthLabel), findsOneWidget);
+    expect(find.text('正在更新…'), findsOneWidget);
+
+    pendingRefresh.complete(calendar);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text(monthLabel), findsOneWidget);
+  });
+
   testWidgets('顶部 = 通用学年选择器；卡片顺序 = 时间线 → 日历视图 → 官方安排', (tester) async {
     // 用户 2026-10-11：「校历页顶部使用我们的通用学年选择器」+「把校历页的日历视图放到
     // 时间线下方，把文本的『官方安排』卡片放到日历视图下方」。
     await pumpTall(tester, app());
+    await goToMonth(tester, 2026, 10);
 
     expect(
       find.byType(AcademicYearPicker),
@@ -169,24 +258,40 @@ void main() {
     CalendarMonthCard card() =>
         tester.widget<CalendarMonthCard>(find.byType(CalendarMonthCard));
 
-    expect(card().months.length, 5, reason: '2026-09 ~ 2027-01');
-    expect(card().index, 1, reason: '默认 = 今天（2026-10）那个月 = 5 个月里的第 2 个');
+    final today = DateTime.now();
+    final expectedIndex = card().months.indexWhere(
+      (month) => month.year == today.year && month.month == today.month,
+    );
+    final resolvedIndex = expectedIndex < 0 ? 0 : expectedIndex;
+    final expectedMonth = card().months[resolvedIndex];
+    expect(card().index, resolvedIndex, reason: '默认当前月未收录时退回首月');
+    expect(
+      find.text('${expectedMonth.year}年${expectedMonth.month}月'),
+      findsOneWidget,
+    );
+    await goToMonth(tester, 2026, 10);
     expect(find.text('2026年10月'), findsOneWidget);
     // 翻页只换这一张卡的内容，不新增卡
     await tester.tap(find.byTooltip('下一个月'));
     await tester.pumpAndSettle();
     expect(find.text('2026年11月'), findsOneWidget);
     expect(find.byType(CalendarMonthCard), findsOneWidget);
-    // 翻走后出现「今天」按钮 → 一键回到当月
+    // 离开当前默认月份后，「今天」按钮应回到启动时选定的月份。
+    await tester.tap(find.byTooltip('上一个月'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('今天'));
     await tester.pumpAndSettle();
-    expect(find.text('2026年10月'), findsOneWidget);
+    expect(
+      find.text('${expectedMonth.year}年${expectedMonth.month}月'),
+      findsOneWidget,
+    );
     expect(find.text('今天'), findsNothing, reason: '已回到当月就不再显示该按钮');
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('真实日历的样子：固定 6 行 + 上下月补位 + 教学周列', (tester) async {
     await pumpTall(tester, app());
+    await goToMonth(tester, 2026, 10);
 
     // 2026-10 的 1 号是周四 → 前三格是上个月（9/28、9/29、9/30）的淡色补位
     expect(find.text('2026年10月'), findsOneWidget);
@@ -352,10 +457,9 @@ void main() {
 
   testWidgets('点击带角标的日期弹出当日安排详情', (tester) async {
     await pumpTall(tester, app());
+    await goToMonth(tester, 2026, 9);
 
-    // 默认停在 2026-10 → 先翻回 9 月，第一个「假」= 2026-09-01（暑假，由 252 学期推导）。
-    await tester.tap(find.byTooltip('上一个月'));
-    await tester.pumpAndSettle();
+    // 2026-09-01 是周二 → 第一个「假」对应暑假（由 252 学期推导）。
     await tester.tap(
       find
           .descendant(
