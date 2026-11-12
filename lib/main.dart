@@ -43,7 +43,7 @@ import 'package:smarter_jxufe/features/settings/data/bottom_nav_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/theme_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/window_bar_prefs.dart';
 import 'package:smarter_jxufe/features/settings/presentation/settings_screen.dart';
-import 'package:smarter_jxufe/features/splash/presentation/splash_screen.dart';
+import 'package:smarter_jxufe/features/splash/presentation/home_startup_scope.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 import 'package:smarter_jxufe/shared/services/notification_service.dart';
 
@@ -234,9 +234,7 @@ void main() async {
   // ── 外观偏好预热（深色模式适配，2026-09-16）──────────────────────────────
   // 必须在 `runApp` **之前**把用户选定的 ThemeMode 读出来，否则首帧会先按
   // 「跟随系统」画一次再跳到用户选择，深色用户会看到一次白闪。
-  // `HiveInitializer.init()` 已改成幂等（`_init ??= _run()`），SplashScreen 里那次
-  // 历史调用不会二次注册 adapter；这里整体 try/catch，任何失败都退回「跟随系统」，
-  // 绝不让存储问题挡住启动。
+  // 本地存储和外观预热失败退回默认外观，绝不等待网络认证再画主页。
   //
   // 窗口标题栏的两项偏好（三键风格 / 左右互换）同样要预热：标题栏是第一帧就画的
   // chrome，异步读盘会让它先按 Windows 风格 + 右侧三键画一次再跳一下。
@@ -404,7 +402,7 @@ class SmarterJxUFE extends ConsumerWidget {
           ),
         ),
       ),
-      home: const SplashScreen(),
+      home: const HomeStartupScope(child: HomeScreen()),
     );
   }
 }

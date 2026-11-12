@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
+import 'package:smarter_jxufe/features/splash/presentation/home_startup_provider.dart';
+import 'package:smarter_jxufe/features/splash/presentation/home_startup_scope.dart';
 
 import 'package:smarter_jxufe/features/alerts/data/alerts_sync.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_sync.dart';
@@ -54,6 +57,13 @@ class _HomeWidgetSyncScopeState extends ConsumerState<HomeWidgetSyncScope>
 
   Future<void> _sync({bool initial = false}) async {
     if (!mounted) return;
+    if (HomeStartupScope.isActive(context)) {
+      final startup = ref.read(homeStartupProvider);
+      if (startup.account == ref.read(currentAccountProvider) &&
+          startup.phase != HomeStartupPhase.ready) {
+        return;
+      }
+    }
     // 冷启动由小组件唤起时，先把目标页面推上去，再同步数据。
     if (initial) {
       await HomeWidgetLauncher.consumePendingRoute();
@@ -137,5 +147,14 @@ class _HomeWidgetSyncScopeState extends ConsumerState<HomeWidgetSyncScope>
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) {
+    ref.listen(homeStartupProvider, (previous, next) {
+      if (HomeStartupScope.isActive(context) &&
+          next.phase == HomeStartupPhase.ready &&
+          previous?.phase != HomeStartupPhase.ready) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _sync(initial: true));
+      }
+    });
+    return widget.child;
+  }
 }

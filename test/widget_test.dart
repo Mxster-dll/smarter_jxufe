@@ -6,6 +6,7 @@
 // （要 `ref.watch(themeModeStoreProvider)`），裸 `pumpWidget(const SmarterJxUFE())`
 // 会直接从「断言失败」变成 `StateError` 抛异常 —— 失败方式更隐蔽了。
 // 于是把这一例改成真正守契约的冒烟测试：**挂载 + 两套主题 + 默认跟随系统**。
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -14,7 +15,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
 import 'package:smarter_jxufe/design/app_theme.dart';
-import 'package:smarter_jxufe/features/splash/presentation/splash_screen.dart';
+import 'package:smarter_jxufe/features/auth/data/account_repository.dart';
+import 'package:smarter_jxufe/features/auth/data/providers/account_repository_provider.dart';
+import 'package:smarter_jxufe/features/home/presentation/home_screen.dart';
+import 'package:smarter_jxufe/features/splash/presentation/splash_flow_light_stage.dart';
 import 'package:smarter_jxufe/main.dart';
 
 import 'helpers/hive_test_helper.dart';
@@ -45,10 +49,13 @@ void main() {
   testWidgets('SmarterJxUFE 在 ProviderScope 里起得来，且挂的是 app_theme 的两套主题', (
     WidgetTester tester,
   ) async {
-    // 只泵一帧：`SplashScreen._checkAuth()` 会先 await 真实的 Hive I/O，
-    // 在测试的假异步区里那个 future 永远不会完成 → 也就不会排下 500ms 定时器，
-    // 不会在收尾时报「A Timer is still pending」。
-    await tester.pumpWidget(const ProviderScope(child: SmarterJxUFE()));
+    final pendingAccount = Completer<AccountRepository>();
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        accountRepositoryProvider.overrideWith((ref) => pendingAccount.future),
+      ],
+      child: const SmarterJxUFE(),
+    ));
 
     final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
     expect(app.theme, appLightTheme, reason: '浅色主题必须是 app_theme.dart 那一套');
@@ -57,7 +64,9 @@ void main() {
     expect(app.debugShowCheckedModeBanner, isFalse);
     expect(app.title, '智慧er江财');
 
-    // 首页 = 启动页。
-    expect(find.byType(SplashScreen), findsOneWidget);
+    expect(find.byType(HomeScreen), findsOneWidget);
+    expect(find.byType(SplashFlowLightStage), findsNothing);
+    expect(find.text('正在恢复账号与登录状态…'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

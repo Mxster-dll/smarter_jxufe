@@ -10,8 +10,13 @@ import 'package:smarter_jxufe/features/home/presentation/home_screen.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   final bool showBackButton;
+  final bool returnToCaller;
 
-  const LoginScreen({super.key, this.showBackButton = false});
+  const LoginScreen({
+    super.key,
+    this.showBackButton = false,
+    this.returnToCaller = false,
+  });
 
   @override
   ConsumerState<LoginScreen> createState() => _LoginScreenState();
@@ -33,6 +38,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
     ref.listen(loginViewModelProvider, (previous, next) {
       if (next.loginSuccess && !next.isLoading) {
+        if (widget.returnToCaller) {
+          Navigator.of(context).pop(true);
+          return;
+        }
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(builder: (_) => const HomeScreen()),

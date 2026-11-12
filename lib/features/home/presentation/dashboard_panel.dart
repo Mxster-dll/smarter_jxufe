@@ -1,6 +1,10 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
+import 'package:smarter_jxufe/design/app_states.dart';
+import 'package:smarter_jxufe/features/splash/presentation/home_startup_provider.dart';
+import 'package:smarter_jxufe/features/splash/presentation/home_startup_scope.dart';
 
 import 'package:smarter_jxufe/features/home/presentation/dashboard_metrics.dart';
 import 'package:smarter_jxufe/features/home/presentation/dashboard_today_courses.dart';
@@ -45,6 +49,21 @@ class DashboardPanel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (HomeStartupScope.isActive(context)) {
+      final startup = ref.watch(homeStartupProvider);
+      final account = ref.watch(currentAccountProvider);
+      if (startup.account == account) {
+        if (startup.phase == HomeStartupPhase.restoring) {
+          return const AppLoadingState(message: '正在恢复个人信息');
+        }
+        if (startup.phase != HomeStartupPhase.ready) {
+          return const AppEmptyState(
+            message: '登录后更新个人信息，校园百科、校历等功能可直接使用',
+            compact: true,
+          );
+        }
+      }
+    }
     // 用户 2026-09-18 裁定：去掉「数据一览」小标题；其他卡片在左、今日课程在右，
     // 窄屏上下堆叠。
     return LayoutBuilder(
