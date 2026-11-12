@@ -2,6 +2,7 @@
 //
 // 资产走**真实文件**（目录与正文都用 `dart:io` 读进内存，再覆盖 provider）——
 // 这样既测到真内容，又不依赖 `rootBundle` 的测试装包行为。
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -25,11 +26,17 @@ Map<String, String> _loadBodies(CampusWikiCatalog catalog) => {
     p.id: File(kCampusWikiAssetRoot + p.contentAsset).readAsStringSync(),
 };
 
-Future<void> _pumpScreen(WidgetTester tester, CampusWikiCatalog catalog) async {
+Future<void> _pumpScreen(
+  WidgetTester tester,
+  CampusWikiCatalog catalog, {
+  Future<CampusWikiCatalog> Function()? catalogLoader,
+}) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        campusWikiCatalogProvider.overrideWith((ref) async => catalog),
+        campusWikiCatalogProvider.overrideWith(
+          (ref) => catalogLoader?.call() ?? Future.value(catalog),
+        ),
         campusWikiBodiesProvider.overrideWith(
           (ref) async => _loadBodies(catalog),
         ),
@@ -45,6 +52,59 @@ Future<void> _pumpScreen(WidgetTester tester, CampusWikiCatalog catalog) async {
 
 void main() {
   final catalog = _loadCatalog();
+
+  testWidgets('目录首载期间搜索框与筛选操作先显示', (tester) async {
+    tester.view.physicalSize = const Size(1500, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final pending = Completer<CampusWikiCatalog>();
+
+    await _pumpScreen(tester, catalog, catalogLoader: () => pending.future);
+
+    expect(find.byKey(const Key('wikiSearchField')), findsOneWidget);
+    expect(find.text('江财校园百科'), findsWidgets);
+    await tester.enterText(find.byKey(const Key('wikiSearchField')), '新生');
+    await tester.pump();
+    expect(find.text('只搜标题'), findsOneWidget);
+    expect(find.text('搜正文'), findsOneWidget);
+
+    pending.complete(catalog);
+  });
+
+  testWidgets('刷新百科目录时保留原目录并使用当前搜索词', (tester) async {
+    tester.view.physicalSize = const Size(1500, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final pendingRefresh = Completer<CampusWikiCatalog>();
+    var calls = 0;
+
+    await _pumpScreen(
+      tester,
+      catalog,
+      catalogLoader: () => ++calls == 1
+          ? Future.value(catalog)
+          : pendingRefresh.future,
+    );
+    final firstArea = catalog.root.children.first.title;
+    expect(find.text(firstArea), findsOneWidget);
+
+    await tester.tap(find.byTooltip('刷新百科内容'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+
+    expect(calls, 2);
+    expect(find.text(firstArea), findsOneWidget);
+    expect(find.text('正在更新…'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('wikiSearchField')), '没有对应条目的新查询词');
+    await tester.pump();
+    expect(find.textContaining('没有匹配'), findsOneWidget);
+
+    pendingRefresh.complete(catalog);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.textContaining('没有匹配'), findsOneWidget);
+  });
 
   testWidgets('列出目录：根节点 + 7 大节都在', (tester) async {
     tester.view.physicalSize = const Size(1500, 1200);

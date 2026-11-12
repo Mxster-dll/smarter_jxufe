@@ -70,6 +70,11 @@ class _CampusWikiScreenState extends ConsumerState<CampusWikiScreen> {
         ),
         actions: [
           IconButton(
+            tooltip: '刷新百科内容',
+            onPressed: _refreshCatalog,
+            icon: const Icon(Icons.refresh, size: 20),
+          ),
+          IconButton(
             tooltip: '减小字号',
             onPressed: _font > 13 ? () => setState(() => _font -= 1) : null,
             icon: const Icon(Icons.text_decrease, size: 20),
@@ -81,49 +86,110 @@ class _CampusWikiScreenState extends ConsumerState<CampusWikiScreen> {
           ),
         ],
       ),
-      body: catalogAsync.when(
-        loading: () => const AppLoadingState(),
-        error: (e, _) => AppErrorState(
-          error: e,
-          onRetry: () => ref.invalidate(campusWikiCatalogProvider),
-        ),
-        data: (catalog) => LayoutBuilder(
-          builder: (context, constraints) {
-            final wide = constraints.maxWidth >= Breakpoints.wide;
-            final nav = _buildNav(context, catalog);
-            final content = _buildContent(context, catalog);
-            if (!wide) {
-              // 窄屏：目录 / 正文二选一（选中正文后自动收起目录；标题栏那枚按钮切回）。
-              return _selectedId == null && !_searching
-                  ? nav
-                  : Stack(
-                      children: [
-                        content,
-                        Positioned(
-                          left: 8,
-                          bottom: 8,
-                          child: _backToDirectoryButton(),
+      body: Column(
+        children: [
+          if (catalogAsync.isRefreshing)
+            const AppRefreshIndicator()
+          else if (catalogAsync.hasError && catalogAsync.hasValue)
+            const AppRefreshIndicator(
+              message: '刷新失败，仍显示已加载内容',
+              active: false,
+            ),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final wide = constraints.maxWidth >= Breakpoints.wide;
+                final nav = catalogAsync.when(
+                  data: (catalog) => _buildNav(context, catalog),
+                  loading: () => _buildLoadingNav(context),
+                  error: (e, _) => catalogAsync.hasValue
+                      ? _buildNav(context, catalogAsync.value!)
+                      : _buildErrorNav(context, e),
+                );
+                final content = catalogAsync.when(
+                  data: (catalog) => _buildContent(context, catalog),
+                  loading: () => const AppLoadingState(),
+                  error: (e, _) => catalogAsync.hasValue
+                      ? _buildContent(context, catalogAsync.value!)
+                      : AppErrorState(
+                          error: e,
+                          onRetry: _refreshCatalog,
                         ),
-                      ],
-                    );
-            }
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(width: 288, child: nav),
-                VerticalDivider(
-                  width: 1,
-                  thickness: 0.6,
-                  color: Theme.of(context).colorScheme.outlineVariant,
-                ),
-                Expanded(child: content),
-              ],
-            );
-          },
-        ),
+                );
+                if (!wide) {
+                  return _selectedId == null && !_searching
+                      ? nav
+                      : Stack(
+                          children: [
+                            content,
+                            Positioned(
+                              left: 8,
+                              bottom: 8,
+                              child: _backToDirectoryButton(),
+                            ),
+                          ],
+                        );
+                }
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(width: 288, child: nav),
+                    VerticalDivider(
+                      width: 1,
+                      thickness: 0.6,
+                      color: Theme.of(context).colorScheme.outlineVariant,
+                    ),
+                    Expanded(child: content),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
+
+  Future<void> _refreshCatalog() async {
+    ref.invalidate(campusWikiCatalogProvider);
+    try {
+      await ref.read(campusWikiCatalogProvider.future);
+    } catch (_) {
+      // The provider error state presents the failure and retry action.
+    }
+  }
+
+  Widget _buildLoadingNav(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _buildSearchControls(context),
+      Divider(
+        height: 1,
+        thickness: 0.6,
+        color: Theme.of(context).colorScheme.outlineVariant,
+      ),
+      const Expanded(child: AppLoadingState(compact: true)),
+    ],
+  );
+
+  Widget _buildErrorNav(BuildContext context, Object error) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _buildSearchControls(context),
+      Divider(
+        height: 1,
+        thickness: 0.6,
+        color: Theme.of(context).colorScheme.outlineVariant,
+      ),
+      Expanded(
+        child: AppErrorState(
+          error: error,
+          compact: true,
+          onRetry: _refreshCatalog,
+        ),
+      ),
+    ],
+  );
 
   Widget _backToDirectoryButton() {
     return Material(
@@ -142,12 +208,8 @@ class _CampusWikiScreenState extends ConsumerState<CampusWikiScreen> {
     );
   }
 
-  // ---------------- 左栏：检索 + 目录 ----------------
-
-  Widget _buildNav(BuildContext context, CampusWikiCatalog catalog) {
-    final scheme = Theme.of(context).colorScheme;
+  Widget _buildSearchControls(BuildContext context) {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
@@ -196,6 +258,18 @@ class _CampusWikiScreenState extends ConsumerState<CampusWikiScreen> {
               ],
             ),
           ),
+      ],
+    );
+  }
+
+  // ---------------- 左栏：检索 + 目录 ----------------
+
+  Widget _buildNav(BuildContext context, CampusWikiCatalog catalog) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildSearchControls(context),
         Divider(height: 1, thickness: 0.6, color: scheme.outlineVariant),
         Expanded(
           child: _searching
