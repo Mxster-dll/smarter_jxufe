@@ -526,6 +526,75 @@ void main() {
     });
   });
 
+  group('未测学年的共同最低目标（最终总评严格 > 50）', () {
+    TiceOverall fromScores(List<double?> scores) => TiceOverall(
+      runs: [
+        for (var i = 0; i < scores.length; i++)
+          TiceScoreRun(year: 2025 + i, actualTotal: scores[i], scoredItems: 7),
+      ],
+    );
+
+    test('67.8、86.7 后的两年共同目标是 36.4，且不计入当前总评', () {
+      final overall = fromScores([67.8, 86.7, null, null]);
+      expect(overall.remainingTargetScore, 36.4);
+      expect(overall.overall, closeTo(77.25, 1e-9));
+      expect(overall.countedRuns.length, 2);
+      expect(overall.runs[2].effective, isNull);
+      expect(overall.runs[3].effective, isNull);
+    });
+
+    test('三年都是 70，第四年需 30.1；恰好 30 只得到总评 50', () {
+      expect(fromScores([70, 70, 70, null]).remainingTargetScore, 30.1);
+      expect(fromScores([70, 70, 70, 30]).overall, 50);
+      expect(fromScores([70, 70, 70, 30.1]).overall!, greaterThan(50));
+    });
+
+    test('全部未测需 50.1；全部已测及空数据不再产生目标', () {
+      expect(fromScores([null, null, null, null]).remainingTargetScore, 50.1);
+      expect(fromScores([60, 70, 80, 90]).remainingTargetScore, isNull);
+      expect(fromScores([]).remainingTargetScore, isNull);
+    });
+
+    test('已有贡献足够时目标为 0，恰好抵满 50 时仍需 0.1', () {
+      expect(fromScores([110, 110, 110, null]).remainingTargetScore, 0);
+      expect(fromScores([100, 100, 100, null]).remainingTargetScore, 0.1);
+    });
+
+    test('真实 0 分参与计算；目标超过 100 时不虚假钳制', () {
+      final overall = fromScores([0, 0, 0, null]);
+      expect(overall.countedRuns.length, 3);
+      expect(overall.remainingTargetScore, 100.1);
+    });
+
+    test('估分使用有效成绩；新增一个成绩后自动降低剩余目标', () {
+      final overall = TiceOverall(runs: [
+        const TiceScoreRun(year: 2025, actualTotal: 67.8),
+        const TiceScoreRun(year: 2026, actualTotal: 86.7),
+        const TiceScoreRun(
+          year: 2027, actualTotal: 60, projectedTotal: 100, estimatedItems: 1,
+        ),
+        const TiceScoreRun(year: 2028),
+      ]);
+      expect(overall.remainingTargetScore, 15.2);
+    });
+
+    test('一位小数目标足够严格超过50；再少0.1就不够', () {
+      for (final scores in <List<double?>>[
+        [67.8, 86.7, null, null], [70, 70, 70, null],
+        [null, null, null, null], [100, 100, 100, null],
+        [0, 0, 0, null], [null, 25.3, 60.4, 55.7],
+        [99.9, 99.9, 99.9, null],
+      ]) {
+        final target = fromScores(scores).remainingTargetScore!;
+        final filled = [for (final score in scores) score ?? target];
+        final lower = [for (final score in scores) score ?? (target - 0.1)];
+        expect(fromScores(filled).overall!, greaterThan(50), reason: '$scores');
+        expect(fromScores(lower).overall!, lessThanOrEqualTo(50 + 1e-9),
+            reason: '$scores');
+      }
+    });
+  });
+
   group('估分弹层：两个输入框联动（用户 2026-11-07 第 2 条）', () {
     Future<void> openSheet(WidgetTester tester, TiceItemKind kind) async {
       await tester.pumpWidget(

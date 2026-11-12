@@ -115,7 +115,42 @@ class TiceOverall {
   /// 把已经出了的学年按权重加权，然后除以总权重」—— 四次全出时权重和正好 1，
   /// 回到「前三次平均 × 50% + 第四次 × 50%」；缺几次就只按已出的那几次归一，
   /// 不再因为「第四次还没测」而整张总评显示不出来。
-  static double weightAt(int index) => index < 3 ? 1 / 6 : 1 / 2;
+  static int _weightUnitsAt(int index) => index < 3 ? 1 : 3;
+
+  static double weightAt(int index) => _weightUnitsAt(index) / 6;
+
+  /// 所有未测学年的共同最低目标分（0.1 分精度，最终总评须严格 > 50）。
+  ///
+  /// 已有有效成绩固定，剩余各年均取同一个目标。使用与总评同源的 1:1:1:3
+  /// 整数权重求最终总评，不按「当前已出成绩的归一总评」倒推。
+  /// null = 已无未测学年；结果可大于 100（需要附加分），不可钳到 100 冒充可达。
+  /// 该目标仅供显示，不写入估分或 effective，也不参与当前总评。
+  double? get remainingTargetScore {
+    var knownSum = 0.0;
+    var remainingUnits = 0;
+    var totalUnits = 0;
+    for (var i = 0; i < runs.length; i++) {
+      final units = _weightUnitsAt(i);
+      totalUnits += units;
+      final value = runs[i].effective;
+      if (value == null) {
+        remainingUnits += units;
+      } else {
+        knownSum += value * units;
+      }
+    }
+    if (remainingUnits == 0) return null;
+    final requiredSum = ticeOverallPassLine * totalUnits;
+    // 消除恰好 50 分时浮点求和的微小误差，避免把等于误认为超过。
+    const epsilon = 1e-9;
+    if (knownSum > requiredSum + epsilon) return 0;
+    var tenths = ((requiredSum - knownSum) * 10 / remainingUnits).floor() + 1;
+    if (tenths < 0) tenths = 0;
+    while (knownSum + tenths / 10 * remainingUnits <= requiredSum + epsilon) {
+      tenths++;
+    }
+    return tenths / 10;
+  }
 
   /// 前三次里有成绩的年次。
   List<TiceScoreRun> get countedFirstThree =>
