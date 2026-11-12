@@ -117,7 +117,7 @@ class _CampusWikiScreenState extends ConsumerState<CampusWikiScreen> {
                         ),
                 );
                 if (!wide) {
-                  return _selectedId == null && !_searching
+                  return _selectedId == null || _searching
                       ? nav
                       : Stack(
                           children: [

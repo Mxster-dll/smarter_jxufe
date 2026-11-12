@@ -71,6 +71,32 @@ void main() {
     pending.complete(catalog);
   });
 
+  testWidgets('窄屏慢加载时连续输入不会切走搜索框', (tester) async {
+    tester.view.physicalSize = const Size(375, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final pending = Completer<CampusWikiCatalog>();
+    await _pumpScreen(tester, catalog, catalogLoader: () => pending.future);
+
+    final search = find.byKey(const Key('wikiSearchField'));
+    await tester.enterText(search, '新');
+    await tester.pump();
+    expect(search, findsOneWidget);
+    await tester.enterText(search, '没有对应条目的新查询词');
+    await tester.pump();
+    expect(search, findsOneWidget);
+    expect(find.text('只搜标题'), findsOneWidget);
+    pending.complete(catalog);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(search, findsOneWidget);
+    expect(find.textContaining('没有匹配'), findsOneWidget);
+    await tester.enterText(search, '新生');
+    await tester.pump();
+    expect(search, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('刷新百科目录时保留原目录并使用当前搜索词', (tester) async {
     tester.view.physicalSize = const Size(1500, 1200);
     tester.view.devicePixelRatio = 1.0;
