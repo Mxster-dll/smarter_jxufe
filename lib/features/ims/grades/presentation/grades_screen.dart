@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/features/data_center/data/providers/data_center_providers.dart';
 import 'package:smarter_jxufe/features/ims/course/data/models/course_importance.dart';
@@ -15,6 +16,7 @@ import 'package:smarter_jxufe/features/ims/grades/domain/grades_exclusions.dart'
 import 'package:smarter_jxufe/features/ims/grades/domain/grades_query_params.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/grades_result.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/time_limit.dart';
+import 'package:smarter_jxufe/features/ims/grades/presentation/grades_state.dart';
 import 'package:smarter_jxufe/features/ims/grades/presentation/grades_viewmodel.dart';
 import 'package:smarter_jxufe/features/ims/grades/presentation/transcript_sheet.dart';
 import 'package:smarter_jxufe/features/ims/grades/presentation/widgets/grades_ranking_row.dart';
@@ -37,6 +39,9 @@ class GradesScreen extends ConsumerStatefulWidget {
 }
 
 class _GradesScreenState extends ConsumerState<GradesScreen> {
+  String? _loadedGradesAccount;
+  GradesQueryParams? _loadedGradesParams;
+
   bool _pickerHovered = false;
 
   String? _sortKey;
@@ -166,6 +171,15 @@ class _GradesScreenState extends ConsumerState<GradesScreen> {
     // 实践类课程（不计入加权）—— 每帧刷新，供下面所有统计用。
     _practiceFilter = ref.watch(practiceCourseFilterProvider);
     final gradesAsync = ref.watch(gradesProvider(state.params));
+    final currentAccount = ref.watch(currentAccountProvider);
+    if (gradesAsync is AsyncData<GradesResult>) {
+      _loadedGradesAccount = currentAccount;
+      _loadedGradesParams = state.params;
+    }
+    final hasOwnedGradeCache =
+        gradesAsync.hasValue &&
+        _loadedGradesAccount == currentAccount &&
+        _loadedGradesParams == state.params;
     final importanceMapAsync = ref.watch(curriculumImportanceMapProvider);
     final importanceMap = importanceMapAsync.valueOrNull;
     final rankingAsync = ref.watch(weightedGradeRankingProvider(1));
@@ -224,7 +238,7 @@ class _GradesScreenState extends ConsumerState<GradesScreen> {
 
     // 首次进入成绩页时自动触发一次后台刷新，
     // 用于检测自上次退出应用后是否有新增/撤回的成绩
-    if (!_initialAutoRefreshDone && gradesAsync.hasValue) {
+    if (!_initialAutoRefreshDone && gradesAsync is AsyncData<GradesResult>) {
       _initialAutoRefreshDone = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -238,7 +252,8 @@ class _GradesScreenState extends ConsumerState<GradesScreen> {
     double totalCredit = 0;
     double avgGp = 0;
     int courseCount = 0;
-    gradesAsync.whenData((result) {
+    if (hasOwnedGradeCache) {
+      final result = gradesAsync.value!;
       avgScore = _calcAvgScore(result.grades);
       if (importanceMap != null) {
         recommendationScore = recommendationWeightedOf(
@@ -272,10 +287,10 @@ class _GradesScreenState extends ConsumerState<GradesScreen> {
       }
       totalCredit = tc;
       avgGp = tc > 0 ? tgc / tc : 0;
-    });
+    }
 
     // 计算汇总差值并显示浮动提示（仅在数据就绪时计算，避免 loading 帧的零值污染）
-    if (gradesAsync.hasValue) {
+    if (hasOwnedGradeCache) {
       final currentStats = <String, double>{
         '课程': courseCount.toDouble(),
         '总学分': double.parse(totalCredit.toStringAsFixed(1)),
@@ -317,33 +332,36 @@ class _GradesScreenState extends ConsumerState<GradesScreen> {
       children: [
         _buildFilters(context),
         _buildTranscriptRow(context),
-        gradesAsync.when(
-          data: (result) => GradesSummaryCard(
-            grades: result.grades,
-            avgScore: avgScore,
-            recommendationScore: recommendationScore,
-            hasImportanceMap: importanceMap != null,
-            hasRetake: _retakeScores.isNotEmpty,
-            deltas: _showDeltas ? _deltaValues : const {},
-            excludedCourses: _excludedCourses,
-            retakeScores: _retakeScores,
-            showDeltas: _showDeltas,
+        if (gradesAsync.isRefreshing && hasOwnedGradeCache)
+          const AppRefreshIndicator()
+        else if (gradesAsync.hasError && hasOwnedGradeCache)
+          const AppRefreshIndicator(
+            message: '刷新失败，仍显示已加载成绩',
+            active: false,
           ),
-          // 刷新期间保持旧数据可见，避免页面闪动
-          loading: () => gradesAsync.hasValue
-              ? GradesSummaryCard(
-                  grades: gradesAsync.value!.grades,
-                  avgScore: avgScore,
-                  recommendationScore: recommendationScore,
-                  hasImportanceMap: importanceMap != null,
-                  hasRetake: _retakeScores.isNotEmpty,
-                  deltas: _showDeltas ? _deltaValues : const {},
-                  excludedCourses: _excludedCourses,
-                  retakeScores: _retakeScores,
-                  showDeltas: _showDeltas,
+        gradesAsync.when(
+          data: (result) => _buildSummaryCard(
+            result,
+            avgScore,
+            recommendationScore,
+            importanceMap,
+          ),
+          loading: () => hasOwnedGradeCache
+              ? _buildSummaryCard(
+                  gradesAsync.value!,
+                  avgScore,
+                  recommendationScore,
+                  importanceMap,
                 )
               : const SizedBox.shrink(),
-          error: (_, _) => const SizedBox.shrink(),
+          error: (_, _) => hasOwnedGradeCache
+              ? _buildSummaryCard(
+                  gradesAsync.value!,
+                  avgScore,
+                  recommendationScore,
+                  importanceMap,
+                )
+              : const SizedBox.shrink(),
         ),
         rankingAsync.when(
           data: (wg) => GradesRankingRow(
@@ -377,6 +395,23 @@ class _GradesScreenState extends ConsumerState<GradesScreen> {
 
     return _wrapWithScaffold(context, content);
   }
+
+  Widget _buildSummaryCard(
+    GradesResult result,
+    double avgScore,
+    double recommendationScore,
+    Map<String, CourseImportance>? importanceMap,
+  ) => GradesSummaryCard(
+    grades: result.grades,
+    avgScore: avgScore,
+    recommendationScore: recommendationScore,
+    hasImportanceMap: importanceMap != null,
+    hasRetake: _retakeScores.isNotEmpty,
+    deltas: _showDeltas ? _deltaValues : const {},
+    excludedCourses: _excludedCourses,
+    retakeScores: _retakeScores,
+    showDeltas: _showDeltas,
+  );
 
   double _calcAvgScore(List<Grade> grades) {
     final filtered = grades
@@ -762,45 +797,77 @@ class _GradesScreenState extends ConsumerState<GradesScreen> {
   ) {
     final state = ref.watch(gradesViewModelProvider);
     final resultAsync = ref.watch(gradesProvider(state.params));
+    final hasOwnedCache =
+        resultAsync.hasValue &&
+        _loadedGradesAccount == ref.read(currentAccountProvider) &&
+        _loadedGradesParams == state.params;
 
     return resultAsync.when(
-      loading: () => const AppLoadingState(),
-      error: (e, _) => AppErrorState(
-        error: e,
-        retryIcon: false,
-        onRetry: () {
-          ref.read(refreshRequestedProvider.notifier).state = true;
-          ref.invalidate(gradesProvider(state.params));
-        },
+      loading: () => hasOwnedCache
+          ? _buildGradeTableData(
+              context,
+              resultAsync.value!,
+              state,
+              avgScore,
+              importanceMap,
+            )
+          : const AppLoadingState(),
+      error: (e, _) => hasOwnedCache
+          ? _buildGradeTableData(
+              context,
+              resultAsync.value!,
+              state,
+              avgScore,
+              importanceMap,
+            )
+          : AppErrorState(
+              error: e,
+              retryIcon: false,
+              onRetry: () {
+                ref.read(refreshRequestedProvider.notifier).state = true;
+                ref.invalidate(gradesProvider(state.params));
+              },
+            ),
+      data: (result) => _buildGradeTableData(
+        context,
+        result,
+        state,
+        avgScore,
+        importanceMap,
       ),
-      data: (result) => result.grades.isEmpty
-          ? const AppEmptyState(message: '暂无成绩数据')
-          : GradesTable(
-              grades: _sortGrades(result.grades, avgScore),
-              showSemester: state.timeLimit != TimeLimit.semester,
-              avgScore: avgScore,
-              importanceMap: importanceMap,
-              sortKey: _sortKey,
-              sortAsc: _sortAsc,
-              onSort: (key) => setState(() {
-                if (_sortKey == key) {
-                  _sortAsc = !_sortAsc;
-                } else {
-                  _sortKey = key;
-                  _sortAsc = true;
-                }
-              }),
-            
-              excludedCourses: _excludedCourses,
-              retakeScores: _retakeScores,
-              onRetakeTap: _onRetakeTap,
-          ),
     );
   }
 
-
+  Widget _buildGradeTableData(
+    BuildContext context,
+    GradesResult result,
+    GradesState state,
+    double avgScore,
+    Map<String, CourseImportance>? importanceMap,
+  ) {
+    return result.grades.isEmpty
+        ? const AppEmptyState(message: '暂无成绩数据')
+        : GradesTable(
+            grades: _sortGrades(result.grades, avgScore),
+            showSemester: state.timeLimit != TimeLimit.semester,
+            avgScore: avgScore,
+            importanceMap: importanceMap,
+            sortKey: _sortKey,
+            sortAsc: _sortAsc,
+            onSort: (key) => setState(() {
+              if (_sortKey == key) {
+                _sortAsc = !_sortAsc;
+              } else {
+                _sortKey = key;
+                _sortAsc = true;
+              }
+            }),
+            excludedCourses: _excludedCourses,
+            retakeScores: _retakeScores,
+            onRetakeTap: _onRetakeTap,
+          );
+  }
 }
-
 
 final gradesProvider = FutureProvider.family<GradesResult, GradesQueryParams>((
   ref,
