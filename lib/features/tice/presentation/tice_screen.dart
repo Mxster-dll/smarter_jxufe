@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/core/web/external_url.dart';
+import 'package:smarter_jxufe/core/web/in_app_web_screen.dart';
+import 'package:smarter_jxufe/core/web/web_session.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
-import 'package:smarter_jxufe/design/section_title.dart';
+import 'package:smarter_jxufe/design/breakpoints.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/school_calendar_providers.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/wxcal_providers.dart';
 import 'package:smarter_jxufe/features/tice/data/models/tice_models.dart';
@@ -30,6 +33,10 @@ import 'package:smarter_jxufe/design/pane_chrome.dart';
 /// 换成 20 档细刻度轴（只画轴、不挂文字）。
 class TiceScreen extends ConsumerStatefulWidget {
   const TiceScreen({super.key});
+
+  static const standardOriginalUrl =
+      'https://www.csh.moe.edu.cn/wtzx/bz/20141226/'
+      '2c909e854a84301a014a8440085e000d.html';
 
   @override
   ConsumerState<TiceScreen> createState() => _TiceScreenState();
@@ -108,10 +115,8 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
 
   String get _stuNum => _profile?.stuNum ?? '';
 
-  /// 表按性别分男女两套；取不到学籍性别时按男生算，并在页脚说明。
+  /// 表按性别分男女两套；取不到学籍性别时按男生算。
   TiceSex get _sex => _profile?.sex ?? TiceSex.male;
-
-  bool get _sexKnown => _profile?.sex != null;
 
   @override
   void initState() {
@@ -264,39 +269,38 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
       double.tryParse(item.score.trim().replaceAll(',', '.'));
 
   /// 四次成绩（含估分覆盖）→ 总评。
-  TiceOverall get _overall {
-    final runs = <TiceScoreRun>[];
-    for (final year in _runYears) {
-      final yearResult = _yearResultOf(year);
-      final actualByKind = <TiceItemKind, TiceItem>{};
-      if (yearResult != null) {
-        for (final item in yearResult.items) {
-          final kind = ticeItemKindOf(code: item.code, name: item.name);
-          if (kind != null) actualByKind[kind] = item;
-        }
+  TiceOverall get _overall => TiceOverall(
+    runs: [for (final year in _runYears) _scoreRunOfYear(year)],
+  );
+
+  /// 学年卡与总评复用同一份成绩整形；非总评学年也可单独查看。
+  TiceScoreRun _scoreRunOfYear(int year) {
+    final yearResult = _yearResultOf(year);
+    final actualByKind = <TiceItemKind, TiceItem>{};
+    if (yearResult != null) {
+      for (final item in yearResult.items) {
+        final kind = ticeItemKindOf(code: item.code, name: item.name);
+        if (kind != null) actualByKind[kind] = item;
       }
-      final estimates = _store.forYear(_stuNum, year);
-      final scores = <TiceItemKind, double>{};
-      var estimatedItems = 0;
-      for (final kind in TiceItemKind.values) {
-        final estimate = estimates[kind];
-        if (estimate != null && estimate.score != null) estimatedItems++;
-        final score = estimate?.score ??
-            (actualByKind[kind] == null ? null : _parseScore(actualByKind[kind]!));
-        if (score != null) scores[kind] = score;
-      }
-      runs.add(
-        TiceScoreRun(
-          year: year,
-          actualTotal: yearResult?.totalScore,
-          actualGrade: yearResult?.totalGrade ?? '',
-          projectedTotal: ticeWeightedTotal(scores),
-          scoredItems: scores.length,
-          estimatedItems: estimatedItems,
-        ),
-      );
     }
-    return TiceOverall(runs: runs);
+    final estimates = _store.forYear(_stuNum, year);
+    final scores = <TiceItemKind, double>{};
+    var estimatedItems = 0;
+    for (final kind in TiceItemKind.values) {
+      final estimate = estimates[kind];
+      if (estimate != null && estimate.score != null) estimatedItems++;
+      final score = estimate?.score ??
+          (actualByKind[kind] == null ? null : _parseScore(actualByKind[kind]!));
+      if (score != null) scores[kind] = score;
+    }
+    return TiceScoreRun(
+      year: year,
+      actualTotal: yearResult?.totalScore,
+      actualGrade: yearResult?.totalGrade ?? '',
+      projectedTotal: ticeWeightedTotal(scores),
+      scoredItems: scores.length,
+      estimatedItems: estimatedItems,
+    );
   }
 
   /// 当前学年的分项行（实测 + 估分）。
@@ -397,30 +401,19 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
     );
   }
 
-  /// 某一学年在四次里的那一条（不在四次里 → null，例如年度条翻到第五年）。
-  TiceScoreRun? _runOfYear(int year) {
-    for (final run in _overall.runs) {
-      if (run.year == year) return run;
+  Future<void> _openStandardOriginal() async {
+    const request = EmbeddedWebRequest(
+      title: '国家学生体质健康标准 · 原文',
+      url: TiceScreen.standardOriginalUrl,
+    );
+    if (ref.read(inAppWebViewSupportedProvider)) {
+      final builder = ref.read(webViewScreenBuilderProvider);
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => builder(request)),
+      );
+      return;
     }
-    return null;
-  }
-
-  /// 分项卡表头那行小字：学年总分 + 它是怎么算出来的。
-  ///
-  /// 总分 = **当前有成绩的项**按权重归一（分母只算这些项的权重之和），
-  /// 所以缺测/没填的项不会把总分拖低 —— 用户 2026-11-09 拍板的口径。
-  String _runSummaryText(TiceScoreRun run) {
-    final value = run.effective;
-    if (value == null) return '总分 — · 这一学年还没有成绩';
-    final head = '总分 ${value.toStringAsFixed(1)}';
-    final total = TiceScoreRun.itemCount;
-    if (run.hasEstimate) {
-      return '$head · 估分，按已填 ${run.scoredItems}/$total 项折算';
-    }
-    if (!run.isComplete) {
-      return '$head · 缺 ${run.missingItems} 项，按已测 ${run.scoredItems}/$total 项折算';
-    }
-    return '$head · 实测';
+    await ref.read(externalUrlOpenerProvider)(Uri.parse(request.url));
   }
 
   static String _yearLabel(int year) => '$year-${year + 1}';
@@ -431,58 +424,131 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
     ref.watch(ticeEstimateStoreProvider);
     return Scaffold(
       appBar: paneAppBar(context, title: const Text('体测成绩'), centerTitle: true),
-      body: Column(
-        children: [
-          _buildYearBar(),
-          const Divider(height: 1),
-          Expanded(child: _buildBody()),
-        ],
-      ),
+      body: _buildBody(),
     );
   }
 
-  /// 测试学年切换条（入学年份…当前学年；入学年未知时回退近 5 年窗口）。
-  ///
-  /// 上界取**当前学年**而非自然年：1~8 月的自然年已进入下一日历年，
-  /// 但学年尚未结束（如 2027-01 仍属 2026 学年），给 2027 学年会是空选项。
-  Widget _buildYearBar() {
-    final scheme = Theme.of(context).colorScheme;
-    final maxYear = _currentXn;
+  /// 显示到毕业学年；已毕业后仍保留原有的当前学年查询范围。
+  List<int> get _selectableYears {
+    final current = _currentXn;
+    final graduation = _runYears.isEmpty ? current : _runYears.last;
+    final maxYear = graduation > current ? graduation : current;
     final enroll = _profile?.enrollYear;
-    final first = (enroll != null && enroll <= maxYear) ? enroll : maxYear - 4;
-    final years = [for (var y = first; y <= maxYear; y++) y];
-    if (!years.contains(_year)) years.add(_year);
-    years.sort();
-    return Container(
-      color: Theme.of(context).cardTheme.color,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Row(
-        children: [
-          Icon(
-            Icons.calendar_today_outlined,
-            size: 15,
-            color: scheme.onSurfaceVariant,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final y in years) ...[
-                    ChoiceChip(
-                      label: Text('$y 学年'),
-                      selected: y == _year,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (_) => _selectYear(y),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                ],
+    final first = (enroll != null && enroll <= current) ? enroll : current - 4;
+    final years = {for (var y = first; y <= maxYear; y++) y, ..._runYears, _year};
+    return years.toList()..sort();
+  }
+
+  Widget _buildYearCards() {
+    final overall = _overall;
+    final target = overall.remainingTargetScore;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth < Breakpoints.narrow ? 2 : 4;
+        final width = (constraints.maxWidth - (columns - 1) * 12) / columns;
+        return Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            for (final year in _selectableYears)
+              SizedBox(
+                width: width,
+                child: _yearCard(
+                  _scoreRunOfYear(year),
+                  target: _runYears.contains(year) ? target : null,
+                ),
               ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _yearCard(TiceScoreRun run, {double? target}) {
+    final scheme = Theme.of(context).colorScheme;
+    final selected = run.year == _year;
+    final value = run.effective;
+    final showTarget = value == null && target != null;
+    final shape = appCardShape(context).copyWith(
+      side: selected
+          ? BorderSide(color: scheme.primary, width: 2)
+          : appCardBorderSide(scheme),
+    );
+    return Semantics(
+      key: ValueKey('ticeYearCard_${run.year}'),
+      button: true,
+      selected: selected,
+      child: AppCard(
+        margin: EdgeInsets.zero,
+        elevation: 0,
+        shape: shape,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _selectYear(run.year),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${run.year} 学年',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: selected ? scheme.primary : scheme.onSurface,
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      selected ? Icons.check_circle : Icons.circle_outlined,
+                      size: 18,
+                      color: selected ? scheme.primary : scheme.outline,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    showTarget
+                        ? '≥${target.toStringAsFixed(1)} 分'
+                        : (value == null ? '—' : '${value.toStringAsFixed(1)} 分'),
+                    style: TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w700,
+                      color: value == null
+                          ? scheme.onSurfaceVariant
+                          : (value < 60
+                              ? AppColors.critical(context)
+                              : scheme.onSurface),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Tooltip(
+                  message: showTarget
+                      ? '剩余未测学年均达到此分数，最终总评即可超过 50 分；目标不计入当前总评。'
+                      : run.sourceLabel,
+                  child: Text(
+                    showTarget
+                        ? (target > 100 ? '未测 · 目标含附加分' : '未测 · 最低目标')
+                        : run.sourceLabel,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: run.hasEstimate
+                          ? AppColors.caution(context)
+                          : scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -547,37 +613,23 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
 
   Widget _buildContent() {
     final result = _results[_year];
-    final yearResult = _yearResultOf(_year);
     final overall = _overall;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
       children: [
         _buildOverallCard(overall),
         const SizedBox(height: 12),
+        _buildYearCards(),
+        const SizedBox(height: 12),
         if (result != null && result.isNotice) ...[
           _buildNoticeCard(result.message),
           const SizedBox(height: 12),
         ],
-        if (yearResult == null && (result == null || !result.isNotice))
-          _buildNoRecordHint(result),
+
         _buildItemsCard(),
         const SizedBox(height: 8),
         _buildLegendRow(),
-        const SizedBox(height: 10),
-        Text(
-          '点任意一行可估分 · 分项卡右上角「标准表」是自绘的国标完整表\n'
-          '学年总分 = 当前有成绩的项按权重归一（如只出了 2 项，分母就是这 2 项的权重之和），'
-          '缺测的项不会把总分拖低\n'
-          '数据来源：赛康精益体测平台 · '
-          '单项得分与分段按《国家学生体质健康标准（2014 年修订）》大学表\n'
-          '耐力跑男生 1000 米、女生 800 米；末项男生为引体向上、女生为仰卧起坐'
-          '${_sexKnown ? '' : '（未取到学籍性别，暂按男生标准）'}',
-          style: TextStyle(
-            fontSize: 11.5,
-            height: 1.6,
-            color: Theme.of(context).colorScheme.outline,
-          ),
-        ),
+
       ],
     );
   }
@@ -653,58 +705,10 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          Text(
-            _overallFormula(overall),
-            key: const Key('ticeOverallFormula'),
-            style: TextStyle(fontSize: 11.5, color: scheme.outline, height: 1.4),
-          ),
-          const SizedBox(height: 10),
-          Divider(height: 1, color: scheme.outlineVariant),
-          const SizedBox(height: 6),
-          for (var i = 0; i < overall.runs.length; i++) _runRow(i, overall.runs[i]),
-          const SizedBox(height: 2),
-          Text(
-            '总评不足 ${ticeOverallPassLine.toStringAsFixed(0)} 分不颁发毕业证书。'
-            '总评 = 已出学年按权重加权（前三次各 1/6 · 第四次 1/2）再除以这些权重的和'
-            '—— 四次全出时等于「前三次平均 × 50% + 第四次 × 50%」，'
-            '缺几次就按已出的几次折算。',
-            style: TextStyle(fontSize: 11, color: scheme.outline, height: 1.4),
-          ),
+
         ],
       ),
     );
-  }
-
-  /// 总评那行公式说明：四次全出时就是「前三次平均 × 50% + 第四次 × 50%」，
-  /// 没出齐则说明「按已出几次按权重折算」（前三次各 1/6 · 第四次 1/2）。
-  String _overallFormula(TiceOverall overall) {
-    final partial = _partialHint(overall);
-    final missing = overall.missingHint;
-    if (overall.overall == null) {
-      return '总评 = 还没有任何成绩${missing.isEmpty ? '' : ' · 还缺 $missing'}';
-    }
-    if (overall.hasAllRuns) {
-      final avg = overall.firstThreeAverage;
-      final fourth = overall.fourthScore;
-      final avgText = avg == null ? '—' : avg.toStringAsFixed(1);
-      final fourthText = fourth == null ? '—' : fourth.toStringAsFixed(1);
-      return '总评 = 前三次平均 $avgText × 50% + 第四学年 $fourthText × 50%$partial';
-    }
-    final hint = overall.coverageHint ?? '按权重折算';
-    return '总评 = $hint（前三次各 1/6 · 第四次 1/2）'
-        '${missing.isEmpty ? '' : ' · 还缺 $missing'}$partial';
-  }
-
-  /// 第四次没测齐时的说明 —— 别让人把「按几项折算出来的分」当成最终结论。
-  String _partialHint(TiceOverall overall) {
-    final fourth = overall.fourth;
-    if (fourth == null || fourth.effective == null) return '';
-    final total = TiceScoreRun.itemCount;
-    if (fourth.scoredItems >= total) return '';
-    return fourth.hasEstimate
-        ? ' · 第四次按已估 ${fourth.scoredItems}/$total 项折算'
-        : ' · 第四次按已测 ${fourth.scoredItems}/$total 项折算';
   }
 
   Widget _thresholdChip(bool passed, bool hasValue) {
@@ -724,71 +728,6 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
           fontSize: 11,
           fontWeight: FontWeight.w600,
           color: color,
-        ),
-      ),
-    );
-  }
-
-  /// 四次明细中的一行。
-  Widget _runRow(int index, TiceScoreRun run) {
-    final scheme = Theme.of(context).colorScheme;
-    final value = run.effective;
-    final isFourth = index >= 3;
-    final color = value == null
-        ? scheme.outline
-        : (value >= 60 ? scheme.onSurface : AppColors.critical(context));
-    final selectable = isFourth ? false : _runYears.contains(run.year);
-    return InkWell(
-      onTap: selectable && run.year != _year
-          ? () => _selectYear(run.year)
-          : null,
-      borderRadius: BorderRadius.circular(6),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 5),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 44,
-              child: Text(
-                '第 ${index + 1} 次',
-                style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
-              ),
-            ),
-            Expanded(
-              child: Text(
-                _yearLabel(run.year),
-                style: TextStyle(
-                  fontSize: 12,
-                  color: run.year == _year ? scheme.primary : scheme.onSurface,
-                  fontWeight: run.year == _year
-                      ? FontWeight.w600
-                      : FontWeight.w400,
-                ),
-              ),
-            ),
-            Text(
-              value == null ? '—' : '${value.toStringAsFixed(1)} 分',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: color,
-              ),
-            ),
-            const SizedBox(width: 8),
-            SizedBox(
-              width: 40,
-              child: Text(
-                run.sourceLabel,
-                textAlign: TextAlign.right,
-                style: TextStyle(
-                  fontSize: 11,
-                  color: run.hasEstimate
-                      ? AppColors.caution(context)
-                      : scheme.outline,
-                ),
-              ),
-            ),
-          ],
         ),
       ),
     );
@@ -836,79 +775,17 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
     );
   }
 
-  Widget _buildNoRecordHint(TiceResult? result) {
-    final scheme = Theme.of(context).colorScheme;
-    final message = result == null
-        ? '这一学年还没查过'
-        : (result.message.isEmpty ? '该学年暂无成绩' : result.message);
-    return Padding(
-      padding: const EdgeInsets.only(left: 2, bottom: 10),
-      child: Row(
-        children: [
-          Icon(Icons.event_busy_outlined, size: 15, color: scheme.outline),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              '$message · 可以直接估分试算',
-              style: TextStyle(fontSize: 11.5, color: scheme.outline),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   /// 分项卡：每行 = 名称 + 得分 + 等级 + 细刻度轴 + 估分入口。
   Widget _buildItemsCard() {
     final scheme = Theme.of(context).colorScheme;
     final rows = _itemRows(_year);
     final unknown = _unknownItems(_year);
-    final run = _runOfYear(_year);
     return _card(
       scheme,
       padding: EdgeInsets.zero,
       child: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 12, 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _buildSectionTitle('${_yearLabel(_year)} 学年分项'),
-                      if (run != null) ...[
-                        const SizedBox(height: 2),
-                        // 学年总分 + 它是怎么来的（缺项时按已有项权重归一）
-                        Text(
-                          _runSummaryText(run),
-                          key: const Key('ticeYearTotalLine'),
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                // 国标完整表入口（自绘，不是图片）
-                TextButton.icon(
-                  key: const Key('ticeStandardTableEntry'),
-                  onPressed: () => _openStandardTable(),
-                  icon: const Icon(Icons.grid_on_outlined, size: 15),
-                  label: const Text('标准表', style: TextStyle(fontSize: 12)),
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    minimumSize: const Size(0, 32),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                ),
-              ],
-            ),
-          ),
+
           for (var i = 0; i < rows.length; i++) ...[
             if (i > 0) Divider(height: 1, color: scheme.outlineVariant),
             _itemRowView(rows[i]),
@@ -1078,16 +955,44 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
               ),
             ],
           ),
-        Text(
-          '分项按 ${'《国家学生体质健康标准》'} 逐档分段',
-          style: TextStyle(fontSize: 11, color: scheme.outline),
+        Wrap(
+          key: const Key('ticeStandardReference'),
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 4,
+          runSpacing: 4,
+          children: [
+            Text('分项按', style: TextStyle(fontSize: 11, color: scheme.outline)),
+            TextButton(
+              key: const Key('ticeStandardOriginalEntry'),
+              onPressed: _openStandardOriginal,
+              style: TextButton.styleFrom(
+                foregroundColor: ThemeAccent.campusRed.accentFor(scheme.brightness),
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                minimumSize: const Size(0, 40),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text(
+                '《国家学生体质健康标准》',
+                style: TextStyle(fontSize: 11, decoration: TextDecoration.underline),
+              ),
+            ),
+            Text('逐档分段', style: TextStyle(fontSize: 11, color: scheme.outline)),
+            TextButton.icon(
+              key: const Key('ticeStandardTableEntry'),
+              onPressed: () => _openStandardTable(),
+              icon: const Icon(Icons.grid_on_outlined, size: 15),
+              label: const Text('标准表', style: TextStyle(fontSize: 12)),
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: const Size(0, 40),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+          ],
         ),
       ],
     );
   }
-
-  Widget _buildSectionTitle(String text) =>
-      appSectionTitle(context, text: text);
 
   /// 等级小胶囊（优秀/良好/及格/不及格 语义色）。
   Widget _gradeChip(String grade) {
