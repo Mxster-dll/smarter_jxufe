@@ -132,6 +132,7 @@ flutter:
   uses-material-design: true
 
   assets:
+    - assets/tice/standard_original.json
     - assets/rules/meta/rules_catalog.json
     - assets/rules/text/
     - assets/rules/pdf/

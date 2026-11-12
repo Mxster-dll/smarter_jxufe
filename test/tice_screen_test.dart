@@ -13,9 +13,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:smarter_jxufe/core/web/external_url.dart';
-import 'package:smarter_jxufe/core/web/in_app_web_screen.dart';
-import 'package:smarter_jxufe/core/web/web_session.dart';
 import 'package:smarter_jxufe/design/theme_accent.dart';
 import 'package:smarter_jxufe/core/errors/failures.dart';
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
@@ -27,6 +24,8 @@ import 'package:smarter_jxufe/features/tice/data/providers/tice_providers.dart';
 import 'package:smarter_jxufe/features/tice/data/tice_estimate_prefs.dart';
 import 'package:smarter_jxufe/features/tice/data/tice_remote_datasource.dart';
 import 'package:smarter_jxufe/features/tice/presentation/tice_screen.dart';
+import 'package:smarter_jxufe/features/tice/presentation/tice_standard_original_screen.dart';
+import 'package:smarter_jxufe/features/tice/presentation/tice_standard_sheet.dart';
 
 /// 只走内存的估分存储（测试里不碰 Hive —— 文件 IO 在 fake async 下不会推进）。
 class _MemoryEstimateStore extends TiceEstimateStore {
@@ -123,15 +122,9 @@ void main() {
       ),
     });
 
-    EmbeddedWebRequest? originalRequest;
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          inAppWebViewSupportedProvider.overrideWithValue(true),
-          webViewScreenBuilderProvider.overrideWithValue((request) {
-            originalRequest = request;
-            return const Scaffold(body: Text('标准原文测试页'));
-          }),
           currentAccountProvider.overrideWith((ref) => '2202500001'),
           // 学籍取不到 → 页面回退登录账号 + 男生标准（正是真机未登录 IMS 的形态）
           studentInfoRepositoryProvider.overrideWith(
@@ -161,11 +154,14 @@ void main() {
     expect(find.textContaining('可以直接估分试算'), findsNothing);
     // (80 + 70 + 60) / 6 = 35 → 前三次各 1/6、第四次没有 → 总评 = 70.0
     expect(find.text('70.0'), findsWidgets);
-    final overallCard = find.ancestor(
-      of: find.text('总评成绩'), matching: find.byType(Material),
-    ).first;
+    final overallCard = find
+        .ancestor(of: find.text('总评成绩'), matching: find.byType(Material))
+        .first;
     final standardEntry = find.byKey(const Key('ticeStandardTableEntry'));
-    expect(find.descendant(of: overallCard, matching: standardEntry), findsNothing);
+    expect(
+      find.descendant(of: overallCard, matching: standardEntry),
+      findsNothing,
+    );
 
     // 学年卡替代旧按钮条和四次明细；范围仍为原选择器的近五年。
     expect(find.byType(ChoiceChip), findsNothing);
@@ -176,12 +172,18 @@ void main() {
     final currentCard = find.byKey(ValueKey('ticeYearCard_$currentXn'));
     final previousCard = find.byKey(ValueKey('ticeYearCard_${currentXn - 1}'));
     expect(tester.widget<Semantics>(currentCard).properties.selected, isTrue);
-    expect(find.descendant(of: currentCard, matching: find.text('≥30.1 分')),
-        findsOneWidget);
-    expect(find.descendant(of: currentCard, matching: find.text('未测 · 最低目标')),
-        findsOneWidget);
-    expect(find.descendant(of: previousCard, matching: find.text('60.0 分')),
-        findsOneWidget);
+    expect(
+      find.descendant(of: currentCard, matching: find.text('≥30.1 分')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: currentCard, matching: find.text('未测 · 最低目标')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: previousCard, matching: find.text('60.0 分')),
+      findsOneWidget,
+    );
     await tester.ensureVisible(previousCard);
     await tester.tap(previousCard);
     await tester.pumpAndSettle();
@@ -197,8 +199,15 @@ void main() {
     // ② 当年七项都在、且都是「未测」
     await tester.ensureVisible(find.text('身高体重'));
     await tester.pumpAndSettle();
-    for (final name in ['身高体重', '肺活量', '50 米跑', '坐位体前屈', '立定跳远',
-      '引体向上', '1000 米跑']) {
+    for (final name in [
+      '身高体重',
+      '肺活量',
+      '50 米跑',
+      '坐位体前屈',
+      '立定跳远',
+      '引体向上',
+      '1000 米跑',
+    ]) {
       expect(find.text(name), findsOneWidget, reason: name);
     }
     expect(find.textContaining('未测'), findsWidgets);
@@ -207,10 +216,7 @@ void main() {
     await tester.tap(find.text('身高体重'));
     await tester.pumpAndSettle();
     expect(find.text('原始成绩'), findsOneWidget);
-    await tester.enterText(
-      find.byKey(const Key('ticeEstimateRawField')),
-      '21',
-    );
+    await tester.enterText(find.byKey(const Key('ticeEstimateRawField')), '21');
     await tester.pump();
     expect(
       tester
@@ -229,14 +235,21 @@ void main() {
     expect(find.byKey(const Key('ticeYearTotalLine')), findsNothing);
 
     // 返回顶部：总评与学年卡也必须随保存估分同步更新。
-    tester.state<ScrollableState>(find.byType(Scrollable).first).position.jumpTo(0);
+    tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position
+        .jumpTo(0);
     await tester.pumpAndSettle();
     expect(find.text('85.0'), findsOneWidget);
     expect(find.text('达线'), findsOneWidget);
-    expect(find.descendant(of: currentCard, matching: find.text('100.0 分')),
-        findsOneWidget);
-    expect(find.descendant(of: currentCard, matching: find.text('估分')),
-        findsOneWidget);
+    expect(
+      find.descendant(of: currentCard, matching: find.text('100.0 分')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: currentCard, matching: find.text('估分')),
+      findsOneWidget,
+    );
     expect(find.textContaining('第四次按已估'), findsNothing);
 
     // 宽屏下学年卡横排，点击切换依旧有效。
@@ -252,34 +265,48 @@ void main() {
     expect(tester.widget<Semantics>(secondCard).properties.selected, isTrue);
     expect(find.textContaining('学年分项'), findsNothing);
 
-    final position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+    final position = tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position;
     position.jumpTo(position.maxScrollExtent);
     await tester.pumpAndSettle();
     final reference = find.byKey(const Key('ticeStandardReference'));
     final original = find.byKey(const Key('ticeStandardOriginalEntry'));
-    expect(find.descendant(of: reference, matching: standardEntry), findsOneWidget);
-    expect(tester.getTopLeft(standardEntry).dx,
-        greaterThan(tester.getTopLeft(original).dx));
+    expect(
+      find.descendant(of: reference, matching: standardEntry),
+      findsOneWidget,
+    );
+    expect(
+      tester.getTopLeft(standardEntry).dx,
+      greaterThan(tester.getTopLeft(original).dx),
+    );
     final originalButton = tester.widget<TextButton>(original);
-    expect(originalButton.style!.foregroundColor!.resolve({}),
-        ThemeAccent.campusRed.accentLight);
+    expect(
+      originalButton.style!.foregroundColor!.resolve({}),
+      ThemeAccent.campusRed.accentLight,
+    );
+    await tester.ensureVisible(original);
     await tester.tap(original);
-    await tester.pumpAndSettle();
-    expect(find.text('标准原文测试页'), findsOneWidget);
-    expect(originalRequest!.url, TiceScreen.standardOriginalUrl);
-    expect(originalRequest!.url, startsWith('https://www.csh.moe.edu.cn/'));
-    expect(originalRequest!.cookies, isEmpty);
+    await tester.pump();
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(TiceStandardOriginalScreen), findsOneWidget);
     tester.state<NavigatorState>(find.byType(Navigator).first).pop();
     await tester.pumpAndSettle();
+    await tester.ensureVisible(standardEntry);
     await tester.tap(standardEntry);
     await tester.pumpAndSettle();
-    expect(find.text('国家学生体质健康标准 · 大学表'), findsOneWidget);
+    expect(find.byType(TiceStandardScreen), findsOneWidget);
     tester.state<NavigatorState>(find.byType(Navigator).first).pop();
     await tester.pumpAndSettle();
     tester.view.physicalSize = const Size(1080, 2340);
     tester.view.devicePixelRatio = 3;
     await tester.pumpAndSettle();
-    final narrowPosition = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+    final narrowPosition = tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position;
     narrowPosition.jumpTo(narrowPosition.maxScrollExtent);
     await tester.pumpAndSettle();
     expect(original, findsOneWidget);
@@ -296,29 +323,33 @@ void main() {
     final current = now.month >= 9 ? now.year : now.year - 1;
     final fake = _FakeSource({
       current - 1: const TiceYearResult(
-        year: 0, totalScore: 67.8, totalGrade: '及格', items: [],
+        year: 0,
+        totalScore: 67.8,
+        totalGrade: '及格',
+        items: [],
       ),
       current: const TiceYearResult(
-        year: 0, totalScore: 86.7, totalGrade: '良好', items: [],
+        year: 0,
+        totalScore: 86.7,
+        totalGrade: '良好',
+        items: [],
       ),
     });
-    Uri? externalOriginal;
-    await tester.pumpWidget(ProviderScope(
-      overrides: [
-        inAppWebViewSupportedProvider.overrideWithValue(false),
-        externalUrlOpenerProvider.overrideWithValue((uri) async {
-          externalOriginal = uri;
-          return true;
-        }),
-        currentAccountProvider.overrideWith((ref) => '2202500001'),
-        studentInfoRepositoryProvider.overrideWith(
-          (ref) async => _ProfileRepository(current - 1),
-        ),
-        ticeRemoteDataSourceProvider.overrideWithValue(fake),
-        ticeEstimateStoreProvider.overrideWith((ref) => _MemoryEstimateStore()),
-      ],
-      child: const MaterialApp(home: TiceScreen()),
-    ));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentAccountProvider.overrideWith((ref) => '2202500001'),
+          studentInfoRepositoryProvider.overrideWith(
+            (ref) async => _ProfileRepository(current - 1),
+          ),
+          ticeRemoteDataSourceProvider.overrideWithValue(fake),
+          ticeEstimateStoreProvider.overrideWith(
+            (ref) => _MemoryEstimateStore(),
+          ),
+        ],
+        child: const MaterialApp(home: TiceScreen()),
+      ),
+    );
     await tester.pumpAndSettle();
     final third = find.byKey(ValueKey('ticeYearCard_${current + 1}'));
     final fourth = find.byKey(ValueKey('ticeYearCard_${current + 2}'));
@@ -327,10 +358,14 @@ void main() {
     }
     expect(find.byKey(ValueKey('ticeYearCard_${current + 3}')), findsNothing);
     for (final card in [third, fourth]) {
-      expect(find.descendant(of: card, matching: find.text('≥36.4 分')),
-          findsOneWidget);
-      expect(find.descendant(of: card, matching: find.text('未测 · 最低目标')),
-          findsOneWidget);
+      expect(
+        find.descendant(of: card, matching: find.text('≥36.4 分')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: card, matching: find.text('未测 · 最低目标')),
+        findsOneWidget,
+      );
     }
     await tester.ensureVisible(third);
     await tester.tap(third);
@@ -345,22 +380,26 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const Key('ticeEstimateSave')));
     await tester.pumpAndSettle();
-    tester.state<ScrollableState>(find.byType(Scrollable).first).position.jumpTo(0);
+    tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position
+        .jumpTo(0);
     await tester.pumpAndSettle();
-    expect(find.descendant(of: third, matching: find.text('100.0 分')),
-        findsOneWidget);
-    expect(find.descendant(of: third, matching: find.text('估分')), findsOneWidget);
-    expect(find.descendant(of: fourth, matching: find.text('≥15.2 分')),
-        findsOneWidget);
+    expect(
+      find.descendant(of: third, matching: find.text('100.0 分')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: third, matching: find.text('估分')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: fourth, matching: find.text('≥15.2 分')),
+      findsOneWidget,
+    );
     // 目标不进入当前总评，实际只计入两年实测和第三年的估分。
     expect(find.text('84.8'), findsOneWidget);
     expect(find.textContaining('毕业总评达线要求'), findsNothing);
-    final position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
-    position.jumpTo(position.maxScrollExtent);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('ticeStandardOriginalEntry')));
-    await tester.pumpAndSettle();
-    expect(externalOriginal, Uri.parse(TiceScreen.standardOriginalUrl));
     expect(tester.takeException(), isNull);
   });
 }

@@ -1,9 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:smarter_jxufe/core/web/external_url.dart';
-import 'package:smarter_jxufe/core/web/in_app_web_screen.dart';
-import 'package:smarter_jxufe/core/web/web_session.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/breakpoints.dart';
@@ -18,6 +15,7 @@ import 'package:smarter_jxufe/features/tice/domain/tice_overall.dart';
 import 'package:smarter_jxufe/features/tice/domain/tice_standard.dart';
 import 'package:smarter_jxufe/features/tice/presentation/tice_band_axis.dart';
 import 'package:smarter_jxufe/features/tice/presentation/tice_estimate_sheet.dart';
+import 'package:smarter_jxufe/features/tice/presentation/tice_standard_original_screen.dart';
 import 'package:smarter_jxufe/features/tice/presentation/tice_standard_sheet.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 
@@ -33,10 +31,6 @@ import 'package:smarter_jxufe/design/pane_chrome.dart';
 /// 换成 20 档细刻度轴（只画轴、不挂文字）。
 class TiceScreen extends ConsumerStatefulWidget {
   const TiceScreen({super.key});
-
-  static const standardOriginalUrl =
-      'https://www.csh.moe.edu.cn/wtzx/bz/20141226/'
-      '2c909e854a84301a014a8440085e000d.html';
 
   @override
   ConsumerState<TiceScreen> createState() => _TiceScreenState();
@@ -149,9 +143,9 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
     );
     // 年度条默认落在当前学年；若当前学年不在四次之内（如已毕业多年），
     // 退回第四次所在学年，免得默认选中一个必然空白的年份。
-    final year = runYears.contains(_year) ? _year : (runYears.last > current
-        ? current
-        : runYears.last);
+    final year = runYears.contains(_year)
+        ? _year
+        : (runYears.last > current ? current : runYears.last);
     setState(() {
       _profile = profile;
       _runYears = runYears;
@@ -269,9 +263,8 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
       double.tryParse(item.score.trim().replaceAll(',', '.'));
 
   /// 四次成绩（含估分覆盖）→ 总评。
-  TiceOverall get _overall => TiceOverall(
-    runs: [for (final year in _runYears) _scoreRunOfYear(year)],
-  );
+  TiceOverall get _overall =>
+      TiceOverall(runs: [for (final year in _runYears) _scoreRunOfYear(year)]);
 
   /// 学年卡与总评复用同一份成绩整形；非总评学年也可单独查看。
   TiceScoreRun _scoreRunOfYear(int year) {
@@ -289,8 +282,11 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
     for (final kind in TiceItemKind.values) {
       final estimate = estimates[kind];
       if (estimate != null && estimate.score != null) estimatedItems++;
-      final score = estimate?.score ??
-          (actualByKind[kind] == null ? null : _parseScore(actualByKind[kind]!));
+      final score =
+          estimate?.score ??
+          (actualByKind[kind] == null
+              ? null
+              : _parseScore(actualByKind[kind]!));
       if (score != null) scores[kind] = score;
     }
     return TiceScoreRun(
@@ -373,7 +369,8 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
       kind: row.kind,
       sex: _sex,
       level: _levelOfYear(_year),
-      title: '${_yearLabel(_year)} · ${row.name}（第 ${_gradeOfYear(_year)} 学年标准）',
+      title:
+          '${_yearLabel(_year)} · ${row.name}（第 ${_gradeOfYear(_year)} 学年标准）',
       initial: _store.of(_stuNum, _year, row.kind),
       actualRaw: row.actualRaw,
       actualScore: row.actualScore,
@@ -389,31 +386,30 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
   }
 
   /// 打开自绘的国标标准表（用户 2026-11-07：不要图片表格，要我们自己的 UI）。
-  Future<void> _openStandardTable({TiceItemKind kind = TiceItemKind.bmi}) async {
+  Future<void> _openStandardTable({
+    TiceItemKind kind = TiceItemKind.bmi,
+  }) async {
     final rows = _itemRows(_year);
-    await showTiceStandardSheet(
-      context,
-      sex: _sex,
-      level: _levelOfYear(_year),
-      initialKind: kind,
-      scores: {for (final row in rows) row.kind: row.score},
-      raws: {for (final row in rows) row.kind: row.raw},
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => TiceStandardScreen(
+          sex: _sex,
+          level: _levelOfYear(_year),
+          initialKind: kind,
+          scores: {for (final row in rows) row.kind: row.score},
+          raws: {for (final row in rows) row.kind: row.raw},
+        ),
+      ),
     );
   }
 
   Future<void> _openStandardOriginal() async {
-    const request = EmbeddedWebRequest(
-      title: '国家学生体质健康标准 · 原文',
-      url: TiceScreen.standardOriginalUrl,
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            TiceStandardOriginalScreen(sex: _sex, level: _levelOfYear(_year)),
+      ),
     );
-    if (ref.read(inAppWebViewSupportedProvider)) {
-      final builder = ref.read(webViewScreenBuilderProvider);
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => builder(request)),
-      );
-      return;
-    }
-    await ref.read(externalUrlOpenerProvider)(Uri.parse(request.url));
   }
 
   static String _yearLabel(int year) => '$year-${year + 1}';
@@ -435,7 +431,11 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
     final maxYear = graduation > current ? graduation : current;
     final enroll = _profile?.enrollYear;
     final first = (enroll != null && enroll <= current) ? enroll : current - 4;
-    final years = {for (var y = first; y <= maxYear; y++) y, ..._runYears, _year};
+    final years = {
+      for (var y = first; y <= maxYear; y++) y,
+      ..._runYears,
+      _year,
+    };
     return years.toList()..sort();
   }
 
@@ -516,15 +516,17 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
                   child: Text(
                     showTarget
                         ? '≥${target.toStringAsFixed(1)} 分'
-                        : (value == null ? '—' : '${value.toStringAsFixed(1)} 分'),
+                        : (value == null
+                              ? '—'
+                              : '${value.toStringAsFixed(1)} 分'),
                     style: TextStyle(
                       fontSize: 24,
                       fontWeight: FontWeight.w700,
                       color: value == null
                           ? scheme.onSurfaceVariant
                           : (value < 60
-                              ? AppColors.critical(context)
-                              : scheme.onSurface),
+                                ? AppColors.critical(context)
+                                : scheme.onSurface),
                     ),
                   ),
                 ),
@@ -629,7 +631,6 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
         _buildItemsCard(),
         const SizedBox(height: 8),
         _buildLegendRow(),
-
       ],
     );
   }
@@ -705,7 +706,6 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
               ),
             ],
           ),
-
         ],
       ),
     );
@@ -785,7 +785,6 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
       padding: EdgeInsets.zero,
       child: Column(
         children: [
-
           for (var i = 0; i < rows.length; i++) ...[
             if (i > 0) Divider(height: 1, color: scheme.outlineVariant),
             _itemRowView(rows[i]),
@@ -966,14 +965,19 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
               key: const Key('ticeStandardOriginalEntry'),
               onPressed: _openStandardOriginal,
               style: TextButton.styleFrom(
-                foregroundColor: ThemeAccent.campusRed.accentFor(scheme.brightness),
+                foregroundColor: ThemeAccent.campusRed.accentFor(
+                  scheme.brightness,
+                ),
                 padding: const EdgeInsets.symmetric(horizontal: 2),
                 minimumSize: const Size(0, 40),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
               child: const Text(
                 '《国家学生体质健康标准》',
-                style: TextStyle(fontSize: 11, decoration: TextDecoration.underline),
+                style: TextStyle(
+                  fontSize: 11,
+                  decoration: TextDecoration.underline,
+                ),
               ),
             ),
             Text('逐档分段', style: TextStyle(fontSize: 11, color: scheme.outline)),

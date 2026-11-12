@@ -13,10 +13,11 @@ import 'package:flutter/material.dart';
 
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
+import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/tice/domain/tice_standard.dart';
 import 'package:smarter_jxufe/features/tice/presentation/tice_band_axis.dart';
 
-/// 打开标准表；[scores] / [raws] 是当前学年各项目的成绩（用来高亮「你在哪一档」）。
+/// 打开标准表；保留旧 API 作为路由入口兼容。
 Future<void> showTiceStandardSheet(
   BuildContext context, {
   required TiceSex sex,
@@ -24,28 +25,31 @@ Future<void> showTiceStandardSheet(
   TiceItemKind initialKind = TiceItemKind.bmi,
   Map<TiceItemKind, double?> scores = const {},
   Map<TiceItemKind, double?> raws = const {},
-}) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    builder: (_) => _TiceStandardSheet(
-      sex: sex,
-      level: level,
-      initialKind: initialKind,
-      scores: scores,
-      raws: raws,
+}) async {
+  await Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(
+      builder: (_) => TiceStandardScreen(
+        sex: sex,
+        level: level,
+        initialKind: initialKind,
+        scores: scores,
+        raws: raws,
+      ),
     ),
   );
 }
 
-class _TiceStandardSheet extends StatefulWidget {
-  const _TiceStandardSheet({
+/// 独立评分标准页；[sex] 是本人成绩所属性别，也是初始展示的标准。
+///
+/// 切换标准只改变浏览性别；[scores] / [raws] 仅在本人的标准下高亮。
+class TiceStandardScreen extends StatefulWidget {
+  const TiceStandardScreen({
+    super.key,
     required this.sex,
     required this.level,
-    required this.initialKind,
-    required this.scores,
-    required this.raws,
+    this.initialKind = TiceItemKind.bmi,
+    this.scores = const {},
+    this.raws = const {},
   });
 
   final TiceSex sex;
@@ -55,14 +59,15 @@ class _TiceStandardSheet extends StatefulWidget {
   final Map<TiceItemKind, double?> raws;
 
   @override
-  State<_TiceStandardSheet> createState() => _TiceStandardSheetState();
+  State<TiceStandardScreen> createState() => _TiceStandardScreenState();
 }
 
-class _TiceStandardSheetState extends State<_TiceStandardSheet> {
+class _TiceStandardScreenState extends State<TiceStandardScreen> {
   late TiceItemKind _kind = widget.initialKind;
+  late TiceSex _sex = widget.sex;
 
   TiceItemStandard? get _standard =>
-      ticeItemStandardOf(_kind, widget.sex, widget.level);
+      ticeItemStandardOf(_kind, _sex, widget.level);
 
   TiceYearLevel get _otherLevel => widget.level == TiceYearLevel.lower
       ? TiceYearLevel.upper
@@ -71,69 +76,93 @@ class _TiceStandardSheetState extends State<_TiceStandardSheet> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final height = MediaQuery.sizeOf(context).height;
-    return SizedBox(
-      height: height * 0.86,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              '国家学生体质健康标准 · 大学表',
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: scheme.onSurface,
+    return Scaffold(
+      appBar: paneAppBar(
+        context,
+        title: const Text('体测评分标准'),
+        centerTitle: true,
+      ),
+      body: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '国家学生体质健康标准 · 大学表',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: scheme.onSurface,
+                ),
               ),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              '按${widget.sex.label}生标准：两个年级段的值不一样，'
-              '标主色那列是你现在的年级段；高亮行 = 你当前的成绩。',
-              style: TextStyle(fontSize: 11.5, color: scheme.outline, height: 1.35),
-            ),
-            const SizedBox(height: 10),
-            SizedBox(
-              height: 34,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                children: [
-                  for (final kind in TiceItemKind.values) ...[
-                    ChoiceChip(
-                      label: Text(
-                        kind.labelFor(widget.sex),
-                        style: const TextStyle(fontSize: 11.5),
-                      ),
-                      selected: kind == _kind,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (_) => setState(() => _kind = kind),
+              const SizedBox(height: 3),
+              Text(
+                '标色列为当前年级段；本人性别下的高亮行对应当前成绩。',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: scheme.outline,
+                  height: 1.35,
+                ),
+              ),
+              const SizedBox(height: 10),
+              SegmentedButton<TiceSex>(
+                key: const Key('ticeStandardSexSwitch'),
+                segments: [
+                  for (final sex in TiceSex.values)
+                    ButtonSegment<TiceSex>(
+                      value: sex,
+                      label: Text('${sex.label}生'),
                     ),
-                    const SizedBox(width: 6),
-                  ],
                 ],
+                selected: {_sex},
+                onSelectionChanged: (selection) =>
+                    setState(() => _sex = selection.first),
               ),
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 34,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
                   children: [
-                    _sectionTitle(context),
-                    _tableCard(context),
+                    for (final kind in TiceItemKind.values) ...[
+                      ChoiceChip(
+                        label: Text(
+                          kind.labelFor(_sex),
+                          style: const TextStyle(fontSize: 11.5),
+                        ),
+                        selected: kind == _kind,
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (_) => setState(() => _kind = kind),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
                   ],
                 ),
               ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '总分 = Σ(单项得分 × 权重)，本项权重 ${_kind.weightPercent}% · '
-              '来源：《国家学生体质健康标准（2014 年修订）》大学'
-              '${widget.sex.label}生体质标准',
-              style: TextStyle(fontSize: 11, color: scheme.outline, height: 1.4),
-            ),
-          ],
+              const SizedBox(height: 8),
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [_sectionTitle(context), _tableCard(context)],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '总分 = Σ(单项得分 × 权重)，本项权重 ${_kind.weightPercent}% · '
+                '来源：《国家学生体质健康标准（2014 年修订）》大学'
+                '${_sex.label}生体质标准',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: scheme.outline,
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -142,14 +171,14 @@ class _TiceStandardSheetState extends State<_TiceStandardSheet> {
   /// 表头上方一行：项目名 · 单位 · 权重。
   Widget _sectionTitle(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final unit = _kind.unitFor(widget.sex);
+    final unit = _kind.unitFor(_sex);
     return Padding(
       padding: const EdgeInsets.only(left: 2, bottom: 6),
       child: Row(
         children: [
           Expanded(
             child: Text(
-              '${_kind.labelFor(widget.sex)} · $unit',
+              '${_kind.labelFor(_sex)} · $unit',
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
@@ -169,18 +198,12 @@ class _TiceStandardSheetState extends State<_TiceStandardSheet> {
   // ---------- 表格 ----------
 
   Widget _tableCard(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final isBmi = _kind == TiceItemKind.bmi;
-    return Container(
-      decoration: BoxDecoration(
-        color: appCardColorOf(scheme),
-        borderRadius: BorderRadius.circular(kAppCardRadius),
-        border: Border.all(color: appCardBorderSide(scheme).color),
-      ),
+    return AppCard(
+      margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
       child: Table(
-        // 第一列固定 72：3px 色条 + 间距 + 「100」三个字符要装得下
-        // （测试环境用的是等宽方块字体，比真实字宽，别贴着算）。
+        // 第一列固定 72：3px 色条 + 间距 + 「100」三个字符要装得下。
         columnWidths: const {0: FixedColumnWidth(72)},
         border: TableBorder(
           horizontalInside: BorderSide(
@@ -203,20 +226,17 @@ class _TiceStandardSheetState extends State<_TiceStandardSheet> {
         ? ['等级', '区间']
         : [widget.level.label, _otherLevel.label];
     return TableRow(
-      decoration: BoxDecoration(color: AppColors.tint(context, scheme.primary, 0.05)),
+      decoration: BoxDecoration(
+        color: AppColors.tint(context, scheme.primary, 0.05),
+      ),
       children: [
-        _cell(
-          context,
-          '得分',
-          header: true,
-        ),
+        _cell(context, '得分', header: true),
         for (var i = 0; i < labels.length; i++)
           _cell(
             context,
             labels[i],
             header: true,
             align: TextAlign.center,
-            // 自己所在的那一列标主色（两列值不一样）
             accent: !isBmi && i == 0,
           ),
       ],
@@ -224,9 +244,10 @@ class _TiceStandardSheetState extends State<_TiceStandardSheet> {
   }
 
   List<TableRow> _dataRows(BuildContext context, {required bool isBmi}) {
+    final hasOwnSex = _sex == widget.sex;
     if (isBmi) {
-      final bands = ticeBmiBands(widget.sex);
-      final bmi = widget.raws[_kind];
+      final bands = ticeBmiBands(_sex);
+      final bmi = hasOwnSex ? widget.raws[_kind] : null;
       var current = -1;
       if (bmi != null) {
         for (var i = 0; i < bands.length; i++) {
@@ -250,8 +271,8 @@ class _TiceStandardSheetState extends State<_TiceStandardSheet> {
 
     final standard = _standard;
     if (standard == null) return const [];
-    final other = ticeItemStandardOf(_kind, widget.sex, _otherLevel);
-    final score = widget.scores[_kind];
+    final other = ticeItemStandardOf(_kind, _sex, _otherLevel);
+    final score = hasOwnSex ? widget.scores[_kind] : null;
     var current = -1;
     if (score != null) {
       for (var i = 0; i < standard.bands.length; i++) {

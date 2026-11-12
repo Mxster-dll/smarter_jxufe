@@ -19,10 +19,15 @@ import 'package:smarter_jxufe/features/tice/presentation/tice_standard_sheet.dar
 void main() {
   group('权重与项目口径', () {
     test('七项权重合计 100，且与权重表逐项一致', () {
-      expect(
-        TiceItemKind.values.map((k) => k.weightPercent).toList(),
-        [15, 15, 20, 10, 10, 10, 20],
-      );
+      expect(TiceItemKind.values.map((k) => k.weightPercent).toList(), [
+        15,
+        15,
+        20,
+        10,
+        10,
+        10,
+        20,
+      ]);
       expect(
         TiceItemKind.values.fold<int>(0, (a, k) => a + k.weightPercent),
         100,
@@ -137,7 +142,21 @@ void main() {
       final s = std(TiceItemKind.pullUpSitUp);
       expect(s.bands.length, 15);
       expect(s.bands.map((b) => b.score).toList(), [
-        100, 95, 90, 85, 80, 76, 72, 68, 64, 60, 50, 40, 30, 20, 10,
+        100,
+        95,
+        90,
+        85,
+        80,
+        76,
+        72,
+        68,
+        64,
+        60,
+        50,
+        40,
+        30,
+        20,
+        10,
       ]);
       expect(s.scoreForValue(19), 100);
       expect(s.scoreForValue(15), 80);
@@ -283,7 +302,8 @@ void main() {
               expect(
                 std.scoreForValue(raw),
                 band.score,
-                reason: '${kind.name}/${sex.name}/${level.name} '
+                reason:
+                    '${kind.name}/${sex.name}/${level.name} '
                     'score=${band.score} raw=$raw',
               );
             }
@@ -440,7 +460,12 @@ void main() {
 
     test('只出了第 1 次 → 总评就是那一次的分（按 1/6 归一到它自己）', () {
       final overall = TiceOverall(
-        runs: [run(2022, 82.5), run(2023, null), run(2024, null), run(2025, null)],
+        runs: [
+          run(2022, 82.5),
+          run(2023, null),
+          run(2024, null),
+          run(2025, null),
+        ],
       );
       expect(overall.overall, 82.5);
       expect(overall.coverageHint, '按已出 1/4 次折算');
@@ -462,7 +487,12 @@ void main() {
 
     test('一次都没出 → null（这时候才真的「待测」）', () {
       final none = TiceOverall(
-        runs: [run(2022, null), run(2023, null), run(2024, null), run(2025, null)],
+        runs: [
+          run(2022, null),
+          run(2023, null),
+          run(2024, null),
+          run(2025, null),
+        ],
       );
       expect(none.overall, isNull);
       expect(none.passed, isFalse);
@@ -474,7 +504,12 @@ void main() {
       expect(TiceOverall.weightAt(1), closeTo(1 / 6, 1e-9));
       expect(TiceOverall.weightAt(2), closeTo(1 / 6, 1e-9));
       expect(TiceOverall.weightAt(3), closeTo(0.5, 1e-9));
-      final sum = [0, 1, 2, 3].map(TiceOverall.weightAt).reduce((a, b) => a + b);
+      final sum = [
+        0,
+        1,
+        2,
+        3,
+      ].map(TiceOverall.weightAt).reduce((a, b) => a + b);
       expect(sum, closeTo(1, 1e-9));
     });
 
@@ -567,30 +602,41 @@ void main() {
     });
 
     test('估分使用有效成绩；新增一个成绩后自动降低剩余目标', () {
-      final overall = TiceOverall(runs: [
-        const TiceScoreRun(year: 2025, actualTotal: 67.8),
-        const TiceScoreRun(year: 2026, actualTotal: 86.7),
-        const TiceScoreRun(
-          year: 2027, actualTotal: 60, projectedTotal: 100, estimatedItems: 1,
-        ),
-        const TiceScoreRun(year: 2028),
-      ]);
+      final overall = TiceOverall(
+        runs: [
+          const TiceScoreRun(year: 2025, actualTotal: 67.8),
+          const TiceScoreRun(year: 2026, actualTotal: 86.7),
+          const TiceScoreRun(
+            year: 2027,
+            actualTotal: 60,
+            projectedTotal: 100,
+            estimatedItems: 1,
+          ),
+          const TiceScoreRun(year: 2028),
+        ],
+      );
       expect(overall.remainingTargetScore, 15.2);
     });
 
     test('一位小数目标足够严格超过50；再少0.1就不够', () {
       for (final scores in <List<double?>>[
-        [67.8, 86.7, null, null], [70, 70, 70, null],
-        [null, null, null, null], [100, 100, 100, null],
-        [0, 0, 0, null], [null, 25.3, 60.4, 55.7],
+        [67.8, 86.7, null, null],
+        [70, 70, 70, null],
+        [null, null, null, null],
+        [100, 100, 100, null],
+        [0, 0, 0, null],
+        [null, 25.3, 60.4, 55.7],
         [99.9, 99.9, 99.9, null],
       ]) {
         final target = fromScores(scores).remainingTargetScore!;
         final filled = [for (final score in scores) score ?? target];
         final lower = [for (final score in scores) score ?? (target - 0.1)];
         expect(fromScores(filled).overall!, greaterThan(50), reason: '$scores');
-        expect(fromScores(lower).overall!, lessThanOrEqualTo(50 + 1e-9),
-            reason: '$scores');
+        expect(
+          fromScores(lower).overall!,
+          lessThanOrEqualTo(50 + 1e-9),
+          reason: '$scores',
+        );
       }
     });
   });
@@ -621,10 +667,8 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    String textOf(WidgetTester tester, String key) => tester
-        .widget<TextField>(find.byKey(Key(key)))
-        .controller!
-        .text;
+    String textOf(WidgetTester tester, String key) =>
+        tester.widget<TextField>(find.byKey(Key(key))).controller!.text;
 
     testWidgets('改原始成绩 → 单项得分自动变', (tester) async {
       await openSheet(tester, TiceItemKind.sprint50);
@@ -681,7 +725,17 @@ void main() {
   });
 
   group('标准表（自绘 UI，用户 2026-11-07「不要图片表格」）', () {
-    Future<void> openTable(WidgetTester tester) async {
+    Future<void> openTable(
+      WidgetTester tester, {
+      TiceItemKind initialKind = TiceItemKind.vitalCapacity,
+      Map<TiceItemKind, double?> scores = const {
+        TiceItemKind.vitalCapacity: 78,
+      },
+      Map<TiceItemKind, double?> raws = const {
+        TiceItemKind.vitalCapacity: 4180,
+        TiceItemKind.bmi: 17.8,
+      },
+    }) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Builder(
@@ -692,9 +746,9 @@ void main() {
                     context,
                     sex: TiceSex.male,
                     level: TiceYearLevel.lower,
-                    initialKind: TiceItemKind.vitalCapacity,
-                    scores: {TiceItemKind.vitalCapacity: 78},
-                    raws: {TiceItemKind.vitalCapacity: 4180},
+                    initialKind: initialKind,
+                    scores: scores,
+                    raws: raws,
                   ),
                   child: const Text('open'),
                 ),
@@ -722,15 +776,180 @@ void main() {
       expect(find.text('权重 15%'), findsOneWidget);
     });
 
-    testWidgets('切到 BMI：四档区间表（中间满分）', (tester) async {
-      await openTable(tester);
-      await tester.tap(find.text('身高体重'));
+    Future<void> selectKind(
+      WidgetTester tester,
+      TiceItemKind kind,
+      TiceSex sex,
+    ) async {
+      final chip = find.widgetWithText(ChoiceChip, kind.labelFor(sex));
+      await tester.ensureVisible(chip);
+      await tester.tap(chip);
       await tester.pumpAndSettle();
-      expect(find.text('低体重'), findsOneWidget);
+    }
+
+    List<TableRow> highlightedRows(WidgetTester tester) => tester
+        .widget<Table>(find.byType(Table))
+        .children
+        .skip(1)
+        .where((row) => row.decoration != null)
+        .toList();
+
+    testWidgets('兼容入口进入独立 Scaffold 页面并可返回', (tester) async {
+      await openTable(tester);
+      expect(find.byType(TiceStandardScreen), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(TiceStandardScreen),
+          matching: find.byType(Scaffold),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(
+        ModalRoute.of(tester.element(find.byType(TiceStandardScreen))),
+        isA<MaterialPageRoute<void>>(),
+      );
+      expect(find.text('体测评分标准'), findsOneWidget);
+
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.text('open'), findsOneWidget);
+      expect(find.byType(TiceStandardScreen), findsNothing);
+    });
+
+    testWidgets('男女切换更新标准值，另一性别无本人高亮，切回恢复', (tester) async {
+      await openTable(tester);
+      Text scoreText(String score) =>
+          tester.widget<Text>(find.text(score).first);
+
+      expect(find.text('5040'), findsOneWidget);
+      expect(find.text('5140'), findsOneWidget);
+      expect(highlightedRows(tester), hasLength(1));
+      expect(scoreText('78').style!.fontWeight, FontWeight.w700);
+
+      await tester.tap(find.text('女生'));
+      await tester.pumpAndSettle();
+      expect(find.text('3400'), findsNWidgets(2));
+      expect(find.text('3450'), findsOneWidget);
+      expect(find.text('5040'), findsNothing);
+      expect(highlightedRows(tester), isEmpty);
+      expect(scoreText('78').style!.fontWeight, FontWeight.w500);
+
+      await tester.tap(find.text('男生'));
+      await tester.pumpAndSettle();
+      expect(find.text('5040'), findsOneWidget);
+      expect(highlightedRows(tester), hasLength(1));
+      expect(scoreText('78').style!.fontWeight, FontWeight.w700);
+    });
+
+    testWidgets('七项可切换，男女项目名称、单位与耐力跑标准同步', (tester) async {
+      await openTable(tester);
+      for (final kind in TiceItemKind.values) {
+        await selectKind(tester, kind, TiceSex.male);
+        expect(
+          find.text(
+            '${kind.labelFor(TiceSex.male)} · '
+            '${kind.unitFor(TiceSex.male)}',
+          ),
+          findsOneWidget,
+        );
+      }
+      expect(find.text("3'17\""), findsOneWidget);
+
+      await tester.tap(find.text('女生'));
+      await tester.pumpAndSettle();
+      expect(find.text('800 米跑 · 分·秒'), findsOneWidget);
+      expect(find.text("3'18\""), findsOneWidget);
+      expect(find.text('1000 米跑'), findsNothing);
+      expect(find.text('引体向上'), findsNothing);
+
+      await selectKind(tester, TiceItemKind.pullUpSitUp, TiceSex.female);
+      expect(find.text('仰卧起坐 · 次'), findsOneWidget);
+      expect(tester.widget<Table>(find.byType(Table)).children, hasLength(21));
+      await tester.tap(find.text('男生'));
+      await tester.pumpAndSettle();
+      expect(find.text('引体向上 · 次'), findsOneWidget);
+      expect(tester.widget<Table>(find.byType(Table)).children, hasLength(16));
+    });
+
+    testWidgets('BMI 切换区间且不沿用本人高亮，切回后恢复', (tester) async {
+      await openTable(tester, initialKind: TiceItemKind.bmi);
+      expect(find.text('身高体重 · BMI'), findsOneWidget);
       expect(find.text('≤17.8'), findsOneWidget);
       expect(find.text('17.9~23.9'), findsOneWidget);
-      expect(find.text('24.0~27.9'), findsOneWidget);
-      expect(find.text('≥28.0'), findsOneWidget);
+      expect(highlightedRows(tester), hasLength(1));
+      expect(
+        tester
+            .widget<Table>(find.byType(Table))
+            .children
+            .indexOf(highlightedRows(tester).single),
+        1,
+      );
+
+      await tester.tap(find.text('女生'));
+      await tester.pumpAndSettle();
+      expect(find.text('≤17.1'), findsOneWidget);
+      expect(find.text('17.2~23.9'), findsOneWidget);
+      expect(find.text('≤17.8'), findsNothing);
+      expect(highlightedRows(tester), isEmpty);
+
+      await tester.tap(find.text('男生'));
+      await tester.pumpAndSettle();
+      expect(find.text('≤17.8'), findsOneWidget);
+      expect(highlightedRows(tester), hasLength(1));
+      expect(
+        tester
+            .widget<Table>(find.byType(Table))
+            .children
+            .indexOf(highlightedRows(tester).single),
+        1,
+      );
+    });
+
+    testWidgets('直接 screen 入口采用女生和大三大四参数，系统返回有效', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const TiceStandardScreen(
+                      sex: TiceSex.female,
+                      level: TiceYearLevel.upper,
+                      initialKind: TiceItemKind.vitalCapacity,
+                      scores: {TiceItemKind.vitalCapacity: 80},
+                    ),
+                  ),
+                ),
+                child: const Text('open direct'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open direct'));
+      await tester.pumpAndSettle();
+      final switcher = tester.widget<SegmentedButton<TiceSex>>(
+        find.byKey(const Key('ticeStandardSexSwitch')),
+      );
+      expect(switcher.selected, {TiceSex.female});
+      expect(
+        tester.widget<Text>(find.text('大三大四')).style!.fontWeight,
+        FontWeight.w700,
+      );
+      expect(highlightedRows(tester), hasLength(1));
+      await tester.tap(find.text('男生'));
+      await tester.pumpAndSettle();
+      expect(highlightedRows(tester), isEmpty);
+      await tester.tap(find.text('女生'));
+      await tester.pumpAndSettle();
+      expect(highlightedRows(tester), hasLength(1));
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('open direct'), findsOneWidget);
+      expect(find.byType(TiceStandardScreen), findsNothing);
     });
   });
 
