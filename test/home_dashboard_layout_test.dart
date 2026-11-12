@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/domain/volunteer_hours_stats.dart';
 import 'package:smarter_jxufe/features/home/data/providers/dashboard_providers.dart';
@@ -139,6 +141,49 @@ void main() {
         isTrue,
         reason: '七轮：空档不足分隔带高时要撑开（两条线几何一致）',
       );
+    });
+  });
+
+  group('渐进加载', () {
+    testWidgets('课程未返回时首页标题和其他指标仍显示', (tester) async {
+      final pending = Completer<List<TodayCourse>>();
+      await tester.pumpWidget(_app(_courses, loadCourses: () => pending.future));
+      await tester.pump();
+      expect(find.text('今日课程'), findsOneWidget);
+      expect(find.text('电费余额'), findsOneWidget);
+      expect(find.byType(AppLoadingState), findsOneWidget);
+      expect(find.text('高等数学'), findsNothing);
+      pending.complete(_courses);
+      await tester.pump();
+      expect(find.text('高等数学'), findsOneWidget);
+      expect(find.byType(AppLoadingState), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('同一日课程刷新时旧课表保持可见并显示更新状态', (tester) async {
+      final pending = Completer<List<TodayCourse>>();
+      var calls = 0;
+      await tester.pumpWidget(_app(_courses, loadCourses: () {
+        calls++;
+        return calls == 1 ? Future.value(_courses) : pending.future;
+      }));
+      await tester.pump();
+      await tester.pump();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(DashboardPanel)), listen: false,
+      );
+      container.invalidate(dashboardTodayCoursesProvider);
+      await tester.pump();
+      await tester.pump();
+      expect(calls, 2);
+      expect(find.text('高等数学'), findsOneWidget);
+      expect(find.byType(AppRefreshIndicator), findsOneWidget);
+      expect(find.byType(AppLoadingState), findsNothing);
+      pending.complete(const []);
+      await tester.pump();
+      expect(find.byType(AppRefreshIndicator), findsNothing);
+      expect(find.text('高等数学'), findsNothing);
+      expect(tester.takeException(), isNull);
     });
   });
 
@@ -764,11 +809,14 @@ Widget _app(
   List<TodayCourse> courses, {
   bool withPeriodTable = true,
   PeriodTable? periods,
+  Future<List<TodayCourse>> Function()? loadCourses,
 }) {
   final table = periods ?? _testPeriods;
   return ProviderScope(
     overrides: [
-      dashboardTodayCoursesProvider.overrideWith((ref) async => courses),
+      dashboardTodayCoursesProvider.overrideWith(
+        (ref) async => loadCourses == null ? courses : await loadCourses(),
+      ),
       // 今日校历信息（事件 / 无课原因，用户 2026-10-08）：不给它一个空值，
       // 它会去 watch `wxArrangementsProvider` → `platformGuidBoxProvider` →
       // 未初始化的 Hive box（抛 HiveError 把测试打挂，与下面作息表同一类坑）。

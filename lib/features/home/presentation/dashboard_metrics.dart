@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/design/app_card.dart';
+import 'package:smarter_jxufe/design/app_states.dart';
 
 import 'package:smarter_jxufe/design/app_theme.dart';
 
@@ -81,6 +82,7 @@ Widget dashboardMetrics(BuildContext context, WidgetRef ref) {
                 icon: Icons.electrical_services,
                 color: f.electricity,
                 label: '电费余额',
+                refreshing: electricityAsync.isLoading && electricityAsync.hasValue,
                 onTap: () => dashboardPush(context, const ElectricityScreen()),
                 child: _valueArea<ElectricityBalance?>(
                   scheme,
@@ -100,6 +102,7 @@ Widget dashboardMetrics(BuildContext context, WidgetRef ref) {
                 icon: Icons.wifi_outlined,
                 color: f.netFee,
                 label: '校园网',
+                refreshing: netFeeAsync.isLoading && netFeeAsync.hasValue,
                 onTap: () => dashboardPush(context, const NetFeeScreen()),
                 // 本周期已用流量塞右上角胶囊（用户 2026-09-19：「首页校园网卡片
                 // 右上角显示当前使用流量数」），与排名 / 本学年胶囊同位置。
@@ -123,6 +126,7 @@ Widget dashboardMetrics(BuildContext context, WidgetRef ref) {
                 icon: Icons.auto_graph_outlined,
                 color: f.grade,
                 label: '课程加权',
+                refreshing: gradeAsync.isLoading && gradeAsync.hasValue,
                 onTap: () => dashboardPush(
                   context,
                   ImsSplashScreen(initialTab: ImsTab.grade),
@@ -142,6 +146,7 @@ Widget dashboardMetrics(BuildContext context, WidgetRef ref) {
                 icon: Icons.volunteer_activism,
                 color: f.volunteer,
                 label: '志愿时长',
+                refreshing: volunteerAsync.isLoading && volunteerAsync.hasValue,
                 onTap: () => dashboardPush(context, const VolunteerHoursScreen()),
                 // 本学年时长塞右上角胶囊（与排名胶囊同位置，不占卡片高度）。
                 trailing: _volunteerYearCapsule(context, volunteerAsync),
@@ -166,11 +171,7 @@ Widget dashboardMetrics(BuildContext context, WidgetRef ref) {
     AsyncValue<WeightedGrade?> async,
   ) {
     return async.when(
-      loading: () => const SizedBox(
-        width: 18,
-        height: 18,
-        child: CircularProgressIndicator(strokeWidth: 2),
-      ),
+      loading: () => const AppLoadingPulse(size: 36),
       error: (_, _) =>
           dashboardInlineStatus(scheme, Icons.error_outline, '获取失败，点右上角刷新'),
       data: (grade) {
@@ -333,11 +334,7 @@ Widget dashboardMetrics(BuildContext context, WidgetRef ref) {
     required Key valueKey,
   }) {
     return async.when(
-      loading: () => const SizedBox(
-        width: 18,
-        height: 18,
-        child: CircularProgressIndicator(strokeWidth: 2),
-      ),
+      loading: () => const AppLoadingPulse(size: 36),
       error: (_, _) =>
           dashboardInlineStatus(scheme, Icons.error_outline, '获取失败，点右上角刷新'),
       data: (data) {
@@ -382,6 +379,7 @@ class _MetricCard extends StatelessWidget {
   final String label;
   final VoidCallback? onTap;
   final Widget? trailing;
+  final bool refreshing;
   final Widget child;
 
   /// 右上角角标纹理（§54）。首页这四张指标卡是**一排并列**的统计卡，
@@ -394,6 +392,7 @@ class _MetricCard extends StatelessWidget {
     required this.label,
     this.onTap,
     this.trailing,
+    this.refreshing = false,
     this.texture = kCardTextureDefaultKind,
     required this.child,
   });
@@ -423,7 +422,23 @@ class _MetricCard extends StatelessWidget {
                       color: AppColors.tint(context, color, 0.10),
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: Icon(icon, size: 18, color: color),
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Icon(icon, size: 18, color: color),
+                        if (refreshing)
+                          Positioned(
+                            bottom: 0,
+                            child: Tooltip(
+                              message: '正在更新…',
+                              child: Semantics(
+                                label: '正在更新…',
+                                child: AppLoadingPulse(size: 18),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(

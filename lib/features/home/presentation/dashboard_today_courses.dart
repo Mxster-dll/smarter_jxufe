@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 
 import 'package:smarter_jxufe/design/app_card.dart';
+import 'package:smarter_jxufe/design/app_states.dart';
 
 import 'package:smarter_jxufe/design/app_theme.dart';
 
@@ -130,6 +131,10 @@ Widget dashboardTodayCourses(BuildContext context, WidgetRef ref) {
                     ],
                   ),
                   SizedBox(height: narrow ? 8 : 10),
+                  if (async.isLoading && async.hasValue) ...[
+                    AppRefreshIndicator(message: narrow ? '更新中…' : '正在更新…'),
+                    const SizedBox(height: 8),
+                  ],
                   // 今日官方事件（用户 2026-10-07：「首页的今日课程，也要显示今日的
                   // 事件」）——放在时间轴**上方**：移动端卡片高度被压到与指标卡区
                   // 等高，时间轴自己还要滚动，事件放下面等于永远看不见。
@@ -174,16 +179,7 @@ Widget dashboardTodayCourses(BuildContext context, WidgetRef ref) {
   }) {
     return async.when(
       loading: () => const [
-        Padding(
-          padding: EdgeInsets.symmetric(vertical: 12),
-          child: Center(
-            child: SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-          ),
-        ),
+        AppLoadingState(compact: true, padding: EdgeInsets.symmetric(vertical: 12)),
       ],
       error: (e, _) => [
         dashboardInlineStatus(
