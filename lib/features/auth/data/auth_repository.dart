@@ -319,8 +319,27 @@ class AuthRepository {
     }
   }
 
+  /// 恢复已保存账号的会话，复用业务请求的重登去重机制。
+  /// 后台启动不主动弹 MFA；需要人工验证时由主页提供登录入口。
+  Future<Either<Failure, void>> restoreSession() async {
+    final previousTgc = _tgc;
+    if (previousTgc != null) {
+      try {
+        final (url, _) = await _remoteDataSource.getRedirectImsUrl(previousTgc);
+        if (!isCasLoginRedirect(url)) return const Right(null);
+      } on TgcExpiredException {
+        // 只有明确失效才尝试静默重登；暂时离线保留原凭据和缓存。
+      } catch (_) {
+        return Left(UnknownFailure('暂时无法验证登录状态，请稍后重试'));
+      }
+    }
+    // 探测期间另一个请求已完成换票，沿用它的结果。
+    if (_tgc != null && _tgc != previousTgc) return const Right(null);
+    return _relogin(allowMfa: false);
+  }
+
   /// 使用缓存凭据自动重新登录。
-  Future<Either<Failure, void>> _relogin() async {
+  Future<Either<Failure, void>> _relogin({bool allowMfa = true}) async {
     appLog('[AuthRepo] _relogin 触发');
     // 已有重登在进行中 → 等待其结果
     if (_reloginCompleter != null) {
@@ -361,6 +380,11 @@ class AuthRepository {
 
       // 如果重登需要 MFA，通过回调启动 MFA 对话框
       if (mfa.needMfa) {
+        if (!allowMfa) {
+          final r = Left<Failure, void>(UnknownFailure('需要验证身份，请登录后继续更新'));
+          completer.complete(r);
+          return r;
+        }
         appLog('[AuthRepo] _relogin 需要 MFA（此前已信任=$trust）');
         bool dialogTrust = false;
         if (onMfaRequired != null) {

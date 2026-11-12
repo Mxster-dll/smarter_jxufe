@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -36,6 +37,9 @@ class _FakeRemoteDataSource extends AuthRemoteDataSource {
 
   /// [getRedirectImsUrl] 被调用次数 —— 「零请求」断言用。
   int redirectCalls = 0;
+  int prepareCalls = 0;
+  Completer<void>? prepareStarted;
+  Completer<void>? prepareGate;
 
   /// 每次提交登录收到的 trustAgent。
   final List<String> loginTrustAgents = <String>[];
@@ -53,11 +57,17 @@ class _FakeRemoteDataSource extends AuthRemoteDataSource {
   bool login302SetsCookie = true;
 
   @override
-  Future<CasLoginPageInfo> fetchCasLoginPage() async => const CasLoginPageInfo(
-    loginUrl: 'https://ssl.jxufe.edu.cn/cas/login?token=t1',
-    execution: 'exec-1',
-    sessionCookie: 'SESSION=abc',
-  );
+  Future<CasLoginPageInfo> fetchCasLoginPage() async {
+    prepareCalls++;
+    final started = prepareStarted;
+    if (started != null && !started.isCompleted) started.complete();
+    await prepareGate?.future;
+    return const CasLoginPageInfo(
+      loginUrl: 'https://ssl.jxufe.edu.cn/cas/login?token=t1',
+      execution: 'exec-1',
+      sessionCookie: 'SESSION=abc',
+    );
+  }
 
   @override
   Future<Response<dynamic>> detectMfa({
@@ -366,6 +376,102 @@ void main() {
       remote.throwNetwork = true;
 
       expect(await buildRepo(account: 'A').isTgcAlive(), isFalse);
+    });
+  });
+
+  group('AuthRepository.restoreSession · 启动会话恢复', () {
+    test('TGC 仍有效：恢复成功，不提交账号密码登录', () async {
+      await local.saveTgc('A', 'tgc-A');
+      var mfaCalls = 0;
+      final repo = buildRepo(account: 'A')
+        ..onMfaRequired = (_) async {
+          mfaCalls++;
+          return false;
+        };
+
+      final result = await repo.restoreSession();
+
+      expect(result.isRight(), isTrue);
+      expect(remote.redirectCalls, 1, reason: '只探测一次现有 TGC');
+      expect(remote.prepareCalls, 0);
+      expect(remote.loginTrustAgents, isEmpty);
+      expect(mfaCalls, 0);
+    });
+
+    test('暂时离线：返回可重试失败，保留 TGC，不提交密码重登', () async {
+      await local.saveTgc('A', 'tgc-A');
+      await local.saveCachedCredentials('A', 'pw-A');
+      remote.throwNetwork = true;
+      final result = await buildRepo(account: 'A').restoreSession();
+      expect(result.isLeft(), isTrue);
+      expect(remote.prepareCalls, 0);
+      expect(remote.loginTrustAgents, isEmpty);
+      expect(local.getTgc('A'), 'tgc-A');
+    });
+
+    test('无 TGC 但有缓存凭据：后台静默登录并保存新 TGC', () async {
+      await local.saveCachedCredentials('A', 'pw-A');
+      var mfaCalls = 0;
+      final repo = buildRepo(account: 'A')
+        ..onMfaRequired = (_) async {
+          mfaCalls++;
+          return false;
+        };
+
+      final result = await repo.restoreSession();
+
+      expect(result.isRight(), isTrue);
+      expect(remote.redirectCalls, 0, reason: '没有 TGC 时直接走缓存凭据重登');
+      expect(remote.prepareCalls, 1);
+      expect(remote.loginTrustAgents, ['']);
+      expect(local.getTgc('A'), 'tgc-new');
+      expect(mfaCalls, 0);
+    });
+
+    test('后台恢复需要 MFA：返回 Left，绝不调用交互回调或提交登录', () async {
+      await local.saveCachedCredentials('A', 'pw-A');
+      remote.needMfa = true;
+      var mfaCalls = 0;
+      final repo = buildRepo(account: 'A')
+        ..onMfaRequired = (_) async {
+          mfaCalls++;
+          return true;
+        };
+
+      final result = await repo.restoreSession();
+
+      expect(result.isLeft(), isTrue);
+      expect(result.fold((failure) => failure.message, (_) => ''), contains('需要验证身份'));
+      expect(mfaCalls, 0);
+      expect(remote.loginTrustAgents, isEmpty);
+      expect(local.getTgc('A'), isNull);
+    });
+
+    test('与业务请求同时重登时共享同一轮 CAS 登录', () async {
+      await local.saveTgc('A', 'tgc-old');
+      await local.saveCachedCredentials('A', 'pw-A');
+      remote.expireCalls = 2;
+      remote.prepareStarted = Completer<void>();
+      remote.prepareGate = Completer<void>();
+      final repo = buildRepo(account: 'A');
+
+      final businessFuture = repo.getImsRedirectInfo();
+      await remote.prepareStarted!.future;
+      final restoreFuture = repo.restoreSession();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(remote.prepareCalls, 1);
+      expect(remote.loginTrustAgents, isEmpty, reason: 'CAS 登录页仍被屏障暂停');
+
+      remote.prepareGate!.complete();
+      final businessResult = await businessFuture;
+      final restoreResult = await restoreFuture;
+
+      expect(businessResult.isRight(), isTrue);
+      expect(restoreResult.isRight(), isTrue);
+      expect(remote.prepareCalls, 1);
+      expect(remote.loginTrustAgents, ['']);
+      expect(local.getTgc('A'), 'tgc-new');
     });
   });
 }
