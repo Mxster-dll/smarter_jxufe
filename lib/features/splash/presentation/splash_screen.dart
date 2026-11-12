@@ -63,8 +63,6 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   Future<void> _checkAuth() async {
     await HiveInitializer.init();
 
-    await Future.delayed(const Duration(milliseconds: 500));
-
     try {
       // 读取本地存储的账号
       final accountRepo = await ref.read(accountRepositoryProvider.future);
@@ -87,7 +85,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       final qrVm = ref.read(qrLoginViewModelProvider.notifier);
       final isDesktop =
           !isMobileAppPlatform(defaultTargetPlatform.name);
-      final mfaHandler = (String mfaState) async {
+      Future<bool> mfaHandler(String mfaState) async {
         final ctx = navigatorKey.currentContext;
         if (ctx == null) throw AuthException('无法获取当前页面上下文');
         final result = await qrVm.unifiedMfaVerify(
@@ -101,7 +99,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
         if (!result.authorized) throw AuthException('用户取消 MFA 验证');
         // 把「信任此设备」带回 AuthRepository → 自动重登时继续登记到 CAS。
         return result.trustDevice;
-      };
+      }
       authRepo.onMfaRequired = mfaHandler;
       mfaReloginService.setHandler(mfaHandler);
 
@@ -186,27 +184,27 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     }
   }
 
-  /// 进入首页：标记当前账号 → 刷新学籍并更新显示名 → 跳转宫格页。
-  ///
-  /// 「TGC 免登录」与「完整登录」两条路径共用（差别只在前面怎么拿到会话）。
+  /// 登录校验通过后立即进入首页，显示名作为非关键数据在后台更新。
   Future<void> _enterHome(String cardNumber) async {
-    // 标记为已登录账户 → 全局 IMS 会话（imsSessionProvider）随之切到本账号。
+    if (!mounted) return;
     ref.read(currentAccountProvider.notifier).state = cardNumber;
-    // 刷新学生信息并更新账户显示名称
-    final studentInfoRepo = await ref.read(
-      studentInfoRepositoryProvider.future,
+    // 在路由卸载前取得依赖；后续异步工作不再使用已销毁页面的 ref/context。
+    final studentInfoFuture = ref.read(studentInfoRepositoryProvider.future);
+    final accountFuture = ref.read(accountRepositoryProvider.future);
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const HomeScreen()),
+      (_) => false,
     );
-    final accountRepo = await ref.read(accountRepositoryProvider.future);
-    final infoResult = await studentInfoRepo.getStudentInfo(forceRefresh: true);
-    infoResult.fold(
-      (_) => null,
-      (info) => accountRepo.updateDisplayName(cardNumber, info.name),
-    );
-    if (mounted) {
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const HomeScreen()),
-        (_) => false,
+    try {
+      final (studentInfoRepo, accountRepo) =
+          await (studentInfoFuture, accountFuture).wait;
+      final infoResult = await studentInfoRepo.getStudentInfo(forceRefresh: true);
+      infoResult.fold(
+        (_) => null,
+        (info) => accountRepo.updateDisplayName(cardNumber, info.name),
       );
+    } catch (_) {
+      // 显示名刷新失败不影响已建立的登录态；保留账号已有名称。
     }
   }
 
