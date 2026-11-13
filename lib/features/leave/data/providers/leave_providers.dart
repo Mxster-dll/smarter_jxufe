@@ -5,6 +5,7 @@ import 'package:smarter_jxufe/core/network/device_profile_repository_provider.da
 import 'package:smarter_jxufe/core/network/dio_factory.dart';
 import 'package:smarter_jxufe/core/network/dio_providers.dart';
 import 'package:smarter_jxufe/features/leave/data/datasources/leave_remote_datasource.dart';
+import 'package:smarter_jxufe/features/leave/data/leave_api_guard_interceptor.dart';
 import 'package:smarter_jxufe/features/leave/domain/leave_models.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/datasources/wxcal_remote_datasource.dart'
@@ -16,7 +17,7 @@ import 'package:smarter_jxufe/features/school_calendar/data/datasources/wxcal_re
 /// GUID + bn 签名的鉴权在请求体内（见 [LeaveRemoteDataSource]）。
 final leaveDioProvider = Provider<Dio>((ref) {
   final deviceProfileRepo = ref.watch(deviceProfileRepositoryProvider);
-  return createAppDio(
+  final dio = createAppDio(
     baseUrl: 'https://wxcourse.jxufe.edu.cn',
     connectTimeout: const Duration(seconds: 12),
     receiveTimeout: const Duration(seconds: 20),
@@ -27,6 +28,8 @@ final leaveDioProvider = Provider<Dio>((ref) {
       'Accept': 'application/json, text/plain, */*',
     },
   );
+  dio.interceptors.add(LeaveApiGuardInterceptor(dio));
+  return dio;
 });
 
 /// 请假远程数据源（复用校历签名模块内置的共享 appSecret）。
