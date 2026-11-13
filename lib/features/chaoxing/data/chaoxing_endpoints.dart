@@ -154,6 +154,10 @@ class ChaoxingEndpoints {
   /// ⚠ 实测这一页**一次只返回一章**（带不带 `searchKeyFlag=1` 都一样）。
   static const String moocChapterPath = '/mooc2-ans/mycourse/studentcourse';
 
+  /// 章节任务点只读查看页（由章节页官方toOld/transfer逻辑打开）。
+  static const String moocStudentStudyPath = '/mycourse/studentstudy';
+  static const String moocTransferPath = '/mycourse/transfer';
+
   /// 学习通登录页 host（会话失效时被踢到这里）。
   static const String passportHost = 'passport2.chaoxing.com';
   /// 江西财经大学在超星侧的单位号（教学网 `fidflag`）。

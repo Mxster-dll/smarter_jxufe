@@ -36,8 +36,8 @@ ChaoxingCourseProgress parseChaoxingCourseProgress(
   var blocks = doc.querySelectorAll('div.fanyaChapterWhite');
   if (blocks.isEmpty) blocks = doc.querySelectorAll('div.fanyaChapter');
   for (final block in blocks) {
-    final chapter = _chapterOf(block);
-    if (chapter != null) chapters.add(chapter);
+    final parsed = _chapterOf(block);
+    if (parsed != null) chapters.add(parsed);
   }
   // 兜底：没有 fanyaChapterWhite 时，直接把整页当一章解析（老版页面）。
   if (chapters.isEmpty) {
@@ -49,10 +49,12 @@ ChaoxingCourseProgress parseChaoxingCourseProgress(
     }
   }
 
+  final enc = doc.querySelector('#enc')?.attributes['value']?.trim() ?? '';
   return ChaoxingCourseProgress(
     courseId: courseId,
     courseName: courseName,
     chapters: chapters,
+    enc: enc,
   );
 }
 
@@ -88,9 +90,13 @@ ChaoxingChapter? _chapterOf(Element block) {
       label = label.substring(code.length).trim();
     }
     final pending = _pendingOf(li);
+    final knowledgeId = RegExp(r"toOld\([^,]+,\s*'?(\d+)'?")
+        .firstMatch(li.querySelector('.chapter_item')?.attributes['onclick'] ?? '')
+        ?.group(1) ?? '';
     if (label.isEmpty && code.isEmpty) continue;
     sections.add(
-      ChaoxingChapterSection(code: code, name: label, pendingPoints: pending),
+      ChaoxingChapterSection(code: code, name: label, pendingPoints: pending,
+        knowledgeId: knowledgeId),
     );
   }
 

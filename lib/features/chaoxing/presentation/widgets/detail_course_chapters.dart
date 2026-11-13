@@ -1,7 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:smarter_jxufe/core/network/cas_browser_session.dart';
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
+import 'package:smarter_jxufe/core/web/in_app_web_screen.dart';
+import 'package:smarter_jxufe/core/web/web_session.dart';
+import 'package:smarter_jxufe/features/auth/data/providers/auth_repository_for_account_provider.dart';
 import 'package:smarter_jxufe/design/fluent/fluent.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_endpoints.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_session.dart';
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/widgets/detail_layout.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course_progress.dart';
@@ -95,7 +103,7 @@ class ChaoxingCourseChapters extends ConsumerWidget {
             children: [
               for (var i = 0; i < data.chapters.length; i++) ...[
                 if (i > 0) const SizedBox(height: FluentSpacing.lg),
-                _chapterTile(context, data.chapters[i]),
+                _chapterTile(context, data.chapters[i], data, ref),
               ],
             ],
           ),
@@ -110,7 +118,8 @@ class ChaoxingCourseChapters extends ConsumerWidget {
     );
   }
 
-  Widget _chapterTile(BuildContext context, ChaoxingChapter chapter) {
+  Widget _chapterTile(BuildContext context, ChaoxingChapter chapter,
+      ChaoxingCourseProgress data, WidgetRef ref) {
     final p = fluent(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -176,6 +185,13 @@ class ChaoxingCourseChapters extends ConsumerWidget {
                       '${s.pendingPoints} 个待完成',
                       style: FluentType.caption.copyWith(color: p.cautionDeep),
                     ),
+                   if (s.canOpen)
+                     IconButton(
+                       key: ValueKey('chaoxingOpenTaskPoint:${s.knowledgeId}'),
+                       tooltip: '查看任务点',
+                       icon: Icon(Icons.open_in_new_outlined, size: 18, color: p.accent),
+                       onPressed: () => _openTaskPoint(context, ref, data, s),
+                     ),
                 ],
               ),
             ),
@@ -184,4 +200,58 @@ class ChaoxingCourseChapters extends ConsumerWidget {
     );
   }
 
+  Future<void> _openTaskPoint(BuildContext context, WidgetRef ref,
+      ChaoxingCourseProgress data, ChaoxingChapterSection section) async {
+    if (!section.canOpen || data.enc.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('这个任务点缺少可靠查看地址')),
+      );
+      return;
+    }
+    try {
+      final account = ref.read(currentAccountProvider);
+      final auth = await ref.read(
+        authRepositoryForAccountProvider(account).future,
+      );
+      final result = await auth.ensureTgcFor(ChaoxingEndpoints.casServiceUrl);
+      final tgc = result.fold(
+        (failure) => throw ChaoxingPageException('统一认证登录态不可用：${failure.message}'),
+        (value) => value,
+      );
+      final target = Uri.https(ChaoxingEndpoints.moocHost,
+          ChaoxingEndpoints.moocStudentStudyPath, {
+        'chapterId': section.knowledgeId,
+        'courseId': course.courseId,
+        'clazzid': course.classId,
+        'cpi': course.cpi,
+        'enc': data.enc,
+        'mooc2': '1',
+        'hidetype': '0',
+        'fanyaVersion': '0',
+      });
+      final transfer = Uri.https(ChaoxingEndpoints.moocHost,
+          ChaoxingEndpoints.moocTransferPath, {
+        'moocId': course.courseId,
+        'clazzid': course.classId,
+        'linkTime': '${DateTime.now().millisecondsSinceEpoch}',
+        'ut': 's',
+        'refer': target.toString(),
+      });
+      if (!context.mounted) return;
+      final request = EmbeddedWebRequest(
+        title: section.name,
+        url: transfer.toString(),
+        cookies: [casTgcCookie(tgc)],
+      );
+      await Navigator.of(context).push<void>(MaterialPageRoute(
+        builder: (_) => ref.read(webViewScreenBuilderProvider)(request),
+      ));
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(friendlyErrorText(error))),
+        );
+      }
+    }
+  }
 }

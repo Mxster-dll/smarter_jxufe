@@ -47,6 +47,7 @@ class ChaoxingChapterSection {
     this.code = '',
     this.name = '',
     this.pendingPoints = 0,
+    this.knowledgeId = '',
   });
 
   /// 节号（页面上的 `1.1`）。
@@ -57,6 +58,11 @@ class ChaoxingChapterSection {
 
   /// **待完成任务点**数（页面上的「N 个待完成任务点」）；0 = 都做完了或没任务点。
   final int pendingPoints;
+
+  /// 学习通章节任务点的 knowledgeId；空值表示页面没有提供可靠入口。
+  final String knowledgeId;
+
+  bool get canOpen => knowledgeId.isNotEmpty;
 
   bool get cleared => pendingPoints <= 0;
 
@@ -113,6 +119,7 @@ class ChaoxingCourseProgress {
     this.courseId = '',
     this.courseName = '',
     this.chapters = const [],
+    this.enc = '',
   });
 
   final String courseId;
@@ -120,6 +127,8 @@ class ChaoxingCourseProgress {
 
   /// 本次拿到的章（实测**只有一章** —— 学习通这一页是按章返回的）。
   final List<ChaoxingChapter> chapters;
+
+  final String enc;
 
   int get chapterCount => chapters.length;
 
