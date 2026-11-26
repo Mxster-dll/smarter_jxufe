@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/core/navigation/page_auto_refresh.dart';
 import 'package:smarter_jxufe/core/web/external_url.dart';
 import 'package:smarter_jxufe/core/web/in_app_web_screen.dart';
@@ -293,6 +294,8 @@ Future<void> _tapRechargeAndPay(WidgetTester tester, {int? amount}) async {
     await tester.tap(find.byKey(Key('netfeeRechargeAmount$amount')));
     await tester.pumpAndSettle();
   }
+  await tester.tap(find.byKey(const Key('netfeeChargeNoticeAccepted')));
+  await tester.pumpAndSettle();
   await tester.tap(find.byKey(const Key('netfeeRechargeGo')));
   await tester.pumpAndSettle();
 }
@@ -538,10 +541,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('扫码支付 ¥30'), findsOneWidget);
-      final chip = tester.widget<ChoiceChip>(
-        find.byKey(const Key('netfeeRechargeAmount50')),
+      final amountControl = tester.widget<AppSegmentedControl<double>>(
+        find.byType(AppSegmentedControl<double>).first,
       );
-      expect(chip.selected, isFalse);
+      expect(amountControl.selected, isEmpty);
 
       // 反过来点档位 → 自填框被清空
       await tester.tap(find.byKey(const Key('netfeeRechargeAmount20')));
@@ -565,6 +568,8 @@ void main() {
       expect(find.text('扫码支付 ¥12.5'), findsOneWidget);
       expect(find.text('当前余额 12.5 元 → 充值后预计 25 元'), findsOneWidget);
 
+      await tester.tap(find.byKey(const Key('netfeeChargeNoticeAccepted')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('netfeeRechargeGo')));
       await tester.pumpAndSettle();
 
@@ -581,6 +586,8 @@ void main() {
         'abc',
       );
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('netfeeChargeNoticeAccepted')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('netfeeRechargeGo')));
       await tester.pumpAndSettle();
 
@@ -594,6 +601,8 @@ void main() {
     testWidgets('账号为空 → 就地报错', (tester) async {
       final handle = await _openSheet(tester, account: null);
 
+      await tester.tap(find.byKey(const Key('netfeeChargeNoticeAccepted')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('netfeeRechargeGo')));
       await tester.pumpAndSettle();
 
@@ -609,6 +618,8 @@ void main() {
         find.byKey(const Key('netfeeRechargeCustom')),
         '12.345',
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('netfeeChargeNoticeAccepted')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('netfeeRechargeGo')));
       await tester.pumpAndSettle();
@@ -826,6 +837,8 @@ void main() {
       expect(find.textContaining('还需充值 37.5 元'), findsOneWidget);
       expect(find.text('扫码支付 ¥37.5'), findsOneWidget);
 
+      await tester.tap(find.byKey(const Key('netfeeChargeNoticeAccepted')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('netfeeRechargeGo')));
       await tester.pumpAndSettle();
       expect(handle.result?.amount, 37.5);
@@ -841,6 +854,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('不需要充值'), findsOneWidget);
 
+      await tester.tap(find.byKey(const Key('netfeeChargeNoticeAccepted')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('netfeeRechargeGo')));
       await tester.pumpAndSettle();
       expect(handle.closed, isFalse);
@@ -850,10 +865,13 @@ void main() {
     testWidgets('拿不到余额 → 目标模式直接不可选（算了也不准）', (tester) async {
       await _openSheet(tester, balance: null);
 
-      final chip = tester.widget<ChoiceChip>(
-        find.byKey(const Key('netfeeModeTarget')),
+      final modeControl = tester.widget<AppSegmentedControl<bool>>(
+        find.byType(AppSegmentedControl<bool>),
       );
-      expect(chip.onSelected, isNull);
+      expect(
+        modeControl.segments.singleWhere((segment) => segment.value).enabled,
+        isFalse,
+      );
     });
 
     testWidgets('目标余额可自定义：输入 60、余额 12.5 → 充 47.5', (tester) async {
@@ -868,6 +886,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('还需充值 47.5 元'), findsOneWidget);
 
+      await tester.tap(find.byKey(const Key('netfeeChargeNoticeAccepted')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('netfeeRechargeGo')));
       await tester.pumpAndSettle();
       expect(handle.result?.amount, 47.5);
@@ -951,6 +971,8 @@ void main() {
       );
       expect(accountField.enabled, isFalse);
 
+      await tester.tap(find.byKey(const Key('netfeeChargeNoticeAccepted')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('netfeeRechargeGo')));
       await tester.pumpAndSettle();
       expect(handle.result?.kind, NetFeeChargeKind.campusCard);
@@ -967,6 +989,8 @@ void main() {
       await tester.tap(find.byKey(const Key('netfee_recharge')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('netfeeChargeKindcard')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('netfeeChargeNoticeAccepted')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('netfeeRechargeGo')));
       await tester.pumpAndSettle();
@@ -1014,6 +1038,8 @@ void main() {
         '2000000002',
       );
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('netfeeChargeNoticeAccepted')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('netfeeRechargeGo')));
       await tester.pumpAndSettle();
 
@@ -1038,6 +1064,8 @@ void main() {
         find.byKey(const Key('netfeeRechargeAccount')),
         '2000000002',
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('netfeeChargeNoticeAccepted')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('netfeeRechargeGo')));
       await tester.pumpAndSettle();

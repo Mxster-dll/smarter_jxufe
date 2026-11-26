@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/charge_document.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_models.dart';
@@ -68,6 +69,7 @@ class _NetFeeRechargeSheetState extends State<NetFeeRechargeSheet> {
   NetFeeChargeKind _kind = NetFeeChargeKind.weixin;
 
   String? _error;
+  bool _noticeAccepted = false;
 
   @override
   void initState() {
@@ -201,6 +203,11 @@ class _NetFeeRechargeSheetState extends State<NetFeeRechargeSheet> {
       amount = netFeeNormalizeAmount(double.parse(raw.trim()));
     }
 
+    if (!_noticeAccepted) {
+      setState(() => _error = '请先阅读并勾选《网费充值须知》');
+      return;
+    }
+
     Navigator.of(context).pop(
       NetFeeRechargeRequest(
         account: _accountCtrl.text.trim(),
@@ -281,56 +288,41 @@ class _NetFeeRechargeSheetState extends State<NetFeeRechargeSheet> {
             ),
             const SizedBox(height: 16),
             // 两种口径：直接说充多少钱，或者说想让余额变成多少（后者自动算差额）。
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                ChoiceChip(
-                  key: const Key('netfeeModeAmount'),
-                  label: const Text(
-                    '按金额充值',
-                    style: TextStyle(fontSize: 12.5),
-                  ),
-                  selected: !_byTarget,
-                  visualDensity: VisualDensity.compact,
-                  onSelected: (_) => _setByTarget(false),
+            AppSegmentedControl<bool>(
+              segments: [
+                ButtonSegment(
+                  value: false,
+                  label: Text('按金额充值', key: const Key('netfeeModeAmount')),
                 ),
-                ChoiceChip(
-                  key: const Key('netfeeModeTarget'),
-                  label: const Text(
-                    '充到目标余额',
-                    style: TextStyle(fontSize: 12.5),
-                  ),
-                  selected: _byTarget,
-                  visualDensity: VisualDensity.compact,
-                  onSelected: widget.balance == null
-                      ? null
-                      : (_) => _setByTarget(true),
+                ButtonSegment(
+                  value: true,
+                  enabled: widget.balance != null,
+                  label: Text('充到目标余额', key: const Key('netfeeModeTarget')),
                 ),
               ],
+              selected: {_byTarget},
+              onSelectionChanged: (selection) => _setByTarget(selection.single),
             ),
             const SizedBox(height: 12),
             if (!_byTarget) ...[
               _label(context, '充值金额'),
               const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: [
+              AppSegmentedControl<double>(
+                segments: [
                   for (final value in kNetFeeRechargeQuickAmounts)
-                    ChoiceChip(
-                      // key 与标签都走 `fmtYuan`：12.5 显示「12.5 元」，
-                      // 10 显示「10 元」而不是「10.0 元」。
-                      key: Key('netfeeRechargeAmount${fmtYuan(value)}'),
+                    ButtonSegment(
+                      value: value,
                       label: Text(
                         '${fmtYuan(value)} 元',
-                        style: const TextStyle(fontSize: 12.5),
+                        key: Key('netfeeRechargeAmount${fmtYuan(value)}'),
                       ),
-                      selected: _quick == value,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (_) => _pickQuick(value),
                     ),
                 ],
+                selected: {if (_quick != null) _quick!},
+                onSelectionChanged: (selection) => _pickQuick(selection.single),
+                axis: kNetFeeRechargeQuickAmounts.length > 6
+                    ? Axis.vertical
+                    : Axis.horizontal,
               ),
               const SizedBox(height: 10),
               TextField(
@@ -351,22 +343,23 @@ class _NetFeeRechargeSheetState extends State<NetFeeRechargeSheet> {
             ] else ...[
               _label(context, '目标余额'),
               const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: [
+              AppSegmentedControl<double>(
+                segments: [
                   for (final value in kNetFeeRechargeTargetAmounts)
-                    ChoiceChip(
-                      key: Key('netfeeTarget${fmtYuan(value)}'),
+                    ButtonSegment(
+                      value: value,
                       label: Text(
                         '${fmtYuan(value)} 元',
-                        style: const TextStyle(fontSize: 12.5),
+                        key: Key('netfeeTarget${fmtYuan(value)}'),
                       ),
-                      selected: _targetQuick == value,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (_) => _pickTarget(value),
                     ),
                 ],
+                selected: {if (_targetQuick != null) _targetQuick!},
+                onSelectionChanged: (selection) =>
+                    _pickTarget(selection.single),
+                axis: kNetFeeRechargeTargetAmounts.length > 6
+                    ? Axis.vertical
+                    : Axis.horizontal,
               ),
               const SizedBox(height: 10),
               TextField(
@@ -395,31 +388,27 @@ class _NetFeeRechargeSheetState extends State<NetFeeRechargeSheet> {
             const SizedBox(height: 14),
             _label(context, '充值方式'),
             const SizedBox(height: 6),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
+            AppSegmentedControl<NetFeeChargeKind>(
+              segments: [
                 for (final kind in NetFeeChargeKind.values)
-                  ChoiceChip(
-                    key: Key('netfeeChargeKind${kind.key}'),
-                    avatar: Icon(
+                  ButtonSegment(
+                    value: kind,
+                    icon: Icon(
                       kind == NetFeeChargeKind.weixin
                           ? Icons.qr_code_2_outlined
                           : Icons.credit_card_outlined,
-                      size: 16,
-                      color: _kind == kind
-                          ? scheme.primary
-                          : scheme.onSurfaceVariant,
                     ),
                     label: Text(
                       kind.label,
-                      style: const TextStyle(fontSize: 12.5),
+                      key: Key('netfeeChargeKind${kind.key}'),
                     ),
-                    selected: _kind == kind,
-                    visualDensity: VisualDensity.compact,
-                    onSelected: (_) => _setKind(kind),
                   ),
               ],
+              selected: {_kind},
+              onSelectionChanged: (selection) => _setKind(selection.single),
+              axis: NetFeeChargeKind.values.length > 6
+                  ? Axis.vertical
+                  : Axis.horizontal,
             ),
             if (_kind == NetFeeChargeKind.campusCard) ...[
               const SizedBox(height: 8),
@@ -438,29 +427,52 @@ class _NetFeeRechargeSheetState extends State<NetFeeRechargeSheet> {
             ],
             const SizedBox(height: 14),
             _notes(context, scheme),
-            // 2026-10-11 加（⑦ 的 7.5）：小程序充值页那个「已阅读《网费充值须知》」
-            // 从这里点进去 —— 内容是**真的**（网络请求 + 我们自己的 UI 渲染，
-            // 不内嵌 WebView、不做内置副本）。
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                key: const Key('netfeeChargeNoticeLink'),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) =>
-                        const ChargeDocScreen(kind: ChargeDocKind.notice),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Checkbox(
+                  key: const Key('netfeeChargeNoticeAccepted'),
+                  value: _noticeAccepted,
+                  semanticLabel: '已阅读《网费充值须知》',
+                  onChanged: (value) => setState(() {
+                    _noticeAccepted = value ?? false;
+                    _error = null;
+                  }),
+                ),
+                Expanded(
+                  child: Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      InkWell(
+                        onTap: () => setState(() {
+                          _noticeAccepted = !_noticeAccepted;
+                          _error = null;
+                        }),
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 14),
+                          child: Text('已阅读', style: TextStyle(fontSize: 12.5)),
+                        ),
+                      ),
+                      TextButton(
+                        key: const Key('netfeeChargeNoticeLink'),
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                const ChargeDocScreen(kind: ChargeDocKind.notice),
+                          ),
+                        ),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                        ),
+                        child: const Text(
+                          '《网费充值须知》',
+                          style: TextStyle(fontSize: 12.5),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                ),
-                icon: const Icon(Icons.menu_book_outlined, size: 16),
-                label: const Text(
-                  '已阅读《网费充值须知》',
-                  style: TextStyle(fontSize: 12.5),
-                ),
-              ),
+              ],
             ),
             if (_error != null) ...[
               const SizedBox(height: 12),
