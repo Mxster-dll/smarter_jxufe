@@ -17,8 +17,11 @@ import 'package:smarter_jxufe/core/navigation/service_nav.dart';
 import 'package:smarter_jxufe/design/card_frame.dart';
 import 'package:smarter_jxufe/features/home/data/home_grid_prefs.dart';
 import 'package:smarter_jxufe/features/home/data/home_layout_prefs.dart';
+import 'package:smarter_jxufe/features/home/data/sidebar_visibility.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_style.dart';
 import 'package:smarter_jxufe/features/home/domain/home_layout.dart';
+import 'package:smarter_jxufe/features/home/domain/home_sidebar_side.dart';
+import 'package:smarter_jxufe/features/home/presentation/home_sidebar.dart';
 import 'package:smarter_jxufe/features/home/presentation/home_screen.dart';
 
 void main() {
@@ -129,6 +132,56 @@ void main() {
       await tester.pump(const Duration(milliseconds: 32));
     }
     expect(paneCardRect(), before, reason: '换完之后卡片矩形也不许变');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('★ 手机端抽屉打开时窄轨仍可点击，内容区遮罩仍可收起', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final store = HomeLayoutStore();
+    await tester.runAsync(() async {
+      await store.ensureLoaded();
+      await store.save(HomeLayout.sidebar);
+    });
+
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    try {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [homeLayoutStoreProvider.overrideWith((ref) => store)],
+          child: const MaterialApp(home: HomeScreen()),
+        ),
+      );
+      await tester.pump();
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+
+    final visibility = ProviderScope.containerOf(
+      tester.element(find.byType(HomeScreen)),
+    ).read(sidebarVisibilityProvider);
+    expect(visibility.manual, isNull, reason: '手机端抽屉初始关闭');
+
+    // 真实点击手机顶栏的展开按钮，然后点抽屉打开时仍露出的窄轨条目。
+    await tester.tap(find.byKey(homeSidebarTitleBarToggleKey));
+    await tester.pump();
+    expect(visibility.manual, isFalse, reason: '抽屉应已展开');
+    final railItem = find.byKey(const Key('homeSidebarOverview')).first;
+    expect(tester.getCenter(railItem).dx, lessThan(kSidebarCollapsedExtent));
+    await tester.tap(railItem, warnIfMissed: false);
+    await tester.pump();
+    expect(
+      visibility.manual,
+      isFalse,
+      reason: '窄轨点击应到达其条目，不能被抽屉遮罩当成关闭点击吞掉',
+    );
+
+    // 内容区仍由遮罩覆盖：点右侧内容应收起抽屉。
+    await tester.tapAt(const Offset(360, 400));
+    await tester.pump();
+    expect(visibility.manual, isTrue, reason: '内容区遮罩点击应收起抽屉');
     expect(tester.takeException(), isNull);
   });
 }

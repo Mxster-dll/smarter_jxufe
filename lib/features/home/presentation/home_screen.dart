@@ -605,7 +605,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ),
         if (drawerOpen) ...[
           // 遮罩：点它 = 收起。
-          Positioned.fill(
+          Positioned(
+            left: kSidebarCollapsedExtent,
+            top: 0,
+            right: 0,
+            bottom: 0,
             child: GestureDetector(
               key: const Key('homeSidebarDrawerScrim'),
               behavior: HitTestBehavior.opaque,
