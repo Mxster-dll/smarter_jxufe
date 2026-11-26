@@ -135,6 +135,16 @@ class SessionCookieJar implements CookieJar {
   bool hasAny(String host, Iterable<String> names) =>
       names.any((n) => has(host, n));
 
+  /// Values stored under one exact cookie-domain bucket.
+  ///
+  /// This exposes credentials, unlike [namesOf]. Callers must keep the values
+  /// in memory and must never log or persist them. It is intended for the few
+  /// cases that must transfer a known domain-scoped session into a browser.
+  Map<String, String> valuesForDomain(String domain) =>
+      Map<String, String>.unmodifiable(
+        _byDomain[_normalizeDomain(domain)] ?? const <String, String>{},
+      );
+
   /// 各域下的 Cookie **名字**（诊断用；值永不外泄）。
   Map<String, List<String>> namesOf() => {
     for (final e in _byDomain.entries) e.key: e.value.keys.toList()..sort(),

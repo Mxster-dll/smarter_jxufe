@@ -115,11 +115,15 @@ void main() {
         const Key('inAppWebExternal'),
       ]);
     });
+
   });
 
   group('内嵌页源码接线守卫', () {
     final source = File(
       'lib/core/web/in_app_web_screen.dart',
+    ).readAsStringSync();
+    final chaoxingSource = File(
+      'lib/features/chaoxing/presentation/widgets/detail_course_chapters.dart',
     ).readAsStringSync();
 
     test('系统返回键先走网页历史，回到底才退页面', () {
@@ -162,6 +166,32 @@ void main() {
     test('建页时把「上一页」重置为假（免得上一轮的残留状态带进来）', () {
       expect(source.contains('_canGoBack = false;'), isTrue);
     });
+
+    test('课件采集路由透明，采集 WebView 不覆盖原生预览', () {
+      expect(chaoxingSource.contains('PageRouteBuilder<Object?>('), isTrue);
+      expect(chaoxingSource.contains('opaque: false'), isTrue);
+      expect(chaoxingSource.contains('barrierColor: Colors.transparent'), isTrue);
+      expect(source.contains('child: capturePages'), isTrue);
+      expect(source.contains('? _buildBody(context)'), isTrue);
+      expect(source.contains('正在读取课件页面…'), isFalse);
+    });
+
+    test('会话 Cookie 先按来源域读回，再按请求目标域验证适用项', () {
+      final seedCheck = source.indexOf(
+        'manager.getCookies(url: WebUri(seedUrl))',
+      );
+      final targetCheck = source.indexOf(
+        'url: WebUri(widget.request.url)',
+      );
+      expect(seedCheck, greaterThanOrEqualTo(0));
+      expect(targetCheck, greaterThan(seedCheck));
+      expect(source.contains('missingAtSeed'), isTrue);
+      expect(source.contains('missingNames'), isTrue);
+      expect(source.contains('webSessionCookiesForUrl('), isTrue);
+      expect(source.contains('expectedAtTarget.isNotEmpty'), isTrue);
+      expect(source.contains('domain: c.browserDomain'), isTrue);
+    });
+
   });
 
   group('内嵌请求口径没有被这次改动带偏', () {
@@ -173,5 +203,6 @@ void main() {
       );
       expect(request.toString(), isNot(contains('secret')));
     });
+
   });
 }

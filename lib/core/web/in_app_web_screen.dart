@@ -32,7 +32,7 @@
 library;
 
 import 'dart:async' show unawaited;
-import 'dart:io' show Directory;
+import 'dart:io' show Directory, pid;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -123,11 +123,33 @@ Future<WebViewEnvironment> _createWindowsEnvironment() async {
   if (version == null || version.isEmpty) {
     throw const WebViewRuntimeMissingException();
   }
-  final env = await WebViewEnvironment.create(
-    settings: WebViewEnvironmentSettings(userDataFolder: await _userDataFolder()),
-  );
+  final userDataFolder = await _userDataFolder();
+  WebViewEnvironment env;
+  try {
+    env = await WebViewEnvironment.create(
+      settings: WebViewEnvironmentSettings(userDataFolder: userDataFolder),
+    );
+  } catch (error) {
+    // Another app instance (or a still-running WebView2 host) may own the shared
+    // profile. Keep that profile intact and retry in a per-process directory.
+    if (!_isWebViewProfileInUse(error)) rethrow;
+    final isolatedFolder = await _userDataFolder(
+      directoryName: 'webview2_$pid',
+    );
+    debugPrint('[InAppWeb] WebView2 用户数据目录被占用，改用进程隔离目录重试');
+    env = await WebViewEnvironment.create(
+      settings: WebViewEnvironmentSettings(userDataFolder: isolatedFolder),
+    );
+  }
   _windowsEnvironment = env;
   return env;
+}
+
+bool _isWebViewProfileInUse(Object error) {
+  final message = error.toString().toLowerCase();
+  return message.contains('resource is in use') ||
+      message.contains('资源在使用中') ||
+      message.contains('资源正在使用');
 }
 
 /// WebView2 的用户数据目录。
@@ -138,10 +160,10 @@ Future<WebViewEnvironment> _createWindowsEnvironment() async {
 /// 数据目录（`<应用支持目录>/webview2`，由 path_provider 给）。
 /// 建不出来就返回 null（交回 WebView2 默认值）—— 那样大概率仍会失败，
 /// 但失败会走页面的错误态 + 「用系统浏览器打开」，不会白屏。
-Future<String?> _userDataFolder() async {
+Future<String?> _userDataFolder({String directoryName = 'webview2'}) async {
   try {
     final base = await getApplicationSupportDirectory();
-    final dir = Directory(p.join(base.path, 'webview2'));
+    final dir = Directory(p.join(base.path, directoryName));
     await dir.create(recursive: true);
     return dir.path;
   } catch (e) {
@@ -187,6 +209,9 @@ class _InAppWebScreenState extends ConsumerState<InAppWebScreen> {
 
   /// 网页**内部**还有没有下一页（顶部「前进」按钮用）。
   bool _canGoForward = false;
+
+  bool _exportingTeachingMaterial = false;
+  bool _capturingTeachingMaterial = false;
 
   /// 本页是不是**当前可见的那一层路由**（被别的页面盖住时要主动让出顶部按钮）。
   bool _isCurrentRoute = false;
@@ -254,16 +279,57 @@ class _InAppWebScreenState extends ConsumerState<InAppWebScreen> {
         // Windows 上必须带上同一个环境，否则写进去的是**另一个 profile** 的罐子。
         final manager = CookieManager.instance(webViewEnvironment: env);
         for (final c in cookies) {
-          await manager.setCookie(
+          final accepted = await manager.setCookie(
             url: WebUri(c.seedUrl),
             name: c.name,
             value: c.value,
-            domain: c.domain,
+            domain: c.browserDomain,
             path: c.path,
             isSecure: c.isSecure,
             isHttpOnly: c.isHttpOnly,
             sameSite: HTTPCookieSameSitePolicy.LAX,
           );
+          if (!accepted) {
+            throw StateError(
+              '内嵌浏览器未接受会话 Cookie：${c.name}@${c.domain}',
+            );
+          }
+        }
+        // Read back at the exact origins used for writes. This separates a
+        // rejected write from a domain visibility mismatch without ever
+        // exposing cookie values.
+        final seedNames = <String>{};
+        for (final seedUrl in cookies.map((cookie) => cookie.seedUrl).toSet()) {
+          final seeded = await manager.getCookies(url: WebUri(seedUrl));
+          seedNames.addAll(seeded.map((cookie) => cookie.name));
+        }
+        final missingAtSeed = cookies
+            .where((cookie) => !seedNames.contains(cookie.name))
+            .map((cookie) => cookie.name)
+            .toList();
+        if (missingAtSeed.isNotEmpty) {
+          throw StateError(
+            '内嵌浏览器写入后在来源域未读到会话 Cookie：${missingAtSeed.join(', ')}',
+          );
+        }
+        final expectedAtTarget = webSessionCookiesForUrl(
+          cookies,
+          widget.request.url,
+        );
+        if (expectedAtTarget.isNotEmpty) {
+          final stored = await manager.getCookies(
+            url: WebUri(widget.request.url),
+          );
+          final storedNames = stored.map((cookie) => cookie.name).toSet();
+          final missingNames = expectedAtTarget
+              .where((cookie) => !storedNames.contains(cookie.name))
+              .map((cookie) => cookie.name)
+              .toList();
+          if (missingNames.isNotEmpty) {
+            throw StateError(
+              '内嵌浏览器目标站点未读到会话 Cookie：${missingNames.join(', ')}',
+            );
+          }
         }
         if (!mounted) return;
         // 只打名字 —— 值永不进日志（§34）。
@@ -276,6 +342,10 @@ class _InAppWebScreenState extends ConsumerState<InAppWebScreen> {
       });
     } catch (e) {
       if (!mounted) return;
+      if (widget.request.captureTeachingMaterialPages) {
+        Navigator.of(context).pop<Object?>(null);
+        return;
+      }
       setState(() => _bootError = e);
     }
   }
@@ -367,13 +437,31 @@ class _InAppWebScreenState extends ConsumerState<InAppWebScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final actions = inAppWebNavActions(
+    final capturePages = widget.request.captureTeachingMaterialPages;
+    final actions = capturePages ? <Widget>[] : inAppWebNavActions(
       canGoBack: _canGoBack,
       onBack: _goBack,
       onRefresh: _controller == null ? null : () => _controller!.reload(),
       onHome: _controller == null ? null : _goHome,
       onOpenExternal: _openExternal,
     );
+    if (widget.request.teachingMaterialExport &&
+        widget.request.onTeachingMaterialExport != null) {
+      actions.add(IconButton(
+        key: const Key('chaoxingExportTeachingMaterial'),
+        tooltip: '导出课件 PDF',
+        onPressed: _controller == null || _exportingTeachingMaterial
+            ? null
+            : _exportTeachingMaterial,
+        icon: _exportingTeachingMaterial
+            ? const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.picture_as_pdf_outlined),
+      ));
+    }
     // ⚠ 系统返回键 / 侧滑手势：**网页还有上一页就先回网页**（与手机浏览器一致），
     // 回到底了才退出本页。`canPop: !_canGoBack` 是关键 —— 反过来写会让用户
     // 在三级页面里一按返回就整页退出。
@@ -383,7 +471,9 @@ class _InAppWebScreenState extends ConsumerState<InAppWebScreen> {
         if (didPop) return;
         unawaited(_goBack());
       },
-      child: Scaffold(
+      child: capturePages
+          ? _buildBody(context)
+          : Scaffold(
         appBar: paneAppBar(
           context,
           title: Text(widget.request.title),
@@ -404,9 +494,160 @@ class _InAppWebScreenState extends ConsumerState<InAppWebScreen> {
     );
   }
 
+  Future<void> _captureTeachingMaterialPages(
+    InAppWebViewController controller,
+  ) async {
+    if (_capturingTeachingMaterial) return;
+    _capturingTeachingMaterial = true;
+    try {
+      // The reader may build the iframe and lazy slide list after top-level
+      // load. Poll only this opt-in collector route.
+      for (var attempt = 0; attempt < 120 && mounted; attempt++) {
+        final probe = await controller.evaluateJavascript(
+          source: _teachingMaterialPagesProbe,
+        );
+        if (probe != null && probe.toString().isNotEmpty &&
+            probe.toString() != 'null') {
+          if (!mounted) return;
+          Navigator.of(context).pop<Object?>(probe);
+          return;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+      if (mounted) {
+        final diagnostic = await controller.evaluateJavascript(
+          source: _teachingMaterialCaptureDiagnosticsProbe,
+        );
+        if (!mounted) return;
+        Navigator.of(context).pop<Object?>(<String, Object?>{
+          'captureDiagnostic': diagnostic?.toString() ?? '页面诊断信息不可用',
+        });
+      }
+    } catch (error) {
+      debugPrint('[InAppWeb] 课件页采集失败');
+      if (mounted) Navigator.of(context).pop<Object?>(null);
+    } finally {
+      _capturingTeachingMaterial = false;
+    }
+  }
+
+  static const _teachingMaterialPagesProbe = r'''(() => {
+    const docs = [];
+    const walk = (doc, depth) => {
+      if (!doc || depth > 5) return;
+      for (const frame of doc.querySelectorAll('iframe')) {
+        try {
+          const child = frame.contentDocument || frame.contentWindow.document;
+          if (frame.id === 'panView') docs.push(child);
+          else walk(child, depth + 1);
+        } catch (_) { /* Cross-origin frame: never inspect it. */ }
+      }
+    };
+    walk(document, 0);
+    for (const doc of docs) {
+      const anchors = Array.from(doc.querySelectorAll('li[id^="anchor"]'))
+        .map((item) => {
+          const match = /^anchor(\d+)$/.exec(item.id);
+          const image = item.querySelector('img');
+          const url = image && (image.currentSrc || image.getAttribute('src') ||
+            image.getAttribute('data-src') || image.getAttribute('data-original'));
+          return match && url ? { number: Number(match[1]), url } : null;
+        });
+      const pageCount = anchors.length;
+      if (pageCount > 0 && anchors.every((page, index) =>
+          page && page.number === index + 1 && /^https:\/\//i.test(page.url))) {
+        return JSON.stringify({ pageCount, pages: anchors });
+      }
+    }
+    return null;
+  })()''';
+
+  /// Safe timeout context for the native preview. Only host/path and structural
+  /// counts are returned; query strings may contain CAS tickets and are omitted.
+  static const _teachingMaterialCaptureDiagnosticsProbe = r'''(() => {
+    const docs = [{ doc: document, frameId: '(main)' }];
+    let inaccessibleFrames = 0;
+    for (let index = 0; index < docs.length && index < 32; index++) {
+      const current = docs[index];
+      for (const frame of current.doc.querySelectorAll('iframe')) {
+        try {
+          const child = frame.contentDocument || frame.contentWindow.document;
+          if (child) docs.push({ doc: child, frameId: frame.id || frame.name || '(unnamed)' });
+        } catch (_) { inaccessibleFrames++; }
+      }
+    }
+    const pages = docs.map(({ doc, frameId }) => {
+      let location = '(unavailable)';
+      try { location = doc.location.host + doc.location.pathname; } catch (_) {}
+      return frameId + ':' + location + ':anchors=' +
+        doc.querySelectorAll('li[id^="anchor"]').length;
+    });
+    return 'frames=' + (docs.length - 1) + ', inaccessible=' + inaccessibleFrames +
+      ', documents=[' + pages.join(' | ') + ']';
+  })()''';
+
+  Future<void> _exportTeachingMaterial() async {
+    final controller = _controller;
+    final onExport = widget.request.onTeachingMaterialExport;
+    if (controller == null || onExport == null || _exportingTeachingMaterial) {
+      return;
+    }
+    setState(() => _exportingTeachingMaterial = true);
+    try {
+      final probe = await controller.evaluateJavascript(source: r'''(() => {
+        const docs = [];
+        const walk = (doc, depth) => {
+          if (!doc || depth > 5) return;
+          for (const frame of doc.querySelectorAll('iframe')) {
+            try {
+              const child = frame.contentDocument || frame.contentWindow.document;
+              if (frame.id === 'panView') docs.push(child);
+              else walk(child, depth + 1);
+            } catch (_) { /* Cross-origin frame: never inspect it. */ }
+          }
+        };
+        walk(document, 0);
+        for (const doc of docs) {
+          const anchors = Array.from(doc.querySelectorAll('li[id^="anchor"]'))
+            .map((item) => {
+              const match = /^anchor(\d+)$/.exec(item.id);
+              const image = item.querySelector('img');
+              const url = image && (
+                image.currentSrc || image.getAttribute('src') ||
+                image.getAttribute('data-src') || image.getAttribute('data-original')
+              );
+              return match && url
+                ? { number: Number(match[1]), url }
+                : null;
+            });
+          if (anchors.length && anchors.every(Boolean)) {
+            // Use the final numbered anchor as the expected total. The Dart
+            // parser then rejects gaps instead of mistaking a partial DOM
+            // (for example anchors 1 and 3) for a complete two-page deck.
+            const pageCount = Math.max(...anchors.map((page) => page.number));
+            return JSON.stringify({ pageCount, pages: anchors });
+          }
+        }
+        return null;
+      })()''');
+      await onExport(probe);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('课件导出失败：${friendlyErrorText(error)}')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _exportingTeachingMaterial = false);
+    }
+  }
+
   Widget _buildBody(BuildContext context) {
     final bootError = _bootError;
     if (bootError != null) {
+      if (widget.request.captureTeachingMaterialPages) {
+        return const SizedBox.expand();
+      }
       return AppErrorState(
         error: bootError,
         title: '内嵌浏览器用不了',
@@ -417,10 +658,15 @@ class _InAppWebScreenState extends ConsumerState<InAppWebScreen> {
 
     final initial = _initial;
     if (initial == null) {
+      if (widget.request.captureTeachingMaterialPages) {
+        return const SizedBox.expand();
+      }
       return const AppLoadingState(message: '正在把登录态交给内嵌浏览器…');
     }
+    final capturePages = widget.request.captureTeachingMaterialPages;
 
     return Stack(
+      fit: StackFit.expand,
       children: [
         // ⚠⚠ **必须包这一层**（2026-10-11 · 用户报「智慧江财内嵌网页底部看起来是黑的」）：
         // `InAppWebView` 是**平台视图**（Windows = WebView2，Android = 原生 WebView），
@@ -430,7 +676,9 @@ class _InAppWebScreenState extends ConsumerState<InAppWebScreen> {
         // ⚠ 只包 WebView 那一支：加载态 / 错误态是纯 Flutter 画的，**照旧保留毛玻璃**。
         BottomNavMaterialScope(
           material: BottomNavMaterial.solid,
-          child: InAppWebView(
+          child: Opacity(
+            opacity: capturePages ? 0 : 1,
+            child: InAppWebView(
             webViewEnvironment: _environment,
             initialUrlRequest: initial,
           initialSettings: InAppWebViewSettings(
@@ -467,6 +715,9 @@ class _InAppWebScreenState extends ConsumerState<InAppWebScreen> {
             if (script != null && script.isNotEmpty) {
               unawaited(_runPageScript(controller, script));
             }
+            if (widget.request.captureTeachingMaterialPages) {
+              unawaited(_captureTeachingMaterialPages(controller));
+            }
           },
           onUpdateVisitedHistory: (controller, url, isReload) {
             // 历史一变就更新「能不能上一页」——「上一页」按钮的灰/亮靠它。
@@ -477,15 +728,20 @@ class _InAppWebScreenState extends ConsumerState<InAppWebScreen> {
             if (!mounted) return;
             // 子资源失败不该把整页判死（一张图挂了不等于页面打不开）。
             if (request.isForMainFrame != true) return;
+            if (capturePages) {
+              Navigator.of(context).pop<Object?>(null);
+              return;
+            }
             // ⚠ 只留 `description`，**不带 URL**：失败的那一跳可能是
             // `…loginSuccess?…&ticket=ST-…`，把 URL 印上屏等于把票据印上屏。
             setState(() => _pageError = error.description);
           },
+            ),
           ),
         ),
-        if (_progress < 100)
+        if (!capturePages && _progress < 100)
           LinearProgressIndicator(value: _progress <= 0 ? null : _progress / 100),
-        if (_pageError != null)
+        if (!capturePages && _pageError != null)
           ColoredBox(
             color: Theme.of(context).colorScheme.surface,
             child: AppErrorState(

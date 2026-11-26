@@ -449,8 +449,9 @@ class AuthRepository {
   /// 若 TGC 已过期（CAS 返回 HTML 登录页而非 302 重定向），
   /// 自动使用缓存的凭据重新执行统一登录后重试一次。
   Future<Either<Failure, String>> getServiceRedirectUrl(
-    String casLoginUrl,
-  ) async {
+    String casLoginUrl, {
+    bool allowMfa = true,
+  }) async {
     try {
       if (_tgc == null) {
         return Left(UnknownFailure('尚未授权，无法获取平台会话'));
@@ -460,7 +461,7 @@ class AuthRepository {
       );
     } on TgcExpiredException {
       // TGC 过期 → 尝试用缓存凭据重新登录
-      final reloginResult = await _relogin();
+      final reloginResult = await _relogin(allowMfa: allowMfa);
       if (reloginResult.isLeft()) {
         return Left(
           reloginResult.fold((f) => f, (_) => UnknownFailure('重登失败')),
@@ -498,8 +499,11 @@ class AuthRepository {
   ///
   /// ⚠ 返回值是**凭据本体**：只许交给 `CookieManager`，不许进日志 / 异常文案 / 磁盘
   /// （`WebSessionCookie.toString()` 只报名字与域，打那个才是安全的）。
-  Future<Either<Failure, String>> ensureTgcFor(String casLoginUrl) async {
-    final result = await getServiceRedirectUrl(casLoginUrl);
+  Future<Either<Failure, String>> ensureTgcFor(
+    String casLoginUrl, {
+    bool allowMfa = true,
+  }) async {
+    final result = await getServiceRedirectUrl(casLoginUrl, allowMfa: allowMfa);
     return result.fold<Either<Failure, String>>(
       (failure) => Left<Failure, String>(failure),
       (_) {

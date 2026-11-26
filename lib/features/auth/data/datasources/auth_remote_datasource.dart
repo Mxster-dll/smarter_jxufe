@@ -81,6 +81,9 @@ class AuthRemoteDataSource {
     String currentUrl = casLoginUrl;
 
     for (int i = 0; i < 5; i++) {
+      if (!_isSchoolCasHttps(Uri.parse(currentUrl))) {
+        throw AuthException('统一认证登录页不在学校 HTTPS 认证域内');
+      }
       final response = await _dio.get(
         currentUrl,
         options: Options(followRedirects: false, validateStatus: (s) => true),
@@ -331,6 +334,9 @@ class AuthRemoteDataSource {
     String currentUrl = casLoginUrl;
 
     for (int i = 0; i < 5; i++) {
+      if (!_isSchoolCasHttps(Uri.parse(currentUrl))) {
+        throw AuthException('统一认证换票地址不在学校 HTTPS 认证域内');
+      }
       final response = await _dio.get(
         currentUrl,
         options: Options(
@@ -359,7 +365,7 @@ class AuthRemoteDataSource {
         final resolved = _resolveUrl(currentUrl, location);
         // ⚠ 又被打回登录页 = TGC 已失效（别在 CAS 域内白转 5 次）。
         if (isCasLoginRedirect(resolved)) throw TgcExpiredException(resolved);
-        if (!resolved.contains('ssl.jxufe.edu.cn')) {
+        if (Uri.parse(resolved).host != 'ssl.jxufe.edu.cn') {
           return resolved;
         }
         currentUrl = resolved;
@@ -382,6 +388,10 @@ class AuthRemoteDataSource {
 
     throw AuthException('CAS 重定向次数过多，最后 URL: $currentUrl');
   }
+
+  static bool _isSchoolCasHttps(Uri uri) =>
+      uri.scheme == 'https' && uri.host == 'ssl.jxufe.edu.cn' &&
+      uri.port == 443 && !uri.authority.contains('@');
 
   // ---- 请求头构建 ----
 

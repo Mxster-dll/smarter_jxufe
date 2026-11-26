@@ -22,6 +22,7 @@ class WebSessionCookie {
     required this.name,
     required this.value,
     required this.domain,
+    this.includeSubdomains = false,
     this.path = '/',
     this.isSecure = true,
     this.isHttpOnly = true,
@@ -35,8 +36,15 @@ class WebSessionCookie {
 
   /// 归属域，**不带前导点**（如 `ssl.jxufe.edu.cn`）。
   ///
-  /// ⚠ 必须是 host-only 的那台主机：写 `jxufe.edu.cn` 会把凭据发给所有子域。
+  /// 默认只匹配这台主机。只有来源确实下发了域级 Cookie 时才开启
+  /// [includeSubdomains]，不能把 host-only 凭据扩大到其他主机。
   final String domain;
+
+  /// 允许匹配子域，仅用于服务端本就以域级方式下发的 Cookie。
+  final bool includeSubdomains;
+
+  /// Windows 的 Chromium Cookie API 用前导点区分域级与 host-only。
+  String get browserDomain => includeSubdomains ? '.$domain' : domain;
 
   /// 发送范围。默认 `/`。
   ///
@@ -63,6 +71,24 @@ class WebSessionCookie {
   String toString() => 'WebSessionCookie($name@$domain$path)';
 }
 
+/// Returns only the session cookies that the given URL is allowed to receive.
+/// A host-only cookie is limited to its exact host; a domain cookie also
+/// applies to subdomains.
+List<WebSessionCookie> webSessionCookiesForUrl(
+  Iterable<WebSessionCookie> cookies,
+  String url,
+) {
+  final host = Uri.tryParse(url)?.host.toLowerCase();
+  if (host == null || host.isEmpty) return const <WebSessionCookie>[];
+
+  return cookies.where((cookie) {
+    final domain = cookie.domain.toLowerCase();
+    final normalizedDomain = domain.startsWith('.') ? domain.substring(1) : domain;
+    return host == normalizedDomain ||
+        (cookie.includeSubdomains && host.endsWith('.$normalizedDomain'));
+  }).toList(growable: false);
+}
+
 /// 一次「带登录态的内嵌网页」请求：**要开哪个页面 + 先写哪些 Cookie**。
 class EmbeddedWebRequest {
   const EmbeddedWebRequest({
@@ -71,6 +97,9 @@ class EmbeddedWebRequest {
     this.cookies = const <WebSessionCookie>[],
     this.pageScript,
     this.mobileBrowser = false,
+    this.captureTeachingMaterialPages = false,
+    this.teachingMaterialExport = false,
+    this.onTeachingMaterialExport,
   });
 
   /// 页面标题（导航栏 / 内嵌模式下的按钮行不带标题，仅用于整页模式）。
@@ -112,6 +141,17 @@ class EmbeddedWebRequest {
   /// 桌面（Windows）上它是 no-op —— 那边要的就是桌面身份，把手机版布局塞进桌面窗口
   /// 只会更难用（口径见 `web_user_agent.dart` 的 `mobileWebUserAgentFor`）。
   final bool mobileBrowser;
+
+  /// Load a Chaoxing slide reader in a non-visible WebView and return its
+  /// complete page-image manifest by popping the collector route.
+  final bool captureTeachingMaterialPages;
+
+  /// Opt in to the Chaoxing slide-reader-only export action. No ordinary
+  /// embedded page receives this probe or toolbar action.
+  final bool teachingMaterialExport;
+
+  /// Receives the numbered image list returned by the isolated slide probe.
+  final Future<void> Function(Object? probe)? onTeachingMaterialExport;
 
   /// 诊断用（**不含任何 Cookie 值**，也不回显脚本正文）。
   @override

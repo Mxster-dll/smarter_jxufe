@@ -126,6 +126,23 @@ void main() {
       expect(cookie.seedUrl, 'http://example.com/x/');
     });
 
+    test('domain cookie 显式覆盖子域，默认仍为 host-only', () {
+      const passport = WebSessionCookie(
+        name: 'UID',
+        value: 'synthetic',
+        domain: 'chaoxing.com',
+        includeSubdomains: true,
+      );
+      const tgc = WebSessionCookie(
+        name: 'TGC',
+        value: 'synthetic',
+        domain: 'ssl.jxufe.edu.cn',
+      );
+      expect(passport.browserDomain, '.chaoxing.com');
+      expect(tgc.browserDomain, 'ssl.jxufe.edu.cn');
+      expect(passport.toString(), isNot(contains('synthetic')));
+    });
+
     test('★ toString 只报名字与域，绝不带值（凭据不许进日志）', () {
       final cookie = casTgcCookie('TGT-super-secret');
       expect(cookie.toString(), isNot(contains('super-secret')));
