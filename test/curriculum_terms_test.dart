@@ -101,7 +101,7 @@ const _row2 = [
   '',
 ];
 
-/// 第三行：**教务没排定学期**（真表里确实有空值行）。
+/// 第三行：学期列空白，按教务表语义继承上一条标注的学期。
 const _row3 = [
   '3',
   '',
@@ -199,17 +199,37 @@ void main() {
       _theoryHtml([_row1, _row2, _row3]),
     );
 
-    test('★ 与课程同序同长，空格原样保留（未排定就是空串）', () {
+    test('★ 与课程同序同长；空白学期单元格继承最近一次标注', () {
       expect(mapper.semestersFromRows(matrix), [
         '2025-2026学年第一学期',
         '2025-2026学年第二学期',
-        '',
+        '2025-2026学年第二学期',
       ]);
       expect(
         mapper.semestersFromRows(matrix).length,
         mapper.fromRows(matrix).length,
         reason: '侧表必须与课程表一一对应',
       );
+    });
+
+    test('学期标注向后生效，直到下一次显式标注（首个标注之前仍为空）', () {
+      final sparse = CurriculumHtmlParser().parse(
+        _theoryHtml([
+          _row3, // 尚无标注，不猜学期。
+          _row1, // 第一学期开始。
+          [..._row2]..[1] = '', // 继承第一学期。
+          [..._row3]..[1] = '2025-2026学年第二学期', // 切到第二学期。
+          [..._row1]..[1] = '', // 继续继承第二学期。
+        ]),
+      );
+
+      expect(mapper.semestersFromRows(sparse), [
+        '',
+        '2025-2026学年第一学期',
+        '2025-2026学年第一学期',
+        '2025-2026学年第二学期',
+        '2025-2026学年第二学期',
+      ]);
     });
 
     test('表头改名（开课学期）也认', () {
@@ -286,7 +306,10 @@ void main() {
         ],
       );
       final back = CurriculumTerms.fromMap(terms.toMap());
-      expect(back.semesters, ['2025-2026学年第一学期', '']);
+      expect(back.semesters, [
+        '2025-2026学年第一学期',
+        '2025-2026学年第一学期',
+      ]);
       expect(back.alignsWith(2), isTrue);
       expect(back.alignsWith(3), isFalse);
       expect(back.hasAnySemester, isTrue);
@@ -413,7 +436,11 @@ void main() {
         college,
         major,
       )).getOrElse(() => throw StateError('应当成功'));
-      expect(semesters, ['2025-2026学年第一学期', '2025-2026学年第二学期', '']);
+      expect(semesters, [
+        '2025-2026学年第一学期',
+        '2025-2026学年第二学期',
+        '2025-2026学年第二学期',
+      ]);
       expect(remote.calls, 1, reason: '侧表已随课程表落盘，这一步该命中缓存');
     });
 

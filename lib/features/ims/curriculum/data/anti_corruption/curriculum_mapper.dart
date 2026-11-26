@@ -23,15 +23,20 @@ class CurriculumMapper {
   /// 或压根没有数据行时返回**空列表** —— 调用方按「这份方案没有开课学期信息」
   /// 处理（界面写「未排定」），不要瞎兜一个默认学期。
   ///
-  /// 单行这一列为空是**正常**的（真实表里确实有没排定学期的课），空串原样保留。
+  /// 学期标注是分段生效的：非空单元格开始一个学期段，后续空单元格继承该值，
+  /// 直到下一个非空标注。首个标注之前保持空串，不擅自猜学期。
   List<String> semestersFromRows(List<List<String>> rows) {
     if (rows.isEmpty) return const [];
     final thead = rows.first;
     final at = thead.indexWhere((h) => _termHeaders.contains(h.trim()));
     if (at < 0) return const [];
+    var currentSemester = '';
     return [
       for (final line in rows.skip(1))
-        at < line.length ? line[at].trim() : '',
+        if (at < line.length && line[at].trim().isNotEmpty)
+          currentSemester = line[at].trim()
+        else
+          currentSemester,
     ];
   }
 

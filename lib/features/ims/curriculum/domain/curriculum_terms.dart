@@ -23,7 +23,7 @@ import 'package:smarter_jxufe/features/school_calendar/domain/school_term.dart'
 import 'package:smarter_jxufe/features/school_calendar/domain/school_time.dart'
     show schoolTermOfText;
 
-/// 「教务没排定开课学期」在界面上的统一文案（表里这一列常为空）。
+/// 方案中没有任何学期标注时，在界面上的统一文案。
 const String kCurriculumTermUnassigned = '开课学期未排定';
 
 /// 一门课的排定开课学期。
@@ -34,7 +34,7 @@ class CurriculumTermEntry {
   /// 课程名称（对不上代码时按名兜底核对）。
   final String name;
 
-  /// `学年学期` 原文，如 `2025-2026学年第一学期`；空串 = 教务未排定。
+  /// `学年学期` 原文，如 `2025-2026学年第一学期`；空串表示该行没有重复标注。
   final String semester;
 
   const CurriculumTermEntry({
@@ -74,7 +74,16 @@ class CurriculumTerms {
   });
 
   /// 与 [courses] 同序的学期原文列表。
-  List<String> get semesters => [for (final e in entries) e.semester];
+  List<String> get semesters {
+    var currentSemester = '';
+    return [
+      for (final entry in entries)
+        if (entry.semester.trim().isNotEmpty)
+          currentSemester = entry.semester.trim()
+        else
+          currentSemester,
+    ];
+  }
 
   /// 是否有任何一行真的排了学期（全空 = 这份方案没排课表，界面要说清）。
   bool get hasAnySemester => entries.any((e) => e.semester.trim().isNotEmpty);
