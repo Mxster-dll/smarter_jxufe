@@ -17,6 +17,7 @@ import 'package:smarter_jxufe/features/net_fee/data/datasources/net_fee_remote_d
 import 'package:smarter_jxufe/features/net_fee/data/providers/net_fee_providers.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_models.dart';
 import 'package:smarter_jxufe/features/network_service/data/providers/network_service_providers.dart';
+import 'package:smarter_jxufe/features/network_service/data/providers/network_usage_card_provider.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
 
@@ -40,6 +41,9 @@ void main() {
         weightedGradeRankingProvider(1).overrideWith((ref) async => null),
         networkAccountProvider.overrideWith(
           (ref) async => _syntheticNetworkAccount,
+        ),
+        networkUsageCardStateProvider.overrideWith(
+          (ref) => const NetworkUsageCardState.fixture(useFlow: 3072),
         ),
         homeworkDeadlinePrefsProvider.overrideWith(
           (ref) => HomeworkDeadlinePrefsStore(skipPersistence: true),
