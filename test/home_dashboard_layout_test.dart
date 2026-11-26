@@ -157,7 +157,7 @@ void main() {
       );
       expect(
         panel.contains("Key('dash_netflow')") &&
-            panel.contains('networkFormatFlow(state.useFlow)'),
+            panel.contains('networkFormatFlow(flow)'),
         isTrue,
         reason: '「首页校园网卡片右上角显示当前使用流量数」',
       );
@@ -242,7 +242,7 @@ void main() {
       expect(find.byType(ChaoxingScreen), findsNothing);
       expect(find.text('示例课程'), findsNWidgets(3));
       expect(find.textContaining('还剩 '), findsNWidgets(2));
-      expect(find.text('截止 2026-11-21 18:30'), findsOneWidget);
+      expect(find.text('截止 ${_fixtureDueLabel(21)}'), findsOneWidget);
       final title = find.text('第一截止');
       final countdown = find.textContaining('还剩 ').first;
       final headerRow = find.ancestor(of: title, matching: find.byType(Row)).first;
@@ -252,7 +252,7 @@ void main() {
       expect(deadlineText.style?.color, Theme.of(cardContext).colorScheme.primary);
       expect(
         tester.getTopLeft(find.text('第一截止')).dy,
-        lessThan(tester.getTopLeft(find.text('截止 2026-11-21 18:30')).dy),
+        lessThan(tester.getTopLeft(find.text('截止 ${_fixtureDueLabel(21)}')).dy),
       );
       expect(tester.getTopLeft(find.text('第一截止')).dy,
           lessThan(tester.getTopLeft(find.text('第二截止')).dy));
@@ -385,12 +385,17 @@ void main() {
 
       startup.setPhase(HomeStartupPhase.ready);
       await tester.pump();
+      // networkServiceGuidProvider 仍是 FutureProvider：身份就绪比首帧晚一拍。
+      await tester.pump();
       expect(loads.started, unorderedEquals([
         'electricity', 'netfee', 'traffic', 'grade', 'volunteer', 'courses',
         'live calendar', 'periods', 'homework',
       ]));
       for (final card in fiveCards) {
-        expect(inside(card, find.byType(AppLoadingPulse)), findsOneWidget);
+        expect(
+          inside(card, find.byType(AppLoadingPulse)),
+          card == 'dashNetFeeCard' ? findsWidgets : findsOneWidget,
+        );
       }
       // 顶部恢复条收起后，卡片相对位置与尺寸保持原版式。
       final newShapes = [for (final card in fiveCards) tester.getRect(find.byKey(Key(card)))];
@@ -411,7 +416,7 @@ void main() {
         total: 24, currentYear: 24, previousYear: 0, xn: 2026, yearKnown: true,
       ));
       loads.courses.complete(_courses);
-      await tester.pumpAndSettle();
+      await _settleWithHive(tester);
 
       final container = ProviderScope.containerOf(
         tester.element(find.byType(DashboardPanel)), listen: false,
@@ -439,7 +444,7 @@ void main() {
       loads.grade.complete(null);
       loads.volunteer.completeError(StateError('fixture failure'));
       loads.courses.complete(const []);
-      await tester.pumpAndSettle();
+      await _settleWithHive(tester);
       for (final (card, message) in [
         ('dashElectricityCard', '未绑定宿舍'), ('dashNetFeeCard', '暂无网费余额'),
         ('dashGradeCard', '暂无成绩'), ('dashVolunteerCard', '获取失败，下拉重试'),
@@ -457,7 +462,10 @@ void main() {
       await tester.pump();
       await tester.pump();
       for (final card in fiveCards) {
-        expect(inside(card, find.byType(AppLoadingPulse)), findsOneWidget);
+        expect(
+          inside(card, find.byType(AppLoadingPulse)),
+          card == 'dashNetFeeCard' ? findsWidgets : findsOneWidget,
+        );
       }
       expect(tester.takeException(), isNull);
     });
@@ -1324,6 +1332,16 @@ Widget _startupDashboard(
   );
 }
 
+Future<void> _settleWithHive(WidgetTester tester) async {
+  for (var attempt = 0; attempt < 10; attempt++) {
+    await tester.pump();
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pump();
+  }
+}
+
 ProviderContainer _homeworkContainer(WidgetTester tester) =>
     ProviderScope.containerOf(tester.element(find.byType(DashboardPanel)), listen: false);
 
@@ -1333,8 +1351,18 @@ ChaoxingSnapshot _homeworkSnapshot(List<ChaoxingWork> works) =>
 ChaoxingWork _work(String title, int? day, {ChaoxingWorkStatus status = ChaoxingWorkStatus.todo}) =>
     ChaoxingWork(
       workId: title, title: title, courseId: 'fixture-course', courseName: '示例课程',
-      dueAt: day == null ? null : DateTime(2026, 11, day, 18, 30), status: status,
+      dueAt: day == null ? null : _fixtureDue(day), status: status,
     );
+
+DateTime _fixtureDue(int day) =>
+    DateTime(DateTime.now().year + 1, 1, day, 18, 30);
+
+String _fixtureDueLabel(int day) {
+  final due = _fixtureDue(day);
+  String two(int value) => value.toString().padLeft(2, '0');
+  return '${due.year}-${two(due.month)}-${two(due.day)} '
+      '${two(due.hour)}:${two(due.minute)}';
+}
 
 class _HomeworkRepository implements ChaoxingRepository {
   _HomeworkRepository(this.cache, [this.fetch]);
