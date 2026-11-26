@@ -2,6 +2,7 @@
 library;
 
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
+
 /// 级联目录节点（校区 / 楼栋 / 楼层 / 房间通用）。
 class RoomNode {
   final int id;
@@ -74,8 +75,7 @@ class RoomBindingRecord {
   });
 
   /// 展示串，如「麦庐校区 · 北区5栋 · 6层 · 05602」。
-  String get display =>
-      '$campusName · $buildingName · $floorName · $roomName';
+  String get display => '$campusName · $buildingName · $floorName · $roomName';
 
   factory RoomBindingRecord.fromJson(Map<String, Object?> json) {
     return RoomBindingRecord(
@@ -91,15 +91,15 @@ class RoomBindingRecord {
   }
 
   Map<String, Object?> toJson() => {
-        'campusId': campusId,
-        'buildingId': buildingId,
-        'floorId': floorId,
-        'roomId': roomId,
-        'campusName': campusName,
-        'buildingName': buildingName,
-        'floorName': floorName,
-        'roomName': roomName,
-      };
+    'campusId': campusId,
+    'buildingId': buildingId,
+    'floorId': floorId,
+    'roomId': roomId,
+    'campusName': campusName,
+    'buildingName': buildingName,
+    'floorName': floorName,
+    'roomName': roomName,
+  };
 }
 
 /// 业务失败（如「未绑定该房间！」），携带服务端 code 与 message。
@@ -107,6 +107,32 @@ class ElectricityApiException extends AppException {
   final int code;
 
   const ElectricityApiException(this.code, super.message);
+}
+
+/// 电费充值服务端确认的绑定房间。其 id 用于充值接口，不假设等于本地目录节点 id。
+class ElectricityBoundRechargeRoom {
+  const ElectricityBoundRechargeRoom({
+    required this.id,
+    required this.displayName,
+    required this.minAmount,
+  });
+
+  final int id;
+  final String displayName;
+  final double minAmount;
+}
+
+/// `checkAppAuth` 返回的电费小程序身份。
+///
+/// `userId` 与 `openId` 都是敏感短期凭据，只在本次充值内存中使用。
+class ElectricityRechargeIdentity {
+  const ElectricityRechargeIdentity({
+    required this.userId,
+    required this.openId,
+  });
+
+  final String userId;
+  final String openId;
 }
 
 /// 一条电费充值记录。

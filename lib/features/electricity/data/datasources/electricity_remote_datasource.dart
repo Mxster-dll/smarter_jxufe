@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 import 'package:smarter_jxufe/features/electricity/data/models/electricity_models.dart';
+import 'package:smarter_jxufe/features/electricity/domain/electricity_recharge.dart';
 
 /// 智慧江财小程序供电服务（wxcourse.jxufe.cn/electricity_charges）远程数据源。
 ///
@@ -10,7 +13,9 @@ import 'package:smarter_jxufe/features/electricity/data/models/electricity_model
 /// - 绑定：GET `/electricity_charges/room/bindUserRoom?username=<学号>&roomId=<房间id>`；
 /// - 余额：GET `/electricity_charges/api/charges/findRoomBalance?username&roomId`，
 ///   仅对「已绑定该房间」的学号返回余额，其余返回
-///   code -1「未绑定该房间！」/「房间信息不存在！」。
+///   code -1「未绑定该房间！」/「房间信息不存在！」；
+/// - 充值方式：POST `/electricity_charges/api/charges/findPayTypeList`；
+///   校园卡支付使用 `/pay/cardPay`。微信支付需微信原生能力，当前 App 不支持。
 ///
 /// 注意：`roomId` 是内部主键（如 6499），与展示用房间号
 /// （roomManuCode，如 12464 / name 如 05602）不同，只能经由级联目录获得。
@@ -86,10 +91,7 @@ class ElectricityRemoteDataSource {
   // ---------- 绑定 ----------
 
   /// 将 [username]（学号）绑定到 [roomId]（智慧江财内自选宿舍）。
-  Future<void> bindRoom({
-    required String username,
-    required int roomId,
-  }) async {
+  Future<void> bindRoom({required String username, required int roomId}) async {
     await _get(
       '/electricity_charges/room/bindUserRoom',
       queryParameters: {'username': username, 'roomId': roomId},
@@ -171,7 +173,218 @@ class ElectricityRemoteDataSource {
     return DateTime.tryParse(raw)?.toLocal();
   }
 
+  // ---------- 充值 ----------
+
+  static const String electricityAppId = '1627615107114';
+  static const String _checkAppAuthUrl =
+      'https://wxcourse.jxufe.edu.cn/platForm/api/littleProgram/application/checkAppAuth';
+
+  /// 使用已保存的平台 GUID 换取小程序侧充值身份。
+  ///
+  /// `openId` 是 base64 形式，含 `+` 时不能从 `queryParameters` 读取，
+  /// 因为其 form 解码语义会把加号改为空格。
+  Future<ElectricityRechargeIdentity> fetchRechargeIdentity(String guid) async {
+    final trimmed = guid.trim();
+    if (trimmed.isEmpty) {
+      throw const ElectricityApiException(-1, '未配置微信平台标识（GUID）');
+    }
+    final response = await _dio.get<dynamic>(
+      _checkAppAuthUrl,
+      queryParameters: {'appid': electricityAppId, 'platformUsername': trimmed},
+    );
+    final data = _asMap(response.data);
+    final code = data['code'];
+    if (code != 200 && code != '200') {
+      throw ElectricityApiException(
+        code is num ? code.toInt() : -1,
+        data['message']?.toString() ?? '平台身份验证失败',
+      );
+    }
+    final result = data['result'];
+    if (result is! Map) {
+      throw const ElectricityApiException(-1, '平台身份验证失败：响应缺少身份信息');
+    }
+    final userId = result['username']?.toString() ?? '';
+    final pageUrl = result['pageUrl']?.toString() ?? '';
+    final rawQuery = Uri.tryParse(pageUrl)?.query ?? '';
+    final match = RegExp(r'(?:^|&)openId=([^&]*)').firstMatch(rawQuery);
+    final openId = match == null ? '' : Uri.decodeComponent(match.group(1)!);
+    if (userId.isEmpty || openId.isEmpty) {
+      throw const ElectricityApiException(-1, '平台身份验证失败：缺少充值凭据');
+    }
+    return ElectricityRechargeIdentity(userId: userId, openId: openId);
+  }
+
+  /// 将平台加密 userId 解码为供电服务的实际账号。
+  ///
+  /// dfcz_new 会用加密 userId 查询 `/1585799510593/pay/account`，再用响应中的
+  /// username 查询绑定房间。App 必须沿用同一账号来源。
+  Future<String> fetchRechargeAccount(
+    ElectricityRechargeIdentity identity,
+  ) async {
+    final response = await _dio.post<dynamic>(
+      '/1585799510593/pay/account',
+      data: {'username': identity.userId},
+      options: Options(contentType: Headers.formUrlEncodedContentType),
+    );
+    final data = _asMap(response.data);
+    final code = data['code']?.toString() ?? '';
+    if (response.statusCode != 200 || code != 'E00') {
+      final message = data['message']?.toString().trim() ?? '';
+      throw ElectricityApiException(
+        -1,
+        message.isNotEmpty ? message : '电费服务未能识别当前用户（$code）',
+      );
+    }
+    final account = data['username']?.toString().trim() ?? '';
+    if (account.isEmpty) {
+      throw const ElectricityApiException(-1, '电费服务未返回用户账号');
+    }
+    return account;
+  }
+
+  /// 查询当前账号在充值服务中的绑定房间。
+  ///
+  /// 该接口返回的房间 id 才是充值与充值记录接口使用的 id；本地目录节点 id
+  /// 只用于选房/余额查询，二者不可直接假定相同。
+  Future<ElectricityBoundRechargeRoom> fetchBoundRechargeRoom({
+    required String username,
+    required ElectricityRechargeIdentity identity,
+  }) async {
+    final response = await _dio.get<dynamic>(
+      '/electricity_charges/room/findUserBindedRoom',
+      queryParameters: {
+        'username': username.trim(),
+        'userId': identity.userId,
+      },
+    );
+    final data = _asMap(response.data);
+    if (response.statusCode != 200 || !_isTruthy(data['success'])) {
+      final message = data['message']?.toString().trim() ?? '';
+      throw ElectricityApiException(
+        data['code'] is num ? (data['code'] as num).toInt() : -1,
+        message.isNotEmpty ? message : '充值服务未能获取用户绑定信息',
+      );
+    }
+    final result = data['result'];
+    if (result is! Map) {
+      throw const ElectricityApiException(-1, '充值服务未返回绑定房间信息');
+    }
+    final id = result['id'];
+    final roomId = id is num ? id.toInt() : int.tryParse(id?.toString() ?? '');
+    if (roomId == null || roomId <= 0) {
+      throw const ElectricityApiException(-1, '充值服务返回的房间编号无效');
+    }
+    final minRaw = result['min_money'];
+    final minAmount = minRaw is num
+        ? minRaw.toDouble()
+        : double.tryParse(minRaw?.toString() ?? '') ?? 0.01;
+    final longName = result['longName']?.toString().trim() ?? '';
+    return ElectricityBoundRechargeRoom(
+      id: roomId,
+      displayName: longName,
+      minAmount: minAmount > 0 ? minAmount : 0.01,
+    );
+  }
+
+  /// 动态读取电费充值方式（只读，不会创建订单）。
+  Future<List<ElectricityPayType>> fetchRechargeTypes() async {
+    final response = await _dio.post<dynamic>(
+      '/electricity_charges/api/charges/findPayTypeList',
+      data: const <String, Object?>{},
+    );
+    final result = _unwrap(response.data);
+    if (result is! List) return const [];
+    return [
+      for (final item in result)
+        if (item is Map)
+          ElectricityPayType(
+            key: item['dictKey']?.toString() ?? '',
+            path: item['dictValue']?.toString() ?? '',
+            name:
+                item['memo']?.toString() ??
+                item['desc']?.toString() ??
+                item['dictKey']?.toString() ??
+                '',
+          ),
+    ]..removeWhere((type) => type.key.isEmpty || type.path.isEmpty);
+  }
+
+  /// 校园卡通道为服务端直接提交，页面必须在调用前明确二次确认。
+  ///
+  /// 返回服务端备注（可能为空）；只在 HTTP 200、success 为真、code != -1
+  /// 且结果可解析时视为请求成功。没有在本地记录身份凭据。
+  Future<String?> payByCampusCard({
+    required ElectricityRechargeIdentity identity,
+    required int roomId,
+    required double amount,
+    required ElectricityPayType payType,
+  }) async {
+    if (payType.key != 'card') {
+      throw const ElectricityApiException(-1, '当前仅支持校园卡充值通道');
+    }
+    if (!payType.path.startsWith('/pay/') || payType.path.contains('..')) {
+      throw const ElectricityApiException(-1, '充值方式地址无效');
+    }
+    final url = '${_dio.options.baseUrl}/electricity_charges${payType.path}';
+    final response = await _dio.post<dynamic>(
+      url,
+      data: {
+        'username': identity.userId,
+        'openId': identity.openId,
+        'roomId': roomId,
+        'money': amount.toStringAsFixed(2),
+      },
+    );
+    final data = _asMap(response.data);
+    if (response.statusCode != 200 ||
+        data.isEmpty ||
+        data['code'] == -1 ||
+        data['code'] == '-1' ||
+        !_isTruthy(data['success'])) {
+      throw ElectricityApiException(
+        data['code'] is num ? (data['code'] as num).toInt() : -1,
+        data['message']?.toString() ?? '校园卡充值未获服务端确认',
+      );
+    }
+    final rawResult = data['result'];
+    final result = rawResult is String ? _decodeJsonMap(rawResult) : rawResult;
+    if (result is! Map) {
+      throw const ElectricityApiException(-1, '充值响应异常，无法确认充值结果');
+    }
+    final remark = result['remark']?.toString().trim() ?? '';
+    return remark.isEmpty ? null : remark;
+  }
+
   // ---------- 内部 ----------
+
+  Map<String, dynamic> _asMap(Object? value) {
+    if (value is Map) {
+      return value.map((key, value) => MapEntry(key.toString(), value));
+    }
+    if (value is String) return _decodeJsonMap(value);
+    return const {};
+  }
+
+  Map<String, dynamic> _decodeJsonMap(String value) {
+    try {
+      final decoded = jsonDecode(value);
+      if (decoded is Map) {
+        return decoded.map((key, value) => MapEntry(key.toString(), value));
+      }
+    } catch (_) {
+      // Fall through to an empty map; callers report a friendly API error.
+    }
+    return const {};
+  }
+
+  bool _isTruthy(Object? value) => switch (value) {
+    null => false,
+    false => false,
+    0 => false,
+    '' => false,
+    _ => true,
+  };
 
   List<RoomNode> _toNodes(Object? result, {String nameKey = 'name'}) {
     if (result is! List) return const [];
@@ -190,11 +403,11 @@ class ElectricityRemoteDataSource {
   ///
   /// code != 1 时抛 [ElectricityApiException]（message 可能为
   /// 「未绑定该房间！」等业务提示，UI 原样展示）。
-  Future<Object?> _get(String path, {Map<String, Object>? queryParameters}) async {
-    final response = await _dio.get(
-      path,
-      queryParameters: queryParameters,
-    );
+  Future<Object?> _get(
+    String path, {
+    Map<String, Object>? queryParameters,
+  }) async {
+    final response = await _dio.get(path, queryParameters: queryParameters);
     return _unwrap(response.data);
   }
 
@@ -209,9 +422,7 @@ class ElectricityRemoteDataSource {
       final message = data['message'];
       throw ElectricityApiException(
         code is num ? code.toInt() : -1,
-        message is String && message.isNotEmpty
-            ? message
-            : '查询失败，请稍后重试',
+        message is String && message.isNotEmpty ? message : '查询失败，请稍后重试',
       );
     }
     return data['result'];

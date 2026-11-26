@@ -20,6 +20,7 @@ import 'package:smarter_jxufe/features/net_fee/data/datasources/charge_page_remo
 import 'package:smarter_jxufe/features/net_fee/data/providers/charge_doc_providers.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/charge_document.dart';
 import 'package:smarter_jxufe/features/net_fee/presentation/charge_doc_screen.dart';
+import 'package:smarter_jxufe/features/net_fee/presentation/net_fee_recharge_sheet.dart';
 
 String _read(String path) => File(path).readAsStringSync().replaceAll('\r\n', '\n');
 
@@ -93,12 +94,21 @@ const String _charge01 = r'''<!DOCTYPE html>
         <span style=";font-family:宋体;line-height:150%;font-size:16px;background:rgb(255,255,255)">1、校园网用户在充值网费时务必确认充值的账号和金额，网费一经充值无法退回；</span>
     </p>
     <p style="text-indent:28px;line-height:150%">
+        <span>2、网费账户余额不支持账户间转账，请用户认真计划网费充值；</span>
+    </p>
+    <p style="text-indent:28px;line-height:150%">
         <span style=";font-family:宋体;font-size:16px;background:rgb(255,255,255)">
         3、蛟桥园学生公寓7栋、9栋、10栋、20栋和研究生ABC栋为12.5元套餐；</span>
     </p>
     <p style="text-indent:28px;line-height:150%">
+        <span>4、麦庐园学生公寓和庐A栋、静庐A栋和祥庐AB栋为12.5元套餐；</span>
+    </p>
+    <p style="text-indent:28px;line-height:150%">
         <span style=";font-family:宋体;font-size:16px;background:rgb(255,255,255)">
         5、所有的套餐计费周期都为30个日历日；</span>
+    </p>
+    <p style="text-indent:28px;line-height:150%">
+        <span>6、若因充值系统自身原因造成用户充值失实并经查证属实的，网管中心将根据实际情况进行处理。</span>
     </p>
     <p>
         <br/>
@@ -180,7 +190,11 @@ void main() {
         fetchedAt: t0,
       );
       expect(doc.title, '江西财经大学网费充值须知');
-      expect(doc.lines, hasLength(3));
+      expect(doc.lines, hasLength(6));
+      expect(
+        doc.lines.map((line) => line.substring(0, 2)),
+        ['1、', '2、', '3、', '4、', '5、', '6、'],
+      );
       expect(doc.lines.first, startsWith('1、'));
       expect(
         doc.lines.join(),
@@ -360,6 +374,88 @@ void main() {
       expect(find.byKey(const Key('chargeDocLines')), findsOneWidget);
       expect(find.text('江西财经大学网费充值须知'), findsWidgets);
       expect(find.textContaining('30个日历日'), findsOneWidget);
+    });
+  });
+
+  group('充值面板阅读确认', () {
+    testWidgets('默认未勾选，微信与校园卡支付都需确认，取消勾选后重新拦截', (tester) async {
+      tester.view.physicalSize = const Size(1000, 2200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(body: NetFeeRechargeSheet(account: '2202500001')),
+        ),
+      );
+      final accepted = find.byKey(const Key('netfeeChargeNoticeAccepted'));
+      expect(tester.widget<Checkbox>(accepted).value, isFalse);
+      for (final kind in ['weixin', 'card']) {
+        await tester.tap(find.byKey(Key('netfeeChargeKind$kind')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('netfeeRechargeGo')));
+        await tester.pumpAndSettle();
+        expect(find.text('请先阅读并勾选《网费充值须知》'), findsOneWidget);
+        expect(find.byType(NetFeeRechargeSheet), findsOneWidget);
+      }
+      await tester.tap(accepted);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Checkbox>(accepted).value, isTrue);
+      expect(find.byKey(const Key('netfeeRechargeError')), findsNothing);
+      await tester.tap(find.text('已阅读'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Checkbox>(accepted).value, isFalse);
+      await tester.tap(find.byKey(const Key('netfeeRechargeGo')));
+      await tester.pumpAndSettle();
+      expect(find.text('请先阅读并勾选《网费充值须知》'), findsOneWidget);
+    });
+
+    testWidgets('链接打开六条校方须知，返回保留金额且不自动勾选', (tester) async {
+      tester.view.physicalSize = const Size(1000, 2200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            chargePageDataSourceProvider.overrideWithValue(
+              _FakeSource(html: _charge01),
+            ),
+            chargeDocCacheProvider.overrideWithValue(_MemoryCache()),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showNetFeeRechargeSheet(
+                    context,
+                    account: '2202500001',
+                  ),
+                  child: const Text('充值'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('充值'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('netfeeRechargeCustom')), '37.5');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('netfeeChargeNoticeLink')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ChargeDocScreen), findsOneWidget);
+      final doc = parseChargeDoc(_charge01, kind: ChargeDocKind.notice, fetchedAt: t0);
+      for (final line in doc.lines) {
+        expect(find.text(line), findsOneWidget);
+      }
+      expect(find.text(ChargeDocKind.notice.url), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('扫码支付 ¥37.5'), findsOneWidget);
+      expect(tester.widget<TextField>(find.byKey(const Key('netfeeRechargeAccount')))
+          .controller!.text, '2202500001');
+      expect(tester.widget<Checkbox>(find.byKey(const Key('netfeeChargeNoticeAccepted')))
+          .value, isFalse);
+      await tester.pumpWidget(const SizedBox());
     });
   });
 
