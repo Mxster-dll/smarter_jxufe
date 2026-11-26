@@ -33,6 +33,81 @@ void main() {
     expect(size.height, lessThan(120));
   });
 
+  testWidgets('sizes each horizontal option to its content', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Center(
+          child: AppSegmentedControl<int>(
+            segments: const [
+              ButtonSegment(value: 0, label: Text('A')),
+              ButtonSegment(value: 1, label: Text('A much longer option')),
+            ],
+            selected: const {0},
+            onSelectionChanged: (_) {},
+          ),
+        ),
+      ),
+    ));
+
+    final shortOption = tester.getSize(
+      find.ancestor(of: find.text('A'), matching: find.byType(InkWell)).first,
+    );
+    final longOption = tester.getSize(
+      find.ancestor(
+        of: find.text('A much longer option'),
+        matching: find.byType(InkWell),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(longOption.width, greaterThan(shortOption.width));
+    expect(tester.getSize(find.byType(AppSegmentedControl<int>)).width, lessThan(400));
+  });
+
+  testWidgets('wraps horizontal options and grows in height when constrained', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Center(
+          child: SizedBox(
+            width: 180,
+            child: AppSegmentedControl<int>(
+              segments: layoutChoices,
+              selected: const {0},
+              onSelectionChanged: (_) {},
+            ),
+          ),
+        ),
+      ),
+    ));
+
+    expect(tester.takeException(), isNull);
+    expect(tester.getSize(find.byType(AppSegmentedControl<int>)).width, 180);
+    expect(tester.getSize(find.byType(AppSegmentedControl<int>)).height, greaterThan(70));
+  });
+
+  testWidgets('keeps the visible rail content-sized in a tight parent', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SizedBox(
+          width: 320,
+          child: AppSegmentedControl<int>(
+            segments: const [ButtonSegment(value: 0, label: Text('Day'))],
+            selected: const {0},
+            onSelectionChanged: (_) {},
+          ),
+        ),
+      ),
+    ));
+
+    final rail = find.descendant(
+      of: find.byType(AppSegmentedControl<int>),
+      matching: find.byWidgetPredicate(
+        (widget) => widget is DecoratedBox && widget.decoration is ShapeDecoration,
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(tester.getSize(rail.first).width, lessThan(320));
+  });
+
   testWidgets('keeps air around the capsule and uses the dark theme accent', (tester) async {
     final scheme = ColorScheme.fromSeed(
       seedColor: Colors.teal,

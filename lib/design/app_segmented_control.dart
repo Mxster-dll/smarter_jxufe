@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 /// A softly inset, single-selection control for short mutually exclusive sets.
 ///
-/// The rail shrink-wraps by default and fills the available width under tight
-/// constraints. Keep labels short; on narrow screens they can wrap to two lines.
+/// The rail sizes itself to its options instead of distributing them across the
+/// available width. Horizontal options wrap when the available width is tight.
 class AppSegmentedControl<T> extends StatelessWidget {
   const AppSegmentedControl({
     required this.segments,
@@ -36,35 +36,33 @@ class AppSegmentedControl<T> extends StatelessWidget {
     ];
     final side = BorderSide(color: colors.outlineVariant);
 
-    // Intrinsic sizing resolves a finite width in a horizontal scroll view or
-    // a Row and lets the rail participate in AlertDialog's intrinsic layout.
-    return IntrinsicWidth(
-      child: DecoratedBox(
-        decoration: ShapeDecoration(
-          color: colors.surfaceContainerHigh,
-          shape: horizontal
-              ? StadiumBorder(side: side)
-              : RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(31),
-                  side: side,
-                ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(7),
-          child: horizontal
-              ? IntrinsicHeight(
-                  child: Row(
-                    spacing: 6,
+    // Intrinsic sizing keeps the rail content-sized in a Row or scroll view and
+    // lets it participate in AlertDialog's intrinsic layout. Under a finite
+    // max width, Wrap can still move options onto additional rows.
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      widthFactor: 1,
+      heightFactor: 1,
+      child: IntrinsicWidth(
+        child: DecoratedBox(
+          decoration: ShapeDecoration(
+            color: colors.surfaceContainerHigh,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(31),
+              side: side,
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(7),
+            child: horizontal
+                ? Wrap(spacing: 6, runSpacing: 6, children: options)
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [for (final option in options) Expanded(child: option)],
+                    spacing: 6,
+                    children: options,
                   ),
-                )
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 6,
-                  children: options,
-                ),
+          ),
         ),
       ),
     );
@@ -131,19 +129,17 @@ class AppSegmentedControl<T> extends StatelessWidget {
                       if (segment.label != null) const SizedBox(width: 4),
                     ],
                     if (segment.label != null)
-                      Flexible(
-                        child: DefaultTextStyle(
-                          style: theme.textTheme.labelLarge!.copyWith(
-                            color: foreground,
-                            fontWeight: isSelected
-                                ? FontWeight.w600
-                                : FontWeight.w500,
-                          ),
-                          textAlign: TextAlign.center,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          child: segment.label!,
+                      DefaultTextStyle(
+                        style: theme.textTheme.labelLarge!.copyWith(
+                          color: foreground,
+                          fontWeight: isSelected
+                              ? FontWeight.w600
+                              : FontWeight.w500,
                         ),
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        child: segment.label!,
                       ),
                   ],
                 ),
