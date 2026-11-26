@@ -787,6 +787,29 @@ void main() {
       expect(find.byKey(const Key('chaoxingAttachmentDownload')), findsOneWidget);
     });
 
+    testWidgets('★ 没有可解析题目时仍显示作业附件', (tester) async {
+      final todo = _snapshot().works.first;
+      await tester.pumpWidget(
+        _app(
+          ChaoxingWorkDetailScreen(work: todo, now: DateTime(2026, 9, 19, 10)),
+          _FakeController(_snapshot()),
+          paper: const ChaoxingWorkPaper(
+            gate: ChaoxingWorkGate(open: true, standardEnc: 'abc'),
+            attachments: ['课程资料.pdf'],
+            attachmentFiles: [ChaoxingWorkAttachment(
+              name: '课程资料.pdf',
+              url: 'https://mooc1.chaoxing.com/workAttach/material.pdf',
+            )],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('没有可显示的题目'), findsOneWidget);
+      expect(find.textContaining('作业附件（1）'), findsOneWidget);
+      expect(find.text('课程资料.pdf'), findsOneWidget);
+    });
+
     testWidgets('★ 课程页「章节」分类：进度环 + 章进度条 + 节「待完成」', (tester) async {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(1000, 2400);

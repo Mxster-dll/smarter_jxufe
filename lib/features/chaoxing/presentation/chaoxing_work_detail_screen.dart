@@ -147,13 +147,25 @@ class _ChaoxingWorkDetailScreenState extends ConsumerState<ChaoxingWorkDetailScr
     final p = fluent(context);
     _editor.reconcile(paper);
     if (!paper.gate.open) {
-      return FluentInfoBar(severity: FluentInfoSeverity.warning,
-        title: '这份作业现在打不开', message: '${paper.gate.blockedMessage}'
-          '（学习通按「章节任务点」放行：把该章节的视频 / 阅读任务点做完再来看。）');
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        FluentInfoBar(severity: FluentInfoSeverity.warning,
+          title: '这份作业现在打不开', message: '${paper.gate.blockedMessage}'
+            '（学习通按「章节任务点」放行：把该章节的视频 / 阅读任务点做完再来看。）'),
+        if (paper.attachments.isNotEmpty) ...[
+          const SizedBox(height: FluentSpacing.lg),
+          _attachmentSection(context, paper),
+        ],
+      ]);
     }
     if (!paper.hasQuestions) {
-      return const FluentInfoBar(title: '没有可显示的题目',
-        message: '这一页里没有可解析的题目（学习通可能换了渲染方式）。');
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const FluentInfoBar(title: '没有可显示的题目',
+          message: '这一页里没有可解析的题目（学习通可能换了渲染方式）。'),
+        if (paper.attachments.isNotEmpty) ...[
+          const SizedBox(height: FluentSpacing.lg),
+          _attachmentSection(context, paper),
+        ],
+      ]);
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Wrap(alignment: WrapAlignment.spaceBetween,
@@ -177,30 +189,33 @@ class _ChaoxingWorkDetailScreenState extends ConsumerState<ChaoxingWorkDetailScr
           onChanged: (_) => setState(() { _result = null; _error = null; })),
         const SizedBox(height: FluentSpacing.md),
       ],
-      if (paper.attachments.isNotEmpty) ...[
-        ChaoxingDetailSection(title: '作业附件（${paper.attachments.length}）',
-          description: '下载后可保存；PDF和图片支持页内预览。',
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            for (final attachment in paper.attachmentFiles)
-              FluentListRow(
-                key: ValueKey('chaoxingWorkAttachment:${attachment.name}'),
-                title: attachment.name,
-                description: '查看或下载附件',
-                leading: const Icon(Icons.attach_file),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => openChaoxingAttachment(context,
-                  title: attachment.name,
-                  load: () async => (await ref.read(chaoxingRepositoryProvider.future))
-                    .downloadWorkAttachment(attachment, referer: paper.pageUrl)),
-              ),
-            for (final attachment in paper.attachments)
-              if (!paper.attachmentFiles.any((file) => file.name == attachment))
-                Padding(padding: const EdgeInsets.only(bottom: FluentSpacing.sm),
-                  child: Text(attachment,
-                    style: FluentType.body.copyWith(color: p.textPrimary))),
-          ])),
-      ],
+      if (paper.attachments.isNotEmpty) _attachmentSection(context, paper),
     ]);
+  }
+
+  Widget _attachmentSection(BuildContext context, ChaoxingWorkPaper paper) {
+    final p = fluent(context);
+    return ChaoxingDetailSection(title: '作业附件（${paper.attachments.length}）',
+      description: '下载后可保存；PDF和图片支持页内预览。',
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (final attachment in paper.attachmentFiles)
+          FluentListRow(
+            key: ValueKey('chaoxingWorkAttachment:${attachment.name}'),
+            title: attachment.name,
+            description: '查看或下载附件',
+            leading: const Icon(Icons.attach_file),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => openChaoxingAttachment(context,
+              title: attachment.name,
+              load: () async => (await ref.read(chaoxingRepositoryProvider.future))
+                .downloadWorkAttachment(attachment, referer: paper.pageUrl)),
+          ),
+        for (final attachment in paper.attachments)
+          if (!paper.attachmentFiles.any((file) => file.name == attachment))
+            Padding(padding: const EdgeInsets.only(bottom: FluentSpacing.sm),
+              child: Text(attachment,
+                style: FluentType.body.copyWith(color: p.textPrimary))),
+      ]));
   }
 
   Widget _buildActionBar(BuildContext context,
