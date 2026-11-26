@@ -5,12 +5,38 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
+import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_screen.dart';
 import 'package:smarter_jxufe/features/electricity/presentation/electricity_screen.dart';
 import 'package:smarter_jxufe/features/ims/menu/domain/ims_tab.dart';
 import 'package:smarter_jxufe/features/ims/splash/presentation/ims_splash_screen.dart';
 import 'package:smarter_jxufe/features/net_fee/presentation/net_fee_screen.dart';
+import 'package:smarter_jxufe/features/splash/presentation/home_startup_provider.dart';
+
+Widget dashboardStartupContent(
+  ColorScheme scheme,
+  HomeStartupState startup, {
+  required String guestMessage,
+}) => switch (startup.phase) {
+  HomeStartupPhase.restoring => const AppLoadingPulse(),
+  HomeStartupPhase.failed => dashboardInlineStatus(
+    scheme, Icons.error_outline, '登录状态未恢复',
+  ),
+  HomeStartupPhase.guest || HomeStartupPhase.ready => dashboardInlineStatus(
+    scheme, Icons.link_off, guestMessage,
+  ),
+};
+
+/// 显式刷新保留同一查询的旧值；依赖变化（如切号）不展示旧值。
+T? dashboardCardValue<T>(AsyncValue<T>? state) {
+  if (state == null || state.isReloading || (state.hasError && !state.isLoading)) {
+    return null;
+  }
+  return state.valueOrNull;
+}
 
 /// 仪表盘卡片点开后，目标页在**侧栏目录**里的条目名（= 内嵌面板的 id / 高亮项）。
 ///
@@ -27,6 +53,7 @@ String? dashboardPaneKeyOf(Widget screen) {
   }
   if (screen is ElectricityScreen) return '宿舍电费';
   if (screen is NetFeeScreen) return '校园网';
+  if (screen is ChaoxingScreen) return '学习通';
   // 志愿时长等其余卡片目前不从这里推（它们走目录条目自己的 onTap），
   // 认不出来就老实整页 push。
   return null;

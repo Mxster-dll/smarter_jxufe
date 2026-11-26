@@ -27,20 +27,28 @@ import 'package:smarter_jxufe/features/ims/schedule/domain/period_time.dart';
 import 'package:smarter_jxufe/features/ims/schedule/presentation/reschedule_marks.dart';
 
 import 'package:smarter_jxufe/features/ims/splash/presentation/ims_splash_screen.dart';
+import 'package:smarter_jxufe/features/splash/presentation/home_startup_provider.dart';
 
 import 'package:smarter_jxufe/features/home/presentation/dashboard_common.dart';
 import 'package:smarter_jxufe/features/home/presentation/dashboard_panel.dart';
 
-Widget dashboardTodayCourses(BuildContext context, WidgetRef ref) {
+Widget dashboardTodayCourses(
+  BuildContext context,
+  WidgetRef ref, {
+  HomeStartupState? startup,
+}) {
   final scheme = Theme.of(context).colorScheme;
   final now = DateTime.now();
-  // ⚠ 名字沿用原 `_buildTodayCourses` 的形参名（`async` / `periods`）—— 这样块内一行都不用改。
-  final AsyncValue<List<TodayCourse>> async = ref.watch(dashboardTodayCoursesProvider);
-  final PeriodTable? periods =
-      ref.watch(currentPeriodTableProvider).valueOrNull ??
-      ref.watch(cachedPeriodTableProvider).valueOrNull;
+  final async = startup == null ? ref.watch(dashboardTodayCoursesProvider) : null;
+  final hasCourses = dashboardCardValue(async)?.isNotEmpty == true;
+  final PeriodTable? periods = startup == null
+      ? ref.watch(currentPeriodTableProvider).valueOrNull ??
+          ref.watch(cachedPeriodTableProvider).valueOrNull
+      : null;
   // 今日校历信息（官方事件 + 无课原因 + 假期/补课小字）：同步可得（用户 2026-10-07）。
-  final TodayCalendarInfo today = ref.watch(dashboardTodayCalendarProvider);
+  final today = ref.watch(startup == null
+      ? dashboardTodayCalendarProvider
+      : dashboardOfflineTodayCalendarProvider);
 
     return Material(
       key: const Key('dashTodayCard'),
@@ -61,14 +69,12 @@ Widget dashboardTodayCourses(BuildContext context, WidgetRef ref) {
             // 高度是否被外层限定（移动端等高 = `SizedBox`、桌面端最小高度 =
             // `ConstrainedBox` 都会给有限高度；面板放进滚动列表时则不受限）。
             final bounded = constraints.hasBoundedHeight;
-            final slots = _todayCourseSlots(
-              context,
-              scheme,
-              async,
-              periods,
-              narrow: narrow,
-              today: today,
-            );
+            final slots = startup == null
+                ? _todayCourseSlots(
+                    context, scheme, async!, periods,
+                    hasCourses: hasCourses, narrow: narrow, today: today,
+                  )
+                : [dashboardStartupContent(scheme, startup, guestMessage: '登录后查看')];
             return Padding(
               padding: narrow
                   ? const EdgeInsets.fromLTRB(10, 10, 6, 10)
@@ -131,7 +137,7 @@ Widget dashboardTodayCourses(BuildContext context, WidgetRef ref) {
                     ],
                   ),
                   SizedBox(height: narrow ? 8 : 10),
-                  if (async.isLoading && async.hasValue) ...[
+                  if (async?.isLoading == true && hasCourses) ...[
                     AppRefreshIndicator(message: narrow ? '更新中…' : '正在更新…'),
                     const SizedBox(height: 8),
                   ],
@@ -174,13 +180,13 @@ Widget dashboardTodayCourses(BuildContext context, WidgetRef ref) {
     ColorScheme scheme,
     AsyncValue<List<TodayCourse>> async,
     PeriodTable? periods, {
+    required bool hasCourses,
     bool narrow = false,
     TodayCalendarInfo today = const TodayCalendarInfo(),
   }) {
     return async.when(
-      loading: () => const [
-        AppLoadingState(compact: true, padding: EdgeInsets.symmetric(vertical: 12)),
-      ],
+      skipLoadingOnRefresh: hasCourses,
+      loading: () => const [AppLoadingPulse()],
       error: (e, _) => [
         dashboardInlineStatus(
           scheme,

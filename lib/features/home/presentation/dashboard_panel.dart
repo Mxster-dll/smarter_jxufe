@@ -1,8 +1,12 @@
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:smarter_jxufe/core/navigation/page_auto_refresh.dart';
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
-import 'package:smarter_jxufe/design/app_states.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_controller.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_dependencies.dart';
 import 'package:smarter_jxufe/features/splash/presentation/home_startup_provider.dart';
 import 'package:smarter_jxufe/features/splash/presentation/home_startup_scope.dart';
 
@@ -12,8 +16,8 @@ import 'package:smarter_jxufe/features/home/data/providers/dashboard_providers.d
 import 'package:smarter_jxufe/features/home_widget/data/home_widget_sync.dart';
 import 'package:smarter_jxufe/features/ims/grades/data/providers/weighted_grade_repository_provider.dart';
 
-import 'package:smarter_jxufe/features/net_fee/data/providers/net_fee_providers.dart';
-import 'package:smarter_jxufe/features/network_service/data/providers/network_service_providers.dart';
+import 'package:smarter_jxufe/features/net_fee/presentation/net_fee_card_state.dart';
+import 'package:smarter_jxufe/features/network_service/data/providers/network_usage_card_provider.dart';
 
 /// 刷新首页仪表盘的全部卡片数据（**唯一实现**）。
 ///
@@ -21,19 +25,40 @@ import 'package:smarter_jxufe/features/network_service/data/providers/network_se
 /// 卡片」—— 面板内不再有刷新按钮，改为首页 `RefreshIndicator` 调本函数；
 /// 顺手把桌面小组件的数字也推一遍（原来点刷新按钮时就是这么做的）。
 Future<void> refreshDashboard(WidgetRef ref) async {
+  final account = ref.read(currentAccountProvider);
+  final startup = ref.read(homeStartupProvider);
+  if (HomeStartupScope.isActive(ref.context) &&
+      _pendingStartup(startup, account) != null) {
+    return;
+  }
   ref.invalidate(dashboardElectricityProvider);
   ref.invalidate(dashboardVolunteerHoursProvider);
   ref.invalidate(weightedGradeRankingProvider(1));
   ref.invalidate(dashboardTodayCoursesProvider);
-  ref.invalidate(netFeeSummaryProvider);
-  // 校园网卡片右上角要显示「本周期已用流量」。
-  ref.invalidate(networkAccountProvider);
   final widgetSync = ref.read(homeWidgetSyncProvider);
-  await widgetSync.pushAuthSnapshot();
-  await widgetSync.syncAll(force: true);
+  final refreshWorks = account.isNotEmpty &&
+      (startup.account != account || startup.phase == HomeStartupPhase.ready) &&
+      ref.read(chaoxingRefreshGateProvider).allowsAutoRefresh;
+  await Future.wait<void>([
+    if (account.isNotEmpty) ...[
+      refreshNetFeeCard(ref),
+      refreshNetworkUsageCard(ref),
+    ],
+    if (refreshWorks) ref.read(chaoxingControllerProvider.notifier).refresh(),
+    () async {
+      await widgetSync.pushAuthSnapshot();
+      await widgetSync.syncAll(force: true);
+    }(),
+  ]);
 }
 
-/// 首页仪表盘总览面板：电费 / 校园网 / 成绩（累计加权）/ 志愿时长 + 今日课程。
+// 手动登录/切号已经确认的账号不受旧启动状态影响。
+HomeStartupState? _pendingStartup(HomeStartupState startup, String account) =>
+    startup.account == account && startup.phase != HomeStartupPhase.ready
+        ? startup
+        : null;
+
+/// 首页仪表盘总览面板：电费 / 校园网 / 课程加权 / 志愿时长 / 作业 + 今日课程。
 ///
 /// **版式（用户 2026-09-18 四轮裁定）**：其他卡片在左、今日课程在右，**恒为
 /// `Row` 且宽度约 2 : 1 —— 移动端也一样不堆叠**（三轮前窄屏会上下堆叠，
@@ -44,62 +69,11 @@ Future<void> refreshDashboard(WidgetRef ref) async {
 /// **贴着后一门课**的分隔线。
 ///
 /// 各数据块独立加载容错；点按跳对应详情页。视觉与首页功能卡同源。
-class DashboardPanel extends ConsumerWidget {
+class DashboardPanel extends ConsumerStatefulWidget {
   const DashboardPanel({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (HomeStartupScope.isActive(context)) {
-      final startup = ref.watch(homeStartupProvider);
-      final account = ref.watch(currentAccountProvider);
-      if (startup.account == account) {
-        if (startup.phase == HomeStartupPhase.restoring) {
-          return const AppLoadingState(message: '正在恢复个人信息');
-        }
-        if (startup.phase != HomeStartupPhase.ready) {
-          return const AppEmptyState(
-            message: '登录后更新个人信息，校园百科、校历等功能可直接使用',
-            compact: true,
-          );
-        }
-      }
-    }
-    // 用户 2026-09-18 裁定：去掉「数据一览」小标题；其他卡片在左、今日课程在右，
-    // 窄屏上下堆叠。
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final metrics = dashboardMetrics(context, ref);
-        // 作息表（与课表页同源：实时优先、缓存/内置兜底）——
-        // 「间隔超过 1 小时」的分隔线要按它把节次换算成钟点。
-        final today = dashboardTodayCourses(context, ref);
-        // 恒为左右两栏（用户 2026-09-18 四轮裁定：「即使移动端，也是这种
-        // 左右 2 : 1 的显示」）—— 窄屏不再上下堆叠，指标卡自动退成单列。
-        // 今日课程卡高度对齐（用户 2026-09-19 裁定）：**移动端与指标卡区总高
-        // 度等高、桌面端最小高度与之一致**。指标卡高度是固定常量、行数由
-        // [metricsLayout] 算出 → 指标区总高可直接算，无需二次布局测量。
-        final metricsWidth =
-            (constraints.maxWidth - DashboardPanel.dashboardColumnGap) * 2 / 3;
-        final metricsHeight = DashboardPanel.metricsLayout(metricsWidth).height;
-        final compact =
-            MediaQuery.sizeOf(context).width <
-            DashboardPanel.dashboardCompactBreakpoint;
-        final sizedToday = compact
-            ? SizedBox(height: metricsHeight, child: today)
-            : ConstrainedBox(
-                constraints: BoxConstraints(minHeight: metricsHeight),
-                child: today,
-              );
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(flex: 2, child: metrics),
-            const SizedBox(width: DashboardPanel.dashboardColumnGap),
-            Expanded(child: sizedToday),
-          ],
-        );
-      },
-    );
-  }
+  ConsumerState<DashboardPanel> createState() => _DashboardPanelState();
 
   /// 指标卡区（电费 / 校园网 / 课程加权 / 志愿时长）：按可用宽度自适应列数。
 
@@ -172,8 +146,8 @@ class DashboardPanel extends ConsumerWidget {
   /// 用不了：两侧都含 `LayoutBuilder`，它不支持 intrinsic 尺寸）。
   static const double dashboardMetricCardHeight = 132;
 
-  /// 指标卡张数（电费 / 校园网 / 课程加权 / 志愿时长）。
-  static const int dashboardMetricCount = 4;
+  /// 指标卡张数（电费 / 校园网 / 课程加权 / 志愿时长 / 作业）。
+  static const int dashboardMetricCount = 5;
 
   /// 指标卡之间的横竖间距（与 [metricsLayout] 同一套公式）。
   static const double dashboardMetricGap = 12;
@@ -223,6 +197,83 @@ class DashboardPanel extends ConsumerWidget {
   ///
   /// 口径 = **前一门课最后一节的结束时刻 → 后一门课第一节的开始时刻**，钟点取自
   /// 作息表；[periods] 为 null 或节次缺失时一律不算大间隔（宁可不画线）。
+
+}
+
+class _DashboardPanelState extends ConsumerState<DashboardPanel> {
+  late final PageAutoRefresher _networkRefresher = PageAutoRefresher(
+    onRefresh: _refreshNetworkCard,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _networkRefresher.start();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _networkRefresher.subscribeRoute(context);
+  }
+
+  @override
+  void dispose() {
+    _networkRefresher.dispose();
+    super.dispose();
+  }
+
+  void _refreshNetworkCard() {
+    if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+    final account = ref.read(currentAccountProvider);
+    if (account.isEmpty || (HomeStartupScope.isActive(context) &&
+        _pendingStartup(ref.read(homeStartupProvider), account) != null)) {
+      return;
+    }
+    unawaited(refreshNetFeeCard(ref));
+    unawaited(refreshNetworkUsageCard(ref));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final startup = HomeStartupScope.isActive(context)
+        ? _pendingStartup(
+            ref.watch(homeStartupProvider), ref.watch(currentAccountProvider),
+          )
+        : null;
+    // 始终用同一版式；会话未确认时，各卡只构建自己的壳和占位。
+    final metrics = dashboardMetrics(context, ref, startup: startup);
+    final today = dashboardTodayCourses(context, ref, startup: startup);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 恒为左右两栏（用户 2026-09-18 四轮裁定：「即使移动端，也是这种
+        // 左右 2 : 1 的显示」）—— 窄屏不再上下堆叠，指标卡自动退成单列。
+        // 今日课程卡高度对齐（用户 2026-09-19 裁定）：**移动端与指标卡区总高
+        // 度等高、桌面端最小高度与之一致**。指标卡高度是固定常量、行数由
+        // [metricsLayout] 算出 → 指标区总高可直接算，无需二次布局测量。
+        final metricsWidth =
+            (constraints.maxWidth - DashboardPanel.dashboardColumnGap) * 2 / 3;
+        final metricsHeight = DashboardPanel.metricsLayout(metricsWidth).height;
+        final compact =
+            MediaQuery.sizeOf(context).width <
+            DashboardPanel.dashboardCompactBreakpoint;
+        final sizedToday = compact
+            ? SizedBox(height: metricsHeight, child: today)
+            : ConstrainedBox(
+                constraints: BoxConstraints(minHeight: metricsHeight),
+                child: today,
+              );
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(flex: 2, child: metrics),
+            const SizedBox(width: DashboardPanel.dashboardColumnGap),
+            Expanded(child: sizedToday),
+          ],
+        );
+      },
+    );
+  }
 
 }
 

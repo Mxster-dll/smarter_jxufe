@@ -223,9 +223,17 @@ final dashboardTodayCoursesProvider = FutureProvider<List<TodayCourse>>((
 ///
 /// **同步 provider**：校历效应索引本身是同步可得的（实时校历没回来时用内置快照），
 /// 首页 `build` 里直接读，不会为了一行小字让卡片先转圈。
-final dashboardTodayCalendarProvider = Provider<TodayCalendarInfo>((ref) {
+final dashboardTodayCalendarProvider = Provider<TodayCalendarInfo>(
+  (ref) => _todayCalendarInfo(ref.watch(calendarDayEffectIndexProvider)),
+);
+
+/// 登录状态未确认时只投影内置校历，不触发实时校历的 GUID 读取。
+final dashboardOfflineTodayCalendarProvider = Provider<TodayCalendarInfo>(
+  (ref) => _todayCalendarInfo(ref.watch(offlineCalendarDayEffectIndexProvider)),
+);
+
+TodayCalendarInfo _todayCalendarInfo(CalendarDayEffectIndex index) {
   final now = DateTime.now();
-  final index = ref.watch(calendarDayEffectIndexProvider);
   final effect = index.effectOf(now);
   return TodayCalendarInfo(
     events: [for (final e in effect.events) e.text],
@@ -238,4 +246,4 @@ final dashboardTodayCalendarProvider = Provider<TodayCalendarInfo>((ref) {
       beforeTermStart: index.weekOf(now) == null,
     ),
   );
-});
+}

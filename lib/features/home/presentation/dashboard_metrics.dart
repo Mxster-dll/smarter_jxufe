@@ -6,10 +6,15 @@
 /// 故本文件 import 它（Dart 允许互相 import）。
 library;
 
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
 
@@ -18,12 +23,14 @@ import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/card_texture.dart';
 
 import 'package:smarter_jxufe/design/feature_palette.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_controller.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
+import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_screen.dart';
 
 import 'package:smarter_jxufe/features/comprehensive_service/domain/volunteer_hours_stats.dart';
 
 import 'package:smarter_jxufe/features/comprehensive_service/presentation/volunteer_hours_screen.dart';
-
-import 'package:smarter_jxufe/features/electricity/data/models/electricity_models.dart';
 
 import 'package:smarter_jxufe/features/electricity/presentation/electricity_screen.dart';
 
@@ -39,29 +46,45 @@ import 'package:smarter_jxufe/features/ims/menu/domain/ims_tab.dart';
 
 import 'package:smarter_jxufe/features/ims/splash/presentation/ims_splash_screen.dart';
 
-import 'package:smarter_jxufe/features/net_fee/data/providers/net_fee_providers.dart';
-
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_models.dart';
 
+import 'package:smarter_jxufe/features/net_fee/presentation/net_fee_card_state.dart';
 import 'package:smarter_jxufe/features/net_fee/presentation/net_fee_screen.dart';
 
-import 'package:smarter_jxufe/features/network_service/data/providers/network_service_providers.dart';
+import 'package:smarter_jxufe/features/network_service/data/providers/network_usage_card_provider.dart';
 
 import 'package:smarter_jxufe/features/network_service/domain/network_service_format.dart';
 
-import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
+import 'package:smarter_jxufe/features/splash/presentation/home_startup_provider.dart';
+import 'package:smarter_jxufe/features/splash/presentation/home_startup_scope.dart';
 
 import 'package:smarter_jxufe/features/home/presentation/dashboard_common.dart';
 import 'package:smarter_jxufe/features/home/presentation/dashboard_panel.dart';
+import 'package:smarter_jxufe/features/home/data/homework_deadline_prefs.dart';
 
-Widget dashboardMetrics(BuildContext context, WidgetRef ref) {
+Widget dashboardMetrics(
+  BuildContext context,
+  WidgetRef ref, {
+  HomeStartupState? startup,
+}) {
   final scheme = Theme.of(context).colorScheme;
   final f = fp(context);
-  final electricityAsync = ref.watch(dashboardElectricityProvider);
-  final volunteerAsync = ref.watch(dashboardVolunteerHoursProvider);
-  final gradeAsync = ref.watch(weightedGradeRankingProvider(1));
-  final netFeeAsync = ref.watch(netFeeSummaryProvider);
-  final networkAsync = ref.watch(networkAccountProvider);
+  final electricityAsync = startup == null
+      ? ref.watch(dashboardElectricityProvider) : null;
+  final volunteerAsync = startup == null
+      ? ref.watch(dashboardVolunteerHoursProvider) : null;
+  final gradeAsync = startup == null
+      ? ref.watch(weightedGradeRankingProvider(1)) : null;
+  final netFee = startup == null ? ref.watch(netFeeCardStateProvider) : null;
+  final network = startup == null ? ref.watch(networkUsageCardStateProvider) : null;
+  final electricity = dashboardCardValue(electricityAsync);
+  final volunteer = dashboardCardValue(volunteerAsync);
+  final grade = dashboardCardValue(gradeAsync);
+  final netBalance = netFee?.summary?.balance;
+  final startupContent = startup == null ? null : dashboardStartupContent(
+    scheme, startup, guestMessage: '登录后查看',
+  );
+  final homework = dashboardHomework(context, ref);
 
     return LayoutBuilder(
       key: const Key('dashMetrics'),
@@ -78,17 +101,19 @@ Widget dashboardMetrics(BuildContext context, WidgetRef ref) {
               width: width,
               height: DashboardPanel.dashboardMetricCardHeight,
               child: _MetricCard(
+                key: const Key('dashElectricityCard'),
                 texture: cardTextureAt(0),
                 icon: Icons.electrical_services,
                 color: f.electricity,
                 label: '电费余额',
-                refreshing: electricityAsync.isLoading && electricityAsync.hasValue,
+                refreshing: electricity != null && electricityAsync!.isLoading,
                 onTap: () => dashboardPush(context, const ElectricityScreen()),
-                child: _valueArea<ElectricityBalance?>(
+                child: startupContent ?? _valueArea(
                   scheme,
-                  electricityAsync,
-                  valueOf: (b) => b?.balance ?? '--',
-                  unitOf: (b) => b?.unit ?? '',
+                  loading: electricityAsync?.isLoading ?? false,
+                  error: electricityAsync?.error,
+                  value: electricity?.balance,
+                  unit: electricity?.unit ?? '',
                   emptyText: '未绑定宿舍',
                   valueKey: const Key('dash_electricity'),
                 ),
@@ -98,23 +123,32 @@ Widget dashboardMetrics(BuildContext context, WidgetRef ref) {
               width: width,
               height: DashboardPanel.dashboardMetricCardHeight,
               child: _MetricCard(
+                key: const Key('dashNetFeeCard'),
                 texture: cardTextureAt(1),
                 icon: Icons.wifi_outlined,
                 color: f.netFee,
                 label: '校园网',
-                refreshing: netFeeAsync.isLoading && netFeeAsync.hasValue,
+                refreshing: (netBalance != null && netFee!.loading) ||
+                    (network?.useFlow != null && network!.loading),
                 onTap: () => dashboardPush(context, const NetFeeScreen()),
                 // 本周期已用流量塞右上角胶囊（用户 2026-09-19：「首页校园网卡片
                 // 右上角显示当前使用流量数」），与排名 / 本学年胶囊同位置。
-                trailing: _networkTrafficCapsule(context, networkAsync),
-                child: _valueArea<NetFeeSummary>(
-                  scheme,
-                  netFeeAsync,
-                  valueOf: (s) =>
-                      s.balance == null ? '--' : fmtYuan(s.balance!),
-                  unitOf: (s) => s.balance == null ? '' : '元',
-                  emptyText: '暂无数据',
-                  valueKey: const Key('dash_netfee'),
+                trailing: network == null ? null : _networkTrafficCapsule(context, network),
+                child: startupContent ?? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _valueArea(
+                      scheme,
+                      loading: netFee!.loading,
+                      error: netFee.error,
+                      value: netBalance == null ? null : fmtYuan(netBalance),
+                      unit: '元',
+                      emptyText: '暂无网费余额',
+                      valueKey: const Key('dash_netfee'),
+                    ),
+                    _netFeeStatus(context, netFee),
+                  ],
                 ),
               ),
             ),
@@ -122,43 +156,57 @@ Widget dashboardMetrics(BuildContext context, WidgetRef ref) {
               width: width,
               height: DashboardPanel.dashboardMetricCardHeight,
               child: _MetricCard(
+                key: const Key('dashGradeCard'),
                 texture: cardTextureAt(2),
                 icon: Icons.auto_graph_outlined,
                 color: f.grade,
                 label: '课程加权',
-                refreshing: gradeAsync.isLoading && gradeAsync.hasValue,
+                refreshing: grade != null && gradeAsync!.isLoading,
                 onTap: () => dashboardPush(
                   context,
                   ImsSplashScreen(initialTab: ImsTab.grade),
                 ),
                 // 排名不占卡片高度：塞右上角一枚胶囊（班级/专业/年级）。
-                trailing: gradeAsync.valueOrNull == null
-                    ? null
-                    : _gradeRankCapsule(context, gradeAsync.valueOrNull!),
-                child: _buildGradeContent(scheme, gradeAsync),
+                trailing: grade == null ? null : _gradeRankCapsule(context, grade),
+                child: startupContent ?? _valueArea(
+                  scheme,
+                  loading: gradeAsync?.isLoading ?? false,
+                  error: gradeAsync?.error,
+                  value: grade?.grade,
+                  unit: '分',
+                  emptyText: '暂无成绩',
+                  valueKey: const Key('dash_grade'),
+                ),
               ),
             ),
             SizedBox(
               width: width,
               height: DashboardPanel.dashboardMetricCardHeight,
               child: _MetricCard(
+                key: const Key('dashVolunteerCard'),
                 texture: cardTextureAt(3),
                 icon: Icons.volunteer_activism,
                 color: f.volunteer,
                 label: '志愿时长',
-                refreshing: volunteerAsync.isLoading && volunteerAsync.hasValue,
+                refreshing: volunteer != null && volunteerAsync!.isLoading,
                 onTap: () => dashboardPush(context, const VolunteerHoursScreen()),
                 // 本学年时长塞右上角胶囊（与排名胶囊同位置，不占卡片高度）。
-                trailing: _volunteerYearCapsule(context, volunteerAsync),
-                child: _valueArea<VolunteerHoursStats>(
+                trailing: volunteer == null ? null : _volunteerYearCapsule(context, volunteer),
+                child: startupContent ?? _valueArea(
                   scheme,
-                  volunteerAsync,
-                  valueOf: (s) => _trimHours(s.total),
-                  unitOf: (_) => 'h',
-                  emptyText: '0 h',
+                  loading: volunteerAsync?.isLoading ?? false,
+                  error: volunteerAsync?.error,
+                  value: volunteer == null ? null : _trimHours(volunteer.total),
+                  unit: 'h',
+                  emptyText: '暂无志愿时长',
                   valueKey: const Key('dash_volunteer'),
                 ),
               ),
+            ),
+            SizedBox(
+              width: width,
+              height: DashboardPanel.dashboardMetricCardHeight,
+              child: homework,
             ),
           ],
         );
@@ -166,26 +214,213 @@ Widget dashboardMetrics(BuildContext context, WidgetRef ref) {
     );
 }
 
-  Widget _buildGradeContent(
-    ColorScheme scheme,
-    AsyncValue<WeightedGrade?> async,
-  ) {
-    return async.when(
-      loading: () => const AppLoadingPulse(size: 36),
-      error: (_, _) =>
-          dashboardInlineStatus(scheme, Icons.error_outline, '获取失败，点右上角刷新'),
-      data: (grade) {
-        if (grade == null) {
-          return dashboardInlineStatus(scheme, Icons.link_off, '暂无成绩');
-        }
-        return Column(
-          key: const Key('dash_grade'),
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [_fittedValueRow(scheme, value: grade.grade, unit: '分')],
-        );
-      },
-    );
+/// 优先展示共享缓存；无缓存的账号在首帧后仅自动同步一次。
+Widget dashboardHomework(BuildContext context, WidgetRef ref) {
+  final account = ref.watch(currentAccountProvider);
+  final deadlinePrefs = ref.watch(homeworkDeadlinePrefsProvider).value;
+  final now = DateTime.now();
+  final startup = HomeStartupScope.isActive(context)
+      ? ref.watch(homeStartupProvider)
+      : null;
+  final phase = startup?.account == account ? startup?.phase : null;
+  final scheme = Theme.of(context).colorScheme;
+  Widget empty(String message) => AppEmptyState(
+    message: message, compact: true, padding: EdgeInsets.zero,
+  );
+  String errorMessage(Object error) => error is AppException
+      ? friendlyErrorText(error)
+      : '暂未取到作业，进入学习通重试';
+  Widget failure(Object error) => Tooltip(
+    message: errorMessage(error),
+    child: dashboardInlineStatus(scheme, Icons.error_outline, errorMessage(error)),
+  );
+  Widget card(Widget child, {bool canOpen = false, bool refreshing = false}) =>
+      _MetricCard(
+        key: const Key('dash_homework'),
+        icon: Icons.assignment_outlined,
+        texture: cardTextureAt(4),
+        color: fp(context).chaoxing,
+        label: '作业',
+        showHeader: false,
+        refreshing: refreshing,
+        onTap: canOpen
+            ? () => dashboardPush(context, const ChaoxingScreen())
+            : null,
+        child: Flexible(child: child),
+      );
+
+  if (phase == HomeStartupPhase.restoring) {
+    return card(const AppLoadingPulse(key: Key('dashHomeworkAccountLoading')));
+  }
+  if (phase == HomeStartupPhase.failed && startup?.error != null) {
+    return card(failure(startup!.error!));
+  }
+  if (account.isEmpty || phase == HomeStartupPhase.guest) {
+    return card(empty('登录后查看作业'));
+  }
+
+  final async = ref.watch(chaoxingControllerProvider);
+  final controller = ref.read(chaoxingControllerProvider.notifier);
+  final snapshot = controller.snapshotForAccount(account);
+  final initialSync = !async.isLoading && !async.hasError &&
+      controller.needsInitialHomeSync(account);
+  if (initialSync) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (context.mounted && ref.read(currentAccountProvider) == account) {
+        unawaited(controller.syncHomeIfUncached(account));
+      }
+    });
+  }
+  final works = snapshot?.openWorks ?? const <ChaoxingWork>[];
+  final error = async.error;
+  final status = error != null ? errorMessage(error)
+      : snapshot == null ? '作业尚未更新'
+      : snapshot.throttled ? '作业数据暂不完整'
+      : snapshot.failedCourseKeys.isNotEmpty ? '部分课程作业未取到'
+      : snapshot.pendingCourseKeys.isNotEmpty ? '部分课程尚未扫描'
+      : snapshot.fetchedAt == null ? '作业尚未更新'
+      : null;
+  if (works.isEmpty) {
+    final Widget content;
+    if (async.isLoading || initialSync) {
+      content = const AppLoadingPulse(key: Key('dashHomeworkLoading'));
+    } else if (error != null) {
+      content = failure(error);
+    } else {
+      content = empty(status == null ? '本学期暂无待交作业' : '$status，进入学习通查看');
+    }
+    return card(content, canOpen: true);
+  }
+  return card(
+    Tooltip(
+      message: [
+        ?status,
+        if (snapshot?.fetchedAt case final updated?) '更新于 ${chaoxingMomentText(updated)}',
+      ].join(' · '),
+      child: Column(
+        mainAxisSize: MainAxisSize.max,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final count = math.min(
+                  works.length,
+                  homeworkPreviewCount(
+                    constraints.maxHeight,
+                    hasStatus: status != null,
+                  ),
+                ).toInt();
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final work in works.take(count))
+                      SizedBox(
+                        height: _homeworkPreviewHeight,
+                        child: _homeworkPreview(context, work, deadlinePrefs, now),
+                      ),
+                    if (status != null)
+                      SizedBox(
+                        height: _homeworkStatusHeight,
+                        child: Text(
+                          status,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10,
+                            height: 1.2,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    ),
+    canOpen: true,
+    refreshing: async.isLoading,
+  );
+}
+
+const double _homeworkPreviewHeight = 32;
+const double _homeworkStatusHeight = 14;
+
+/// 根据卡片内容区实际高度计算可展示的作业条数。
+int homeworkPreviewCount(double availableHeight, {bool hasStatus = false}) {
+  if (!availableHeight.isFinite) return 0;
+  final contentHeight = math.max(
+    0.0,
+    availableHeight - (hasStatus ? _homeworkStatusHeight : 0),
+  );
+  return (contentHeight / _homeworkPreviewHeight).floor();
+}
+
+Widget _homeworkPreview(
+  BuildContext context,
+  ChaoxingWork work,
+  HomeworkDeadlinePrefs deadlinePrefs,
+  DateTime now,
+) {
+  final scheme = Theme.of(context).colorScheme;
+  final deadline = deadlinePrefs.remainingText(work.dueAt, now);
+  final metadata = TextStyle(fontSize: 10, height: 1.2, color: scheme.onSurfaceVariant);
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    children: [
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              work.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 12,
+                height: 1.25,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              deadline,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10,
+                height: 1.2,
+                fontWeight: FontWeight.w600,
+                color: scheme.primary,
+              ),
+            ),
+          ),
+        ],
+        ),
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              work.courseName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: metadata,
+            ),
+          ),
+          const SizedBox(width: 4),
+          Flexible(child: FittedBox(fit: BoxFit.scaleDown,
+            child: Text('截止 ${chaoxingMomentText(work.dueAt)}',
+              maxLines: 1, style: metadata))),
+        ],
+      ),
+    ],
+  );
 }
 
   Widget _gradeRankCapsule(BuildContext context, WeightedGrade grade) {
@@ -222,10 +457,8 @@ Widget dashboardMetrics(BuildContext context, WidgetRef ref) {
 
   Widget _volunteerYearCapsule(
     BuildContext context,
-    AsyncValue<VolunteerHoursStats> async,
+    VolunteerHoursStats stats,
   ) {
-    final stats = async.valueOrNull;
-    if (stats == null) return const SizedBox.shrink();
     final f = fp(context);
     final text = stats.yearKnown
         ? '本学年 ${_trimHours(stats.currentYear)}h'
@@ -256,22 +489,45 @@ Widget dashboardMetrics(BuildContext context, WidgetRef ref) {
     );
 }
 
-  Widget _networkTrafficCapsule(
+  Widget? _networkTrafficCapsule(
     BuildContext context,
-    AsyncValue<NetworkAccount> async,
+    NetworkUsageCardState state,
   ) {
-    final account = async.valueOrNull;
-    if (account == null) return const SizedBox.shrink();
     final f = fp(context);
-    final message = StringBuffer('本计费周期已用流量')
-      ..write(account.planName.isEmpty ? '' : ' · 套餐 ${account.planName}')
-      ..write(
-        account.useTime > 0
-            ? ' · 已用 ${networkFormatMinutes(account.useTime)}'
-            : '',
+    final flow = state.useFlow;
+    if (flow == null && state.loading) {
+      return const Tooltip(
+        message: '正在读取本计费周期流量…',
+        child: AppLoadingPulse(size: 18),
       );
+    }
+    if (flow == null && !state.failed) return null;
+    final change = state.change;
+    final feedback = state.failed
+        ? (flow == null ? '流量更新失败' : '流量更新失败，当前显示缓存')
+        : change?.text;
+    final marker = state.failed
+        ? Icons.error_outline
+        : switch (change?.kind) {
+            NetworkUsageChangeKind.increased => Icons.arrow_upward,
+            NetworkUsageChangeKind.decreased => Icons.arrow_downward,
+            NetworkUsageChangeKind.updated => Icons.update,
+            null => null,
+          };
+    final time = state.fetchedAt?.toLocal();
+    final clock = time == null ? null : [time.hour, time.minute, time.second]
+        .map((part) => part.toString().padLeft(2, '0'))
+        .join(':');
+    final message = [
+      '本计费周期已用流量',
+      if (state.planName.isNotEmpty) '套餐 ${state.planName}',
+      if (state.useTime > 0) '已用 ${networkFormatMinutes(state.useTime)}',
+      ?feedback,
+      if (clock != null) '更新于 $clock',
+    ].join(' · ');
     return Tooltip(
-      message: message.toString(),
+      message: message,
+      excludeFromSemantics: true,
       child: Container(
         key: const Key('dash_netflow'),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -279,27 +535,77 @@ Widget dashboardMetrics(BuildContext context, WidgetRef ref) {
           color: AppColors.tint(context, f.netFee, 0.12),
           borderRadius: BorderRadius.circular(999),
         ),
-        child: Text(
-          // 只留流量数字（用户 2026-09-19：「校园网卡片右上角不要显示
-          // "已用"二字」）；「本计费周期已用流量」的口径说明在 tooltip 里。
-          networkFormatFlow(account.useFlow),
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w600,
-            color: f.netFee,
-            fontFeatures: const [FontFeature.tabularFigures()],
+        child: Semantics(
+          label: flow == null ? message : '${networkFormatFlow(flow)} · $message',
+          excludeSemantics: true,
+          liveRegion: feedback != null,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (marker != null) Icon(marker, size: 12, color: f.netFee),
+              if (marker != null && flow != null) const SizedBox(width: 2),
+              if (flow != null)
+                Text(
+                  networkFormatFlow(flow),
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: f.netFee,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+            ],
           ),
         ),
       ),
     );
 }
 
-  Widget _fittedValueRow(
-    ColorScheme scheme, {
-    required String value,
-    required String unit,
-  }) {
+Widget _netFeeStatus(BuildContext context, NetFeeCardState state) {
+  final change = state.balanceChangeText;
+  final failure = state.failureText;
+  final updatedAt = state.updatedAtText;
+  final message = failure ?? change ?? updatedAt;
+  if (message == null) return const SizedBox.shrink();
+  final theme = Theme.of(context);
+  final text = Semantics(
+    liveRegion: failure != null || change != null,
+    child: Text(message, maxLines: 1, style: theme.textTheme.bodySmall?.copyWith(
+      fontSize: 11,
+      height: 1.2,
+      color: change != null ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant,
+    )),
+  );
+  return FittedBox(
+    fit: BoxFit.scaleDown,
+    alignment: Alignment.centerLeft,
+    child: updatedAt != null && updatedAt != message
+        ? Tooltip(message: updatedAt, child: text)
+        : text,
+  );
+}
+
+Widget _valueArea(
+  ColorScheme scheme, {
+  required bool loading,
+  required Object? error,
+  required String? value,
+  required String unit,
+  required String emptyText,
+  required Key valueKey,
+}) {
+  if (value == null) {
+    if (loading) return const AppLoadingPulse();
+    if (error != null) {
+      return dashboardInlineStatus(
+        scheme, Icons.error_outline,
+        error is AppException ? friendlyErrorText(error) : '获取失败，下拉重试',
+      );
+    }
+    return dashboardInlineStatus(scheme, Icons.link_off, emptyText);
+  }
     return FittedBox(
+      key: valueKey,
       fit: BoxFit.scaleDown,
       alignment: Alignment.centerLeft,
       child: Row(
@@ -325,51 +631,6 @@ Widget dashboardMetrics(BuildContext context, WidgetRef ref) {
     );
 }
 
-  Widget _valueArea<T>(
-    ColorScheme scheme,
-    AsyncValue<T> async, {
-    required String Function(T data) valueOf,
-    required String Function(T data) unitOf,
-    required String emptyText,
-    required Key valueKey,
-  }) {
-    return async.when(
-      loading: () => const AppLoadingPulse(size: 36),
-      error: (_, _) =>
-          dashboardInlineStatus(scheme, Icons.error_outline, '获取失败，点右上角刷新'),
-      data: (data) {
-        if (data == null) {
-          return dashboardInlineStatus(scheme, Icons.link_off, emptyText);
-        }
-        return FittedBox(
-          key: valueKey,
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Text(
-                valueOf(data),
-                style: TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.w700,
-                  color: scheme.onSurface,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-              const SizedBox(width: 4),
-              Text(
-                unitOf(data),
-                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-}
-
   String _trimHours(double v) =>
       v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
 
@@ -380,6 +641,7 @@ class _MetricCard extends StatelessWidget {
   final VoidCallback? onTap;
   final Widget? trailing;
   final bool refreshing;
+  final bool showHeader;
   final Widget child;
 
   /// 右上角角标纹理（§54）。首页这四张指标卡是**一排并列**的统计卡，
@@ -387,12 +649,14 @@ class _MetricCard extends StatelessWidget {
   final CardTextureKind texture;
 
   const _MetricCard({
+    super.key,
     required this.icon,
     required this.color,
     required this.label,
     this.onTap,
     this.trailing,
     this.refreshing = false,
+    this.showHeader = true,
     this.texture = kCardTextureDefaultKind,
     required this.child,
   });
@@ -413,8 +677,9 @@ class _MetricCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
+              if (showHeader) ...[
+                Row(
+                  children: [
                   Container(
                     width: 34,
                     height: 34,
@@ -457,9 +722,10 @@ class _MetricCard extends StatelessWidget {
                     const SizedBox(width: 6),
                     trailing!,
                   ],
-                ],
-              ),
-              const SizedBox(height: 14),
+                  ],
+                ),
+                const SizedBox(height: 14),
+              ],
               child,
             ],
           ),

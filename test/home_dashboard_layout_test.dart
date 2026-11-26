@@ -4,17 +4,40 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
 
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_repository.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_session.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_controller.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_dependencies.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
+import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_screen.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/domain/volunteer_hours_stats.dart';
+import 'package:smarter_jxufe/features/electricity/data/models/electricity_models.dart';
 import 'package:smarter_jxufe/features/home/data/providers/dashboard_providers.dart';
+import 'package:smarter_jxufe/features/home/data/homework_deadline_prefs.dart';
+import 'package:smarter_jxufe/features/home/presentation/dashboard_common.dart';
+import 'package:smarter_jxufe/features/home/presentation/dashboard_metrics.dart';
 import 'package:smarter_jxufe/features/home/presentation/dashboard_panel.dart';
 import 'package:smarter_jxufe/features/ims/grades/data/providers/weighted_grade_repository_provider.dart';
+import 'package:smarter_jxufe/features/ims/grades/domain/weighted_grade.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/providers/live_class_providers.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/period_time.dart';
+import 'package:smarter_jxufe/features/net_fee/data/providers/net_fee_providers.dart';
+import 'package:smarter_jxufe/features/net_fee/domain/net_fee_models.dart';
 import 'package:smarter_jxufe/features/network_service/data/providers/network_service_providers.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
+import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
+import 'package:smarter_jxufe/features/splash/presentation/home_startup_provider.dart';
+import 'package:smarter_jxufe/features/splash/presentation/home_startup_scope.dart';
+
+const _fixtureAccount = 'fixture-a';
+const _fixtureGuid = 'synthetic-layout-guid';
+const _fixtureNetworkCacheBox = 'networkUsageCardCache';
 
 /// 主页宫格视图的仪表盘版式（用户 2026-09-18 四轮裁定）：
 /// ① 去掉「数据一览」「全部服务」两个小标题；
@@ -23,6 +46,24 @@ import 'package:smarter_jxufe/features/network_service/domain/network_service_mo
 ///    「名称 + 教室」，相邻两门课若按作息表算出的间隔**超过 1 小时**，
 ///    中间插一条**贴着后一门课**的分隔线（分隔带 14dp、线 2dp）。
 void main() {
+  late Directory hiveDir;
+  setUpAll(() async {
+    hiveDir = await Directory.systemTemp.createTemp('home_dashboard_layout');
+    Hive.init(hiveDir.path);
+    // 非空账号 + GUID 会触发生产缓存读；先开好 box，避免首包 I/O 落进假异步区。
+    await Hive.openBox<String>(_fixtureNetworkCacheBox);
+  });
+
+  tearDownAll(() {
+    if (hiveDir.existsSync()) {
+      try {
+        hiveDir.deleteSync(recursive: true);
+      } catch (_) {
+        // Windows 文件占用时交给系统回收。
+      }
+    }
+  });
+
   const panelPath = 'lib/features/home/presentation/dashboard_panel.dart';
   const homePath = 'lib/features/home/presentation/home_screen.dart';
   // ⚠ 2026-09-20 架构审查 ⑥：仪表盘拆成三件（panel 壳 + 指标卡簇 + 今日课程簇），
@@ -116,7 +157,7 @@ void main() {
       );
       expect(
         panel.contains("Key('dash_netflow')") &&
-            panel.contains('networkFormatFlow(account.useFlow)'),
+            panel.contains('networkFormatFlow(state.useFlow)'),
         isTrue,
         reason: '「首页校园网卡片右上角显示当前使用流量数」',
       );
@@ -144,19 +185,320 @@ void main() {
     });
   });
 
+  group('作业卡', () {
+    test('预览条数由卡片实际可用高度决定，并为状态提示留出空间', () {
+      expect(homeworkPreviewCount(52), 1);
+      expect(homeworkPreviewCount(104), 3);
+      expect(homeworkPreviewCount(104, hasStatus: true), 2);
+      expect(homeworkPreviewCount(24), 0);
+    });
+
+    testWidgets('卡片增高后会显示更多作业', (tester) async {
+      final works = [
+        for (var day = 20; day < 26; day++) _work('作业高度 $day', day),
+      ];
+      final repo = _HomeworkRepository(_homeworkSnapshot(works));
+
+      await tester.pumpWidget(_homeworkApp((_) => repo, cardHeight: 100));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('作业高度 '), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(_homeworkApp((_) => repo, cardHeight: 164));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('作业高度 '), findsNWidgets(4));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('首帧后单飞同步；不进学习通也按卡片高度显示待交作业', (tester) async {
+      tester.view.physicalSize = const Size(390, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final pending = Completer<ChaoxingSnapshot>();
+      final repo = _HomeworkRepository(null, () => pending.future);
+      final app = _homeworkApp((_) => repo);
+      await tester.pumpWidget(app);
+      expect(find.text('电费余额'), findsOneWidget);
+      expect(find.text('作业'), findsNothing);
+      expect(find.byIcon(Icons.assignment_outlined), findsNothing);
+      expect(repo.refreshForces, isEmpty);
+      await tester.pump();
+      expect(repo.refreshForces, [false]);
+      await tester.pump();
+      expect(find.byKey(const Key('dashHomeworkLoading')), findsOneWidget);
+      final controller = _homeworkContainer(tester).read(chaoxingControllerProvider.notifier);
+      final sameRefresh = controller.refresh();
+      await tester.pump();
+      expect(repo.refreshForces, [false]);
+
+      pending.complete(_homeworkSnapshot([
+        _work('没有截止', null),
+        _work('第二截止', 22),
+        _work('已提交', 19, status: ChaoxingWorkStatus.pendingReview),
+        _work('第一截止', 21),
+      ]));
+      await sameRefresh;
+      await tester.pump();
+      expect(find.byType(ChaoxingScreen), findsNothing);
+      expect(find.text('示例课程'), findsNWidgets(3));
+      expect(find.textContaining('还剩 '), findsNWidgets(2));
+      expect(find.text('截止 2026-11-21 18:30'), findsOneWidget);
+      final title = find.text('第一截止');
+      final countdown = find.textContaining('还剩 ').first;
+      final headerRow = find.ancestor(of: title, matching: find.byType(Row)).first;
+      expect(find.descendant(of: headerRow, matching: countdown), findsOneWidget);
+      final deadlineText = tester.widget<Text>(find.textContaining('还剩 ').first);
+      final cardContext = tester.element(find.byKey(const Key('dash_homework')));
+      expect(deadlineText.style?.color, Theme.of(cardContext).colorScheme.primary);
+      expect(
+        tester.getTopLeft(find.text('第一截止')).dy,
+        lessThan(tester.getTopLeft(find.text('截止 2026-11-21 18:30')).dy),
+      );
+      expect(tester.getTopLeft(find.text('第一截止')).dy,
+          lessThan(tester.getTopLeft(find.text('第二截止')).dy));
+      expect(find.text('没有截止'), findsOneWidget);
+      expect(find.text('已提交'), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      // 进入既有学习通页，再回首页；成功后的共享闸门不再扫描。
+      expect(dashboardPaneKeyOf(const ChaoxingScreen()), '学习通');
+      final card = find.byKey(const Key('dash_homework'));
+      await tester.ensureVisible(card);
+      await tester.tap(card);
+      await tester.pumpAndSettle();
+      expect(find.byType(ChaoxingScreen), findsOneWidget);
+      Navigator.of(tester.element(find.byType(ChaoxingScreen))).pop();
+      await tester.pumpAndSettle();
+      expect(find.text('第一截止'), findsOneWidget);
+      expect(repo.refreshForces, [false]);
+    });
+
+    testWidgets('自动同步失败后，重建和恢复前台都不会重试', (tester) async {
+      final repo = _HomeworkRepository(null, () async {
+        throw ChaoxingSessionException('暂时无法连接学习通');
+      });
+      ChaoxingRepository accountRepo(String _) => repo;
+      await tester.pumpWidget(_homeworkApp(accountRepo));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('暂时无法连接学习通'), findsOneWidget);
+      expect(find.textContaining('暂无待交'), findsNothing);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpWidget(_homeworkApp(accountRepo));
+      await tester.pumpAndSettle();
+      expect(repo.refreshForces, [false]);
+    });
+
+    testWidgets('A 切到无缓存的 B 清旧进度，且 A 晚返回不能覆盖 B', (tester) async {
+      final pendingA = Completer<ChaoxingSnapshot>();
+      final pendingB = Completer<ChaoxingSnapshot>();
+      final repoA = _HomeworkRepository(
+        _homeworkSnapshot([_work('A 缓存作业', 21)]), () => pendingA.future,
+      );
+      final repoB = _HomeworkRepository(null, () => pendingB.future);
+      await tester.pumpWidget(
+        _homeworkApp((account) => account == _fixtureAccount ? repoA : repoB),
+      );
+      await tester.pumpAndSettle();
+      expect(repoA.refreshForces, isEmpty);
+      expect(find.text('A 缓存作业'), findsOneWidget);
+      final container = _homeworkContainer(tester);
+      final refreshA = container.read(chaoxingControllerProvider.notifier).refresh();
+      await tester.pump();
+      repoA.reportProgress(1);
+      expect(container.read(chaoxingProgressProvider)?.done, 1);
+
+      container.read(currentAccountProvider.notifier).state = 'fixture-b';
+      expect(container.read(chaoxingProgressProvider), isNull);
+      repoA.reportProgress(2);
+      expect(container.read(chaoxingProgressProvider), isNull);
+      await tester.pump();
+      expect(find.text('A 缓存作业'), findsNothing);
+      await tester.pump();
+      expect(repoB.refreshForces, [false]);
+      expect(repoB.refreshPrevious.single, isNull);
+      repoB.reportProgress(3);
+      repoA.reportProgress(4);
+      expect(container.read(chaoxingProgressProvider)?.done, 3);
+      pendingB.complete(_homeworkSnapshot([_work('B 新作业', 22)]));
+      await tester.pumpAndSettle();
+      expect(find.text('B 新作业'), findsOneWidget);
+
+      pendingA.complete(_homeworkSnapshot([_work('A 迟到作业', 23)]));
+      await refreshA;
+      await tester.pumpAndSettle();
+      expect(find.text('B 新作业'), findsOneWidget);
+      expect(find.text('A 缓存作业'), findsNothing);
+      expect(find.text('A 迟到作业'), findsNothing);
+      expect(container.read(chaoxingProgressProvider), isNull);
+    });
+
+    for (final (snapshot, message) in [
+      (ChaoxingSnapshot(), '作业尚未更新，进入学习通查看'),
+      (_homeworkSnapshot([]).copyWith(failedCourseKeys: ['fake/failed']),
+          '部分课程作业未取到，进入学习通查看'),
+      (_homeworkSnapshot([]).copyWith(pendingCourseKeys: ['fake/pending']),
+          '部分课程尚未扫描，进入学习通查看'),
+      (_homeworkSnapshot([]).copyWith(throttled: true), '作业数据暂不完整，进入学习通查看'),
+      (_homeworkSnapshot([]), '本学期暂无待交作业'),
+    ]) {
+      testWidgets('缓存态：$message', (tester) async {
+        final repo = _HomeworkRepository(snapshot);
+        await tester.pumpWidget(_homeworkApp((_) => repo));
+        await tester.pumpAndSettle();
+        expect(find.text(message), findsOneWidget);
+        expect(find.textContaining('暂无待交'),
+            message.contains('暂无待交') ? findsOneWidget : findsNothing);
+        expect(repo.refreshForces, isEmpty);
+      });
+    }
+  });
+
   group('渐进加载', () {
+    testWidgets('恢复首帧六卡均在原布局内且不提前挂载个人数据', (tester) async {
+      final loads = _DashboardLoads();
+      final startup = _DashboardStartup(HomeStartupPhase.restoring, '');
+      await tester.pumpWidget(_startupDashboard(loads, startup));
+
+      const fiveCards = [
+        'dashElectricityCard', 'dashNetFeeCard', 'dashGradeCard',
+        'dashVolunteerCard', 'dashTodayCard',
+      ];
+      Finder inside(String card, Finder match) => find.descendant(
+        of: find.byKey(Key(card)), matching: match,
+      );
+      for (final card in [...fiveCards, 'dash_homework']) {
+        expect(inside(card, find.byType(AppLoadingPulse)), findsOneWidget);
+      }
+      expect(find.text('作业'), findsNothing, reason: '作业仍隐藏卡头');
+      expect(inside('dashTodayCard', find.text('示例校历事件')), findsOneWidget);
+      final shapes = [for (final card in fiveCards) tester.getRect(find.byKey(Key(card)))];
+      expect(loads.started, isEmpty);
+
+      startup.setPhase(
+        HomeStartupPhase.restoring,
+        account: _fixtureAccount,
+      );
+      await tester.pump();
+      expect(loads.started, isEmpty, reason: '账号已恢复，但认证尚未完成');
+
+      startup.setPhase(HomeStartupPhase.ready);
+      await tester.pump();
+      expect(loads.started, unorderedEquals([
+        'electricity', 'netfee', 'traffic', 'grade', 'volunteer', 'courses',
+        'live calendar', 'periods', 'homework',
+      ]));
+      for (final card in fiveCards) {
+        expect(inside(card, find.byType(AppLoadingPulse)), findsOneWidget);
+      }
+      // 顶部恢复条收起后，卡片相对位置与尺寸保持原版式。
+      final newShapes = [for (final card in fiveCards) tester.getRect(find.byKey(Key(card)))];
+      expect(newShapes, [
+        for (final rect in shapes) rect.shift(newShapes.first.topLeft - shapes.first.topLeft),
+      ]);
+
+      loads.electricity.complete(const ElectricityBalance(
+        roomNo: '1', balance: '123.45', unit: 'kWh',
+      ));
+      loads.netFee.complete(const NetFeeSummary(
+        source: NetFeeSource.wxLive, hasGuid: true, balance: 12.5,
+      ));
+      loads.grade.complete(const WeightedGrade(
+        grade: '87.65', classRank: 1, majorRank: 2, gradeRank: 3,
+      ));
+      loads.volunteer.complete(const VolunteerHoursStats(
+        total: 24, currentYear: 24, previousYear: 0, xn: 2026, yearKnown: true,
+      ));
+      loads.courses.complete(_courses);
+      await tester.pumpAndSettle();
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(DashboardPanel)), listen: false,
+      );
+      loads.resetMetrics();
+      container.invalidate(dashboardElectricityProvider);
+      container.invalidate(netFeeSummaryProvider);
+      container.invalidate(weightedGradeRankingProvider(1));
+      container.invalidate(dashboardVolunteerHoursProvider);
+      container.invalidate(dashboardTodayCoursesProvider);
+      await tester.pump();
+      await tester.pump();
+      for (final (card, value) in [
+        ('dashElectricityCard', '123.45'), ('dashNetFeeCard', '12.5'),
+        ('dashGradeCard', '87.65'), ('dashVolunteerCard', '24'),
+      ]) {
+        expect(inside(card, find.text(value)), findsOneWidget);
+        expect(inside(card, find.byTooltip('正在更新…')), findsOneWidget);
+      }
+      expect(inside('dashTodayCard', find.text('高等数学')), findsOneWidget);
+      expect(inside('dashTodayCard', find.byType(AppRefreshIndicator)), findsOneWidget);
+
+      loads.electricity.complete(null);
+      loads.netFee.complete(const NetFeeSummary(source: NetFeeSource.none, hasGuid: false));
+      loads.grade.complete(null);
+      loads.volunteer.completeError(StateError('fixture failure'));
+      loads.courses.complete(const []);
+      await tester.pumpAndSettle();
+      for (final (card, message) in [
+        ('dashElectricityCard', '未绑定宿舍'), ('dashNetFeeCard', '暂无网费余额'),
+        ('dashGradeCard', '暂无成绩'), ('dashVolunteerCard', '获取失败，下拉重试'),
+        ('dashTodayCard', '今天没有课，好好休息吧'),
+      ]) {
+        expect(inside(card, find.text(message)), findsOneWidget);
+        expect(inside(card, find.byType(AppLoadingPulse)), findsNothing);
+      }
+      loads.resetMetrics();
+      container.invalidate(dashboardElectricityProvider);
+      container.invalidate(netFeeSummaryProvider);
+      container.invalidate(weightedGradeRankingProvider(1));
+      container.invalidate(dashboardVolunteerHoursProvider);
+      container.invalidate(dashboardTodayCoursesProvider);
+      await tester.pump();
+      await tester.pump();
+      for (final card in fiveCards) {
+        expect(inside(card, find.byType(AppLoadingPulse)), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final phase in [HomeStartupPhase.guest, HomeStartupPhase.failed]) {
+      testWidgets('$phase：六卡静态提示，下拉也不取个人数据', (tester) async {
+        final loads = _DashboardLoads();
+        final startup = _DashboardStartup(
+          phase, phase == HomeStartupPhase.guest ? '' : _fixtureAccount,
+        );
+        late WidgetRef dashboardRef;
+        await tester.pumpWidget(_startupDashboard(loads, startup,
+          onBuild: (ref) => dashboardRef = ref,
+        ));
+        expect(find.text(phase == HomeStartupPhase.guest ? '登录后查看' : '登录状态未恢复'),
+          findsNWidgets(5));
+        expect(find.byKey(const Key('dash_homework')), findsOneWidget);
+        expect(find.text(phase == HomeStartupPhase.guest
+            ? '登录后查看作业' : '暂未取到作业，进入学习通重试'), findsOneWidget);
+        expect(find.byType(AppLoadingPulse), findsNothing);
+        await refreshDashboard(dashboardRef);
+        expect(loads.started, isEmpty);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     testWidgets('课程未返回时首页标题和其他指标仍显示', (tester) async {
       final pending = Completer<List<TodayCourse>>();
       await tester.pumpWidget(_app(_courses, loadCourses: () => pending.future));
       await tester.pump();
       expect(find.text('今日课程'), findsOneWidget);
       expect(find.text('电费余额'), findsOneWidget);
-      expect(find.byType(AppLoadingState), findsOneWidget);
+      final coursePulse = find.descendant(
+        of: find.byKey(const Key('dashTodayCard')), matching: find.byType(AppLoadingPulse),
+      );
+      expect(coursePulse, findsOneWidget);
       expect(find.text('高等数学'), findsNothing);
       pending.complete(_courses);
       await tester.pump();
       expect(find.text('高等数学'), findsOneWidget);
-      expect(find.byType(AppLoadingState), findsNothing);
+      expect(coursePulse, findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -672,8 +1014,10 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      // 400dp → 面板 352 → 指标栏 (~228dp) 单列 4 行 = 4 × 132 + 3 × 12。
-      const metricsHeight = 4 * 132.0 + 3 * 12.0;
+      // 400dp → 面板 352 → 指标栏 (~228dp) 单列 5 行。
+      expect(find.byKey(const Key('dash_homework')), findsOneWidget);
+      expect(find.text('本学期暂无待交作业'), findsOneWidget);
+      const metricsHeight = 5 * 132.0 + 4 * 12.0;
       expect(
         tester.getSize(find.byKey(const Key('dashMetrics'))).height,
         closeTo(metricsHeight, 0.5),
@@ -706,9 +1050,9 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      // 700dp（> 620 断点 → 桌面档）：指标栏单列 4 行 = 564dp，高于今日课程卡
+      // 700dp（> 620 断点 → 桌面档）：指标栏单列 5 行，高于今日课程卡
       // 的自然高度 → 由 `minHeight` 撑到等高。
-      const metricsHeight = 4 * 132.0 + 3 * 12.0;
+      const metricsHeight = 5 * 132.0 + 4 * 12.0;
       expect(
         tester.getSize(find.byKey(const Key('dashMetrics'))).height,
         closeTo(metricsHeight, 0.5),
@@ -798,7 +1142,7 @@ const _eveningPeriods = PeriodTable(
 
 /// 网络服务账号替身：本周期已用 3072 MB（= 3.00 GB）。
 final _fakeNetworkAccount = NetworkAccount.fromUserJson({
-  'userName': '2000000000',
+  'userName': _fixtureAccount,
   'useFlow': 3072,
   'useTime': 125,
   'userGroup': {'payStyle': 3, 'userGroupName': '包月'},
@@ -810,6 +1154,10 @@ Widget _app(
   bool withPeriodTable = true,
   PeriodTable? periods,
   Future<List<TodayCourse>> Function()? loadCourses,
+  ChaoxingRepository Function(String account)? homeworkRepository,
+  String? platformGuid = _fixtureGuid,
+  List<Override> extraOverrides = const [],
+  Widget dashboard = const DashboardPanel(),
 }) {
   final table = periods ?? _testPeriods;
   return ProviderScope(
@@ -824,6 +1172,21 @@ Widget _app(
       dashboardTodayCalendarProvider.overrideWithValue(const TodayCalendarInfo()),
       dashboardVolunteerHoursProvider.overrideWith(
         (ref) async => volunteerHoursStats(const [], xn: 2026),
+      ),
+      dashboardElectricityProvider.overrideWith((ref) async => null),
+      currentAccountProvider.overrideWith((ref) => _fixtureAccount),
+      // 离线 fixture 也保留非空合成 GUID，缓存身份与实际布局测试账号一致。
+      platformGuidProvider.overrideWith((ref) => platformGuid),
+      netFeeCachedSummaryProvider.overrideWith((ref) async => null),
+      netFeeSummaryProvider.overrideWith(
+        (ref) async => const NetFeeSummary(
+          source: NetFeeSource.wxLive,
+          hasGuid: true,
+          balance: 12.5,
+        ),
+      ),
+      homeworkDeadlinePrefsProvider.overrideWith(
+        (ref) => HomeworkDeadlinePrefsStore(skipPersistence: true),
       ),
       weightedGradeRankingProvider(1).overrideWith((ref) async => null),
       // 两个作息表 provider 都要 override：面板的取值链是
@@ -840,17 +1203,166 @@ Widget _app(
       // 校园网卡片右上角的流量胶囊走网络服务总览；不 override 它会去开 Hive box
       // （未 init 时抛未处理异步错误把测试打挂）。
       networkAccountProvider.overrideWith((ref) async => _fakeNetworkAccount),
+      chaoxingRepositoryProvider.overrideWith(
+        (ref) async =>
+            homeworkRepository?.call(ref.watch(currentAccountProvider)) ??
+            _HomeworkRepository(_homeworkSnapshot(const [])),
+      ),
+      ...extraOverrides,
     ],
     child: MaterialApp(
       theme: appLightTheme,
       home: Scaffold(
         body: SingleChildScrollView(
-          child: const Padding(
-            padding: EdgeInsets.all(24),
-            child: DashboardPanel(),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: dashboard,
           ),
         ),
       ),
     ),
   );
+}
+
+Widget _homeworkApp(ChaoxingRepository Function(String account) repository, {
+  double? cardHeight,
+}) =>
+    _app(const [], dashboard: cardHeight == null
+        ? const DashboardPanel()
+        : Consumer(builder: (context, ref, _) => SizedBox(
+            height: cardHeight,
+            child: dashboardHomework(context, ref),
+          )), homeworkRepository: repository, platformGuid: null);
+
+class _DashboardStartup extends HomeStartupController {
+  _DashboardStartup(this.initialPhase, this.account);
+
+  final HomeStartupPhase initialPhase;
+  final String account;
+
+  @override
+  HomeStartupState build() => _state(initialPhase, account);
+
+  @override
+  Future<void> start({bool retry = false}) async {}
+
+  void setPhase(HomeStartupPhase phase, {String? account}) {
+    if (account != null) ref.read(currentAccountProvider.notifier).state = account;
+    state = _state(phase, ref.read(currentAccountProvider));
+  }
+
+  HomeStartupState _state(HomeStartupPhase phase, String account) => HomeStartupState(
+    phase,
+    account: account,
+    error: phase == HomeStartupPhase.failed ? StateError('fixture auth failure') : null,
+  );
+}
+
+class _DashboardLoads {
+  final started = <String>[];
+  var electricity = Completer<ElectricityBalance?>();
+  var netFee = Completer<NetFeeSummary>();
+  var grade = Completer<WeightedGrade?>();
+  var volunteer = Completer<VolunteerHoursStats>();
+  var courses = Completer<List<TodayCourse>>();
+
+  T track<T>(String name, T result) {
+    started.add(name);
+    return result;
+  }
+
+  void resetMetrics() {
+    electricity = Completer<ElectricityBalance?>();
+    netFee = Completer<NetFeeSummary>();
+    grade = Completer<WeightedGrade?>();
+    volunteer = Completer<VolunteerHoursStats>();
+    courses = Completer<List<TodayCourse>>();
+  }
+}
+
+Widget _startupDashboard(
+  _DashboardLoads loads,
+  _DashboardStartup startup, {
+  void Function(WidgetRef)? onBuild,
+}) {
+  const calendar = TodayCalendarInfo(events: ['示例校历事件']);
+  return ProviderScope(
+    overrides: [
+      homeStartupProvider.overrideWith(() => startup),
+      currentAccountProvider.overrideWith((ref) => startup.account),
+      platformGuidProvider.overrideWith((ref) => _fixtureGuid),
+      netFeeCachedSummaryProvider.overrideWith((ref) async => null),
+      dashboardElectricityProvider.overrideWith((ref) => loads.track('electricity', loads.electricity.future)),
+      netFeeSummaryProvider.overrideWith((ref) => loads.track('netfee', loads.netFee.future)),
+      networkAccountProvider.overrideWith((ref) => loads.track('traffic', _fakeNetworkAccount)),
+      weightedGradeRankingProvider(1).overrideWith((ref) => loads.track('grade', loads.grade.future)),
+      dashboardVolunteerHoursProvider.overrideWith((ref) => loads.track('volunteer', loads.volunteer.future)),
+      dashboardTodayCoursesProvider.overrideWith((ref) => loads.track('courses', loads.courses.future)),
+      dashboardTodayCalendarProvider.overrideWith((ref) => loads.track('live calendar', calendar)),
+      dashboardOfflineTodayCalendarProvider.overrideWithValue(calendar),
+      currentPeriodTableProvider.overrideWith((ref) => loads.track('periods', _testPeriods)),
+      cachedPeriodTableProvider.overrideWith((ref) => loads.track('cached periods', _testPeriods)),
+      homeworkDeadlinePrefsProvider.overrideWith((ref) => HomeworkDeadlinePrefsStore(skipPersistence: true)),
+      chaoxingRepositoryProvider.overrideWith((ref) => loads.track(
+        'homework', _HomeworkRepository(_homeworkSnapshot([_work('示例作业', null)])),
+      )),
+    ],
+    child: MaterialApp(
+      theme: appLightTheme,
+      home: Scaffold(
+        body: HomeStartupScope(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Consumer(builder: (context, ref, _) {
+              onBuild?.call(ref);
+              return const DashboardPanel();
+            }),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+ProviderContainer _homeworkContainer(WidgetTester tester) =>
+    ProviderScope.containerOf(tester.element(find.byType(DashboardPanel)), listen: false);
+
+ChaoxingSnapshot _homeworkSnapshot(List<ChaoxingWork> works) =>
+    ChaoxingSnapshot(fetchedAt: DateTime(2026, 11, 19), works: works);
+
+ChaoxingWork _work(String title, int? day, {ChaoxingWorkStatus status = ChaoxingWorkStatus.todo}) =>
+    ChaoxingWork(
+      workId: title, title: title, courseId: 'fixture-course', courseName: '示例课程',
+      dueAt: day == null ? null : DateTime(2026, 11, day, 18, 30), status: status,
+    );
+
+class _HomeworkRepository implements ChaoxingRepository {
+  _HomeworkRepository(this.cache, [this.fetch]);
+
+  final ChaoxingSnapshot? cache;
+  final Future<ChaoxingSnapshot> Function()? fetch;
+  final refreshForces = <bool>[];
+  final refreshPrevious = <ChaoxingSnapshot?>[];
+  void Function(ChaoxingProgress)? _onProgress;
+
+  @override
+  Future<ChaoxingSnapshot?> cached() async => cache;
+
+  void reportProgress(int done) =>
+      _onProgress!(ChaoxingProgress(phase: ChaoxingPhase.works, done: done, total: 5));
+
+  @override
+  Future<ChaoxingSnapshot> refresh({
+    ChaoxingSnapshot? previous,
+    void Function(ChaoxingProgress)? onProgress,
+    bool force = false,
+  }) {
+    refreshForces.add(force);
+    refreshPrevious.add(previous);
+    _onProgress = onProgress;
+    return fetch!();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
