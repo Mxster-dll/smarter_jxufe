@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/course_selection_repository.dart';
@@ -220,7 +221,7 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
   }
 
   Widget _channelSwitch(SelectionChannel channel) {
-    return SegmentedButton<SelectionChannel>(
+    return AppSegmentedControl<SelectionChannel>(
       segments: const [
         ButtonSegment(
           value: SelectionChannel.plan,
@@ -234,7 +235,6 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
         ),
       ],
       selected: {channel},
-      showSelectedIcon: false,
       onSelectionChanged: (values) => widget.onChannelChanged(values.first),
     );
   }
@@ -487,18 +487,20 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
             ),
             const SizedBox(height: 8),
             // ── 课程范围（原页面 `select#kcfw`，切换即自动检索）
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                for (final item in scopes)
-                  ChoiceChip(
-                    label: Text(item.name),
-                    selected: item.code == scope,
-                    onSelected: (_) => _applyScope(item.code),
-                  ),
-              ],
-            ),
+            if (scopes.isNotEmpty)
+              AppSegmentedControl<String>(
+                axis: Axis.vertical,
+                segments: [
+                  for (final item in scopes)
+                    ButtonSegment(
+                      value: item.code,
+                      label: Text(item.name),
+                    ),
+                ],
+                selected: {for (final item in scopes) if (item.code == scope) item.code},
+                onSelectionChanged: (selection) =>
+                    _applyScope(selection.single),
+              ),
             if (scopes.isEmpty)
               Text(
                 '课程范围加载中…',

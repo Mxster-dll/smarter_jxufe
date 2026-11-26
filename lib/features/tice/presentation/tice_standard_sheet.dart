@@ -12,6 +12,7 @@ library;
 import 'package:flutter/material.dart';
 
 import 'package:smarter_jxufe/design/app_card.dart';
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/tice/domain/tice_standard.dart';
@@ -107,7 +108,7 @@ class _TiceStandardScreenState extends State<TiceStandardScreen> {
                 ),
               ),
               const SizedBox(height: 10),
-              SegmentedButton<TiceSex>(
+              AppSegmentedControl<TiceSex>(
                 key: const Key('ticeStandardSexSwitch'),
                 segments: [
                   for (final sex in TiceSex.values)
@@ -122,23 +123,21 @@ class _TiceStandardScreenState extends State<TiceStandardScreen> {
               ),
               const SizedBox(height: 10),
               SizedBox(
-                height: 34,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  children: [
-                    for (final kind in TiceItemKind.values) ...[
-                      ChoiceChip(
-                        label: Text(
-                          kind.labelFor(_sex),
-                          style: const TextStyle(fontSize: 11.5),
+                height: 220,
+                child: SingleChildScrollView(
+                  child: AppSegmentedControl<TiceItemKind>(
+                    axis: Axis.vertical,
+                    segments: [
+                      for (final kind in TiceItemKind.values)
+                        ButtonSegment<TiceItemKind>(
+                          value: kind,
+                          label: Text(kind.labelFor(_sex)),
                         ),
-                        selected: kind == _kind,
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (_) => setState(() => _kind = kind),
-                      ),
-                      const SizedBox(width: 6),
                     ],
-                  ],
+                    selected: {_kind},
+                    onSelectionChanged: (selection) =>
+                        setState(() => _kind = selection.first),
+                  ),
                 ),
               ),
               const SizedBox(height: 8),

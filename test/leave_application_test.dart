@@ -784,7 +784,8 @@ void main() {
     expect(source, contains("Key('leaveDateRange')"));
     expect(source, contains('showLeaveDateRangeDialog('));
     expect(source, contains("Key('leaveType\${type.name}')"));
-    expect(source, contains('index < LeaveApplicationType.values.length'));
+    expect(source, contains('AppSegmentedControl<LeaveApplicationType>'));
+    expect(source, contains('for (final type in LeaveApplicationType.values)'));
     expect(source, isNot(contains('Wrap(')));
     expect(
       source,

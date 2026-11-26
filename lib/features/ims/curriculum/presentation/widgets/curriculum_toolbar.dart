@@ -6,6 +6,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/breakpoints.dart';
 import 'package:smarter_jxufe/design/fluent/fluent.dart';
 import 'package:smarter_jxufe/features/college/domain/college.dart';
@@ -232,20 +233,13 @@ class CurriculumToolbar extends StatelessWidget {
       ),
     );
 
-    final modes = SegmentedButton<CurriculumGroupMode>(
+    final modes = AppSegmentedControl<CurriculumGroupMode>(
       segments: [
         for (final value in CurriculumGroupMode.values)
           ButtonSegment(value: value, label: Text(value.label)),
       ],
       selected: {mode},
-      showSelectedIcon: false,
       onSelectionChanged: (selection) => onModeChanged(selection.first),
-      style: const ButtonStyle(
-        shape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(borderRadius: FluentRadius.controlAll),
-        ),
-        visualDensity: VisualDensity.compact,
-      ),
     );
 
     return FluentCard(
@@ -261,7 +255,7 @@ class CurriculumToolbar extends StatelessWidget {
                   children: [
                     Expanded(child: search),
                     const SizedBox(width: FluentSpacing.md),
-                    modes,
+                    SizedBox(width: 340, child: modes),
                   ],
                 )
               else ...[

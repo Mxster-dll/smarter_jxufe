@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/breakpoints.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
@@ -144,14 +145,12 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
   // ---------- 学年 / 学段切换 ----------
 
   /// 顶部切换条：**学年 = 通用 `AcademicYearPicker`**（用户 2026-10-11：「校历页顶部使用
-  /// 我们的通用学年选择器」），学段仍是三个 `ChoiceChip`。
+  /// 我们的通用学年选择器」），学段用通用分段控件。
   ///
   /// ⚠ 别再自己拼「◀ 2026-2027学年 ▶」那对 `IconButton`（收敛前就是那样，源码守卫盯着）：
   /// 通用件自带横向拖动 / 滚轮切换 / hover 展开邻年 / 触摸可用，且年份范围只有一份
   /// （`kAcademicYearMin` / `kAcademicYearMax`，口径见 §33.1 与 AGENTS.md §3）。
   Widget _buildTermSwitcher(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-
     return Container(
       width: double.infinity,
       color: AppColors.card(context),
@@ -174,29 +173,17 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
               ],
             ),
           ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              for (final xq in const [0, 1, 2]) ...[
-                ChoiceChip(
+          AppSegmentedControl<int>(
+            segments: [
+              for (final xq in const [0, 1, 2])
+                ButtonSegment(
+                  value: xq,
                   label: Text(xqShortName(xq)),
-                  selected: _xq == xq,
-                  onSelected: (_) => setState(() => _xq = xq),
-                  showCheckmark: false,
-                  selectedColor: AppColors.tint(context, scheme.primary, 0.10),
-                  labelStyle: TextStyle(
-                    color: _xq == xq ? scheme.primary : null,
-                    fontWeight: _xq == xq ? FontWeight.w600 : FontWeight.w400,
-                  ),
-                  side: BorderSide(
-                    color: _xq == xq
-                        ? scheme.primary.withValues(alpha: 0.5)
-                        : scheme.outlineVariant,
-                  ),
                 ),
-                if (xq != 2) const SizedBox(width: 10),
-              ],
             ],
+            selected: {_xq},
+            onSelectionChanged: (selection) =>
+                setState(() => _xq = selection.single),
           ),
         ],
       ),

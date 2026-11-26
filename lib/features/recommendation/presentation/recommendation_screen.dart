@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/navigation/page_auto_refresh.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/design/fluent/fluent.dart';
@@ -1380,18 +1381,19 @@ class _RecommendationItemSheetState extends State<RecommendationItemSheet> {
               ),
             ),
             const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
+            AppSegmentedControl<BonusCategory>(
+              emptySelectionAllowed: true,
+              segments: [
                 for (final c in BonusCategory.values)
-                  ChoiceChip(
-                    key: Key('recCategoryChip-${c.name}'),
-                    label: Text(c.label),
-                    selected: _category == c,
-                    onSelected: (_) => _selectCategory(c),
+                  ButtonSegment<BonusCategory>(
+                    value: c,
+                    label: Text(c.label, key: Key('recCategoryChip-${c.name}')),
                   ),
               ],
+              selected: {_category},
+              onSelectionChanged: (selection) => _selectCategory(
+                selection.isEmpty ? _category : selection.single,
+              ),
             ),
             const SizedBox(height: 6),
             Text(
@@ -1450,19 +1452,27 @@ class _RecommendationItemSheetState extends State<RecommendationItemSheet> {
                 ),
               ),
               const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
+              AppSegmentedControl<String>(
+                axis: Axis.vertical,
+                segments: [
                   for (final t in option.tiers)
-                    ChoiceChip(
-                      key: Key('recTierChip-${t.label}'),
-                      label: Text('${t.label} ${geFmt(t.points)} 分'),
-                      selected: _tier == t.label,
-                      onSelected: (_) => setState(() => _tier = t.label),
+                    ButtonSegment(
+                      value: t.label,
+                      tooltip: '${t.label} ${geFmt(t.points)} 分',
+                      label: Text(
+                        '${t.label} ${geFmt(t.points)} 分',
+                        key: Key('recTierChip-${t.label}'),
+                        maxLines: 2,
+                      ),
                     ),
                 ],
-              ),
+                selected: {
+                  for (final t in option.tiers)
+                    if (_tier == t.label) t.label,
+                },
+                onSelectionChanged: (selection) =>
+                    setState(() => _tier = selection.single),
+                ),
             ],
             if (_category == BonusCategory.contest) ...[
               const SizedBox(height: 12),

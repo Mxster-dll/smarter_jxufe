@@ -12,6 +12,8 @@ import 'package:flutter/material.dart';
 
 import 'package:smarter_jxufe/design/app_card.dart';
 
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
+
 import 'package:smarter_jxufe/design/app_theme.dart';
 
 import 'package:smarter_jxufe/features/materials/domain/material_award_bridge.dart';
@@ -920,48 +922,16 @@ class MaterialEditDialogState extends State<MaterialEditDialog> {
           ),
         ),
         const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
+        AppSegmentedControl<int>(
+          axis: Axis.vertical,
+          segments: [
             for (var i = 0; i < items.length; i++)
-              _choiceChip(
-                context,
-                text: items[i],
-                selected: i == selected,
-                onTap: () => onChanged(i),
-              ),
+              ButtonSegment(value: i, label: Text(items[i])),
           ],
+          selected: {selected},
+          onSelectionChanged: (values) => onChanged(values.single),
         ),
       ],
-    );
-  }
-
-  Widget _choiceChip(
-    BuildContext context, {
-    required String text,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: selected ? scheme.primary : AppColors.fill(context),
-      borderRadius: BorderRadius.circular(kAppCardRadius),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(kAppCardRadius),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Text(
-            text,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              color: selected ? scheme.onPrimary : scheme.onSurface,
-            ),
-          ),
-        ),
-      ),
     );
   }
 

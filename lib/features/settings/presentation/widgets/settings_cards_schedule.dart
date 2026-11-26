@@ -7,6 +7,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/providers/schedule_display_providers.dart';
@@ -123,22 +124,14 @@ class SettingsCalendarDisplayCard extends ConsumerWidget {
               subtitle: '月历上「假 / 班 / 运 / 考」等角标的画法',
             ),
             const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
+            AppSegmentedControl<CalendarBadgeStyle>(
+              segments: [
                 for (final style in CalendarBadgeStyle.values)
-                  ChoiceChip(
-                    label: Text(
-                      style.label,
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                    selected: prefs.badgeStyle == style,
-                    visualDensity: VisualDensity.compact,
-                    onSelected: (_) =>
-                        store.save(prefs.copyWith(badgeStyle: style)),
-                  ),
+                  ButtonSegment(value: style, label: Text(style.label)),
               ],
+              selected: {prefs.badgeStyle},
+              onSelectionChanged: (selection) =>
+                  store.save(prefs.copyWith(badgeStyle: selection.single)),
             ),
             const Divider(height: 24),
             SwitchListTile(
@@ -374,7 +367,7 @@ class SettingsLibraryEduModeCard extends ConsumerWidget {
               accent: fp(context).cardAccent,
             ),
             const SizedBox(height: 12),
-            SegmentedButton<TsgxsAnswerMode>(
+            AppSegmentedControl<TsgxsAnswerMode>(
               segments: [
                 for (final m in TsgxsAnswerMode.values)
                   ButtonSegment(
@@ -391,8 +384,7 @@ class SettingsLibraryEduModeCard extends ConsumerWidget {
                   ),
               ],
               selected: {store.mode},
-              showSelectedIcon: false,
-              onSelectionChanged: (s) => store.save(s.first),
+              onSelectionChanged: (selection) => store.save(selection.single),
             ),
             const SizedBox(height: 12),
             for (final m in TsgxsAnswerMode.values)

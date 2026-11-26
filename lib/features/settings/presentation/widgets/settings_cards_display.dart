@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:smarter_jxufe/design/app_background.dart';
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/design/glass.dart';
 import 'package:smarter_jxufe/shared/widgets/account_avatar.dart';
@@ -321,70 +322,40 @@ class SettingsAppearanceCard extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 10),
-          Row(
-            children: [
-              for (final accent in ThemeAccent.values) ...[
-                if (accent != ThemeAccent.values.first) const SizedBox(width: 8),
-                Expanded(
-                  child: _accentButton(
-                    context,
-                    scheme,
-                    store,
-                    accent,
-                    brightness,
+          SizedBox(
+            width: double.infinity,
+            child: AppSegmentedControl<ThemeAccent>(
+              segments: [
+                for (final accent in ThemeAccent.values)
+                  ButtonSegment(
+                    value: accent,
+                    label: Column(
+                      key: Key('themeAccentOption-${accent.name}'),
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 18,
+                          height: 18,
+                          decoration: BoxDecoration(
+                            color: accent.accentFor(brightness),
+                            shape: BoxShape.circle,
+                            border: store.accent == accent
+                                ? Border.all(color: scheme.onPrimary)
+                                : null,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(accent.label),
+                      ],
+                    ),
                   ),
-                ),
               ],
-            ],
+              selected: {store.accent},
+              onSelectionChanged: (selected) =>
+                  unawaited(store.saveAccent(selected.single)),
+            ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _accentButton(
-    BuildContext context,
-    ColorScheme scheme,
-    ThemeModeStore store,
-    ThemeAccent accent,
-    Brightness brightness,
-  ) {
-    final selected = store.accent == accent;
-    final swatch = accent.accentFor(brightness);
-    // 选中态照本仓「胶囊高亮」那套（`sidebarPillDecoration` 的口径）：
-    // 淡底 + 同色描边 + 加粗；未选中只留一圈发丝线。
-    return InkWell(
-      key: Key('themeAccentOption-${accent.name}'),
-      onTap: () => store.saveAccent(accent),
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.tint(context, swatch, 0.12) : null,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: selected ? swatch : AppColors.hairline(context, 0.4),
-          ),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 18,
-              height: 18,
-              decoration: BoxDecoration(color: swatch, shape: BoxShape.circle),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              accent.label,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                color: selected ? swatch : scheme.onSurface,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -1033,7 +1004,7 @@ class SettingsHomeLayoutCard extends ConsumerWidget {
           // ⚠ **只在选了侧栏视图时显示**：宫格视图下压根没有侧栏，摆一排按不动的方向
           // 只会让人困惑（与上面那个「窄窗口自动收起侧栏」同一条口径）。
           if (store.layout == HomeLayout.sidebar)
-            _sidebarSideRow(context, scheme, store),
+            _sidebarSideRow(scheme, store),
           if (store.layout == HomeLayout.sidebar) const Divider(height: 1),
           // 卡片间距（用户 2026-10-09 三轮原话：「我希望卡片与卡片之间的距离为 2a、
           // 卡片与窗口之间（卡片与标题栏之间的距离不受此限制）的距离为 a；
@@ -1135,7 +1106,6 @@ class SettingsHomeLayoutCard extends ConsumerWidget {
   /// 一行摆开正好对应"上/下/左/右"这个空间概念，比四行文字列表好扫。
   /// 每个按钮带一个指向该边的箭头图标 —— 用户全局偏好里写过「界面优先用 icon」。
   Widget _sidebarSideRow(
-    BuildContext context,
     ColorScheme scheme,
     HomeLayoutStore store,
   ) => Padding(
@@ -1162,70 +1132,33 @@ class SettingsHomeLayoutCard extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 10),
-        Row(
-          children: [
-            for (final side in HomeSidebarSide.values) ...[
-              if (side != HomeSidebarSide.values.first) const SizedBox(width: 8),
-              Expanded(
-                child: _sidebarSideButton(context, scheme, store, side),
-              ),
+        SizedBox(
+          width: double.infinity,
+          child: AppSegmentedControl<HomeSidebarSide>(
+            segments: [
+              for (final side in HomeSidebarSide.values)
+                ButtonSegment(
+                  value: side,
+                  label: Text(
+                    side.label,
+                    key: Key('homeSidebarSide-${side.name}'),
+                  ),
+                  icon: Icon(switch (side) {
+                    HomeSidebarSide.top => Icons.vertical_align_top,
+                    HomeSidebarSide.bottom => Icons.vertical_align_bottom,
+                    HomeSidebarSide.left => Icons.align_horizontal_left,
+                    HomeSidebarSide.right => Icons.align_horizontal_right,
+                  }),
+                ),
             ],
-          ],
+            selected: {store.sidebarSide},
+            onSelectionChanged: (selected) =>
+                unawaited(store.saveSidebarSide(selected.single)),
+          ),
         ),
       ],
     ),
   );
-
-  Widget _sidebarSideButton(
-    BuildContext context,
-    ColorScheme scheme,
-    HomeLayoutStore store,
-    HomeSidebarSide side,
-  ) {
-    final selected = store.sidebarSide == side;
-    final accent = fp(context).cardAccent;
-    return InkWell(
-      key: Key('homeSidebarSide-${side.name}'),
-      onTap: () => store.saveSidebarSide(side),
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        // 选中态照本仓"胶囊高亮"那套（`sidebarPillDecoration` 的口径）：
-        // 淡底 + 发丝描边 + 加粗 —— 与侧栏里选中一行是同一个语言。
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.tint(context, accent, 0.12) : null,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: selected ? accent : AppColors.hairline(context, 0.4),
-          ),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              switch (side) {
-                HomeSidebarSide.top => Icons.vertical_align_top,
-                HomeSidebarSide.bottom => Icons.vertical_align_bottom,
-                HomeSidebarSide.left => Icons.align_horizontal_left,
-                HomeSidebarSide.right => Icons.align_horizontal_right,
-              },
-              size: 20,
-              color: selected ? accent : scheme.onSurfaceVariant,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              side.label,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                color: selected ? accent : scheme.onSurface,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 
   /// 「卡片阴影」那一行（一行开关）。  ///
   /// 用户 2026-10-10 三十六轮：「我希望侧边栏内容卡片的阴影是可选的」——

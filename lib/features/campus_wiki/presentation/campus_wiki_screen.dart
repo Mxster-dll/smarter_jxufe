@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/design/app_card.dart';
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/breakpoints.dart';
@@ -242,20 +243,14 @@ class _CampusWikiScreenState extends ConsumerState<CampusWikiScreen> {
         if (_searching)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-            child: Row(
-              children: [
-                ChoiceChip(
-                  label: const Text('只搜标题'),
-                  selected: !_bodyMode,
-                  onSelected: (_) => setState(() => _bodyMode = false),
-                ),
-                const SizedBox(width: 8),
-                ChoiceChip(
-                  label: const Text('搜正文'),
-                  selected: _bodyMode,
-                  onSelected: (_) => setState(() => _bodyMode = true),
-                ),
+            child: AppSegmentedControl<bool>(
+              segments: const [
+                ButtonSegment(value: false, label: Text('只搜标题')),
+                ButtonSegment(value: true, label: Text('搜正文')),
               ],
+              selected: {_bodyMode},
+              onSelectionChanged: (selection) =>
+                  setState(() => _bodyMode = selection.single),
             ),
           ),
       ],

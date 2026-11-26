@@ -18,6 +18,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../design/app_segmented_control.dart';
 import '../../../design/app_theme.dart';
 import '../../../design/feature_palette.dart';
 import '../domain/ge_models.dart';
@@ -715,20 +716,27 @@ class _GeRatioSheetState extends State<GeRatioSheet> {
                 ),
               ),
               const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: [
+              AppSegmentedControl<int>(
+                emptySelectionAllowed: true,
+                segments: [
                   for (final v in geRatioPresets)
-                    ChoiceChip(
+                    ButtonSegment<int>(
+                      value: v,
                       label: Text(
-                        v == 0 ? '0 / 100' : '$v / ${100 - v}',
-                        style: const TextStyle(fontSize: 12),
+                        v == 0
+                            ? '0 / 100'
+                            : '$v / ${100 - v}',
                       ),
-                      selected: _dp.round() == v,
-                      onSelected: (_) => _apply(v.toDouble()),
                     ),
                 ],
+                selected: {
+                  for (final v in geRatioPresets)
+                    if (_dp.round() == v) v,
+                },
+                onSelectionChanged: (selection) => _apply(
+                  (selection.isEmpty ? _dp.round() : selection.single)
+                      .toDouble(),
+                ),
               ),
               const SizedBox(height: 16),
               SizedBox(

@@ -4,6 +4,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/course_selection_repository.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/datasources/course_selection_remote_datasource.dart';
@@ -119,20 +120,26 @@ class _CourseSectionSheetState extends ConsumerState<_CourseSectionSheet> {
                             ),
                           ),
                         )
-                      : RadioGroup<String>(
-                          groupValue: _section?.classCode,
-                          onChanged: (value) => setState(() {
-                            _section = sections.firstWhere(
-                              (e) => e.classCode == value,
-                              orElse: () => sections.first,
-                            );
-                          }),
-                          child: ListView(
-                            shrinkWrap: true,
-                            children: [
+                      : SingleChildScrollView(
+                          child: AppSegmentedControl<String>(
+                            axis: Axis.vertical,
+                            segments: [
                               for (final section in sections)
-                                _sectionTile(context, section),
+                                ButtonSegment(
+                                  value: section.classCode,
+                                  label: _sectionOption(context, section),
+                                  tooltip: _sectionDetails(section),
+                                ),
                             ],
+                            selected: {
+                              if (_section != null) _section!.classCode,
+                            },
+                            onSelectionChanged: (selection) => setState(() {
+                              _section = sections.firstWhere(
+                                (e) => e.classCode == selection.single,
+                                orElse: () => sections.first,
+                              );
+                            }),
                           ),
                         ),
                 ),
@@ -182,9 +189,7 @@ class _CourseSectionSheetState extends ConsumerState<_CourseSectionSheet> {
     );
   }
 
-  Widget _sectionTile(BuildContext context, CourseSection section) {
-    final scheme = Theme.of(context).colorScheme;
-    final selected = _section?.classCode == section.classCode;
+  String _sectionDetails(CourseSection section) {
     final details = <String>[
       if (section.teacher.isNotEmpty) section.teacher,
       if (section.timePlace.isNotEmpty) section.timePlace,
@@ -192,33 +197,27 @@ class _CourseSectionSheetState extends ConsumerState<_CourseSectionSheet> {
       if (section.enrolled.isNotEmpty) '已选 ${section.enrolled}',
       if (section.limit.isNotEmpty) '限选 ${section.limit}',
     ];
-    return RadioListTile<String>(
-      dense: true,
-      contentPadding: EdgeInsets.zero,
-      value: section.classCode,
-      selected: selected,
-      title: Row(
-        children: [
-          Expanded(
-            child: Text(
-              section.classCode.isEmpty ? '教学班' : section.classCode,
-              style: const TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
+    return details.join(' · ');
+  }
+
+  Widget _sectionOption(BuildContext context, CourseSection section) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          [
+            section.classCode.isEmpty ? '教学班' : section.classCode,
+            if (section.className.isNotEmpty) section.className,
+          ].join(' · '),
+          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+        ),
+        if (_sectionDetails(section).isNotEmpty)
+          Text(
+            _sectionDetails(section),
+            style: TextStyle(fontSize: 12, color: scheme.outline),
           ),
-          if (section.className.isNotEmpty)
-            Text(
-              section.className,
-              style: TextStyle(fontSize: 12, color: scheme.outline),
-            ),
-        ],
-      ),
-      subtitle: Text(
-        details.join(' · '),
-        style: TextStyle(fontSize: 12, color: scheme.outline),
-      ),
+      ],
     );
   }
 
@@ -229,20 +228,14 @@ class _CourseSectionSheetState extends ConsumerState<_CourseSectionSheet> {
         const Text('购买教材', style: TextStyle(fontSize: 13.5)),
         const SizedBox(width: 12),
         Expanded(
-          child: Wrap(
-            spacing: 8,
-            children: [
-              ChoiceChip(
-                label: const Text('是'),
-                selected: _buyBook == true,
-                onSelected: (_) => setState(() => _buyBook = true),
-              ),
-              ChoiceChip(
-                label: const Text('否'),
-                selected: _buyBook == false,
-                onSelected: (_) => setState(() => _buyBook = false),
-              ),
+          child: AppSegmentedControl<bool>(
+            segments: const [
+              ButtonSegment(value: true, label: Text('是')),
+              ButtonSegment(value: false, label: Text('否')),
             ],
+            selected: _buyBook == null ? const <bool>{} : {_buyBook!},
+            onSelectionChanged: (selection) =>
+                setState(() => _buyBook = selection.first),
           ),
         ),
         if (_buyBook == null)

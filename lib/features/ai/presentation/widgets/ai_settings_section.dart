@@ -10,6 +10,7 @@ import 'package:flutter/services.dart' show Clipboard;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/design/app_card.dart';
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/ai/data/ai_providers.dart';
 import 'package:smarter_jxufe/features/ai/data/ai_settings_store.dart';
@@ -517,19 +518,17 @@ class _ProfileEditorState extends ConsumerState<_ProfileEditor> {
             const SizedBox(height: 14),
             Text('供应商', style: _labelStyle(scheme)),
             const SizedBox(height: 6),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
+            AppSegmentedControl<String>(
+              segments: [
                 for (final p in aiPresets)
-                  ChoiceChip(
-                    label: Text(p.name),
-                    selected: _draft.presetId == p.id,
-                    onSelected: (_) => _applyPreset(p),
-                    labelStyle: const TextStyle(fontSize: 12.5),
-                    visualDensity: VisualDensity.compact,
-                  ),
+                  ButtonSegment(value: p.id, label: Text(p.name)),
               ],
+              selected: {_draft.presetId},
+              onSelectionChanged: (selection) {
+                final selectedId = selection.single;
+                _applyPreset(aiPresets.firstWhere((p) => p.id == selectedId));
+              },
+              axis: aiPresets.length > 6 ? Axis.vertical : Axis.horizontal,
             ),
             if (preset.note.isNotEmpty) ...[
               const SizedBox(height: 6),

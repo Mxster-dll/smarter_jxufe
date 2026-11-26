@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/features/tice/domain/tice_standard.dart';
 import 'package:smarter_jxufe/features/tice/presentation/tice_standard_original_screen.dart';
 import 'package:smarter_jxufe/features/tice/presentation/tice_standard_sheet.dart';
@@ -108,7 +109,7 @@ void main() {
       await tester.tap(find.byKey(const Key('ticeOriginalOpenStandardTable')));
       await tester.pumpAndSettle();
       expect(find.byType(TiceStandardScreen), findsOneWidget);
-      final switcher = tester.widget<SegmentedButton<TiceSex>>(
+      final switcher = tester.widget<AppSegmentedControl<TiceSex>>(
         find.byKey(const Key('ticeStandardSexSwitch')),
       );
       expect(switcher.selected, {TiceSex.female});

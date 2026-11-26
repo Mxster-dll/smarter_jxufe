@@ -7,6 +7,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_semester.dart';
@@ -81,6 +82,11 @@ class AwardRangeCard extends StatelessWidget {
       for (final preset in AwardRangePreset.values)
         preset: awardRangeOfPreset(preset, now: now, terms: terms),
     };
+    final matchingPresets = {
+      for (final preset in AwardRangePreset.values)
+        if (presetRanges[preset]?.label == current?.label) preset,
+    };
+    final selectedPreset = matchingPresets.firstOrNull;
 
     return KeyedSubtree(
       key: const Key('awardRangeCard'),
@@ -132,20 +138,21 @@ class AwardRangeCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                for (final preset in AwardRangePreset.values)
-                  ChoiceChip(
-                    key: preset.key,
-                    label: Text(preset.label),
-                    selected:
-                        presetRanges[preset]?.label == current?.label,
-                    onSelected: (_) => onChanged(presetRanges[preset]),
-                  ),
-              ],
-            ),
+            AppSegmentedControl<AwardRangePreset>(
+                segments: [
+                  for (final preset in AwardRangePreset.values)
+                    ButtonSegment(
+                      value: preset,
+                      label: Text(preset.label, key: preset.key),
+                    ),
+                ],
+                selected: {if (selectedPreset != null) selectedPreset},
+                axis: AwardRangePreset.values.length > 6
+                    ? Axis.vertical
+                    : Axis.horizontal,
+                onSelectionChanged: (selection) =>
+                    onChanged(presetRanges[selection.single]),
+              ),
             const SizedBox(height: 10),
             Text(
               current == null
@@ -185,23 +192,23 @@ class AwardRangeCard extends StatelessWidget {
               const SizedBox(height: 10),
               Divider(height: 1, color: AppColors.hairline(context)),
               const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  ChoiceChip(
-                    key: const Key('awardTeamBasis-perPerson'),
-                    label: const Text('按人均（你个人到手）'),
-                    selected: outcome.divideTeamSize,
-                    onSelected: (_) => onDivideTeamSizeChanged(true),
+              AppSegmentedControl<bool>(
+                segments: const [
+                  ButtonSegment(
+                    value: true,
+                    label: Text(
+                      '按人均（你个人到手）',
+                      key: Key('awardTeamBasis-perPerson'),
+                    ),
                   ),
-                  ChoiceChip(
-                    key: const Key('awardTeamBasis-teamTotal'),
-                    label: const Text('按团队全额'),
-                    selected: !outcome.divideTeamSize,
-                    onSelected: (_) => onDivideTeamSizeChanged(false),
+                  ButtonSegment(
+                    value: false,
+                    label: Text('按团队全额', key: Key('awardTeamBasis-teamTotal')),
                   ),
                 ],
+                selected: {outcome.divideTeamSize},
+                onSelectionChanged: (selection) =>
+                    onDivideTeamSizeChanged(selection.single),
               ),
               const SizedBox(height: 6),
               Text(

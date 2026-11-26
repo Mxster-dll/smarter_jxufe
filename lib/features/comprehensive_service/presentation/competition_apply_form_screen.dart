@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/status_palette.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/competition_image_picker.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/models/competition.dart';
@@ -275,7 +276,7 @@ class _CompetitionApplyFormScreenState
           ]),
           const SizedBox(height: 12),
           _card(theme, '类型', [
-            SegmentedButton<CompetitionType>(
+            AppSegmentedControl<CompetitionType>(
               segments: const [
                 ButtonSegment(
                   value: CompetitionType.individual,

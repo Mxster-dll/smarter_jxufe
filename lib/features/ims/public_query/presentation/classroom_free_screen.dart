@@ -22,6 +22,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
@@ -483,7 +484,7 @@ class _ClassroomFreeScreenState extends ConsumerState<ClassroomFreeScreen>
               accent: fp(context).publicQuery,
             ),
             const SizedBox(height: 10),
-            SegmentedButton<ClassroomFreeMode>(
+            AppSegmentedControl<ClassroomFreeMode>(
               segments: [
                 for (final m in ClassroomFreeMode.values)
                   ButtonSegment(
@@ -498,7 +499,6 @@ class _ClassroomFreeScreenState extends ConsumerState<ClassroomFreeScreen>
                   ),
               ],
               selected: {_mode},
-              showSelectedIcon: false,
               onSelectionChanged: (s) => setState(() => _mode = s.first),
             ),
             const SizedBox(height: 8),

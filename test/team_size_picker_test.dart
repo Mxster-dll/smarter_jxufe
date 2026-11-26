@@ -70,18 +70,25 @@ void main() {
     expect(seen, [10, 2]);
   });
 
-  testWidgets('选中的那一档高亮（ChoiceChip.selected）', (tester) async {
+  testWidgets('常用人数只有当前档位带有选中语义', (tester) async {
+    final semantics = tester.ensureSemantics();
     await pumpPicker(tester, initial: 3);
-    ChoiceChip chip(int n) =>
-        tester.widget<ChoiceChip>(find.byKey(Key('tQuick-$n')));
-    expect(chip(3).selected, isTrue);
-    expect(chip(2).selected, isFalse);
-    expect(chip(10).selected, isFalse);
+
+    bool? isSelected(int n) => tester
+        .getSemantics(find.bySemanticsLabel('$n'))
+        .flagsCollection
+        .isSelected
+        .toBoolOrNull();
+
+    expect(isSelected(3), isTrue);
+    expect(isSelected(2), isFalse);
+    expect(isSelected(10), isFalse);
 
     await tester.tap(find.byKey(const Key('tQuick-10')));
     await tester.pumpAndSettle();
-    expect(chip(10).selected, isTrue);
-    expect(chip(3).selected, isFalse);
+    expect(isSelected(10), isTrue);
+    expect(isSelected(3), isFalse);
+    semantics.dispose();
   });
 
   testWidgets('步进器照旧：+ / - 各走一格，到上界 / 下界即禁用', (tester) async {

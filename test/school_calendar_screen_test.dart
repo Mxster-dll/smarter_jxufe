@@ -177,7 +177,9 @@ void main() {
     await tester.pump();
 
     expect(find.byType(AcademicYearPicker), findsOneWidget);
-    expect(find.byType(ChoiceChip), findsNWidgets(3));
+    for (final label in ['一学期', '二学期', '二阶段']) {
+      expect(find.text(label).hitTestable(), findsOneWidget);
+    }
     expect(find.text('校历'), findsOneWidget);
     pending.complete(calendar);
   });

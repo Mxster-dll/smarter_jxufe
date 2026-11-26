@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/ims/public_query/data/providers/public_query_profile_provider.dart';
@@ -589,38 +590,34 @@ class _PublicQueryScreenState extends ConsumerState<PublicQueryScreen> {
             ),
             const SizedBox(height: 10),
             // 四个分段在 1280 宽下用全称会被裁剪 → 用短标签（值 = 完整标题在结果区展示）
-            SizedBox(
-              width: double.infinity,
-              child: SegmentedButton<PublicQueryKind>(
-                segments: [
-                  for (final k in PublicQueryKind.values)
-                    ButtonSegment(
-                      value: k,
-                      label: Text(
-                        k.shortTitle,
-                        style: const TextStyle(fontSize: 13),
-                      ),
+            AppSegmentedControl<PublicQueryKind>(
+              segments: [
+                for (final k in PublicQueryKind.values)
+                  ButtonSegment(
+                    value: k,
+                    label: Text(
+                      k.shortTitle,
+                      style: const TextStyle(fontSize: 13),
                     ),
-                ],
-                selected: {_kind},
-                showSelectedIcon: false,
-                onSelectionChanged: (values) {
-                  setState(() {
-                    _kind = values.first;
-                    _showAllResults = false;
-                    // 类别专属选择一律清空：`_department` 在班级课表是「学院」、
-                    // 在教师课表是「部门」，两套代码不可混用（留着必然查空）。
-                    _department = '';
-                    _major = '';
-                    _class = null;
-                    _teacher = null;
-                    _course = null;
-                    _roomEntry = null;
-                  });
-                  // 切回「班级 / 教室」时把账号默认值补回来（上面刚清空过专属选择）。
-                  _restoreAccountDefaults(values.first);
-                },
-              ),
+                  ),
+              ],
+              selected: {_kind},
+              onSelectionChanged: (values) {
+                setState(() {
+                  _kind = values.first;
+                  _showAllResults = false;
+                  // 类别专属选择一律清空：`_department` 在班级课表是「学院」、
+                  // 在教师课表是「部门」，两套代码不可混用（留着必然查空）。
+                  _department = '';
+                  _major = '';
+                  _class = null;
+                  _teacher = null;
+                  _course = null;
+                  _roomEntry = null;
+                });
+                // 切回「班级 / 教室」时把账号默认值补回来（上面刚清空过专属选择）。
+                _restoreAccountDefaults(values.first);
+              },
             ),
           ],
         ),

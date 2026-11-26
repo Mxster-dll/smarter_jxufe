@@ -11,6 +11,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/features/tice/domain/tice_overall.dart';
 import 'package:smarter_jxufe/features/tice/domain/tice_standard.dart';
 import 'package:smarter_jxufe/features/tice/presentation/tice_estimate_sheet.dart';
@@ -781,7 +782,10 @@ void main() {
       TiceItemKind kind,
       TiceSex sex,
     ) async {
-      final chip = find.widgetWithText(ChoiceChip, kind.labelFor(sex));
+      final chip = find.descendant(
+        of: find.byType(AppSegmentedControl<TiceItemKind>),
+        matching: find.text(kind.labelFor(sex)),
+      );
       await tester.ensureVisible(chip);
       await tester.tap(chip);
       await tester.pumpAndSettle();
@@ -930,7 +934,7 @@ void main() {
       );
       await tester.tap(find.text('open direct'));
       await tester.pumpAndSettle();
-      final switcher = tester.widget<SegmentedButton<TiceSex>>(
+      final switcher = tester.widget<AppSegmentedControl<TiceSex>>(
         find.byKey(const Key('ticeStandardSexSwitch')),
       );
       expect(switcher.selected, {TiceSex.female});

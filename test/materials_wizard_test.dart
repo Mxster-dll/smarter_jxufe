@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/features/ai/data/ai_settings_store.dart';
 import 'package:smarter_jxufe/features/materials/domain/material_award_bridge.dart';
@@ -151,14 +152,14 @@ void main() {
     expect(find.byType(DropdownButtonFormField<int>), findsNothing);
 
     // 点按钮即切换选中态。
-    final scheme = Theme.of(tester.element(find.text('省级'))).colorScheme;
     await tapVisible(tester, find.text('省级'));
-    final chip = tester.widget<Material>(
-      find
-          .ancestor(of: find.text('省级'), matching: find.byType(Material))
-          .first,
+    final control = tester.widget<AppSegmentedControl<int>>(
+      find.ancestor(
+        of: find.text('省级'),
+        matching: find.byType(AppSegmentedControl<int>),
+      ),
     );
-    expect(chip.color, scheme.primary);
+    expect(control.selected, {1});
   });
 
   testWidgets('日期改用三宫格选择器，保存后停留在竞赛选择页（可连续添加）', (tester) async {
@@ -554,13 +555,13 @@ void main() {
 
       expect(find.text('编辑证明材料'), findsOneWidget);
       // 备注里认出来的值**填进表单**（看得见、可手改），而不是悄悄生效。
-      final scheme = Theme.of(tester.element(find.text('团体赛'))).colorScheme;
-      final chip = tester.widget<Material>(
-        find
-            .ancestor(of: find.text('团体赛'), matching: find.byType(Material))
-            .first,
+      final control = tester.widget<AppSegmentedControl<int>>(
+        find.ancestor(
+          of: find.text('团体赛'),
+          matching: find.byType(AppSegmentedControl<int>),
+        ),
       );
-      expect(chip.color, scheme.primary, reason: '预填成团体赛');
+      expect(control.selected, {1}, reason: '预填成团体赛');
       expect(find.text('3 人'), findsOneWidget);
       expect(
         tester

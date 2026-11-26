@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../design/app_segmented_control.dart';
 import '../../../design/app_theme.dart';
 import '../../../design/feature_palette.dart';
 import '../domain/ge_deadline.dart';
@@ -501,32 +502,23 @@ class _GeDeadlineEditorState extends State<_GeDeadlineEditor> {
             ),
             const SizedBox(height: 14),
             const _FieldLabel('类型'),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
+            AppSegmentedControl<GeDeadlineKind>(
+              segments: [
                 for (final k in GeDeadlineKind.values)
-                  ChoiceChip(
-                    avatar: Icon(
+                  ButtonSegment(
+                    value: k,
+                    icon: Icon(
                       geDeadlineKindIcon(k),
-                      size: 16,
-                      // 选中态：前景画在类型强调色实心底上。深色下该色被提亮成亮底，
-                      // 写死白字会掉到 2.7–3.7:1 → 按底的亮度择字（浅色仍是白）。
                       color: _kind == k
-                          ? AppColors.onAccent(context, geDeadlineKindColor(context, k))
+                          ? null
                           : geDeadlineKindColor(context, k),
                     ),
                     label: Text(k.label),
-                    selected: _kind == k,
-                    selectedColor: geDeadlineKindColor(context, k),
-                    labelStyle: TextStyle(
-                      color: _kind == k
-                          ? AppColors.onAccent(context, geDeadlineKindColor(context, k))
-                          : null,
-                    ),
-                    onSelected: (_) => setState(() => _kind = k),
                   ),
               ],
+              selected: {_kind},
+              onSelectionChanged: (selection) =>
+                  setState(() => _kind = selection.single),
             ),
             const SizedBox(height: 14),
             const _FieldLabel('截止时间'),
@@ -551,16 +543,14 @@ class _GeDeadlineEditorState extends State<_GeDeadlineEditor> {
             ),
             const SizedBox(height: 14),
             const _FieldLabel('重复'),
-            Wrap(
-              spacing: 8,
-              children: [
+            AppSegmentedControl<GeDeadlineRepeat>(
+              segments: [
                 for (final r in GeDeadlineRepeat.values)
-                  ChoiceChip(
-                    label: Text(r.label),
-                    selected: _repeat == r,
-                    onSelected: (_) => setState(() => _repeat = r),
-                  ),
+                  ButtonSegment(value: r, label: Text(r.label)),
               ],
+              selected: {_repeat},
+              onSelectionChanged: (selection) =>
+                  setState(() => _repeat = selection.single),
             ),
             if (_repeat.isRepeating)
               Padding(

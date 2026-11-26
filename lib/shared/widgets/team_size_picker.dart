@@ -18,6 +18,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/shared/domain/team_size.dart';
 
@@ -51,6 +52,10 @@ class TeamSizePicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final muted = AppColors.textMuted(context);
+    final quickSizes = [
+      for (final n in kCommonTeamSizes)
+        if (n >= minSize && n <= kMaxTeamSize) n,
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -96,17 +101,18 @@ class TeamSizePicker extends StatelessWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text('常用人数', style: TextStyle(fontSize: 11.5, color: muted)),
-            for (final n in kCommonTeamSizes)
-              if (n >= minSize && n <= kMaxTeamSize)
-                // 选中的那一档高亮（点一下即落到它，省得连点 + 号）。
-                ChoiceChip(
-                  key: Key('${keyPrefix}Quick-$n'),
-                  label: Text('$n'),
-                  selected: value == n,
-                  visualDensity: VisualDensity.compact,
-                  labelStyle: const TextStyle(fontSize: 12),
-                  onSelected: (_) => onChanged(n),
-                ),
+            if (quickSizes.isNotEmpty)
+              AppSegmentedControl<int>(
+                segments: [
+                  for (final n in quickSizes)
+                    ButtonSegment(
+                      value: n,
+                      label: Text('$n', key: Key('${keyPrefix}Quick-$n')),
+                    ),
+                ],
+                selected: {if (quickSizes.contains(value)) value},
+                onSelectionChanged: (selection) => onChanged(selection.single),
+              )
           ],
         ),
       ],

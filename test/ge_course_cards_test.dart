@@ -21,6 +21,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/features/score_estimate/domain/ge_chaoxing_sync.dart';
 import 'package:smarter_jxufe/features/score_estimate/domain/ge_engine.dart';
 import 'package:smarter_jxufe/features/score_estimate/domain/ge_models.dart';
@@ -365,12 +366,20 @@ void main() {
       expect(find.text('类型'), findsOneWidget);
       for (final preset in gePartPresets) {
         expect(
-          find.widgetWithText(ChoiceChip, preset.label),
+          find.descendant(
+            of: find.byType(AppSegmentedControl<String>),
+            matching: find.text(preset.label),
+          ),
           findsOneWidget,
           reason: preset.label,
         );
       }
-      await tester.tap(find.widgetWithText(ChoiceChip, '作业'));
+      final homework = find.descendant(
+        of: find.byType(AppSegmentedControl<String>),
+        matching: find.text('作业'),
+      );
+      await tester.ensureVisible(homework);
+      await tester.tap(homework);
       await tester.pumpAndSettle();
       final nameField = tester.widget<TextField>(find.byType(TextField).first);
       expect(nameField.controller!.text, '作业');
@@ -378,11 +387,8 @@ void main() {
         tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
         isTrue,
       );
-      // 「直接分数」档被选中、满分 100。
-      final segment = tester.widget<SegmentedButton<GePartMode>>(
-        find.byType(SegmentedButton<GePartMode>),
-      );
-      expect(segment.selected, {GePartMode.score});
+      // 「直接分数」模式显示实际得分输入框、满分 100。
+      expect(find.widgetWithText(TextField, '实际得分'), findsOneWidget);
       expect(find.widgetWithText(TextField, '100'), findsOneWidget);
     });
 
@@ -402,7 +408,12 @@ void main() {
       );
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ChoiceChip, '作业'));
+      final homework = find.descendant(
+        of: find.byType(AppSegmentedControl<String>),
+        matching: find.text('作业'),
+      );
+      await tester.ensureVisible(homework);
+      await tester.tap(homework);
       await tester.pumpAndSettle();
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
@@ -433,7 +444,12 @@ void main() {
       );
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ChoiceChip, '考勤'));
+      final attendance = find.descendant(
+        of: find.byType(AppSegmentedControl<String>),
+        matching: find.text('考勤'),
+      );
+      await tester.ensureVisible(attendance);
+      await tester.tap(attendance);
       await tester.pumpAndSettle();
       expect(
         tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,

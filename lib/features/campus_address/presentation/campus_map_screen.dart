@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/design/app_card.dart';
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/campus_address/data/my_campus_prefs.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
@@ -88,7 +89,7 @@ class _CampusMapScreenState extends ConsumerState<CampusMapScreen> {
   Widget _modeSwitcher() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
-      child: SegmentedButton<bool>(
+      child: AppSegmentedControl<bool>(
         key: const Key('campusMapModeSwitch'),
         segments: const [
           ButtonSegment(
@@ -103,11 +104,6 @@ class _CampusMapScreenState extends ConsumerState<CampusMapScreen> {
           ),
         ],
         selected: {_official},
-        showSelectedIcon: false,
-        style: const ButtonStyle(
-          visualDensity: VisualDensity.compact,
-          textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 13)),
-        ),
         onSelectionChanged: (s) => setState(() => _official = s.first),
       ),
     );

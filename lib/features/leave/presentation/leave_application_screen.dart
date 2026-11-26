@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/features/leave/data/datasources/leave_application_remote_datasource.dart';
 import 'package:smarter_jxufe/features/leave/data/leave_application_draft_store.dart';
@@ -211,24 +212,17 @@ class _LeaveApplicationScreenState
                 children: [
                   Text('请假信息', style: Theme.of(context).textTheme.titleSmall),
                   const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      for (
-                        var index = 0;
-                        index < LeaveApplicationType.values.length;
-                        index++
-                      ) ...[
-                        if (index > 0) const SizedBox(width: 6),
-                        Expanded(
-                          child: SizedBox(
-                            height: 46,
-                            child: _typeButton(
-                              LeaveApplicationType.values[index],
-                            ),
-                          ),
-                        ),
+                  SizedBox(
+                    width: double.infinity,
+                    child: AppSegmentedControl<LeaveApplicationType>(
+                      segments: [
+                        for (final type in LeaveApplicationType.values)
+                          _typeSegment(type),
                       ],
-                    ],
+                      selected: {_type},
+                      onSelectionChanged: (selected) =>
+                          setState(() => _type = selected.single),
+                    ),
                   ),
                   const SizedBox(height: 16),
                   if (_type == LeaveApplicationType.classLeave) ...[
@@ -336,44 +330,30 @@ class _LeaveApplicationScreenState
     );
   }
 
-  Widget _typeButton(LeaveApplicationType type) {
-    final selected = _type == type;
+  ButtonSegment<LeaveApplicationType> _typeSegment(LeaveApplicationType type) {
     final icon = switch (type) {
       LeaveApplicationType.personal => Icons.event_busy_outlined,
       LeaveApplicationType.sick => Icons.medical_information_outlined,
       LeaveApplicationType.classLeave => Icons.school_outlined,
       LeaveApplicationType.epidemicArea => Icons.location_off_outlined,
     };
-    final child = FittedBox(
-      fit: BoxFit.scaleDown,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 16),
-          const SizedBox(width: 4),
-          Text(type.label, style: const TextStyle(fontSize: 12)),
-        ],
-      ),
-    );
-    final style = ButtonStyle(
-      padding: const WidgetStatePropertyAll(
-        EdgeInsets.symmetric(horizontal: 4),
-      ),
-      visualDensity: VisualDensity.compact,
-    );
-    if (selected) {
-      return FilledButton(
+    return ButtonSegment<LeaveApplicationType>(
+      value: type,
+      label: Builder(
         key: Key('leaveType${type.name}'),
-        style: style,
-        onPressed: () => setState(() => _type = type),
-        child: child,
-      );
-    }
-    return OutlinedButton(
-      key: Key('leaveType${type.name}'),
-      style: style,
-      onPressed: () => setState(() => _type = type),
-      child: child,
+        builder: (context) => Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 16,
+              color: DefaultTextStyle.of(context).style.color,
+            ),
+            const SizedBox(height: 4),
+            Text(type.label, style: const TextStyle(fontSize: 12)),
+          ],
+        ),
+      ),
     );
   }
 

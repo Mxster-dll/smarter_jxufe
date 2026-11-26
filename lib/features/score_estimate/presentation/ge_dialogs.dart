@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../design/app_segmented_control.dart';
 import '../../../design/feature_palette.dart';
 import '../domain/ge_chaoxing_sync.dart';
 import '../domain/ge_models.dart';
@@ -486,22 +487,29 @@ Future<GePartOutcome?> showGePartDialog(
                       ),
                     ),
                     const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
+                    AppSegmentedControl<String>(
+                      axis: Axis.vertical,
+                      emptySelectionAllowed: true,
+                      segments: [
                         for (final p in gePartPresets)
-                          ChoiceChip(
-                            label: Text(
-                              p.label,
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                            visualDensity: VisualDensity.compact,
-                            selected: presetLabel == p.label,
-                            onSelected: (_) =>
-                                setState(() => applyPreset(p)),
+                          ButtonSegment<String>(
+                            value: p.label,
+                            label: Text(p.label),
                           ),
                       ],
+                      selected: {
+                        if (presetLabel != null) presetLabel!,
+                      },
+                      onSelectionChanged: (selection) {
+                        final label = selection.isEmpty
+                            ? presetLabel
+                            : selection.single;
+                        if (label == null) return;
+                        final preset = gePartPresets.firstWhere(
+                          (p) => p.label == label,
+                        );
+                        setState(() => applyPreset(preset));
+                      },
                     ),
                     const SizedBox(height: 12),
                   ],
@@ -520,7 +528,7 @@ Future<GePartOutcome?> showGePartDialog(
                   const SizedBox(height: 8),
                   SizedBox(
                     width: double.infinity,
-                    child: SegmentedButton<GePartMode>(
+                    child: AppSegmentedControl<GePartMode>(
                       segments: const [
                         ButtonSegment(value: GePartMode.up, label: Text('正计数')),
                         ButtonSegment(
@@ -533,7 +541,6 @@ Future<GePartOutcome?> showGePartDialog(
                         ),
                       ],
                       selected: {mode},
-                      showSelectedIcon: false,
                       onSelectionChanged: (s) =>
                           setState(() => applyMode(s.first)),
                     ),

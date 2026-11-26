@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/datasources/course_selection_remote_datasource.dart';
@@ -55,13 +56,12 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(24, 16, 24, 72),
         children: [
-          SegmentedButton<bool>(
+          AppSegmentedControl<bool>(
             segments: const [
               ButtonSegment(value: false, label: Text('本学期')),
               ButtonSegment(value: true, label: Text('入学以来')),
             ],
             selected: {_history},
-            showSelectedIcon: false,
             onSelectionChanged: (values) =>
                 setState(() => _history = values.first),
           ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/network_service/data/providers/network_service_providers.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
@@ -203,29 +204,39 @@ class _NetworkRecordsScreenState extends ConsumerState<NetworkRecordsScreen>
       ('今年', NetworkUsageQuery.yearOf(now.year)),
       ('去年', NetworkUsageQuery.yearOf(now.year - 1)),
     ];
-    return Row(
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        Icon(
-          Icons.date_range_outlined,
-          size: 16,
-          color: scheme.onSurfaceVariant,
-        ),
-        const SizedBox(width: 6),
-        Text(
-          '${networkFormatDate(_usageRange.from)} ~ ${networkFormatDate(_usageRange.to)}',
-          style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
-        ),
-        const Spacer(),
-        for (final preset in presets)
-          Padding(
-            padding: const EdgeInsets.only(left: 6),
-            child: ChoiceChip(
-              label: Text(preset.$1, style: const TextStyle(fontSize: 12)),
-              selected: _usageRange == preset.$2,
-              visualDensity: VisualDensity.compact,
-              onSelected: (_) => setState(() => _usageRange = preset.$2),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.date_range_outlined,
+              size: 16,
+              color: scheme.onSurfaceVariant,
             ),
-          ),
+            const SizedBox(width: 6),
+            Text(
+              '${networkFormatDate(_usageRange.from)} ~ ${networkFormatDate(_usageRange.to)}',
+              style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
+            ),
+          ],
+        ),
+        AppSegmentedControl<NetworkUsageQuery>(
+          segments: [
+            for (final preset in presets)
+              ButtonSegment(value: preset.$2, label: Text(preset.$1)),
+          ],
+          selected: {
+            for (final preset in presets)
+              if (_usageRange == preset.$2) preset.$2,
+          },
+          onSelectionChanged: (selection) =>
+              setState(() => _usageRange = selection.single),
+        ),
       ],
     );
   }
@@ -234,7 +245,8 @@ class _NetworkRecordsScreenState extends ConsumerState<NetworkRecordsScreen>
 
   Widget _billsTab() {
     final async = ref.watch(networkMonthBillsProvider(_year));
-    final years = [for (var i = 0; i < 6; i++) DateTime.now().year - i];
+    final currentYear = DateTime.now().year;
+    final years = [for (var i = 0; i < 4; i++) currentYear - i];
     return RefreshIndicator(
       onRefresh: () async {
         ref.invalidate(networkMonthBillsProvider);
@@ -244,32 +256,39 @@ class _NetworkRecordsScreenState extends ConsumerState<NetworkRecordsScreen>
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Icon(
-                Icons.calendar_month_outlined,
-                size: 16,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                '账单年份',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const Spacer(),
-              for (final year in years.take(4))
-                Padding(
-                  padding: const EdgeInsets.only(left: 6),
-                  child: ChoiceChip(
-                    label: Text('$year', style: const TextStyle(fontSize: 12)),
-                    selected: _year == year,
-                    visualDensity: VisualDensity.compact,
-                    onSelected: (_) => setState(() => _year = year),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.calendar_month_outlined,
+                    size: 16,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
-                ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '账单年份',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+              AppSegmentedControl<int>(
+                segments: [
+                  for (final year in years)
+                    ButtonSegment(value: year, label: Text('$year')),
+                ],
+                selected: {if (years.contains(_year)) _year},
+                onSelectionChanged: (selection) =>
+                    setState(() => _year = selection.single),
+              ),
             ],
           ),
           const SizedBox(height: 12),

@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/features/aa/domain/aa_models.dart';
 
 /// 打开开销编辑弹层；保存返回新开销，取消 / 点背景返回 null。
@@ -201,26 +202,25 @@ class _AaExpenseSheetState extends State<AaExpenseSheet> {
             const SizedBox(height: 14),
             _label(context, '谁垫付的'),
             const SizedBox(height: 6),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                for (final m in widget.members)
-                  _withDetail(
-                    m,
-                    ChoiceChip(
-                      key: Key('aaPayer-${m.id}'),
+            if (widget.members.isNotEmpty)
+              AppSegmentedControl<String>(
+                axis: widget.members.length > 6 ? Axis.vertical : Axis.horizontal,
+                segments: [
+                  for (final m in widget.members)
+                    ButtonSegment(
+                      value: m.id,
                       label: Text(
                         m.name,
-                        style: const TextStyle(fontSize: 12.5),
+                        key: Key('aaPayer-${m.id}'),
+                        maxLines: 3,
                       ),
-                      selected: _payerId == m.id,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (_) => setState(() => _payerId = m.id),
+                      tooltip: m.detail.isEmpty ? null : m.detail,
                     ),
-                  ),
-              ],
-            ),
+                ],
+                selected: {_payerId},
+                onSelectionChanged: (selection) =>
+                    setState(() => _payerId = selection.single),
+              ),
             const SizedBox(height: 14),
             Row(
               children: [

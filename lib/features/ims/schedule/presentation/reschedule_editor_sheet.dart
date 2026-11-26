@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/providers/reschedule_providers.dart';
@@ -436,7 +437,7 @@ class _RescheduleEditorSheetState extends State<_RescheduleEditorSheet> {
               const SizedBox(height: 14),
               _sectionLabel('怎么调', scheme),
               const SizedBox(height: 6),
-              SegmentedButton<RescheduleKind>(
+              AppSegmentedControl<RescheduleKind>(
                 segments: const [
                   ButtonSegment(
                     value: RescheduleKind.move,
@@ -455,14 +456,13 @@ class _RescheduleEditorSheetState extends State<_RescheduleEditorSheet> {
                   ),
                 ],
                 selected: {_kind},
-                showSelectedIcon: false,
                 onSelectionChanged: (s) => setState(() => _kind = s.first),
               ),
 
               const SizedBox(height: 14),
               _sectionLabel('生效范围', scheme),
               const SizedBox(height: 6),
-              SegmentedButton<RescheduleScope>(
+              AppSegmentedControl<RescheduleScope>(
                 segments: const [
                   ButtonSegment(
                     value: RescheduleScope.once,
@@ -474,7 +474,6 @@ class _RescheduleEditorSheetState extends State<_RescheduleEditorSheet> {
                   ),
                 ],
                 selected: {_scope},
-                showSelectedIcon: false,
                 onSelectionChanged: (s) => setState(() => _scope = s.first),
               ),
               const SizedBox(height: 8),
@@ -484,18 +483,18 @@ class _RescheduleEditorSheetState extends State<_RescheduleEditorSheet> {
                 const SizedBox(height: 14),
                 _sectionLabel('调整到', scheme),
                 const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final d in DayOfWeek.values)
-                      ChoiceChip(
-                        label: Text(d.displayName),
-                        selected: _targetDay == d,
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (_) => setState(() => _targetDay = d),
+                AppSegmentedControl<DayOfWeek>(
+                  axis: Axis.vertical,
+                  segments: [
+                    for (final day in DayOfWeek.values)
+                      ButtonSegment(
+                        value: day,
+                        label: Text(day.displayName),
                       ),
                   ],
+                  selected: {_targetDay},
+                  onSelectionChanged: (selection) =>
+                      setState(() => _targetDay = selection.single),
                 ),
                 const SizedBox(height: 10),
                 Row(

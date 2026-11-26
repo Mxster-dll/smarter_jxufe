@@ -10,6 +10,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/shared/domain/team_size.dart';
@@ -299,18 +300,19 @@ class _AwardRecordSheetState extends State<_AwardRecordSheet> {
               ),
             const SizedBox(height: 14),
             const AwardFieldLabel('竞赛类别（办法第七条）'),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
+            AppSegmentedControl<CompetitionClass>(
+              segments: [
                 for (final klass in CompetitionClass.values)
-                  ChoiceChip(
-                    key: Key('awardClassChip-${klass.name}'),
-                    label: Text(klass.label),
-                    selected: _klass == klass,
-                    onSelected: (_) => _selectClass(klass),
+                  ButtonSegment(
+                    value: klass,
+                    label: Text(
+                      klass.label,
+                      key: Key('awardClassChip-${klass.name}'),
+                    ),
                   ),
               ],
+              selected: {_klass},
+              onSelectionChanged: (selection) => _selectClass(selection.single),
             ),
             if (!_klass.rewardsStudents)
               Padding(
@@ -369,18 +371,23 @@ class _AwardRecordSheetState extends State<_AwardRecordSheet> {
                 ),
               )
             else
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: [
+              AppSegmentedControl<String>(
+                segments: [
                   for (final tier in tiers)
-                    ChoiceChip(
-                      key: Key('awardTierChip-$tier'),
-                      label: Text(tier),
-                      selected: _tier == tier,
-                      onSelected: (_) => setState(() => _tier = tier),
+                    ButtonSegment(
+                      value: tier,
+                      label: Text(
+                        tier,
+                        key: Key('awardTierChip-$tier'),
+                        maxLines: 3,
+                      ),
+                      tooltip: tier,
                     ),
                 ],
+                selected: {if (tiers.contains(_tier)) _tier},
+                axis: tiers.length > 6 ? Axis.vertical : Axis.horizontal,
+                onSelectionChanged: (selection) =>
+                    setState(() => _tier = selection.single),
               ),
             if (specialEligible) ...[
               const SizedBox(height: 4),
@@ -404,17 +411,20 @@ class _AwardRecordSheetState extends State<_AwardRecordSheet> {
             ],
             const SizedBox(height: 10),
             const AwardFieldLabel('赛别（办法第八条）'),
-            Wrap(
-              spacing: 8,
-              children: [
+            AppSegmentedControl<AwardScope>(
+              segments: [
                 for (final scope in AwardScope.values)
-                  ChoiceChip(
-                    key: Key('awardScopeChip-${scope.name}'),
-                    label: Text(scope.label),
-                    selected: _scope == scope,
-                    onSelected: (_) => setState(() => _scope = scope),
+                  ButtonSegment(
+                    value: scope,
+                    label: Text(
+                      scope.label,
+                      key: Key('awardScopeChip-${scope.name}'),
+                    ),
                   ),
               ],
+              selected: {_scope},
+              onSelectionChanged: (selection) =>
+                  setState(() => _scope = selection.single),
             ),
             const SizedBox(height: 14),
             // 团体赛（用户 2026-10-11 拍板）：两个值**一律手填**、不自动识别。
@@ -511,18 +521,25 @@ class _AwardRecordSheetState extends State<_AwardRecordSheet> {
             ),
             const SizedBox(height: 12),
             const AwardFieldLabel('折减口径（办法第九条注）'),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
+            AppSegmentedControl<AwardAdjustment>(
+              segments: [
                 for (final a in AwardAdjustment.values)
-                  ChoiceChip(
-                    key: Key('awardAdjustmentChip-${a.name}'),
-                    label: Text(a.label),
-                    selected: _adjustment == a,
-                    onSelected: (_) => setState(() => _adjustment = a),
+                  ButtonSegment(
+                    value: a,
+                    tooltip: a.label,
+                    label: Text(
+                      a.label,
+                      key: Key('awardAdjustmentChip-${a.name}'),
+                      maxLines: 3,
+                    ),
                   ),
               ],
+              selected: {_adjustment},
+              axis: AwardAdjustment.values.length > 6
+                  ? Axis.vertical
+                  : Axis.horizontal,
+              onSelectionChanged: (selection) =>
+                  setState(() => _adjustment = selection.single),
             ),
             const SizedBox(height: 12),
             TextField(
