@@ -41,6 +41,9 @@ const String kServiceSettings = 'settings';
 /// IMS 教务（平台选择器「教学信息服务」的落点）。
 const String kServiceIms = 'ims';
 
+/// 培养方案内的独立报表页（不占用首页服务入口）。
+const String kServiceTeachingPlan = 'teachingPlan';
+
 /// 综合管理服务平台（平台选择器「综合管理服务平台」的落点）。
 const String kServiceComprehensive = 'comprehensive';
 

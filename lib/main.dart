@@ -34,6 +34,7 @@ import 'package:smarter_jxufe/features/home/presentation/overview_pane.dart';
 import 'package:smarter_jxufe/features/ims/menu/domain/ims_tab.dart';
 import 'package:smarter_jxufe/features/ims/splash/presentation/ims_splash_screen.dart';
 import 'package:smarter_jxufe/features/ims/student_info/presentation/student_info_screen.dart';
+import 'package:smarter_jxufe/features/ims/teaching_plan/presentation/teaching_plan_screen.dart';
 import 'package:smarter_jxufe/features/home_widget/data/home_widget_background.dart';
 import 'package:smarter_jxufe/features/home_widget/presentation/home_widget_launcher.dart';
 import 'package:smarter_jxufe/features/materials/presentation/materials_screen.dart';
@@ -121,6 +122,11 @@ void _installServiceScreens() {
     label: '设置',
   );
   registerServiceScreen(kServiceIms, () => const ImsSplashScreen(), label: '教学信息服务');
+  registerServiceScreen(
+    kServiceTeachingPlan,
+    () => const TeachingPlanScreen(),
+    label: '教学计划',
+  );
   registerServiceScreen(
     kServiceComprehensive,
     () => const ComprehensiveServiceHomeScreen(),

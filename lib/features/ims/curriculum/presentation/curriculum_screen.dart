@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/navigation/page_auto_refresh.dart';
+import 'package:smarter_jxufe/core/navigation/service_nav.dart';
+import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/breakpoints.dart';
 import 'package:smarter_jxufe/design/fluent/fluent.dart';
 import 'package:smarter_jxufe/features/ims/course/data/models/course.dart';
@@ -89,14 +91,33 @@ class _CurriculumScreenState extends ConsumerState<CurriculumScreen> {
 
     final body = FluentPageBackground(
       maxContentWidth: 1000,
-      child: asyncState.when(
-        loading: () => const FluentLoading(message: '正在读取培养方案…'),
-        error: (error, _) => _ErrorView(
-          title: '培养方案读取失败',
-          message: '$error',
-          onRetry: () => ref.invalidate(curriculumViewModelProvider),
-        ),
-        data: (state) => _buildContent(context, state, viewModel),
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+            child: AppCard(
+              margin: EdgeInsets.zero,
+              child: ListTile(
+                leading: const Icon(Icons.table_chart_outlined),
+                title: const Text('教学计划'),
+                subtitle: const Text('查看教学进度计划表'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => openServiceScreen(context, kServiceTeachingPlan),
+              ),
+            ),
+          ),
+          Expanded(
+            child: asyncState.when(
+              loading: () => const FluentLoading(message: '正在读取培养方案…'),
+              error: (error, _) => _ErrorView(
+                title: '培养方案读取失败',
+                message: '$error',
+                onRetry: () => ref.invalidate(curriculumViewModelProvider),
+              ),
+              data: (state) => _buildContent(context, state, viewModel),
+            ),
+          ),
+        ],
       ),
     );
 
@@ -220,7 +241,7 @@ class _CurriculumScreenState extends ConsumerState<CurriculumScreen> {
               if (courses.isEmpty)
                 const FluentInfoBar(
                   message: '这个专业的培养方案里没有课程条目 —— '
-                      '可能是教务还没下发这一版教学计划表，或者它只有实践环节。',
+                      '可能是教务还没下发这一版理论课程表，或者它只有实践环节。',
                 )
               else if (browse.isEmpty)
                 FluentInfoBar(
@@ -313,7 +334,7 @@ class _TermNotice extends StatelessWidget {
         child: FluentInfoBar(
           severity: FluentInfoSeverity.warning,
           title: '开课学期没取到',
-          message: '${state.semestersError}（这一列来自教务教学计划表，需要教务会话）。'
+          message: '${state.semestersError}（这一列来自教务理论课程表，需要教务会话）。'
               '下面先把它们归到「未排定」里。',
           action: FluentButton(label: '重试', onPressed: onRetry),
         ),
@@ -323,7 +344,7 @@ class _TermNotice extends StatelessWidget {
       return const Padding(
         padding: EdgeInsets.only(bottom: FluentSpacing.lg),
         child: FluentInfoBar(
-          message: '教务这一版教学计划表的「学年学期」列是空的 —— '
+          message: '教务这一版理论课程表的「学年学期」列是空的 —— '
               '这些课还没排定开课学期，所以都归在「未排定」里。',
         ),
       );
@@ -349,7 +370,7 @@ class _SourceFootnote extends StatelessWidget {
     final p = fluent(context);
     final practiceCredits = practice?.totalCredits ?? 0;
     final lines = <String>[
-      '数据来源：教务「培养方案 → 查看教学计划表」（理论课程）与「实践环节」两张表；'
+      '数据来源：教务「培养方案」下的「理论课程」与「实践环节」两张表；'
           '开课学期取自理论课程表的「学年学期」列。',
       '学分合计：理论课程 ${crCreditText(summary.totalCredits)} 学分'
           '${practice == null ? '' : ' + 实践环节 ${crCreditText(practiceCredits)} 学分'}'

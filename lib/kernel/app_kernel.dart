@@ -61,6 +61,7 @@ import 'package:smarter_jxufe/features/ims/curriculum/data/datasources/curriculu
 import 'package:smarter_jxufe/features/ims/curriculum/data/datasources/curriculum_remote_datasource.dart';
 import 'package:smarter_jxufe/features/ims/curriculum/data/datasources/curriculum_terms_local_datasource.dart';
 import 'package:smarter_jxufe/features/ims/curriculum/domain/curriculum.dart';
+import 'package:smarter_jxufe/features/ims/teaching_plan/data/teaching_plan_repository.dart';
 import 'package:smarter_jxufe/features/ims/grades/data/anti_corruption/grades_html_parser.dart';
 import 'package:smarter_jxufe/features/ims/grades/data/anti_corruption/weighted_grade_html_parser.dart';
 import 'package:smarter_jxufe/features/ims/grades/data/datasources/grades_local_datasource.dart';
@@ -760,6 +761,10 @@ class AppKernel {
       );
     });
   }
+
+  /// 教学计划报表复用当前账号的教务会话，与培养方案课程清单独立。
+  Future<TeachingPlanRepository> teachingPlanRepository({String? account}) async =>
+      TeachingPlanRepository(await imsSession(account: account));
 
   /// 毕业学分仓库。装配口径 = `graduation_requirements_repository_provider.dart`。
   Future<GraduationRequirementsRepository> graduationRepository({

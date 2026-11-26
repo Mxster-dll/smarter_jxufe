@@ -113,7 +113,7 @@ class PageAutoRefresher with RouteAware, WidgetsBindingObserver {
 /// 原因：页面 `build` 里的 `ref.watch` 已经发起了第一次请求，此时再 `invalidate`
 /// 只会把同一个请求重发一遍（白耗流量、还多一次 loading 闪烁）。只有**已有缓存值**
 /// （再次进入页面 / 从子页面返回 / 回前台）才需要强制重取。
-void invalidateIfLoaded<T>(WidgetRef ref, FutureProvider<T> provider) {
+void invalidateIfLoaded<T>(WidgetRef ref, ProviderBase<AsyncValue<T>> provider) {
   final current = ref.read(provider);
   if (current.isLoading && !current.hasValue) return;
   ref.invalidate(provider);
