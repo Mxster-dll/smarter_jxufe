@@ -13,6 +13,7 @@ import 'package:smarter_jxufe/features/splash/presentation/home_startup_scope.da
 import 'package:smarter_jxufe/features/home/presentation/dashboard_metrics.dart';
 import 'package:smarter_jxufe/features/home/presentation/dashboard_today_courses.dart';
 import 'package:smarter_jxufe/features/home/data/providers/dashboard_providers.dart';
+import 'package:smarter_jxufe/features/home/data/providers/electricity_card_state.dart';
 import 'package:smarter_jxufe/features/home_widget/data/home_widget_sync.dart';
 import 'package:smarter_jxufe/features/ims/grades/data/providers/weighted_grade_repository_provider.dart';
 
@@ -31,7 +32,6 @@ Future<void> refreshDashboard(WidgetRef ref) async {
       _pendingStartup(startup, account) != null) {
     return;
   }
-  ref.invalidate(dashboardElectricityProvider);
   ref.invalidate(dashboardVolunteerHoursProvider);
   ref.invalidate(weightedGradeRankingProvider(1));
   ref.invalidate(dashboardTodayCoursesProvider);
@@ -42,6 +42,7 @@ Future<void> refreshDashboard(WidgetRef ref) async {
   await Future.wait<void>([
     if (account.isNotEmpty) ...[
       refreshNetFeeCard(ref),
+      refreshElectricityCard(ref),
       refreshNetworkUsageCard(ref),
     ],
     if (refreshWorks) ref.read(chaoxingControllerProvider.notifier).refresh(),
@@ -231,6 +232,7 @@ class _DashboardPanelState extends ConsumerState<DashboardPanel> {
       return;
     }
     unawaited(refreshNetFeeCard(ref));
+    unawaited(refreshElectricityCard(ref));
     unawaited(refreshNetworkUsageCard(ref));
   }
 

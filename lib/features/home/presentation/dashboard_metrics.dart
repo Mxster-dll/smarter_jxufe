@@ -35,6 +35,7 @@ import 'package:smarter_jxufe/features/comprehensive_service/presentation/volunt
 import 'package:smarter_jxufe/features/electricity/presentation/electricity_screen.dart';
 
 import 'package:smarter_jxufe/features/home/data/providers/dashboard_providers.dart';
+import 'package:smarter_jxufe/features/home/data/providers/electricity_card_state.dart';
 
 import 'package:smarter_jxufe/features/home/domain/grade_rank_badge.dart';
 
@@ -69,15 +70,14 @@ Widget dashboardMetrics(
 }) {
   final scheme = Theme.of(context).colorScheme;
   final f = fp(context);
-  final electricityAsync = startup == null
-      ? ref.watch(dashboardElectricityProvider) : null;
+  final electricityCard = startup == null
+      ? ref.watch(electricityCardStateProvider) : null;
   final volunteerAsync = startup == null
       ? ref.watch(dashboardVolunteerHoursProvider) : null;
   final gradeAsync = startup == null
       ? ref.watch(weightedGradeRankingProvider(1)) : null;
   final netFee = startup == null ? ref.watch(netFeeCardStateProvider) : null;
   final network = startup == null ? ref.watch(networkUsageCardStateProvider) : null;
-  final electricity = dashboardCardValue(electricityAsync);
   final volunteer = dashboardCardValue(volunteerAsync);
   final grade = dashboardCardValue(gradeAsync);
   final netBalance = netFee?.summary?.balance;
@@ -106,16 +106,24 @@ Widget dashboardMetrics(
                 icon: Icons.electrical_services,
                 color: f.electricity,
                 label: '电费余额',
-                refreshing: electricity != null && electricityAsync!.isLoading,
+                refreshing: electricityCard?.loading == true &&
+                    electricityCard?.balance != null,
                 onTap: () => dashboardPush(context, const ElectricityScreen()),
-                child: startupContent ?? _valueArea(
-                  scheme,
-                  loading: electricityAsync?.isLoading ?? false,
-                  error: electricityAsync?.error,
-                  value: electricity?.balance,
-                  unit: electricity?.unit ?? '',
-                  emptyText: '未绑定宿舍',
-                  valueKey: const Key('dash_electricity'),
+                child: startupContent ?? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _valueArea(
+                      scheme,
+                      loading: electricityCard!.loading,
+                      error: electricityCard.error,
+                      value: electricityCard.balance,
+                      unit: electricityCard.unit,
+                      emptyText: '未绑定宿舍',
+                      valueKey: const Key('dash_electricity'),
+                    ),
+                    _electricityStatus(context, electricityCard),
+                  ],
                 ),
               ),
             ),
@@ -582,6 +590,41 @@ Widget _netFeeStatus(BuildContext context, NetFeeCardState state) {
     child: updatedAt != null && updatedAt != message
         ? Tooltip(message: updatedAt, child: text)
         : text,
+  );
+}
+
+Widget _electricityStatus(BuildContext context, ElectricityCardState state) {
+  final message = state.statusText;
+  if (message == null) return const SizedBox.shrink();
+  final theme = Theme.of(context);
+  final attention = state.failed || state.balanceChangeText != null;
+  return Padding(
+    padding: const EdgeInsets.only(top: 6),
+    child: Semantics(
+      liveRegion: attention,
+      label: message,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (state.failed) ...[
+            Icon(Icons.cloud_off_outlined, size: 12, color: theme.colorScheme.onSurfaceVariant),
+            const SizedBox(width: 4),
+          ],
+          Flexible(
+            child: Text(
+              message,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontSize: 10.5,
+                height: 1.15,
+                color: attention ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
   );
 }
 

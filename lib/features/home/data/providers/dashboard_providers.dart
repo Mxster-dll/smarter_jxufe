@@ -88,10 +88,8 @@ String todayLabel(DateTime now) {
 }
 
 /// 电费：当前账号若有本地绑定记忆，取服务端实时余额；否则为 null（未绑定）。
-final dashboardElectricityProvider = FutureProvider<ElectricityBalance?>((
-  ref,
-) async {
-  final account = ref.watch(currentAccountProvider);
+final dashboardElectricityBindingProvider =
+    FutureProvider.autoDispose.family<RoomBindingRecord?, String>((ref, account) async {
   if (account.isEmpty) return null;
   final box = await ref.read(electricityBindingBoxProvider.future);
   final raw = box.get(account);
@@ -102,6 +100,16 @@ final dashboardElectricityProvider = FutureProvider<ElectricityBalance?>((
     decoded.map((k, v) => MapEntry(k.toString(), v)),
   );
   if (record.roomId <= 0) return null;
+  return record;
+});
+
+/// 保持远端数据入口单一；首页展示层另行负责快照与更新状态。
+final dashboardElectricityProvider = FutureProvider<ElectricityBalance?>((
+  ref,
+) async {
+  final account = ref.watch(currentAccountProvider);
+  final record = await ref.watch(dashboardElectricityBindingProvider(account).future);
+  if (record == null) return null;
   final dataSource = ref.watch(electricityRemoteDataSourceProvider);
   return dataSource.fetchBalance(username: account, roomId: record.roomId);
 });

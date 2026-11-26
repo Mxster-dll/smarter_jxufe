@@ -38,6 +38,7 @@ import 'package:smarter_jxufe/features/splash/presentation/home_startup_scope.da
 const _fixtureAccount = 'fixture-a';
 const _fixtureGuid = 'synthetic-layout-guid';
 const _fixtureNetworkCacheBox = 'networkUsageCardCache';
+const _fixtureElectricityCacheBox = 'electricityBalanceCardCache';
 
 /// 主页宫格视图的仪表盘版式（用户 2026-09-18 四轮裁定）：
 /// ① 去掉「数据一览」「全部服务」两个小标题；
@@ -52,6 +53,7 @@ void main() {
     Hive.init(hiveDir.path);
     // 非空账号 + GUID 会触发生产缓存读；先开好 box，避免首包 I/O 落进假异步区。
     await Hive.openBox<String>(_fixtureNetworkCacheBox);
+    await Hive.openBox<String>(_fixtureElectricityCacheBox);
   });
 
   tearDownAll(() {
@@ -417,6 +419,7 @@ void main() {
       ));
       loads.courses.complete(_courses);
       await _settleWithHive(tester);
+      expect(inside('dashElectricityCard', find.text('123.45')), findsOneWidget);
 
       final container = ProviderScope.containerOf(
         tester.element(find.byType(DashboardPanel)), listen: false,
@@ -427,10 +430,9 @@ void main() {
       container.invalidate(weightedGradeRankingProvider(1));
       container.invalidate(dashboardVolunteerHoursProvider);
       container.invalidate(dashboardTodayCoursesProvider);
-      await tester.pump();
-      await tester.pump();
+      await _settleWithHive(tester);
       for (final (card, value) in [
-        ('dashElectricityCard', '123.45'), ('dashNetFeeCard', '12.5'),
+        ('dashNetFeeCard', '12.5'),
         ('dashGradeCard', '87.65'), ('dashVolunteerCard', '24'),
       ]) {
         expect(inside(card, find.text(value)), findsOneWidget);
@@ -1181,6 +1183,18 @@ Widget _app(
       dashboardVolunteerHoursProvider.overrideWith(
         (ref) async => volunteerHoursStats(const [], xn: 2026),
       ),
+      dashboardElectricityBindingProvider.overrideWith(
+        (ref, account) async => const RoomBindingRecord(
+          campusId: 1,
+          buildingId: 2,
+          floorId: 3,
+          roomId: 4321,
+          campusName: '合成校区',
+          buildingName: '合成楼栋',
+          floorName: '合成楼层',
+          roomName: '合成房间',
+        ),
+      ),
       dashboardElectricityProvider.overrideWith((ref) async => null),
       currentAccountProvider.overrideWith((ref) => _fixtureAccount),
       // 离线 fixture 也保留非空合成 GUID，缓存身份与实际布局测试账号一致。
@@ -1299,6 +1313,18 @@ Widget _startupDashboard(
       homeStartupProvider.overrideWith(() => startup),
       currentAccountProvider.overrideWith((ref) => startup.account),
       platformGuidProvider.overrideWith((ref) => _fixtureGuid),
+      dashboardElectricityBindingProvider.overrideWith(
+        (ref, account) async => const RoomBindingRecord(
+          campusId: 1,
+          buildingId: 2,
+          floorId: 3,
+          roomId: 4321,
+          campusName: '合成校区',
+          buildingName: '合成楼栋',
+          floorName: '合成楼层',
+          roomName: '合成房间',
+        ),
+      ),
       netFeeCachedSummaryProvider.overrideWith((ref) async => null),
       dashboardElectricityProvider.overrideWith((ref) => loads.track('electricity', loads.electricity.future)),
       netFeeSummaryProvider.overrideWith((ref) => loads.track('netfee', loads.netFee.future)),

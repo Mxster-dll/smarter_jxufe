@@ -35,6 +35,9 @@ void main() {
         netFeeRemoteDataSourceProvider.overrideWithValue(remote),
         netFeeSummaryCacheProvider.overrideWithValue(cache),
         dashboardElectricityProvider.overrideWith((ref) async => null),
+        dashboardElectricityBindingProvider.overrideWith(
+          (ref, account) async => null,
+        ),
         dashboardVolunteerHoursProvider.overrideWith(
           (ref) async => volunteerHoursStats(const [], xn: 2026),
         ),
