@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/core/navigation/page_auto_refresh.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
+import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/design/section_title.dart';
 import 'package:smarter_jxufe/features/net_fee/data/datasources/net_fee_remote_datasource.dart';
 import 'package:smarter_jxufe/features/net_fee/data/providers/net_fee_providers.dart';
@@ -11,6 +12,7 @@ import 'package:smarter_jxufe/features/net_fee/domain/charge_document.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_models.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_recharge.dart';
 import 'package:smarter_jxufe/features/net_fee/presentation/charge_doc_screen.dart';
+import 'package:smarter_jxufe/features/net_fee/presentation/net_fee_card_state.dart';
 import 'package:smarter_jxufe/features/net_fee/presentation/net_fee_pay_screen.dart';
 import 'package:smarter_jxufe/features/net_fee/presentation/net_fee_recharge_sheet.dart';
 import 'package:smarter_jxufe/features/network_service/data/providers/network_service_providers.dart';
@@ -61,19 +63,18 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
   /// 首次进入 / 从子页面返回 / 回前台：两段一起刷新。
   void _refreshAll() {
     if (!mounted) return;
-    invalidateIfLoaded(ref, netFeeSummaryProvider);
+    _refresh();
     invalidateNetworkService(ref);
   }
 
-  Future<void> _refresh() async {
-    ref.invalidate(netFeeSummaryProvider);
-    await ref.read(netFeeSummaryProvider.future);
-  }
+  Future<void> _refresh() => refreshNetFeeCard(ref);
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final summaryAsync = ref.watch(netFeeSummaryProvider);
+    final card = ref.watch(netFeeCardStateProvider);
+    final refreshing = card.loading;
+    final summary = card.summary;
 
     return Scaffold(
       appBar: paneAppBar(
@@ -91,53 +92,52 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(24, 16, 24, 48),
           children: [
-            ...summaryAsync.when(
-              loading: () => const [
-                Padding(
-                  padding: EdgeInsets.symmetric(vertical: 48),
-                  child: Center(
-                    child: SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  ),
-                ),
-              ],
-              error: (e, _) => [
-                _errorCard(
-                  context,
-                  scheme,
-                  Icons.error_outline,
-                  '加载失败：${friendlyErrorText(e)}',
-                ),
-              ],
-              data: (summary) => [
-                _buildSourceRow(context, scheme, summary),
+            if (summary != null) ...[
+              _buildSourceRow(context, scheme, summary),
+              const SizedBox(height: 12),
+              _buildBalanceCard(context, scheme, summary, card),
+              if (!refreshing && summary.hasGuid && summary.liveError != null) ...[
                 const SizedBox(height: 12),
-                _buildBalanceCard(context, scheme, summary),
-                if (summary.hasGuid && summary.liveError != null) ...[
-                  const SizedBox(height: 12),
-                  _errorCard(
-                    context,
-                    scheme,
-                    Icons.cloud_off_outlined,
-                    '实时计费源不可用（${summary.liveError}），已自动回退门户概览余额。',
-                    light: true,
-                  ),
-                ],
-                if (!summary.hasGuid) ...[
-                  const SizedBox(height: 12),
-                  _buildGuidHint(context, scheme),
-                ],
-                if (summary.records.isNotEmpty) ...[
-                  const SizedBox(height: 22),
-                  _sectionTitle(context, '充值记录'),
-                  const SizedBox(height: 10),
-                  _buildRecordsCard(context, scheme, summary.records),
-                ],
+                AppRefreshIndicator(
+                  active: false,
+                  message: summary.source == NetFeeSource.portal
+                      ? '实时计费源不可用，当前显示门户概览余额。'
+                      : '实时计费源不可用。',
+                ),
               ],
-            ),
+              if (!summary.hasGuid) ...[
+                const SizedBox(height: 12),
+                _buildGuidHint(context, scheme),
+              ],
+              if (summary.records.isNotEmpty || (!refreshing && summary.recordsChanged)) ...[
+                const SizedBox(height: 22),
+                appSectionTitle(
+                  context,
+                  text: '充值记录',
+                  trailing: !refreshing && summary.recordsChanged
+                      ? Semantics(liveRegion: true, child: const Text('记录已更新'))
+                      : null,
+                ),
+                const SizedBox(height: 10),
+                if (summary.records.isNotEmpty)
+                  _buildRecordsCard(context, scheme, summary.records)
+                else
+                  const AppEmptyState(compact: true, message: '暂无充值记录'),
+              ],
+            ] else if (card.error case final error?)
+              _whiteCard(
+                context,
+                child: AppErrorState(
+                  compact: true,
+                  error: error,
+                  onRetry: _refresh,
+                ),
+              )
+            else
+              _whiteCard(
+                context,
+                child: const AppLoadingState(compact: true, message: '正在读取校园网余额…'),
+              ),
             const SizedBox(height: 24),
             // 充值问题答疑 / 网费充值须知（2026-10-11 加 · ⑦ 的 7.5）。
             // 内容 = 学校那两页公开静态页，**网络取回 + 我们自己的 UI 渲染**
@@ -200,8 +200,11 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
     BuildContext context,
     ColorScheme scheme,
     NetFeeSummary summary,
+    NetFeeCardState card,
   ) {
     final account = summary.username?.trim() ?? '';
+    final failure = card.failureText;
+    final updatedAt = card.updatedAtText;
     return _whiteCard(
       context,
       child: Padding(
@@ -266,15 +269,21 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
                 crossAxisAlignment: CrossAxisAlignment.baseline,
                 textBaseline: TextBaseline.alphabetic,
                 children: [
-                  Text(
-                    fmtYuan(summary.balance!),
+                  AnimatedSwitcher(
                     key: const Key('netfee_balance'),
-                    style: TextStyle(
-                      fontSize: 46,
-                      fontWeight: FontWeight.w700,
-                      height: 1.0,
-                      color: scheme.primary,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                    duration: MediaQuery.disableAnimationsOf(context) || !TickerMode.of(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 280),
+                    child: Text(
+                      fmtYuan(summary.balance!),
+                      key: ValueKey((summary.source, summary.balance)),
+                      style: TextStyle(
+                        fontSize: 46,
+                        fontWeight: FontWeight.w700,
+                        height: 1.0,
+                        color: scheme.primary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
                   const SizedBox(width: 6),
@@ -287,6 +296,49 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
                   ),
                 ],
               ),
+            if (card.balanceChangeText case final changeText?) ...[
+              const SizedBox(height: 8),
+              Semantics(
+                key: const Key('netfee_balance_change'),
+                liveRegion: true,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      card.balanceChange! > 0
+                          ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
+                      size: 15,
+                      color: scheme.primary,
+                    ),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        changeText,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: scheme.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (card.loading || failure != null) ...[
+              const SizedBox(height: 10),
+              AppRefreshIndicator(
+                active: card.loading,
+                message: failure ?? '正在更新…',
+              ),
+            ],
+            if (updatedAt != null) ...[
+              const SizedBox(height: 6),
+              Text(updatedAt,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  )),
+            ],
             const SizedBox(height: 14),
             Divider(height: 1, color: scheme.outlineVariant),
             const SizedBox(height: 12),
@@ -771,7 +823,6 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
       await savePlatformGuid(box, action.guid);
     }
     ref.invalidate(platformGuidProvider);
-    ref.invalidate(netFeeSummaryProvider);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -790,7 +841,7 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
 
   // ---------- 通用小块 ----------
 
-    Widget _sectionTitle(BuildContext context, String text) =>
+  Widget _sectionTitle(BuildContext context, String text) =>
       appSectionTitle(context, text: text);
 
   Widget _whiteCard(
@@ -808,49 +859,6 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
     );
   }
 
-  Widget _errorCard(
-    BuildContext context,
-    ColorScheme scheme,
-    IconData icon,
-    String message, {
-    bool light = false,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: light
-            ? scheme.surfaceContainerHighest.withValues(alpha: 0.5)
-            : AppColors.tint(context, scheme.error, 0.06),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: light
-              ? scheme.outlineVariant
-              : AppColors.tintBorder(context, scheme.error, 0.35),
-        ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            icon,
-            size: 18,
-            color: light ? scheme.onSurfaceVariant : scheme.error,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              message,
-              style: TextStyle(
-                fontSize: 12.5,
-                height: 1.5,
-                color: light ? scheme.onSurfaceVariant : scheme.error,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 // ---------- GUID 对话框动作 ----------

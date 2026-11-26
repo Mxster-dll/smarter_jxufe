@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/features/net_fee/data/providers/net_fee_providers.dart';
 import 'package:smarter_jxufe/features/network_service/data/datasources/network_service_remote_datasource.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
@@ -38,8 +39,11 @@ NetworkServiceRemoteDataSource _source(Ref ref) =>
 
 /// 账号概览（余额 / 套餐 / 状态 / 本周期用量 / 有效期）。
 final networkAccountProvider = FutureProvider<NetworkAccount>((ref) async {
+  // 切账号时，即使 GUID 尚未变动，也不能复用上一账号的请求结果。
+  ref.watch(currentAccountProvider);
+  final source = _source(ref);
   final guid = await requireNetworkServiceGuid(ref);
-  return _source(ref).fetchAccount(guid);
+  return source.fetchAccount(guid);
 });
 
 /// 在线会话（可强制下线）。

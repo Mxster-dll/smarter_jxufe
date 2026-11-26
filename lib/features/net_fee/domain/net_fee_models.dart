@@ -45,6 +45,16 @@ class NetFeeRecord {
     this.remark,
   });
 
+  Map<String, dynamic> toJson() => {
+    'pay_id': payId,
+    'business_type': businessType,
+    'fee_type': feeType,
+    'pay_money': payMoney,
+    'account': account,
+    'pay_time': paidAt.toIso8601String(),
+    'remark': remark,
+  };
+
   factory NetFeeRecord.fromJson(Map<String, dynamic> json) {
     return NetFeeRecord(
       payId: (json['pay_id'] is num)
@@ -62,20 +72,8 @@ class NetFeeRecord {
   }
 }
 
-DateTime _parsePaidAt(String raw) {
-  // 服务端格式：yyyy-MM-dd HH:mm:ss（本地时间）。
-  final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})')
-      .firstMatch(raw);
-  if (match == null) return DateTime.now();
-  return DateTime(
-    int.parse(match.group(1)!),
-    int.parse(match.group(2)!),
-    int.parse(match.group(3)!),
-    int.parse(match.group(4)!),
-    int.parse(match.group(5)!),
-    int.parse(match.group(6)!),
-  );
-}
+DateTime _parsePaidAt(String raw) =>
+    DateTime.tryParse(raw.replaceFirst(' ', 'T')) ?? DateTime.fromMillisecondsSinceEpoch(0);
 
 /// 网费双源汇总结果。
 class NetFeeSummary {
@@ -97,6 +95,24 @@ class NetFeeSummary {
   /// 配置了 GUID 但实时源拉取失败的原因（已自动回退门户）。
   final String? liveError;
 
+  /// Delta from the last successful balance for the same account and source.
+  final double? balanceChange;
+
+  /// Background refresh failure while [balance] still comes from the cache.
+  final String? refreshError;
+
+  /// Whether this summary is stale local data rather than a remote success.
+  final bool isCached;
+
+  /// Most recent successful fetch; never advanced by an offline fallback.
+  final DateTime? fetchedAt;
+
+  /// Opaque identity used to reject a previous value after a query switch.
+  final String? snapshotKey;
+
+  /// The displayed recharge history changed relative to the prior snapshot.
+  final bool recordsChanged;
+
   const NetFeeSummary({
     required this.source,
     required this.hasGuid,
@@ -104,7 +120,72 @@ class NetFeeSummary {
     this.username,
     this.records = const [],
     this.liveError,
+    this.balanceChange,
+    this.refreshError,
+    this.isCached = false,
+    this.fetchedAt,
+    this.snapshotKey,
+    this.recordsChanged = false,
   });
+
+  Map<String, dynamic> toJson() => {
+    'source': source.name,
+    'hasGuid': hasGuid,
+    'balance': balance,
+    'username': username,
+    'records': records.map((record) => record.toJson()).toList(),
+  };
+
+  factory NetFeeSummary.fromJson(Map<String, dynamic> json) {
+    final sourceName = json['source'];
+    final source = NetFeeSource.values.where((value) => value.name == sourceName);
+    final rawRecords = json['records'];
+    return NetFeeSummary(
+      source: source.isEmpty ? NetFeeSource.none : source.first,
+      hasGuid: json['hasGuid'] == true,
+      balance: (json['balance'] as num?)?.toDouble(),
+      username: json['username']?.toString(),
+      records: rawRecords is List
+          ? rawRecords
+                .whereType<Map>()
+                .map((record) => NetFeeRecord.fromJson(Map<String, dynamic>.from(record)))
+                .toList(growable: false)
+          : const [],
+      isCached: true,
+    );
+  }
+
+  NetFeeSummary copyWith({
+    NetFeeSource? source,
+    bool? hasGuid,
+    double? balance,
+    String? username,
+    List<NetFeeRecord>? records,
+    String? liveError,
+    double? balanceChange,
+    String? refreshError,
+    bool? isCached,
+    DateTime? fetchedAt,
+    String? snapshotKey,
+    bool? recordsChanged,
+    bool clearBalanceChange = false,
+    bool clearRefreshError = false,
+  }) => NetFeeSummary(
+    source: source ?? this.source,
+    hasGuid: hasGuid ?? this.hasGuid,
+    balance: balance ?? this.balance,
+    username: username ?? this.username,
+    records: records ?? this.records,
+    liveError: liveError ?? this.liveError,
+    balanceChange: clearBalanceChange
+        ? null
+        : balanceChange ?? this.balanceChange,
+    refreshError: clearRefreshError ? null : refreshError ?? this.refreshError,
+    isCached: isCached ?? this.isCached,
+    fetchedAt: fetchedAt ?? this.fetchedAt,
+    snapshotKey: snapshotKey ?? this.snapshotKey,
+    recordsChanged: recordsChanged ?? this.recordsChanged,
+  );
 }
 
 /// 金额展示：整数不带小数位（50 → '50'），小数保留最短形式（12.5 → '12.5'）。
