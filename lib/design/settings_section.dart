@@ -47,7 +47,8 @@ enum SettingsSection {
 
   /// 通知与预警（电费余量 / 网费计费周期 / 出成绩了）—— 2026-10-11 立，
   /// 见 `docs/agents/51-四类通知与预警.md`（用户 ⑦ 的 7.1/7.2/7.3）。
-  alerts('通知与预警');
+  alerts('通知与预警'),
+  homeworkDeadline('作业截止显示');
 
   const SettingsSection(this.label);
 

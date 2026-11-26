@@ -196,6 +196,11 @@ class SettingsScreen extends ConsumerWidget {
         ),
         card: const SettingsAlertsCard(),
       ),
+      (
+        section: SettingsSection.homeworkDeadline,
+        title: geCardTitle(context, text: '作业截止显示', accent: fp(context).cardAccent),
+        card: const SettingsHomeworkDeadlineCard(),
+      ),
     ];
     final visible = [
       for (final b in blocks)
