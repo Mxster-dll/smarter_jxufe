@@ -1,9 +1,17 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_http_client.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_repository.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_store.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_auth_remote_datasource.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_mooc_remote_datasource.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_notice_remote_datasource.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_sign_remote_datasource.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course_progress.dart';
@@ -37,6 +45,34 @@ class _SnapshotController extends ChaoxingController {
   @override
   Future<ChaoxingSnapshot> build() async => ChaoxingSnapshot(
     courses: const [_course], works: const [_work]);
+}
+
+class _DelayedSnapshotController extends ChaoxingController {
+  _DelayedSnapshotController(this.ready);
+  final Completer<ChaoxingSnapshot> ready;
+  @override
+  Future<ChaoxingSnapshot> build() => ready.future;
+}
+
+class _UnusedStore implements ChaoxingStore {
+  @override
+  Future<ChaoxingSnapshot?> load() async => null;
+  @override
+  Future<void> save(ChaoxingSnapshot snapshot) async {}
+  @override
+  Future<void> clear() async {}
+}
+
+ChaoxingRepository _unusedRepository() {
+  final http = ChaoxingHttpClient(Dio());
+  return ChaoxingRepository(
+    auth: ChaoxingAuthRemoteDataSource(http),
+    mooc: ChaoxingMoocRemoteDataSource(http),
+    notice: ChaoxingNoticeRemoteDataSource(http),
+    sign: ChaoxingSignRemoteDataSource(http),
+    fetchTicket: (_) async => throw StateError('Unexpected network access'),
+    store: _UnusedStore(),
+  );
 }
 
 class _Submit extends ChaoxingWorkSubmitController {
@@ -93,6 +129,29 @@ Future<void> _tapKey(WidgetTester tester, String key) async {
 }
 
 void main() {
+  test('作业题 Provider 等待控制器完成异步缓存读取', () async {
+    final ready = Completer<ChaoxingSnapshot>();
+    final container = ProviderContainer(overrides: [
+      chaoxingControllerProvider.overrideWith(
+        () => _DelayedSnapshotController(ready),
+      ),
+      chaoxingRepositoryProvider.overrideWith((ref) async => _unusedRepository()),
+    ]);
+    addTearDown(container.dispose);
+
+    final subscription = container.listen(
+      chaoxingWorkPaperProvider((
+        courseId: 'course-a', workId: 'work-a', answerId: 'answer-a', redit: '0',
+      )),
+      (_, _) {},
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(subscription.read().isLoading, isTrue,
+      reason: '磁盘缓存尚未读完时不能把已有课程误判成不存在');
+
+    ready.complete(ChaoxingSnapshot(courses: const [_course]));
+  });
+
   group('作业编辑会话', () {
     test('未编辑富文本原样保留，编辑后屏幕与提交答案来自同一控制器', () {
       final editor = ChaoxingWorkEditor();

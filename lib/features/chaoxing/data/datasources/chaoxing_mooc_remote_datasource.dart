@@ -400,6 +400,21 @@ class ChaoxingMoocRemoteDataSource {
     );
   }
 
+  /// Download one numbered page from a slide reader through the normal
+  /// Chaoxing attachment trust checks and current session cookie jar.
+  Future<ChaoxingAttachmentFile> downloadTeachingMaterialPage(
+    ChaoxingSession session, {
+    required String url,
+    required String referer,
+    required int pageNumber,
+  }) => ChaoxingAttachmentDownloader(_http).download(
+    session: session,
+    url: url,
+    fileName: 'teaching-page-$pageNumber.png',
+    referer: referer,
+    allowTrustedChaoxingCookie: true,
+  );
+
   /// 课程页的**章节与任务点进度**（**1 个请求**，HTML，服务端渲染）。
   ///
   /// 2026-10-17 立：用户给了「每个课程都有的那个页面」（mooc2 课程页壳），从它页内登记的
@@ -469,7 +484,7 @@ class ChaoxingMoocRemoteDataSource {
     return parseChaoxingWorkGate(_tryJson(body));
   }
 
-  /// 作业**做题页**（题干在这里；**1~2 个请求**：缺签名时先补一次课程详情页）。
+  /// 作业**做题页**（题干在这里；缓存命中 2 个请求，冷启动最多 4 个）。
   ///
   /// 只读：拿到 HTML 解析题干/附件/我的作答，**绝不调用任何提交接口**。
   /// [work] 里的 [ChaoxingWork.answerId] / [ChaoxingWork.redit] 决定 `workAnswerId` 与 `reEdit`。
@@ -506,13 +521,39 @@ class ChaoxingMoocRemoteDataSource {
       query = chaoxingWorkEntryQuery(middleBody) ?? '';
       if (query.isNotEmpty) _entryQueryByCourse[course.courseId] = query;
     }
-    final params = query.isEmpty
-        ? const <String, String>{}
-        : Uri.splitQueryString(query);
-    // 做题页认的是**列表页模板里**那对签名；没记下时回落到入口 query（可能被拒）。
-    final signs = _paperSignsByCourse[course.courseId];
-    final enc = signs?.enc ?? params['enc'] ?? '';
-    final openc = signs?.openc ?? params['openc'] ?? '';
+    if (query.isEmpty) {
+      throw ChaoxingPageException(
+        '课程 ${course.key} 的课程页里没有可用的作业入口签名'
+        '（无法安全请求作业内容）',
+      );
+    }
+    var signs = _paperSignsByCourse[course.courseId];
+    if (signs == null) {
+      // 课程入口 query 的 enc/openc 与做题页模板签名不同。冷启动时内存缓存为空，
+      // 因此先请求作业列表页，从模板中提取做题页真正认可的签名。
+      final list = await _http.get(
+        'https://${ChaoxingEndpoints.moocHost}'
+        '${ChaoxingEndpoints.moocWorkListPath}?$query',
+        jar: session.jar,
+        referer:
+            'https://${ChaoxingEndpoints.moocHost}${ChaoxingEndpoints.moocCourseMiddlePath}',
+        followRedirects: true,
+        throttle: true,
+      );
+      final listBody = _body(list);
+      ChaoxingHttpClient.ensureUsable(list, listBody);
+      signs = chaoxingWorkPaperSigns(listBody);
+      if (signs == null) {
+        throw ChaoxingPageException(
+          '作业列表页里找不到做题页签名（页面 ${listBody.length} B）'
+          '——本次没有用可能错误的课程入口签名继续请求',
+        );
+      }
+      _paperSignsByCourse[course.courseId] = signs;
+    }
+    // 做题页认的是**列表页模板里**那对签名，不能回落到课程入口 query。
+    final enc = signs.enc;
+    final openc = signs.openc;
 
     // ⚠ query **原样拼进 URL**（与 worksOf 同一口径）：走 `queryParameters` 会被 dio
     // 再编码一次，签名就对不上了（实测拿错 enc 会被回一张 2332 B 的拒页）。
@@ -579,6 +620,7 @@ class ChaoxingMoocRemoteDataSource {
     url: attachment.url,
     fileName: attachment.name,
     referer: referer,
+    allowTrustedChaoxingCookie: true,
   );
 
   static String _studyContextPath(String value) {

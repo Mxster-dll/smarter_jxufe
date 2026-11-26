@@ -66,23 +66,32 @@ final chaoxingStoreProvider = FutureProvider<ChaoxingStore>(
 /// 接口的数据，逐课 2 请求，全扫必然撞风控；见 `domain/chaoxing_scan.dart`）。
 /// 拿不到学期时传空串 = 不筛（退回全课程轮转）。
 final chaoxingRepositoryProvider = FutureProvider<ChaoxingRepository>((ref) async {
-  final authRepository = await ref.watch(authRepositoryProvider.future);
+  final auth = ref.watch(authRepositoryProvider.future);
+  final store = ref.watch(chaoxingStoreProvider.future);
   final term = currentSchoolTerm(
     DateTime.now(),
     terms: ref.watch(offlineSemesterTermsProvider),
   );
+  final authRemote = ref.watch(chaoxingAuthRemoteDataSourceProvider);
+  final mooc = ref.watch(chaoxingMoocRemoteDataSourceProvider);
+  final notice = ref.watch(chaoxingNoticeRemoteDataSourceProvider);
+  final sign = ref.watch(chaoxingSignRemoteDataSourceProvider);
+  final (authRepository, accountStore) = await (auth, store).wait;
   return ChaoxingRepository(
-    auth: ref.watch(chaoxingAuthRemoteDataSourceProvider),
-    mooc: ref.watch(chaoxingMoocRemoteDataSourceProvider),
-    notice: ref.watch(chaoxingNoticeRemoteDataSourceProvider),
-    sign: ref.watch(chaoxingSignRemoteDataSourceProvider),
+    auth: authRemote,
+    mooc: mooc,
+    notice: notice,
+    sign: sign,
     fetchTicket: authRepository.getServiceRedirectUrl,
-    store: await ref.watch(chaoxingStoreProvider.future),
+    store: accountStore,
     currentTermCode: schoolTermCode(term.xn, term.xq),
   );
 });
 
 /// 刷新闸门（**非 autoDispose**：1 分钟窗口必须跨越页面重建）。
 final chaoxingRefreshGateProvider = Provider<ChaoxingRefreshGate>(
-  (ref) => ChaoxingRefreshGate(),
+  (ref) {
+    ref.watch(currentAccountProvider);
+    return ChaoxingRefreshGate();
+  },
 );

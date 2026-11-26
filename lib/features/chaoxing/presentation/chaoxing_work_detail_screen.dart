@@ -133,7 +133,7 @@ class _ChaoxingWorkDetailScreenState extends ConsumerState<ChaoxingWorkDetailScr
 
   Widget _buildPaperCard(BuildContext context,
       AsyncValue<ChaoxingWorkPaper> paper) => paper.when(
-    loading: () => const FluentLoading(message: '正在到学习通取题目…（2 个请求）'),
+    loading: () => const FluentLoading(message: '正在到学习通取题目…'),
     error: (e, _) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       FluentInfoBar(severity: FluentInfoSeverity.warning, title: '题目没取到',
         message: '${friendlyErrorText(e)}${_editor.dirty ? ' 你的编辑仍保留在本页。' : ''}'),
@@ -162,7 +162,7 @@ class _ChaoxingWorkDetailScreenState extends ConsumerState<ChaoxingWorkDetailScr
           Text('题目（${paper.questionCount}）',
             style: FluentType.subtitle.copyWith(color: p.textPrimary)),
           IconButton(key: const Key('chaoxingRefreshPaper'),
-            tooltip: '重新取题目（2 个请求）', icon: const Icon(Icons.refresh),
+            tooltip: '重新取题目', icon: const Icon(Icons.refresh),
             onPressed: _busy ? null : _refreshPaper),
         ]),
       if (paper.scoreText.isNotEmpty) ...[

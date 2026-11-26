@@ -7,6 +7,7 @@
 /// ⚠ 这里**不碰网络与 Hive**：控制器被整体替换，`chaoxingRepositoryProvider` 根本不会被读。
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -14,6 +15,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:smarter_jxufe/core/navigation/page_auto_refresh.dart';
+import 'package:smarter_jxufe/core/web/in_app_web_screen.dart';
+import 'package:smarter_jxufe/core/web/web_session.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_course_material_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_course_study_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
@@ -241,6 +244,7 @@ Widget _app(
 
   /// 覆盖「提交 / 暂存」控制器（守卫要验确认框与请求次数）。
   ChaoxingWorkSubmitController? submit,
+  List<Override> extraOverrides = const <Override>[],
 }) => ProviderScope(
   overrides: [
     chaoxingControllerProvider.overrideWith(() => controller),
@@ -254,6 +258,7 @@ Widget _app(
     ),
     if (submit != null)
       chaoxingWorkSubmitProvider.overrideWith(() => submit),
+    ...extraOverrides,
     chaoxingCourseMaterialProvider.overrideWith(
       (ref, courseId) async =>
           material ??
@@ -313,6 +318,63 @@ Finder _inDialog(String text) =>
     find.descendant(of: find.byType(AlertDialog), matching: find.text(text));
 
 void main() {
+  group('学习空间内嵌入口', () {
+    testWidgets('复用学习通会话 Cookie 打开学习空间 WebView，重复点击不重复开页', (tester) async {
+      final cookies = <WebSessionCookie>[
+        const WebSessionCookie(
+          name: 'UID',
+          value: 'synthetic-passport',
+          domain: 'chaoxing.com',
+        ),
+        const WebSessionCookie(
+          name: '_uid',
+          value: 'synthetic-uid',
+          domain: 'chaoxing.com',
+        ),
+      ];
+      var cookieReads = 0;
+      final session = Completer<List<WebSessionCookie>>();
+      final requests = <EmbeddedWebRequest>[];
+      await tester.pumpWidget(_app(
+        const ChaoxingScreen(),
+        _FakeController(_snapshot()),
+        extraOverrides: [
+          chaoxingBrowserSessionCookiesProvider.overrideWith((ref) {
+            cookieReads++;
+            return session.future;
+          }),
+          webViewScreenBuilderProvider.overrideWithValue((request) {
+            requests.add(request);
+            return const Scaffold(body: Text('学习空间 WebView 占位'));
+          }),
+        ],
+      ));
+      await tester.pumpAndSettle();
+
+      final entry = find.byKey(const Key('chaoxingOpenLearningSpace'));
+      expect(entry, findsOneWidget);
+      await tester.tap(entry);
+      await tester.pump();
+      expect(tester.widget<IconButton>(entry).onPressed, isNull);
+      await tester.tap(entry);
+      expect(requests, isEmpty);
+      session.complete(cookies);
+      await tester.pumpAndSettle();
+
+      expect(find.text('学习空间 WebView 占位'), findsOneWidget);
+      expect(cookieReads, 1, reason: '入口加载中时应屏蔽重复点击');
+      expect(requests, hasLength(1));
+      expect(requests.single.title, '学习空间');
+      expect(requests.single.url, 'https://i.chaoxing.com/base');
+      expect(requests.single.cookies.map((cookie) => cookie.name), ['UID', '_uid']);
+      expect(requests.single.cookies.every((cookie) => cookie.domain == 'chaoxing.com'), isTrue);
+      expect(requests.single.cookies.map((cookie) => cookie.value), [
+        'synthetic-passport',
+        'synthetic-uid',
+      ]);
+    });
+  });
+
   group('★ 通知里的作业提醒（用户 2026-09-20 选定的 B 方案）', () {
     /// 一节课 + 两条平台自动发的作业通知：一条**已被作业列表覆盖**（标题包含），
     /// 一条**没扫到**（这才是要显示出来的）。
@@ -736,6 +798,7 @@ void main() {
           controller,
           progress: const ChaoxingCourseProgress(
             courseId: '100000002',
+            enc: 'synthetic-course-enc',
             chapters: [
               ChaoxingChapter(
                 index: '1',
@@ -749,7 +812,11 @@ void main() {
                     name: '教学大纲',
                     pendingPoints: 1,
                   ),
-                  ChaoxingChapterSection(code: '1.2', name: '课件'),
+                  ChaoxingChapterSection(
+                    code: '1.2',
+                    name: '课件',
+                    knowledgeId: 'synthetic-knowledge-id',
+                  ),
                 ],
               ),
             ],
@@ -779,6 +846,17 @@ void main() {
       expect(find.byKey(const Key('chaoxingRefreshCourseProgress')), findsOneWidget);
       // 如实口径要写出来（「一次只返回一章」）
       expect(find.textContaining('一次只返回一章'), findsOneWidget);
+      await tester.tap(find.byKey(
+        const Key('chaoxingOpenTaskPoint:synthetic-knowledge-id'),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('课件预览'), findsOneWidget);
+      expect(find.textContaining('线性代数'), findsOneWidget);
+      expect(find.byKey(
+        const Key('chaoxingTeachingMaterialPreviewOpen'),
+      ), findsOneWidget);
+      expect(find.byType(InAppWebScreen), findsNothing,
+          reason: '先显示原生预览；只有点“打开课件”才进入内嵌浏览器');
       // 看课程页不该触发整页刷新
       expect(controller.refreshes, 0);
     });

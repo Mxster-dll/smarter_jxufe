@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:pdfrx/pdfrx.dart';
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/core/platform/file_share.dart';
 import 'package:smarter_jxufe/design/fluent/fluent.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_attachment.dart';
@@ -49,8 +50,12 @@ class _ChaoxingAttachmentScreenState extends State<ChaoxingAttachmentScreen> {
       if (!mounted) return null;
       setState(() => _file = file);
       return file;
-    } catch (_) {
-      if (mounted) setState(() => _error = '附件没能读取，请检查学习通登录状态或稍后重试。');
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = error is AppException
+            ? friendlyErrorText(error)
+            : '附件没能读取，请检查学习通登录状态或稍后重试。');
+      }
       return null;
     } finally {
       if (mounted) setState(() => _busy = false);

@@ -17,7 +17,8 @@ import 'chaoxing_controller.dart';
 /// 作业题目（打开作业详情页时**自动取**）的 provider。
 ///
 /// - **进入页面即取**（用户 2026-10-17：「我希望打开作业详情页自动获取题目」），
-///   成本 = **2 个请求**（`/work/isExpire` 判能不能做 + 拿 `standardEnc`，再取做题页），
+///   成本 = **2~4 个请求**：热缓存时 `/work/isExpire` + 做题页；冷启动还需补课程入口
+///   与作业列表页，以取得做题页模板签名（它与课程入口签名不同）。
 ///   **绝不进刷新链**：一次全扫已经 ~24 个请求，逐份 +1 必然撞 ≈60/窗口 的风控。
 /// - `keepAlive()`：**同一个进程内再看同一份作业不再请求**（否则反复进出详情页 = 反复 2 个
 ///   请求，早晚撞风控）。要看学习通上的最新状态 → 题目卡右上角刷新（`ref.invalidate`）。
@@ -37,9 +38,10 @@ final chaoxingWorkPaperProvider =
     ) async {
       ref.keepAlive();
       final repository = await ref.watch(chaoxingRepositoryProvider.future);
-          final snapshot =
-              ref.read(chaoxingControllerProvider).valueOrNull ??
-              ChaoxingSnapshot.empty;
+          // The controller reads the disk cache asynchronously. Wait for its
+          // first snapshot rather than treating the initial loading state as
+          // an empty course list.
+          final snapshot = await ref.watch(chaoxingControllerProvider.future);
           final course = snapshot.courses
               .where((c) => c.courseId == key.courseId)
               .firstOrNull;

@@ -210,6 +210,15 @@ Future<void> main(List<String> args) async {
       headers: {'User-Agent': kChaoxingUserAgent},
     ),
   );
+  final attachmentTest = args.contains('--attachment-test');
+  if (attachmentTest) {
+    dio.interceptors.add(InterceptorsWrapper(onResponse: (response, handler) {
+      final host = response.requestOptions.uri.host;
+      final type = response.headers.value('content-type') ?? '(no Content-Type)';
+      print('    [HTTP] ' + host + ' · ' + (response.statusCode ?? 0).toString() + ' · ' + type);
+      handler.next(response);
+    }));
+  }
   final http = ChaoxingHttpClient(dio);
 
   try {
@@ -277,6 +286,52 @@ Future<void> main(List<String> args) async {
       '每门课的 courseId / classId / cpi 都齐',
       courses.every((c) => c.courseId.isNotEmpty && c.classId.isNotEmpty),
     );
+
+    if (attachmentTest) {
+      final courseNeedle = args.firstWhere((a) => a.startsWith('--course='), orElse: () => '').replaceFirst('--course=', '');
+      final workNeedle = args.firstWhere((a) => a.startsWith('--work='), orElse: () => '').replaceFirst('--work=', '');
+      final attachmentName = args.firstWhere((a) => a.startsWith('--attachment='), orElse: () => '').replaceFirst('--attachment=', '');
+      if (courseNeedle.isEmpty || workNeedle.isEmpty || attachmentName.isEmpty) {
+        throw ArgumentError('--attachment-test requires --course= --work= --attachment=');
+      }
+      _step('3c) 定向读取目标课程与作业（只读 GET）');
+      final candidates = courses.where((c) => c.name.contains(courseNeedle)).toList(growable: false);
+      if (candidates.isEmpty) throw StateError('课程名片段未匹配到课程');
+      ChaoxingCourse? targetCourse;
+      ChaoxingWork? targetWork;
+      for (final course in candidates) {
+        final works = await mooc.worksOf(session, course);
+        for (final work in works) {
+          if (work.title.contains(workNeedle)) {
+            targetCourse = course;
+            targetWork = work;
+            break;
+          }
+        }
+        if (targetWork != null) break;
+      }
+      if (targetCourse == null || targetWork == null) throw StateError('指定课程中未找到匹配作业');
+      final paper = await mooc.workPaper(session, course: targetCourse, work: targetWork);
+      final matching = paper.attachmentFiles.where((a) => a.name.trim() == attachmentName.trim()).toList(growable: false);
+      if (matching.length != 1) throw StateError('做题页未唯一匹配到指定附件');
+      _step('3d) 调用生产附件下载器并校验 PPT 文件签名');
+      final downloaded = await mooc.downloadWorkAttachment(
+        session,
+        attachment: matching.single,
+        referer: paper.pageUrl,
+      );
+      final bytes = downloaded.bytes;
+      const signature = <int>[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+      final isLegacyPpt = bytes.length >= signature.length && List<int>.generate(signature.length, (i) => bytes[i]).asMap().entries.every((e) => e.value == signature[e.key]);
+      final outputArg = args.firstWhere((a) => a.startsWith('--out='), orElse: () => '').replaceFirst('--out=', '');
+      final output = outputArg.isEmpty
+          ? File(Directory.systemTemp.path + Platform.pathSeparator + 'chaoxing-attachment-' + DateTime.now().microsecondsSinceEpoch.toString() + '.ppt')
+          : File(outputArg);
+      await output.writeAsBytes(bytes, flush: true);
+      _check('附件下载完成且 PPT/OLE 签名匹配', isLegacyPpt && output.lengthSync() > 0, bytes.length.toString() + ' B · MIME ' + downloaded.mimeType);
+      print('    本地验收文件：' + output.path);
+      return;
+    }
 
     // ── 3b. 探针模式（`--work-probe`）：作业**题目页**可行性 ────────
     //

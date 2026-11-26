@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 
 import 'package:smarter_jxufe/core/errors/failures.dart';
+import 'package:smarter_jxufe/core/web/web_session.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_cookie_jar.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_endpoints.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_gate.dart';
@@ -123,6 +124,35 @@ void main() {
       expect(restored.headerFor('mooc1.chaoxing.com'), contains('UID=secret'));
       expect(SessionCookieJar.fromJson(null).isEmpty, isTrue);
       expect(SessionCookieJar.fromJson({'chaoxing.com': 'oops'}).isEmpty, isTrue);
+    });
+
+    test('学习空间浏览器只导出平台域 passport 白名单，不带网关 Cookie', () {
+      final jar = SessionCookieJar();
+      jar.absorb(Uri.parse('https://i.chaoxing.com/base'), [
+        'UID=synthetic-uid; Domain=.chaoxing.com; Path=/; HttpOnly; Secure',
+        '_uid=synthetic-puid; Domain=.chaoxing.com; Path=/; HttpOnly; Secure',
+        'p_auth_token=synthetic-token; Domain=.chaoxing.com; Path=/; HttpOnly; Secure',
+        'unrelated=synthetic-value; Domain=.chaoxing.com; Path=/',
+      ]);
+      jar.absorb(Uri.parse('https://unified-auth.chaoxing.com/'), [
+        'JSESSIONID=synthetic-gateway; Path=/; HttpOnly; Secure',
+        'vc3=synthetic-gateway-passport; Path=/; HttpOnly; Secure',
+      ]);
+      final session = ChaoxingSession(jar: jar);
+
+      final cookies = session.learningSpaceBrowserCookies;
+      expect(cookies.map((cookie) => cookie.name), ['UID', '_uid', 'p_auth_token']);
+      expect(cookies.every((cookie) => cookie.domain == 'chaoxing.com'), isTrue);
+      expect(cookies.every((cookie) => cookie.includeSubdomains), isTrue);
+      expect(cookies.every((cookie) => cookie.isHttpOnly && cookie.isSecure), isTrue);
+      expect(cookies.any((cookie) => cookie.name == 'JSESSIONID'), isFalse);
+      expect(cookies.any((cookie) => cookie.name == 'unrelated'), isFalse);
+      expect(cookies.map((cookie) => cookie.value), [
+        'synthetic-uid',
+        'synthetic-puid',
+        'synthetic-token',
+      ]);
+      expect(session.toString(), isNot(contains('synthetic')));
     });
   });
 
@@ -2264,6 +2294,10 @@ final _linWork = ChaoxingWork(
 class _FakeRepository implements ChaoxingRepository {
   _FakeRepository({this.cachedSnapshot, this.holdCached = false});
 
+  @override
+  Future<List<WebSessionCookie>> learningSpaceBrowserCookies() =>
+      throw UnimplementedError();
+
   /// `cached()` 返回的「磁盘缓存」。
   final ChaoxingSnapshot? cachedSnapshot;
 
@@ -2348,6 +2382,13 @@ class _FakeRepository implements ChaoxingRepository {
   Future<ChaoxingAttachmentFile> downloadCourseMaterial(ChaoxingCourse course, {
     required ChaoxingCourseMaterial material,
     required ChaoxingMaterialRow row,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<ChaoxingAttachmentFile> downloadTeachingMaterialPage({
+    required String url,
+    required String referer,
+    required int pageNumber,
   }) async => throw UnimplementedError();
 
   /// 课程页「学习记录」（1~2 请求/课）。

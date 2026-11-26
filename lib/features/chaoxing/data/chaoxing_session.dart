@@ -6,6 +6,7 @@
 library;
 
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
+import 'package:smarter_jxufe/core/web/web_session.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_cookie_jar.dart';
 
 /// 一次学习通会话。
@@ -23,6 +24,39 @@ class ChaoxingSession {
 
   /// 能否取通知（有会话 + 有 token）。
   bool get canFetchNotices => isAlive && (noticeToken ?? '').isNotEmpty;
+
+  /// The verified .chaoxing.com passport cookies needed by the learning-space
+  /// browser. Gateway host-only cookies and unrelated cookies are excluded.
+  ///
+  /// The cookie jar stores the passport under chaoxing.com because the
+  /// platform sets these with Domain=.chaoxing.com; transfer only that bucket
+  /// so we do not widen a gateway or per-host cookie's scope.
+  List<WebSessionCookie> get learningSpaceBrowserCookies {
+    const passportCookieNames = <String>{
+      'UID',
+      '_uid',
+      '_d',
+      'vc3',
+      'uf',
+      'uname',
+      'fid',
+      'p_auth_token',
+      'xxtenc',
+      'cx_p_token',
+      'DSSTASH_LOG',
+    };
+    final stored = jar.valuesForDomain('chaoxing.com');
+    return [
+      for (final entry in stored.entries)
+        if (passportCookieNames.contains(entry.key))
+          WebSessionCookie(
+            name: entry.key,
+            value: entry.value,
+            domain: 'chaoxing.com',
+            includeSubdomains: true,
+          ),
+    ];
+  }
 
   @override
   String toString() =>

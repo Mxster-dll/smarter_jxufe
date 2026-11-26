@@ -53,6 +53,35 @@ void main() {
     );
     expect(adapter.calls.single.headers['Cookie'], contains('UID=synthetic-user'));
 
+    adapter.calls.clear();
+    await downloader.download(
+      session: session,
+      url: 'https://files.chaoxing.com/workAttach/sample.ppt',
+      fileName: 'sample.ppt',
+      referer: 'https://mooc1.chaoxing.com/work/paper',
+      allowTrustedChaoxingCookie: true,
+    );
+    expect(adapter.calls.single.headers['Cookie'], contains('UID=synthetic-user'),
+      reason: '受信任的超星子域文件主机可使用域级会话 Cookie');
+
+    adapter.onRequest = (_) => ResponseBody.fromString(
+      'external CDN bytes', 200,
+      headers: {Headers.contentTypeHeader: ['application/octet-stream']},
+    );
+    adapter.calls.clear();
+    await downloader.download(
+      session: session,
+      url: 'https://d0.cldisk.com/workAttach/sample.ppt',
+      fileName: 'sample.ppt',
+      referer: 'https://mooc1.chaoxing.com/work/paper',
+      allowTrustedChaoxingCookie: true,
+    );
+    expect(adapter.calls.single.headers['Cookie'], isNull,
+      reason: '外部文件域仍不得接收超星 Cookie');
+    expect(adapter.calls.single.headers['Referer'],
+      'https://mooc1.chaoxing.com/work/paper',
+      reason: '外部文件域不带 Cookie，但仍要携带作业页 Referer');
+
     adapter.onRequest = (_) => ResponseBody.fromString('', 302, headers: {
       Headers.contentTypeHeader: ['text/plain'],
       'location': ['https://untrusted.example/file.pdf'],
@@ -74,6 +103,91 @@ void main() {
       referer: 'https://notice.chaoxing.com/',
     ), throwsA(isA<ChaoxingPageException>()));
     expect(adapter.calls, isEmpty);
+  });
+
+  test('HTTP 200 的通用 HTML 错误页不能作为可打开附件保存', () async {
+    final adapter = _AttachmentAdapter((_) => ResponseBody.fromString(
+      '<!doctype html><html><head><title>文件暂不可用</title></head>'
+      '<body>请稍后重试</body></html>',
+      200,
+      headers: {Headers.contentTypeHeader: ['text/html; charset=utf-8']},
+    ));
+    final downloader = ChaoxingAttachmentDownloader(ChaoxingHttpClient(
+      Dio()..httpClientAdapter = adapter,
+      minRequestInterval: Duration.zero,
+    ));
+
+    await expectLater(downloader.download(
+      session: ChaoxingSession(jar: SessionCookieJar()),
+      url: 'https://files.chaoxing.com/path/assignment.pdf',
+      fileName: 'assignment.pdf',
+      referer: 'https://mooc1.chaoxing.com/work/paper',
+    ), throwsA(isA<ChaoxingPageException>()));
+  });
+
+  test('真正的 HTML 附件仍可下载', () async {
+    final adapter = _AttachmentAdapter((_) => ResponseBody.fromString(
+      '<!doctype html><html><body>课程资料</body></html>',
+      200,
+      headers: {Headers.contentTypeHeader: ['text/html; charset=utf-8']},
+    ));
+    final downloader = ChaoxingAttachmentDownloader(ChaoxingHttpClient(
+      Dio()..httpClientAdapter = adapter,
+      minRequestInterval: Duration.zero,
+    ));
+
+    final file = await downloader.download(
+      session: ChaoxingSession(jar: SessionCookieJar()),
+      url: 'https://files.chaoxing.com/path/lesson.html',
+      fileName: 'lesson.html',
+      referer: 'https://mooc1.chaoxing.com/work/paper',
+    );
+    expect(file.fileName, 'lesson.html');
+    expect(file.mimeType, 'text/html');
+  });
+
+  test('mooc1 HTML 包装页跟随唯一 cldisk 下载链接且不转发 Cookie', () async {
+    final oleHeader = Uint8List.fromList([
+      0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1,
+    ]);
+    final adapter = _AttachmentAdapter((options) {
+      if (options.uri.host == 'mooc1.chaoxing.com') {
+        return ResponseBody.fromString(
+          '<!doctype html><html><body><a href="https://d0.cldisk.com/download?opaque=synthetic">下载</a></body></html>',
+          200,
+          headers: {Headers.contentTypeHeader: ['text/html; charset=utf-8']},
+        );
+      }
+      return ResponseBody.fromBytes(
+        oleHeader,
+        200,
+        headers: {Headers.contentTypeHeader: ['application/octet-stream']},
+      );
+    });
+    final downloader = ChaoxingAttachmentDownloader(ChaoxingHttpClient(
+      Dio()..httpClientAdapter = adapter,
+      minRequestInterval: Duration.zero,
+    ));
+    final session = ChaoxingSession(jar: SessionCookieJar()
+      ..absorb(Uri.parse('https://i.chaoxing.com'), const [
+        'UID=synthetic-user; Domain=.chaoxing.com; Path=/',
+      ]));
+    const referer = 'https://mooc1.chaoxing.com/work/paper';
+
+    final file = await downloader.download(
+      session: session,
+      url: 'https://mooc1.chaoxing.com/workAttach/download?opaque=assignment',
+      fileName: 'presentation.ppt',
+      referer: referer,
+    );
+
+    expect(file.bytes, oleHeader);
+    expect(file.mimeType, 'application/vnd.ms-powerpoint');
+    expect(adapter.calls, hasLength(2));
+    expect(adapter.calls[1].uri.toString(),
+      'https://d0.cldisk.com/download?opaque=synthetic');
+    expect(adapter.calls[1].headers['Cookie'], isNull);
+    expect(adapter.calls[1].headers['Referer'], referer);
   });
 
   testWidgets('附件页只在用户点击时读取，桌面保存后可打开', (tester) async {
@@ -148,7 +262,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('chaoxingAttachmentDownload')));
     await tester.pumpAndSettle();
-    expect(find.text('附件没能读取，请检查学习通登录状态或稍后重试。'), findsOneWidget);
+    expect(find.text('fixture failure'), findsOneWidget);
     expect(find.text('下载失败'), findsNothing);
     expect(tester.takeException(), isNull);
   });

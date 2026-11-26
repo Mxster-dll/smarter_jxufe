@@ -18,11 +18,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/navigation/page_auto_refresh.dart';
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
+import 'package:smarter_jxufe/core/web/in_app_web_screen.dart';
+import 'package:smarter_jxufe/core/web/web_session.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/widgets/chaoxing_overview_links.dart';
 import 'package:smarter_jxufe/design/fluent/fluent.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_repository.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_endpoints.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
@@ -65,6 +69,7 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
   int _workFilterRequest = 0;
   int _noticeFilterRequest = 0;
   final Set<String> _loadingSignKeys = {};
+  bool _openingLearningSpace = false;
   ChaoxingWorkFilter? _requestedWorkFilter;
   int? _requestedNoticeFilter;
 
@@ -139,26 +144,34 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
       icon: const Icon(Icons.refresh),
       onPressed: busy ? null : () => _refresh(force: true),
     );
+    final learningSpaceButton = IconButton(
+      key: const Key('chaoxingOpenLearningSpace'),
+      tooltip: '打开学习空间',
+      // Opening the independent browser session must not wait for the page's
+      // structured-data refresh to finish.
+      onPressed: _openingLearningSpace ? null : _openLearningSpace,
+      icon: _openingLearningSpace
+          ? const SizedBox.square(
+              dimension: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.open_in_browser),
+    );
+    final actions = [learningSpaceButton, refreshButton];
 
     return Scaffold(
       appBar: paneAppBar(
         context,
         title: const Text('学习通'),
         centerTitle: true,
-        actions: [refreshButton],
+        actions: actions,
         backgroundColor: Theme.of(context).cardTheme.color,
         surfaceTintColor: Colors.transparent,
       ),
       body: PaneBody(
         // Fluent 页自己管内边距（`FluentPageBackground` + ListView），这里交出去。
         padding: EdgeInsets.zero,
-        actions: [
-          IconButton(
-            tooltip: '刷新',
-            icon: const Icon(Icons.refresh),
-            onPressed: busy ? null : () => _refresh(force: true),
-          ),
-        ],
+        actions: actions,
         child: FluentPageBackground(
           // 毕业学分页默认 880（内容实际只有 832）是**那一页**的口径；这页要放 4 列指标卡
           // + 分类条，取 1000（与培养方案页同档）。
@@ -169,6 +182,34 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _openLearningSpace() async {
+    if (_openingLearningSpace) return;
+    final account = ref.read(currentAccountProvider);
+    setState(() => _openingLearningSpace = true);
+    try {
+      final cookies = await ref.read(chaoxingBrowserSessionCookiesProvider.future);
+      if (!mounted || account != ref.read(currentAccountProvider)) return;
+      final request = EmbeddedWebRequest(
+        title: '学习空间',
+        url: ChaoxingEndpoints.spaceBase,
+        cookies: cookies,
+      );
+      final buildWebView = ref.read(webViewScreenBuilderProvider);
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => buildWebView(request),
+        ),
+      );
+    } catch (error) {
+      if (!mounted || account != ref.read(currentAccountProvider)) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(friendlyErrorText(error))),
+      );
+    } finally {
+      if (mounted) setState(() => _openingLearningSpace = false);
+    }
   }
 
   Widget _buildFirstLoad() {

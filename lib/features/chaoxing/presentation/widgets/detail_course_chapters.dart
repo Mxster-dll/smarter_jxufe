@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/core/network/cas_browser_session.dart';
@@ -9,10 +11,13 @@ import 'package:smarter_jxufe/design/fluent/fluent.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_endpoints.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_session.dart';
-import 'package:smarter_jxufe/core/errors/app_exception.dart';
+import 'package:smarter_jxufe/core/platform/file_share.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/widgets/detail_layout.dart';
+import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_teaching_material_preview_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course_progress.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/teaching_material_pages.dart';
+import 'package:smarter_jxufe/features/materials/data/images_to_pdf.dart';
 
 class ChaoxingCourseChapters extends ConsumerWidget {
   const ChaoxingCourseChapters({super.key, required this.course});
@@ -208,7 +213,27 @@ class ChaoxingCourseChapters extends ConsumerWidget {
       );
       return;
     }
-    try {
+    final chapter = data.chapters.firstWhere(
+      (item) => item.sections.contains(section),
+      orElse: () => data.chapters.first,
+    );
+    await Navigator.of(context).push<void>(MaterialPageRoute(
+      builder: (_) => ChaoxingTeachingMaterialPreviewScreen(
+        courseName: course.displayName,
+        chapter: chapter,
+        section: section,
+        onLoadPages: () => _loadTaskPointPages(context, ref, data, section),
+        onExportPdf: (pages) => _exportTeachingMaterial(
+          context,
+          pages: pages,
+          title: section.name,
+        ),
+      ),
+    ));
+  }
+
+  Future<List<Uint8List>> _loadTaskPointPages(BuildContext context, WidgetRef ref,
+      ChaoxingCourseProgress data, ChaoxingChapterSection section) async {
       final account = ref.read(currentAccountProvider);
       final auth = await ref.read(
         authRepositoryForAccountProvider(account).future,
@@ -237,21 +262,78 @@ class ChaoxingCourseChapters extends ConsumerWidget {
         'ut': 's',
         'refer': target.toString(),
       });
-      if (!context.mounted) return;
+      if (!context.mounted) throw StateError('课件预览已关闭');
       final request = EmbeddedWebRequest(
         title: section.name,
         url: transfer.toString(),
         cookies: [casTgcCookie(tgc)],
+        captureTeachingMaterialPages: true,
       );
-      await Navigator.of(context).push<void>(MaterialPageRoute(
-        builder: (_) => ref.read(webViewScreenBuilderProvider)(request),
-      ));
-    } catch (error) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(friendlyErrorText(error))),
-        );
+      // The WebView is only a background collector. Keep the native slide
+      // preview visible while it loads, then remove this transparent route
+      // when the probe has been collected.
+      final probe = await Navigator.of(context).push<Object?>(
+        PageRouteBuilder<Object?>(
+          opaque: false,
+          barrierColor: Colors.transparent,
+          transitionDuration: Duration.zero,
+          reverseTransitionDuration: Duration.zero,
+          pageBuilder: (_, _, _) =>
+              ref.read(webViewScreenBuilderProvider)(request),
+        ),
+      );
+      if (probe == null) {
+        throw const FormatException('学习通没有返回课件页面，可能是页面加载失败');
       }
+      if (probe is Map) {
+        final details = probe['captureDiagnostic'];
+        if (details is String) {
+          throw FormatException('未识别到课件页面（$details）');
+        }
+      }
+      final pages = parseTeachingMaterialProbe(probe);
+      final repository = await ref.read(chaoxingRepositoryProvider.future);
+      final imageBytes = <Uint8List>[];
+      for (final page in pages) {
+        final file = await repository.downloadTeachingMaterialPage(
+          url: page.url.toString(),
+          referer: target.toString(),
+          pageNumber: page.number,
+        );
+        if (!file.isImage) {
+          throw FormatException('第 ${page.number} 页没有下载到图片');
+        }
+        imageBytes.add(file.bytes);
+      }
+      return imageBytes;
+  }
+
+  Future<void> _exportTeachingMaterial(
+    BuildContext context,
+    {
+    required List<Uint8List> pages,
+    required String title,
+  }) async {
+    final pdf = await imagesToPdf(pages, sourceName: 'chaoxing-slides');
+    final safeTitle = title
+        .replaceAll(RegExp(r'[<>:"/\\|?*\u0000-\u001f]'), '_')
+        .trim();
+    final stamp = DateTime.now().toIso8601String().replaceAll(
+      RegExp(r'[-:]|\.\d+'),
+      '',
+    );
+    final result = await FileShare.shareBytes(
+      bytes: pdf,
+      fileName: '${safeTitle.isEmpty ? '教学课件' : safeTitle}_$stamp.pdf',
+      mimeType: 'application/pdf',
+      subject: title,
+    );
+    if (!result.ok) throw StateError(result.error ?? 'PDF 保存失败');
+    if (context.mounted) {
+      final location = result.savedPath == null ? '' : '：${result.savedPath}';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('已导出 ${pages.length} 页 PDF$location')),
+      );
     }
   }
 }

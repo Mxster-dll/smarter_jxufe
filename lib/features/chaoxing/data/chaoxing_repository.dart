@@ -16,6 +16,7 @@ library;
 
 import 'package:dartz/dartz.dart';
 import 'package:smarter_jxufe/core/logging/app_log.dart';
+import 'package:smarter_jxufe/core/web/web_session.dart';
 
 import 'package:smarter_jxufe/core/errors/failures.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_limits.dart';
@@ -146,6 +147,18 @@ class ChaoxingRepository {
 
   /// 会话是否已在内存里（界面「会话」状态行用）。
   bool get hasSession => _sessions.hasSession;
+
+  /// Ensure the in-memory Chaoxing session exists and expose only its verified
+  /// platform-domain passport cookies for the embedded learning-space browser.
+  /// Credentials remain in memory and are never written to the snapshot store.
+  Future<List<WebSessionCookie>> learningSpaceBrowserCookies() async {
+    final session = await _sessions.getSession();
+    final cookies = session.learningSpaceBrowserCookies;
+    if (!session.isAlive || cookies.isEmpty) {
+      throw ChaoxingSessionException('未取得可用于内嵌学习通的会话 Cookie');
+    }
+    return cookies;
+  }
 
   /// 丢弃内存会话（退出登录 / 手动「重新登录」时调）。
   void invalidateSession() => _sessions.invalidate();
@@ -302,6 +315,19 @@ class ChaoxingRepository {
   }) => _readWithChallengeAccounting((session) => _mooc.downloadCourseMaterial(
     session, course: course, material: material, row: row));
 
+  /// Read one complete teaching-slide page using the current Chaoxing session.
+  Future<ChaoxingAttachmentFile> downloadTeachingMaterialPage({
+    required String url,
+    required String referer,
+    required int pageNumber,
+  }) => _readWithChallengeAccounting((session) =>
+      _mooc.downloadTeachingMaterialPage(
+        session,
+        url: url,
+        referer: referer,
+        pageNumber: pageNumber,
+      ));
+
   /// **按需**取一门课的**章节与任务点进度**（用户点开课程页才走这条；2026-10-17 加）。
   ///
   /// 成本 = **1 个请求**（`/mooc2-ans/mycourse/studentcourse`，HTML）。
@@ -313,8 +339,8 @@ class ChaoxingRepository {
 
   /// **按需**看一份作业的**题目**（用户点「查看题目」才走这条；2026-10-17 加）。
   ///
-  /// 成本 = **1~2 个请求**：`/work/isExpire`（判「能不能做」+ 拿 `standardEnc`）
-  /// → `/work/doHomeWorkNew`（题干/附件/我的作答）；签名 query 不在内存里时再多 1 次课程详情页。
+  /// 成本 = **2~4 个请求**：`/work/isExpire` + `/work/doHomeWorkNew`；冷启动还要取课程
+  /// 入口和作业列表页，以获得做题页模板专用签名（不能复用课程入口签名）。
   ///
   /// ⚠ **不进刷新链** —— 一次全扫已经 ~24 个请求，逐份 +1 必然撞 ≈60/窗口 的风控。
   /// ⚠ 门控（章节任务点没达标）**不抛**：仓库返回空卷，界面照学习通原话说明原因。

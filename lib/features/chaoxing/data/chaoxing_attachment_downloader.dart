@@ -37,7 +37,9 @@ class ChaoxingAttachmentDownloader {
       response = await _http.get(
         uri.toString(),
         jar: sendSession(uri) ? session.jar : null,
-        referer: uri == Uri.parse(url) && sendSession(uri) ? referer : null,
+        // Referer is independent of cookie scope: file/CDN hosts may require the
+        // originating work page even though Chaoxing cookies must not be sent.
+        referer: uri == Uri.parse(url) ? referer : null,
         followRedirects: false,
         throttle: true,
         responseType: ResponseType.stream,
@@ -57,11 +59,40 @@ class ChaoxingAttachmentDownloader {
       break;
     }
 
-    final result = response;
+    var result = response;
     if (result == null) throw ChaoxingPageException('附件下载没有响应');
-    final raw = result.data;
-    final bytes = Uint8List.fromList(await _readLimited(raw));
-    final body = utf8.decode(bytes, allowMalformed: true);
+    var bytes = Uint8List.fromList(await _readLimited(result.data));
+    var body = utf8.decode(bytes, allowMalformed: true);
+    final landingTarget = _cloudDiskLandingTarget(body, result.requestOptions.uri);
+    if (landingTarget != null) {
+      var target = landingTarget;
+      Response<dynamic>? cloudResponse;
+      for (var hop = 0; hop <= ChaoxingHttpClient.maxRedirectHops; hop++) {
+        cloudResponse = await _http.get(
+          target.toString(),
+          // The cloud-disk host is intentionally outside the Chaoxing cookie
+          // scope. Keep the work-page Referer without forwarding any cookies.
+          referer: referer,
+          followRedirects: false,
+          throttle: true,
+          responseType: ResponseType.stream,
+        );
+        final status = cloudResponse.statusCode ?? 0;
+        final location = cloudResponse.headers.value('location');
+        if (status >= 300 && status < 400 && location != null && location.isNotEmpty) {
+          if (hop == ChaoxingHttpClient.maxRedirectHops) {
+            throw ChaoxingPageException('附件下载跳转次数过多，已停止');
+          }
+          target = _trustedUri(target.resolve(location).toString());
+          continue;
+        }
+        break;
+      }
+      result = cloudResponse;
+      if (result == null) throw ChaoxingPageException('附件下载没有响应');
+      bytes = Uint8List.fromList(await _readLimited(result.data));
+      body = utf8.decode(bytes, allowMalformed: true);
+    }
     ChaoxingHttpClient.ensureUsable(result, body);
     if ((result.statusCode ?? 0) < 200 || (result.statusCode ?? 0) >= 300) {
       throw ChaoxingPageException('附件下载失败（HTTP ${result.statusCode ?? 0}）');
@@ -78,8 +109,16 @@ class ChaoxingAttachmentDownloader {
         : headerType;
     final disposition = result.headers.value('content-disposition') ?? '';
     final serverName = _fileNameFromDisposition(disposition);
+    final safeName = _safeFileName(serverName.isEmpty ? fileName : serverName);
+    if (_looksLikeHtmlPage(
+      contentType: headerType,
+      fileName: safeName,
+      body: body,
+    )) {
+      throw ChaoxingPageException('附件下载返回了网页而不是文件，请检查学习通登录状态或稍后重试');
+    }
     return ChaoxingAttachmentFile(
-      fileName: _safeFileName(serverName.isEmpty ? fileName : serverName),
+      fileName: safeName,
       mimeType: mime,
       bytes: bytes,
     );
@@ -127,6 +166,29 @@ class ChaoxingAttachmentDownloader {
       _trustedExactHosts.contains(host) ||
       _trustedDomains.any((domain) => host == domain || host.endsWith('.$domain'));
 
+  /// Some work attachments first return a single-link cloud-disk landing page.
+  /// Follow only the exact trusted CDN host and an explicit download/file path.
+  static Uri? _cloudDiskLandingTarget(String body, Uri baseUri) {
+    if (body.isEmpty) return null;
+    final links = RegExp(
+      r'<a\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|\x27([^\x27]*)\x27|([^\s>]+))',
+      caseSensitive: false,
+      dotAll: true,
+    ).allMatches(body).toList(growable: false);
+    if (links.length != 1) return null;
+    final match = links.single;
+    final href = (match.group(1) ?? match.group(2) ?? match.group(3) ?? '').trim();
+    final parsed = Uri.tryParse(href);
+    if (parsed == null) return null;
+    final target = baseUri.resolveUri(parsed);
+    if (target.scheme != 'https' ||
+        target.host != 'd0.cldisk.com' ||
+        !RegExp(r'download|file', caseSensitive: false).hasMatch(target.path)) {
+      return null;
+    }
+    return target;
+  }
+
   static String _fileNameFromDisposition(String value) {
     final encoded = RegExp(r"filename\*\s*=\s*UTF-8''([^;]+)", caseSensitive: false)
         .firstMatch(value)?.group(1);
@@ -143,6 +205,27 @@ class ChaoxingAttachmentDownloader {
     if (name.isEmpty || name == '.' || name == '..') return '学习通附件';
     if (name.length > 120) name = name.substring(0, 120);
     return name;
+  }
+
+  static bool _looksLikeHtmlPage({
+    required String? contentType,
+    required String fileName,
+    required String body,
+  }) {
+    final extension = fileName.toLowerCase().split('.').last;
+    const textExtensions = {
+      'txt', 'md', 'markdown', 'html', 'htm', 'xhtml', 'xml', 'json', 'csv',
+    };
+    if (textExtensions.contains(extension)) return false;
+
+    final type = contentType?.trim().toLowerCase();
+    final declaresHtml = type == 'text/html' || type == 'application/xhtml+xml';
+    final prefix = body.trimLeft().toLowerCase();
+    final startsAsHtml = prefix.startsWith('<!doctype html') ||
+        prefix.startsWith('<html') ||
+        prefix.startsWith('<head') ||
+        prefix.startsWith('<body');
+    return declaresHtml || startsAsHtml;
   }
 
   static String _mimeFromName(String name) {
