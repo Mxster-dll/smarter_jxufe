@@ -48,6 +48,9 @@ import 'package:smarter_jxufe/features/college/domain/college.dart';
 import 'package:smarter_jxufe/features/electricity/data/datasources/electricity_remote_datasource.dart';
 import 'package:smarter_jxufe/features/electricity/data/electricity_dio.dart';
 import 'package:smarter_jxufe/features/electricity/data/models/electricity_models.dart';
+import 'package:smarter_jxufe/features/ehall/data/ehall_http_client.dart';
+import 'package:smarter_jxufe/features/ehall/data/ehall_endpoints.dart';
+import 'package:smarter_jxufe/features/ehall/data/ehall_browser_session.dart';
 import 'package:smarter_jxufe/features/ims/auth/data/datasource/ims_auth_local_datasource.dart';
 import 'package:smarter_jxufe/features/ims/auth/data/ims_auth_repository.dart';
 import 'package:smarter_jxufe/features/ims/auth/data/ims_session.dart';
@@ -112,6 +115,11 @@ class KernelAuthError extends AppException {
   KernelAuthError(super.message, {this.cause});
 
   final Object? cause;
+}
+
+/// 远端连接失败（CLI 可映射为稳定网络错误，不泄露请求细节）。
+class KernelNetworkError extends AppException {
+  KernelNetworkError() : super('智慧江财请求未能完成，请检查网络后重试。');
 }
 
 /// 一次「打开」得到的应用内核（进程内单例）。
@@ -355,6 +363,14 @@ class AppKernel {
   /// CAS 登录用的 Dio（与 GUI 的 `loginDioProvider` 同口径）。
   Dio get loginDio => _loginDio;
 
+  /// HTTP session for authenticated read-only ehall requests exposed by the CLI.
+  late final EhallHttpClient ehallHttpClient = EhallHttpClient(
+    createAppDio(
+      userAgent: deviceProfile.userAgent,
+      responseType: ResponseType.bytes,
+    ),
+  );
+
   final Map<String, Future<AuthRepository>> _authFutures = {};
 
   /// 取某个账号的 CAS 仓库（按账号缓存）。
@@ -373,6 +389,77 @@ class AppKernel {
         account: acct,
       );
     });
+  }
+
+  /// 使用 GUI 共用的 CAS 登录态请求智慧江财只读页面。
+  ///
+  /// TGC 只在内核方法栈和请求级 Cookie jar 中流转，不交给 CLI 或持久化。
+  Future<EhallHttpResponse> requestEhall({
+    required String account,
+    required String url,
+    required int maxBodyBytes,
+  }) async {
+    final auth = await authRepository(account: account);
+    final tgcResult = await auth.ensureTgcFor(
+      ehallCasLoginUrl,
+      allowMfa: false,
+    );
+    final tgc = tgcResult.fold<String?>(
+      (failure) {
+        final message = failure.message ?? '';
+        if (message.contains('DioException') ||
+            message.contains('SocketException') ||
+            message.contains('HandshakeException') ||
+            message.contains('超时')) {
+          throw KernelNetworkError();
+        }
+        throw KernelAuthError('智慧江财认证未成功，请先在 App 或 CLI 完成登录。');
+      },
+      (value) => value,
+    );
+    if (tgc == null || tgc.isEmpty) {
+      throw KernelAuthError('智慧江财认证状态不可用，请重新登录。');
+    }
+    try {
+      return await ehallHttpClient.request(
+        url,
+        tgc: tgc,
+        maxBodyBytes: maxBodyBytes,
+      );
+    } on EhallAuthException {
+      throw KernelAuthError('智慧江财门户会话已失效，请重新登录。');
+    } on DioException {
+      throw KernelNetworkError();
+    } on EhallRedirectException {
+      throw KernelNetworkError();
+    }
+  }
+
+  /// Starts a separate headless browser using the same CAS account session.
+  /// The TGC stays inside the kernel/session bootstrap and is never serialized.
+  Future<EhallBrowserSession> openEhallBrowserSession({
+    String? account,
+    bool allowActions = false,
+  }) async {
+    final auth = await authRepository(account: account);
+    final result = await auth.ensureTgcFor(ehallCasLoginUrl, allowMfa: false);
+    final tgc = result.fold<String?>(
+      (failure) {
+        final message = failure.message ?? '';
+        if (message.contains('DioException') ||
+            message.contains('SocketException') ||
+            message.contains('HandshakeException') ||
+            message.contains('超时')) {
+          throw KernelNetworkError();
+        }
+        throw KernelAuthError('智慧江财认证未成功，请先在 App 或 CLI 完成登录。');
+      },
+      (value) => value,
+    );
+    if (tgc == null || tgc.isEmpty) {
+      throw KernelAuthError('智慧江财认证状态不可用，请重新登录。');
+    }
+    return EhallBrowserSession.launch(tgc: tgc, allowActions: allowActions);
   }
 
   // ─────────────────────────── IMS 会话 ───────────────────────────

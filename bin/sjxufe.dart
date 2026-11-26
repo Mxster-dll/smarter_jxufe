@@ -14,8 +14,19 @@ library;
 import 'dart:io';
 
 import 'package:smarter_jxufe/cli/cli_app.dart';
+import 'package:smarter_jxufe/cli/ehall_browser_command.dart';
 
 Future<void> main(List<String> args) async {
+  if (args.isNotEmpty && args.first == 'ehall-browser') {
+    final code = await runEhallBrowserCli(
+      args.skip(1).toList(),
+      input: stdin,
+      out: stdout,
+      err: stderr,
+    );
+    await stdout.flush();
+    exit(code);
+  }
   final code = await runCli(
     args,
     out: stdout,

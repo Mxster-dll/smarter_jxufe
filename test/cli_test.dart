@@ -106,6 +106,7 @@ void main() {
       'curriculum',
       'rules',
       'calendar',
+      'ehall',
     ]) {
       expect(r.out, contains('"name": "$name"'), reason: 'help 里应列出 $name');
     }
@@ -141,6 +142,47 @@ void main() {
     final r = await run(['grades']);
     expect(r.code, CliErrorCode.notLoggedIn.exitCode);
     expect(r.out, contains('"code": "not_logged_in"'));
+  });
+
+  group('ehall request', () {
+    test('帮助列出参数', () async {
+      final r = await run(['ehall', 'request', '--help']);
+      expect(r.code, 0);
+      expect(r.out, contains('--max-body-bytes'));
+    });
+
+    test('用法错误先于账号检查', () async {
+      for (final args in <List<String>>[
+        [],
+        ['request', 'https://example.com/'],
+        ['request', 'https://ssl.jxufe.edu.cn/cas/login'],
+        ['request', '--url'],
+        ['request', 'http://ehall.jxufe.edu.cn/', '--url=http://ehall.jxufe.edu.cn/'],
+        ['request', '--max-body-bytes'],
+        ['request', '--max-body-bytes=-1'],
+      ]) {
+        final r = await run(['ehall', ...args]);
+        expect(r.code, CliErrorCode.usage.exitCode, reason: '$args');
+      }
+    });
+
+    test('默认 URL 需要已登录账号', () async {
+      final r = await run(['ehall', 'request']);
+      expect(r.code, CliErrorCode.notLoggedIn.exitCode);
+    });
+
+    test('--cached 不触发登录或网络请求', () async {
+      final r = await run(['ehall', 'request', '--cached']);
+      expect(r.code, CliErrorCode.cacheMiss.exitCode);
+    });
+
+    test('账号存在但没有统一认证会话时返回安全的认证错误', () async {
+      await seedAccount();
+      final r = await run(['ehall', 'request', '--verbose']);
+      expect(r.code, CliErrorCode.auth.exitCode);
+      expect(r.out, contains('"code": "auth_failed"'));
+      expect(r.err, isEmpty);
+    });
   });
 
   test('登录后但没有课表缓存：today --cached → cache_miss（退出码 5）', () async {

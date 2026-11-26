@@ -25,7 +25,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
   「数据层 + 装配」，不需要 provider 的缓存/生命周期。故 CLI 走内核，
   GUI 走 provider + 内核（见 55.6 的迁移进度）。
 
-## 55.2 命令表（16 条）
+## 55.2 命令表（18 条）
 
 | 命令 | 作用 | 联网 | 需要登录 |
 |---|---|---|---|
@@ -45,6 +45,25 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 | `curriculum [--refresh] [--with-terms]` | 本专业培养方案（课程 + 学分 + 开课学期） | 视缓存 | 是 |
 | `rules [list\|search\|read]` | 校规库检索与读全文（**完全离线**，读随包 `assets/`） | 否 | 否 |
 | `calendar [--no-fetch]` | 学年学期 + 教学周 + 校历 + 假期 | 是 | 否 |
+| `ehall request [URL] [--max-body-bytes N]` | 复用 GUI 的统一认证登录态，读取智慧江财 HTML / JS / 同域 GET 响应 | 是 | 是 |
+| `ehall-browser [--account ID] [--data-dir PATH] [--allow-actions]` | 启动隔离的无头 Edge/Chrome，通过 JSONL 检查和操作门户 DOM | 是 | 是 |
+
+### `ehall request` 的边界
+
+- 默认请求 `http://ehall.jxufe.edu.cn/`；也可传位置 URL 或 `--url URL`，两种写法互斥。只接受智慧江财门户同域的 HTTP(S) URL（标准端口），只发 GET；门户登录/登出回调、CAS 主机和跨域重定向均不作为业务请求目标。
+- 登录态由 `AppKernel` 通过 GUI 共用的账号凭据与 CAS 仓库换取；不读取 WebView 存储、不导出 TGC/CASTGC、不保存本次响应或请求级 Cookie。CLI 不运行 JS、不操作 DOM；HTML/JS 仅作为原始响应文本返回，便于开发者自行分析。
+- 默认响应正文截取上限 262144 字节，可用 `--max-body-bytes N` 调整；输出包含 `url`、`statusCode`、`contentType`、允许列表内的 `headers`、`body`、`bodyTruncated`。这是输出正文上限，不代表远端传输字节数上限。业务 4xx/5xx 原样保留在 `data.statusCode`，不转换成 CLI 失败。
+- 响应正文可能包含个人信息或其他敏感业务数据；使用者需自行保护终端历史、重定向输出和 agent 上下文。工具不宣称对业务正文做脱敏。
+- `--cached` 当前没有对应缓存，稳定返回 `cache_miss`，且不会发起认证或网络请求。
+
+### `ehall-browser` 的边界与 JSONL 协议
+
+- 该命令会启动独立的无头 Edge/Chrome 实例和临时 profile；先通过内核复用账号凭据取得 CAS 会话，再在浏览器内完成门户登录跳转。TGC 不进入 stdout/stderr，也不写入应用持久化数据。可用 `SJXUFE_BROWSER_PATH` 指定浏览器可执行文件；未指定时按平台查找 Edge/Chrome。
+- 进程启动后先输出 `{"ok":true,"event":"ready","data":{"browser":"headless","allowActions":false}}`，之后 stdin 每行接收一个 JSON 对象、stdout 每行返回一个 JSON envelope。操作为 `{"op":"navigate","url":"..."}`、`{"op":"source"}`、`{"op":"dom"}`、`{"op":"eval","script":"..."}`、`{"op":"click","selector":"..."}`、`{"op":"close"}`。`close` 回答后结束会话；EOF 也会关闭会话。
+- `navigate` 仅接受智慧江财门户同源的 HTTP(S) 标准端口 URL；门户自身的 CAS 跳转由浏览器处理。`source` 返回当前 document 的 `outerHTML`；`dom` 返回带节点数/深度限制的树快照，避免单次响应无限膨胀。
+- **默认只允许导航和读取**。`eval` 与 `click` 可触发任意页面脚本或业务副作用，只有启动时显式加 `--allow-actions` 才开放；即便启用，错误、超时或关闭浏览器也不保证撤销已发生的页面副作用。不要把不可信脚本交给该会话。
+- 任意页面正文、HTML 和 DOM 属性都可能含个人信息；stdout 是 agent 可见的数据通道，调用方应按敏感数据保护。浏览器 profile 在关闭时递归删除，不用于保存登录态。
+- 命令需要本机可启动的 Edge/Chrome。自动发现路径不覆盖所有自定义安装位置；找不到时配置 `SJXUFE_BROWSER_PATH`。当前真实浏览器启动、WebView 登录态迁移及门户页面行为仍需在有浏览器和校园网/CAS 的环境验收。
 
 **尚未接（下一批）**：`graduation`（毕业学分，`buildGraduationCreditProgress` 要 6 路
 provider 的入参）、`zongce`（综测引擎）、`volunteer`/`second-class`/`competition`

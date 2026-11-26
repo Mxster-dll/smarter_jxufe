@@ -21,6 +21,7 @@ import 'package:smarter_jxufe/cli/commands/account_commands.dart';
 import 'package:smarter_jxufe/cli/commands/calendar_commands.dart';
 import 'package:smarter_jxufe/cli/commands/curriculum_commands.dart';
 import 'package:smarter_jxufe/cli/commands/electricity_commands.dart';
+import 'package:smarter_jxufe/cli/commands/ehall_commands.dart';
 import 'package:smarter_jxufe/cli/commands/grades_commands.dart';
 import 'package:smarter_jxufe/cli/commands/public_query_commands.dart';
 import 'package:smarter_jxufe/cli/commands/rules_commands.dart';
@@ -46,6 +47,7 @@ List<CliCommand> defaultCliCommands() => [
   TimetableCommand(),
   FreeClassroomCommand(),
   ElectricityCommand(),
+  EhallCommand(),
   CurriculumCommand(),
   RulesCommand(),
   CalendarCommand(),
@@ -223,6 +225,16 @@ Future<int> runCli(
     stopwatch.stop();
     _writeError(err, out, asJson, command.name, e);
     return e.code.exitCode;
+  } on KernelAuthError catch (e) {
+    stopwatch.stop();
+    final mapped = classifyCliError(e, verbose: verbose);
+    _writeError(err, out, asJson, command.name, mapped);
+    return mapped.code.exitCode;
+  } on KernelNetworkError catch (e) {
+    stopwatch.stop();
+    final mapped = classifyCliError(e, verbose: verbose);
+    _writeError(err, out, asJson, command.name, mapped);
+    return mapped.code.exitCode;
   } catch (e, st) {
     stopwatch.stop();
     if (verbose) err.writeln('[sjxufe] 未预期异常：$e\n$st');
@@ -244,6 +256,13 @@ Future<int> runCli(
 /// - 其余 → `internal`
 CliException classifyCliError(Object error, {bool verbose = false}) {
   if (error is CliException) return error;
+  if (error is KernelNetworkError) {
+    return CliException(
+      CliErrorCode.network,
+      error.message,
+      hint: '检查网络连接后重试。',
+    );
+  }
   if (error is KernelAuthError) {
     return CliException(
       CliErrorCode.auth,

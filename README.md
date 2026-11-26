@@ -254,6 +254,7 @@ dart build cli --target=bin/sjxufe.dart
 
 命令表、错误码契约、`--data-dir` / `--account` / `--cached` 等全局选项，
 以及「怎么再加一个命令」见 **[§55 CLI 入口与内核](docs/agents/55-CLI入口与内核.md)**。
+无头浏览器会话的启动、JSONL 协议与操作说明见 **[智慧江财无头浏览器 CLI 使用指南](docs/ehall-browser-cli.md)**。
 
 ## 项目结构
 
