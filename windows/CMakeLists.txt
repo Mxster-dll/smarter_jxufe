@@ -2,6 +2,20 @@
 cmake_minimum_required(VERSION 3.14)
 project(smarter_jxufe LANGUAGES CXX)
 
+# Some nested Windows plugins (including pdfium_flutter) start another CMake
+# project and inspect CMAKE_SYSTEM_PROCESSOR there. Visual Studio generators
+# provide the target architecture as CMAKE_GENERATOR_PLATFORM, while the
+# nested project may otherwise see an empty processor value.
+if(WIN32)
+  if(CMAKE_GENERATOR_PLATFORM STREQUAL "x64")
+    set(CMAKE_SYSTEM_PROCESSOR "AMD64" CACHE STRING "Target processor" FORCE)
+  elseif(CMAKE_GENERATOR_PLATFORM STREQUAL "ARM64")
+    set(CMAKE_SYSTEM_PROCESSOR "ARM64" CACHE STRING "Target processor" FORCE)
+  elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|ARM64)$")
+    set(CMAKE_SYSTEM_PROCESSOR "${CMAKE_SYSTEM_PROCESSOR}" CACHE STRING "Target processor" FORCE)
+  endif()
+endif()
+
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
 set(BINARY_NAME "smarter_jxufe")
@@ -65,7 +79,7 @@ include(flutter/generated_plugins.cmake)
 set(BUILD_BUNDLE_DIR "$<TARGET_FILE_DIR:${BINARY_NAME}>")
 # Make the "install" step default, as it's required to run.
 set(CMAKE_VS_INCLUDE_INSTALL_TO_DEFAULT_BUILD 1)
-if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
+if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT OR FLUTTER_TARGET_PLATFORM)
   set(CMAKE_INSTALL_PREFIX "${BUILD_BUNDLE_DIR}" CACHE PATH "..." FORCE)
 endif()
 

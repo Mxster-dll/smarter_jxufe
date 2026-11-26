@@ -1,5 +1,10 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:smarter_jxufe/core/platform/file_share.dart';
 import 'package:smarter_jxufe/core/navigation/bottom_nav_claim.dart';
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/design/section_title.dart';
@@ -11,6 +16,7 @@ import 'package:smarter_jxufe/features/ai/data/ai_providers.dart';
 import 'package:smarter_jxufe/features/ai/data/ai_settings_store.dart';
 import 'package:smarter_jxufe/features/materials/data/material_image_pick.dart';
 import 'package:smarter_jxufe/features/materials/data/material_scan.dart';
+import 'package:smarter_jxufe/features/materials/data/images_to_pdf.dart';
 import 'package:smarter_jxufe/features/zongce/data/zc_providers.dart';
 import 'package:smarter_jxufe/features/zongce/domain/zc_activity.dart';
 import 'package:smarter_jxufe/features/zongce/domain/zc_catalog.dart';
@@ -38,6 +44,7 @@ class MaterialsScreen extends ConsumerStatefulWidget {
 
 class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
   String? _loadedMaterialsAccount;
+  bool _exportingPdf = false;
 
   // ---------- 主体 ----------
   @override
@@ -51,6 +58,12 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
           title: const Text('材料库'),
           centerTitle: false,
           actions: [
+            IconButton(
+              key: const Key('materialsImagesToPdf'),
+              tooltip: '多张图片合并为 PDF',
+              onPressed: _exportingPdf ? null : _exportImagesToPdf,
+              icon: const Icon(Icons.picture_as_pdf_outlined),
+            ),
             IconButton(
               tooltip: '刷新材料',
               onPressed: () => _refreshMaterials(),
@@ -155,6 +168,60 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
     try {
       await ref.read(zcMaterialsProvider.future);
     } catch (_) {}
+  }
+
+  Future<void> _exportImagesToPdf() async {
+    setState(() => _exportingPdf = true);
+    try {
+      final selection = await FilePicker.pickFiles(
+        allowMultiple: true,
+        withData: true,
+        type: FileType.image,
+      );
+      if (!mounted || selection == null || selection.files.isEmpty) return;
+      final images = <Uint8List>[];
+      for (final file in selection.files) {
+        final bytes = file.bytes;
+        if (bytes == null || bytes.isEmpty) {
+          throw StateError('无法读取图片「${file.name}」，请重新选择');
+        }
+        images.add(bytes);
+      }
+      final bytes = await imagesToPdf(images);
+      if (!mounted) return;
+      if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+        final path = await FilePicker.saveFile(
+          dialogTitle: '导出图片 PDF',
+          fileName: '图片合集.pdf',
+          type: FileType.custom,
+          allowedExtensions: const ['pdf'],
+          bytes: bytes,
+        );
+        if (!mounted) return;
+        if (path != null) {
+          _toast('PDF 已保存到 $path');
+        }
+      } else {
+        final result = await FileShare.shareBytes(
+          bytes: bytes,
+          fileName: '图片合集.pdf',
+          mimeType: 'application/pdf',
+          subject: '图片合集',
+        );
+        if (!mounted) return;
+        if (result.shared) {
+          _toast('已打开 PDF 分享面板');
+        } else if (result.savedPath != null) {
+          _toast('PDF 已保存到 ${result.savedPath}');
+        } else {
+          _toast(result.error ?? 'PDF 导出失败');
+        }
+      }
+    } catch (error) {
+      if (mounted) _toast('图片转 PDF 失败：$error');
+    } finally {
+      if (mounted) setState(() => _exportingPdf = false);
+    }
   }
 
   /// 一个二级分类分组 = 一行节标题（3px 竖条 + 类型名 + 条数）+ 该类型的材料行。
