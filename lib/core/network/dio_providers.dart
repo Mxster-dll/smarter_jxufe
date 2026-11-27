@@ -50,3 +50,22 @@ final currentLoginDioProvider = Provider<Dio>((ref) {
   final account = ref.watch(currentAccountProvider);
   return ref.watch(loginDioProvider(account));
 });
+
+/// `wxcourse.jxufe.cn` 平台服务共用的 Dio（网费计费、校园网自助服务等）。
+///
+/// 放在 core/network，避免一个 feature 为了共享传输配置反向依赖另一个
+/// feature。具体业务数据源与会话仍由各自 feature 管理。
+final wxcourseDioProvider = Provider<Dio>((ref) {
+  final deviceProfileRepo = ref.watch(deviceProfileRepositoryProvider);
+  return createAppDio(
+    baseUrl: 'https://wxcourse.jxufe.cn',
+    connectTimeout: const Duration(seconds: 12),
+    receiveTimeout: const Duration(seconds: 20),
+    userAgent: deviceProfileRepo.userAgent,
+    headers: {
+      'Referer':
+          'https://servicewechat.com/wx70c0beda0bb7b021/143/page-frame.html',
+      'Accept': 'application/json, text/plain, */*',
+    },
+  );
+});

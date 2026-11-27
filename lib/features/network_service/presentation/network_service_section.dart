@@ -2,9 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:smarter_jxufe/core/web/external_url.dart';
-import 'package:smarter_jxufe/core/web/in_app_web_screen.dart';
-import 'package:smarter_jxufe/core/web/web_session.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/network_service/data/providers/network_service_providers.dart';
@@ -27,11 +24,15 @@ class NetworkServiceSection extends ConsumerWidget {
   const NetworkServiceSection({
     super.key,
     required this.onConfigureGuid,
+    this.onWechatRecharge,
     this.onRefreshRequested,
   });
 
   /// 「去配置平台标识」回调（宿主页面已有配置对话框，直接复用）。
   final VoidCallback onConfigureGuid;
+
+  /// 由校园网宿主提供微信充值流程，避免网络服务 feature 反向依赖网费 feature。
+  final Future<void> Function(NetworkAccount account)? onWechatRecharge;
 
   /// 段内刷新时通知宿主（宿主的下拉刷新要连带刷新本段）。
   final VoidCallback? onRefreshRequested;
@@ -59,7 +60,10 @@ class NetworkServiceSection extends ConsumerWidget {
           const SizedBox(height: 12),
           const _RecentRecordsCard(),
           const SizedBox(height: 12),
-          const _EntriesCard(),
+          _EntriesCard(
+            account: account,
+            onWechatRecharge: onWechatRecharge,
+          ),
         ],
       ),
     );
@@ -533,7 +537,13 @@ class _RecentRecordsCard extends ConsumerWidget {
 // ---------- 明细与业务入口 ----------
 
 class _EntriesCard extends ConsumerWidget {
-  const _EntriesCard();
+  const _EntriesCard({
+    required this.account,
+    required this.onWechatRecharge,
+  });
+
+  final NetworkAccount account;
+  final Future<void> Function(NetworkAccount account)? onWechatRecharge;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -612,8 +622,10 @@ class _EntriesCard extends ConsumerWidget {
               key: const Key('netsvc_wechat_recharge'),
               icon: Icons.qr_code_2_outlined,
               title: '微信充值',
-              subtitle: '跳转学校支付页（上网账号已预填）',
-              onTap: () => _openRecharge(context, ref, account.userName),
+              subtitle: 'App 内生成微信支付码（上网账号已预填）',
+              onTap: onWechatRecharge == null
+                  ? null
+                  : () => onWechatRecharge!(account),
             ),
           ],
         ],
@@ -621,30 +633,4 @@ class _EntriesCard extends ConsumerWidget {
     );
   }
 
-  /// 微信充值：学校自助支付页（`self.jxufe.cn/WebPay/recharge`）。
-  ///
-  /// 与小程序「账户充值 > 微信充值」同款：App 只负责带上账号打开它，支付本身在
-  /// 学校页面里完成（App 不接触任何支付凭据）。
-  Future<void> _openRecharge(
-    BuildContext context,
-    WidgetRef ref,
-    String account,
-  ) async {
-    final url =
-        'https://self.jxufe.cn/WebPay/recharge?paytype=3'
-        '&account=${Uri.encodeComponent(account)}';
-    final uri = Uri.tryParse(url);
-    if (uri == null) return;
-    if (ref.read(inAppWebViewSupportedProvider)) {
-      final builder = ref.read(webViewScreenBuilderProvider);
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) =>
-              builder(EmbeddedWebRequest(title: '微信充值', url: url)),
-        ),
-      );
-      return;
-    }
-    await ref.read(externalUrlOpenerProvider)(uri);
-  }
 }

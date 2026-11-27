@@ -17,12 +17,18 @@ Future<NetFeeRechargeRequest?> showNetFeeRechargeSheet(
   BuildContext context, {
   String? account,
   double? balance,
+  List<NetFeeChargeKind> kinds = NetFeeChargeKind.values,
 }) {
+  assert(kinds.isNotEmpty);
   return showModalBottomSheet<NetFeeRechargeRequest>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (_) => NetFeeRechargeSheet(account: account, balance: balance),
+    builder: (_) => NetFeeRechargeSheet(
+      account: account,
+      balance: balance,
+      kinds: kinds,
+    ),
   );
 }
 
@@ -34,13 +40,21 @@ Future<NetFeeRechargeRequest?> showNetFeeRechargeSheet(
 /// 于是 App 的价值就是把用户在手机上要点的三件事（改账号、选金额、找入口）
 /// 压成一次选择。
 class NetFeeRechargeSheet extends StatefulWidget {
-  const NetFeeRechargeSheet({super.key, this.account, this.balance});
+  const NetFeeRechargeSheet({
+    super.key,
+    this.account,
+    this.balance,
+    this.kinds = NetFeeChargeKind.values,
+  });
 
   /// 预填的上网账号（取校园网页当前的计费账号）。
   final String? account;
 
   /// 当前余额，用于「充值后预计」那一行；`null` = 不显示该行。
   final double? balance;
+
+  /// 本入口允许的充值方式。默认两种都显示；专属「微信充值」入口只传微信。
+  final List<NetFeeChargeKind> kinds;
 
   @override
   State<NetFeeRechargeSheet> createState() => _NetFeeRechargeSheetState();
@@ -75,6 +89,9 @@ class _NetFeeRechargeSheetState extends State<NetFeeRechargeSheet> {
   void initState() {
     super.initState();
     _accountCtrl.text = widget.account?.trim() ?? '';
+    _kind = widget.kinds.contains(NetFeeChargeKind.weixin)
+        ? NetFeeChargeKind.weixin
+        : widget.kinds.first;
     // 默认选第一档：与校方页面自己的默认一致（`recharge.js` 也会 `#moneybut1.click()`），
     // 屏幕上按钮同时把金额写出来，用户看到不对会自己改。
     _quick = kNetFeeRechargeQuickAmounts.first;
@@ -385,31 +402,31 @@ class _NetFeeRechargeSheetState extends State<NetFeeRechargeSheet> {
                 _targetPreview(context, scheme),
               ],
             ],
-            const SizedBox(height: 14),
-            _label(context, '充值方式'),
-            const SizedBox(height: 6),
-            AppSegmentedControl<NetFeeChargeKind>(
-              segments: [
-                for (final kind in NetFeeChargeKind.values)
-                  ButtonSegment(
-                    value: kind,
-                    icon: Icon(
-                      kind == NetFeeChargeKind.weixin
-                          ? Icons.qr_code_2_outlined
-                          : Icons.credit_card_outlined,
+            if (widget.kinds.length > 1) ...[
+              const SizedBox(height: 14),
+              _label(context, '充值方式'),
+              const SizedBox(height: 6),
+              AppSegmentedControl<NetFeeChargeKind>(
+                segments: [
+                  for (final kind in widget.kinds)
+                    ButtonSegment(
+                      value: kind,
+                      icon: Icon(
+                        kind == NetFeeChargeKind.weixin
+                            ? Icons.qr_code_2_outlined
+                            : Icons.credit_card_outlined,
+                      ),
+                      label: Text(
+                        kind.label,
+                        key: Key('netfeeChargeKind${kind.key}'),
+                      ),
                     ),
-                    label: Text(
-                      kind.label,
-                      key: Key('netfeeChargeKind${kind.key}'),
-                    ),
-                  ),
-              ],
-              selected: {_kind},
-              onSelectionChanged: (selection) => _setKind(selection.single),
-              axis: NetFeeChargeKind.values.length > 6
-                  ? Axis.vertical
-                  : Axis.horizontal,
-            ),
+                ],
+                selected: {_kind},
+                onSelectionChanged: (selection) => _setKind(selection.single),
+                axis: widget.kinds.length > 6 ? Axis.vertical : Axis.horizontal,
+              ),
+            ],
             if (_kind == NetFeeChargeKind.campusCard) ...[
               const SizedBox(height: 8),
               _notice(

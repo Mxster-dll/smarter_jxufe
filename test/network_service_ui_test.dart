@@ -6,9 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:smarter_jxufe/core/network/dio_providers.dart';
 import 'package:smarter_jxufe/core/web/external_url.dart';
 import 'package:smarter_jxufe/core/web/in_app_web_screen.dart';
-import 'package:smarter_jxufe/features/net_fee/data/providers/net_fee_providers.dart';
 import 'package:smarter_jxufe/features/network_service/data/datasources/network_service_remote_datasource.dart';
 import 'package:smarter_jxufe/features/network_service/data/providers/network_service_providers.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
@@ -164,6 +164,7 @@ Future<void> _pumpSection(
   WidgetTester tester, {
   List<Override> overrides = const [],
   VoidCallback? onConfigureGuid,
+  Future<void> Function(NetworkAccount account)? onWechatRecharge,
   List<Uri>? opened,
 }) async {
   tester.view.physicalSize = const Size(1000, 2400);
@@ -221,6 +222,7 @@ Future<void> _pumpSection(
           body: SingleChildScrollView(
             child: NetworkServiceSection(
               onConfigureGuid: onConfigureGuid ?? () {},
+              onWechatRecharge: onWechatRecharge,
             ),
           ),
         ),
@@ -270,9 +272,14 @@ void main() {
       expect(find.byKey(const Key('netsvc_records_all')), findsOneWidget);
     });
 
-    testWidgets('明细与业务入口齐全 + 微信充值走外部打开', (tester) async {
+    testWidgets('明细与业务入口齐全 + 微信充值交由校园网宿主处理', (tester) async {
       final opened = <Uri>[];
-      await _pumpSection(tester, opened: opened);
+      NetworkAccount? rechargeAccount;
+      await _pumpSection(
+        tester,
+        opened: opened,
+        onWechatRecharge: (account) async => rechargeAccount = account,
+      );
 
       for (final title in [
         '历史账单',
@@ -293,11 +300,10 @@ void main() {
       await tester.tap(find.byKey(const Key('netsvc_wechat_recharge')));
       await tester.pumpAndSettle();
 
-      expect(opened, hasLength(1));
-      expect(
-        opened.single.toString(),
-        'https://self.jxufe.cn/WebPay/recharge?paytype=3&account=2000000000',
-      );
+      expect(opened, isEmpty, reason: '不能在 WebView / 外部浏览器里绕开 App 收银台');
+      expect(rechargeAccount?.userName, _account.userName);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
     });
 
     testWidgets('未配置 GUID → 提示去配置（不显示余额）', (tester) async {
@@ -330,7 +336,7 @@ void main() {
       await _pumpSection(
         tester,
         overrides: [
-          netFeeDioProvider.overrideWithValue(
+          wxcourseDioProvider.overrideWithValue(
             Dio(BaseOptions(baseUrl: 'https://wxcourse.jxufe.cn'))
               ..httpClientAdapter = adapter,
           ),
@@ -374,7 +380,7 @@ void main() {
             networkStopLogsProvider.overrideWith((ref) async => const []),
             networkReopenLogsProvider.overrideWith((ref) async => const []),
             networkPackageLogsProvider.overrideWith((ref) async => const []),
-            netFeeDioProvider.overrideWithValue(
+            wxcourseDioProvider.overrideWithValue(
               Dio(BaseOptions(baseUrl: 'https://wxcourse.jxufe.cn'))
                 ..httpClientAdapter = adapter,
             ),

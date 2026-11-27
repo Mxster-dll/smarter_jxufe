@@ -16,6 +16,7 @@ import 'package:smarter_jxufe/features/net_fee/presentation/net_fee_card_state.d
 import 'package:smarter_jxufe/features/net_fee/presentation/net_fee_pay_screen.dart';
 import 'package:smarter_jxufe/features/net_fee/presentation/net_fee_recharge_sheet.dart';
 import 'package:smarter_jxufe/features/network_service/data/providers/network_service_providers.dart';
+import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
 import 'package:smarter_jxufe/features/network_service/presentation/network_service_section.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
 import 'package:smarter_jxufe/features/platform_guid/presentation/guid_guide_screen.dart';
@@ -148,7 +149,10 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
             const SizedBox(height: 24),
             _sectionTitle(context, '网络服务'),
             const SizedBox(height: 10),
-            NetworkServiceSection(onConfigureGuid: _showGuidDialog),
+            NetworkServiceSection(
+              onConfigureGuid: _showGuidDialog,
+              onWechatRecharge: _startNetworkRecharge,
+            ),
           ],
         ),
       ),
@@ -456,6 +460,54 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
     );
   }
 
+  /// 网络服务入口只允许微信充值；收银台仍由校园网宿主负责装配。
+  Future<void> _startNetworkRecharge(NetworkAccount networkAccount) async {
+    final request = await showNetFeeRechargeSheet(
+      context,
+      account: networkAccount.userName,
+      balance: networkAccount.leftMoney,
+      kinds: const <NetFeeChargeKind>[NetFeeChargeKind.weixin],
+    );
+    if (request == null || !mounted) return;
+
+    final self = networkAccount.userName.trim();
+    if (self.isNotEmpty && request.account != self) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          icon: const Icon(Icons.warning_amber_outlined),
+          title: const Text('给别人充值？'),
+          content: Text(
+            '账号 ${request.account} 不是你的上网账号（$self）。\n\n'
+            '充值成功后这笔钱会进对方账号，退不回来。',
+            style: const TextStyle(fontSize: 13, height: 1.6),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              key: const Key('netsvcRechargeOtherConfirm'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('确认给别人充'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+
+    final paid = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => NetFeePayScreen(request: request),
+      ),
+    );
+    if (paid == true && mounted) {
+      _refreshAll();
+    }
+  }
+
   /// 校园卡支付：**真扣款**。
   ///
   /// 链路口径见 `data/datasources/net_fee_remote_datasource.dart` 的
@@ -621,6 +673,11 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
     return _whiteCard(
       context,
       color: AppColors.tint(context, scheme.primary, 0.04),
+      shape: appCardShape(context).copyWith(
+        side: BorderSide(
+          color: AppColors.tintBorder(context, scheme.primary, 0.08),
+        ),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Row(
@@ -848,12 +905,13 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
     BuildContext context, {
     required Widget child,
     Color? color,
+    ShapeBorder? shape,
   }) {
     return Material(
       color: color ?? Theme.of(context).cardTheme.color,
       // 与 `appCardShape` 逐值同源（圆角 12 + hairline），走共享口径才带右上角纹理（§54）。
       borderOnForeground: false,
-      shape: appCardShape(context),
+      shape: shape ?? appCardShape(context),
       clipBehavior: Clip.antiAlias,
       child: child,
     );

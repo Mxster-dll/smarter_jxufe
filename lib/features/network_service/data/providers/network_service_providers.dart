@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:smarter_jxufe/core/network/current_account_provider.dart';
-import 'package:smarter_jxufe/features/net_fee/data/providers/net_fee_providers.dart';
+import 'package:smarter_jxufe/core/network/dio_providers.dart';
 import 'package:smarter_jxufe/features/network_service/data/datasources/network_service_remote_datasource.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
@@ -9,10 +8,10 @@ import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_provide
 /// 未配置平台标识时的提示（与网费段口径一致，页面据此给「启用实时源」入口）。
 const String kNetworkServiceNeedGuid = '未配置微信平台标识（GUID），无法读取网络服务数据';
 
-/// 网络服务数据源（与网费共用同一个 Dio：同域、同 Referer / UA 口径）。
+/// 网络服务数据源（与网费共用 core/network 的同一 Dio 配置）。
 final networkServiceDataSourceProvider =
     Provider<NetworkServiceRemoteDataSource>(
-      (ref) => NetworkServiceRemoteDataSource(ref.watch(netFeeDioProvider)),
+      (ref) => NetworkServiceRemoteDataSource(ref.watch(wxcourseDioProvider)),
     );
 
 /// 平台 GUID（与网费 / 校历共用 Hive `wxPlatform` 的 `guid` 键）。

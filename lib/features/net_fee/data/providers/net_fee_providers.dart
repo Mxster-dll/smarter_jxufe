@@ -8,7 +8,6 @@ import 'package:smarter_jxufe/core/cache/card_snapshot_store.dart';
 import 'package:smarter_jxufe/core/network/device_profile_repository_provider.dart';
 import 'package:smarter_jxufe/core/network/dio_factory.dart';
 import 'package:smarter_jxufe/core/network/dio_providers.dart';
-import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/features/data_center/data/providers/data_center_providers.dart';
 import 'package:smarter_jxufe/features/net_fee/data/datasources/net_fee_recharge_remote_datasource.dart';
 import 'package:smarter_jxufe/features/net_fee/data/datasources/net_fee_remote_datasource.dart';
@@ -82,25 +81,10 @@ final netFeeCachedSummaryProvider = FutureProvider.autoDispose<NetFeeSummary?>((
   return cache.read(account, guid);
 });
 
-/// 网费计费域专用 Dio（智慧江财平台，与电费/校历同源反代）。
-///
-/// 服务器按来源放行：必须携带 servicewechat 页面 Referer 与浏览器 UA；
-/// checkAppAuth 走管理域绝对 URL（https://wxcourse.jxufe.edu.cn），
-/// 业务接口走本 base（https://wxcourse.jxufe.cn）。
-final netFeeDioProvider = Provider<Dio>((ref) {
-  final deviceProfileRepo = ref.watch(deviceProfileRepositoryProvider);
-  return createAppDio(
-    baseUrl: 'https://wxcourse.jxufe.cn',
-    connectTimeout: const Duration(seconds: 12),
-    receiveTimeout: const Duration(seconds: 20),
-    userAgent: deviceProfileRepo.userAgent,
-    headers: {
-      'Referer':
-          'https://servicewechat.com/wx70c0beda0bb7b021/143/page-frame.html',
-      'Accept': 'application/json, text/plain, */*',
-    },
-  );
-});
+/// 网费调用方兼容出口；平台级 HTTP 配置由 core/network 统一提供。
+final netFeeDioProvider = Provider<Dio>(
+  (ref) => ref.watch(wxcourseDioProvider),
+);
 
 /// 网费远程数据源。
 final netFeeRemoteDataSourceProvider = Provider<NetFeeRemoteDataSource>(
