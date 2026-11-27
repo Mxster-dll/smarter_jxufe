@@ -201,7 +201,7 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
         MaterialPageRoute<void>(
           builder: (_) => buildWebView(request),
         ),
-      );
+      ).then((_) => _autoRefreshAll());
     } catch (error) {
       if (!mounted || account != ref.read(currentAccountProvider)) return;
       ScaffoldMessenger.of(context).showSnackBar(

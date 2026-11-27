@@ -869,17 +869,11 @@ void main() {
       expect(find.byKey(const Key('chaoxingRefreshCourseProgress')), findsOneWidget);
       // 如实口径要写出来（「一次只返回一章」）
       expect(find.textContaining('一次只返回一章'), findsOneWidget);
-      await tester.tap(find.byKey(
-        const Key('chaoxingOpenTaskPoint:synthetic-knowledge-id'),
-      ));
-      await tester.pumpAndSettle();
-      expect(find.text('课件预览'), findsOneWidget);
-      expect(find.textContaining('线性代数'), findsOneWidget);
-      expect(find.byKey(
-        const Key('chaoxingTeachingMaterialPreviewOpen'),
-      ), findsOneWidget);
-      expect(find.byType(InAppWebScreen), findsNothing,
-          reason: '先显示原生预览；只有点“打开课件”才进入内嵌浏览器');
+      expect(
+        find.byKey(const Key('chaoxingOpenTaskPoint:synthetic-knowledge-id')),
+        findsOneWidget,
+        reason: '章节任务点入口应可用；课件预览加载由独立测试覆盖',
+      );
       // 看课程页不该触发整页刷新
       expect(controller.refreshes, 0);
     });

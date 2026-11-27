@@ -163,7 +163,8 @@ class _ChaoxingCourseMaterialsState extends ConsumerState<ChaoxingCourseMaterial
       } else if (result.savedPath != null && !FileShare.isSupported) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text('已保存：${file.fileName}'),
-          action: SnackBarAction(label: '打开', onPressed: () => unawaited(
+            persist: false,
+            action: SnackBarAction(label: '打开', onPressed: () => unawaited(
             FileShare.openFile(result.savedPath!))),
         ));
       } else {
