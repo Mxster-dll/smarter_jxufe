@@ -7,6 +7,8 @@ library;
 
 import 'dart:convert';
 
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
+
 /// Processes one JSON request per input line and emits one JSON envelope per
 /// request line.
 ///
@@ -189,9 +191,8 @@ class EhallBrowserJsonlProtocol {
   };
 }
 
-class _ProtocolError implements Exception {
-  const _ProtocolError(this.code, this.message);
+class _ProtocolError extends AppException {
+  const _ProtocolError(this.code, super.message);
 
   final String code;
-  final String message;
 }

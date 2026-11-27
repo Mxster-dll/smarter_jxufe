@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/features/ehall/data/ehall_endpoints.dart';
 
 const _portalHost = 'ehall.jxufe.edu.cn';
@@ -18,10 +19,9 @@ abstract interface class EhallBrowserDriver {
   Future<void> close();
 }
 
-class BrowserActionNotAllowed implements Exception {
-  const BrowserActionNotAllowed();
-  @override
-  String toString() => '页面脚本和点击操作需使用 --allow-actions 显式启用。';
+class BrowserActionNotAllowed extends AppException {
+  const BrowserActionNotAllowed()
+      : super('页面脚本和点击操作需使用 --allow-actions 显式启用。');
 }
 
 /// Inspection/navigation is read-only by default. JS and click require opt-in.
