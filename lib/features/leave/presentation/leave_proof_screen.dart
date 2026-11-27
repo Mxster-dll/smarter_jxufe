@@ -162,7 +162,7 @@ class _LeaveProofScreenState extends ConsumerState<LeaveProofScreen> {
         if (_busy)
           Positioned.fill(
             child: ColoredBox(
-              color: const Color(0x33000000),
+              color: Theme.of(context).colorScheme.scrim.withValues(alpha: 0.2),
               child: Center(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -297,7 +297,9 @@ class _LeaveProofScreenState extends ConsumerState<LeaveProofScreen> {
   void _snack(String message, {SnackBarAction? action}) {
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(SnackBar(content: Text(message), action: action));
+    ).showSnackBar(
+      SnackBar(content: Text(message), action: action, persist: false),
+    );
   }
 }
 
