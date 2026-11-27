@@ -149,6 +149,13 @@ void main() {
       findsOneWidget,
     );
     for (final s in SettingsSection.values) {
+      final label = find.text(s.label);
+      // 标题文字可能在卡片正文中重复，scrollUntilVisible 要求 finder 恰好命中一个；
+      // 自己推进滚动区，直到该节进入懒构建范围。
+      for (var i = 0; i < 40 && label.evaluate().isEmpty; i++) {
+        await tester.drag(find.byType(Scrollable).first, const Offset(0, -500));
+        await tester.pumpAndSettle();
+      }
       expect(find.text(s.label), findsWidgets, reason: '缺少「${s.label}」节');
     }
   });

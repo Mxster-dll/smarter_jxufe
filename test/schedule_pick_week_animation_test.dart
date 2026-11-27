@@ -61,8 +61,8 @@ import 'package:smarter_jxufe/features/school_calendar/data/providers/school_cal
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_effect.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/school_calendar.dart';
 
-/// 本学期最后教学周的兜底 = 课表自身最大 `endWeek`（这里给 16）。
-const int _lastWeek = 16;
+/// 本学期最后教学周的兜底 = 课表自身最大 `endWeek`（测试夹具留足跨周空间）。
+const int _lastWeek = 24;
 
 /// 真机保存的偏好：周六 / 周日都关（`app_data/scheduleprefs.hive` 实测值）。
 const ScheduleDisplayPrefs _hideWeekend = ScheduleDisplayPrefs(

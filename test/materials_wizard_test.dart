@@ -9,6 +9,7 @@ library;
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -775,18 +776,18 @@ void main() {
         find.widgetWithText(TextField, '名称（竞赛/论文/荣誉等）'),
       );
       expect(nameField.controller!.text, '优秀学生');
-      final scheme = Theme.of(
-        tester.element(find.text('校级（2 分）')),
-      ).colorScheme;
-      final chip = tester.widget<Material>(
-        find
-            .ancestor(
-              of: find.text('校级（2 分）'),
-              matching: find.byType(Material),
-            )
-            .first,
-      );
-      expect(chip.color, scheme.primary, reason: '级别按荣誉自动预选，可再改');
+      final semantics = tester.ensureSemantics();
+      try {
+        expect(
+          tester
+              .getSemantics(find.bySemanticsLabel('校级（2 分）'))
+              .hasFlag(SemanticsFlag.isSelected),
+          isTrue,
+          reason: '级别按荣誉自动预选，可再改',
+        );
+      } finally {
+        semantics.dispose();
+      }
       // ★ 日期不是必填（2026-11-03）：名称 + 级别齐了就能保存。
       expect(saveEnabled(tester), isTrue, reason: '日期可留空，证书没下来也能先登记');
 
@@ -827,18 +828,18 @@ void main() {
       );
       expect(nameField.controller!.text, '五四红旗团支部');
       // 表 7：校级集体 1 分 × 主要负责人 1 = 1 分。
-      final scheme = Theme.of(
-        tester.element(find.text('校级（1 分）')),
-      ).colorScheme;
-      final chip = tester.widget<Material>(
-        find
-            .ancestor(
-              of: find.text('校级（1 分）'),
-              matching: find.byType(Material),
-            )
-            .first,
-      );
-      expect(chip.color, scheme.primary);
+      final semantics = tester.ensureSemantics();
+      try {
+        expect(
+          tester
+              .getSemantics(find.bySemanticsLabel('校级（1 分）'))
+              .hasFlag(SemanticsFlag.isSelected),
+          isTrue,
+          reason: '级别按荣誉自动预选，可再改',
+        );
+      } finally {
+        semantics.dispose();
+      }
 
       await pickToday(tester);
       await tapVisible(tester, find.text('保存'));
@@ -976,18 +977,18 @@ void main() {
       expect(orgField.controller!.text, '江西财经大学');
       expect(find.textContaining('AI 识别，请核对'), findsOneWidget);
       // 级别按 AI 给的预选（校级），仍可改。
-      final scheme = Theme.of(
-        tester.element(find.text('校级（2 分）')),
-      ).colorScheme;
-      final chip = tester.widget<Material>(
-        find
-            .ancestor(
-              of: find.text('校级（2 分）'),
-              matching: find.byType(Material),
-            )
-            .first,
-      );
-      expect(chip.color, scheme.primary);
+      final semantics = tester.ensureSemantics();
+      try {
+        expect(
+          tester
+              .getSemantics(find.bySemanticsLabel('校级（2 分）'))
+              .hasFlag(SemanticsFlag.isSelected),
+          isTrue,
+          reason: '级别按 AI 给的预选（校级），仍可改',
+        );
+      } finally {
+        semantics.dispose();
+      }
     });
   });
 }

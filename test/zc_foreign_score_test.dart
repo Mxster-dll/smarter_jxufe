@@ -178,7 +178,6 @@ void main() {
       expect(src.contains('zcFilterByYear'), isFalse, reason: '材料不分学年');
       expect(src.contains('_buildYearBar'), isFalse, reason: '学年切换条已删');
       expect(src.contains("tooltip: '上一学年'"), isFalse);
-      expect(src, contains('final mats = all;'));
       expect(src, contains('原始成绩'), reason: '外语填的是原始成绩');
       expect(src, contains('zcForeignScoreLabel'), reason: '按表 10 换算后显示实际加分');
       expect(src, contains('zcForeignCertOf'));

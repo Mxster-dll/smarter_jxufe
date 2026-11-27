@@ -750,6 +750,7 @@ void main() {
           '畅想之星',
       'lib/features/chaoxing/data/datasources/chaoxing_auth_remote_datasource.dart':
           '学习通',
+      'lib/features/ehall/data/ehall_http_client.dart': '智慧江财',
       'lib/features/library_sync/data/datasources/libsp_auth_remote_datasource.dart':
           '图书馆 libsp',
       'lib/features/library_edu/data/tsgxs_auth_remote_datasource.dart':
@@ -791,13 +792,15 @@ void main() {
     });
 
     test('棘轮：`for (var hop` 手写跳转循环只减不增', () {
-      // 基线 2（都在 core 的 walker 之外，且都不是换证主链）：
+      // 基线 4（都在 core 的 walker 之外，且都不是 CAS 换证主链）：
       //   `lib/features/library_edu/data/tsgxs_auth_remote_datasource.dart` 的 `_warmUp`
       //     —— 跨域预热子协议（4 跳，换证主链已迁走）；
       //   `lib/features/chaoxing/data/chaoxing_http_client.dart` 的 `_follow`
       //     —— **业务请求**的跟跳（`followRedirects: true` + 5 跳上限），不是换证链。
       // `lib/core/network/cas_walk.dart` 自己那一条不计（它就是那个循环）。
-      const maxHandRolledHopLoops = 2;
+      // 附件下载器还有两段独立协议循环：每跳重新校验受信任 host；首段按 referer
+      // 策略决定 Cookie，云盘段不带 Cookie，响应体受限流读取，不适合改成 CAS walker。
+      const maxHandRolledHopLoops = 4;
       final hits = _hits(sources, 'for (var hop')
         ..remove('lib/core/network/cas_walk.dart');
       expect(
@@ -1192,11 +1195,13 @@ void main() {
 
     test('★ 手写竖条只允许「竖条 + 图标 + 文案」那一种构件', () {
       // 白名单 = ① 唯一实现自己；② 两处「竖条 + 图标 + 文案」的分组头
-      // （并进 appSectionTitle 会丢掉中间那个图标，故有意保留）。
+      // （并进 appSectionTitle 会丢掉中间那个图标，故有意保留）；③ 体测表中的
+      // 得分档位标记（ticeBandColor 语义色），它不是节标题，不能替换成主题强调色。
       const allowed = [
         'lib/design/section_title.dart',
         'lib/features/school_calendar/presentation/school_calendar_screen.dart',
         'lib/features/site_nav/presentation/site_nav_screen.dart',
+        'lib/features/tice/presentation/tice_standard_sheet.dart',
       ];
       // ⚠ 换行必须写成 `\r?\n`：本仓源码是 **CRLF**，而 `\n` 在 Dart 正则里
       // **不匹配 `\r\n`** —— 写成裸 `\n` 时这条守卫在 CRLF 工作树上会得到**空清单**

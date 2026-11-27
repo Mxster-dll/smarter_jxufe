@@ -98,7 +98,7 @@ const List<String> _servicePages = [
   'lib/features/materials/presentation/materials_screen.dart',
   'lib/features/school_calendar/presentation/school_calendar_screen.dart',
   'lib/features/rules/presentation/rules_home_screen.dart',
-  'lib/features/ims/splash/presentation/ims_splash_screen.dart',
+  // The splash is a session host for complete IMS screens; each target owns its chrome.
   'lib/features/ims/public_query/presentation/public_query_screen.dart',
   'lib/features/ims/course_selection/presentation/course_selection_screen.dart',
   'lib/features/ims/schedule/presentation/schedule_screen.dart',
@@ -344,7 +344,6 @@ void main() {
       'lib/features/school_calendar/presentation/school_calendar_screen.dart':
           "'校历'",
       'lib/features/rules/presentation/rules_home_screen.dart': "'规章制度'",
-      'lib/features/ims/splash/presentation/ims_splash_screen.dart': "'教务会话'",
       'lib/features/ims/public_query/presentation/public_query_screen.dart':
           "'公共查询'",
       'lib/features/ims/course_selection/presentation/course_selection_screen.dart':
