@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/network/dio_providers.dart';
-import 'package:smarter_jxufe/design/breakpoints.dart';
 import 'package:smarter_jxufe/design/section_title.dart';
 import 'package:smarter_jxufe/features/campus_address/data/my_campus_prefs.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
@@ -18,6 +17,7 @@ import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/features/electricity/presentation/widgets/electricity_widgets.dart';
+import 'package:smarter_jxufe/features/electricity/presentation/widgets/electricity_picker_dialog.dart';
 
 /// 宿舍电费页。
 ///
@@ -519,7 +519,8 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
       _showError('该校区暂无楼栋数据');
       return;
     }
-    final selected = await _showPicker<int>(
+    final selected = await showElectricityPicker<int>(
+      context: context,
       title: '选择楼栋',
       blocks: _buildingBlocks(),
     );
@@ -539,7 +540,8 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
       _showError('该楼栋暂无房间数据');
       return;
     }
-    final roomId = await _showPicker<int>(
+    final roomId = await showElectricityPicker<int>(
+      context: context,
       title: '选择房间',
       subtitle: '房号按楼层聚合',
       blocks: _roomBlocks(),
@@ -610,91 +612,6 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
     return [
       for (final key in order) MapEntry(key, elSortBuildingGroup(map[key]!)),
     ];
-  }
-
-  // ---------- 窗口式选择浮窗 ----------
-
-  Future<T?> _showPicker<T>({
-    required String title,
-    String? subtitle,
-    required List<Widget> blocks,
-  }) {
-    return showDialog<T>(
-      context: context,
-      builder: (dialogContext) {
-        final size = MediaQuery.of(dialogContext).size;
-        final width = size.width > Breakpoints.narrow ? 480.0 : size.width - 48;
-        final height = size.height * 0.72;
-        final scheme = Theme.of(dialogContext).colorScheme;
-        final text = Theme.of(dialogContext).textTheme;
-        return Dialog(
-          backgroundColor: scheme.surface,
-          surfaceTintColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: scheme.outlineVariant),
-          ),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: width, maxHeight: height),
-            child: SizedBox(
-              width: width,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 8, 4),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                title,
-                                style: text.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 16,
-                                ),
-                              ),
-                              if (subtitle != null) ...[
-                                const SizedBox(height: 2),
-                                Text(
-                                  subtitle,
-                                  style: text.bodySmall?.copyWith(
-                                    color: scheme.onSurfaceVariant,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: '关闭',
-                          visualDensity: VisualDensity.compact,
-                          icon: const Icon(Icons.close, size: 20),
-                          onPressed: () => Navigator.of(dialogContext).pop(),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Divider(height: 16, thickness: 0.6),
-                  Flexible(
-                    child: ListView(
-                      shrinkWrap: true,
-                      padding: const EdgeInsets.fromLTRB(20, 2, 20, 20),
-                      children: blocks,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
   }
 
   List<Widget> _buildingBlocks() {
