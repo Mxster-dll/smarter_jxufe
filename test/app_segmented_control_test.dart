@@ -1,4 +1,7 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smarter_jxufe/design/app_segmented_control.dart';
 
@@ -50,12 +53,12 @@ void main() {
     ));
 
     final shortOption = tester.getSize(
-      find.ancestor(of: find.text('A'), matching: find.byType(InkWell)).first,
+      find.ancestor(of: find.text('A'), matching: find.bySubtype<InkWell>()).first,
     );
     final longOption = tester.getSize(
       find.ancestor(
         of: find.text('A much longer option'),
-        matching: find.byType(InkWell),
+        matching: find.bySubtype<InkWell>(),
       ),
     );
     expect(tester.takeException(), isNull);
@@ -63,7 +66,34 @@ void main() {
     expect(tester.getSize(find.byType(AppSegmentedControl<int>)).width, lessThan(400));
   });
 
-  testWidgets('wraps horizontal options and grows in height when constrained', (tester) async {
+  testWidgets('keeps a two-character horizontal option visibly pill-shaped', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: AppSegmentedControl<int>(
+          segments: const [ButtonSegment(value: 0, label: Text('全部'))],
+          selected: const {0},
+          onSelectionChanged: (_) {},
+        ),
+      ),
+    ));
+
+    final hitTarget = tester.getSize(
+      find.ancestor(of: find.text('全部'), matching: find.bySubtype<InkWell>()),
+    );
+    final capsuleMaterial = tester.element(find.text('全部'))
+        .findAncestorWidgetOfExactType<Material>()!;
+    final capsule = tester.getSize(find.byWidget(capsuleMaterial));
+    final rail = tester.getSize(find.byType(AppSegmentedControl<int>));
+    expect(tester.takeException(), isNull);
+    expect(hitTarget.width, greaterThanOrEqualTo(44));
+    expect(hitTarget.height, greaterThanOrEqualTo(44));
+    expect(capsule.width, greaterThan(capsule.height));
+    expect(capsule.height, greaterThanOrEqualTo(32));
+    expect(rail.height, greaterThan(capsule.height));
+    expect(rail.height, lessThanOrEqualTo(54));
+  });
+
+  testWidgets('keeps options on one row and scrolls horizontally when constrained', (tester) async {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: Center(
@@ -81,7 +111,21 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(tester.getSize(find.byType(AppSegmentedControl<int>)).width, 180);
-    expect(tester.getSize(find.byType(AppSegmentedControl<int>)).height, greaterThan(70));
+    expect(tester.getSize(find.byType(AppSegmentedControl<int>)).height, lessThan(70));
+    final optionTops = [
+      for (final label in ['仅显示已选课程', '显示课程与考试', '查看全部安排'])
+        tester.getTopLeft(
+          find.ancestor(of: find.text(label), matching: find.bySubtype<InkWell>()),
+        ).dy,
+    ];
+    expect(optionTops.toSet(), hasLength(1));
+    final scrollable = tester.state<ScrollableState>(
+      find.descendant(
+        of: find.byType(AppSegmentedControl<int>),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(scrollable.position.maxScrollExtent, greaterThan(0));
   });
 
   testWidgets('keeps the visible rail content-sized in a tight parent', (tester) async {
@@ -126,16 +170,26 @@ void main() {
         ),
       ),
     ));
+    await tester.pumpAndSettle();
 
     final selectedLabel = find.text('仅显示已选课程');
-    final selectedInk = find.ancestor(of: selectedLabel, matching: find.byType(InkWell));
+    final optionPadding = tester.widget<Padding>(
+      find.ancestor(of: selectedLabel, matching: find.byType(Padding)).first,
+    );
+    expect(
+      optionPadding.padding,
+      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+    );
+    final selectedInk = find.ancestor(of: selectedLabel, matching: find.bySubtype<InkWell>());
     final railRect = tester.getRect(find.byType(AppSegmentedControl<int>));
     final selectedRect = tester.getRect(selectedInk);
     expect(selectedRect.left, greaterThan(railRect.left));
     expect(selectedRect.top, greaterThan(railRect.top));
-    expect(selectedRect.height, greaterThanOrEqualTo(48));
+    expect(selectedRect.height, greaterThanOrEqualTo(44));
     expect(tester.getTopLeft(find.text('显示课程与考试')).dy, greaterThan(selectedRect.bottom));
-    final capsule = tester.element(selectedLabel).findAncestorWidgetOfExactType<Material>()!;
+    final capsule = tester.widget<Material>(
+      find.byKey(const ValueKey('app-segmented-highlight')),
+    );
     expect(capsule.shape, isA<StadiumBorder>());
     expect(capsule.color, scheme.primary);
     expect(DefaultTextStyle.of(tester.element(selectedLabel)).style.color, scheme.onPrimary);
@@ -195,6 +249,107 @@ void main() {
     await tester.pumpAndSettle();
     expect(selection, isEmpty);
     semantics.dispose();
+  });
+
+  testWidgets('slides the selected capsule without changing layout', (tester) async {
+    var selection = {0};
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: StatefulBuilder(
+          builder: (context, setState) => AppSegmentedControl<int>(
+            segments: const [
+              ButtonSegment(value: 0, label: Text('本周')),
+              ButtonSegment(value: 1, label: Text('本月')),
+            ],
+            selected: selection,
+            onSelectionChanged: (next) => setState(() => selection = next),
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    final originalSize = tester.getSize(find.byType(AppSegmentedControl<int>));
+    final highlight = find.byKey(const ValueKey('app-segmented-highlight'));
+    final startRect = tester.getRect(highlight);
+    await tester.tap(find.text('本月'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 130));
+
+    final movingRect = tester.getRect(highlight);
+    final destinationRect = tester.getRect(
+      find.ancestor(of: find.text('本月'), matching: find.byType(Material)).first,
+    );
+    expect(movingRect.left, greaterThan(startRect.left));
+    expect(movingRect.left, lessThan(destinationRect.left));
+    expect(tester.getSize(find.byType(AppSegmentedControl<int>)), originalSize);
+
+    await tester.pumpAndSettle();
+    expect(tester.getRect(highlight), destinationRect);
+  });
+
+  testWidgets('paints hover and selection with the same capsule outline', (tester) async {
+    const hoverColor = Color(0xFF00AA00);
+    const selectedColor = Color(0xFF0000FF);
+    const capture = ValueKey('capsule-capture');
+    const option = ValueKey('capsule-option');
+    var selection = <int>{};
+    await tester.pumpWidget(MaterialApp(
+      theme: ThemeData(
+        hoverColor: hoverColor,
+        colorScheme: const ColorScheme.light(primary: selectedColor),
+      ),
+      home: Scaffold(
+        body: Center(
+          child: RepaintBoundary(
+            key: capture,
+            child: StatefulBuilder(
+              builder: (context, setState) => AppSegmentedControl<int>(
+                segments: const [
+                  ButtonSegment(value: 0, label: SizedBox(key: option, width: 36)),
+                ],
+                selected: selection,
+                onSelectionChanged: (next) => setState(() => selection = next),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(capture));
+    Future<Set<Offset>> solidPixels(Color color) async {
+      final image = await boundary.toImage();
+      try {
+        final bytes = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+        final rgba = ((color.toARGB32() & 0xFFFFFF) << 8) | 0xFF;
+        return {
+          for (var y = 0; y < image.height; y++)
+            for (var x = 0; x < image.width; x++)
+              if (bytes.getUint32((y * image.width + x) * 4) == rgba)
+                Offset(x.toDouble(), y.toDouble()),
+        };
+      } finally {
+        image.dispose();
+      }
+    }
+
+    final mouse = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(10, 10));
+    addTearDown(mouse.removePointer);
+    final center = tester.getCenter(find.byKey(option));
+    await mouse.moveTo(center);
+    await tester.pumpAndSettle();
+    final hovered = await tester.runAsync(() => solidPixels(hoverColor));
+
+    await tester.tapAt(center);
+    await mouse.moveTo(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    final selected = await tester.runAsync(() => solidPixels(selectedColor));
+
+    expect(hovered, isNotEmpty);
+    expect(selected, hovered);
   });
 
   testWidgets('switches one selection and skips disabled choices', (tester) async {
