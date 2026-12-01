@@ -198,6 +198,14 @@ Win32Window::MessageHandler(HWND hwnd,
       return 0;
     }
     case WM_SIZE: {
+      // Minimize changes the top-level HWND's reported client width to a small
+      // placeholder (143 logical px on some Windows builds). Do not forward
+      // that transient size to Flutter: responsive layout could then unmount
+      // the active sidebar Navigator and dispose an embedded WebView. The
+      // normal WM_SIZE on restore will resize the child to the real client area.
+      if (wparam == SIZE_MINIMIZED || IsIconic(hwnd)) {
+        return 0;
+      }
       RECT rect = GetClientArea();
       if (child_content_ != nullptr) {
         // Size and position the child window.

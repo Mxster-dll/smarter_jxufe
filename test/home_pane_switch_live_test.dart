@@ -21,8 +21,29 @@ import 'package:smarter_jxufe/features/home/data/sidebar_visibility.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_style.dart';
 import 'package:smarter_jxufe/features/home/domain/home_layout.dart';
 import 'package:smarter_jxufe/features/home/domain/home_sidebar_side.dart';
+import 'package:smarter_jxufe/features/home/presentation/home_detail_pane.dart';
 import 'package:smarter_jxufe/features/home/presentation/home_sidebar.dart';
 import 'package:smarter_jxufe/features/home/presentation/home_screen.dart';
+
+class _LifecycleProbe extends StatefulWidget {
+  const _LifecycleProbe();
+
+  static var disposeCount = 0;
+
+  @override
+  State<_LifecycleProbe> createState() => _LifecycleProbeState();
+}
+
+class _LifecycleProbeState extends State<_LifecycleProbe> {
+  @override
+  void dispose() {
+    _LifecycleProbe.disposeCount++;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const Text('内嵌页面仍在');
+}
 
 void main() {
   late Directory dir;
@@ -133,6 +154,55 @@ void main() {
     }
     expect(paneCardRect(), before, reason: '换完之后卡片矩形也不许变');
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('★ 真实 HomeScreen：窗口最小化尺寸变化后保留内嵌路由', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    _LifecycleProbe.disposeCount = 0;
+
+    final store = HomeLayoutStore();
+    await tester.runAsync(() async {
+      await store.ensureLoaded();
+      await store.save(HomeLayout.sidebar);
+    });
+
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    try {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [homeLayoutStoreProvider.overrideWith((ref) => store)],
+          child: const MaterialApp(home: HomeScreen()),
+        ),
+      );
+      await tester.pump();
+      final paneNavigator = tester.state<NavigatorState>(
+        find.byKey(HomeDetailPane.navKeyOfId(kServiceOverview)),
+      );
+      paneNavigator.push<void>(
+        MaterialPageRoute<void>(builder: (_) => const _LifecycleProbe()),
+      );
+      await tester.pump();
+      expect(find.text('内嵌页面仍在'), findsOneWidget);
+
+      // Windows 最小化若把 Flutter 的布局宽度压到 600 以下，当前实现会切
+      // 到宫格分支，卸载包含内嵌 Navigator 的整个侧栏子树。
+      tester.view.physicalSize = const Size(0, 800);
+      await tester.pump();
+      tester.view.physicalSize = const Size(1280, 800);
+      await tester.pump();
+
+      expect(
+        _LifecycleProbe.disposeCount,
+        0,
+        reason: '窗口恢复后内嵌页不能被 dispose；否则 WebView 会回到服务首屏',
+      );
+      expect(find.text('内嵌页面仍在'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 
   testWidgets('★ 手机端抽屉打开时窄轨仍可点击，内容区遮罩仍可收起', (tester) async {

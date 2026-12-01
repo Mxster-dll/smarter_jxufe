@@ -119,6 +119,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   /// 「窄窗口自动收起」的**派生**结果（每次 build 重新算，不锁存；见 build 里的注释）。
   bool _autoCollapsedNow = false;
 
+  /// Windows 最小化期间 Flutter 偶尔会收到 0 宽约束。那是窗口暂时不可见，
+  /// 不是用户把主页改成手机宽度；用最后一个有效宽度维持当前布局子树，避免
+  /// 侧栏 Navigator（以及其中的 WebView）被卸载。恢复出可见尺寸后立即重新判定。
+  double _lastNonZeroWidth = 0;
+
 
   /// 标题栏那枚侧栏开关现在发不发布（避免每帧 notify 祖先）。
   bool? _sidebarToggleShown;
@@ -182,10 +187,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 context,
               ).push(MaterialPageRoute(builder: (_) => screen)),
             );
+            final width = constraints.maxWidth;
+            if (width > 0) _lastNonZeroWidth = width;
+            final layoutWidth = width == 0 && desktop && _lastNonZeroWidth > 0
+                ? _lastNonZeroWidth
+                : width;
             final useSidebar = homeUsesSidebarLayout(
               layout: layout,
               desktop: desktop,
-              width: constraints.maxWidth,
+              width: layoutWidth,
             );
             // 顶栏（品牌 + 设置 / 头像）已于 2026-10-09 并入**全局窗口标题栏**：
             // 品牌（logo + 应用名）由 `WindowTitleBar` 画；宫格视图的设置 / 头像
