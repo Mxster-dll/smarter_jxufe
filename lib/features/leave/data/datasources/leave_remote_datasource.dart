@@ -30,7 +30,7 @@ class LeaveRemoteDataSource {
 
   final Dio _dio;
 
-  /// 平台 appSecret（不传则使用签名模块内置的共享 [bnAppSecret]）。
+  /// 平台 appSecret（不传则使用构建参数 BN_APP_SECRET）。
   ///
   /// 与校历共用同一套 bn 签名和同一个应用级密钥；测试可传入合成值覆盖。
   final String? secret;

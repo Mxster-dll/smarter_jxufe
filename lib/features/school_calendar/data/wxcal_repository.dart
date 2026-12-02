@@ -42,7 +42,7 @@ class WxcalRepository {
   /// 平台 GUID（用户设置）；为空则仅用离线快照。
   final String? guid;
 
-  /// 平台 appSecret 覆盖值；生产不传时使用签名模块内置的共享密钥。
+  /// 平台 appSecret 覆盖值；生产不传时使用构建参数 BN_APP_SECRET。
   ///
   /// 保留该参数只为测试固定向量与协议回放注入合成值。
   final String? secret;
@@ -53,9 +53,9 @@ class WxcalRepository {
 
   bool get hasGuid => guid != null && guid!.trim().isNotEmpty;
 
-  /// 实时源是否可用：共享 appSecret 已随包内置，因此只看用户 GUID。
+  /// 实时源是否可用：需要用户 GUID 与构建密钥（或显式注入的测试密钥）。
   /// 界面也复用 [canUseLiveSource] 显示「实时 / 内置」角标。
-  bool get hasLive => canUseLiveSource(guid);
+  bool get hasLive => canUseLiveSource(guid, secret: secret);
 
   /// 拉取全部学期安排；实时失败自动回退离线（调用方可在 UI 提示源）。
   Future<List<WxSemesterArrangement>> fetchAll() async =>
@@ -64,7 +64,7 @@ class WxcalRepository {
   Future<({List<WxSemesterArrangement> terms, bool isLive})> fetchWithSource() async {
     if (hasLive) {
       try {
-        // 测试可显式覆盖；生产的 null 会回落到签名模块内置共享密钥。
+        // 测试可显式覆盖；生产的 null 会回落到构建参数密钥。
         final terms = await live.fetchAll(guid: guid!.trim(), secret: secret);
         if (terms.isNotEmpty) return (terms: terms, isLive: true);
       } catch (_) {

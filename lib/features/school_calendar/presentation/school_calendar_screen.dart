@@ -411,7 +411,7 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
   ) {
     final textTheme = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
-    // 应用级共享密钥已随包内置；是否尝试实时源只取决于用户有没有配置 GUID。
+    // 实时源要求用户 GUID 与构建期注入的共享密钥同时存在。
     final live = canUseLiveSource(guid);
 
     return _WhiteCard(

@@ -5,9 +5,8 @@
 /// 或「`bn_accessKey` 到底进不进请求体」改错，表现是**校历与请假同时静默失效**，
 /// 排查成本极高。故这里用一个**独立实现算出的固定向量**对拍（密钥是合成值）。
 ///
-/// 背景：平台 appSecret 是智慧江财小程序内置的应用级共享签名材料。
-/// 2026-10-15 按产品要求恢复为源码单点常量；[bnSignedBody] 仍允许测试传入
-/// 合成密钥覆盖，因此固定向量不依赖真实平台值。
+/// 背景：平台 appSecret 是应用级共享签名材料，通过构建参数注入，不进入仓库。
+/// [bnSignedBody] 允许测试传入合成密钥，因此固定向量不依赖真实平台值。
 library;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -127,11 +126,13 @@ void main() {
       );
     });
 
-    test('canUseLiveSource：共享密钥已内置，只取决于 GUID', () {
+    test('canUseLiveSource：需要 GUID 与构建密钥同时存在', () {
       expect(canUseLiveSource(null), isFalse);
       expect(canUseLiveSource(''), isFalse);
       expect(canUseLiveSource('   '), isFalse);
-      expect(canUseLiveSource('TESTGUID0001'), isTrue);
+      expect(canUseLiveSource('TESTGUID0001'), bnSecretConfigured);
+      expect(canUseLiveSource('TESTGUID0001', secret: _testSecret), isTrue);
+      expect(canUseLiveSource('TESTGUID0001', secret: '  '), isFalse);
     });
   });
 }

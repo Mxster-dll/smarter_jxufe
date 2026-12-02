@@ -1,8 +1,8 @@
 {
   "_说明": [
-    "本机专用构建参数模板。当前没有必填项。",
-    "2026-10-15 起，校历/请假使用的应用级共享签名材料按产品要求内置在签名模块，",
-    "不再需要 BN_APP_SECRET 或 --dart-define-from-file=config.local.json。",
+    "本机专用构建参数模板。请勿将真实密钥提交到仓库。",
+    "校历/请假接口使用 --dart-define=BN_APP_SECRET=… 注入共享签名材料；",
+    "也可在本机 config.local.json 中配置后使用 --dart-define-from-file=config.local.json。",
     "后续若增加本机私有构建参数，仍应复制为 config.local.json；该文件已被 Git 忽略。"
   ]
 }

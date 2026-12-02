@@ -15,8 +15,8 @@ final offlineSemesterTermsProvider = Provider<List<WxSemesterArrangement>>(
 
 /// 全部学期官方安排（实时优先，离线兜底）。
 ///
-/// 实时源需要用户在设置里填写平台 GUID（[platformGuidProvider]）；应用级共享
-/// appSecret 已由签名模块随包内置。GUID 缺失或实时请求失败时回退内置快照
+/// 实时源需要用户在设置里填写平台 GUID（[platformGuidProvider]），且构建时注入
+/// appSecret。任一缺失或实时请求失败时回退内置快照
 /// （离线快照覆盖 2017 秋 ~ 2026 秋）。
 final wxArrangementsProvider = FutureProvider<List<WxSemesterArrangement>>(
   (ref) async {

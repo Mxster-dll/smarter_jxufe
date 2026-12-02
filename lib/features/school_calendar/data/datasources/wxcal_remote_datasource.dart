@@ -10,10 +10,8 @@
 /// 参数（含注入 bn_accessKey=GUID）按键名排序拼
 /// `k=v&…&bn_secretKey=<平台 appSecret>`，整体 MD5 转大写；请求体剔除 bn_accessKey。
 ///
-/// 平台 appSecret 按产品要求直接内置在本文件中（2026-10-15 恢复）。它是智慧江财
-/// 小程序第 145 版同样内置的**应用级共享签名材料**，不是用户密码；不同用户仍由各自
-/// GUID 区分。拿到源码或安装包的人都能提取它，因此仓库若要公开，推送前必须重新
-/// 改回构建参数注入并清理 Git 历史。测试仍可通过 [bnSignedBody.secret] 覆盖合成值。
+/// 平台 appSecret 通过构建参数 BN_APP_SECRET 注入，不提交到仓库。
+/// 不同用户仍由各自 GUID 区分；测试通过 [bnSignedBody.secret] 使用合成值。
 /// 归档见 reverse_engineering/校历接口.md 与 reverse_engineering/请假接口.md。
 library;
 
@@ -29,22 +27,26 @@ import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_semester.dar
 /// base24 字符（JS `Math.random().toString(24)` 同字符集：0-9 + a-n）。
 const _base24 = '0123456789abcdefghijklmn';
 
-/// 智慧江财平台应用级共享签名密钥。
+/// 智慧江财平台应用级共享签名密钥（构建期注入）。
 ///
 /// 来源：PC 微信缓存中的智慧江财小程序 `wx70c0beda0bb7b021` 第 145 版主包，
-/// 并与既有校历抓取脚本对拍一致。它对所有用户相同，不代表任何个人身份；用户身份
-/// 仍来自 GUID。平台若轮换密钥，只需更新这一处及对应固定向量测试。
+/// 并与既有校历抓取脚本对拍一致。密钥从构建配置读取，不写入源码；用户身份仍来自 GUID。
 const String bnAppSecret = String.fromEnvironment('BN_APP_SECRET');
 
-/// 实时源能否走通：共享密钥已随包内置，因此只取决于用户是否配置 GUID。
-bool canUseLiveSource(String? guid) =>
-    guid != null && guid.trim().isNotEmpty;
+/// 当前构建是否带有平台 appSecret。
+bool get bnSecretConfigured => bnAppSecret.trim().isNotEmpty;
+
+/// 实时源需要用户 GUID 与构建注入的 appSecret 同时可用。
+bool canUseLiveSource(String? guid, {String? secret}) =>
+    guid != null &&
+    guid.trim().isNotEmpty &&
+    (secret ?? bnAppSecret).trim().isNotEmpty;
 
 /// 构造带 bn 签名的请求体（不含 bn_accessKey，也不含 bn_secretKey）。
 ///
 /// [secret] 为空时直接抛 [StateError]：**宁可当场报错，也不要发一个必然被服务端
 /// 判为「签名篡改」的请求**（那样错误会以 `code 10005` 的形式绕一大圈才浮现）。
-/// 不传 [secret] 时使用本文件唯一登记的 [bnAppSecret]。
+/// 不传 [secret] 时使用构建参数 BN_APP_SECRET。
 Map<String, dynamic> bnSignedBody({
   required String guid,
   required String appid,
@@ -53,7 +55,9 @@ Map<String, dynamic> bnSignedBody({
 }) {
   final key = (secret ?? bnAppSecret).trim();
   if (key.isEmpty) {
-    throw StateError('平台 appSecret 为空，无法计算 bn 签名');
+    throw StateError(
+      '缺少平台 appSecret：请通过 --dart-define=BN_APP_SECRET=… 注入后再计算 bn 签名',
+    );
   }
   final ts = DateTime.now().millisecondsSinceEpoch;
   final rnd = Random();
@@ -115,7 +119,7 @@ String bnSignOf({
 class WxcalRemoteDataSource {
   final Dio _dio;
 
-  /// 平台 appSecret（不传则使用本文件内置的 [bnAppSecret]）。
+  /// 平台 appSecret（不传则使用构建参数 BN_APP_SECRET）。
   final String? secret;
 
   const WxcalRemoteDataSource(this._dio, {this.secret});
