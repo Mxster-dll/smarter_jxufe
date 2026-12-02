@@ -183,7 +183,7 @@ class ElectricityRemoteDataSource {
     required String username,
     required int roomId,
     int pageNum = 1,
-    int pageSize = 20,
+    int pageSize = defaultElectricityChargingRecordsPageSize,
   }) async {
     final response = await _dio.post(
       '/electricity_charges/api/charges/findRoomChargesRecord',
@@ -380,7 +380,7 @@ class ElectricityRemoteDataSource {
     if (payType.key != 'card') {
       throw const ElectricityApiException(-1, '当前仅支持校园卡充值通道');
     }
-    if (payType.path != '/pay/cardPay') {
+    if (!payType.isCampusCardDebit) {
       throw const ElectricityApiException(-1, '充值方式地址无效');
     }
     final uri = Uri.https('wxcourse.jxufe.cn', '/electricity_charges/pay/cardPay');

@@ -82,7 +82,7 @@ class _NetFeeRechargeSheetState extends State<NetFeeRechargeSheet> {
   ///
   /// 默认微信 —— 它是校方唯一开通的扫码通道；校园卡是**直接扣卡余额**，
   /// 所以只有用户显式选了才走。
-  NetFeeChargeKind _kind = NetFeeChargeKind.weixin;
+  NetFeeChargeKind _kind = NetFeeChargeKind.defaultKind;
 
   String? _error;
   bool _noticeAccepted = false;
@@ -91,8 +91,8 @@ class _NetFeeRechargeSheetState extends State<NetFeeRechargeSheet> {
   void initState() {
     super.initState();
     _accountCtrl.text = widget.account?.trim() ?? '';
-    _kind = widget.kinds.contains(NetFeeChargeKind.weixin)
-        ? NetFeeChargeKind.weixin
+    _kind = widget.kinds.contains(NetFeeChargeKind.defaultKind)
+        ? NetFeeChargeKind.defaultKind
         : widget.kinds.first;
     // 默认选第一档：与校方页面自己的默认一致（`recharge.js` 也会 `#moneybut1.click()`），
     // 屏幕上按钮同时把金额写出来，用户看到不对会自己改。
@@ -525,6 +525,8 @@ class _NetFeeRechargeSheetState extends State<NetFeeRechargeSheet> {
     double balance,
     double amount,
   ) {
+    final estimate = netFeeEstimatedBalance(balance, amount);
+    if (estimate == null) return const SizedBox.shrink();
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
@@ -541,7 +543,7 @@ class _NetFeeRechargeSheetState extends State<NetFeeRechargeSheet> {
           Expanded(
             child: Text(
               '当前余额 ${fmtYuan(balance)} 元 → 充值后预计 '
-              '${fmtYuan(balance + netFeeNormalizeAmount(amount))} 元',
+              '${fmtYuan(estimate)} 元',
               key: const Key('netfeeRechargePreview'),
               style: TextStyle(fontSize: 12.5, color: scheme.onSurface),
             ),

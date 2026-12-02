@@ -73,6 +73,14 @@ final RegExp _netFeeAccountRe = RegExp(r'^[\w@.\-$]{1,30}$');
 double netFeeNormalizeAmount(double value) =>
     (value * 100).roundToDouble() / 100;
 
+/// Estimates the displayed balance using the amount actually submitted.
+double? netFeeEstimatedBalance(double balance, double amount) {
+  if (!(amount * 100).isFinite) return null;
+  final total = balance + netFeeNormalizeAmount(amount);
+  if (!(total * 100).isFinite) return null;
+  return netFeeNormalizeAmount(total);
+}
+
 /// 构造校方支付页地址：**账号与金额都预填**。
 ///
 /// 实测：`?account=X&amount=50` 会让页面把金额档选中 50（PC 版 `changeMoney`）
@@ -186,6 +194,8 @@ enum NetFeeChargeKind {
   campusCard('card', '校园卡支付');
 
   const NetFeeChargeKind(this.key, this.label);
+
+  static const defaultKind = NetFeeChargeKind.weixin;
 
   /// 校方字典里的 `dict_key`。
   final String key;

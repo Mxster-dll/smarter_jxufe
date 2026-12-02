@@ -757,6 +757,12 @@ void main() {
       expect(networkMaskPassword(''), '');
     });
 
+    test('身份证只保留可安全展示的部分', () {
+      expect(networkMaskIdNumber('110101200001010010'), '110****0010');
+      expect(networkMaskIdNumber('EXAMPLE'), '*******');
+      expect(networkMaskIdNumber(''), '');
+    });
+
     test('操作结果 state 语义', () {
       expect(
         NetworkActionResult.fromJson({

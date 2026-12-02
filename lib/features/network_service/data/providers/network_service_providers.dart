@@ -43,9 +43,9 @@ NetworkServiceRemoteDataSource _source(Ref ref) =>
 final networkAccountProvider = FutureProvider<NetworkAccount>((ref) async {
   // 切账号时，即使 GUID 尚未变动，也不能复用上一账号的请求结果。
   final account = ref.watch(currentAccountProvider);
-  final source = _source(ref);
+  final dio = ref.watch(wxcourseDioProvider);
   final guid = await requireNetworkServiceGuid(ref);
-  return source.fetchAccountFor(guid, account);
+  return AppKernel.instance.networkAccount(account, guid, dio: dio);
 });
 
 /// 在线会话（可强制下线）。

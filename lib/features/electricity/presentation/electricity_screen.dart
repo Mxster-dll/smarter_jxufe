@@ -126,17 +126,16 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
       return;
     }
     final username = serviceContext.account;
-    if (username.isEmpty) return;
+    if (username.isEmpty || !mounted) return;
     try {
-      final record = await AppKernel.instance.electricityBinding(
+      final room = await AppKernel.instance.electricityScreenRoom(
         username,
         fallbackAccount: _originalUsername,
+        recharge: serviceContext.recharge,
       );
-      if (record == null || !mounted) return;
-      final rechargeRoom = await serviceContext.recharge?.boundRoom();
-      if (!mounted) return;
+      if (room == null || !mounted) return;
       setState(() {
-        _binding = record;
+        _binding = room.remembered;
         _picking = false;
         _balance = null;
         _error = null;
@@ -144,7 +143,7 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
         _records = [];
       });
       await _autoQuery(
-        roomId: rechargeRoom?.id ?? record.roomId,
+        roomId: room.roomId,
         usernameOverride: username,
       );
     } catch (e) {
@@ -408,7 +407,6 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
       final (records, _) = await _dataSource.fetchChargingRecords(
         username: username,
         roomId: roomId,
-        pageSize: 20,
       );
       if (!mounted) return;
       setState(() {

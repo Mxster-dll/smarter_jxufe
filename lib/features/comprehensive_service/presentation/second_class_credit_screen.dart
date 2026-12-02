@@ -207,10 +207,10 @@ class SecondClassCreditScreen extends ConsumerWidget {
   ) {
     if (overview.milestones.isEmpty) return const SizedBox.shrink();
     final report = overview.report;
-    final progress = (report.totalCredit / overview.totalRequired).clamp(
-      0.0,
-      1.0,
-    );
+    final progress = overview.progressFraction;
+    final progressLabel = progress == null
+        ? ''
+        : '（${(progress * 100).toStringAsFixed(0)}%）';
     return AppCard(
       shape: appCardShape(context),
       child: Padding(
@@ -264,23 +264,24 @@ class SecondClassCreditScreen extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 10),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
-                value: progress,
-                minHeight: 8,
-                backgroundColor: AppColors.fillStrong(context),
-                valueColor: AlwaysStoppedAnimation(
-                  overview.totalPassed
-                      ? AppColors.tone(context, Colors.green[400]!)
-                      : AppColors.tone(context, Colors.deepPurple[400]!),
+            if (progress != null) ...[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: progress,
+                  minHeight: 8,
+                  backgroundColor: AppColors.fillStrong(context),
+                  valueColor: AlwaysStoppedAnimation(
+                    overview.totalPassed
+                        ? AppColors.tone(context, Colors.green[400]!)
+                        : AppColors.tone(context, Colors.deepPurple[400]!),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 8),
+              const SizedBox(height: 8),
+            ],
             Text(
-              '累计 ${_fmt(report.totalCredit)} / ${_fmt(overview.totalRequired)} 学分'
-              '（${(progress * 100).toStringAsFixed(0)}%）',
+              '累计 ${_fmt(report.totalCredit)} / ${_fmt(overview.totalRequired)} 学分$progressLabel',
               style: TextStyle(
                 fontSize: 11,
                 color: AppColors.textMuted(context),
@@ -363,6 +364,7 @@ class SecondClassCreditScreen extends ConsumerWidget {
   Widget _buildBoardRow(BuildContext context, CreditBoardRow row) {
     final met = row.hasRequirement && row.passed;
     final hasReq = row.hasRequirement;
+    final progress = row.progressFraction;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
@@ -388,22 +390,22 @@ class SecondClassCreditScreen extends ConsumerWidget {
                 ? Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(3),
-                        child: LinearProgressIndicator(
-                          value: (row.required == null || row.required == 0)
-                              ? 0
-                              : (row.earned / row.required!).clamp(0.0, 1.0),
-                          minHeight: 6,
-                          backgroundColor: AppColors.fillStrong(context),
-                          valueColor: AlwaysStoppedAnimation(
-                            met
-                                ? AppColors.tone(context, Colors.green[400]!)
-                                : AppColors.tone(context, Colors.red[400]!),
+                      if (progress != null) ...[
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(3),
+                          child: LinearProgressIndicator(
+                            value: progress,
+                            minHeight: 6,
+                            backgroundColor: AppColors.fillStrong(context),
+                            valueColor: AlwaysStoppedAnimation(
+                              met
+                                  ? AppColors.tone(context, Colors.green[400]!)
+                                  : AppColors.tone(context, Colors.red[400]!),
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 3),
+                        const SizedBox(height: 3),
+                      ],
                       Text(
                         [
                           '已获 ${_fmt(row.earned)}',

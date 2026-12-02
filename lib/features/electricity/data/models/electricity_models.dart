@@ -3,6 +3,8 @@ library;
 
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 
+const defaultElectricityChargingRecordsPageSize = 20;
+
 /// 级联目录节点（校区 / 楼栋 / 楼层 / 房间通用）。
 class RoomNode {
   final int id;

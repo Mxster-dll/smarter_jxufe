@@ -9,6 +9,9 @@ class ElectricityPayType {
   final String key;
   final String path;
   final String name;
+
+  /// Only the known school endpoint can be used for direct campus-card debit.
+  bool get isCampusCardDebit => key == 'card' && path == '/pay/cardPay';
 }
 
 /// 小程序 dfcz_new 充值页的金额档。

@@ -91,6 +91,12 @@ String networkFormatDateTimeFull(DateTime? date) {
 String networkMaskPassword(String password) =>
     password.isEmpty ? '' : '*' * password.length;
 
+/// 证件号仅展示前三位和后四位；较短的值全部遮盖。
+String networkMaskIdNumber(String idNumber) {
+  if (idNumber.length <= 8) return '*' * idNumber.length;
+  return '${idNumber.substring(0, 3)}****${idNumber.substring(idNumber.length - 4)}';
+}
+
 /// MAC 加连字符（`66778899AABB` → `66-77-88-99-AA-BB`）；已带分隔符则原样返回。
 String networkFormatMac(String mac) {
   final raw = mac.trim();

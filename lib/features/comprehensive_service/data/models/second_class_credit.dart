@@ -88,6 +88,10 @@ class CreditBoardRow {
   /// 是否达标（仅当 [hasRequirement] 时有效）。
   bool get passed => hasRequirement && status == '已达标';
 
+  /// 与预警板的进度条同口径；没有明确的正数学分要求时不可计算。
+  double? get progressFraction =>
+      hasRequirement ? _creditProgress(earned, required!) : null;
+
   const CreditBoardRow({
     required this.name,
     required this.earned,
@@ -113,6 +117,10 @@ class SecondClassOverview {
   /// 预警板总计是否达标。
   final bool totalPassed;
 
+  /// 阶段要求卡使用成绩单总学分（不是预警板的已获合计）。
+  double? get progressFraction =>
+      _creditProgress(report.totalCredit, totalRequired);
+
   const SecondClassOverview({
     required this.report,
     required this.boardRows,
@@ -120,4 +128,9 @@ class SecondClassOverview {
     required this.totalRequired,
     required this.totalPassed,
   });
+}
+
+double? _creditProgress(double earned, double required) {
+  if (!earned.isFinite || !required.isFinite || required <= 0) return null;
+  return (earned / required).clamp(0.0, 1.0);
 }

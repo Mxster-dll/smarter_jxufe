@@ -103,7 +103,7 @@ class _NetworkProfileScreenState extends ConsumerState<NetworkProfileScreen> {
                           networkInfoRow(
                             context,
                             label: '证件号码',
-                            value: _maskId(account.idNumber),
+                            value: networkMaskIdNumber(account.idNumber),
                           ),
                           networkInfoRow(
                             context,
@@ -225,13 +225,6 @@ class _NetworkProfileScreenState extends ConsumerState<NetworkProfileScreen> {
       border: const OutlineInputBorder(),
     ),
   );
-
-  /// 证件号只展示前后各 3 位（页面里不做完整展示）。
-  String _maskId(String id) {
-    if (id.isEmpty) return '';
-    if (id.length <= 8) return id;
-    return '${id.substring(0, 3)}****${id.substring(id.length - 4)}';
-  }
 
   Future<void> _save() async {
     await runNetworkAction(
