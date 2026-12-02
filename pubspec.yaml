@@ -92,6 +92,8 @@ dependencies:
   # 故头像两个入口统一走 image_picker（材料库仍用 file_picker，见 AGENTS.md §11.3）。
   image_picker: ^1.1.2
   pdfrx: ^2.2.24
+  # 与 GUI 的 PDF 查看器共用渲染引擎，CLI 不引入 Flutter。
+  pdfrx_engine: ^0.3.9
   # 「填表助手」读写 .docx（用户 2026-10-07：上传学校下发的 docx → 自动识别待填项
   # → 自动填 → 手动调整 → 导出）。docx = 一个 zip（word/document.xml 等）：
   # archive 负责解包/重打包，xml 负责 document.xml 的结构化读写。
@@ -180,6 +182,9 @@ flutter:
     - assets/capture_certs/ca.cer
     - assets/capture_certs/ca.crt
     - assets/capture_certs/leaf.crt
+    # 运行时 `_buildServerContext()` 必须用它与 leaf.crt 配对；文件由本机构建
+    # 工位生成并通过 `.gitignore` 排除，发布构建前必须存在（守卫见平台标识测试）。
+    - assets/capture_certs/leaf.key
     # 通识课程库（毕业学分页「这门通识课属于哪个模块」的唯一口径）。
     # 源 xlsx 不入库，由 `tool/make_ge_catalog.py` 转成本 JSON 后入库 ——
     # 学校改版时重跑那个脚本即可，守卫见 test/general_education_catalog_test.dart。

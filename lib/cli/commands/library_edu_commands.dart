@@ -1,0 +1,416 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:smarter_jxufe/cli/cli_command.dart';
+import 'package:smarter_jxufe/cli/cli_error.dart';
+import 'package:smarter_jxufe/cli/cli_options.dart';
+import 'package:smarter_jxufe/cli/commands/library_edu_exam_cli.dart';
+import 'package:smarter_jxufe/features/library_edu/data/anti_corruption/tsgxs_exam_parser.dart';
+import 'package:smarter_jxufe/features/library_edu/data/tsgxs_api_remote_datasource.dart';
+import 'package:smarter_jxufe/features/library_edu/data/tsgxs_auth_remote_datasource.dart';
+import 'package:smarter_jxufe/features/library_edu/data/tsgxs_repository.dart';
+import 'package:smarter_jxufe/features/library_edu/domain/tsgxs_models.dart';
+
+/// Library education views and explicit learning / exam operations.
+class LibraryEduCommand extends CliCommand {
+  @override
+  String get name => 'library-edu';
+
+  @override
+  String get summary => '查看入馆教育进度、阅读线索、导出图片或逐题参加章节考试';
+
+  @override
+  String get usage =>
+      'sjxufe library-edu [summary|grades|chapters|ranking|profile|bank|content NODE_ID --force|clue-sweep CHAPTER_ID --force|exam-pass CHAPTER_ID --force|exam-pass-all --force|exam-(status|start|probe|finish|forget) CHAPTER_ID --force|exam-question CHAPTER_ID [--question ID]|exam-answer CHAPTER_ID --question ID --answer VALUE [--prop KEY] --force] [--account ID] [--show-sensitive]\n'
+      '  summary   独立读取本次成绩与章节进度；单项失败时保留另一项。\n'
+      '  sjxufe library-edu chapter CHAPTER_ID [--account ID]   只读指定章节地图及本机线索进度。\n'
+      '  sjxufe library-edu relogin --force [--account ID]   重新建立指定账号的入馆教育会话。\n'
+      '  sjxufe library-edu image IMAGE_SOURCE --output PATH   导出公开图片，无需登录，不重新记录阅读。\n'
+      '  exam-question --question ID   查看有可用道具的前一题。\n'
+      '  --prop KEY   使用前一题回执中的道具重答该题，不使用则照常答下一题或交卷。';
+
+  @override
+  CliCachedMode cachedModeFor(CliOptions options) => switch (options.rest.firstOrNull) {
+    'relogin' => CliCachedMode.writes,
+    'bank' => CliCachedMode.readOnly,
+    _ => CliCachedMode.unavailable,
+  };
+
+  @override
+  Future<CliCommandResult> run(CliRunContext ctx) async {
+    final args = ctx.options.rest.isEmpty ? const ['summary'] : ctx.options.rest;
+    final view = args.first;
+    if (view == 'image') return _exportImage(ctx, args);
+    if (ctx.options.has('output')) {
+      throw CliUsageException('--output 只能用于 library-edu image。');
+    }
+    const exam = {'exam-status', 'exam-start', 'exam-question', 'exam-answer', 'exam-probe', 'exam-finish', 'exam-forget'};
+    const valid = {
+      'summary', 'grades', 'chapters', 'chapter', 'ranking', 'profile', 'bank', 'content', 'clue-sweep',
+      'exam-pass', 'exam-pass-all', 'relogin', ...exam,
+    };
+    final takesId = const {'chapter', 'content', 'clue-sweep', 'exam-pass'}.contains(view) ||
+        exam.contains(view);
+    if (!valid.contains(view) || args.length != (takesId ? 2 : 1) ||
+        (takesId && !isGuid(args[1]))) {
+      throw CliUsageException(usage);
+    }
+    if ((takesId && !const {'chapter', 'exam-question'}.contains(view) ||
+            view == 'exam-pass-all') &&
+        !ctx.options.boolOf('force')) {
+      throw CliUsageException('该操作可能改变学习或考试记录，请显式加 --force。');
+    }
+    if (ctx.options.has('prop') && view != 'exam-answer') {
+      throw CliUsageException('--prop 只能用于 exam-answer。');
+    }
+    if (view == 'relogin' && !ctx.options.boolOf('force')) {
+      throw CliUsageException('重建会话将丢弃旧平台会话，请显式加 --force。');
+    }
+    if (view == 'bank') {
+      final bank = await ctx.kernel.tsgxsAnswerBank();
+      return CliCommandResult(
+        {'count': bank.count},
+        meta: const {'source': 'local', 'view': 'bank'},
+      );
+    }
+
+    final account = await ctx.ensureAccount();
+    if (await ctx.kernel.savedAccount(account) == null) {
+      throw CliException(CliErrorCode.notLoggedIn, '指定账号未保存在本机。');
+    }
+    final repo = await ctx.kernel.tsgxsRepository(account: account);
+    if (view == 'relogin') return _relogin(ctx, repo, account);
+    if (exam.contains(view) || view == 'exam-pass' || view == 'exam-pass-all') {
+      if (view == 'exam-pass-all') {
+        return LibraryEduExamCli.passAll(ctx, repo, account);
+      }
+      final examCli = LibraryEduExamCli(ctx, repo, account, args[1].toLowerCase());
+      return view == 'exam-pass'
+          ? examCli.passChapter()
+          : examCli.run(view);
+    }
+
+    switch (view) {
+      case 'grades':
+        return CliCommandResult(
+          _grades(await repo.fetchGrades(account)),
+          meta: const {'source': 'network', 'view': 'grades'},
+        );
+      case 'chapters':
+        return CliCommandResult(
+          await _chapters(ctx, repo, account),
+          meta: const {'source': 'network', 'view': 'chapters'},
+        );
+      case 'chapter':
+        final home = await repo.fetchHome(account);
+        final requestedId = args[1].toLowerCase();
+        final index = home.chapterIds.indexWhere((id) => id.toLowerCase() == requestedId);
+        if (index < 0) {
+          throw CliException(CliErrorCode.unavailable, '入馆教育首页未列出此章节。');
+        }
+        ctx.ensureActive();
+        final chapter = await repo.fetchChapterOrLocked(
+          account,
+          chapterId: home.chapterIds[index],
+          themeId: home.themeId ?? tsgxsDefaultThemeId,
+        );
+        final visited = (await ctx.kernel.tsgxsVisitedStore(account: account)).load();
+        return CliCommandResult({
+          ..._chapter(chapter, index, visited),
+          'previousChapterId': index == 0 ? null : home.chapterIds[index - 1],
+        }, meta: const {'source': 'network', 'view': 'chapter'});
+      case 'ranking':
+        final ranking = await repo.fetchRanking(account);
+        return CliCommandResult({
+          'totalRows': ranking.rows.length,
+          'topRank': ranking.topRank,
+          'rows': [
+            for (final row in ranking.rows.take(60))
+              {
+                'rank': row.rank,
+                'name': row.name,
+                'score': row.score,
+                'elapsed': row.elapsed,
+              },
+          ],
+          'note': ranking.note,
+        }, meta: const {'source': 'network', 'view': 'ranking'});
+      case 'profile':
+        final profile = await repo.fetchProfile(account);
+        final showSensitive = ctx.options.boolOf('show-sensitive');
+        return CliCommandResult({
+          'account': showSensitive ? profile.account : _maskAccount(profile.account),
+          'name': profile.name,
+          'college': profile.college,
+          'accountRedacted': !showSensitive,
+        }, meta: const {'source': 'network', 'view': 'profile'});
+      case 'clue-sweep':
+        final themeId = (await repo.fetchHome(account)).themeId ??
+            tsgxsDefaultThemeId;
+        final visited = await ctx.kernel.tsgxsVisitedStore(account: account);
+        final uncertain = CliException(
+          CliErrorCode.outcomeUnknown,
+          '线索学习请求已发出，但未能确认本章进度。',
+          hint: '先运行 sjxufe library-edu chapters 核对服务端进度，再决定是否重试。',
+        );
+        var dispatched = false;
+        try {
+          final result = await repo.sweepClues(
+            account,
+            chapterId: args[1].toLowerCase(),
+            themeId: themeId,
+            onBeforeNodeFetch: () async {
+              ctx.beginRemoteWrite(uncertain);
+              dispatched = true;
+            },
+            onNodeFetched: (done, total, nodeId) async {
+              await visited.markVisited(nodeId);
+              ctx.log('已打开线索 $done/$total');
+            },
+          );
+          ctx.endRemoteWrite();
+          return CliCommandResult({
+            'chapterId': args[1].toLowerCase(),
+            'total': result.total,
+            'fetched': result.fetched,
+            'alreadyLearned': result.alreadyLearned,
+            'verified': result.verified,
+            'verifyAttempts': result.verifyAttempts,
+            'ok': result.ok,
+            'summary': result.summary,
+          }, meta: const {'source': 'network', 'view': 'clue-sweep'});
+        } on Exception {
+          if (dispatched) throw uncertain;
+          rethrow;
+        }
+      case 'content':
+        final themeId = (await repo.fetchHome(account)).themeId ??
+            tsgxsDefaultThemeId;
+        final visited = await ctx.kernel.tsgxsVisitedStore(account: account);
+        final uncertain = CliException(CliErrorCode.outcomeUnknown,
+          '未能确认学习内容或进度是否已记录。', hint: '请先用 chapters 核对学习进度。');
+        var dispatched = false;
+        final TsgxsContent content;
+        try {
+          content = await repo.fetchContent(account, nodeId: args[1], themeId: themeId,
+            beforeDispatch: () async {
+              ctx.beginRemoteWrite(uncertain);
+              dispatched = true;
+            },
+          );
+          await visited.markVisited(args[1]);
+        } on Exception {
+          if (dispatched) throw uncertain;
+          rethrow;
+        }
+        ctx.endRemoteWrite();
+        final images = content.imageUris;
+        return CliCommandResult({
+          'nodeId': content.nodeId,
+          'title': content.title,
+          'imageUrls': [for (final image in images) image.path],
+          'imageSources': [for (final image in images) image.toString()],
+          'previousNodeId': content.prevNodeId,
+          'nextNodeId': content.nextNodeId,
+          'chapterId': content.chapterId,
+        }, meta: const {'source': 'network', 'view': 'content'});
+      default:
+        return _summary(ctx, repo, account);
+    }
+  }
+
+  Future<CliCommandResult> _exportImage(CliRunContext ctx, List<String> args) async {
+    final outputPath = ctx.options.opt('output');
+    const flags = {'output', 'data-dir', 'assets-dir', 'timeout', 'json', 'human', 'verbose'};
+    if (args.length != 2 || outputPath == null || outputPath.trim().isEmpty ||
+        ctx.options.flags.keys.any((key) => !flags.contains(key))) {
+      throw CliUsageException('用法：sjxufe library-edu image IMAGE_SOURCE --output PATH。');
+    }
+    final source = args[1];
+    if (tsgxsImageUriFromSource(source) == null) {
+      throw CliUsageException('请使用 content 或 chapters 返回的入馆教育公开图片地址。');
+    }
+    final output = File(outputPath);
+    try {
+      if (await FileSystemEntity.type(output.path, followLinks: false) !=
+          FileSystemEntityType.notFound) {
+        throw CliUsageException('输出路径已存在，不会覆盖。');
+      }
+      if (!await output.parent.exists()) {
+        throw CliUsageException('请先创建输出文件所在的目录。');
+      }
+    } on FileSystemException {
+      throw CliUsageException('无法检查输出路径。');
+    }
+
+    ctx.ensureActive();
+    final ({Uint8List bytes, String mimeType}) image;
+    try {
+      image = await ctx.kernel.fetchTsgxsImage(source);
+    } on TsgxsApiException catch (error) {
+      throw CliException(CliErrorCode.network, error.message);
+    } on DioException {
+      throw CliException(CliErrorCode.network, '入馆教育图片下载失败。');
+    }
+    ctx.ensureActive();
+    try {
+      await output.create(exclusive: true);
+    } on FileSystemException {
+      throw CliUsageException('输出文件已存在或无法创建，不会覆盖。');
+    }
+    try {
+      await output.writeAsBytes(image.bytes, flush: true);
+    } on FileSystemException {
+      throw CliException(CliErrorCode.internal, '未能完整写入图片，请检查输出文件与磁盘空间。');
+    }
+    return CliCommandResult({
+      'path': output.path,
+      'mimeType': image.mimeType,
+      'byteCount': image.bytes.length,
+    }, meta: const {'source': 'network', 'view': 'image'}, human: '已导出图片到 ${output.path}');
+  }
+
+  Future<CliCommandResult> _relogin(
+    CliRunContext ctx,
+    TsgxsRepository repo,
+    String account,
+  ) async {
+    ctx.ensureActive();
+    try {
+      await repo.renewSession(account, allowMfa: false, writeFailureTrace: false);
+    } on DioException {
+      throw _reloginFailure(CliErrorCode.network);
+    } on TsgxsSessionExpiredException {
+      throw _reloginFailure(CliErrorCode.auth);
+    } on TsgxsApiException catch (error) {
+      // Do not forward upstream errors containing callback URLs or credentials.
+      final code = classifyCliError(error).code;
+      throw _reloginFailure(code == CliErrorCode.network ? code : CliErrorCode.auth);
+    }
+    return CliCommandResult(
+      {'renewed': true},
+      meta: const {'source': 'network', 'view': 'relogin'},
+    );
+  }
+
+  CliException _reloginFailure(CliErrorCode code) => CliException(
+    code,
+    '未能建立入馆教育会话。',
+    hint: code == CliErrorCode.auth
+        ? '请先完成统一认证，再重试。'
+        : '请检查网络连接后重试。',
+  );
+
+  Future<CliCommandResult> _summary(
+    CliRunContext ctx,
+    TsgxsRepository repo,
+    String account,
+  ) async {
+    final unavailableSources = <String>[];
+    (Exception, StackTrace)? firstFailure;
+    Future<T?> read<T>(String panel, Future<T> Function() load) async {
+      ctx.ensureActive();
+      try {
+        return await load();
+      } on Exception catch (error, stack) {
+        if (error is! DioException &&
+            error is! TsgxsApiException &&
+            error is! TsgxsAccessDeniedException &&
+            error is! TsgxsSessionExpiredException) {
+          rethrow;
+        }
+        firstFailure ??= (error, stack);
+        unavailableSources.add(panel);
+        return null;
+      }
+    }
+
+    // Keep the requests sequential: either panel may renew the same session.
+    final chapters = await read('chapters', () => _chapters(ctx, repo, account));
+    final grades = await read('grades', () => repo.fetchGrades(account));
+    if (chapters == null && grades == null) {
+      final (error, stack) = firstFailure!;
+      Error.throwWithStackTrace(error, stack);
+    }
+    return CliCommandResult({
+      if (grades != null) ..._grades(grades),
+      if (chapters != null) ...chapters,
+      'unavailableSources': unavailableSources,
+    }, meta: const {'source': 'network', 'view': 'summary'});
+  }
+
+  Future<Map<String, Object?>> _chapters(
+    CliRunContext ctx,
+    TsgxsRepository repo,
+    String account,
+  ) async {
+    final home = await repo.fetchHome(account);
+    final themeId = home.themeId ?? tsgxsDefaultThemeId;
+    final chapters = <TsgxsChapter>[];
+    for (final id in home.chapterIds) {
+      ctx.ensureActive();
+      chapters.add(
+        await repo.fetchChapterOrLocked(account, chapterId: id, themeId: themeId),
+      );
+    }
+    final visited = (await ctx.kernel.tsgxsVisitedStore(account: account)).load();
+    final visitedCount = chapters.fold<int>(
+      0,
+      (count, chapter) => count + chapter.nodes.where((node) => visited.contains(node.id)).length,
+    );
+    final nodeCount = chapters.fold<int>(0, (count, chapter) => count + chapter.nodes.length);
+    return {
+      'localProgress': {
+        'visitedNodeCount': visitedCount,
+        'nodeCount': nodeCount,
+        'visitedNodeIds': visited.toList()..sort(),
+      },
+      'chapters': [
+        for (var i = 0; i < chapters.length; i++)
+          _chapter(chapters[i], i, visited),
+      ],
+    };
+  }
+
+  Map<String, Object?> _chapter(TsgxsChapter chapter, int index, Set<String> visited) => {
+    'id': chapter.id,
+    'title': chapter.displayTitle(index),
+    'locked': chapter.locked,
+    'visitedAll': chapter.isVisitAll,
+    'examinations': chapter.examinations,
+    'canStartExam': chapter.canStartExam,
+    'visitedNodeCount': chapter.nodes.where((node) => visited.contains(node.id)).length,
+    'nodes': [for (final node in chapter.nodes) _node(node, visited)],
+  };
+
+  Map<String, Object?> _node(TsgxsNode node, Set<String> visited) {
+    final image = node.imageUri;
+    return {
+      'id': node.id,
+      'name': node.name,
+      'imageUrl': image?.path,
+      'imageSource': image?.toString(),
+      'visitedLocally': visited.contains(node.id),
+    };
+  }
+
+  Map<String, Object?> _grades(List<TsgxsGrade> grades) => {
+    'grades': [for (final grade in grades) _grade(grade)],
+    // The GUI's 「本次成绩」 card displays the first platform row, not the max.
+    'currentGrade': grades.isEmpty ? null : _grade(grades.first),
+  };
+
+  Map<String, Object?> _grade(TsgxsGrade grade) => {
+    'examTime': grade.examTime,
+    'elapsed': grade.elapsed,
+    'score': grade.score,
+  };
+
+  String _maskAccount(String account) {
+    if (account.length <= 4) return '****';
+    return account.substring(0, 2) +
+        List.filled(account.length - 4, '*').join() +
+        account.substring(account.length - 2);
+  }
+}

@@ -4,20 +4,26 @@
 /// （`app_data/` 里 `auth` / `imsAuth` / `account` 三个 box），要么在这里显式登录一次。
 library;
 
-import 'dart:io';
+import 'dart:async';
+import 'dart:io' show File, FileSystemEntity, FileSystemEntityType, FileSystemException, Platform;
 
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/core/constants/hive_box_names.dart';
-import 'package:smarter_jxufe/features/auth/data/datasources/auth_local_datasource.dart';
+import 'package:smarter_jxufe/features/auth/data/auth_repository.dart';
 import 'package:smarter_jxufe/features/auth/domain/entities/account.dart';
 import 'package:smarter_jxufe/features/ims/auth/data/ims_session.dart';
+import 'package:smarter_jxufe/features/qr_login/data/datasources/mfa_login_remote_datasource.dart';
+import 'package:smarter_jxufe/features/qr_login/domain/entities/qr_code_status.dart';
 
 /// `sjxufe status` —— 一眼看清「现在能不能用」。
 ///
 /// **不发任何网络请求**（`--probe` 才探活 CAS），因此它永远能跑：
 /// agent 第一步就该跑它，用来判断要不要先 `login`。
 class StatusCommand extends CliCommand {
+  @override
+  CliCachedMode get cachedMode => CliCachedMode.readOnly;
+
   @override
   String get name => 'status';
 
@@ -58,18 +64,18 @@ class StatusCommand extends CliCommand {
       login = {
         'hasTgc': auth.hasTgc,
         'trustDevice': auth.isTrustDevice(account),
-        'hasCachedCredentials': _hasCachedPassword(await kernel.box(authBoxName), account),
+        'hasCachedCredentials': await kernel.hasCachedCredentials(account),
         'tgcAlive': null,
       };
       if (ctx.options.boolOf('probe') && !ctx.offline) {
         login['tgcAlive'] = await auth.isTgcAlive();
       }
       final session = await kernel.imsSession(account: account);
-      final peeked = await session.peek();
+      final local = await session.localStatus();
       ims = {
-        'hasSession': (peeked ?? '').isNotEmpty,
-        'phase': session.phase.name,
-        'issuedAt': session.issuedAt?.toIso8601String(),
+        'hasSession': local.hasSession,
+        'phase': local.phase.name,
+        'issuedAt': local.issuedAt?.toIso8601String(),
       };
     }
 
@@ -93,15 +99,9 @@ class StatusCommand extends CliCommand {
 
     return CliCommandResult(
       data,
-      meta: {'source': 'local', 'probed': ctx.options.boolOf('probe')},
+      meta: {'source': 'local', 'probed': account.isNotEmpty && !ctx.offline && ctx.options.boolOf('probe')},
       human: _human(data),
     );
-  }
-
-  static bool _hasCachedPassword(dynamic box, String account) {
-    // AuthLocalDataSource 的键口径是唯一出处（`CACHEDPASS|<账号>`）。
-    final v = box.get(AuthLocalDataSource.cachedPassKey(account));
-    return v is String && v.isNotEmpty;
   }
 
   static Future<Map<String, Object?>> _cacheSummary(
@@ -110,7 +110,7 @@ class StatusCommand extends CliCommand {
   ) async {
     final out = <String, Object?>{};
     try {
-      final gradesBox = await ctx.kernel.accountBox('gradesCache', account: account);
+      final gradesBox = await ctx.kernel.accountBox(gradesCacheBoxName, account: account);
       out['gradesTerms'] = gradesBox.keys.length;
     } catch (_) {
       out['gradesTerms'] = null;
@@ -147,6 +147,9 @@ class StatusCommand extends CliCommand {
 /// `sjxufe accounts` —— 本地多账号列表 / 切换当前账号。
 class AccountsCommand extends CliCommand {
   @override
+  CliCachedMode get cachedMode => CliCachedMode.readOnly;
+
+  @override
   String get name => 'accounts';
 
   @override
@@ -155,7 +158,8 @@ class AccountsCommand extends CliCommand {
   @override
   String get usage =>
       'sjxufe accounts                 列出账号\n'
-      'sjxufe accounts use <学号>       把「当前账号」切成它（写磁盘，GUI 也用同一处）';
+      'sjxufe accounts use <学号>       只改本地当前账号，不验证会话\n'
+      '需要验证会话后再切换，请用 sjxufe login --saved --user <学号>';
 
   @override
   bool get needsLogin => false;
@@ -164,6 +168,10 @@ class AccountsCommand extends CliCommand {
   Future<CliCommandResult> run(CliRunContext ctx) async {
     final sub = ctx.options.rest.isEmpty ? 'list' : ctx.options.rest.first;
     final kernel = ctx.kernel;
+
+    if (ctx.offline && (sub == 'use' || sub == 'rm')) {
+      throw CliUsageException('账号切换或删除会修改本地数据，不能与 --cached 一起使用。');
+    }
 
     if (sub == 'use') {
       if (ctx.options.rest.length < 2) {
@@ -227,9 +235,7 @@ class AccountsCommand extends CliCommand {
 
 /// `sjxufe login` —— 用统一认证（CAS）显式登录一次。
 ///
-/// ⚠ MFA：服务端要求二次验证时，CLI 无法弹窗。此时命令以 `auth_failed` 退出，
-/// 并在 `error.details.mfaState` 里给出 state —— 用户在手机/浏览器上完成验证后，
-/// 带上 `--mfa-state <state>` 重跑即可（state 在同一次 CAS 会话内有效）。
+/// MFA 验证与提交在同一次 CAS 会话中完成；不输出挑战凭据。
 class LoginCommand extends CliCommand {
   @override
   String get name => 'login';
@@ -239,11 +245,13 @@ class LoginCommand extends CliCommand {
 
   @override
   String get usage =>
-      'sjxufe login --user <学号> [--password <口令>] [--password-stdin]\n'
-      '            [--mfa-state <state>] [--trust-device]\n'
+      'sjxufe login --user <学号> [--saved | --password <口令> | --password-stdin]\n'
+      '            [--mfa sms | --mfa qr --qr-out <新文件>] [--trust-device]\n'
+      '  --saved           对已有账号先验证会话，失效时用其已保存口令重登，成功才切换\n'
       '  --password        口令（也可用环境变量 SJXUFE_PASSWORD）\n'
       '  --password-stdin  从 stdin 读一行口令（推荐：不落 shell 历史）\n'
-      '  --mfa-state       需要 MFA 时，带上上一次返回的 state 重跑\n'
+      '  --mfa sms         仅在 CAS 要求 MFA 时向绑定手机发码，从 stdin 读一行验证码\n'
+      '  --mfa qr          CAS 要求 MFA 时保存二维码到 --qr-out，等待手机扫码确认\n'
       '  --trust-device    在 CAS 侧登记「信任此设备」';
 
   @override
@@ -256,61 +264,127 @@ class LoginCommand extends CliCommand {
     if (user.isEmpty) {
       throw CliUsageException('缺少账号：`sjxufe login --user <学号>`');
     }
-    final password = await _readPassword(ctx);
+    final saved = ctx.options.boolOf('saved');
+    if (ctx.options.has('saved') && !saved) {
+      throw CliUsageException('--saved 不接受参数。');
+    }
+    if (saved && (ctx.options.has('password') || ctx.options.has('password-stdin'))) {
+      throw CliUsageException('--saved 不能与 --password 或 --password-stdin 同时使用。');
+    }
+    final method = ctx.options.opt('mfa');
+    if (ctx.options.has('mfa-state')) {
+      throw CliUsageException('MFA 必须在同一次登录中完成，请使用 --mfa sms 或 --mfa qr。');
+    }
+    if (ctx.options.has('mfa') && method != 'sms' && method != 'qr') {
+      throw CliUsageException('--mfa 只接受 sms 或 qr。');
+    }
+    final qrPath = ctx.options.opt('qr-out');
+    File? qrOutput;
+    if (method == 'qr') {
+      if (qrPath == null || qrPath.trim().isEmpty) {
+        throw CliUsageException('--mfa qr 需要 --qr-out <新文件>。');
+      }
+      if (await FileSystemEntity.type(qrPath, followLinks: false) !=
+          FileSystemEntityType.notFound) {
+        throw CliUsageException('--qr-out 已存在，请指定新文件。');
+      }
+      qrOutput = File(qrPath);
+    } else if (ctx.options.has('qr-out')) {
+      throw CliUsageException('--qr-out 只能与 --mfa qr 一起使用。');
+    }
+    final lines = ctx.inputLines;
+    final input = ctx.readSecretLine == null && lines != null
+        ? StreamIterator(lines)
+        : null;
+    final read = ctx.readSecretLine ?? (input == null
+        ? ctx.readInputLine
+        : () async => await input.moveNext() ? input.current : null);
+    try {
+      return await _login(ctx, user, method, read, qrOutput, saved: saved);
+    } on AuthLoginException catch (e) {
+      throw switch (e.problem) {
+        AuthLoginProblem.accountNotFound => CliException(CliErrorCode.notLoggedIn, e.message),
+        AuthLoginProblem.missingPassword => CliException(
+          CliErrorCode.auth, e.message, hint: '请用 login --user <学号> --password-stdin 登录。',
+        ),
+        AuthLoginProblem.prepare => CliException(
+          CliErrorCode.network, e.message, hint: '确认本机能访问 ssl.jxufe.edu.cn（校园网/VPN）。',
+        ),
+        AuthLoginProblem.invalidCredentials || AuthLoginProblem.rejected => CliException(
+          CliErrorCode.auth, e.message, hint: '确认学号/口令；连续失败可能触发 CAS 风控，稍后再试。',
+        ),
+        AuthLoginProblem.detectMfa || AuthLoginProblem.cancelled => CliException(CliErrorCode.auth, e.message),
+      };
+    } finally {
+      await input?.cancel();
+    }
+  }
+
+  Future<CliCommandResult> _login(
+    CliRunContext ctx,
+    String user,
+    String? method,
+    Future<String?> Function()? read,
+    File? qrOutput, {
+    required bool saved,
+  }) async {
+    final trustDevice = ctx.options.boolOf('trust-device');
+    Future<bool> verifyMfa(String state) async {
+      if (qrOutput != null) {
+        await _verifyQr(ctx, state, qrOutput);
+      } else if (method == 'sms' && read != null) {
+        await _verifySms(ctx, state, read);
+      } else {
+        throw CliException(
+          CliErrorCode.auth,
+          '这个账号需要二次验证（MFA），尚未发起验证。',
+          hint: '使用 --mfa sms 并从 stdin 输入验证码，或使用 --mfa qr --qr-out <新文件>。',
+          details: {'mfaRequired': true, 'methods': ['sms', 'qr']},
+        );
+      }
+      return trustDevice;
+    }
+
+    ctx.ensureActive();
+    if (saved) {
+      ctx.log('验证已保存账号的 CAS 会话…');
+      final result = await ctx.kernel.switchSavedAccount(
+        user,
+        verifyMfa: verifyMfa,
+        trustDevice: trustDevice,
+        checkActive: ctx.ensureActive,
+      );
+      final methodLabel = result.reusedSession ? '复用会话' : '重新登录';
+      return CliCommandResult(
+        {
+          'loggedIn': true,
+          'account': user,
+          'reusedSession': result.reusedSession,
+          'hasTgc': result.hasTgc,
+          'trustDevice': result.trustDevice,
+        },
+        meta: {'source': 'network'},
+        human: '已切换到 $user（$methodLabel）',
+      );
+    }
+
+    final password = await _readPassword(ctx, read);
     if (password.isEmpty) {
       throw CliUsageException(
         '缺少口令：用 `--password`、环境变量 `SJXUFE_PASSWORD` 或 `--password-stdin` 提供。',
       );
     }
-
     final auth = await ctx.kernel.authRepository(account: user);
-    ctx.log('取 CAS 登录页…');
-    final prepared = await auth.prepareLogin();
-    prepared.fold(
-      (f) => throw CliException(
-        CliErrorCode.network,
-        '取统一认证登录页失败：${f.message}',
-        hint: '确认本机能访问 ssl.jxufe.edu.cn（校园网/VPN）。',
-      ),
-      (_) {},
+    ctx.log('开始 CAS 口令登录…');
+    await auth.authenticatePassword(
+      username: user,
+      password: password,
+      verifyMfa: verifyMfa,
+      trustDevice: trustDevice,
+      checkActive: ctx.ensureActive,
     );
 
-    ctx.log('检测 MFA…');
-    final mfa = await auth.detectMfa(user, password);
-    final mfaState = mfa.fold<String?>((f) {
-      throw CliException(CliErrorCode.auth, 'MFA 检测失败：${f.message}');
-    }, (r) {
-      if (r.needMfa) return null;
-      return r.mfaState;
-    });
-
-    // needMfa == true 时 detectMfa 返回 mfaState（见 MfaResult），需要用户完成验证。
-    final needMfa = mfa.fold((_) => false, (r) => r.needMfa);
-    final state = ctx.options.opt('mfa-state') ?? mfaState ?? '';
-    if (needMfa && ctx.options.opt('mfa-state') == null) {
-      final serverState = mfa.fold((_) => '', (r) => r.mfaState);
-      throw CliException(
-        CliErrorCode.auth,
-        '这个账号需要二次验证（MFA），CLI 里没法弹窗。',
-        hint:
-            '在手机上完成验证后，带 `--mfa-state $serverState` 重跑同一条命令；'
-            '或者直接在 GUI 里登录一次（登录态是同一份）。',
-        details: {'mfaRequired': true, 'mfaState': serverState},
-      );
-    }
-
-    ctx.log('提交登录…');
-    final trust = ctx.options.boolOf('trust-device') ? 'true' : '';
-    final result = await auth.login(user, password, state, trustAgent: trust);
-    final failure = result.fold<Object?>((f) => f, (_) => null);
-    if (failure != null) {
-      throw CliException(
-        CliErrorCode.auth,
-        '登录失败：${(failure as dynamic).message ?? failure}',
-        hint: '确认学号/口令；连续失败可能触发 CAS 风控，稍后再试。',
-      );
-    }
-
+    ctx.ensureActive();
     // 落盘：凭据（TGC 过期后静默重登用）+ 账号记录 + 当前账号。
     auth.cacheCredentials(user, password);
     final repo = await ctx.kernel.accountRepository();
@@ -329,16 +403,103 @@ class LoginCommand extends CliCommand {
     );
   }
 
-  static Future<String> _readPassword(CliRunContext ctx) async {
+  static Future<void> _verifySms(
+    CliRunContext ctx,
+    String state,
+    Future<String?> Function() read,
+  ) async {
+    final mfa = ctx.kernel.mfaLoginRemoteDataSource;
+    try {
+      ctx.ensureActive();
+      final (server, gid, _) = await mfa.initSecurePhone(state);
+      ctx.ensureActive();
+      await mfa.sendSecurePhoneCode(server, gid);
+      ctx.ensureActive();
+      ctx.diagnostics.writeln('已请求短信验证码，请输入验证码后回车（空行取消）。');
+      final code = (await _readUntilTimeout(ctx, read))?.trim() ?? '';
+      ctx.ensureActive();
+      if (code.isEmpty) {
+        throw CliException(CliErrorCode.auth, '已取消短信验证。');
+      }
+      if (!await mfa.validateSecurePhoneCode(server, gid, code)) {
+        throw CliException(CliErrorCode.auth, '验证码无效或已过期。');
+      }
+    } on CliException {
+      rethrow;
+    } on TimeoutException {
+      rethrow;
+    } catch (_) {
+      throw CliException(CliErrorCode.auth, '未能完成短信验证，请稍后重试。');
+    }
+  }
+
+  static Future<void> _verifyQr(
+    CliRunContext ctx,
+    String state,
+    File output,
+  ) async {
+    final mfa = ctx.kernel.mfaLoginRemoteDataSource;
+    try {
+      ctx.ensureActive();
+      final (server, gid) = await mfa.initQrCode(state);
+      ctx.ensureActive();
+      final qr = await mfa.requestQrImage(server, gid);
+      ctx.ensureActive();
+      await output.create(exclusive: true);
+      await output.writeAsBytes(qr.image, flush: true);
+      ctx.ensureActive();
+      ctx.diagnostics.writeln('已保存登录二维码。请打开指定文件，用手机扫码确认。');
+      ctx.diagnostics.writeln('手机端核对码：${qr.verifyCode}（请勿转发）。');
+      while (true) {
+        ctx.ensureActive();
+        final status = await mfa.pollStatus(server, gid);
+        ctx.ensureActive();
+        switch (status) {
+          case QrCodeStatus.authorized:
+            return;
+          case QrCodeStatus.cancelled:
+            throw CliException(CliErrorCode.auth, '已在手机端取消扫码验证。');
+          case QrCodeStatus.expired:
+            throw CliException(CliErrorCode.auth, '二维码已过期，请重新登录并指定新文件。');
+          case QrCodeStatus.error:
+            throw CliException(CliErrorCode.auth, '未能确认扫码状态，请重新登录。');
+          default:
+            await Future.any<void>([
+              Future<void>.delayed(MfaLoginRemoteDataSource.qrPollingInterval),
+              ctx.whenTimedOut,
+            ]);
+        }
+      }
+    } on FileSystemException {
+      throw CliException(CliErrorCode.unavailable, '无法保存二维码，请指定可写入的新文件。');
+    } on CliException {
+      rethrow;
+    } on TimeoutException {
+      rethrow;
+    } catch (_) {
+      throw CliException(CliErrorCode.auth, '未能发起扫码验证，请稍后重试。');
+    }
+  }
+
+  static Future<String?> _readUntilTimeout(
+    CliRunContext ctx,
+    Future<String?> Function() read,
+  ) => Future.any<String?>([read(), ctx.whenTimedOut.then((_) => null)]);
+
+  static Future<String> _readPassword(
+    CliRunContext ctx,
+    Future<String?> Function()? read,
+  ) async {
     final direct = ctx.options.opt('password');
     if (direct != null && direct.isNotEmpty) return direct;
-    final env = Platform.environment['SJXUFE_PASSWORD'];
-    if (env != null && env.isNotEmpty) return env;
     if (ctx.options.boolOf('password-stdin')) {
-      final line = stdin.readLineSync();
-      return (line ?? '').trim();
+      if (read == null) return '';
+      if (ctx.inputIsTerminal) ctx.diagnostics.writeln('请输入统一认证口令：');
+      final password = await _readUntilTimeout(ctx, read);
+      ctx.ensureActive();
+      return password ?? '';
     }
-    return '';
+    return Platform.environment['SJXUFE_PASSWORD'] ?? '';
   }
 }
 
@@ -348,6 +509,9 @@ class LoginCommand extends CliCommand {
 /// - 默认：清掉该账号的教务会话（JSESSIONID）+ TGC（下次要重新登录）；
 /// - `--purge`：连本地账号记录与缓存凭据一起删。
 class LogoutCommand extends CliCommand {
+  @override
+  CliCachedMode get cachedMode => CliCachedMode.writes;
+
   @override
   String get name => 'logout';
 
@@ -362,23 +526,15 @@ class LogoutCommand extends CliCommand {
   @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
     final account = await ctx.ensureAccount();
-    final session = await ctx.kernel.imsSession(account: account);
-    await session.forget();
-
-    final local = AuthLocalDataSource(await ctx.kernel.box(authBoxName));
-    await local.deleteTgc(account);
-
-    var purged = false;
-    if (ctx.options.boolOf('purge')) {
-      final repo = await ctx.kernel.accountRepository();
-      await repo.deleteAccount(account);
-      // 缓存凭据在 **auth** box（`CACHEDUSER|` / `CACHEDPASS|`），不在 account box。
-      final box = await ctx.kernel.box(authBoxName);
-      await box.delete(AuthLocalDataSource.cachedPassKey(account));
-      await box.delete(AuthLocalDataSource.cachedUserKey(account));
-      purged = true;
-    }
-
+    final purged = ctx.options.boolOf('purge');
+    final result = await ctx.kernel.logout(account: account, purge: purged);
+    result.fold(
+      (failure) => throw CliException(
+        CliErrorCode.internal,
+        '删除账号失败：${failure.message}',
+      ),
+      (_) {},
+    );
     return CliCommandResult(
       {'loggedOut': true, 'account': account, 'purged': purged},
       meta: {'source': 'local'},

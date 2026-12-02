@@ -1,11 +1,53 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smarter_jxufe/cli/ehall_browser_cli.dart';
 
 void main() {
   group('EhallBrowserJsonlProtocol', () {
+    test('saves screenshots without overwriting existing files', () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'sjxufe-ehall-screenshot-test-',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final path = '${directory.path}/nested/page.png';
+      final bytes = [137, 80, 78, 71, 13, 10, 26, 10];
+      final out = StringBuffer();
+
+      await _protocol(screenshot: () async => bytes).run(
+        Stream<String>.value(jsonEncode({'op': 'screenshot', 'path': path})),
+        out,
+      );
+
+      expect(_decodedLines(out), [
+        {
+          'ok': true,
+          'op': 'screenshot',
+          'data': {
+            'path': File(path).absolute.path,
+            'format': 'png',
+            'sizeInBytes': bytes.length,
+          },
+        },
+      ]);
+      expect(await File(path).readAsBytes(), bytes);
+
+      final second = StringBuffer();
+      await _protocol(screenshot: () async => [1]).run(
+        Stream<String>.value(jsonEncode({'op': 'screenshot', 'path': path})),
+        second,
+      );
+      expect(
+        (_decodedLines(second).single['error'] as Map<String, Object?>)[
+          'code'
+        ],
+        'output_exists',
+      );
+      expect(await File(path).readAsBytes(), bytes);
+    });
+
     test(
       'dispatches read operations and emits one JSON envelope per line',
       () async {
@@ -23,6 +65,10 @@ void main() {
             calls.add('dom');
             return <String, Object?>{'title': 'Home', 'links': 2};
           },
+          screenshot: () async => [1],
+          back: () async => true,
+          forward: () async => true,
+          reload: () async => true,
           evaluate: (script) async {
             calls.add('evaluate:$script');
             return 42;
@@ -79,6 +125,51 @@ void main() {
         ]);
       },
     );
+
+    test('dispatches browser history back and forward through JSONL', () async {
+      final calls = <String>[];
+      final out = StringBuffer();
+
+      await _protocol(
+        back: () async {
+          calls.add('back');
+          return true;
+        },
+        forward: () async {
+          calls.add('forward');
+          return false;
+        },
+      ).run(
+        Stream<String>.fromIterable([
+          jsonEncode({'op': 'back'}),
+          jsonEncode({'op': 'forward'}),
+        ]),
+        out,
+      );
+
+      expect(_decodedLines(out), [
+        {'ok': true, 'op': 'back', 'data': true},
+        {'ok': true, 'op': 'forward', 'data': false},
+      ]);
+      expect(calls, ['back', 'forward']);
+    });
+
+    test('reports whether a safe reload was issued without action opt-in', () async {
+      var attempts = 0;
+      final out = StringBuffer();
+      await _protocol(
+        allowActions: false,
+        reload: () async => ++attempts == 1,
+      ).run(
+        Stream<String>.fromIterable(['{"op":"reload"}', '{"op":"reload"}']),
+        out,
+      );
+
+      expect(_decodedLines(out), [
+        {'ok': true, 'op': 'reload', 'data': true},
+        {'ok': true, 'op': 'reload', 'data': false},
+      ]);
+    });
 
     test(
       'eval and click are denied unless allow-actions was enabled',
@@ -288,6 +379,10 @@ EhallBrowserJsonlProtocol _protocol({
   Future<String> Function(String url)? navigate,
   Future<String> Function()? source,
   Future<Map<String, Object?>> Function()? dom,
+  Future<List<int>> Function()? screenshot,
+  Future<bool> Function()? back,
+  Future<bool> Function()? forward,
+  Future<bool> Function()? reload,
   Future<Object?> Function(String script)? evaluate,
   Future<Object?> Function(String selector)? click,
   Future<void> Function()? close,
@@ -295,6 +390,10 @@ EhallBrowserJsonlProtocol _protocol({
   navigate: navigate ?? (url) async => url,
   source: source ?? () async => 'source',
   dom: dom ?? () async => <String, Object?>{},
+  screenshot: screenshot ?? () async => [1],
+  back: back ?? () async => false,
+  forward: forward ?? () async => false,
+  reload: reload ?? () async => false,
   evaluate: evaluate ?? (_) async => null,
   click: click ?? (_) async => null,
   close: close ?? () async {},

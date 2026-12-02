@@ -27,6 +27,9 @@ enum CliErrorCode {
   /// 功能暂未实现/该数据源在本机不可用（退出码 6）。
   unavailable('unavailable', 6),
 
+  /// 远端写请求可能已生效，必须核对而非重试（退出码 7）。
+  outcomeUnknown('outcome_unknown', 7),
+
   /// 其他内部错误（退出码 1）。
   internal('internal', 1);
 
@@ -52,7 +55,7 @@ class CliException extends AppException {
   /// 给 agent/人的「下一步怎么办」（可选）。
   final String? hint;
 
-  /// 补充信息（如 MFA 的 state），原样进 `error.details`。
+  /// 可安全公开的结构化信息，原样进 error.details；禁止放入凭据或挑战状态。
   final Map<String, Object?>? details;
 
   /// 日志里带上错误码（面向人的文案仍走 [message] / `friendlyErrorText`）。

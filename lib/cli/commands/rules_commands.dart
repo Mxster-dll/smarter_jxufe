@@ -13,9 +13,80 @@ library;
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/features/rules/domain/rule_doc.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
 
 /// `sjxufe rules` —— 校规检索 / 读原文。
 class RulesCommand extends CliCommand {
+  @override
+  CliCachedMode get cachedMode => CliCachedMode.readOnly;
+
+  @override
+  List<CliAiToolDescriptor> get aiToolDescriptors => const [
+    CliAiToolDescriptor(
+      spec: AiToolSpec(
+        name: 'search_rules',
+        description: '在学校规章制度全文库检索关键词，返回命中摘要和文档 id。规章问题先查这里。',
+        parameters: {
+          'type': 'object',
+          'properties': {
+            'query': {'type': 'string'},
+            'group': {'type': 'string'},
+            'limit': {'type': 'integer', 'minimum': 1, 'maximum': 10},
+          },
+          'required': ['query'],
+        },
+      ),
+      requiresAccount: false,
+      cachedByDefault: true,
+      invocation: _searchAi,
+    ),
+    CliAiToolDescriptor(
+      spec: AiToolSpec(
+        name: 'read_rule',
+        description: '读取指定规章文档的完整正文。doc_id 应来自 search_rules 的结果。',
+        parameters: {
+          'type': 'object',
+          'properties': {'doc_id': {'type': 'string'}},
+          'required': ['doc_id'],
+        },
+      ),
+      requiresAccount: false,
+      cachedByDefault: true,
+      invocation: _readAi,
+    ),
+  ];
+
+  static CliAiToolInvocation _searchAi(Map<String, dynamic> args) {
+    final query = args['query'];
+    final group = args['group'];
+    final limit = args['limit'];
+    if (query is! String || query.trim().isEmpty) {
+      throw CliUsageException('query 必须是非空字符串。');
+    }
+    if (group != null && group is! String) {
+      throw CliUsageException('group 必须是字符串。');
+    }
+    if (limit != null && limit is! int) {
+      throw CliUsageException('limit 必须是整数。');
+    }
+    return (
+      positionals: ['search', query.trim()],
+      flags: {
+        'cached': 'true',
+        if (group is String && group.trim().isNotEmpty) 'group': group.trim(),
+        if (limit is int) 'limit': limit.toString(),
+      },
+    );
+  }
+
+  static CliAiToolInvocation _readAi(Map<String, dynamic> args) {
+    final id = args['doc_id'];
+    if (id is! String || id.trim().isEmpty) {
+      throw CliUsageException('doc_id 必须是非空字符串。');
+    }
+    return (positionals: ['read', id.trim()], flags: const {'cached': 'true'});
+  }
+
   @override
   String get name => 'rules';
 

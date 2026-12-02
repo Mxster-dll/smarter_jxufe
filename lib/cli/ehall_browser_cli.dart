@@ -6,6 +6,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 
@@ -20,6 +21,10 @@ class EhallBrowserJsonlProtocol {
     required Future<String> Function(String url) navigate,
     required Future<String> Function() source,
     required Future<Map<String, Object?>> Function() dom,
+    required Future<List<int>> Function() screenshot,
+    required Future<bool> Function() back,
+    required Future<bool> Function() forward,
+    required Future<bool> Function() reload,
     required Future<Object?> Function(String script) evaluate,
     required Future<Object?> Function(String selector) click,
     required Future<void> Function() close,
@@ -27,6 +32,10 @@ class EhallBrowserJsonlProtocol {
   }) : _navigate = navigate,
        _source = source,
        _dom = dom,
+       _screenshot = screenshot,
+       _back = back,
+       _forward = forward,
+       _reload = reload,
        _evaluate = evaluate,
        _click = click,
        _close = close;
@@ -34,6 +43,10 @@ class EhallBrowserJsonlProtocol {
   final Future<String> Function(String url) _navigate;
   final Future<String> Function() _source;
   final Future<Map<String, Object?>> Function() _dom;
+  final Future<List<int>> Function() _screenshot;
+  final Future<bool> Function() _back;
+  final Future<bool> Function() _forward;
+  final Future<bool> Function() _reload;
   final Future<Object?> Function(String script) _evaluate;
   final Future<Object?> Function(String selector) _click;
   final Future<void> Function() _close;
@@ -115,6 +128,23 @@ class EhallBrowserJsonlProtocol {
         return _sessionCall(_source);
       case 'dom':
         return _sessionCall(_dom);
+      case 'back':
+        return _sessionCall(_back);
+      case 'forward':
+        return _sessionCall(_forward);
+      case 'reload':
+        return _sessionCall(_reload);
+      case 'screenshot':
+        final path = _requiredString(request, op, 'path', nonEmpty: true);
+        final result = await _sessionCall(() async => _screenshot());
+        if (result is! List<int>) {
+          throw const _ProtocolError(
+            'screenshot_unavailable',
+            'Browser returned an invalid screenshot.',
+          );
+        }
+        final bytes = result;
+        return _saveScreenshot(path, bytes);
       case 'eval':
         final script = _requiredString(request, op, 'script');
         _requireActions();
@@ -174,6 +204,57 @@ class EhallBrowserJsonlProtocol {
         'Browser session operation failed.',
       );
     }
+  }
+
+  Future<Map<String, Object?>> _saveScreenshot(
+    String path,
+    List<int> bytes,
+  ) async {
+    if (bytes.isEmpty) {
+      throw const _ProtocolError(
+        'screenshot_unavailable',
+        'Browser returned an empty screenshot.',
+      );
+    }
+    final file = File(path);
+    if (await FileSystemEntity.type(file.path, followLinks: false) !=
+        FileSystemEntityType.notFound) {
+      throw const _ProtocolError(
+        'output_exists',
+        'Screenshot path already exists; existing data was preserved.',
+      );
+    }
+    var created = false;
+    try {
+      await file.parent.create(recursive: true);
+      await file.create(exclusive: true);
+      created = true;
+      await file.writeAsBytes(bytes, flush: true);
+    } on FileSystemException {
+      if (created) {
+        try {
+          await file.delete();
+        } on FileSystemException {
+          // Keep the write error stable and never remove a path we did not create.
+        }
+      }
+      if (await FileSystemEntity.type(file.path, followLinks: false) !=
+          FileSystemEntityType.notFound) {
+        throw const _ProtocolError(
+          'output_exists',
+          'Screenshot path already exists; existing data was preserved.',
+        );
+      }
+      throw const _ProtocolError(
+        'output_failed',
+        'Could not create the screenshot file.',
+      );
+    }
+    return {
+      'path': file.absolute.path,
+      'format': 'png',
+      'sizeInBytes': bytes.length,
+    };
   }
 
   void _write(StringSink out, Map<String, Object?> envelope) {

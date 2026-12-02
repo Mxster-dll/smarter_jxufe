@@ -8,6 +8,9 @@ import 'package:smarter_jxufe/features/ehall/data/ehall_http_client.dart';
 
 class EhallCommand extends CliCommand {
   @override
+  CliCachedMode get cachedMode => CliCachedMode.readOnly;
+
+  @override
   String get name => 'ehall';
 
   @override

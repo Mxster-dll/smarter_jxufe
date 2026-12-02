@@ -1,43 +1,48 @@
-/// 课表类命令：`schedule`（整学期）与 `today`（今天该上什么）。
+/// 课表类命令：整学期课表、今日课程、上课实况与调课记录维护。
 ///
 /// 口径与 GUI **同源**：
 /// - 「当下学期」= `currentSchoolTerm`（校历区间优先，假期取下一学期）；
 /// - 「第几教学周」= `resolveTeachingWeek`（锚点 = 学期起始周，见 `teaching_week.dart` 的长注释）；
-/// - 课表参数 = `year: '<xn>'`、`semester: '<xq>'`、`studentId: 学号`（与
-///   `my_schedule_data.dart` / `dashboard_providers.dart` 逐字一致）。
-///
-/// ⚠ v1 的已知差异：`today` **没有**叠加「校历效应」（补课日换课 / 假期不排课）
-/// 与本地调课记录 —— 那两件要走 `schedule_board.dart`（GUI 课表页的实现）。
-/// 课表条目本身（周次 + 星期 + 节次）是准的，作为 agent 的「今天有哪些课」够用；
-/// 接上那层已登记为下一步（见 `docs/agents/55-CLI入口与内核.md` 的路线图）。
+/// - 课表查询、账号缓存键由内核统一解析；今日课程叠加校历效应与本地调课记录。
 library;
+
+import 'dart:convert';
 
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/schedule_cache_repository.dart';
+import 'package:smarter_jxufe/features/ims/schedule/data/reschedule_application.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_time.dart';
+import 'package:smarter_jxufe/features/ims/schedule/domain/live_session.dart';
+import 'package:smarter_jxufe/features/ims/schedule/domain/period_time.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_board.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_entry.dart';
+import 'package:smarter_jxufe/features/ims/schedule/domain/reschedule.dart';
+import 'package:smarter_jxufe/features/ims/schedule/domain/reschedule_engine.dart';
+import 'package:smarter_jxufe/features/ims/schedule/domain/term_weeks.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/wxcal_repository.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_effect.dart';
+import 'package:smarter_jxufe/features/school_calendar/domain/school_calendar.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/school_term.dart';
+import 'package:smarter_jxufe/features/school_calendar/domain/school_time.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/teaching_week.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_semester.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
 
 /// 离线学期快照（同步、内置；见 `wxcal_offline_data.dart`）。
 List<WxSemesterArrangement> _terms() => wxcalOfflineToDomain();
 
 /// 解析「本次要查哪个学期」：`--year/--term` 优先，否则按当下学期。
-({int xn, int xq}) _resolveTerm(CliRunContext ctx) {
+({int xn, int xq}) _resolveTerm(CliRunContext ctx, {DateTime? date}) {
   final year = ctx.options.intOpt('year');
   final term = ctx.options.intOpt('term');
   if (year != null && term != null) return (xn: year, xq: term);
   if (year != null) return (xn: year, xq: term ?? 0);
   if (term != null) {
-    final cur = currentSchoolTerm(ctx.now, terms: _terms());
+    final cur = currentSchoolTerm(date ?? ctx.now, terms: _terms());
     return (xn: cur.xn, xq: term);
   }
-  return currentSchoolTerm(ctx.now, terms: _terms());
+  return currentSchoolTerm(date ?? ctx.now, terms: _terms());
 }
 
 /// 取课表：`--cached` 只读缓存，否则 cache-first + 联网刷新（失败降级缓存）。
@@ -46,12 +51,10 @@ Future<CachedSchedule> _loadSchedule(
   required ({int xn, int xq}) term,
   required String account,
 }) async {
-  final repo = await ctx.kernel.scheduleRepository(account: account);
   if (ctx.offline) {
-    final cached = await repo.readCache(
-      year: '${term.xn}',
-      semester: '${term.xq}',
-      studentId: account,
+    final cached = await ctx.kernel.readAccountScheduleCache(
+      account: account,
+      term: term,
     );
     if (cached == null || cached.entries.isEmpty) {
       throw CliException(
@@ -63,11 +66,9 @@ Future<CachedSchedule> _loadSchedule(
     return cached;
   }
   try {
-    return await repo.load(
-      year: '${term.xn}',
-      semester: '${term.xq}',
-      studentId: account,
-      refresh: true,
+    return await ctx.kernel.refreshAccountSchedule(
+      account: account,
+      term: term,
     );
   } catch (e) {
     throw CliException(
@@ -78,43 +79,168 @@ Future<CachedSchedule> _loadSchedule(
   }
 }
 
-/// 当前教学周（拿不到就 null —— 老学期 / 快照覆盖不到时会出现）。
-int? _currentWeek(CliRunContext ctx) {
-  final week = resolveTeachingWeek(ctx.now, terms: _terms());
-  if (week == null || week.isBeforeTerm) return null;
-  return week.week;
-}
+typedef _ScheduleSlot = ({ScheduleDayPlan plan, EffectiveClass course});
 
-/// `sjxufe schedule` —— 整学期课表（可按周过滤）。
+String _calendarSource(bool isLive) => isLive ? 'live' : 'offline-snapshot';
+
+String _markSuffix(String? mark) => switch (mark) {
+  'moved' => '｜调课',
+  'extra' => '｜补课',
+  'cancelled' => '｜停课',
+  'movedAway' => '｜已调走',
+  _ => '',
+};
+
+/// `sjxufe schedule` —— 与 GUI 同源的周课表与整学期模板。
 class ScheduleCommand extends CliCommand {
+  @override
+  CliAiToolDescriptor? get aiToolDescriptor => CliAiToolDescriptor(
+    spec: const AiToolSpec(
+      name: 'get_my_schedule',
+      description:
+          '读取本人课表，默认当前教学周或历史学期模板。周课表包含校历、调课后的实际安排。可指定教学周或学期起始年/学期号。',
+      parameters: {
+        'type': 'object',
+        'properties': {
+          'week': {'type': 'integer', 'minimum': 1},
+          'xn': {'type': 'integer', 'minimum': 2000, 'maximum': 2100},
+          'xq': {'type': 'integer', 'minimum': 0, 'maximum': 2},
+        },
+      },
+    ),
+    invocation: (args) {
+      final week = args['week'];
+      final year = args['xn'];
+      final term = args['xq'];
+      if (week != null && week is! int ||
+          year != null && year is! int ||
+          term != null && term is! int) {
+        throw CliUsageException('week / xn / xq 参数类型应为整数。');
+      }
+      return (
+        positionals: const [],
+        flags: {
+          if (week is int) 'week': '$week',
+          if (year is int) 'year': '$year',
+          if (term is int) 'term': '$term',
+        },
+      );
+    },
+  );
+
+  @override
+  CliCachedMode get cachedMode => CliCachedMode.readOnly;
+
   @override
   String get name => 'schedule';
 
   @override
-  String get summary => '本学期课表（默认整学期，可按周过滤）';
+  String get summary => '本人课表（当前教学周、指定教学周或整学期模板）';
 
   @override
   String get usage =>
-      'sjxufe schedule [--year 2026] [--term 0|1] [--week N] [--cached]\n'
+      'sjxufe schedule [--year 2026] [--term 0|1] [--week N | --template] [--all] [--cached]\n'
       '  --year / --term  指定学期（默认「当下学期」，含假期取下一学期）\n'
-      '  --week N         只保留第 N 教学周有课的时段\n'
-      '  --cached         只读本地缓存';
+      '  --week N         指定教学周（不超过学期上界）；默认当前教学周，历史学期或未开学默认模板\n'
+      '  --template       整学期模板（无具体日期，应用长期调课）\n'
+      '  --all            连「已调走 / 停课」的占位一并列出\n'
+      '  --cached         只读本地课表、作息与调课记录，使用内置校历，不联网';
 
   @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
+    final requestedWeek = ctx.options.intOpt('week');
+    final template = ctx.options.boolOf('template');
+    if (ctx.options.has('week') &&
+        (requestedWeek == null || requestedWeek < 1)) {
+      throw CliUsageException('--week 必须为正整数。');
+    }
+    if (template && requestedWeek != null) {
+      throw CliUsageException('--template 不能与 --week 一起使用。');
+    }
     final account = await ctx.ensureAccount();
     final term = _resolveTerm(ctx);
     final schedule = await _loadSchedule(ctx, term: term, account: account);
-    final week = ctx.options.intOpt('week') ?? _currentWeek(ctx);
-
-    final entries = <Map<String, Object?>>[];
-    for (final e in schedule.entries) {
-      final times = week == null
-          ? e.classTimes
-          : e.classTimes.where((t) => t.appliesInWeek(week)).toList();
-      if (times.isEmpty) continue;
-      entries.add({...e.toJson(), 'classTimes': [for (final t in times) t.toJson()]});
+    SchoolCalendar? schoolCalendar;
+    if (!ctx.offline) {
+      try {
+        schoolCalendar = await ctx.kernel.schoolCalendarRepository.fetchCalendar(
+          xn: term.xn,
+          xq: term.xq,
+        );
+      } on Exception {
+        // 与 GUI 一样，教务周次表不可用时仍然能查询课表。
+      }
     }
+    final limit = resolveTeachingWeekLimit(
+      calendar: schoolCalendar,
+      entries: schedule.entries,
+    );
+    final lastWeek = limit.lastWeek;
+    final lastWeekSource = switch (limit.source) {
+      TeachingWeekLimitSource.schoolCalendar => 'school-calendar',
+      TeachingWeekLimitSource.schedule => 'schedule',
+      TeachingWeekLimitSource.fallback => 'fallback',
+    };
+    if (requestedWeek != null && requestedWeek > lastWeek) {
+      throw CliException(
+        CliErrorCode.usage,
+        '--week 超出该学期可选范围（1–$lastWeek）。',
+        hint: ctx.offline ? '去掉 --cached 可尝试获取教务校历周次。' : null,
+        details: {'lastWeek': lastWeek, 'lastWeekSource': lastWeekSource},
+      );
+    }
+    final terms = _terms();
+    final termContext = resolveScheduleTermContext(
+      now: ctx.now,
+      terms: terms,
+      selected: term,
+    );
+    final week = template ? null : requestedWeek ?? termContext.currentWeek;
+    final reschedules = await ctx.kernel.reschedulesFor(
+      account: account,
+      year: '${term.xn}',
+      semester: '${term.xq}',
+    );
+    final hasDates = week != null && termContext.firstMonday != null;
+    final (periodTable, calendarEffects) = await (
+      ctx.kernel.periodTableRepository.getCurrentTable(
+        now: ctx.now,
+        terms: terms,
+        cachedOnly: ctx.offline,
+      ),
+      hasDates
+          ? ctx.kernel.calendarEffects(cachedOnly: ctx.offline)
+          : Future.value(null),
+    ).wait;
+    final calendar = ScheduleCalendarContext(
+      termFirstMonday: termContext.firstMonday,
+      effects: calendarEffects?.index,
+      lastWeek: lastWeek,
+    );
+    final columns = scheduleBoardColumns(
+      entries: schedule.entries,
+      reschedules: reschedules,
+      week: week,
+      weekMonday: week == null ? null : calendar.mondayOfWeek(week),
+      calendar: calendar,
+    );
+    final includePlaceholders = ctx.options.boolOf('all');
+    final byEntry = {
+      for (final entry in schedule.entries) entry: <_ScheduleSlot>[],
+    };
+    for (final column in columns) {
+      for (final courses in column.slots.values) {
+        for (final course in courses) {
+          if (!includePlaceholders && !course.isLive) continue;
+          byEntry.putIfAbsent(course.entry, () => []).add((
+            plan: column.plan,
+            course: course,
+          ));
+        }
+      }
+    }
+    byEntry.removeWhere((_, slots) => slots.isEmpty);
+    final onceMarks = week == null ? onceMarksBySlot(reschedules) : null;
 
     final data = <String, Object?>{
       'term': {
@@ -124,8 +250,19 @@ class ScheduleCommand extends CliCommand {
         'code': schoolTermCode(term.xn, term.xq),
       },
       'week': week,
-      'count': entries.length,
-      'courses': entries,
+      'lastWeek': lastWeek,
+      'count': byEntry.length,
+      'periodTable': periodTable.toJson(),
+      'days': [for (final column in columns) _dayJson(column.plan)],
+      'courses': [
+        for (final item in byEntry.entries)
+          {
+            ...item.key.toJson(),
+            'classTimes': [
+              for (final slot in item.value) _slotJson(slot, onceMarks),
+            ],
+          },
+      ],
     };
 
     return CliCommandResult(
@@ -133,38 +270,262 @@ class ScheduleCommand extends CliCommand {
       meta: {
         'source': schedule.fromCache ? 'cache' : 'network',
         'fetchedAt': schedule.fetchedAt?.toIso8601String(),
-        if (schedule.refreshError != null) 'refreshError': schedule.refreshError,
+        'lastWeekSource': lastWeekSource,
+        if (calendarEffects != null)
+          'calendar': _calendarSource(calendarEffects.isLive),
+        if (schedule.refreshError != null)
+          'refreshError': schedule.refreshError,
       },
-      human: _human(schedule.entries, term, week),
+      human: _human(byEntry, columns, term, week, lastWeek, onceMarks, periodTable),
     );
   }
 
+  static Map<String, Object?> _dayJson(ScheduleDayPlan plan) {
+    final date = plan.date;
+    final source = plan.sourceDayIndex;
+    return {
+      'dayOfWeek': DayOfWeek.values[plan.dayIndex].name,
+      'date': date == null ? null : schoolDayText(date),
+      'effect': plan.effect.name,
+      'effectLabel': plan.effectLabel,
+      'sourceHint': plan.sourceHint,
+      'sourceWeek': plan.sourceWeek,
+      'sourceDayOfWeek': source == null ? null : DayOfWeek.values[source].name,
+    };
+  }
+
+  static int _onceCount(EffectiveClass course, Map<String, int>? onceMarks) =>
+      onceMarks?[classSlotKey(course.courseCode, course.classTime)] ?? 0;
+
+  static Map<String, Object?> _slotJson(
+    _ScheduleSlot slot,
+    Map<String, int>? onceMarks,
+  ) {
+    final (plan: plan, course: course) = slot;
+    final date = plan.date;
+    return {
+      ...course.classTime.toJson(),
+      'dayOfWeek': DayOfWeek.values[plan.dayIndex].name,
+      'date': date == null ? null : schoolDayText(date),
+      'week': plan.week,
+      // 补课日的周次范围和单双周来自排课源，实际发生周看 week。
+      if (course.dayIndex != plan.dayIndex + 1)
+        'sourceDayOfWeek': course.classTime.dayOfWeek.name,
+      'mark': course.mark.name,
+      'teacher': course.teacherName,
+      if (course.reschedule != null) 'rescheduleId': course.reschedule!.id,
+      if (onceMarks != null) 'onceRescheduleCount': _onceCount(course, onceMarks),
+    };
+  }
+
   static String _human(
-    List<ScheduleEntry> entries,
+    Map<ScheduleEntry, List<_ScheduleSlot>> byEntry,
+    List<ScheduleColumn> columns,
     ({int xn, int xq}) term,
     int? week,
+    int lastWeek,
+    Map<String, int>? onceMarks,
+    PeriodTable periodTable,
   ) {
     final lines = <String>[
       '${schoolTermLabel(term.xn, term.xq)}${week == null ? '' : '｜第 $week 教学周'}'
-          '｜${entries.length} 门课',
+          '｜${byEntry.length} 门课',
+      '可选教学周：1–$lastWeek',
       '',
+      for (final column in columns)
+        if (column.plan.hasEffectLabel)
+          '校历：${DayOfWeek.values[column.dayIndex].displayName} ${column.plan.effectLabel}',
     ];
-    for (final e in entries) {
-      final times = week == null
-          ? e.classTimes
-          : e.classTimes.where((t) => t.appliesInWeek(week)).toList();
-      for (final t in times) {
+    for (final slots in byEntry.values) {
+      for (final (plan: plan, course: course) in slots) {
+        final day = DayOfWeek.values[plan.dayIndex];
+        final start = periodTable.periodOf(course.startPeriod)?.start;
+        final end = periodTable.periodOf(course.endPeriod)?.end;
+        final time = start == null || end == null ? '' : ' $start–$end';
+        final count = _onceCount(course, onceMarks);
+        final suffix = count > 0 ? '｜$count 条单次调课记录' : '';
         lines.add(
-          '${t.dayOfWeek.displayName} ${_periodText(t)} ${e.courseName}'
-          '（${e.teacherName}）@${t.classroom} ${t.fullWeekText}',
+          '${day.displayName} ${course.periodText}$time ${course.courseName}'
+          '（${course.teacherName}）@${course.classroom}'
+          '${week == null ? ' ${course.classTime.fullWeekText}' : ''}'
+          '${_markSuffix(course.mark.name)}$suffix',
         );
       }
     }
     return lines.join('\n');
   }
+}
 
-  static String _periodText(ClassTime t) =>
-      t.startPeriod == t.endPeriod ? '第${t.startPeriod}节' : '第${t.startPeriod}-${t.endPeriod}节';
+/// `sjxufe reschedules` —— 读取或维护当前账号某学期的本地调课记录。
+class ReschedulesCommand extends CliCommand {
+  @override
+  CliCachedMode get cachedMode => CliCachedMode.readOnly;
+
+  @override
+  String get name => 'reschedules';
+
+  @override
+  String get summary => '列出或维护本人某学期的调课、停课与补课记录';
+
+  @override
+  String get usage =>
+      'sjxufe reschedules [list|add|edit ID|delete ID] [--year 2026] [--term 0|1|2]\n'
+      'sjxufe reschedules clear --account ID --year YEAR --term 0|1|2 --force\n'
+      '  add/edit --record-json JSON  使用完整记录 JSON 新增或替换记录（字段见 list 输出）\n'
+      '  --year / --term             指定学期（默认「当下学期」，含假期取下一学期）';
+
+  @override
+  Future<CliCommandResult> run(CliRunContext ctx) async {
+    final args = ctx.options.rest;
+    final action = args.isEmpty ? 'list' : args.first;
+    if (!const {'list', 'add', 'edit', 'delete', 'clear'}.contains(action)) {
+      throw CliUsageException('用法：sjxufe reschedules [list|add|edit ID|delete ID|clear]');
+    }
+    if (action != 'list' && ctx.offline) {
+      throw CliUsageException('写入调课记录不能与 --cached 一起使用。');
+    }
+    final extraPositionals = args.skip(1).toList();
+    if (action == 'clear') _validateClear(ctx);
+    final account = await ctx.ensureAccount();
+    final term = _resolveTerm(ctx);
+    if (action == 'clear' && await ctx.kernel.savedAccount(account) == null) {
+      throw CliException(CliErrorCode.notLoggedIn, '指定账号未保存在本机。');
+    }
+    final application = await ctx.kernel.rescheduleApplication(account: account);
+    if (action == 'clear') {
+      ctx.ensureActive();
+      try {
+        await application.clear(year: '${term.xn}', semester: '${term.xq}');
+      } catch (_) {
+        throw CliException(CliErrorCode.unavailable, '未能清空指定学期的调课记录。');
+      }
+    } else if (action == 'delete') {
+      if (extraPositionals.length != 1 || extraPositionals.single.trim().isEmpty) {
+        throw CliUsageException('用法：sjxufe reschedules delete ID');
+      }
+      final deleted = await application.remove(
+        year: '${term.xn}',
+        semester: '${term.xq}',
+        id: extraPositionals.single,
+      );
+      if (!deleted) {
+        throw CliException(CliErrorCode.unavailable, '没有找到该调课记录。');
+      }
+    } else if (action == 'add' || action == 'edit') {
+      if ((action == 'add' && extraPositionals.isNotEmpty) ||
+          (action == 'edit' &&
+              (extraPositionals.length != 1 || extraPositionals.single.trim().isEmpty))) {
+        final target = action == 'edit' ? ' ID' : '';
+        throw CliUsageException(
+          '用法：sjxufe reschedules $action$target --record-json JSON',
+        );
+      }
+      final raw = ctx.options.opt('record-json');
+      if (raw == null || raw.isEmpty) {
+        throw CliUsageException('$action 需要 --record-json JSON；结构参考 reschedules list 输出。');
+      }
+      final decoded = _decodeReschedule(raw);
+      final record = Reschedule.fromJson(decoded);
+      if (record == null) {
+        throw CliUsageException('--record-json 缺少有效的 id、courseName 或 week。');
+      }
+      if (action == 'edit' && record.id != extraPositionals.single) {
+        throw CliUsageException('编辑时 JSON 中的 id 必须与命令 ID 相同。');
+      }
+      final validation = RescheduleApplication.validate(record);
+      if (validation != null) throw CliUsageException(validation);
+      final existing = await application.list(
+        year: '${term.xn}',
+        semester: '${term.xq}',
+      );
+      final exists = existing.any((item) => item.id == record.id);
+      if (action == 'add' && exists) {
+        throw CliUsageException('该 ID 已存在；请使用 edit 替换记录。');
+      }
+      if (action == 'edit' && !exists) {
+        throw CliException(CliErrorCode.unavailable, '没有找到要编辑的调课记录。');
+      }
+      await application.upsert(
+        year: '${term.xn}',
+        semester: '${term.xq}',
+        record: record,
+      );
+    } else if (extraPositionals.isNotEmpty) {
+      throw CliUsageException('用法：sjxufe reschedules [list]');
+    }
+    final records = action == 'clear'
+        ? const <Reschedule>[]
+        : await application.list(year: '${term.xn}', semester: '${term.xq}');
+    final rows = [
+      for (final record in records)
+        <String, Object?>{
+          ...record.toJson(),
+          'summary': record.summary,
+          'scopeText': record.scopeText,
+          'originText': record.originText,
+          'targetText': record.targetText,
+        },
+    ];
+    return CliCommandResult(
+      {
+        'term': {
+          'xn': term.xn,
+          'xq': term.xq,
+          'label': schoolTermLabel(term.xn, term.xq),
+          'code': schoolTermCode(term.xn, term.xq),
+        },
+        'count': rows.length,
+        'records': rows,
+      },
+      meta: {'source': 'local'},
+      human: rows.isEmpty
+          ? '${schoolTermLabel(term.xn, term.xq)}｜'
+              '${action == 'clear' ? '已清空调课记录' : '没有调课记录'}'
+          : [
+              '${schoolTermLabel(term.xn, term.xq)}｜${rows.length} 条调课记录',
+              '',
+              for (final record in records)
+                '${record.courseName}｜${record.kind.label}｜${record.summary}｜${record.scopeText}',
+            ].join('\n'),
+    );
+  }
+
+  void _validateClear(CliRunContext ctx) {
+    final options = ctx.options;
+    final year = options.intOpt('year');
+    const flags = {
+      'account', 'year', 'term', 'force', 'data-dir', 'assets-dir',
+      'timeout', 'json', 'human', 'verbose',
+    };
+    if (options.rest.length != 1 ||
+        (options.opt('account')?.trim().isEmpty ?? true) ||
+        year == null || year < 1000 || year > 9999 ||
+        !const {0, 1, 2}.contains(options.intOpt('term')) ||
+        !options.boolOf('force') ||
+        options.flags.keys.any((key) => !flags.contains(key))) {
+      throw CliUsageException(
+        '用法：sjxufe reschedules clear --account ID --year YEAR --term 0|1|2 --force。'
+        '只清空指定账号该学期的本机调课记录。',
+      );
+    }
+  }
+
+  Object? _decodeReschedule(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) throw const FormatException();
+      return decoded;
+    } on FormatException {
+      throw CliUsageException('--record-json 必须是有效的 JSON 对象。');
+    }
+  }
+}
+
+/// 校历可用、个人课表不可用的首页卡片结果。独立 today 仍抛出原错误。
+class TodayCardPartialResult extends CliCommandResult {
+  TodayCardPartialResult(super.data, this.scheduleError, {super.meta, super.human});
+
+  final CliException scheduleError;
 }
 
 /// `sjxufe today` —— 今天有哪些课。
@@ -177,6 +538,16 @@ class ScheduleCommand extends CliCommand {
 /// 唯一实现 = `features/ims/schedule/domain/schedule_board.dart` 的
 /// [effectiveClassesOfDate]，本命令只负责把 CLI 参数与 JSON 接起来。
 class TodayCommand extends CliCommand {
+  TodayCommand() : _dashboard = false, _guest = false;
+  TodayCommand.dashboard({bool guest = false}) : _dashboard = true, _guest = guest;
+
+  /// 首页既保留停课标记，也在个人课表缺失时单独显示校历。
+  final bool _dashboard;
+  final bool _guest;
+
+  @override
+  CliCachedMode get cachedMode => CliCachedMode.readOnly;
+
   @override
   String get name => 'today';
 
@@ -186,17 +557,28 @@ class TodayCommand extends CliCommand {
   @override
   String get usage =>
       'sjxufe today [--date 2026-11-04] [--cached] [--no-effects] [--all]\n'
-      '  --date YYYY-MM-DD  按指定日期算（默认今天）\n'
+      '  --date YYYY-MM-DD  按指定日期选择学期和教学周（默认今天）\n'
       '  --cached           只读本地课表缓存\n'
       '  --no-effects       不套校历效应与调课（只按星期 + 教学周过滤，旧行为）\n'
       '  --all              连「已调走 / 停课」的占位一并列出';
 
   @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
-    final account = await ctx.ensureAccount();
+    final account = _guest ? null : await ctx.ensureAccount();
     final date = _parseDate(ctx.options.opt('date')) ?? ctx.now;
-    final term = _resolveTerm(ctx);
-    final schedule = await _loadSchedule(ctx, term: term, account: account);
+    final term = _resolveTerm(ctx, date: date);
+    CachedSchedule? schedule;
+    CliException? scheduleError;
+    if (account == null) {
+      scheduleError = CliException(CliErrorCode.notLoggedIn, '登录后可查看个人课表。');
+    } else {
+      try {
+        schedule = await _loadSchedule(ctx, term: term, account: account);
+      } on CliException catch (error) {
+        if (!_dashboard) rethrow;
+        scheduleError = error;
+      }
+    }
 
     final weekInfo = resolveTeachingWeek(date, terms: _terms());
     final week = (weekInfo == null || weekInfo.isBeforeTerm)
@@ -204,15 +586,15 @@ class TodayCommand extends CliCommand {
         : weekInfo.week;
     final weekdayIndex = date.weekday;
 
-    // 校历效应（离线快照构建；与「当下学期 / 教学周」同源）。
-    final effects = ctx.options.boolOf('no-effects')
+    final calendarEffects = ctx.options.boolOf('no-effects')
         ? null
-        : ctx.kernel.calendarEffects();
+        : await ctx.kernel.calendarEffects(cachedOnly: ctx.offline || _guest);
+    final effects = calendarEffects?.index;
     final effect = effects?.effectOf(date);
 
     final courses = <Map<String, Object?>>[];
 
-    if (effects != null && week != null) {
+    if (schedule != null && account != null && effects != null && week != null) {
       // ── 认校历那条路（与 GUI 同源）──
       final reschedules = await ctx.kernel.reschedulesFor(
         account: account,
@@ -230,7 +612,9 @@ class TodayCommand extends CliCommand {
         ),
       );
       for (final c in classes) {
-        if (!c.isLive && !ctx.options.boolOf('all')) continue;
+        final visible = ctx.options.boolOf('all') ||
+            (_dashboard ? !c.isMovedAway : c.isLive);
+        if (!visible) continue;
         courses.add({
           'courseName': c.courseName,
           'courseCode': c.courseCode,
@@ -245,7 +629,7 @@ class TodayCommand extends CliCommand {
           'mark': c.mark.name,
         });
       }
-    } else {
+    } else if (schedule != null) {
       // ── 旧行为：只按星期 + 教学周过滤 ──
       for (final e in schedule.entries) {
         final times = e.classTimes.where(
@@ -274,9 +658,17 @@ class TodayCommand extends CliCommand {
       (a, b) => (a['startPeriod'] as int).compareTo(b['startPeriod'] as int),
     );
 
-    final dateText = '${date.year.toString().padLeft(4, '0')}-'
+    final dateText =
+        '${date.year.toString().padLeft(4, '0')}-'
         '${date.month.toString().padLeft(2, '0')}-'
         '${date.day.toString().padLeft(2, '0')}';
+    final noClassReason = schedule != null && courses.isEmpty && effects != null
+        ? noClassReasonText(
+            effect: effect,
+            isWeekend: date.weekday >= DateTime.saturday,
+            beforeTermStart: effects.weekOf(date) == null,
+          )
+        : null;
 
     final data = <String, Object?>{
       'date': dateText,
@@ -298,40 +690,62 @@ class TodayCommand extends CliCommand {
               'isBreak': effect.isBreak,
               'events': [
                 for (final e in effect.events)
-                  {'text': e.text, if (e.category != null) 'category': e.category},
+                  {
+                    'text': e.text,
+                    if (e.category != null) 'category': e.category,
+                  },
               ],
             },
-      'count': courses.length,
-      'courses': courses,
+      'noClassReason': noClassReason,
+      'count': schedule == null ? null : courses.length,
+      'courses': schedule == null ? null : courses,
     };
-
-    final holiday = effect?.isBreak ?? false;
+    final meta = <String, Object?>{
+      if (schedule != null) 'source': schedule.fromCache ? 'cache' : 'network',
+      'calendar': calendarEffects == null
+          ? 'ignored(--no-effects)'
+          : _calendarSource(calendarEffects.isLive),
+    };
+    if (scheduleError != null) {
+      return TodayCardPartialResult(
+        data,
+        scheduleError,
+        meta: meta,
+        human: _humanToday(null, week, effect, null, scheduleError: scheduleError),
+      );
+    }
     return CliCommandResult(
       data,
-      meta: {
-        'source': schedule.fromCache ? 'cache' : 'network',
-        'calendar': effects == null ? 'ignored(--no-effects)' : 'offline-snapshot',
-      },
-      human: _humanToday(courses, week, effect, holiday),
+      meta: meta,
+      human: _humanToday(courses, week, effect, noClassReason),
     );
   }
 
-  static String? _humanToday(
-    List<Map<String, Object?>> courses,
+  static String _humanToday(
+    List<Map<String, Object?>>? courses,
     int? week,
     CalendarDayEffect? effect,
-    bool holiday,
-  ) {
+    String? noClassReason, {
+    CliException? scheduleError,
+  }) {
     final head = <String>[];
     if (effect != null && effect.badge.isNotEmpty) {
-      head.add('校历：${effect.badge}${effect.sourceText.isEmpty ? '' : '（${effect.sourceText}）'}');
+      head.add(
+        '校历：${effect.badge}${effect.sourceText.isEmpty ? '' : '（${effect.sourceText}）'}',
+      );
+    }
+    if (effect != null) {
+      for (final event in effect.events) {
+        head.add('校历事件：${event.text}');
+      }
+    }
+    if (courses == null) {
+      head.add('课表未取得：${scheduleError?.message ?? "暂无数据"}');
+      return head.join('\n');
     }
     if (courses.isEmpty) {
-      head.add(
-        holiday
-            ? '今天放假，没有课（第 ${week ?? '-'} 教学周）'
-            : '今天没有课（第 ${week ?? '-'} 教学周）',
-      );
+      final reason = noClassReason == null ? '' : ' · $noClassReason';
+      head.add('当天没有课$reason（第 ${week ?? '-'} 教学周）');
       return head.join('\n');
     }
     head.addAll(
@@ -345,14 +759,6 @@ class TodayCommand extends CliCommand {
     return head.join('\n');
   }
 
-  static String _markSuffix(String? mark) => switch (mark) {
-    'moved' => '｜调课',
-    'extra' => '｜补课',
-    'cancelled' => '｜停课',
-    'movedAway' => '｜已调走',
-    _ => '',
-  };
-
   static DateTime? _parseDate(String? raw) {
     if (raw == null || raw.trim().isEmpty) return null;
     final parsed = DateTime.tryParse(raw.trim());
@@ -361,4 +767,140 @@ class TodayCommand extends CliCommand {
     }
     return parsed;
   }
+}
+
+/// 当前上课状态；通知权限、调度及系统展示留给 GUI。
+class LiveClassCommand extends CliCommand {
+  @override
+  CliCachedMode get cachedMode => CliCachedMode.readOnly;
+
+  @override
+  String get name => 'live-class';
+
+  @override
+  String get summary => '查看正在上的课、下一节课与倒计时（认校历和调课）';
+
+  @override
+  String get usage => 'sjxufe live-class [--cached]';
+
+  @override
+  Future<CliCommandResult> run(CliRunContext ctx) async {
+    final account = await ctx.ensureAccount();
+    final now = ctx.now;
+    final terms = _terms();
+    final term = currentSchoolTerm(now, terms: terms);
+    final teachingWeek = resolveTeachingWeek(
+      now,
+      terms: terms.where((t) => t.xn == term.xn && t.xq == term.xq).toList(),
+    );
+    if (teachingWeek == null) {
+      throw CliException(
+        CliErrorCode.unavailable,
+        '内置校历没有当前学期，无法计算上课实况。',
+      );
+    }
+    final week = teachingWeek.week;
+    final schedule = await _loadSchedule(ctx, term: term, account: account);
+    final table = await ctx.kernel.periodTableRepository.getTable(
+      xn: term.xn,
+      xq: term.xq,
+      cachedOnly: ctx.offline,
+    );
+    final reschedules = await ctx.kernel.reschedulesFor(
+      account: account,
+      year: '${term.xn}',
+      semester: '${term.xq}',
+    );
+    final calendarEffects = await ctx.kernel.calendarEffects(cachedOnly: ctx.offline);
+    final effects = calendarEffects.index;
+    final today = sessionsOfDay(
+      entries: schedule.entries,
+      table: table,
+      teachingWeek: week,
+      day: now,
+      reschedules: reschedules,
+      calendar: ScheduleCalendarContext(
+        effects: effects,
+        termFirstMonday: teachingWeek.firstMonday,
+      ),
+    );
+    final state = resolveLiveSessionForDay(today, now: now);
+    final (status, current, next, remaining) = switch (state) {
+      LiveInClass(:final session, :final next) =>
+        ('in_class', session, next, session.remainingAt(now)),
+      LiveUpcoming(:final session) =>
+        ('upcoming', null, session, session.untilStartAt(now)),
+      LiveIdle() => ('idle', null, null, null),
+    };
+    final noClassReason = today.isEmpty
+        ? noClassReasonText(
+            effect: effects.effectOf(now),
+            isWeekend: now.weekday >= DateTime.saturday,
+            beforeTermStart: teachingWeek.isBeforeTerm,
+          )
+        : null;
+    final display = liveNotificationContent(state, now);
+    return CliCommandResult(
+      {
+        'asOf': now.toIso8601String(),
+        'term': {'xn': term.xn, 'xq': term.xq},
+        'teachingWeek': week,
+        'teachingWeekContext': {
+          'label': teachingWeek.label,
+          'parity': teachingWeek.isBeforeTerm
+              ? null
+              : (teachingWeek.isOdd ? 'odd' : 'even'),
+          'termCode': teachingWeek.term.term,
+          'firstMonday': schoolDayText(teachingWeek.firstMonday),
+        },
+        'status': status,
+        'current': current == null ? null : _course(current),
+        'next': next == null ? null : _course(next),
+        'countdownSeconds': remaining?.inSeconds,
+        'countdownTo': display?.countdownTo.toIso8601String(),
+        'progress': state is LiveInClass && display != null
+            ? {
+                'elapsedMinutes': display.elapsedMinutes,
+                'totalMinutes': display.totalMinutes,
+              }
+            : null,
+        'noClassReason': noClassReason,
+        'todaySessions': [for (final course in today) _course(course)],
+      },
+      meta: {
+        'source': schedule.fromCache ? 'cache' : 'network',
+        'fetchedAt': schedule.fetchedAt?.toIso8601String(),
+        'refreshFailed': schedule.refreshError != null,
+        'calendar': _calendarSource(calendarEffects.isLive),
+        'periodTable': {
+          'source': table.source,
+          'termCode': table.termCode,
+          'label': table.label,
+        },
+      },
+      human: [
+        if (display == null)
+          noClassReason ?? '今天已无后续课程'
+        else ...[display.title, display.body],
+        '${teachingWeek.label} · ${table.label}',
+        '今日课程（${today.length} 节）',
+        for (final course in today)
+          '${course.clockLabel} ${course.periodLabel} ${course.courseName}'
+              '${course.isCancelled ? ' · 本次停课' : ' · ${course.classroom}'}',
+      ].join('\n'),
+    );
+  }
+
+  static Map<String, Object?> _course(ScheduledSession course) => {
+    'courseName': course.courseName,
+    'courseCode': course.entry.courseCode,
+    'teacher': course.teacherName,
+    'classroom': course.classroom,
+    'campus': course.campus,
+    'startPeriod': course.startPeriod,
+    'endPeriod': course.endPeriod,
+    'startAt': course.startAt.toIso8601String(),
+    'endAt': course.endAt.toIso8601String(),
+    'mark': course.mark.name,
+  };
 }

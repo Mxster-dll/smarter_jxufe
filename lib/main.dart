@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:smarter_jxufe/core/window/window_size_keeper.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pdfrx/pdfrx.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'package:smarter_jxufe/core/desktop/tray_bridge.dart';
 import 'package:smarter_jxufe/core/logging/app_log.dart';
@@ -251,12 +252,14 @@ void main() async {
   final bottomNavStore = BottomNavPrefsStore();
   final backgroundStore = AppBackgroundStore();
   try {
-    await HiveInitializer.init();
+    final dataDir = await HiveInitializer.init();
     // 应用内核（GUI 与 CLI 共用的唯一装配处，2026-11-04）：
     // Hive 已由 HiveInitializer 初始化过 → `initHive: false`（不重复 init）。
     // 这一步让数据层 provider 能直接 `AppKernel.instance.xxxRepository()`
     // 取仓库，与 `bin/sjxufe.dart` 走**同一个装配**；失败不致命（内核会按需懒创建）。
-    await AppKernel.open(initHive: false);
+    final kernel = await AppKernel.open(dataDir: dataDir, initHive: false);
+    unawaited(kernel.prepareAccountAvatars(getApplicationSupportDirectory));
+    unawaited(kernel.prepareScoreEstimateMemoImages(getApplicationSupportDirectory));
     await themeModeStore.ensureLoaded();
     await windowBarStore.ensureLoaded();
     await bottomNavStore.ensureLoaded();

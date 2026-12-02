@@ -31,7 +31,8 @@ class CliOptions {
 
   String optOr(String name, String fallback) => opt(name) ?? fallback;
 
-  bool boolOf(String name) => flags[name] == 'true';
+  bool boolOf(String name) => flags[name] == 'true' ||
+      (name == 'cached' && flags['no-refresh'] == 'true');
 
   int? intOpt(String name) => int.tryParse(opt(name) ?? '');
 
@@ -49,12 +50,25 @@ class CliOptions {
   String toString() => 'CliOptions(flags: $flags, positionals: $positionals)';
 }
 
+const _booleanFlags = {
+  'account-defaults', 'all', 'cached', 'clear-final-score', 'confirm-disclosure', 'continue', 'favorites', 'force', 'from-cache', 'full', 'h', 'help', 'hot', 'human', 'json',
+  'live', 'no-effects', 'no-fetch', 'no-refresh', 'only-failed', 'password-stdin',
+  'probe', 'purge', 'recharge-room', 'records', 'refresh', 'refresh-curriculum', 'refresh-tice', 'refresh-volunteer', 'stdin', 'team-total', 'titles-only', 'trust-device', 'verbose',
+  'template', 'use-defaults', 'values-stdin', 'version', 'with-credit-targets', 'with-data-center', 'with-terms', 'with-practice', 'show-password', 'show-sensitive',
+  'interactive', 'push-preview', 'saved',
+};
+
+// These switches influence a confirmed remote write; a bare flag is not consent.
+const _explicitValueFlags = {
+  'buy-book', 'retake', 'recommend-selection', 'allow-time-conflict', 'answer',
+};
+
 /// 把 `argv` 解析成 [CliOptions]。
 ///
 /// 规则细节：
 /// - `--` 之后的全部 token 都当位置参数（值里带 `-` 时用得上）；
-/// - 紧随 `--key` 的下一个 token **只有当它不以 `-` 开头时**才算它的值
-///   （否则 `--cached true` 会被误读成 `cached=true` 而 `true` 消失）；
+/// - 已知布尔选项不吞后面的命令名或位置参数，显式值用 `--key=value`；
+/// - 其他选项可用下一个非 `-` 开头的 token 作为值；
 /// - 不认识的选项**不报错**（各子命令自己校验），未知选项统一进 [CliOptions.flags]。
 CliOptions parseCliArgs(List<String> argv) {
   final flags = <String, String>{};
@@ -79,18 +93,26 @@ CliOptions parseCliArgs(List<String> argv) {
         flags[body.substring(0, eq)] = body.substring(eq + 1);
         continue;
       }
+      if (_booleanFlags.contains(body)) {
+        flags[body] = 'true';
+        continue;
+      }
       final next = i + 1 < argv.length ? argv[i + 1] : null;
       if (next != null && !next.startsWith('-') && next.isNotEmpty) {
         flags[body] = next;
         i++;
       } else {
-        flags[body] = 'true';
+        flags[body] = _explicitValueFlags.contains(body) ? '' : 'true';
       }
       continue;
     }
     if (token.startsWith('-') && token.length > 1 && token != '-') {
       // 短选项：`-h` 只支持单个字符（不支持 `-abc` 合并）
       final body = token.substring(1);
+      if (_booleanFlags.contains(body)) {
+        flags[body] = 'true';
+        continue;
+      }
       if (body.length == 1) {
         final next = i + 1 < argv.length ? argv[i + 1] : null;
         if (next != null && !next.startsWith('-') && next.isNotEmpty) {

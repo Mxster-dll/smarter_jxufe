@@ -14,42 +14,149 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:smarter_jxufe/cli/cli_capabilities.dart';
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
+import 'package:smarter_jxufe/cli/commands/aa_commands.dart';
+import 'package:smarter_jxufe/cli/commands/ai_commands.dart';
 import 'package:smarter_jxufe/cli/commands/account_commands.dart';
+import 'package:smarter_jxufe/cli/commands/auth_qr_command.dart';
+import 'package:smarter_jxufe/cli/commands/avatar_commands.dart';
 import 'package:smarter_jxufe/cli/commands/calendar_commands.dart';
+import 'package:smarter_jxufe/cli/commands/campus_commands.dart';
+import 'package:smarter_jxufe/cli/commands/campus_map_commands.dart';
+import 'package:smarter_jxufe/cli/commands/classroom_alias_commands.dart';
+import 'package:smarter_jxufe/cli/commands/competition_award_commands.dart';
+import 'package:smarter_jxufe/cli/commands/chaoxing_commands.dart';
+import 'package:smarter_jxufe/cli/commands/course_selection_commands.dart';
+import 'package:smarter_jxufe/cli/commands/cxstar_commands.dart';
 import 'package:smarter_jxufe/cli/commands/curriculum_commands.dart';
+import 'package:smarter_jxufe/cli/commands/data_center_commands.dart';
 import 'package:smarter_jxufe/cli/commands/electricity_commands.dart';
 import 'package:smarter_jxufe/cli/commands/ehall_commands.dart';
+import 'package:smarter_jxufe/cli/commands/fill_form_commands.dart';
 import 'package:smarter_jxufe/cli/commands/grades_commands.dart';
+import 'package:smarter_jxufe/cli/commands/transcript_commands.dart';
+import 'package:smarter_jxufe/cli/commands/graduation_commands.dart';
+import 'package:smarter_jxufe/cli/commands/network_commands.dart';
+import 'package:smarter_jxufe/cli/commands/mail_commands.dart';
+import 'package:smarter_jxufe/cli/commands/net_fee_commands.dart';
+import 'package:smarter_jxufe/cli/commands/overview_commands.dart';
+import 'package:smarter_jxufe/cli/commands/leave_commands.dart';
+import 'package:smarter_jxufe/cli/commands/library_edu_commands.dart';
+import 'package:smarter_jxufe/cli/commands/library_sync_commands.dart';
 import 'package:smarter_jxufe/cli/commands/public_query_commands.dart';
+import 'package:smarter_jxufe/cli/commands/recommendation_commands.dart';
+import 'package:smarter_jxufe/cli/commands/read_credit_commands.dart';
 import 'package:smarter_jxufe/cli/commands/rules_commands.dart';
 import 'package:smarter_jxufe/cli/commands/schedule_commands.dart';
+import 'package:smarter_jxufe/cli/commands/score_estimate_commands.dart';
+import 'package:smarter_jxufe/cli/commands/settings_commands.dart';
+import 'package:smarter_jxufe/cli/commands/sites_commands.dart';
+import 'package:smarter_jxufe/cli/commands/ssp_commands.dart';
 import 'package:smarter_jxufe/cli/commands/student_commands.dart';
+import 'package:smarter_jxufe/cli/commands/tice_commands.dart';
+import 'package:smarter_jxufe/cli/commands/wiki_commands.dart';
+import 'package:smarter_jxufe/cli/commands/zongce_commands.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
 
 /// CLI 自身的契约版本（与 App 版本解耦：这里是**输出格式**的版本）。
 const String kCliVersion = '0.1.0';
 
+const _discoveryCommands = <String, Map<String, Object?>>{
+  'capabilities': {
+    'name': 'capabilities',
+    'summary': '列出 CLI 命令及其 GUI 业务覆盖范围',
+    'usage': 'sjxufe capabilities [--json]',
+    'needsLogin': false,
+    'protocol': 'envelope',
+  },
+  'ehall-browser': {
+    'name': 'ehall-browser',
+    'summary': '启动智慧江财浏览会话（JSONL，含网页前进后退）',
+    'usage':
+        'sjxufe ehall-browser [--account ID] [--data-dir PATH] [--allow-actions]',
+    'needsLogin': true,
+    'protocol': 'jsonl',
+    'supportsCached': false,
+  },
+};
+
+Map<String, Object?> _commandInfo(CliCommand c) => {
+  'name': c.name,
+  'summary': c.summary,
+  'usage': c.usage,
+  'needsLogin': c.needsLogin,
+  'protocol': 'envelope',
+  'supportsCached': c.cachedMode == CliCachedMode.readOnly,
+};
+
+Iterable<Map<String, Object?>> _commandInfos(List<CliCommand> table) sync* {
+  yield* table.map(_commandInfo);
+  yield* _discoveryCommands.values;
+}
+
 /// 默认命令表（新增功能域在这里登记，见 `docs/agents/55-CLI入口与内核.md`）。
 List<CliCommand> defaultCliCommands() => [
+  AiCommand(),
   StatusCommand(),
   AccountsCommand(),
+  AvatarCommand(),
   LoginCommand(),
+  AuthQrCommand(),
   LogoutCommand(),
   GradesCommand(),
+  TranscriptCommand(),
   WeightedCommand(),
   ScheduleCommand(),
+  ReschedulesCommand(),
   TodayCommand(),
+  LiveClassCommand(),
   StudentCommand(),
   TermsCommand(),
   TimetableCommand(),
   FreeClassroomCommand(),
+  ClassroomAliasesCommand(),
+  FreeTimeCommand(),
+  PublicOptionsCommand(),
   ElectricityCommand(),
+  NetFeeCommand(),
+  OverviewCommand(),
+  NetworkCommand(),
+  LeaveCommand(),
+  MailCommand(),
   EhallCommand(),
   CurriculumCommand(),
+  TeachingPlanCommand(),
+  PracticeCurriculumCommand(),
+  DataCenterCommand(),
+  CourseSelectionCommand(),
+  GraduationCommand(),
   RulesCommand(),
+  SitesCommand(),
+  CampusCommand(),
+  CampusMapCommand(),
+  WikiCommand(),
+  VolunteerCommand(),
+  SecondClassCommand(),
+  CompetitionCommand(),
+  CompetitionAwardCommand(),
+  RecommendationCommand(),
+  AaCommand(),
+  MaterialsCommand(),
+  FillFormCommand(),
+  ZongceCommand(),
+  ScoreEstimateCommand(),
+  SettingsCommand(),
+  ChaoxingCommand(),
+  TiceCommand(),
+  JhReadCommand(),
+  ReadCreditCommand(),
+  LibraryEduCommand(),
+  LibrarySyncCommand(),
+  CxstarCommand(),
   CalendarCommand(),
 ];
 
@@ -71,6 +178,10 @@ Future<int> runCli(
   KernelOpener? openKernel,
   DateTime? now,
   bool stdoutIsTerminal = false,
+  Future<String?> Function()? readInputLine,
+  Future<String?> Function()? readSecretLine,
+  Stream<String>? inputLines,
+  bool inputIsTerminal = false,
 }) async {
   final table = commands ?? defaultCliCommands();
   final byName = {for (final c in table) c.name: c};
@@ -86,23 +197,30 @@ Future<int> runCli(
       ? false
       : !stdoutIsTerminal;
   final commandName = options.command;
+  Map<String, Object?>? commandInfo(String name) {
+    final command = byName[name];
+    return command == null ? _discoveryCommands[name] : _commandInfo(command);
+  }
 
-  void emitJson(Object? value) => out.writeln(
-    const JsonEncoder.withIndent('  ').convert(value),
-  );
+  void emitJson(Object? value) =>
+      out.writeln(const JsonEncoder.withIndent('  ').convert(value));
 
   // ── 没有子命令 / 要帮助 ──────────────────────────────────────────────
   if (commandName == null || options.boolOf('help') || options.boolOf('h')) {
-    if (commandName != null && commandName != 'help' && asJson) {
+    if (commandName != null && commandName != 'help') {
       // `sjxufe grades --help` → 只打该命令的用法（JSON 形态）
-      final c = byName[commandName];
+      final c = commandInfo(commandName);
       if (c != null) {
-        emitJson({
-          'ok': true,
-          'command': c.name,
-          'version': kCliVersion,
-          'data': {'usage': c.usage, 'summary': c.summary},
-        });
+        if (asJson) {
+          emitJson({
+            'ok': true,
+            'command': commandName,
+            'version': kCliVersion,
+            'data': c,
+          });
+        } else {
+          out.writeln(c['usage']);
+        }
         return kExitOk;
       }
     }
@@ -127,13 +245,19 @@ Future<int> runCli(
   if (commandName == 'help') {
     final target = options.rest.isEmpty ? null : options.rest.first;
     if (target != null) {
-      final c = byName[target];
+      final c = commandInfo(target);
       if (c == null) {
-        _writeError(err, out, asJson, commandName, CliException(
-          CliErrorCode.usage,
-          '没有这个命令：$target',
-          hint: '`sjxufe help` 列出全部命令。',
-        ));
+        _writeError(
+          err,
+          out,
+          asJson,
+          commandName,
+          CliException(
+            CliErrorCode.usage,
+            '没有这个命令：$target',
+            hint: '`sjxufe help` 列出全部命令。',
+          ),
+        );
         return CliErrorCode.usage.exitCode;
       }
       if (asJson) {
@@ -141,20 +265,43 @@ Future<int> runCli(
           'ok': true,
           'command': 'help',
           'version': kCliVersion,
-          'data': {
-            'name': c.name,
-            'summary': c.summary,
-            'usage': c.usage,
-            'needsLogin': c.needsLogin,
-          },
+          'data': c,
         });
       } else {
-        out.writeln('${c.name} —— ${c.summary}\n');
-        out.writeln(c.usage);
+        out.writeln('${c['name']} —— ${c['summary']}\n');
+        out.writeln(c['usage']);
       }
       return kExitOk;
     }
     _writeHelp(out, table, asJson: asJson);
+    return kExitOk;
+  }
+
+  if (commandName == 'capabilities') {
+    final available = {...byName.keys, 'ehall-browser'};
+    final features = [
+      for (final f in cliFeatureCoverage)
+        if (f.commands.every(available.contains)) f,
+    ];
+    if (asJson) {
+      emitJson({
+        'ok': true,
+        'command': 'capabilities',
+        'version': kCliVersion,
+        'data': {
+          'schemaVersion': 1,
+          'commands': _commandInfos(table).toList(),
+          'features': features.map((f) => f.toJson()).toList(),
+        },
+      });
+    } else {
+      for (final f in features) {
+        out.writeln(
+          '${f.title} [${f.status}] ${f.commands.join(", ")} ${f.note}'
+              .trimRight(),
+        );
+      }
+    }
     return kExitOk;
   }
 
@@ -178,6 +325,20 @@ Future<int> runCli(
   final stopwatch = Stopwatch()..start();
   AppKernel? kernel;
   try {
+    if (options.boolOf('cached')) {
+      switch (command.cachedModeFor(options)) {
+        case CliCachedMode.writes:
+          throw CliUsageException('该命令会修改本地数据，不能与 --cached 一起使用。');
+        case CliCachedMode.unavailable:
+          throw CliException(
+            CliErrorCode.cacheMiss,
+            '${command.name} 没有可用的离线模式。',
+            hint: '去掉 --cached 后再执行。',
+          );
+        case CliCachedMode.readOnly:
+          break;
+      }
+    }
     final dataDir = options.opt('data-dir');
     final account = options.opt('account');
     kernel = await (openKernel ?? _defaultOpenKernel)(
@@ -188,14 +349,21 @@ Future<int> runCli(
       kernel: kernel,
       options: options,
       verbose: verbose,
+      diagnostics: err,
       now: now,
+      commandRegistry: table,
+      readInputLine: readInputLine,
+      readSecretLine: readSecretLine,
+      inputLines: inputLines,
+      inputIsTerminal: inputIsTerminal,
     );
     final timeout = Duration(seconds: options.intOpt('timeout') ?? 90);
-    final result = await command.run(ctx).timeout(timeout);
+    final result = await executeCliCommand(command, ctx, timeout: timeout);
     stopwatch.stop();
 
     final meta = <String, Object?>{
-      'account': await _safeAccount(kernel),
+      if (!result.meta.containsKey('account'))
+        'account': await _safeAccount(kernel),
       'dataDir': kernel.dataDir,
       'durationMs': stopwatch.elapsedMilliseconds,
       ...result.meta,
@@ -215,11 +383,17 @@ Future<int> runCli(
     return kExitOk;
   } on TimeoutException {
     stopwatch.stop();
-    _writeError(err, out, asJson, command.name, CliException(
-      CliErrorCode.network,
-      '命令超时（${options.intOpt('timeout') ?? 90}s）。',
-      hint: '网络慢时可加 `--timeout 180`；只想看本地缓存请加 `--cached`。',
-    ));
+    _writeError(
+      err,
+      out,
+      asJson,
+      command.name,
+      CliException(
+        CliErrorCode.network,
+        '命令超时（${options.intOpt('timeout') ?? 90}s）。',
+        hint: '网络慢时可加 `--timeout 180`；只想看本地缓存请加 `--cached`。',
+      ),
+    );
     return CliErrorCode.network.exitCode;
   } on CliException catch (e) {
     stopwatch.stop();
@@ -235,6 +409,11 @@ Future<int> runCli(
     final mapped = classifyCliError(e, verbose: verbose);
     _writeError(err, out, asJson, command.name, mapped);
     return mapped.code.exitCode;
+  } on LocalDataBusyException catch (e) {
+    stopwatch.stop();
+    final mapped = classifyCliError(e, verbose: verbose);
+    _writeError(err, out, asJson, command.name, mapped);
+    return mapped.code.exitCode;
   } catch (e, st) {
     stopwatch.stop();
     if (verbose) err.writeln('[sjxufe] 未预期异常：$e\n$st');
@@ -244,68 +423,6 @@ Future<int> runCli(
   } finally {
     await kernel?.close();
   }
-}
-
-/// 把数据层的异常翻译成「agent 能据此做决定」的错误码。
-///
-/// 为什么需要这层：仓库层把失败包成 `Failure`（`dartz` 的 Either）+ 各种 `StateError`，
-/// 层层包完只剩一句中文消息。**按消息里的关键判据分类**是这里唯一可行的做法，
-/// 所以这几条关键字是**约定**，改动请同步 `docs/agents/55-CLI入口与内核.md`：
-/// - 登录态失效 → `auth_failed`（退出码 4，让人去 `sjxufe login`，重试没有意义）
-/// - 网络/超时/解析 → `network_failed`（退出码 4，可以重试）
-/// - 其余 → `internal`
-CliException classifyCliError(Object error, {bool verbose = false}) {
-  if (error is CliException) return error;
-  if (error is KernelNetworkError) {
-    return CliException(
-      CliErrorCode.network,
-      error.message,
-      hint: '检查网络连接后重试。',
-    );
-  }
-  if (error is KernelAuthError) {
-    return CliException(
-      CliErrorCode.auth,
-      error.message,
-      hint: '登录态已失效：跑一次 `sjxufe login --user <学号>`。',
-    );
-  }
-  final text = '$error';
-  const authMarkers = [
-    'KernelAuthError',
-    '凭证已失效',
-    '重新登录',
-    'TGC',
-    'MFA',
-    '未经授权',
-  ];
-  if (authMarkers.any(text.contains)) {
-    return CliException(
-      CliErrorCode.auth,
-      text,
-      hint: '登录态已失效：跑一次 `sjxufe login --user <学号>`（GUI 里登录也有效，登录态是同一份）。',
-    );
-  }
-  const networkMarkers = [
-    'SocketException',
-    'DioException',
-    'Connection',
-    'timed out',
-    '超时',
-    'HandshakeException',
-  ];
-  if (networkMarkers.any(text.contains)) {
-    return CliException(
-      CliErrorCode.network,
-      text,
-      hint: '网络这条路失败：确认能访问校园网/教务，或加 `--cached` 先看本地缓存。',
-    );
-  }
-  return CliException(
-    CliErrorCode.internal,
-    '内部错误：$text',
-    hint: verbose ? null : '加 `--verbose` 看堆栈。',
-  );
 }
 
 Future<AppKernel> _defaultOpenKernel({String? dataDir, String? account}) =>
@@ -357,7 +474,11 @@ void _writeError(
   if (e.hint != null) err.writeln('  → ${e.hint}');
 }
 
-void _writeHelp(StringSink out, List<CliCommand> table, {required bool asJson}) {
+void _writeHelp(
+  StringSink out,
+  List<CliCommand> table, {
+  required bool asJson,
+}) {
   if (asJson) {
     out.writeln(
       const JsonEncoder.withIndent('  ').convert({
@@ -376,15 +497,7 @@ void _writeHelp(StringSink out, List<CliCommand> table, {required bool asJson}) 
             {'name': '--timeout <秒>', 'desc': '单条命令超时（默认 90）'},
             {'name': '--verbose', 'desc': '诊断写 stderr'},
           ],
-          'commands': [
-            for (final c in table)
-              {
-                'name': c.name,
-                'summary': c.summary,
-                'usage': c.usage,
-                'needsLogin': c.needsLogin,
-              },
-          ],
+          'commands': _commandInfos(table).toList(),
         },
       }),
     );
@@ -405,10 +518,17 @@ void _writeHelp(StringSink out, List<CliCommand> table, {required bool asJson}) 
   out.writeln('  --verbose           诊断写 stderr');
   out.writeln('');
   out.writeln('命令：');
-  final width = table.map((c) => c.name.length).fold(0, (a, b) => a > b ? a : b);
-  for (final c in table) {
-    out.writeln('  ${c.name.padRight(width + 2)}${c.summary}');
+  final infos = _commandInfos(table).toList();
+  final width = infos
+      .map((c) => (c['name'] as String).length)
+      .fold(0, (a, b) => a > b ? a : b);
+  for (final c in infos) {
+    out.writeln(
+      '  ${(c['name'] as String).padRight(width + 2)}${c['summary']}',
+    );
   }
   out.writeln('');
-  out.writeln('退出码：0 成功 / 1 内部错误 / 2 用法错误 / 3 未登录 / 4 认证或网络失败 / 5 缓存未命中 / 6 不可用');
+  out.writeln(
+    '退出码：0 成功 / 1 内部错误 / 2 用法错误 / 3 未登录 / 4 认证或网络失败 / 5 缓存未命中 / 6 不可用 / 7 写入结果未知',
+  );
 }

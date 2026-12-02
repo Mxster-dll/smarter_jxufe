@@ -11,6 +11,8 @@
 ///    `sjxufe ... | jq` 时不该被日志污染。
 library;
 
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:smarter_jxufe/cli/cli_app.dart';
@@ -27,14 +29,58 @@ Future<void> main(List<String> args) async {
     await stdout.flush();
     exit(code);
   }
-  final code = await runCli(
-    args,
-    out: stdout,
-    err: stderr,
-    // 终端里默认人读、被管道/重定向时默认 JSON（agent 走的就是后者）。
-    stdoutIsTerminal: stdout.hasTerminal,
-  );
+  final inputIsTerminal = stdin.hasTerminal;
+  final lines = stdin.transform(utf8.decoder).transform(const LineSplitter());
+  final secretLines = StreamIterator(lines);
+  bool? previousEcho;
+  void restoreEcho() {
+    final echo = previousEcho;
+    if (echo != null) {
+      stdin.echoMode = echo;
+      previousEcho = null;
+    }
+  }
+  Future<String?> readSecretLine() async {
+    final interrupt = ProcessSignal.sigint.watch().listen((_) {
+      restoreEcho();
+      exit(130);
+    });
+    try {
+      previousEcho = stdin.echoMode;
+      stdin.echoMode = false;
+      return await secretLines.moveNext() ? secretLines.current : null;
+    } finally {
+      restoreEcho();
+      await interrupt.cancel();
+      stderr.writeln();
+    }
+  }
+
+  final int code;
+  try {
+    code = await runCli(
+      args,
+      out: stdout,
+      err: stderr,
+      // 终端里默认人读、被管道/重定向时默认 JSON（agent 走的就是后者）。
+      stdoutIsTerminal: stdout.hasTerminal,
+      inputLines: lines,
+      inputIsTerminal: inputIsTerminal,
+      readSecretLine: inputIsTerminal ? readSecretLine : null,
+      readInputLine: inputIsTerminal ? null : () async {
+        try {
+          return await lines.first;
+        } on StateError {
+          return null;
+        }
+      },
+    );
+  } finally {
+    restoreEcho();
+    await secretLines.cancel();
+  }
   // 关掉内核已经做过（runCli 的 finally），这里只需要定退出码。
   await stdout.flush();
+  await stderr.flush();
   exit(code);
 }

@@ -1,0 +1,375 @@
+import 'package:dio/dio.dart';
+import 'package:smarter_jxufe/cli/cli_command.dart';
+import 'package:smarter_jxufe/cli/cli_error.dart';
+import 'package:smarter_jxufe/cli/cli_options.dart';
+import 'package:smarter_jxufe/features/data_center/data/datasource/dzj_api_remote_datasource.dart' show DzjApiException;
+import 'package:smarter_jxufe/features/data_center/data/datasource/dzj_auth_remote_datasource.dart';
+import 'package:smarter_jxufe/features/data_center/domain/dzj_peer.dart';
+
+/// Personal data-center views and account-scoped session renewal.
+class DataCenterCommand extends CliCommand {
+  @override
+  String get name => 'data-center';
+  @override
+  String get summary => '读取个人数据中心，或重新建立数据中心会话';
+  @override
+  String get usage =>
+      'sjxufe data-center <overview [--show-sensitive]|peers|peer-count|'
+      'peer-list RELATION [--query TEXT]|relations|related-counts|extra|pages|page|basic-info|my-fields|relogin> [参数]';
+
+  @override
+  CliCachedMode cachedModeFor(CliOptions options) =>
+      options.rest.firstOrNull == 'relogin'
+          ? CliCachedMode.writes
+          : CliCachedMode.unavailable;
+
+  @override
+  Future<CliCommandResult> run(CliRunContext ctx) async {
+    final args = ctx.options.rest;
+    if (args.isEmpty) throw CliUsageException('缺少数据中心子命令。', hint: usage);
+    if (args.first == 'relogin') return _relogin(ctx);
+    final account = await ctx.ensureAccount();
+    final repository = await ctx.kernel.dataCenterRepository(account: account);
+    switch (args.first) {
+      case 'overview':
+        _arity(args, 1);
+        final v = await repository.fetchOverview(account);
+        final showSensitive = ctx.options.boolOf('show-sensitive');
+        return CliCommandResult(
+          {
+            'username': v.username,
+            'userid': v.userid,
+            'college': v.college,
+            'advisorName': v.advisorName,
+            'advisorPhone': DataCenterCommand.dataCenterAdvisorPhoneForCli(
+              v.advisorPhone,
+              showSensitive: showSensitive,
+            ),
+            'advisorPhoneRedacted': !showSensitive && v.advisorPhone.isNotEmpty,
+            'weightedScore': v.weightedScore,
+            'gpa': v.gpa,
+            'semesterCredit': v.semesterCredit,
+            'earnedCredit': v.earnedCredit,
+            'spendYear': v.spendYear,
+            'spendMonth': v.spendMonth,
+            'spendWeek': v.spendWeek,
+            'gateToday': v.gateToday,
+            'cardBalance': v.cardBalance,
+            'todayLoginCount': v.todayLoginCount,
+            'networkBalance': v.networkBalance,
+            'textbookFee': v.textbookFee,
+            'textbookCount': v.textbookCount,
+            'borrowCounts': v.borrowCounts,
+            'consumeRecords': v.consumeRecords
+                .map(
+                  (r) => {
+                    'shopName': r.shopName,
+                    'time': r.time,
+                    'amount': r.amount,
+                  },
+                )
+                .toList(),
+            'awards': v.awards,
+            'weekTitle': v.weekTitle,
+            'weekDays': v.weekDays
+                .map(
+                  (d) => {
+                    'date': d.date,
+                    'weekday': d.weekday,
+                    'title': d.title,
+                  },
+                )
+                .toList(),
+            'todayClassCount': v.todayClassCount,
+            'loginTrend': v.loginTrend
+                .map((d) => {'weekday': d.weekday, 'count': d.count})
+                .toList(),
+          },
+          meta: {'source': 'network'},
+        );
+      case 'peers':
+      case 'peer-count':
+        _arity(args, 2);
+        final dim = DzjPeerDimension.fromKey(args[1]);
+        if (dim == null) throw CliUsageException('未知关系维度：${args[1]}');
+        if (args.first == 'peer-count') {
+          return CliCommandResult(
+            {
+              'dimension': dim.key,
+              'label': dim.label,
+              'count': await repository.fetchPeerCount(account, dim),
+            },
+            meta: {'source': 'network'},
+          );
+        }
+        final peers = await repository.fetchPeers(account, dim);
+        return CliCommandResult(
+          {
+            'dimension': dim.key,
+            'label': dim.label,
+            'items': peers.map(_peerJson).toList(),
+          },
+          meta: {'source': 'network'},
+        );
+      case 'peer-list':
+        _arity(args, 2);
+        final relation = DzjPeerRelation.fromKey(args[1]);
+        if (relation == null) {
+          throw CliUsageException(
+            '未知关系目：${args[1]}',
+            hint: DzjPeerRelation.values.map((r) => r.key).join(', '),
+          );
+        }
+        final query = ctx.options.opt('query');
+        if (ctx.options.has('query') && query == null) {
+          throw CliUsageException('--query 需要提供筛选文本。', hint: usage);
+        }
+        final roster = await repository.fetchPeerRoster(account, relation);
+        final matched = filterDzjPeerRows(roster.rows, query ?? '');
+        return CliCommandResult(
+          {
+            'relation': relation.key,
+            'label': relation.label,
+            'listedCount': roster.count,
+            'matchedCount': matched.length,
+            'truncated': roster.truncated,
+            'sources': [
+              for (final page in roster.pages)
+                {
+                  'dimension': page.dimension.key,
+                  'source': page.dimension.source.name,
+                  'listedCount': page.peers.length,
+                  'total': page.total,
+                  'truncated': page.truncated,
+                },
+            ],
+            'items': [
+              for (final row in matched)
+                {
+                  ..._peerJson(row.peer),
+                  'sources': row.sources.map((source) => source.name).toList(),
+                },
+            ],
+          },
+          meta: {'source': 'network'},
+        );
+      case 'relations':
+        _arity(args, 1);
+        final card = await repository.fetchRelationCard(account);
+        return CliCommandResult({
+          'gradeCount': card.gradeCount,
+          'unavailableSources': card.unavailableSources,
+          'items': [
+            for (final entry in card.entries)
+              _relationJson(entry, card.rosters[entry.relation], card.gradeCount),
+          ],
+        }, meta: const {'source': 'network'});
+      case 'related-counts':
+        _arity(args, 1);
+        return CliCommandResult(
+          {
+            'schoolRelations': await repository.fetchPeerCounts(account),
+            'relatedPeople': await repository.fetchRelatedCounts(account),
+          },
+          meta: {'source': 'network'},
+        );
+      case 'extra':
+        _arity(args, 1);
+        final extra = await repository.fetchExtra(account);
+        return CliCommandResult(
+          {
+            'blocks': extra.blocks.map(
+              (key, block) => MapEntry(key, {
+                'title': block.module.title,
+                'total': block.total,
+                'items': block.items
+                    .map(
+                      (i) => {
+                        'label': i.label,
+                        'value': i.value,
+                        'detail': i.detail,
+                      },
+                    )
+                    .toList(),
+              }),
+            ),
+          },
+          meta: {'source': 'network'},
+        );
+      case 'pages':
+        _arity(args, 1);
+        final tree = await repository.fetchPageTree(account);
+        return CliCommandResult(
+          {
+            'pages': tree.subPages
+                .map((p) => {'pageKey': p.pageKey, 'title': p.title})
+                .toList(),
+          },
+          meta: {'source': 'network'},
+        );
+      case 'page':
+        _arity(args, 2);
+        final tree = await repository.fetchPageTree(account);
+        final matches = tree.subPages.where((p) => p.pageKey == args[1]);
+        if (matches.isEmpty) {
+          throw CliUsageException(
+            '页面不存在或不是可读子页面：${args[1]}',
+            hint: '先运行 sjxufe data-center pages',
+          );
+        }
+        final page = await repository.fetchSubPage(account, matches.first);
+        return CliCommandResult(
+          {
+            'pageKey': page.pageKey,
+            'title': page.title,
+            'skipped': page.skipped,
+            'truncated': page.truncated,
+            'blocks': page.blocks
+                .map(
+                  (b) => {
+                    'title': b.block.title,
+                    'failed': b.failed,
+                    'fields': b.fields
+                        .where((f) => !isSensitiveFieldLabel(f.key))
+                        .map((f) => {'label': f.key, 'value': f.value})
+                        .toList(),
+                    'rows': b.rows
+                        .map(
+                          (row) => {
+                            for (final field in row)
+                              if (!isSensitiveFieldLabel(field.key))
+                                field.key: field.value,
+                          },
+                        )
+                        .toList(),
+                  },
+                )
+                .toList(),
+          },
+          meta: {'source': 'network'},
+        );
+      case 'basic-info':
+        _arity(args, 1);
+        final fields = await repository.fetchBasicInfo(account);
+        return CliCommandResult(
+          {
+            'fields': Map<String, String>.fromEntries(
+              fields.entries.where((e) => !isSensitiveFieldLabel(e.key)),
+            ),
+          },
+          meta: {'source': 'network'},
+        );
+      case 'my-fields':
+        _arity(args, 1);
+        final fields = await repository.fetchMyFields(account);
+        return CliCommandResult(
+          {
+            'fields': Map<String, String>.fromEntries(
+              fields.entries.where((e) => !isSensitiveFieldLabel(e.key)),
+            ),
+          },
+          meta: {'source': 'network'},
+        );
+      default:
+        throw CliUsageException('未知数据中心子命令：${args.first}', hint: usage);
+    }
+  }
+
+  Future<CliCommandResult> _relogin(CliRunContext ctx) async {
+    _arity(ctx.options.rest, 1);
+    const allowed = {'account', 'data-dir', 'json', 'human', 'verbose', 'timeout'};
+    for (final flag in ctx.options.flags.keys) {
+      if (!allowed.contains(flag)) {
+        throw CliUsageException('relogin 不支持 --$flag。', hint: usage);
+      }
+    }
+    final account = await ctx.ensureAccount();
+    final repository = await ctx.kernel.dataCenterRepository(account: account);
+    ctx.ensureActive();
+    try {
+      await repository.renewSession(account, allowMfa: false);
+    } on DioException {
+      throw _renewNetworkError();
+    } on DzjSessionExpiredException {
+      throw _renewAuthError();
+    } on DzjApiException catch (error) {
+      // CAS failures can include a request URL. Never pass it to the CLI sink.
+      if (classifyCliError(error).code == CliErrorCode.network) {
+        throw _renewNetworkError();
+      }
+      throw _renewAuthError();
+    }
+    return CliCommandResult({'renewed': true}, meta: const {'source': 'network'});
+  }
+
+  static CliException _renewAuthError() => CliException(
+    CliErrorCode.auth,
+    '未能建立个人数据中心会话。',
+    hint: '先运行 sjxufe login --user <学号> 完成统一认证，再重试。',
+  );
+
+  static CliException _renewNetworkError() => CliException(
+    CliErrorCode.network,
+    '换取个人数据中心会话时网络请求失败。',
+    hint: '检查网络连接后重试。',
+  );
+
+  static Map<String, Object?> _relationJson(
+    DzjPeerEntry entry,
+    DzjPeerRoster? roster,
+    int? gradeCount,
+  ) {
+    final count = entry.displayCount(
+      mergedCount: roster?.count,
+      mergeFailed: entry.relation.merges && roster == null,
+    );
+    return {
+      'relation': entry.relation.key,
+      'label': entry.relation.label,
+      'dimension': entry.dimension.key,
+      'count': count,
+      'countSource': roster != null ? 'merged-roster'
+          : entry.relation.merges ? 'aggregate-fallback' : 'aggregate',
+      'rosterTruncated': roster?.truncated,
+      'gradeRatio': dzjPeerGradeRatio(
+        entry.dimension, count: count ?? 0, gradeCount: gradeCount,
+      ),
+    };
+  }
+
+  static Map<String, Object?> _peerJson(DzjPeer peer) => {
+    'userId': peer.userId,
+    'name': peer.name,
+    'grade': peer.grade,
+    'className': peer.className,
+    'major': peer.major,
+    'dorm': peer.dorm,
+    'campus': peer.campus,
+    'college': peer.college,
+    'sex': peer.sex,
+  };
+
+  static final _sensitiveLabel = RegExp(
+    r'身份证|证件号码|银行卡|银行账号|手机号|手机号码|电话|手机|家庭住址|住址|电子邮箱|邮箱|考生号|学籍号|学号',
+  );
+
+  static bool isSensitiveFieldLabel(String label) =>
+      _sensitiveLabel.hasMatch(label);
+
+  /// 默认遮住班主任电话；只有调用方显式指定 --show-sensitive 才返回原值。
+  /// 空值保持为空；短号码全部遮盖，避免短号码被原样暴露。
+  static String dataCenterAdvisorPhoneForCli(
+    String phone, {
+    required bool showSensitive,
+  }) {
+    if (showSensitive || phone.isEmpty) return phone;
+    if (phone.length <= 4) return '*' * phone.length;
+    return ('*' * (phone.length - 4)) + phone.substring(phone.length - 4);
+  }
+
+  void _arity(List<String> args, int expected) {
+    if (args.length != expected) {
+      throw CliUsageException('参数数量不正确。', hint: usage);
+    }
+  }
+}

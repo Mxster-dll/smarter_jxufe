@@ -31,16 +31,21 @@ dart run bin/sjxufe.dart ehall-browser --allow-actions
 
 | 请求 | 作用 | 成功响应中的 `data` |
 |---|---|---|
-| `{"op":"navigate","url":"https://ehall.jxufe.edu.cn/..."}` | 导航到门户同源页面，等待浏览器 load 事件 | 最终导航 URL |
+| `{"op":"navigate","url":"https://ehall.jxufe.edu.cn/..."}` | 导航到门户同源页面，等待本次主文档加载 | 实际落点 URL，不含查询参数与片段 |
 | `{"op":"source"}` | 读取当前页面 `document.documentElement.outerHTML` | HTML 字符串，页面大时可能很长 |
 | `{"op":"dom"}` | 读取当前页面的 DOM 树快照 | 含 URL、标题和树的对象 |
+| `{"op":"back"}` / `{"op":"forward"}` | 浏览器历史后退 / 前进 | 是否已发起导航 |
+| `{"op":"reload"}` | 在同一会话中刷新当前门户页面；只刷新已确认由 GET 加载的文档 | `true` = 已发起刷新；`false` = 未刷新（站外、加载失败、非 GET 或请求方法不明） |
+| `{"op":"screenshot","path":"page.png"}` | 保存当前页面的 PNG 截图，不覆盖已有文件 | 文件路径、格式和字节数 |
 | `{"op":"eval","script":"document.title"}` | 在页面上下文执行 JavaScript | 可 JSON 序列化的返回值 |
 | `{"op":"click","selector":"button.submit"}` | 查找第一个匹配的 CSS 元素并调用其 `click()` | 如 `{"ok":true,"tag":"button","id":null}` |
 | `{"op":"close"}` | 关闭浏览器并结束会话 | `null` |
 
-`navigate` 仅允许 `ehall.jxufe.edu.cn` 的同源 HTTP(S) 地址（标准端口）；门户跳转到统一认证时由浏览器按正常登录流程处理。导航等待 `load` 事件，但这不代表单页应用后续异步请求和渲染已经完成，必要时可再通过 `eval` 检查页面状态或短暂等待。
+`navigate` 仅允许 `ehall.jxufe.edu.cn` 的同源 HTTP(S) 地址（标准端口）。浏览器自行处理门户的认证跳转；未落在门户页面、停在认证回调或无法确认加载时返回 `session_error`，不回显认证地址。新文档等待本次主文档的 `load`，同文档跳转不等待额外的加载事件；成功不代表单页应用的后续异步请求已完成。
 
 DOM 快照限制为最多 5,000 个节点、32 层深；超出时结果会标记 `truncated`。文本长度、属性数量和属性值长度也有限制。需要完整原始 HTML 时使用 `source`，但注意它可能返回大量内容。
+
+`reload` 不需要 `--allow-actions`，也不会重发 POST 表单。成功响应仅表示浏览器已接受刷新，不代表页面已加载完成。门户里的具体办事流程仍没有逐项验收的结构化命令。
 
 ## JSONL 示例
 

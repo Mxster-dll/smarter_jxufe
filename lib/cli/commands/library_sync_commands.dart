@@ -1,0 +1,355 @@
+import 'dart:async';
+
+import 'package:smarter_jxufe/cli/cli_command.dart';
+import 'package:smarter_jxufe/cli/cli_error.dart';
+import 'package:smarter_jxufe/cli/cli_options.dart';
+import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_service.dart';
+import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_storage.dart';
+import 'package:smarter_jxufe/features/library_sync/domain/libsp_remote.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
+
+/// Exposes the GUI's library-cloud snapshot operations without exposing word text.
+class LibrarySyncCommand extends CliCommand {
+  LibrarySyncCommand({this.serviceFactory, this.clock = DateTime.now});
+
+  /// Test seam; production still obtains the shared service from [AppKernel].
+  final Future<LibspSyncService> Function(AppKernel kernel, String account)?
+  serviceFactory;
+
+  /// Automatic cooldown starts when the network operation succeeds.
+  final DateTime Function() clock;
+
+  @override
+  String get name => 'library-sync';
+
+  @override
+  String get summary => '管理图书馆云同步设置与快照';
+
+  @override
+  String get usage =>
+      'sjxufe library-sync [status|local-status|enable|disable|upload|auto-upload|restore|clear] '
+      '[--force] [--confirm-disclosure] [--account ID]\n'
+      'sjxufe library-sync restore --force --snapshot-id ID [--account ID]';
+
+  @override
+  bool get needsLogin => false;
+
+  @override
+  CliCachedMode cachedModeFor(CliOptions options) => switch (options.rest) {
+    ['local-status'] => CliCachedMode.readOnly,
+    ['auto-upload'] => options.boolOf('force')
+        ? CliCachedMode.writes
+        : CliCachedMode.readOnly,
+    ['enable'] || ['disable'] => CliCachedMode.writes,
+    _ => CliCachedMode.unavailable,
+  };
+
+  @override
+  Future<CliCommandResult> run(CliRunContext ctx) async {
+    final args = ctx.options.rest;
+    if (args.length > 1) throw CliUsageException(usage);
+    final action = args.isEmpty ? 'status' : args.single;
+    final restoring = action == 'restore' && ctx.options.boolOf('force');
+    final snapshotId = ctx.options.opt('snapshot-id');
+    if (restoring && (snapshotId == null || !RegExp(r'^[0-9a-f]{64}$').hasMatch(snapshotId))) {
+      throw CliUsageException('请先预览恢复，再用 --force --snapshot-id ID 确认预览中的 snapshotId。');
+    }
+    if (!restoring && ctx.options.has('snapshot-id')) {
+      throw CliUsageException('--snapshot-id 只用于 library-sync restore --force。');
+    }
+    if (action == 'local-status') {
+      final storage = await ctx.kernel.libspSyncStorage();
+      final account = await ctx.kernel.resolveAccount(explicit: ctx.options.opt('account'));
+      final changes = await ctx.kernel.libspLocalChanges(account: account);
+      return CliCommandResult({
+        ..._localStatus(storage.read(), ctx.now).data,
+        'localChangesSinceVerifiedUpload': changes.name,
+      });
+    }
+    if (action == 'enable' || action == 'disable') return _setEnabled(ctx, action);
+    if (!const {'status', 'upload', 'auto-upload', 'restore', 'clear'}.contains(action)) {
+      throw CliUsageException(usage);
+    }
+    try {
+      if (action == 'auto-upload') return await _autoUpload(ctx);
+      return await _runRemote(ctx, action, snapshotId: snapshotId);
+    } on CliException {
+      rethrow;
+    } on TimeoutException {
+      rethrow;
+    } catch (_) {
+      throw CliException(CliErrorCode.network, '图书馆云同步操作失败，请查询状态后再试。');
+    }
+  }
+
+  Future<CliCommandResult> _setEnabled(CliRunContext ctx, String action) async {
+    final storage = await ctx.kernel.libspSyncStorage();
+    final enable = action == 'enable';
+    if (enable && !ctx.options.boolOf('confirm-disclosure')) {
+      return CliCommandResult({
+        'preview': true,
+        'action': 'enable',
+        'enabled': storage.read().enabled,
+        'includes': kLibspSyncDisclosureItems,
+        'excludes': kLibspSyncExcludedItems,
+        'storage': kLibspSyncStorageNote,
+        'confirmation': '--confirm-disclosure',
+        'remoteUpload': false,
+      });
+    }
+    if (enable) await _currentAutoSyncAccount(ctx);
+    ctx.ensureActive();
+    await storage.setEnabled(enable);
+    return _localStatus(storage.read(), ctx.now);
+  }
+
+  Future<String> _currentAutoSyncAccount(CliRunContext ctx) async {
+    // Automatic sync is a global preference, scoped to the GUI's active account.
+    final current = (await ctx.kernel.currentAccountRecord())?.cardNumber.trim();
+    if (current == null || current.isEmpty) {
+      throw CliException(CliErrorCode.notLoggedIn, '请先登录并选中账号，再使用自动同步。');
+    }
+    final explicit = ctx.options.opt('account')?.trim();
+    if (explicit != null && explicit.isNotEmpty && explicit != current) {
+      throw CliUsageException('自动同步是全局偏好，请使用当前登录账号。');
+    }
+    return current;
+  }
+
+  Future<CliCommandResult> _autoUpload(CliRunContext ctx) async {
+    final force = ctx.options.boolOf('force');
+    if (ctx.offline && force) throw CliUsageException('自动上传不能与 --cached 一起使用。');
+    final storage = await ctx.kernel.libspSyncStorage();
+    if (!force) {
+      final state = storage.read();
+      final now = clock();
+      final block = LibspSyncStorage.gate.automaticUploadBlock(state, now);
+      if (block == null) await _currentAutoSyncAccount(ctx);
+      return CliCommandResult({
+        ..._localStatus(state, now).data,
+        'preview': true,
+        'eligible': block == null,
+        'uploaded': false,
+        'skippedReason': _autoUploadReason(block),
+        'confirmation': '--force',
+      });
+    }
+    final result = await storage.uploadAutomatically(
+      account: () => _currentAutoSyncAccount(ctx),
+      service: (account) async {
+        ctx.ensureActive();
+        return _service(ctx.kernel, account);
+      },
+      clock: clock,
+      beforeRemoteWrite: _remoteWriteGuard(ctx, '自动上传'),
+    );
+    ctx.endRemoteWrite();
+    final outcome = result.outcome;
+    return CliCommandResult({
+      ..._localStatus(storage.read(), clock()).data,
+      'uploaded': outcome != null,
+      'skippedReason': _autoUploadReason(result.blocked),
+      if (outcome != null) ..._uploadResult(outcome),
+    });
+  }
+
+  String? _autoUploadReason(LibspAutoUploadBlock? block) => switch (block) {
+    LibspAutoUploadBlock.disabled => 'disabled',
+    LibspAutoUploadBlock.cooldown => 'cooldown',
+    LibspAutoUploadBlock.dailyLimit => 'daily_limit',
+    null => null,
+  };
+
+  Future<CliCommandResult> _runRemote(
+    CliRunContext ctx,
+    String action, {
+    String? snapshotId,
+  }) async {
+    if (action != 'status' && !ctx.options.boolOf('force')) {
+      return _preview(ctx, action);
+    }
+    final account = await ctx.ensureAccount();
+    final service = await _service(ctx.kernel, account);
+    switch (action) {
+      case 'status':
+        return _status(await service.inspect());
+      case 'upload':
+        final storage = await ctx.kernel.libspSyncStorage();
+        ctx.ensureActive();
+        final outcome = await storage.upload(
+          service: () async => service,
+          account: account,
+          clock: () => ctx.now,
+          beforeRemoteWrite: _remoteWriteGuard(ctx, '上传'),
+        );
+        ctx.endRemoteWrite();
+        return CliCommandResult(_uploadResult(outcome));
+      case 'restore':
+        return _restore(ctx, service, account, snapshotId!);
+      case 'clear':
+        final storage = await ctx.kernel.libspSyncStorage();
+        ctx.ensureActive();
+        final result = await storage.clearCloud(
+          service,
+          account: account,
+          beforeRemoteWrite: _remoteWriteGuard(ctx, '清除'),
+        );
+        ctx.endRemoteWrite();
+        if (result.remaining != 0) {
+          throw CliException(
+            CliErrorCode.network,
+            '清理后仍有 ${result.remaining} 条本应用同步词，请重新查询状态。',
+          );
+        }
+        return CliCommandResult({
+          'deleted': result.deleted,
+          'remaining': result.remaining,
+        });
+    }
+    throw CliUsageException(usage);
+  }
+
+  Map<String, Object?> _uploadResult(LibspSyncOutcome outcome) {
+    if (!outcome.ok) {
+      throw CliException(
+        CliErrorCode.network,
+        '图书馆云同步上传未完成；本机数据未被覆盖，请检查网络后查询状态。',
+      );
+    }
+    return {
+      'ok': true,
+      'slotsWritten': outcome.up?.slotsWritten.length ?? 0,
+      'chunkCount': outcome.up?.chunkCount ?? 0,
+      'envelopeBytes': outcome.up?.envelopeBytes ?? 0,
+      'trim': outcome.up?.trim.toJson(),
+    };
+  }
+
+  Future<CliCommandResult> _preview(CliRunContext ctx, String action) async {
+    final account = await ctx.ensureAccount();
+    final service = await _service(ctx.kernel, account);
+    final state = await service.inspect();
+    if (action == 'clear') {
+      return CliCommandResult({
+        'preview': true,
+        'action': action,
+        'ownedWords': state.mine.length,
+        'unrelatedWordsUntouched': state.foreign.length,
+        'confirmation': '--force',
+      });
+    }
+    if (action == 'upload') {
+      return CliCommandResult({
+        'preview': true,
+        'action': action,
+        'ownedWords': state.mine.length,
+        'unrelatedWordsUntouched': state.foreign.length,
+        'confirmation': '--force',
+      });
+    }
+    final summary = await service.latestSummary(state);
+    return CliCommandResult({
+      'preview': true,
+      'action': action,
+      'snapshot': _summaryJson(summary),
+      'confirmation': '--force',
+      'requiresSnapshotId': true,
+      'restoreGuard': '本机当前数据会先上传留档；留档失败则不会恢复',
+    });
+  }
+
+  Future<LibspSyncService> _service(AppKernel kernel, String account) =>
+      serviceFactory?.call(kernel, account) ??
+      kernel.libspSyncService(account: account);
+
+  void Function() _remoteWriteGuard(CliRunContext ctx, String action) {
+    final error = CliException(
+      CliErrorCode.outcomeUnknown,
+      action == '恢复'
+          ? '恢复超时，云端留档或本机恢复可能已开始；请先核对云端快照和本机数据。'
+          : '$action超时，云端可能已被修改；请先查询云端状态。',
+    );
+    return () => ctx.beginRemoteWrite(error);
+  }
+
+  Future<CliCommandResult> _restore(
+    CliRunContext ctx,
+    LibspSyncService service,
+    String account,
+    String snapshotId,
+  ) async {
+    final result = await service.restoreLatest(
+      account: account,
+      expectedSnapshotId: snapshotId,
+      clock: () => ctx.now,
+      beforeRemoteWrite: _remoteWriteGuard(ctx, '恢复'),
+      aroundApply: (apply) {
+        ctx.ensureActive();
+        return apply();
+      },
+    );
+    ctx.endRemoteWrite();
+    switch (result.blocked) {
+      case LibspRestoreBlock.noSnapshot:
+        throw CliException(CliErrorCode.unavailable, '云端没有可验证的完整快照，未修改本机数据。');
+      case LibspRestoreBlock.snapshotChanged:
+        throw CliException(
+          CliErrorCode.unavailable,
+          '云端快照已变化，未发起留档或覆盖；请重新预览。',
+          details: const {'reason': 'snapshot_changed'},
+        );
+      case LibspRestoreBlock.backupFailed:
+        throw CliException(CliErrorCode.network, '恢复前留档失败，已中止恢复；本机数据未被覆盖。');
+      case null:
+        return CliCommandResult({
+          'restored': true,
+          'snapshot': _summaryJson(result.summary),
+        });
+    }
+  }
+
+  CliCommandResult _status(LibspCloudState state) => CliCommandResult({
+    'ownedWords': state.mine.length,
+    'unrelatedWordsUntouched': state.foreign.length,
+    'slots': [
+      for (final slot in state.slots)
+        {
+          'slot': slot.slot,
+          'chunks': slot.chunks.length,
+          'expectedChunks': slot.total,
+          'verified': slot.verified,
+          if (slot.generatedAt != null) 'generatedAt': slot.generatedAt,
+        },
+    ],
+  });
+
+  CliCommandResult _localStatus(LibspSyncState state, DateTime now) {
+    const gate = LibspSyncStorage.gate;
+    final remaining = gate.remainingToday(state, now);
+    return CliCommandResult({
+      'enabled': state.enabled,
+      'lastUploadedAt': state.lastUploadedAt,
+      'lastCloudGeneratedAt': state.lastCloudGeneratedAt,
+      'dailyAutomaticUploads': libspDailyUploadLimit - remaining,
+      'dailyAutomaticUploadLimit': libspDailyUploadLimit,
+      'remainingAutomaticUploadsToday': remaining,
+      'remainingCooldownMs': gate.remainingCooldown(state, now).inMilliseconds,
+      'hasLastError': state.lastError != null,
+      'lastUploadResult': state.lastUploadResult?.toJson(),
+    });
+  }
+
+  Map<String, Object?>? _summaryJson(LibspCloudSummary? summary) {
+    if (summary == null) return null;
+    return {
+      'snapshotId': summary.snapshotId,
+      'generatedAt': summary.generatedAt,
+      'courseCount': summary.courseCount,
+      'preferenceCount': summary.prefEntryCount,
+      'hasZongce': summary.hasZongce,
+      'trim': summary.trim.toJson(),
+      'ownedWords': summary.wordCount,
+      'unrelatedWords': summary.foreignCount,
+    };
+  }
+}

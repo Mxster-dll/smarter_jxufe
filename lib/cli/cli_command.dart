@@ -8,9 +8,14 @@
 /// 3. 在 `lib/cli/cli_app.dart` 的 `defaultCliCommands` 里登记。
 library;
 
+import 'dart:async';
+
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_tool_result.dart';
 
 /// 一次命令执行的上下文。
 class CliRunContext {
@@ -18,6 +23,12 @@ class CliRunContext {
     required this.kernel,
     required this.options,
     required this.verbose,
+    required this.diagnostics,
+    this.commandRegistry = const [],
+    this.readInputLine,
+    this.readSecretLine,
+    this.inputLines,
+    this.inputIsTerminal = false,
     DateTime? now,
   }) : now = now ?? DateTime.now();
 
@@ -30,11 +41,50 @@ class CliRunContext {
   /// `--verbose`：诊断写 stderr（**stdout 只留给 JSON**）。
   final bool verbose;
 
+  final StringSink diagnostics;
+
+  /// Explicit, non-interactive stdin; unavailable to embedded commands.
+  final Future<String?> Function()? readInputLine;
+
+  /// Host-supplied terminal reader that does not echo credentials.
+  final Future<String?> Function()? readSecretLine;
+
+  /// Lazy input for foreground sessions; embedded tools have no stdin.
+  final Stream<String>? inputLines;
+  final bool inputIsTerminal;
+
+  /// Resolved command table for shared AI tool discovery; omitted by unit callers.
+  final List<CliCommand> commandRegistry;
+
   /// 「现在」——可注入，便于测试固定时间。
   final DateTime now;
 
   /// `--cached`：只读本地缓存，**不许发任何网络请求**。
   bool get offline => options.boolOf('cached');
+
+  bool _timedOut = false;
+  bool get timedOut => _timedOut;
+  Completer<void>? _timeoutSignal;
+  CliException? _remoteWriteTimeout;
+
+  Future<void> get whenTimedOut => _timedOut
+      ? Future<void>.value()
+      : (_timeoutSignal ??= Completer<void>()).future;
+
+  /// Call immediately before a remote write that must not be blindly retried.
+  /// Future.timeout does not cancel an in-progress asynchronous command.
+  void beginRemoteWrite(CliException uncertainOutcome) {
+    ensureActive();
+    _remoteWriteTimeout = uncertainOutcome;
+  }
+
+  /// The remote receipt and any durable local checkpoint have been recorded.
+  void endRemoteWrite() => _remoteWriteTimeout = null;
+
+  /// Check again after asynchronous preparation, immediately before a write.
+  void ensureActive() {
+    if (_timedOut) throw TimeoutException('Command already timed out');
+  }
 
   String? _account;
 
@@ -60,8 +110,7 @@ class CliRunContext {
   /// 诊断日志（只在 `--verbose` 时输出，走 stderr）。
   void log(String message) {
     if (!verbose) return;
-    // ignore: avoid_print
-    print('[sjxufe] $message');
+    diagnostics.writeln('[sjxufe] $message');
   }
 }
 
@@ -79,6 +128,9 @@ class CliCommandResult {
   final String? human;
 }
 
+/// Opt in to readOnly only when the command honors the no-network mode.
+enum CliCachedMode { readOnly, unavailable, writes }
+
 /// 子命令。
 abstract class CliCommand {
   /// 命令名（`sjxufe <name>`）。
@@ -93,6 +145,135 @@ abstract class CliCommand {
   /// 是否需要登录态（false 的命令在未登录时也能跑：`status` / `accounts` / `login`）。
   bool get needsLogin => true;
 
+  CliCachedMode get cachedMode => CliCachedMode.unavailable;
+
+  /// Allow a command with subcommands to expose offline support selectively.
+  /// Simple commands can keep overriding [cachedMode].
+  CliCachedMode cachedModeFor(CliOptions options) => cachedMode;
+
+  /// If present, this read-only command may be exposed to the built-in assistant.
+  CliAiToolDescriptor? get aiToolDescriptor => null;
+
+  /// Multiple assistant functions may be backed by distinct views of one command.
+  List<CliAiToolDescriptor> get aiToolDescriptors {
+    final descriptor = aiToolDescriptor;
+    return descriptor == null ? const [] : [descriptor];
+  }
+
   /// 执行并返回结果。失败请抛 [CliException]（**不要自己 `exit()`**）。
   Future<CliCommandResult> run(CliRunContext ctx);
+}
+
+typedef CliAiToolInvocation = ({
+  List<String> positionals,
+  Map<String, String> flags,
+});
+typedef CliAiToolAsyncInvocation = Future<CliAiToolInvocation> Function(
+  CliRunContext context,
+  Map<String, dynamic> arguments,
+);
+typedef CliAiToolProjection = AiToolResult Function(
+  CliCommandResult result,
+  Map<String, dynamic> arguments,
+  DateTime now,
+);
+
+class CliAiToolDescriptor {
+  const CliAiToolDescriptor({
+    required this.spec,
+    this.invocation,
+    this.resolveInvocation,
+    this.requiresAccount = true,
+    this.cachedByDefault = false,
+    this.projectResult,
+  });
+
+  final AiToolSpec spec;
+  final CliAiToolInvocation Function(Map<String, dynamic> arguments)? invocation;
+  final CliAiToolAsyncInvocation? resolveInvocation;
+  final bool requiresAccount;
+  final bool cachedByDefault;
+  final CliAiToolProjection? projectResult;
+}
+
+CliAiToolInvocation emptyCliAiToolInvocation(Map<String, dynamic> arguments) =>
+    (positionals: const [], flags: const {});
+
+/// The single execution gate shared by top-level dispatch and embedded AI tools.
+Future<CliCommandResult> executeCliCommand(
+  CliCommand command,
+  CliRunContext context, {
+  Duration? timeout,
+}) async {
+  if (context.offline) {
+    switch (command.cachedModeFor(context.options)) {
+      case CliCachedMode.writes:
+        throw CliUsageException('该命令会修改本地数据，不能与 --cached 一起使用。');
+      case CliCachedMode.unavailable:
+        throw CliException(
+          CliErrorCode.cacheMiss,
+          '${command.name} 没有可用的离线模式。',
+          hint: '去掉 --cached 后再执行。',
+        );
+      case CliCachedMode.readOnly:
+        break;
+    }
+  }
+  final limit = timeout ??
+      Duration(seconds: context.options.intOpt('timeout') ?? 90);
+  try {
+    return await command.run(context).timeout(limit, onTimeout: () {
+      context._timedOut = true;
+      context._timeoutSignal?.complete();
+      throw TimeoutException('Command timed out', limit);
+    });
+  } on TimeoutException {
+    final uncertainOutcome = context._remoteWriteTimeout;
+    if (uncertainOutcome != null) throw uncertainOutcome;
+    throw CliException(
+      CliErrorCode.network,
+      '命令超时（${limit.inSeconds}s）。',
+      hint: '网络慢时可加 --timeout 增加时限；离线读取请加 --cached。',
+    );
+  }
+}
+
+CliException classifyCliError(Object error, {bool verbose = false}) {
+  if (error is CliException) return error;
+  if (error is KernelDataUnavailableError) {
+    return CliException(CliErrorCode.unavailable, error.message);
+  }
+  if (error is LocalDataBusyException) {
+    return CliException(
+      CliErrorCode.unavailable,
+      error.message,
+      hint: '先退出 GUI，或使用独立的 --data-dir 再执行。',
+    );
+  }
+  if (error is KernelNetworkError) {
+    return CliException(CliErrorCode.network, error.message,
+        hint: '检查网络连接后重试。');
+  }
+  if (error is KernelAuthError) {
+    return CliException(CliErrorCode.auth, error.message,
+        hint: '登录态已失效：跑一次 `sjxufe login --user <学号>`。');
+  }
+  final text = '$error';
+  const authMarkers = [
+    'KernelAuthError', '凭证已失效', '重新登录', 'TGC', 'MFA', '未经授权',
+  ];
+  if (authMarkers.any(text.contains)) {
+    return CliException(CliErrorCode.auth, text,
+        hint: '登录态已失效：跑一次 `sjxufe login --user <学号>`。');
+  }
+  const networkMarkers = [
+    'SocketException', 'DioException', 'Connection', 'timed out', '超时',
+    'HandshakeException',
+  ];
+  if (networkMarkers.any(text.contains)) {
+    return CliException(CliErrorCode.network, text,
+        hint: '网络请求失败：检查网络或使用 --cached。');
+  }
+  return CliException(CliErrorCode.internal, '内部错误：$text',
+      hint: verbose ? null : '加 --verbose 查看本机诊断。');
 }
