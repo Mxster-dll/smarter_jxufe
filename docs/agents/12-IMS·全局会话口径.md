@@ -72,7 +72,7 @@
 
 
 
-- **落点**：`lib/features/settings/presentation/settings_screen.dart` 的「教务会话」节（`_ImsSessionCard`，排在「平台标识」与「桌面小组件」之间），节颜色 `FeaturePalette.imsSession`（`#00695C`）。**设置页是唯一入口**（§3「全局偏好一律收拢到设置页」）。
+- **落点**：GUI 设置页「教务会话」与 CLI `settings ims-session refresh` 都调用内核按账号组装的 `ImsSession.refreshIfNeeded()`，统一先探活、按需换票。CLI 的离线状态入口 `settings ims-session status` 用 `ImsSession.localStatus()`，不联网、不返回令牌；见 §55。
 
 - **判定口径 = `lib/features/ims/auth/domain/ims_token_refresh.dart`（纯逻辑，唯一实现）**：`enum ImsProbeResult { alive, expired, noSession, unknown }` → `ImsTokenRefreshActionFor()` → `enum ImsTokenRefreshAction { keepCurrent, renew }`。**只有 `alive` 走 `keepCurrent`**；`expired` / `noSession` / `unknown` 一律换票（unknown 也换：用户按这个按钮就是要一张能用的令牌，在按钮上原地报错没用）。同文件还有 `imsProbeBodyLooksValid` / `maskImsToken` / `imsProbeLabel` / `imsRefreshOutcomeText`。
 
@@ -88,5 +88,5 @@
 
 - **界面口径**：状态胶囊（读取中 / 已就绪 / 未就绪 / 不可用 / 刷新中）+ 掩码令牌（`maskImsToken`，前 8 位）+ `账号 <卡号> · 签发 <HH:mm:ss>`（`issuedAt` 在重启后为 null → 显示「签发时间未知（本次启动尚未换票）」）+ 最近探活结论 + 最近一次失败原因；按钮「刷新登录令牌」busy 时禁用；结果走 SnackBar（`imsRefreshOutcomeText`：**令牌仍有效时不谎称「已刷新」**）。切换账号 → `imsSessionProvider` 重建 → 卡片用 `ref.listen` 清掉本地状态。
 
-- **守卫测试**：`test/ims_token_refresh_test.dart`（12 例：判定表四态 / 响应判据方向 / 掩码与文案 / 源码守卫「probe 必须在 renew 之前，且 renew 必须被判定表守住」）+ `test/ims_session_card_test.dart`（3 例：有令牌显示掩码且**打开页面不换票** / 无令牌显示未就绪 / 按按钮判不出时照样换票、失败落在卡片与 SnackBar）。改口径先动这两处。
+- **守卫测试**：`test/ims_token_refresh_test.dart`（四态判定、响应判据、文案与共用入口）；`test/ims_session_card_test.dart`（打开页面不换票、无令牌状态、探活不明时的换票与失败反馈）；`test/cli_test.dart`（离线读、健康不换票、失效换票及落盘、失败脱敏与账号隔离）。
 

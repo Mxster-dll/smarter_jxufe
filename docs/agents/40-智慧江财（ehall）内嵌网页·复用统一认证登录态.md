@@ -40,7 +40,8 @@ GET http://ehall.jxufe.edu.cn/amp-auth-adapter/login?service=http%3A%2F%2Fehall.
 | core · CAS 口径 | `lib/core/network/cas_browser_session.dart` | `kCasHost` / `kTgcCookieName` / `casTgcCookie(tgc)` + 上面那条实测链的台账 |
 | core · 页面 | `lib/core/web/in_app_web_screen.dart` | **全平台唯一的内嵌网页实现**：建环境 → 写 Cookie → 才放行导航；三态 + 刷新 / 回首页 / 用系统浏览器打开 |
 | feature | `lib/features/ehall/data/ehall_endpoints.dart` | 门户地址 / 登录入口 / CAS service 三个常量 |
-| feature | `lib/features/ehall/data/providers/ehall_session_provider.dart` | `ehallWebSessionProvider`：`ensureTgcFor` → `EmbeddedWebRequest` |
+| feature | `lib/features/ehall/data/providers/ehall_session_provider.dart` | `ehallWebSessionProvider`：监听所选账号，委托 `AppKernel.prepareEhallWebRequest` |
+| kernel | `lib/kernel/app_kernel.dart` | `prepareEhallWebRequest` 返回原门户入口、host-only CAS Cookie 和移动端 UA 设置；GUI、CLI HTTP 与 CLI 无头浏览器共用内核认证，只有 GUI 在此步骤允许交互式 MFA |
 | feature | `lib/features/ehall/presentation/ehall_screen.dart` | 三态薄壳：加载 / 错误（重试 + 浏览器出路）/ 数据 → 交给内嵌页 |
 | auth | `AuthRepository.ensureTgcFor` | 「保证 TGC 当下可用」的唯一入口（复用既有静默重登链） |
 

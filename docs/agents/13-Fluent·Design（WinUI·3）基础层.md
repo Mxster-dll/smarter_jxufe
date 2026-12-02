@@ -34,7 +34,7 @@
 4. **「未归类课程（N 门）」**（仅当非空）→ `UnmatchedCoursesCard`：课名 + **为什么没算进去** + 学分；
 5. 尾部 `CreditProgressNotes`：逐条口径备注（含「学校没下发该年级通识库表」这类降级说明）+ 已修学分合计 + 四路数据来源。
 
-- 状态：加载 = `FluentLoading`；整页失败 = `FluentInfoBar(error)` + `FluentButton('重试')`（`_ErrorView`）；**教务要求表单独失败** = 只有「选修课进度」这一节画 error InfoBar，必修进度与未归类照常显示（`_ElectiveSection`）；要求表空 = `FluentInfoBar(informational)`；`creditText()`（原 `_creditText`，已提到 `presentation/widgets/credit_progress_widgets.dart`）把 `2.00 → 「2」`、`1.25 → 「1.25」`；
+- 状态：加载 = `FluentLoading`；整页失败 = 与培养方案共用 `AppErrorState`（友好文案 + 重试）；**教务要求表单独失败** = 只有「选修课进度」这一节画 error InfoBar，必修进度与未归类照常显示（`_ElectiveSection`）；要求表空 = `FluentInfoBar(informational)`；`creditText()`（原 `_creditText`，已提到 `presentation/widgets/credit_progress_widgets.dart`）把 `2.00 → 「2」`、`1.25 → 「1.25」`；
 - 原实现拿 `theme.colorScheme.error`（红）当表头与合计强调色 —— **语义错误**，已全部换成 accent，别再改回 error 色。新加的进度条同理：未满足用 accent、已满足用 `p.success`，**不要**用 error 红表示「还差」（那是进度不是故障）。
 - 宿主：`ImsTabContainer`（`ims_tab_container.dart:146`）以 `showAppBar: false` 挂载，页面**不要**再加重复的大标题；`showAppBar: true` 分支只用于独立打开（Fluent 化 AppBar：bgBase 底 + Subtitle 20/600 + 左对齐）。
 - **刷新两条路**：手动刷新 = `_refreshNow()` 同时 `ref.invalidate(graduationRequirementsProvider)`（要求表**没有本地缓存**，每次都得走网络）与 `graduationCreditReportProvider`；自动刷新 = `PageAutoRefresher`（本页是 IMS 容器里的 tab 正文而非独立路由，`subscribeRoute` 订到容器那个路由，从子页面返回 / 回前台照常生效），走 `invalidateIfLoaded` 以免把首帧那两个请求重发一遍。
@@ -197,6 +197,7 @@
 - ⚠ **实践环节的快筛语义**（有意为之）：整张表都是必修性质、也没有「课程地位」，所以 `compulsory` 保留全部，`elective` / `core` 会把它**整个筛空**（页面照写「共 N 项」，另给一句「当前搜索/筛选下没有命中的实践环节」）。这不是 bug，别改成「实践环节不受筛选影响」。
 
 **开课学期 = 一张侧表（`domain/curriculum_terms.dart` + `curriculumTerms` box）**：教务教学计划表的第 2 列 `学年学期`（原文 `2025-2026学年第一学期`）旧解析器**整列丢掉了**，而用户要按它聚合。加字段要动 `Course`（Hive 对象 → schema 迁移 + build_runner），所以照 §13.5 实践环节的老套路**另开 `Box<String>` 单 key JSON**：
+- 开课学期与实践环节仍用各自 box 和既有 `terms_` / `practice_` 键空间；相同的 JSON 编解码、命名空间键、损坏缓存降级和清空操作收敛到 `CurriculumJsonCache`，守卫 `test/curriculum_json_cache_test.dart` 锁住旧 key / JSON / box 隔离。
 - 抓一次表的解析结果**课程 + 侧表一起落盘**（`CurriculumRepository._fetch`），所以 `getCourseSemestersIn` 紧接着那一步通常**零网络**；
 - 读的时候必须**条数对齐**（`CurriculumTerms.alignsWith`）：对不上（2026-10 之前的老缓存没有侧表 / 方案改过）→ **重抓一次**，绝不把学期错配到别的课上；
 - 侧表拿不到 → `Left`，页面在「按开课学期」时挂一条 warning InfoBar 写「开课学期没取到：…（需要教务会话）」，**不**退化成空学期列表去冒充「都没排定」；「列是空的」与「没取到」是两条不同文案；

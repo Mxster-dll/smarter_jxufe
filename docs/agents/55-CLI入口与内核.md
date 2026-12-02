@@ -69,6 +69,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 | `free-classroom [--campus CODE] [--use-defaults] [--term CODE] [--week N] [--weekdays 1,3,5] [--periods 1-2,5,8-9]` | 按学期、教学周、星期和节次找空教室；校区级查询含无排课教室。时段结果的 `roomCode` 可传给 `--room` 接着查单间；没有唯一目录匹配则为 `null`。楼房查询的目录只补编号和容量，不加入其他教室；`roomDirectoryAvailable` 表示已取得非空目录。`--room CODE/NAME/ALIAS` 可列指定周及整学期固定空档。两种模式都与 GUI 共用报表判定：只有教务明确返回「没有记录」才把空报表视作无排课，无法识别的报表或报表请求失败不返回空闲。`--use-defaults` 默认用当前教学周，未指定学期时优先当前已发布学期，其次首个发布项；没有发布项就不查报表 | 是 | 是 |
 | `free-time [--use-defaults]`（`--self`，或 `--classes CODE[,CODE]` 和/或 `--teachers CODE[,CODE]`） | 本人课表缓存/刷新，或一至六个班级和/或教师的空闲时段；班级支持 `--campus`、`--department`、`--major`；`--use-defaults` 使用当前教学周，公共查询未显式指定学期时使用 GUI 同口径已发布学期；`--self --cached` 不查教务发布列表。`occupancy` 的 `periods` 是每节占用对象数，同下标的 `ownersByPeriod` 是占用对象（`kind`、`name`、如有 `code`），与 GUI 网格共用计算；AI 工具只保留每节数量。`complete=false` 时只返回已知占用及 `unresolvedTargets`（`no_report` / `network_failed` / `auth_failed`），`free` 和 `freeCount` 均为 `null`；全部未取到时报错并将逐项状态放进 `error.details`。`meta.source` 标识实际来源 | 视模式 | 是 |
 | `electricity [--records] [--cached]` | 宿舍剩余电量（+ 最近充值记录）；余额与首页共用 24 小时快照；在线按同一规则返回带符号的 `balanceChange` 与 `balanceChangeText`；无可比前值、不变或仅离线读取时为 `null`。记录查询失败或离线时，仍保留余额，`records` 和 `recordsTotal` 为 `null`，`recordsStatus` 区分错误与离线 | 视模式 | 是 |
+| `electricity screen` | 复用电费详情页自动查询规则：先有本机记忆，无平台标识就查该房间；有平台标识则核对所选已保存账号后，余额和最近 20 条充值记录都查校方充值绑定房间。返回 `rememberedRoom`、实际 `roomId` 与 `roomSource`；校方绑定查失败不回退到另一房间，记录失败仍保留余额。不改绑定，不提交充值，不写首页快照；无离线模式 | 是 | 是 |
 | `electricity records [--recharge-room] [--page N] [--record-count N]` | 独立分页读取充值记录，不依赖余额也不发起扣款。默认查同账号本机记住房间；`--recharge-room` 则核对本人平台身份后查询校方充值绑定房间，适合核对付款回执。默认第 1 页、每页 20 条（1–100），无离线模式 | 是 | 是 |
 | `electricity campuses / buildings [CAMPUS_ID] / floors BUILDING_ID / rooms FLOOR_ID` | 逐级读取宿舍目录，取得内部 ID 和房间编码。`buildings` 返回实际 `campusId`；不传时复用 GUI 的预选规则，优先该账号本机记住房间的校区，其次「我的校区」。没有可用默认值时返回 `unavailable`，需显式选校区 | 是 | 否 |
 | `electricity building-rooms BUILDING_ID` | 复用 GUI 选房页的整栋查询，按校方楼层顺序返回 `floors[].rooms` 和 `roomCount`，保留楼层、房间 ID 与有值的房号。纯读取，不改变本机或校方绑定；某层请求失败时不把其余楼层当成完整目录 | 是 | 否 |
@@ -104,7 +105,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 | `teaching-plan [--theory-only \| --practice-only]` | 本人主修教学进度计划表；默认同时返回理论课程与实践环节，筛选项互斥 | 是 | 是 |
 | `practice-curriculum [--year YYYY --college-code CODE --major-code CODE] [--cached \| --refresh] [--query TEXT] [--group category\|term\|flat] [--filter all\|compulsory\|elective\|core]` | 默认本专业，也可显式选择；返回实践明细、类别学分与同 GUI 口径的 `browse`（必修筛选下保留，选修 / 主干筛选下筛空） | 视缓存 | 是 |
 | `course-selection [result\|all\|cancelled\|session\|quota\|scopes\|departments\|grade-majors\|optional\|sections\|timetable\|expansion\|submit\|drop]` | 本学期 / 入学以来结果、被取消课程、选课轮次与额度、课程范围/院系/年级专业选项、可选课程及教学班；`optional` 支持 `--channel plan\|cross-grade`、`--scope`、`--department`、`--njzy`、`--keyword`、`--vacancy` 和客户端 `--category-key` / `--attribute`；加 `--with-credit-targets` 读取本人毕业学分报告，返回 `creditGap`、`creditTargetsReady` 及逐门 `creditTarget`，与 GUI 共用缺口和标签判定。依据不齐时仍返回课程列表，不贴标签，缺口数字为 `null`；不加参数不额外取报告。`sections` 用 `--internal-code` 读教学班；`timetable` 与 `expansion` 读取开课课表和扩容审核列表；`submit` / `drop` 均须 `--force` 显式确认，并由 GUI / CLI 共用用例做写前核验与写后对账；扩容申请仍须在教务网页操作 | 是 | 是 |
-| `graduation [--cached]` | 毕业学分进度、差额与逐门课；离线复用同账号要求表快照，缺数据时返回 `ready:false` 与 `missing` | 视模式 | 是 |
+| `graduation [--cached]` | 毕业学分进度、差额与逐门课；必修、实践、选修卡复用 GUI 的完成门数与进度比例，包含实践方案标识和选修分项计入/溢出学分；缺数据的分项统计为 `null`，三路资料不齐时返回 `ready:false` 与 `missing`；离线复用同账号要求表快照 | 视模式 | 是 |
 | `course-selection credit-gap [--cached]` | 单独读取选课页「毕业学分缺口」卡及明细，不进入选课轮次。复用 `optional --with-credit-targets` 的 `creditGap` 结构，含各项要求、课程池门数与学分、未修必修课及其学分合计。离线只读同账号的成绩和要求表快照及本地培养方案；依据不足时 `ready:false`、`remaining:null` | 视模式 | 是 |
 | `rules [list\|search\|read]` | 校规库检索与读全文（**完全离线**，读随包 `assets/`） | 否 | 否 |
 | `wiki [list\|search\|read]` | 校园百科目录、标题及正文搜索、Markdown 正文 | 否 | 否 |
@@ -175,7 +176,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 | `chaoxing signs [COURSE_KEY] [--filter all\|unknown\|known\|ongoing] [--query TEXT] [--cached]` | 与 GUI 共用签到列表的关键词匹配和进行中优先的排序。可按教学班范围读取；返回筛选前与匹配条数、未知状态条数，以及失败、待扫描和跳过的课程键；单条 `key` 可供 `chaoxing sign` 后续补查 | 否；始终只读当前账号快照，不补查个人状态或执行签到 | 需本地保存账号；省略课程键时列出全部课程 |
 | `chaoxing refresh-signs --force [--all]` | 复用 GUI「补全全部状态」的共享仓库，默认按当前学期范围逐课读签到统计，`--all` 含往期；只更新签到快照，不执行签到、不逐条补查。返回本次成功、失败与尚未尝试的课程键；遇安全验证立即停，保留已更新和旧数据 | 是；`--cached` 返回 `cache_miss`，离线查询用 `chaoxing signs` | 需本地保存账号及课程快照；`--force` 仅确认开始，不绕过安全验证或仓库冷却 |
 | `chaoxing clear-cache --account ID --force` | 复用 GUI 的快照存储，仅删除指定账号本机的学习通快照；不联网、不改线上数据，也不删除账号或统一认证凭据。删除失败返回 `unavailable`，快照已不存在时可安全重复执行 | 否；会写本机存储，不接受 `--cached` | 必须显式指定已保存账号并以 `--force` 确认，不支持批量清除 |
-| `chaoxing sign SIGN_KEY [--class-id ID] [--cached]` | 与 GUI 共用仓库，按需查询单条签到的个人状态并更新共享快照；查到已知状态标记 `ok`，未识别标记 `unconfirmed`，请求失败返回旧记录并标记 `failed`；不执行签到 | 默认联网；`--cached` 仅读快照并标记 `not_requested` | 从签到列表复制 `key`；同键对应多个教学班时，须用 `--class-id` 提供该条的 `classId` |
+| `chaoxing sign SIGN_KEY [--class-id ID] [--cached]` | 与 GUI 共用仓库，按需查询单条签到的个人状态并更新共享快照；查到已知状态标记 `ok`，未识别标记 `unconfirmed`，请求失败返回旧记录并标记 `failed`；不执行签到。保留原始 `sign` 字段，增补 `key`、`ongoing` 和与 GUI 弹窗同口径的 `display`（状态、课程、方式、起止/实签时间、时长、当前状态及人数）；弹窗不展示的可选行对应 `null` | 默认联网；`--cached` 仅读快照并标记 `not_requested` | 从签到列表复制 `key`；同键对应多个教学班时，须用 `--class-id` 提供该条的 `classId` |
 | `chaoxing check-now [--push-preview] [--account ID]` | 与设置页“立即检查一次”共用学习通仓库，返回 `checked`、`noticeCount` 和安全投影后的通知；加 `--push-preview` 时，按同账号的本机桌面账本与 GUI 共用的首轮、去重、排序和合并规则，额外输出 `pushPreview`（`firstRun`、`newCount`、`overflowCount`、`messages`）。不更新快照或账本、不发送系统通知、不读取 Android 原生账本；`null` 取数结果返回 `network_failed`，不会伪装成空列表 | 是；`--cached` 返回 `cache_miss` | 需本地保存账号；预览是候选通知，不是投递回执 |
 | `chaoxing slides COURSE_KEY SECTION_KEY [--output FILE [--page N]]` | 按当前课程进度的小节 `entryKey` 唯一定位课件，采集并校验完整页序。不带 `--output` 时只返回 `title` 和 `pageCount`，不下载图片、不写文件；传 `--output` 导出整份 PDF，另加 `--page N`（从 1 开始）则只下载指定页并返回 `page` 和 `pageCount`，超范围不写文件 | 需要联网；`--cached` 返回 `cache_miss` | `SECTION_KEY` 从 progress 的 `sections[].entryKey` 复制；需要可用 Edge/Chrome（可用 `SJXUFE_BROWSER_PATH` 指定）；输出目录须已存在且不覆盖已有文件；不输出 TGC、enc 或签名地址 |
 | `chaoxing detail COURSE_KEY [FOLDER_NAME_OR_KEY ...] --section materials [--file NAME_OR_KEY --output FILE]` | 使用 GUI 共用仓库逐层读取资料目录；列表为可识别条目给出不含平台标识/签名的 `entryKey`；只下载平台允许的指定文件 | 是；`--cached` 返回 `cache_miss` | 名称仍可直接选择，重名时从对应 `rows` 复制 `entryKey`；列表重排不影响 key，条目消失则拒绝；已有输出路径不覆盖 |
@@ -294,6 +295,10 @@ AI 配置档的 `--stdin` 只接受管道或重定向的一行 UTF-8 JSON；不�
 
 选课命令读取教务「本学期选课结果」「入学以来正选结果」「被取消课程」及 GUI 已使用的轮次、额度、筛选项查询；JSON 业务数据仅输出解析后的学期、学分统计与课程字段，
 取消课程含原因，不输出原始 HTML、表格格子、内部备注、学号或轮次内部标识。
+
+`session` 的 `window.label`、`window.dailyLabel` 和 `scopeLabel` 对应 GUI 选课状态卡；无有效轮次时返回 `ok:false` 和 `unavailableReason:session_not_available`，不透传教务诊断。GUI 与 `session`、`scopes`、`optional` 共用同一份轮次范围配对规则：缺名回退到同位置的范围码；没有轮次范围时，范围选择回退到教务下拉。
+`quota` 保留教务原字段，另返回和 GUI 共用的 `creditSummary`；`requiredCredits` 是应修学分，不是选课上限。`progress` 为 0–1 的比例，没有有效分母时为 `null`；GUI 不显示额度摘要时整个 `creditSummary` 为 `null`。
+
 历史结果优先使用选课轮次提供的学号，否则只回退到能确认归属的本人学籍缓存，取不到则返回 `unavailable`。
 `timetable` 与 `expansion` 支持 `--channel plan|cross-grade`，返回 `total`（教务总数，可能为空）、当前返回 `count` 和结构化 `rows`；缺有效轮次或本人学号时返回 `unavailable`。两端共用允许显示的字段；CLI 保留原有数字字段，另在 `rows[].displayValues` 返回非空的学分、已选/可选/限选人数原文（例如「2（待审核）」）；无法转换的数字为 `null`，不猜数值，也不输出整行原始表格。
 选课结果的 `remainingCredits` 复用 GUI 的剩余可选学分算法。除 `credit-gap` 外，选课子命令使用 `--cached` 会返回 `cache_miss`。
