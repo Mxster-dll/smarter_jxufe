@@ -17,19 +17,25 @@ class GeStore {
 
   static final _pendingWrites = Expando<Future<void>>();
 
-  Future<List<GeCourse>> loadCourses() async => _readCourses();
+  Future<List<GeCourse>> loadCourses({bool strict = false}) async =>
+      _readCourses(strict: strict);
 
-  List<GeCourse> _readCourses() {
+  List<GeCourse> _readCourses({bool strict = false}) {
     final raw = box.get(_kCourses);
     if (raw == null || raw.isEmpty) return [];
     try {
       final decoded = jsonDecode(raw);
-      if (decoded is! List) return [];
+      if (decoded is! List ||
+          (strict && decoded.any((c) => c is! Map<String, dynamic>))) {
+        if (strict) throw const FormatException('Invalid course ledger');
+        return [];
+      }
       return [
         for (final c in decoded)
           if (c is Map<String, dynamic>) GeCourse.fromJson(c),
       ];
     } catch (_) {
+      if (strict) rethrow;
       return [];
     }
   }

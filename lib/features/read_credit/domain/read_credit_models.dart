@@ -119,6 +119,18 @@ class ReadCreditDetail {
 
   bool get isEmpty => rows.isEmpty;
 
+  /// 平台在明细行重复返回的本人身份，只取首行供页首展示。
+  List<({String label, String value})> get identity {
+    if (rows.isEmpty) return const [];
+    final first = rows.first;
+    return [
+      for (var i = 0; i < headers.length && i < first.length; i++)
+        if (kReadCreditIdentityHeaders.contains(headers[i]) &&
+            first[i].trim().isNotEmpty)
+          (label: headers[i], value: first[i].trim()),
+    ];
+  }
+
   /// 列下标（找不到返回 -1）。
   int indexOfHeader(String keyword) =>
       headers.indexWhere((h) => h.contains(keyword));

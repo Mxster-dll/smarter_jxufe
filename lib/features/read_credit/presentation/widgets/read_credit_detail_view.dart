@@ -32,7 +32,7 @@ class ReadCreditDetailView extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final highlights = _highlights(detail);
-    final identity = _identityOf(detail);
+    final identity = detail.identity;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -220,20 +220,6 @@ int _titleIndex(ReadCreditDetail detail, List<String> row) {
     if (row[i].trim().isNotEmpty) return i;
   }
   return -1;
-}
-
-/// 本人身份信息（各行重复，只在页首展示一次）。
-List<({String label, String value})> _identityOf(ReadCreditDetail detail) {
-  if (detail.rows.isEmpty) return const [];
-  final first = detail.rows.first;
-  final out = <({String label, String value})>[];
-  for (var i = 0; i < detail.headers.length && i < first.length; i++) {
-    if (!kReadCreditIdentityHeaders.contains(detail.headers[i])) continue;
-    final value = first[i].trim();
-    if (value.isEmpty) continue;
-    out.add((label: detail.headers[i], value: value));
-  }
-  return out;
 }
 
 /// 页首统计（册数 / 累计时长 / 视频数 / 通过次数）。
