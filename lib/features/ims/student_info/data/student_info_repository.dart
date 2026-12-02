@@ -8,18 +8,27 @@ import 'package:smarter_jxufe/features/ims/student_info/data/datasources/student
 import 'package:smarter_jxufe/features/ims/student_info/data/datasources/student_info_remote_datasource.dart';
 import 'package:smarter_jxufe/features/ims/student_info/domain/student_info.dart';
 
+class StudentInfoAccountMismatch extends Failure {
+  static const description = '学籍数据与所选账号不符。';
+
+  const StudentInfoAccountMismatch() : super(description);
+}
+
 class StudentInfoRepository {
+  final String _account;
   final StudentInfoLocalDataSource _localDataSource;
   final StudentInfoRemoteDataSource _remoteDataSource;
   final StudentInfoXmlParser _xmlParser;
   final ImsAuthRepository _imsAuthRepo;
 
   StudentInfoRepository({
+    required String account,
     required StudentInfoLocalDataSource localDataSource,
     required StudentInfoRemoteDataSource remoteDataSource,
     required StudentInfoXmlParser xmlParser,
     required ImsAuthRepository imsAuthRepo,
-  }) : _localDataSource = localDataSource,
+  }) : _account = account.trim(),
+       _localDataSource = localDataSource,
        _remoteDataSource = remoteDataSource,
        _xmlParser = xmlParser,
        _imsAuthRepo = imsAuthRepo;
@@ -27,10 +36,20 @@ class StudentInfoRepository {
   /// 获取缓存的用户信息，无缓存时返回 null。
   Either<Failure, StudentInfo?> getCachedStudentInfo() {
     try {
-      return Right(_localDataSource.getStudentInfo());
+      final info = _localDataSource.getStudentInfo();
+      if (info != null && _belongsToAnotherAccount(info)) {
+        return const Left(StudentInfoAccountMismatch());
+      }
+      return Right(info);
     } catch (e) {
       return Left(CacheFailure('读取学生信息缓存失败: $e'));
     }
+  }
+
+  bool _belongsToAnotherAccount(StudentInfo info) {
+    final owner = info.userId.trim();
+    // Older records can omit the owner; an explicit mismatch is never usable.
+    return owner.isNotEmpty && owner != _account;
   }
 
   /// 从教务系统远程获取学生信息并缓存到本地。
@@ -56,6 +75,9 @@ class StudentInfoRepository {
           jsessionId: jsessionId,
         );
         final info = _xmlParser.parse(xml);
+        if (_belongsToAnotherAccount(info)) {
+          return const Left(StudentInfoAccountMismatch());
+        }
         await _localDataSource.saveStudentInfo(info);
         return Right(info);
       } catch (e) {
@@ -75,7 +97,7 @@ class StudentInfoRepository {
     bool forceRefresh = false,
   }) async {
     if (!forceRefresh) {
-      final cached = _localDataSource.getStudentInfo();
+      final cached = getCachedStudentInfo().fold((_) => null, (value) => value);
       if (cached != null) return Right(cached);
     }
 

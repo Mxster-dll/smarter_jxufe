@@ -242,6 +242,12 @@ List<FreeWindow> rankFreeWindows(List<FreeWindow> windows) {
   return sorted;
 }
 
+/// 长度统计不依赖窗口顺序；没有空档时为 0。
+int longestFreeWindowPeriods(Iterable<FreeWindow> windows) => windows.fold(
+  0,
+  (longest, window) => window.periods > longest ? window.periods : longest,
+);
+
 /// 在 [weeks] 每一周都成立的窗口（= 整段时间固定空闲），用于「长期固定的碰头时间」。
 ///
 /// 只保留在**所有**给定周次里都出现的完全相同窗口（星期+节次）。

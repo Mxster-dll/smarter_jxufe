@@ -120,12 +120,14 @@ class _RescheduleListScreenState extends ConsumerState<RescheduleListScreen> {
   }
 
   Future<void> _confirmClear() async {
+    final account = _store.account;
+    final term = widget.term;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.delete_sweep_outlined),
         title: const Text('清空本学期调课记录？'),
-        content: Text('${widget.term.label} 的 ${_records.length} 条记录将被删除。'),
+        content: Text('${term.label} 的 ${_records.length} 条记录将被删除。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -138,8 +140,10 @@ class _RescheduleListScreenState extends ConsumerState<RescheduleListScreen> {
         ],
       ),
     );
-    if (ok != true) return;
-    await _store.clear(widget.term);
+    if (ok != true || !mounted || _store.account != account || widget.term != term) {
+      return;
+    }
+    await _store.clear(term);
   }
 
   // ─── 构建 ─────────────────────────────────────────────────────

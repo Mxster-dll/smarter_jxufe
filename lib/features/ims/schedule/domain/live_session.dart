@@ -219,14 +219,25 @@ LiveSession resolveLiveSession({
   List<Reschedule> reschedules = const [],
   ScheduleCalendarContext calendar = ScheduleCalendarContext.none,
 }) {
-  final today = sessionsOfDay(
-    entries: entries,
-    table: table,
-    teachingWeek: teachingWeek,
-    day: now,
-    reschedules: reschedules,
-    calendar: calendar,
+  return resolveLiveSessionForDay(
+    sessionsOfDay(
+      entries: entries,
+      table: table,
+      teachingWeek: teachingWeek,
+      day: now,
+      reschedules: reschedules,
+      calendar: calendar,
+    ),
+    now: now,
   );
+}
+
+/// 从 [sessionsOfDay] 已按开始时刻排序的日程中推导实况状态。
+/// 同时要展示全天日程的调用方可复用这份日程，不必重新投影课表。
+LiveSession resolveLiveSessionForDay(
+  List<ScheduledSession> today, {
+  required DateTime now,
+}) {
   final live = today.where((s) => !s.isCancelled).toList();
 
   // ① 上课中（可能有多节重叠，取最先开始的那节）

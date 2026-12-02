@@ -43,6 +43,9 @@ class RescheduleApplication {
     required String semester,
   }) => _repository.load(year: year, semester: semester);
 
+  Future<void> clear({required String year, required String semester}) =>
+      _repository.save(year: year, semester: semester, records: const []);
+
   Future<void> upsert({
     required String year,
     required String semester,

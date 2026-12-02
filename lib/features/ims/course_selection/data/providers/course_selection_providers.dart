@@ -7,6 +7,7 @@ import 'package:smarter_jxufe/features/ims/auth/data/providers/ims_session_provi
 import 'package:smarter_jxufe/features/ims/course_selection/data/course_selection_application.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/course_selection_repository.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/datasources/course_selection_remote_datasource.dart' show SelectionChannel;
+import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_extra_row.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_models.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_parsers.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_write_check.dart';
@@ -194,12 +195,9 @@ final cancelledCoursesProvider = FutureProvider<List<CancelledCourse>>((
   )).cancelledCourses();
 });
 
-/// 查询课表（`tableId=5327042` 的通用列表行）。
+/// 查询课表（`tableId=5327042`）。
 final selectionTimetableProvider =
-    FutureProvider.family<
-      ({List<Map<String, String>> rows, int? total}),
-      SelectionChannel
-    >((ref, channel) async {
+    FutureProvider.family<SelectionExtraRows, SelectionChannel>((ref, channel) async {
       final session = await ref.watch(selectionSessionProvider(channel).future);
       final account = ref.watch(imsSessionProvider).account;
       return (await AppKernel.instance.courseSelectionApplication(
@@ -209,10 +207,7 @@ final selectionTimetableProvider =
 
 /// 申请扩容列表（`tableId=5929098`）。
 final selectionExpandProvider =
-    FutureProvider.family<
-      ({List<Map<String, String>> rows, int? total}),
-      SelectionChannel
-    >((ref, channel) async {
+    FutureProvider.family<SelectionExtraRows, SelectionChannel>((ref, channel) async {
       final session = await ref.watch(selectionSessionProvider(channel).future);
       final account = ref.watch(imsSessionProvider).account;
       return (await AppKernel.instance.courseSelectionApplication(

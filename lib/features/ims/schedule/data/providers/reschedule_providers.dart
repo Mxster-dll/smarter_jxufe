@@ -2,8 +2,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/network/dio_providers.dart';
+import 'package:smarter_jxufe/features/ims/schedule/data/reschedule_application.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/reschedule_repository.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/reschedule.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 调课记录的作用域：一个学年学期一份。
 @immutable
@@ -54,7 +56,7 @@ class RescheduleTerm {
 /// 否则 A 账号的调课记录会留在内存里被 B 账号读到。
 class RescheduleStore extends ChangeNotifier {
   RescheduleStore({RescheduleRepository? repository})
-    : _repository = repository ?? RescheduleRepository();
+    : _repository = repository ?? AppKernel.instance.rescheduleRepositoryFor('');
 
   /// 全 App 共享实例。
   static final RescheduleStore instance = RescheduleStore();
@@ -72,7 +74,7 @@ class RescheduleStore extends ChangeNotifier {
   void bindAccount(String account) {
     if (_account == account) return;
     _account = account;
-    _repository = RescheduleRepository(account: account);
+    _repository = AppKernel.instance.rescheduleRepositoryFor(account);
     _cache.clear();
     notifyListeners();
   }
@@ -117,7 +119,16 @@ class RescheduleStore extends ChangeNotifier {
   }
 
   /// 清空该学期全部调课记录。
-  Future<void> clear(RescheduleTerm term) => _commit(term, const []);
+  Future<void> clear(RescheduleTerm term) async {
+    final repository = _repository;
+    await RescheduleApplication(repository).clear(
+      year: term.year,
+      semester: term.semester,
+    );
+    if (!identical(_repository, repository)) return;
+    _cache[term.key] = const [];
+    notifyListeners();
+  }
 
   Future<void> _commit(RescheduleTerm term, List<Reschedule> list) async {
     _cache[term.key] = list;
@@ -132,7 +143,9 @@ class RescheduleStore extends ChangeNotifier {
 
 /// 调课仓储（按账号）。
 final rescheduleRepositoryProvider = Provider<RescheduleRepository>(
-  (ref) => RescheduleRepository(account: ref.watch(currentAccountProvider)),
+  (ref) => AppKernel.instance.rescheduleRepositoryFor(
+    ref.watch(currentAccountProvider),
+  ),
 );
 
 /// 调课记录 store（跨页面共享）。

@@ -16,8 +16,9 @@ StudentProfileFields mergeStudentProfileFields({
       (imsAccount.isEmpty || imsAccount == selected);
   final formAvailable = sameProfile && basicInfo['一卡通号']?.trim() == selected;
   final homeCard = myFields['一卡通号']?.trim() ?? '';
+  final homeIdentityVerified = sameProfile && homeCard == selected;
   final homeAvailable = sameProfile && myFields.isNotEmpty &&
-      (homeCard.isEmpty || homeCard == selected);
+      (homeCard.isEmpty || homeIdentityVerified);
 
   final local = <String, String>{
     '姓名': info.name,
@@ -55,7 +56,10 @@ StudentProfileFields mergeStudentProfileFields({
   for (final label in labels) {
     final fromForm = formAvailable ? _nonEmpty(basicInfo[label]) : null;
     final homeField = home[label];
-    final fromHome = homeAvailable && homeField != null
+    // The public-facing name/score rows can survive a failed identity block,
+    // but the teacher's contact number cannot.
+    final fromHome = homeAvailable && homeField != null &&
+        (homeField != DzjMyField.headTeacherPhone || homeIdentityVerified)
         ? _nonEmpty(myFields[label])
         : null;
     rows[label] = DzjFieldMerge(

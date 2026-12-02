@@ -217,7 +217,7 @@ class PublicTimetableCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(
-                _primaryText(cell),
+                cell.primaryText,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
@@ -241,14 +241,4 @@ class PublicTimetableCard extends StatelessWidget {
     );
   }
 
-  /// 格子首行显示哪一段：跳过纯数字（学分）与纯周次段。
-  static String _primaryText(PublicTimetableCell cell) {
-    for (final p in cell.parts) {
-      if (RegExp(r'^[\d.]+$').hasMatch(p)) continue;
-      if (RegExp(r'^\[[\d\-\s]+\]周?').hasMatch(p)) continue;
-      if (RegExp(r'^\d+(-\d+)?节$').hasMatch(p)) continue;
-      return p;
-    }
-    return cell.parts.isEmpty ? '有课' : cell.parts.first;
-  }
 }

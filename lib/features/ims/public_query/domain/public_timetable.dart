@@ -80,6 +80,17 @@ class PublicTimetableCell {
     return parity == WeekParity.every ? base : '$base(${parity.displayName})';
   }
 
+  /// 格子首行显示的片段（跳过纯学分、周次及节次）。
+  String get primaryText {
+    for (final part in parts) {
+      if (RegExp(r'^[\d.]+$').hasMatch(part)) continue;
+      if (RegExp(r'^\[[\d\-\s]+\]周?').hasMatch(part)) continue;
+      if (RegExp(r'^\d+(-\d+)?节$').hasMatch(part)) continue;
+      return part;
+    }
+    return parts.isEmpty ? '有课' : parts.first;
+  }
+
   @override
   String toString() => 'PublicTimetableCell($slotLabel $weekLabel, $text)';
 }

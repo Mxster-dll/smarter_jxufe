@@ -87,9 +87,18 @@ void main() {
     test('选课模块的 studentId：GUI/CLI 共用内核规则，回退学籍 serialNo', () {
       final provider = _code(providerPath);
       final kernel = _code('lib/kernel/app_kernel.dart');
-      expect(provider.contains('courseSelectionStudentId'), isTrue);
-      expect(kernel.contains('session.xh.isNotEmpty'), isTrue);
-      expect(kernel.contains('info?.serialNo'), isTrue);
+      expect(provider.contains('courseSelectionApplication'), isTrue);
+      expect(provider.contains('.studentId(session)'), isTrue);
+      expect(
+        _read('lib/kernel/app_kernel.dart').contains(
+          'if (session.xh.isNotEmpty) return session.xh;',
+        ),
+        isTrue,
+      );
+      expect(
+        _read('lib/kernel/app_kernel.dart').contains('info?.serialNo.trim()'),
+        isTrue,
+      );
       // 绝不能再用「用户号」当教务 xh。
       expect(provider.contains('jwStudentId'), isFalse);
       expect(kernel.contains('jwStudentId'), isFalse);

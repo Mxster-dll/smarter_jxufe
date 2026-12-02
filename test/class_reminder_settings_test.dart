@@ -204,9 +204,9 @@ void main() {
       expect(src.contains('if (!prefs.enabled)'), isTrue);
       expect(src.contains('cancelClassStartReminders()'), isTrue);
       expect(
-        src.contains('refresh: false'),
+        src.contains('AppKernel.instance.classReminderPlan('),
         isTrue,
-        reason: '回前台不该每次打教务（cache-first）',
+        reason: 'GUI 使用与 CLI 相同的只读本机排期入口',
       );
     });
 

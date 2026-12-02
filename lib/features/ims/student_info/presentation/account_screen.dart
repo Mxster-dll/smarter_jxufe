@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/core/navigation/service_nav.dart';
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
+import 'package:smarter_jxufe/features/auth/data/auth_repository.dart';
 import 'package:smarter_jxufe/features/auth/data/providers/account_repository_provider.dart';
 import 'package:smarter_jxufe/features/auth/data/providers/auth_repository_for_account_provider.dart';
 import 'package:smarter_jxufe/features/auth/domain/entities/account.dart';
@@ -17,6 +19,7 @@ import 'package:smarter_jxufe/core/network/dio_providers.dart';
 import 'package:smarter_jxufe/core/navigation/navigator_key.dart';
 import 'package:smarter_jxufe/features/auth/data/mfa_relogin_service.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 账户管理页面 —— 多账户卡片 + 添加账户。
 class AccountScreen extends ConsumerStatefulWidget {
@@ -218,7 +221,6 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       final authRepo = await ref.read(
         authRepositoryForAccountProvider(account.cardNumber).future,
       );
-      authRepo.cacheCredentials(account.cardNumber, account.password);
 
       // 注入 MFA 回调，供后续自动重登时使用。
       // 使用全局 navigatorKey 获取当前 context，避免原 widget 销毁后 context 失效。
@@ -243,78 +245,34 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
         // 把「信任此设备」带回 AuthRepository → 自动重登时继续登记到 CAS。
         return result.trustDevice;
       }
+      await AppKernel.instance.switchSavedAccount(
+        account.cardNumber,
+        checkActive: () {
+          if (!mounted) throw AuthLoginException(AuthLoginProblem.cancelled);
+        },
+        verifyMfa: (state) async {
+          if (!mounted) return null;
+          final result = await qrVm.unifiedMfaVerify(
+            context,
+            account.cardNumber,
+            account.password,
+            state,
+            startInQrMode: !isMobileAppPlatform(Theme.of(context).platform.name),
+            showSwitchAccount: false,
+            displayName: account.displayName,
+            barrierDismissible: true,
+          );
+          return result.authorized ? result.trustDevice : null;
+        },
+      );
       authRepo.onMfaRequired = mfaHandler;
       mfaReloginService.setHandler(mfaHandler);
-
-      // 免登录：该账号磁盘上的 TGC 仍有效 → 直接切过去，不再重登
-      // （免密码、免 MFA）。这就是「切回来不用重新登录」。
-      if (await authRepo.isTgcAlive()) {
-        if (!mounted) return;
-        await _completeSwitch(ref, account);
-        return;
-      }
-
-      // TGC 已失效 → 走完整登录（必要时弹 MFA）。
-      // 第〇步：预请求 CAS 登录页面
-      final prepareResult = await authRepo.prepareLogin();
-      if (prepareResult.isLeft()) {
-        final msg = prepareResult.fold((f) => f.message ?? '未知错误', (_) => '');
-        _showError(msg);
-        return;
-      }
-
-      // 第一步：检测 MFA
-      final mfaResult = await authRepo.detectMfa(
-        account.cardNumber,
-        account.password,
-      );
-      final mfaState = mfaResult.fold((failure) {
-        _showError('MFA检测失败: ${failure.message}');
-        return null;
-      }, (r) => r);
-      if (mfaState == null) return;
-
-      // 第二步：MFA 验证（扫码/短信可切换）
-      String? trustAgent;
-      if (mfaState.needMfa) {
-        if (!mounted) return;
-        final qrViewModel = ref.read(qrLoginViewModelProvider.notifier);
-        final isDesktop =
-            !isMobileAppPlatform(Theme.of(context).platform.name);
-        final result = await qrViewModel.unifiedMfaVerify(
-          context,
-          account.cardNumber,
-          account.password,
-          mfaState.mfaState,
-          startInQrMode: isDesktop,
-          showSwitchAccount: false,
-          displayName: account.displayName,
-          barrierDismissible: true,
-        );
-        // 用户取消 → 留在账户页（切换用户由对话框内部处理）
-        if (!result.authorized) return;
-        trustAgent = result.trustDevice ? 'true' : '';
-        // 记住用户本次选择（勾选=长信任；取消勾选=清掉旧信任）。
-        await authRepo.rememberTrustDevice(
-          account.cardNumber,
-          result.trustDevice,
-        );
-      }
-
-      // 第三步：登录
-      final loginResult = await authRepo.login(
-        account.cardNumber,
-        account.password,
-        mfaState.mfaState,
-        trustAgent: trustAgent ?? '',
-      );
-
-      loginResult.fold(
-        (failure) => _showError('登录失败: ${failure.message}'),
-        (_) => _completeSwitch(ref, account),
-      );
+      if (!mounted) return;
+      await _completeSwitch(ref, account);
+    } on AuthLoginException catch (e) {
+      if (e.problem != AuthLoginProblem.cancelled) _showError(e.message);
     } catch (e) {
-      _showError('切换失败: $e');
+      _showError(friendlyErrorText(e));
     } finally {
       if (mounted) {
         setState(() => _loggingInCardNumber = null);
@@ -322,7 +280,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     }
   }
 
-  /// 切换收尾：设为当前账号 → 刷新学籍与显示名 → 跳首页。
+  /// 内核已持久化当前账号；通知 GUI 切换数据源、刷新显示名并跳首页。
   ///
   /// 「TGC 免登录」与「完整登录」两条路径共用（差别只在前面怎么拿到会话）。
   ///
@@ -346,15 +304,6 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       (_) => null,
       (info) => accountRepo.updateDisplayName(account.cardNumber, info.name),
     );
-    // 设为当前账户（持久化：下次启动据此免登录进入）
-    final accountsResult = accountRepo.getAccounts();
-    final idx = accountsResult.fold(
-      (_) => -1,
-      (list) => list.indexWhere((a) => a.cardNumber == account.cardNumber),
-    );
-    if (idx >= 0) {
-      await accountRepo.setCurrentAccount(idx);
-    }
     // 跳转到主页宫格（2026-09-20 架构审查 ⑦：走「跳转缝」而不是直接 import 首页 ——
     // 那条 `ims → home/presentation` 的边曾与 `home → ims` 的数据依赖构成双向环）。
     if (mounted) {

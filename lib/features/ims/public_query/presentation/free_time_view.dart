@@ -85,7 +85,7 @@ class FreeTimeView extends StatelessWidget {
         minPeriods: minPeriods,
       ),
     );
-    final longest = windows.isEmpty ? 0 : windows.first.periods;
+    final longest = longestFreeWindowPeriods(windows);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

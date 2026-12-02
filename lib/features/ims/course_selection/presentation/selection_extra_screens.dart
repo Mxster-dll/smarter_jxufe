@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/features/ims/course_selection/data/datasources/course_selection_remote_datasource.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/providers/course_selection_providers.dart';
-import 'package:smarter_jxufe/features/ims/course_selection/domain/data_table_page.dart';
+import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_extra_row.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
@@ -32,29 +32,26 @@ class SelectionTimetableScreen extends ConsumerWidget {
         ),
         data: (data) => _DataTableList(
           rows: data.rows,
-          total: data.total,
           emptyText: '没有检索到课程',
-          titleOf: (row) {
-            final coded = splitCodedName(row['kc'] ?? '');
-            return coded.name.isEmpty ? '课程' : coded.name;
-          },
-          subtitleOf: (row) => [
-            if ((row['skbjdm'] ?? '').isNotEmpty) row['skbjdm']!,
-            if ((row['rkjs'] ?? '').isNotEmpty) row['rkjs']!,
-            if ((row['sksj'] ?? '').isNotEmpty) row['sksj']!,
-            if ((row['skdd'] ?? '').isNotEmpty) row['skdd']!,
-          ].join(' · '),
           trailingOf: (row) => [
-            if ((row['xf'] ?? '').isNotEmpty) '${row['xf']} 学分',
-            if ((row['xkrs'] ?? '').isNotEmpty) '已选 ${row['xkrs']}',
-            if ((row['qdrs'] ?? '').isNotEmpty) '可选 ${row['qdrs']}',
+            if (row.creditsText case final String text when text.isNotEmpty)
+              '$text 学分',
+            if (row.enrolledText case final String text when text.isNotEmpty)
+              '已选 $text',
+            if (row.availableText case final String text when text.isNotEmpty)
+              '可选 $text',
           ].join(' · '),
           extraOf: (row) => [
-            if ((row['kclb'] ?? '').isNotEmpty) ('课程类别', row['kclb']!),
-            if ((row['cddw'] ?? '').isNotEmpty) ('承担单位', row['cddw']!),
-            if ((row['xqmc'] ?? '').isNotEmpty) ('开课校区', row['xqmc']!),
-            if ((row['qsz'] ?? '').isNotEmpty) ('周次', row['qsz']!),
-            if ((row['zongxs'] ?? '').isNotEmpty) ('总学时', row['zongxs']!),
+            if (row.category case final String text when text.isNotEmpty)
+              ('课程类别', text),
+            if (row.department case final String text when text.isNotEmpty)
+              ('承担单位', text),
+            if (row.campus case final String text when text.isNotEmpty)
+              ('开课校区', text),
+            if (row.weeks case final String text when text.isNotEmpty)
+              ('周次', text),
+            if (row.totalHours case final String text when text.isNotEmpty)
+              ('总学时', text),
           ],
         ),
       ),
@@ -95,25 +92,18 @@ class SelectionExpandScreen extends ConsumerWidget {
             Expanded(
               child: _DataTableList(
                 rows: data.rows,
-                total: data.total,
                 emptyText: '没有可申请扩容的教学班',
-                titleOf: (row) {
-                  final coded = splitCodedName(row['kc'] ?? '');
-                  return coded.name.isEmpty ? '课程' : coded.name;
-                },
-                subtitleOf: (row) => [
-                  if ((row['skbjdm'] ?? '').isNotEmpty) row['skbjdm']!,
-                  if ((row['rkjs'] ?? '').isNotEmpty) row['rkjs']!,
-                  if ((row['sksj'] ?? '').isNotEmpty) row['sksj']!,
-                  if ((row['skdd'] ?? '').isNotEmpty) row['skdd']!,
-                ].join(' · '),
                 trailingOf: (row) => [
-                  if ((row['xkrssx'] ?? '').isNotEmpty) '限选 ${row['xkrssx']}',
-                  if ((row['xkrs'] ?? '').isNotEmpty) '已选 ${row['xkrs']}',
+                  if (row.limitText case final String text when text.isNotEmpty)
+                    '限选 $text',
+                  if (row.enrolledText case final String text when text.isNotEmpty)
+                    '已选 $text',
                 ].join(' · '),
                 extraOf: (row) => [
-                  if ((row['shzt'] ?? '').isNotEmpty) ('审核状态', row['shzt']!),
-                  if ((row['hfyj'] ?? '').isNotEmpty) ('审核意见', row['hfyj']!),
+                  if (row.reviewStatus case final String text when text.isNotEmpty)
+                    ('审核状态', text),
+                  if (row.reviewOpinion case final String text when text.isNotEmpty)
+                    ('审核意见', text),
                 ],
               ),
             ),
@@ -187,25 +177,19 @@ class SelectionCancelledScreen extends ConsumerWidget {
   }
 }
 
-/// 通用数据列表渲染（教务 DataTable 的列名 → 文案由调用方提供）。
+/// 查询课表和扩容页共用的行布局。
 class _DataTableList extends StatelessWidget {
   const _DataTableList({
     required this.rows,
-    required this.total,
     required this.emptyText,
-    required this.titleOf,
-    required this.subtitleOf,
     required this.trailingOf,
-    this.extraOf,
+    required this.extraOf,
   });
 
-  final List<Map<String, String>> rows;
-  final int? total;
+  final List<SelectionExtraRow> rows;
   final String emptyText;
-  final String Function(Map<String, String> row) titleOf;
-  final String Function(Map<String, String> row) subtitleOf;
-  final String Function(Map<String, String> row) trailingOf;
-  final List<(String, String)> Function(Map<String, String> row)? extraOf;
+  final String Function(SelectionExtraRow row) trailingOf;
+  final List<(String, String)> Function(SelectionExtraRow row) extraOf;
 
   @override
   Widget build(BuildContext context) {
@@ -224,7 +208,7 @@ class _DataTableList extends StatelessWidget {
       separatorBuilder: (_, _) => const SizedBox(height: 8),
       itemBuilder: (context, index) {
         final row = rows[index];
-        final extras = extraOf?.call(row) ?? const <(String, String)>[];
+        final extras = extraOf(row);
         return AppCard(
           elevation: 0,
           shape: geCardShape(context),
@@ -237,7 +221,7 @@ class _DataTableList extends StatelessWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        titleOf(row),
+                        row.course.name.isEmpty ? '课程' : row.course.name,
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
@@ -252,7 +236,10 @@ class _DataTableList extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  subtitleOf(row),
+                  [
+                    for (final text in [row.classCode, row.teacher, row.time, row.place])
+                      if (text != null && text.isNotEmpty) text,
+                  ].join(' · '),
                   style: TextStyle(fontSize: 12, color: scheme.outline),
                 ),
                 if (extras.isNotEmpty) ...[

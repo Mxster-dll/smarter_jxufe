@@ -7,6 +7,7 @@ library;
 import 'package:smarter_jxufe/features/ims/course_selection/data/course_selection_repository.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/datasources/course_selection_remote_datasource.dart'
     show SelectionChannel;
+import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_extra_row.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_models.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_parsers.dart'
     show CourseSection;
@@ -427,31 +428,45 @@ class CourseSelectionApplication {
     );
   }
 
-  Future<({List<Map<String, String>> rows, int? total})> timetable({
+  Future<SelectionExtraRows> timetable({
     required SelectionSession session,
   }) async {
     final id = await studentId(session);
     if (!session.ok || id.isEmpty) {
-      return (rows: const <Map<String, String>>[], total: 0);
+      return (rows: const <SelectionExtraRow>[], total: 0);
     }
-    return _repository.fetchTimetable(
+    final page = await _repository.fetchTimetable(
       session: session,
       studentId: id,
       gradeMajor: '${session.nj}/${session.zydm}',
     );
+    return (
+      rows: [
+        for (final row in page.rows)
+          SelectionExtraRow.fromCells(row, timetable: true),
+      ],
+      total: page.total,
+    );
   }
 
-  Future<({List<Map<String, String>> rows, int? total})> expansion({
+  Future<SelectionExtraRows> expansion({
     required SelectionSession session,
   }) async {
     final id = await studentId(session);
     if (!session.ok || id.isEmpty) {
-      return (rows: const <Map<String, String>>[], total: 0);
+      return (rows: const <SelectionExtraRow>[], total: 0);
     }
-    return _repository.fetchExpand(
+    final page = await _repository.fetchExpand(
       session: session,
       studentId: id,
       gradeMajor: '${session.nj}/${session.zydm}',
+    );
+    return (
+      rows: [
+        for (final row in page.rows)
+          SelectionExtraRow.fromCells(row, timetable: false),
+      ],
+      total: page.total,
     );
   }
 }

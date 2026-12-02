@@ -18,19 +18,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/providers/class_reminder_providers.dart';
-import 'package:smarter_jxufe/features/ims/schedule/data/providers/live_class_providers.dart';
-import 'package:smarter_jxufe/features/ims/schedule/data/providers/reschedule_providers.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_start_reminder.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/period_time.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/reschedule.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_board.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_entry.dart';
-import 'package:smarter_jxufe/features/ims/student_info/data/providers/student_info_repository_provider.dart';
-import 'package:smarter_jxufe/features/ims/student_info/domain/student_info.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/calendar_effect_providers.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/wxcal_providers.dart';
-import 'package:smarter_jxufe/features/school_calendar/domain/school_term.dart';
-import 'package:smarter_jxufe/features/school_calendar/domain/teaching_week.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 import 'package:smarter_jxufe/shared/services/notification_service.dart';
 
 /// 把系统排期对齐到 [entries]（幂等）。
@@ -49,7 +44,6 @@ Future<int> syncClassStartReminders({
   ScheduleCalendarContext calendar = ScheduleCalendarContext.none,
 }) async {
   final at = now ?? DateTime.now();
-  final svc = service ?? NotificationService.instance;
   try {
     final desired = classStartRemindersFor(
       entries: entries,
@@ -62,6 +56,19 @@ Future<int> syncClassStartReminders({
       max: max,
       calendar: calendar,
     );
+    return _reconcileClassStartReminders(desired, service: service);
+  } catch (e) {
+    debugPrint('⚠ 课前提醒计算失败: $e');
+    return 0;
+  }
+}
+
+Future<int> _reconcileClassStartReminders(
+  List<ClassStartReminder> desired, {
+  NotificationService? service,
+}) async {
+  try {
+    final svc = service ?? NotificationService.instance;
     final pending = await svc.pendingScheduled();
     if (classStartScheduleMatches(desired: desired, pending: pending)) {
       return desired.length;
@@ -191,47 +198,22 @@ class ClassReminderSync {
       final account = _ref.read(currentAccountProvider);
       if (account.isEmpty) return 0;
 
-      // 课表缓存的 key 用**学籍序号**（与实况窗 / 首页今日课程同口径）。
-      final infoRepo = await _ref.read(studentInfoRepositoryProvider.future);
-      StudentInfo? info;
-      infoRepo.getCachedStudentInfo().fold((_) {}, (i) => info = i);
-      final serial = info?.serialNo ?? '';
-      if (serial.isEmpty) return 0;
-
-      final now = DateTime.now();
-      final terms = _ref.read(offlineSemesterTermsProvider);
-      final term = currentSchoolTerm(now, terms: terms);
-      final tw = resolveTeachingWeek(now, terms: terms);
-      if (tw == null) return 0;
-
-      // 作息表：缓存 / 内置兜底（免登录接口，离线也有表）。
-      final table = await _ref
-          .read(periodTableRepositoryProvider)
-          .cachedOrBuiltin();
-      // 课表：cache-first（不 refresh —— 回前台不该每次打教务）。
-      final cacheRepo = await _ref.read(scheduleCacheRepositoryProvider.future);
-      final cached = await cacheRepo.load(
-        year: '${term.xn}',
-        semester: '${term.xq}',
-        studentId: serial,
-        refresh: false,
+      final plan = await AppKernel.instance.classReminderPlan(
+        account: account,
+        now: DateTime.now(),
+        preferences: prefs,
+        // Use a calendar already loaded by the GUI; do not start a refresh here.
+        calendarEffects: () => _ref.exists(wxArrangementsProvider) &&
+                _ref.read(wxArrangementsProvider).valueOrNull?.isNotEmpty == true
+            ? _ref.read(calendarDayEffectIndexProvider)
+            : null,
       );
-      final rTerm = RescheduleTerm('${term.xn}', '${term.xq}');
-      final rStore = _ref.read(rescheduleStoreProvider);
-      await rStore.ensureLoaded(rTerm);
-
-      return syncClassStartReminders(
-        entries: cached.entries,
-        table: table,
-        teachingWeek: tw.week,
-        lead: prefs.lead,
-        reschedules: rStore.recordsOf(rTerm),
-        // 校历效应：假期不排提醒、补课日按被补那天的课表排（用户 2026-10-07，
-        // 与课表页 / 实况窗同源 —— 不能出现「课表说放假、手机却提醒上课」）。
-        calendar: ScheduleCalendarContext(
-          effects: _ref.read(calendarDayEffectIndexProvider),
-        ),
-      );
+      final desired = plan.reminders;
+      if (desired == null || _ref.read(currentAccountProvider) != account ||
+          store.prefs != prefs) {
+        return 0;
+      }
+      return _reconcileClassStartReminders(desired);
     } catch (e) {
       debugPrint('[classReminder] 课前提醒同步失败：$e');
       return 0;

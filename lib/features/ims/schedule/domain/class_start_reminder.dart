@@ -18,21 +18,20 @@
 /// 排期计算不执行 IO；发送系统通知由调用方负责。
 library;
 
-import 'package:flutter/foundation.dart';
+import 'package:meta/meta.dart';
 
-import 'package:smarter_jxufe/features/ims/schedule/domain/class_reminder_lead.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/live_session.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/period_time.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/reschedule.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_board.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_entry.dart';
-import 'package:smarter_jxufe/shared/services/notification_service.dart';
+import 'package:smarter_jxufe/shared/services/scheduled_notification_info.dart';
 
 export 'package:smarter_jxufe/features/ims/schedule/domain/class_reminder_lead.dart';
 
 /// 通知 id 区间起点。
 ///
-/// 实况窗固定 8801、截止提醒 920000 起（[geDeadlineNotifyIdBase]），本模块从
+/// 实况窗固定 8801、截止提醒 920000 起，本模块从
 /// 940000 起，互不重叠。
 const int classStartNotifyIdBase = 940000;
 
@@ -47,6 +46,33 @@ const int classReminderHorizonDays = 7;
 
 /// 触发时刻至少要晚于「现在」这么久，否则夹到此刻（防止一进 App 就弹一串）。
 const Duration classReminderMinLead = Duration(seconds: 20);
+
+enum ClassReminderPlanStatus {
+  ready,
+  disabled,
+  noAccount,
+  calendarUnavailable,
+  scheduleUnavailable,
+}
+
+/// A computed plan, not a receipt from the system notification scheduler.
+class ClassReminderPlan {
+  const ClassReminderPlan({
+    required this.status,
+    required this.lead,
+    this.term,
+    this.teachingWeek,
+    this.reminders,
+  });
+
+  final ClassReminderPlanStatus status;
+  final Duration lead;
+  final ({int xn, int xq})? term;
+  final int? teachingWeek;
+
+  /// Null when input is unavailable; an empty list is an actual empty plan.
+  final List<ClassStartReminder>? reminders;
+}
 
 /// id 是否落在本模块区间内。
 bool classStartIdInRange(int id) =>
