@@ -22,36 +22,13 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'package:smarter_jxufe/core/desktop/tray_bridge.dart';
+import 'package:smarter_jxufe/features/alerts/data/alert_check_readers.dart';
 import 'package:smarter_jxufe/features/alerts/data/alert_codec.dart';
 import 'package:smarter_jxufe/features/alerts/data/alert_state_store.dart';
 import 'package:smarter_jxufe/features/alerts/data/alerts_bridge.dart';
-import 'package:smarter_jxufe/features/alerts/domain/alert_check.dart';
+import 'package:smarter_jxufe/features/alerts/domain/alert_check.dart' show alertsDue;
 import 'package:smarter_jxufe/features/alerts/domain/alert_prefs.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_state.dart';
-import 'package:smarter_jxufe/features/alerts/domain/electricity_alert.dart';
-import 'package:smarter_jxufe/features/alerts/domain/grade_score_alert.dart';
-import 'package:smarter_jxufe/features/alerts/domain/net_fee_alert.dart';
-import 'package:smarter_jxufe/features/alerts/domain/rank_alert.dart';
-import 'package:smarter_jxufe/features/alerts/domain/tice_alert.dart';
-
-/// 电费取数口（桌面端由 provider 注入；测试可换成假闭包）。
-typedef AlertElectricityReader = Future<ElectricityReading?> Function();
-
-/// 网费取数口。
-typedef AlertNetFeeReader = Future<NetFeeReading?> Function();
-
-/// 成绩取数口：返回**当前课程名集合 + 分数表**（`null` = 没取到，
-/// 不许当成「没有变更」）。一次 HTML 解析同时供给「出成绩了」与「分数变了」。
-typedef AlertGradeReader = Future<GradeSnapshot?> Function();
-
-/// 排名取数口：加权成绩的班级 / 专业 / 年级（`null` = 没取到）。
-typedef AlertRankReader = Future<WeightedRankReading?> Function();
-
-/// 体测取数口：学年总评（`null` = 没取到；服务端限制时段时返回 `notice`）。
-typedef AlertTiceReader = Future<TiceReading?> Function();
-
-/// 志愿时长取数口：累计认定时长（`null` = 没取到）。
-typedef AlertVolunteerReader = Future<double?> Function();
 
 /// 「通知与预警」的运行期实现。
 abstract class AlertsRuntime {
@@ -145,34 +122,16 @@ class AlertsDesktopRuntime implements AlertsRuntime {
   AlertsDesktopRuntime({
     required String Function() readAccount,
     required AlertPrefs Function() readPrefs,
-    required AlertElectricityReader electricityReader,
-    required AlertNetFeeReader netFeeReader,
-    required AlertGradeReader gradeReader,
-    AlertRankReader? rankReader,
-    AlertTiceReader? ticeReader,
-    AlertVolunteerReader? volunteerReader,
+    required AlertCheckReaders Function(String, DateTime) readersFor,
     this.store = const AlertStateStore(),
     this.interval = const Duration(minutes: alertDesktopIntervalMinutes),
   }) : _readAccount = readAccount,
        _readPrefs = readPrefs,
-       _electricityReader = electricityReader,
-       _netFeeReader = netFeeReader,
-       _gradeReader = gradeReader,
-       _rankReader = rankReader,
-       _ticeReader = ticeReader,
-       _volunteerReader = volunteerReader;
+       _readersFor = readersFor;
 
   final String Function() _readAccount;
   final AlertPrefs Function() _readPrefs;
-  final AlertElectricityReader _electricityReader;
-  final AlertNetFeeReader _netFeeReader;
-  final AlertGradeReader _gradeReader;
-
-  /// 后加的四类取数口可空：测试只关心前三类时不必造四个假闭包
-  /// （`null` = 这一类取不到，状态行会如实说「没取到」）。
-  final AlertRankReader? _rankReader;
-  final AlertTiceReader? _ticeReader;
-  final AlertVolunteerReader? _volunteerReader;
+  final AlertCheckReaders Function(String, DateTime) _readersFor;
   final AlertStateStore store;
 
   /// 检查周期（与 Android 那趟同频 = 16 分钟）。
@@ -233,7 +192,8 @@ class AlertsDesktopRuntime implements AlertsRuntime {
     _busy = true;
     try {
       final account = _readAccount();
-      var state = alertStateForAccount(await store.read(), account);
+      final state = alertStateForAccount(await store.read(), account);
+      if (_readAccount() != account) return 0;
       final now = DateTime.now();
       if (!force &&
           !alertsDue(state: state, now: now, interval: interval)) {
@@ -250,40 +210,15 @@ class AlertsDesktopRuntime implements AlertsRuntime {
         return 0;
       }
 
-      // 七类各自独立容错：一类取不到不影响另外几类（null = 没取到，如实记账）。
-      final electricity = prefs.electricityEnabled
-          ? await _guard(_electricityReader)
-          : null;
-      final netFee = prefs.netFeeEnabled ? await _guard(_netFeeReader) : null;
-      // 成绩那一次 HTML 解析同时供给「出成绩了」与「分数变了」两个开关。
-      final gradeSnapshot = (prefs.gradeEnabled || prefs.gradeScoreEnabled)
-          ? await _guard(_gradeReader)
-          : null;
-      final rank = prefs.rankEnabled && _rankReader != null
-          ? await _guard(_rankReader)
-          : null;
-      final tice = prefs.ticeEnabled && _ticeReader != null
-          ? await _guard(_ticeReader)
-          : null;
-      final volunteer = prefs.volunteerEnabled && _volunteerReader != null
-          ? await _guard(_volunteerReader)
-          : null;
-
-      final result = runAlertCheck(
-        prefs: prefs,
-        state: state,
-        electricity: electricity,
-        netFee: netFee,
-        gradeNames: gradeSnapshot?.names,
-        gradeScores: gradeSnapshot?.scores,
-        rank: rank,
-        tice: tice,
-        volunteerHours: volunteer,
-        now: now,
+      final result = await _readersFor(account, now).check(
+        prefs: prefs, state: state, now: now,
       );
+      // 网络请求期间切换账号：旧账号结果不得投递到新账号或覆盖账本。
+      if (_readAccount() != account) return 0;
 
       var delivered = 0;
       for (final n in result.notifications) {
+        if (_readAccount() != account) return delivered;
         // 点气泡跳到对应页面（电费 / 网费 / 成绩 / 体测 / 志愿各一页）——
         // 路由的唯一出处是 `alertRouteOf`，别在这里另判一套。
         if (await DesktopTrayBridge.notify(
@@ -303,7 +238,9 @@ class AlertsDesktopRuntime implements AlertsRuntime {
           // `Shell_NotifyIcon` 可能被系统拒，那时不许写「已提醒 N 条」。
           ? '抓到 $pushed 条提醒，但系统没接受桌面通知（检查托盘与通知设置）'
           : result.state.lastResult;
-      await store.write(result.state.copyWith(lastResult: status));
+      if (_readAccount() == account) {
+        await store.write(result.state.copyWith(lastResult: status));
+      }
       debugPrint(
         '[alerts] 桌面检查完成：提醒 $pushed 条，投递 $delivered 条',
       );
@@ -313,16 +250,6 @@ class AlertsDesktopRuntime implements AlertsRuntime {
       return 0;
     } finally {
       _busy = false;
-    }
-  }
-
-  /// 取数口的统一容错：抛异常一律当「没取到」，只打日志。
-  Future<T?> _guard<T>(Future<T?> Function() read) async {
-    try {
-      return await read();
-    } catch (e) {
-      debugPrint('[alerts] 取数失败: $e');
-      return null;
     }
   }
 }

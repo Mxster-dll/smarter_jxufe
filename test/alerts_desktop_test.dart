@@ -8,6 +8,7 @@
 /// 正好把「按平台挑实现」也测到了（Android 那份在真机上验，见 §51 的验收清单）。
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -16,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
+import 'package:smarter_jxufe/features/alerts/data/alert_check_readers.dart';
 import 'package:smarter_jxufe/features/alerts/data/alert_codec.dart';
 import 'package:smarter_jxufe/features/alerts/data/alert_prefs_store.dart';
 import 'package:smarter_jxufe/features/alerts/data/alert_state_store.dart';
@@ -87,19 +89,17 @@ void main() {
         alertPrefsStoreProvider.overrideWith(
           (ref) => AlertPrefsStore(initial: prefs),
         ),
-        alertElectricityReaderProvider.overrideWithValue(
-          () async => electricity,
-        ),
-        alertNetFeeReaderProvider.overrideWithValue(() async => netFee),
-        alertGradeReaderProvider.overrideWithValue(
-          () async => gradeNames == null
-              ? null
-              : GradeSnapshot(names: gradeNames!, scores: gradeScores),
-        ),
-        alertRankReaderProvider.overrideWithValue(() async => rank),
-        alertTiceReaderProvider.overrideWithValue(() async => tice),
-        alertVolunteerReaderProvider.overrideWithValue(
-          () async => volunteerHours,
+        desktopAlertReadersProvider.overrideWithValue(
+          (_, _) => AlertCheckReaders(
+            electricity: () async => electricity,
+            netFee: () async => netFee,
+            grade: () async => gradeNames == null
+                ? null
+                : GradeSnapshot(names: gradeNames!, scores: gradeScores),
+            rank: () async => rank,
+            tice: () async => tice,
+            volunteer: () async => volunteerHours,
+          ),
         ),
       ],
     );
@@ -182,6 +182,38 @@ void main() {
     state = await runtime.readState();
     expect(state.gradeNames, ['高等数学', '大学物理']);
     expect(state.gradeStatus, contains('撤回 1 门'));
+  });
+
+  test('取数过程中切号：不投递旧账号预警，不回写账本', () async {
+    const owner = '2202500001';
+    var active = owner;
+    final started = Completer<String>();
+    final response = Completer<GradeSnapshot>();
+    const store = AlertStateStore();
+    final before = AlertState(
+      account: owner, gradeSeeded: true, gradeNames: const ['示例课程'],
+    );
+    await store.write(before);
+    final runtime = AlertsDesktopRuntime(
+      readAccount: () => active,
+      readPrefs: () => const AlertPrefs(gradeEnabled: true),
+      readersFor: (account, _) => AlertCheckReaders(grade: () {
+        started.complete(account);
+        return response.future;
+      }),
+      store: store,
+    );
+
+    final check = runtime.tick(force: true);
+    expect(await started.future, owner);
+    active = '2202500002';
+    response.complete(const GradeSnapshot(
+      names: ['示例课程', '新增课程'], scores: {},
+    ));
+
+    expect(await check, 0);
+    expect(notifyCalls(), isEmpty);
+    expect((await store.read()).toJson(), before.toJson());
   });
 
   test('★ 电费：跌破阈值推一条，继续跌不重复推，回升后能再推', () async {
@@ -273,12 +305,12 @@ void main() {
             initial: const AlertPrefs(gradeEnabled: true),
           ),
         ),
-        alertElectricityReaderProvider.overrideWithValue(() async => null),
-        alertNetFeeReaderProvider.overrideWithValue(() async => null),
-        alertGradeReaderProvider.overrideWithValue(
-          () async => const GradeSnapshot(
-            names: ['B 的课程一', 'B 的课程二'],
-            scores: {'B 的课程一': '80', 'B 的课程二': '90'},
+        desktopAlertReadersProvider.overrideWithValue(
+          (_, _) => AlertCheckReaders(
+            grade: () async => const GradeSnapshot(
+              names: ['B 的课程一', 'B 的课程二'],
+              scores: {'B 的课程一': '80', 'B 的课程二': '90'},
+            ),
           ),
         ),
       ],

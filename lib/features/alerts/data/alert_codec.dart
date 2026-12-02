@@ -9,8 +9,7 @@ library;
 
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
-
+import 'package:smarter_jxufe/core/logging/app_log.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_prefs.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_state.dart';
 
@@ -40,7 +39,7 @@ Map<String, dynamic>? _decodeMap(String raw, String what) {
       return decoded.map((k, v) => MapEntry('$k', v));
     }
   } catch (e) {
-    debugPrint('[alerts] $what 解析失败: $e');
+    appLog('[alerts] $what 解析失败（${e.runtimeType}）');
   }
   return null;
 }

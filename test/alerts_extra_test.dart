@@ -702,26 +702,13 @@ void main() {
       expect(launcher.contains('VolunteerHoursScreen'), isTrue);
     });
 
-    test('★ 桌面端把四条也接上（取数口逐个注入，别只写一半）', () {
+    test('★ 桌面端走内核共用取数，托盘保留通知路由', () {
       final providers = _read(
         'lib/features/alerts/data/providers/alerts_providers.dart',
       );
-      for (final name in const [
-        'alertRankReaderProvider',
-        'alertTiceReaderProvider',
-        'alertVolunteerReaderProvider',
-      ]) {
-        expect(providers.contains(name), isTrue, reason: name);
-      }
+      expect(providers, contains('AppKernel.instance.desktopAlertReaders'));
       final runtime = _read('lib/features/alerts/data/alerts_runtime.dart');
-      for (final name in const [
-        'AlertRankReader',
-        'AlertTiceReader',
-        'AlertVolunteerReader',
-      ]) {
-        expect(runtime.contains(name), isTrue, reason: name);
-      }
-      expect(runtime.contains('route: n.route'), isTrue);
+      expect(runtime, contains('route: n.route'));
     });
   });
 }

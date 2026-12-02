@@ -3,20 +3,11 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 
 import 'package:smarter_jxufe/shared/services/android_notification_service.dart';
+import 'package:smarter_jxufe/shared/services/scheduled_notification_info.dart';
 // ⚠ `windows_notification_service.dart` 的 import **刻意去掉**了：桌面端不再实例化它
 // （原因见下面 `instance` 里的长注释与 AGENTS.md §1.3）。要恢复桌面通知就把这行加回来。
 
-/// 已排定的**定时**通知（对账用，见 `scheduleAt`）。
-@immutable
-class ScheduledNotificationInfo {
-  const ScheduledNotificationInfo({required this.id, this.payload});
-
-  /// 通知 id。
-  final int id;
-
-  /// 排期时写入的负载（截止提醒写的是触发时刻的 epoch 毫秒）。
-  final String? payload;
-}
+export 'package:smarter_jxufe/shared/services/scheduled_notification_info.dart';
 
 /// 系统通知服务接口。
 abstract class NotificationService {
