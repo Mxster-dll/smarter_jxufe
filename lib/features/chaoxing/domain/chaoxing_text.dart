@@ -89,15 +89,44 @@ String chaoxingSignTimeText(DateTime? start, DateTime? end) {
 /// ⚠ `statusLoaded == false` 时说「状态未知」而**不是**「未签」——旧缓存或统计接口未给出
 /// 可识别的个人状态（见 `chaoxing_sign.dart`）。
 String chaoxingSignStatusText(ChaoxingSign sign) =>
-    sign.statusLoaded ? sign.status.label : '状态未知';
+    sign.statusLoaded && sign.status.isKnown ? sign.status.label : '状态未知';
 
 /// 签到状态的补充说明（签上了给时刻：`10-09 09:51:58`）。
 String chaoxingSignSignedAtText(ChaoxingSign sign) =>
     sign.signedAt == null ? '' : chaoxingMomentText(sign.signedAt);
 
-/// 这次签到现在还在进行中吗（列表右侧的即时提示）。
-String chaoxingSignOpenText(ChaoxingSign sign, DateTime now) =>
-    sign.isOpenAt(now) ? '进行中' : '已结束';
+/// 签到弹窗与 CLI 共用的详情展示；null 表示该行在弹窗中不展示。
+({
+  String statusText,
+  String methodText,
+  String? courseName,
+  String startAtText,
+  String endAtText,
+  String? signedAtText,
+  String? durationText,
+  bool ongoing,
+  String openText,
+  String? attendCountText,
+}) chaoxingSignDetailDisplay(
+  ChaoxingSign sign,
+  DateTime now, {
+  String? courseName,
+}) {
+  final course = (courseName ?? sign.courseName).trim();
+  final ongoing = sign.isOpenAt(now);
+  return (
+    statusText: chaoxingSignStatusText(sign),
+    methodText: sign.typeName.isEmpty ? '签到' : sign.typeName,
+    courseName: course.isEmpty ? null : course,
+    startAtText: chaoxingMomentText(sign.startAt),
+    endAtText: chaoxingMomentText(sign.endAt),
+    signedAtText: sign.signedAt == null ? null : chaoxingSignSignedAtText(sign),
+    durationText: sign.durationText,
+    ongoing: ongoing,
+    openText: ongoing ? '进行中' : '已结束',
+    attendCountText: sign.attendCount > 0 ? '${sign.attendCount} 人' : null,
+  );
+}
 
 /// 一门课的签到小结：`6 次签到 · 已签 5 · 未签 1`（只数**已确认**的状态）。
 String chaoxingSignCourseSummary(List<ChaoxingSign> signs) {

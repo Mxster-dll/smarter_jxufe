@@ -49,14 +49,14 @@ class CxstarAuthRepository {
   /// 票据一次性：首次未取得 token 时重走整条链路一次（取新票据）。
   Future<String> refreshSessionToken(
     String account, {
-    List<String>? trace,
+    bool allowMfa = true,
   }) async {
-    final lines = trace ?? <String>[];
     String? token;
     Object? lastError;
     for (var attempt = 0; attempt < 2; attempt++) {
       final redirectResult = await _authRepository.getServiceRedirectUrl(
         CxstarAuthRemoteDataSource.casServiceUrl,
+        allowMfa: allowMfa,
       );
       final ticketUrl = redirectResult.fold(
         (failure) => throw CxstarSessionException(
@@ -65,14 +65,12 @@ class CxstarAuthRepository {
         (url) => url,
       );
       try {
-        token = await _remote.establishSession(ticketUrl, trace: lines);
+        token = await _remote.establishSession(ticketUrl);
       } on CxstarSessionException catch (e) {
         lastError = e;
-        lines.add('第 ${attempt + 1} 次换取失败：$e');
         continue;
       }
       if (CxstarAuthRemoteDataSource.looksLikeToken(token)) break;
-      lines.add('第 ${attempt + 1} 次换取未取得合法 token，重走整条换取链…');
       token = null;
     }
     if (token == null || !CxstarAuthRemoteDataSource.looksLikeToken(token)) {

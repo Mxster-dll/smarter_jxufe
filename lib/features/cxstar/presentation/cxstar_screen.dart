@@ -15,7 +15,6 @@ import 'package:smarter_jxufe/core/network/dio_providers.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/design/section_title.dart';
-import 'package:smarter_jxufe/features/cxstar/data/datasources/cxstar_auth_remote_datasource.dart';
 import 'package:smarter_jxufe/features/cxstar/data/providers/cxstar_providers.dart';
 import 'package:smarter_jxufe/features/cxstar/data/providers/cxstar_reader_providers.dart';
 import 'package:smarter_jxufe/features/cxstar/data/providers/cxstar_refresh_gate_provider.dart';
@@ -26,6 +25,7 @@ import 'package:smarter_jxufe/features/cxstar/presentation/cxstar_shelf_screen.d
 import 'package:smarter_jxufe/features/read_credit/data/providers/read_credit_providers.dart';
 import 'package:smarter_jxufe/features/read_credit/domain/read_credit_models.dart';
 import 'package:smarter_jxufe/features/read_credit/presentation/widgets/read_credit_detail_view.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 class CxstarScreen extends ConsumerStatefulWidget {
   const CxstarScreen({super.key});
@@ -457,21 +457,19 @@ class _SessionPanel extends ConsumerWidget {
     messenger.showSnackBar(
       const SnackBar(content: Text('正在通过统一身份认证获取畅想之星会话…')),
     );
-    final trace = <String>[];
     try {
-      final repository = await ref.read(cxstarAuthRepositoryProvider.future);
-      final token = await repository.refreshSessionToken(account, trace: trace);
+      await AppKernel.instance.renewCxstarSession(account: account);
+      if (!context.mounted) return;
       ref.invalidate(cxstarReaderContextProvider);
       ref.invalidate(cxstarOverviewProvider);
       messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            '已取得个人会话（${CxstarAuthRemoteDataSource.maskToken(token)}），正在刷新数据',
-          ),
-        ),
+        const SnackBar(content: Text('已取得个人会话，正在刷新数据')),
       );
-    } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('获取个人会话失败：$e')));
+    } catch (_) {
+      if (!context.mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(content: Text('获取个人会话失败，请确认校园网络或重新登录')),
+      );
     }
   }
 
@@ -487,6 +485,7 @@ class _SessionPanel extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
+              '此回退令牌对本安装生效，不随应用账号切换。'
               '一般不需要：优先用「使用统一身份认证登录」自动获取个人会话。'
               '若统一认证链路不可用，可在电脑浏览器登录 m.cxstar.com 后，'
               '从开发者工具复制 Cookie 里的 mtoken 值（或抓包拿到的 '
@@ -520,27 +519,21 @@ class _SessionPanel extends ConsumerWidget {
         ],
       ),
     );
-    if (saved == null) return;
-    final box = await ref.read(cxstarTokenBoxProvider.future);
-    if (saved.isEmpty) {
-      await box.delete(cxstarTokenKey);
-    } else {
-      await box.put(cxstarTokenKey, saved);
-    }
+    if (!context.mounted || saved == null) return;
+    await AppKernel.instance.setCxstarManualToken(saved);
+    if (!context.mounted) return;
     ref.invalidate(cxstarReaderContextProvider);
     ref.invalidate(cxstarOverviewProvider);
-    if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(saved.isEmpty ? '已清除个人令牌' : '已保存个人令牌')),
     );
   }
 
   Future<void> _clearToken(BuildContext context, WidgetRef ref) async {
-    final box = await ref.read(cxstarTokenBoxProvider.future);
-    await box.delete(cxstarTokenKey);
+    await AppKernel.instance.setCxstarManualToken(null);
+    if (!context.mounted) return;
     ref.invalidate(cxstarReaderContextProvider);
     ref.invalidate(cxstarOverviewProvider);
-    if (!context.mounted) return;
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(const SnackBar(content: Text('已清除手工令牌')));

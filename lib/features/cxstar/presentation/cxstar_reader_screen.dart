@@ -20,6 +20,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import 'package:smarter_jxufe/design/status_palette.dart';
+import 'package:smarter_jxufe/features/cxstar/data/cxstar_page_document.dart';
 import 'package:smarter_jxufe/features/cxstar/data/providers/cxstar_providers.dart';
 import 'package:smarter_jxufe/features/cxstar/data/providers/cxstar_reader_providers.dart';
 import 'package:smarter_jxufe/features/cxstar/domain/cxstar_reader.dart';
@@ -164,13 +165,13 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
     final context = _context;
     if (context == null) return;
     try {
-      final summary = await ref
+      final stats = await ref
           .read(cxstarRemoteDataSourceProvider)
-          .fetchSummary(context.token);
+          .fetchReaderMinutes(context.token);
       if (!mounted) return;
       setState(() {
-        _todayMinutes = summary.todayReadMinutes;
-        _todayUpdatedAt = DateTime.now();
+        _todayMinutes = stats.minutes;
+        _todayUpdatedAt = stats.updatedAt;
       });
     } catch (_) {
       // 统计刷新失败忽略。
@@ -552,13 +553,7 @@ class _CxstarPageViewState extends ConsumerState<_CxstarPageView> {
     // 否则 openData 抛 `Bad state: Pdfrx getCacheDirectory is not set.`
     // （main.dart 已调用一次，这里兜底，函数本身幂等）。
     await pdfrxFlutterInitialize();
-    final password = cxstarPdfPassword(widget.bookId, widget.pageNo);
-    return PdfDocument.openData(
-      bytes,
-      sourceName: 'cxstar-${widget.bookId}-${widget.pageNo}',
-      firstAttemptByEmptyPassword: false,
-      passwordProvider: () async => password,
-    );
+    return openCxstarPage(bytes, bookId: widget.bookId, pageNo: widget.pageNo);
   }
 
   @override

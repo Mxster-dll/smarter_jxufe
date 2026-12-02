@@ -96,22 +96,22 @@ class _ChaoxingSignDetailDialogState
     )) ?? widget.sign;
     final p = fluent(context);
     final unknown = !sign.statusLoaded || !sign.status.isKnown;
-    final course = (widget.courseName ?? sign.courseName).trim();
+    final detail = chaoxingSignDetailDisplay(sign, widget.now, courseName: widget.courseName);
     final rows = <(String, String)>[
-      ('我的状态', chaoxingSignStatusText(sign)),
-      if (sign.signedAt != null) ('签到时间', chaoxingMomentText(sign.signedAt)),
-      if (course.isNotEmpty) ('课程', course),
-      ('方式', sign.typeName.isEmpty ? '签到' : sign.typeName),
-      ('开始时间', chaoxingMomentText(sign.startAt)),
-      ('结束时间', chaoxingMomentText(sign.endAt)),
-      if (sign.durationText != null) ('时长', sign.durationText!),
-      ('当前', chaoxingSignOpenText(sign, widget.now)),
-      if (sign.attendCount > 0) ('签到人数', '${sign.attendCount} 人'),
+      ('我的状态', detail.statusText),
+      if (detail.signedAtText case final text?) ('签到时间', text),
+      if (detail.courseName case final text?) ('课程', text),
+      ('方式', detail.methodText),
+      ('开始时间', detail.startAtText),
+      ('结束时间', detail.endAtText),
+      if (detail.durationText case final text?) ('时长', text),
+      ('当前', detail.openText),
+      if (detail.attendCountText case final text?) ('签到人数', text),
     ];
     return AlertDialog(
       scrollable: true,
       icon: const Icon(Icons.how_to_reg_outlined),
-      title: Text(sign.typeName.isEmpty ? '签到' : sign.typeName),
+      title: Text(detail.methodText),
       content: SizedBox(
         width: 420,
         child: Column(
@@ -165,7 +165,7 @@ class _ChaoxingSignDetailDialogState
               Semantics(
                 liveRegion: true,
                 child: Text(
-                  '已确认：${chaoxingSignStatusText(sign)}',
+                  '已确认：${detail.statusText}',
                   key: const Key('chaoxingSignLoadResult'),
                   style: FluentType.caption.copyWith(color: p.textSecondary),
                 ),

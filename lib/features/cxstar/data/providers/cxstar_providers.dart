@@ -9,31 +9,15 @@
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive/hive.dart';
 
 import 'package:smarter_jxufe/core/network/dio_providers.dart';
-import 'package:smarter_jxufe/features/cxstar/data/cxstar_auth_local_datasource.dart';
-import 'package:smarter_jxufe/features/cxstar/data/cxstar_auth_repository.dart';
 import 'package:smarter_jxufe/features/cxstar/data/datasources/cxstar_remote_datasource.dart';
 import 'package:smarter_jxufe/features/cxstar/domain/cxstar_models.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
-/// 手工令牌 key（高级回退；统一认证会话用 `cxstar_tk_<账号>`）。
-const String cxstarTokenKey = CxstarAuthLocalDataSource.manualTokenKey;
-
 final cxstarRemoteDataSourceProvider = Provider<CxstarRemoteDataSource>(
   (ref) => AppKernel.instance.cxstarDataSource,
 );
-
-final cxstarTokenBoxProvider = FutureProvider<Box<String>>(
-  (ref) => AppKernel.instance.cxstarTokenBox(),
-);
-
-final cxstarAuthRepositoryProvider = FutureProvider<CxstarAuthRepository>((ref) {
-  return AppKernel.instance.cxstarAuthRepository(
-    account: ref.watch(currentAccountProvider),
-  );
-});
 
 /// 页面聚合：账号 + 统计 + 逐书记录。
 ///

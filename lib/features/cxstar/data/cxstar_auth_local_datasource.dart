@@ -20,10 +20,21 @@ class CxstarAuthLocalDataSource {
   /// 指定账号的会话 key。
   static String keyOf(String account) => '$keyPrefix$account';
 
-  String? getToken(String account) {
-    final value = _box.get(keyOf(account));
-    if (value == null || value.trim().isEmpty) return null;
-    return value.trim();
+  String? getToken(String account) => _readToken(keyOf(account));
+
+  /// 手工回退沿用旧存储，对本安装生效，不归属于某个账号。
+  String? get manualToken => _readToken(manualTokenKey);
+
+  Future<void> setManualToken(String? token) {
+    final value = token?.trim();
+    return value == null || value.isEmpty
+        ? _box.delete(manualTokenKey)
+        : _box.put(manualTokenKey, value);
+  }
+
+  String? _readToken(String key) {
+    final value = _box.get(key)?.trim();
+    return value == null || value.isEmpty ? null : value;
   }
 
   Future<void> saveToken(String account, String token) =>

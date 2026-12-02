@@ -74,6 +74,14 @@ class CxstarRemoteDataSource {
     return CxstarReadSummary.fromJson(json);
   }
 
+  /// A snapshot of credited minutes for the active personal reader session.
+  Future<({int minutes, DateTime updatedAt})> fetchReaderMinutes(
+    String token,
+  ) async {
+    final summary = await fetchSummary(token);
+    return (minutes: summary.todayReadMinutes, updatedAt: DateTime.now());
+  }
+
   /// 逐书阅读记录：`readings` 分页优先，失败回退 `GetReadTJ`。
   Future<List<CxstarReadRecord>> fetchRecords(String token, {int page = 1}) async {
     List<dynamic> rows = const [];
