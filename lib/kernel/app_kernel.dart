@@ -3781,6 +3781,25 @@ class AppKernel {
     ElectricityRemoteDataSource? source,
   }) => ElectricityRechargeApplication(source ?? electricityDataSource);
 
+  /// The detail page only auto-queries after a room has been remembered.
+  /// With an open recharge session, use the school's room for both reads;
+  /// a failed lookup must not silently switch the query to a different room.
+  Future<({RoomBindingRecord remembered, int roomId, ElectricityBoundRechargeRoom? rechargeRoom})?>
+  electricityScreenRoom(
+    String account, {
+    String? fallbackAccount,
+    ElectricityRechargeAccount? recharge,
+  }) async {
+    final remembered = await electricityBinding(account, fallbackAccount: fallbackAccount);
+    if (remembered == null) return null;
+    final rechargeRoom = await recharge?.boundRoom();
+    return (
+      remembered: remembered,
+      roomId: rechargeRoom?.id ?? remembered.roomId,
+      rechargeRoom: rechargeRoom,
+    );
+  }
+
   /// Bind the directory room at the school. Does not change the local shortcut.
   Future<void> bindElectricityRoom(
     String account,

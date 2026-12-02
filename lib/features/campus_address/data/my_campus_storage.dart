@@ -32,4 +32,11 @@ class MyCampusStorage {
   Future<void> save(MyCampus? campus, MyCampusSource source) => campus == null
       ? box.deleteAll(const [_campusKey, _sourceKey])
       : box.putAll({_campusKey: campus.name, _sourceKey: source.name});
+
+  /// 数据中心只补空；校验和发起本地写入间不等待其他操作。
+  Future<bool> fillIfEmpty(MyCampus? campus) async {
+    if (campus == null || read().campus != null) return false;
+    await save(campus, MyCampusSource.center);
+    return true;
+  }
 }

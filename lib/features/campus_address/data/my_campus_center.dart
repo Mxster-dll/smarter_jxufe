@@ -16,16 +16,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
 import 'package:smarter_jxufe/features/data_center/data/providers/data_center_providers.dart';
 
-/// 数据中心那一列的中文列名（学工系统「基本信息」表单）。
-const String dzjCampusFieldLabel = '所属校区';
-
 /// 数据中心给出的校区；取不到 / 对不上统一口径（[MyCampus]）时为 `null`。
 ///
 /// 实测回「麦庐园校区」，与 [MyCampus.label] 同名；名字对不上就返回 null
 /// （宁可让用户手选，也不猜一个校区出来）。
 final myCampusHintProvider = Provider<MyCampus?>((ref) {
   final info = ref.watch(dzjBasicInfoProvider).valueOrNull;
-  return MyCampus.fromName(info?[dzjCampusFieldLabel]);
+  return MyCampus.fromCenterBasicInfo(info);
 });
 
 /// 把「数据中心 → 我的校区」的补空接线装到 [fillIfEmpty] 上。
@@ -40,7 +37,7 @@ void bindMyCampusCenterFill(Ref ref, void Function(MyCampus?) fillIfEmpty) {
   ref.listen<AsyncValue<Map<String, String>>>(
     dzjBasicInfoProvider,
     (_, next) =>
-        fillIfEmpty(MyCampus.fromName(next.valueOrNull?[dzjCampusFieldLabel])),
+        fillIfEmpty(MyCampus.fromCenterBasicInfo(next.valueOrNull)),
     fireImmediately: true,
   );
 }

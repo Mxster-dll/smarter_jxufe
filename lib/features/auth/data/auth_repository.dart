@@ -4,6 +4,7 @@ import 'package:dartz/dartz.dart';
 import 'package:dio/dio.dart';
 import 'package:smarter_jxufe/core/logging/app_log.dart';
 
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/core/errors/failures.dart';
 import 'package:smarter_jxufe/core/network/cas_redirect.dart';
 import 'package:smarter_jxufe/core/network/device_profile_repository.dart';
@@ -11,6 +12,26 @@ import 'package:smarter_jxufe/features/auth/data/datasources/auth_local_datasour
 import 'package:smarter_jxufe/features/auth/data/datasources/auth_remote_datasource.dart';
 import 'package:smarter_jxufe/features/auth/domain/entities/mfa_result.dart';
 import 'package:smarter_jxufe/features/auth/data/mfa_relogin_service.dart';
+
+/// Safe for front ends to map to their own error messages; no CAS payloads.
+enum AuthLoginProblem {
+  accountNotFound('本机没有保存这个账号。'),
+  missingPassword('这个账号未保存口令。'),
+  prepare('取统一认证登录页失败。'),
+  detectMfa('MFA 检测失败。'),
+  cancelled('已取消二次验证。'),
+  invalidCredentials('账号或密码错误'),
+  rejected('统一认证未确认登录成功。');
+
+  const AuthLoginProblem(this.message);
+  final String message;
+}
+
+class AuthLoginException extends AppException {
+  AuthLoginException(this.problem) : super(problem.message);
+
+  final AuthLoginProblem problem;
+}
 
 class AuthRepository {
   final AuthLocalDataSource _localDataSource;
@@ -123,10 +144,54 @@ class AuthRepository {
       return true;
     } on TgcExpiredException {
       return false;
-    } catch (e) {
+    } catch (_) {
       // 网络异常等一律视为「不可用」→ 回落完整登录（失败有明确提示）。
-      appLog('[AuthRepo] isTgcAlive 探测失败：$e');
+      appLog('[AuthRepo] isTgcAlive 探测失败');
       return false;
+    }
+  }
+
+  /// Run the interactive password flow using one CAS login page and challenge.
+  /// The front end verifies MFA; null means the user cancelled, not untrusted.
+  Future<void> authenticatePassword({
+    required String username,
+    required String password,
+    required Future<bool?> Function(String state) verifyMfa,
+    bool trustDevice = false,
+    bool rememberMfaChoice = false,
+    void Function()? checkActive,
+  }) async {
+    checkActive?.call();
+    final prepared = await prepareLogin();
+    checkActive?.call();
+    if (prepared.isLeft()) throw AuthLoginException(AuthLoginProblem.prepare);
+
+    final detected = await detectMfa(username, password);
+    checkActive?.call();
+    final challenge = detected.fold(
+      (_) => throw AuthLoginException(AuthLoginProblem.detectMfa),
+      (result) => result,
+    );
+    if (challenge.needMfa) {
+      final choice = await verifyMfa(challenge.mfaState);
+      checkActive?.call();
+      if (choice == null) throw AuthLoginException(AuthLoginProblem.cancelled);
+      trustDevice = choice;
+    }
+
+    final result = await login(
+      username, password, challenge.mfaState,
+      trustAgent: trustDevice ? 'true' : '',
+    );
+    checkActive?.call();
+    result.fold(
+      (failure) => throw AuthLoginException(failure is InvalidCredentialsFailure
+          ? AuthLoginProblem.invalidCredentials
+          : AuthLoginProblem.rejected),
+      (_) {},
+    );
+    if (rememberMfaChoice && challenge.needMfa && !trustDevice) {
+      await rememberTrustDevice(username, false);
     }
   }
 

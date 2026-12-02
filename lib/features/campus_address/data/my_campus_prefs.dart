@@ -82,7 +82,21 @@ class MyCampusStore extends ChangeNotifier with BoxReloadWatcher {
     if (next == null) return;
     await ensureLoaded();
     if (_campus != null) return;
-    await _write(next, MyCampusSource.center);
+    final storage = _storage;
+    if (storage != null) {
+      try {
+        await storage.fillIfEmpty(next);
+        _readFromBox(storage.box);
+        return;
+      } catch (_) {
+        // 与手选一样，落盘不可用时仍允许本次会话显示。
+      }
+    }
+    if (_campus == null) {
+      _campus = next;
+      _source = MyCampusSource.center;
+      notifyListeners();
+    }
   }
 
   Future<void> _write(MyCampus? next, MyCampusSource source) async {

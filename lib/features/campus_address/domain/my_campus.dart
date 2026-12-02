@@ -69,6 +69,10 @@ enum MyCampus {
   /// 蛟桥园 / 麦庐园各有北区、南区两条，故为列表。
   final List<String> mapEntryNames;
 
+  /// 已由学工资料仓库核验的基本信息；仅接受统一校区名称。
+  static MyCampus? fromCenterBasicInfo(Map<String, String>? info) =>
+      fromName(info?['所属校区']);
+
   /// 电费绑定能否据本校区自动预选。
   bool get supportsElectricity => electricityCampusId != null;
 

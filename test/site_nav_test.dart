@@ -679,9 +679,12 @@ void main() {
       final catalog = File(
         'lib/features/home/presentation/home_service_catalog.dart',
       ).readAsStringSync();
-      expect(catalog.contains("'网站导航'"), isTrue);
+      expect(catalog.contains('HomeServiceId.siteNav => entry('), isTrue);
       expect(catalog.contains('SiteNavScreen()'), isTrue);
       expect(catalog.contains('f.siteNav'), isTrue);
+      final ids = File('lib/features/home/domain/home_service_ids.dart')
+          .readAsStringSync();
+      expect(ids.contains('网站导航'), isTrue);
       final palette = File('lib/design/feature_palette.dart').readAsStringSync();
       expect(palette.contains('siteNav'), isTrue);
       expect(palette.contains('Color get siteNav'), isTrue);
