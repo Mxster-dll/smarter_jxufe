@@ -20,6 +20,45 @@ enum ChaoxingWorkFilter {
 
 enum ChaoxingNoticeFilter { all, unread, pinned }
 
+typedef ChaoxingToday = ({
+  int openSignCount,
+  int signCount,
+  int absentSignCount,
+  int todoCount,
+  int finishedWorkCount,
+  int cachedUnreadNoticeCount,
+  int courseCount,
+  bool noticesAvailable,
+  List<ChaoxingSign> openSigns,
+  List<ChaoxingWork> openWorks,
+  List<ChaoxingWork> finishedWorks,
+  List<ChaoxingNotice> unreadNotices,
+  List<ChaoxingNotice> noticeWorkHints,
+});
+
+/// 「今天」工作台从同一账号快照派生；预览条数不影响总数。
+ChaoxingToday chaoxingToday(ChaoxingSnapshot snapshot, DateTime now) {
+  final signs = snapshot.openSignsAt(now);
+  final open = snapshot.openWorks;
+  final finished = snapshot.finishedWorks;
+  final unread = chaoxingFilteredNotices(snapshot, filter: ChaoxingNoticeFilter.unread);
+  return (
+    openSignCount: signs.length,
+    signCount: snapshot.signs.length,
+    absentSignCount: snapshot.absentSignCount,
+    todoCount: open.length,
+    finishedWorkCount: finished.length,
+    cachedUnreadNoticeCount: unread.length,
+    courseCount: snapshot.courses.length,
+    noticesAvailable: snapshot.noticesAvailable,
+    openSigns: signs.take(2).toList(growable: false),
+    openWorks: open.take(3).toList(growable: false),
+    finishedWorks: finished.take(3).toList(growable: false),
+    unreadNotices: unread.take(3).toList(growable: false),
+    noticeWorkHints: chaoxingNoticeWorkHints(snapshot).take(2).toList(growable: false),
+  );
+}
+
 /// 「已知」要求取到且认出状态，读过详情但解析未知仍属于待确认。
 enum ChaoxingSignFilter {
   all('全部'),

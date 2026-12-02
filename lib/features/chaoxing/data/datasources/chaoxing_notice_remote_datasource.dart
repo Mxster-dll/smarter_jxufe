@@ -12,7 +12,6 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
 
 import 'package:dio/dio.dart';
 
-import 'package:smarter_jxufe/core/network/trace_text.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_notice_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_endpoints.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_http_client.dart';
@@ -46,8 +45,8 @@ class ChaoxingNoticeRemoteDataSource {
   /// 收件箱更新提示（`msg` 为布尔 = 有没有新通知）。
   ///
   /// ⚠ 它不是「未读条数」：实测本账号有 20 条通知时也是 `false`。
-  /// 拿不到就返回 false（宁少报不多报）。
-  Future<bool> hasNew(ChaoxingSession session) async {
+  /// 响应不可用时返回 null，和明确没有新通知区分。
+  Future<bool?> hasNew(ChaoxingSession session) async {
     final response = await _http.get(
       'https://${ChaoxingEndpoints.spaceHost}${ChaoxingEndpoints.noticeCountPath}',
       jar: session.jar,
@@ -58,11 +57,8 @@ class ChaoxingNoticeRemoteDataSource {
     );
     final body = _body(response);
     ChaoxingHttpClient.ensureUsable(response, body);
-    try {
-      return chaoxingNoticeHasNew(jsonDecode(body));
-    } catch (_) {
-      return false;
-    }
+    if (response.statusCode != 200) return null;
+    return chaoxingNoticeHasNew(_tryJson(body));
   }
 
   /// 通知列表（实测一次给最近 20 条，最新在前）。
@@ -88,15 +84,13 @@ class ChaoxingNoticeRemoteDataSource {
     final body = _body(response);
     ChaoxingHttpClient.ensureUsable(response, body);
 
-    final Object? decoded;
-    try {
-      decoded = jsonDecode(body);
-    } catch (_) {
-      throw ChaoxingSessionException(
-        '学习通通知解析失败：服务端返回的不是 JSON（${clipForTrace(body, 120)}）',
-      );
+    final notices = response.statusCode == 200
+        ? tryParseChaoxingNotices(_tryJson(body))
+        : null;
+    if (notices == null) {
+      throw ChaoxingPageException('学习通没有返回可用的收件箱列表');
     }
-    return parseChaoxingNotices(decoded);
+    return notices;
   }
 
   /// 用户主动下载通知里的云盘附件：先取下载地址，再按可信CDN逐跳取字节。

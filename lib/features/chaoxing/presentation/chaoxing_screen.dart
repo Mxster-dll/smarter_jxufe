@@ -27,9 +27,9 @@ import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_repository.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_endpoints.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_query.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
-import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_common.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_courses_screen.dart';
@@ -263,10 +263,11 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
     );
   }
   Widget _buildOverview(ChaoxingSnapshot snapshot, bool busy, Object? error) {
-    final activeSigns = snapshot.openSignsAt(_now).take(2).toList();
-    final openWorks = snapshot.openWorks.take(3).toList();
-    final unread = snapshot.notices.where((notice) => !notice.read).take(3).toList();
-    final hints = chaoxingNoticeWorkHints(snapshot).take(2).toList();
+    final today = chaoxingToday(snapshot, _now);
+    final activeSigns = today.openSigns;
+    final openWorks = today.openWorks;
+    final unread = today.unreadNotices;
+    final hints = today.noticeWorkHints;
     final p = fluent(context);
     final hasImmediateAction = activeSigns.isNotEmpty || openWorks.isNotEmpty;
 
@@ -297,7 +298,7 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
           const SizedBox(height: FluentSpacing.md),
           ChaoxingSectionCard(
             title: '现在要处理',
-            trailing: _countChip('${snapshot.openSignsAt(_now).length + snapshot.todoCount} 项'),
+            trailing: _countChip('${today.openSignCount + today.todoCount} 项'),
             children: [
               if (!hasImmediateAction)
                 ChaoxingEmptyHint(
@@ -307,26 +308,26 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
               if (activeSigns.isNotEmpty) ...[
                 Text('正在进行的签到', style: FluentType.bodyStrong.copyWith(color: p.textSecondary)),
                 for (final sign in activeSigns) _signRow(sign),
-                if (snapshot.openSignsAt(_now).length > activeSigns.length)
+                if (today.openSignCount > activeSigns.length)
                   Align(alignment: Alignment.centerLeft, child: TextButton(
                     onPressed: () => _selectTab(_ChaoxingTab.courses),
-                    child: Text('查看其余 ${snapshot.openSignsAt(_now).length - activeSigns.length} 场签到'),
+                    child: Text('查看其余 ${today.openSignCount - activeSigns.length} 场签到'),
                   )),
               ],
               if (openWorks.isNotEmpty) ...[
                 if (activeSigns.isNotEmpty) const SizedBox(height: FluentSpacing.sm),
                 Text('按截止时间排列的待做作业', style: FluentType.bodyStrong.copyWith(color: p.textSecondary)),
                 for (final work in openWorks) _workRow(work),
-                if (snapshot.todoCount > openWorks.length)
+                if (today.todoCount > openWorks.length)
                   Align(alignment: Alignment.centerLeft, child: TextButton(
                     onPressed: () => _requestWorkFilter(ChaoxingWorkFilter.todo),
-                    child: Text('查看其余 ${snapshot.todoCount - openWorks.length} 项待做'),
+                    child: Text('查看其余 ${today.todoCount - openWorks.length} 项待做'),
                   )),
               ],
             ],
           ),
           const SizedBox(height: FluentSpacing.md),
-          ChaoxingOverviewLinks(snapshot: snapshot, now: _now,
+          ChaoxingOverviewLinks(today: today,
             onSelected: _selectOverviewMetric),
           if (hints.isNotEmpty) ...[
             const SizedBox(height: FluentSpacing.md),
@@ -344,7 +345,7 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
             const SizedBox(height: FluentSpacing.md),
             ChaoxingSectionCard(
               title: '未读通知',
-              trailing: _countChip('${snapshot.unreadNoticeCount} 条'),
+              trailing: _countChip('${today.cachedUnreadNoticeCount} 条'),
               onSeeAll: () => _requestNoticeFilter(1),
               seeAllLabel: '查看未读',
               children: [for (final notice in unread)
@@ -352,14 +353,14 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
                   onTap: () => openChaoxingNoticeDetail(context, notice))],
             ),
           ],
-          if (snapshot.finishedWorks.isNotEmpty) ...[
+          if (today.finishedWorks.isNotEmpty) ...[
             const SizedBox(height: FluentSpacing.md),
             ExpansionTile(
               tilePadding: const EdgeInsets.symmetric(horizontal: FluentSpacing.md),
               title: Text('最近完成', style: FluentType.bodyStrong.copyWith(color: p.textPrimary)),
-              subtitle: Text('${snapshot.finishedWorks.length} 条已完成',
+              subtitle: Text('${today.finishedWorkCount} 条已完成',
                 style: FluentType.caption.copyWith(color: p.textSecondary)),
-              children: [for (final work in snapshot.finishedWorks.take(3)) _workRow(work)],
+              children: [for (final work in today.finishedWorks) _workRow(work)],
             ),
           ],
           const SizedBox(height: FluentSpacing.md),

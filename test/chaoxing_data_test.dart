@@ -42,6 +42,7 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_blocks.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_space.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_paper.dart';
@@ -855,6 +856,22 @@ void main() {
       final onlyUnknown = chaoxingStudyCardFromJson('x', json: {'foo': 1})!;
       expect(onlyUnknown.metrics.single.label, 'foo');
       expect(onlyUnknown.metrics.single.raw, isTrue);
+    });
+
+    test('学习记录拒绝失败信封和不完整的访问序列，不丢弃有效零值', () {
+      expect(chaoxingStudyCardFromJson('x', json: {
+        'status': false, 'data': {'job': 0}, 'message': '示例错误',
+      }), isNull);
+      expect(chaoxingStudyCardFromJson('x', json: {
+        'status': true, 'data': '示例错误',
+      }), isNull);
+      expect(chaoxingStudyWeekPvCard({'counts': '0'}), isNull);
+      expect(chaoxingStudyWeekPvCard({'counts': [1, '未知', 0]}), isNull);
+
+      final zeroes = chaoxingStudyWeekPvCard({'counts': [0, 0], 'dates': '未知'})!;
+      expect(zeroes.series, [0, 0]);
+      expect(zeroes.seriesLabels, isEmpty);
+      expect(zeroes.metrics.map((metric) => metric.value), ['0', '0']);
     });
 
     test('★ 提交请求构建（2026-10-17 两轮抓包更正）：**pyFlag 才是开关**', () {
@@ -2308,6 +2325,17 @@ class _FakeRepository implements ChaoxingRepository {
 
   @override
   Future<List<WebSessionCookie>> learningSpaceBrowserCookies() =>
+      throw UnimplementedError();
+
+  @override
+  Future<ChaoxingSpace> learningSpace() => throw UnimplementedError();
+
+  @override
+  Future<({List<ChaoxingNotice> notices, bool? hasNew})> learningSpaceInbox() =>
+      throw UnimplementedError();
+
+  @override
+  Future<List<ChaoxingCourse>> learningSpaceCourses() =>
       throw UnimplementedError();
 
   /// `cached()` 返回的「磁盘缓存」。

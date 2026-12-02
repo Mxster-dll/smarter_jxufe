@@ -241,6 +241,7 @@ class ChaoxingMoocRemoteDataSource {
 
     var requests = 1 + stuencRequests;
     final cards = <ChaoxingStudyCard>[];
+    final unavailableCards = <ChaoxingUnavailableStudyCard>[];
     if (ctx.usable) {
       final common = {
         'clazzid': course.classId,
@@ -251,61 +252,48 @@ class ChaoxingMoocRemoteDataSource {
       };
       final contextPath = _studyContextPath(ctx.contextPath);
       final base = 'https://${ChaoxingEndpoints.studyRecordHost}$contextPath';
+      final q = common.entries.map((e) => '${e.key}=${e.value}').join('&');
       // Each card is independent; session expiry/challenge still abort the course read.
       for (final spec in const [
-        (name: 'job', title: '章节任务点'),
-        (name: 'weekPv', title: '在线学习'),
+        (name: 'job', card: ChaoxingUnavailableStudyCard('chapter-tasks', '章节任务点')),
+        (name: 'weekPv', card: ChaoxingUnavailableStudyCard('online-study', '在线学习')),
+        (name: 'point', card: ChaoxingUnavailableStudyCard('course-points', '课程积分')),
+        (name: 'sign', card: ChaoxingUnavailableStudyCard('attendance', '签到')),
       ]) {
+        ChaoxingStudyCard? card;
         try {
-          final q = common.entries.map((e) => '${e.key}=${e.value}').join('&');
-          final r = await _http.get(
-            '$base/study-data/${spec.name}?$q',
-            jar: session.jar,
-            referer: pageReferer,
-            followRedirects: true,
-            throttle: true,
-          );
+          final url = '$base/study-data/${spec.name}';
+          final r = switch (spec.name) {
+            'point' || 'sign' => await _http.post(
+              url, jar: session.jar, form: common, referer: pageReferer,
+              throttle: true,
+            ),
+            _ => await _http.get(
+              '$url?$q', jar: session.jar,
+              referer: pageReferer, followRedirects: true, throttle: true,
+            ),
+          };
           requests++;
           final body = _body(r);
           ChaoxingHttpClient.ensureUsable(r, body);
-          if ((r.statusCode ?? 0) < 200 || (r.statusCode ?? 0) >= 300) continue;
-          final json = _tryJson(body);
-          final card = spec.name == 'weekPv'
-              ? chaoxingStudyWeekPvCard(json)
-              : chaoxingStudyCardFromJson(spec.title, json: json);
-          if (card != null) cards.add(card);
+          final status = r.statusCode ?? 0;
+          if (status >= 200 && status < 300) {
+            final json = _tryJson(body);
+            card = spec.name == 'weekPv'
+                ? chaoxingStudyWeekPvCard(json, title: spec.card.title)
+                : chaoxingStudyCardFromJson(spec.card.title, json: json);
+          }
         } on ChaoxingChallengedException {
           rethrow;
         } on ChaoxingSessionExpiredException {
           rethrow;
         } on ChaoxingSessionException {
-          continue;
+          // Only this card is unavailable; other cards may still have data.
         }
-      }
-      for (final spec in const [
-        (name: 'point', title: '课程积分'),
-        (name: 'sign', title: '签到'),
-      ]) {
-        try {
-          final r = await _http.post(
-            '$base/study-data/${spec.name}',
-            jar: session.jar,
-            form: common,
-            referer: pageReferer,
-            throttle: true,
-          );
-          requests++;
-          final body = _body(r);
-          ChaoxingHttpClient.ensureUsable(r, body);
-          if ((r.statusCode ?? 0) < 200 || (r.statusCode ?? 0) >= 300) continue;
-          final card = chaoxingStudyCardFromJson(spec.title, json: _tryJson(body));
-          if (card != null) cards.add(card);
-        } on ChaoxingChallengedException {
-          rethrow;
-        } on ChaoxingSessionExpiredException {
-          rethrow;
-        } on ChaoxingSessionException {
-          continue;
+        if (card == null) {
+          unavailableCards.add(spec.card);
+        } else {
+          cards.add(card);
         }
       }
     }
@@ -319,6 +307,7 @@ class ChaoxingMoocRemoteDataSource {
       courseId: course.courseId,
       headerText: parseChaoxingCourseStudy(pageBody).headerText,
       cards: cards,
+      unavailableCards: List.unmodifiable(unavailableCards),
       remindText: ctx.remindText,
       requests: requests,
     );

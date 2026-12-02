@@ -8,16 +8,20 @@ library;
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/core/web/web_session.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_cookie_jar.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_space.dart';
 
 /// 一次学习通会话。
 class ChaoxingSession {
-  ChaoxingSession({required this.jar, this.noticeToken});
+  ChaoxingSession({required this.jar, this.noticeToken, this.space});
 
   /// 按域匹配的 Cookie 罐。
   final SessionCookieJar jar;
 
   /// 收件箱签名 token（`…/pc/notice/myNotice?s=<token>`）；认不出时为 null。
   String? noticeToken;
+
+  /// Display data only, captured during authentication without retaining HTML.
+  final ChaoxingSpace? space;
 
   /// 会话是否已就位（学习通 passport Cookie 是否落在能覆盖 `i.chaoxing.com` 的域上）。
   bool get isAlive => jar.hasPassport;

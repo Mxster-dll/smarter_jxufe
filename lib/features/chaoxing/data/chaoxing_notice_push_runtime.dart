@@ -13,23 +13,19 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive/hive.dart';
 
 import 'package:smarter_jxufe/core/desktop/tray_bridge.dart';
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_bridge.dart';
-import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_prefs.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_state_store.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_push.dart';
-
-/// 运行期状态在 Hive 里的键（**只桌面端用**：Android 那份在原生 SharedPreferences）。
-const String chaoxingNoticePushStateKey = 'noticePushState';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 一条通知的投递件（两个平台共用同一份领域文案，只是出口不同）。
 abstract class ChaoxingNoticePushRuntime {
@@ -117,9 +113,13 @@ class ChaoxingNoticePushAndroidRuntime implements ChaoxingNoticePushRuntime {
 /// （纯客户端项目没有服务端推送，这是能做到的极限）。好处是便宜得多：会话在内存里，
 /// 每趟只有 **1 个请求**（`fetchNoticesOnly`），不像后台 isolate 每趟都要重走换证链。
 class ChaoxingNoticePushDesktopRuntime implements ChaoxingNoticePushRuntime {
-  ChaoxingNoticePushDesktopRuntime(this._ref);
+  ChaoxingNoticePushDesktopRuntime(
+    this._ref, {
+    ChaoxingNoticePushStateStore? store,
+  }) : _store = store ?? const ChaoxingNoticePushStateStore();
 
   final Ref _ref;
+  final ChaoxingNoticePushStateStore _store;
 
   Timer? _timer;
   bool _busy = false;
@@ -163,7 +163,7 @@ class ChaoxingNoticePushDesktopRuntime implements ChaoxingNoticePushRuntime {
   }
 
   @override
-  Future<ChaoxingNoticePushState> readState() => _loadState();
+  Future<ChaoxingNoticePushState> readState() => _store.read();
 
   @override
   Future<bool> presentTest() => DesktopTrayBridge.notify(
@@ -180,21 +180,21 @@ class ChaoxingNoticePushDesktopRuntime implements ChaoxingNoticePushRuntime {
     _busy = true;
     try {
       final account = _ref.read(currentAccountProvider);
-      var state = chaoxingNoticePushStateForAccount(await _loadState(), account);
+      final state = chaoxingNoticePushStateForAccount(await readState(), account);
       final now = DateTime.now();
       if (!force &&
           !chaoxingNoticePollDue(state: state, now: now, interval: _interval)) {
         return 0;
       }
       if (account.isEmpty) {
-        await _saveState(state);
+        await _store.write(state);
         return 0;
       }
 
       // 复用 App 内的会话：这一趟只有 **1 个请求**（`fetchNoticesOnly`）。
       final notices = await _ref.read(chaoxingNoticeFetcherProvider)();
       if (notices == null) {
-        await _saveState(
+        await _store.write(
           state.copyWith(
             lastCheckAt: now,
             lastResult: '本次没取到通知（网络或学习通限额），下一趟再试',
@@ -242,7 +242,7 @@ class ChaoxingNoticePushDesktopRuntime implements ChaoxingNoticePushRuntime {
       } else {
         result = '抓到 $pushed 条新通知';
       }
-      await _saveState(
+      await _store.write(
         state.copyWith(
           seenIds: plan.seenIds,
           seeded: plan.seeded,
@@ -265,31 +265,6 @@ class ChaoxingNoticePushDesktopRuntime implements ChaoxingNoticePushRuntime {
     }
   }
 
-  Future<ChaoxingNoticePushState> _loadState() async {
-    try {
-      final box = await Hive.openBox<String>(chaoxingPrefsBoxName);
-      final raw = box.get(chaoxingNoticePushStateKey);
-      if (raw == null || raw.isEmpty) return const ChaoxingNoticePushState();
-      final decoded = jsonDecode(raw);
-      if (decoded is Map) {
-        return ChaoxingNoticePushState.fromJson(
-          decoded.map((k, v) => MapEntry('$k', v)),
-        );
-      }
-    } catch (e) {
-      debugPrint('[chaoxing_push] 账本读取失败: $e');
-    }
-    return const ChaoxingNoticePushState();
-  }
-
-  Future<void> _saveState(ChaoxingNoticePushState state) async {
-    try {
-      final box = await Hive.openBox<String>(chaoxingPrefsBoxName);
-      await box.put(chaoxingNoticePushStateKey, jsonEncode(state.toJson()));
-    } catch (e) {
-      debugPrint('[chaoxing_push] 账本写入失败: $e');
-    }
-  }
 }
 
 /// 取通知的唯一入口（桌面轮询器每趟就调它一次）。
@@ -313,6 +288,11 @@ final chaoxingNoticePushRuntimeProvider = Provider<ChaoxingNoticePushRuntime>((
 ) {
   if (kIsWeb) return const ChaoxingNoticePushNoopRuntime();
   if (Platform.isAndroid) return const ChaoxingNoticePushAndroidRuntime();
-  if (Platform.isWindows) return ChaoxingNoticePushDesktopRuntime(ref);
+  if (Platform.isWindows) {
+    return ChaoxingNoticePushDesktopRuntime(
+      ref,
+      store: AppKernel.current?.desktopNoticePushStateStore(),
+    );
+  }
   return const ChaoxingNoticePushNoopRuntime();
 });

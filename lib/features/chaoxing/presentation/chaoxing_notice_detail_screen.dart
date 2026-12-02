@@ -52,7 +52,7 @@ class ChaoxingNoticeDetailScreen extends ConsumerWidget {
             ]),
           const SizedBox(height: FluentSpacing.xl),
           ChaoxingDetailSection(title: '通知信息', child: ChaoxingDetailMetadata(rows: [
-            ('发件人', notice.sender.trim().isEmpty ? '学习通' : notice.sender),
+            ('发件人', chaoxingNoticeSenderText(notice)),
             ('时间', chaoxingMomentText(notice.sentAt)),
             if (course.isNotEmpty) ('所属课程', course),
             if (recipients.isNotEmpty) ('收件范围', recipients),

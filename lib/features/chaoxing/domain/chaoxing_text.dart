@@ -164,6 +164,21 @@ String chaoxingCourseNameOf(ChaoxingSnapshot? snapshot, String courseId) {
   return '';
 }
 
+String chaoxingNoticeSenderText(ChaoxingNotice notice) =>
+    notice.sender.trim().isEmpty ? '学习通' : notice.sender;
+
+/// 收件范围。CLI 默认仅显示已读人数，不回显收件人及班级。
+String chaoxingNoticeRecipientText(
+  ChaoxingNotice notice, {
+  bool includeRecipients = true,
+}) => [
+  if (includeRecipients && notice.recipientNames.isNotEmpty)
+    notice.recipientNames.join('、'),
+  if (includeRecipients && notice.recipientClasses.isNotEmpty)
+    notice.recipientClasses.join('、'),
+  if (notice.receiverCount > 0) '已读 ${notice.readCount}/${notice.receiverCount}',
+].join(' · ');
+
 /// 这门课**本轮取数状态**的一句话说明；正常扫过（无论有没有作业）返回空串。
 ///
 /// ⚠ 「**没扫到**」与「**没有作业**」必须分开说（用户 2026-09-20 报的正是这个）：

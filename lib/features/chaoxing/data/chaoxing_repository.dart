@@ -37,6 +37,7 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_blocks.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_scan.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_space.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_course_material_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_course_study_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course_progress.dart';
@@ -168,6 +169,29 @@ class ChaoxingRepository {
     }
     return cookies;
   }
+
+  /// Reads the menu captured by the same session used to open the GUI WebView.
+  Future<ChaoxingSpace> learningSpace() async {
+    final session = await _sessions.getSession();
+    final space = session.space;
+    if (!session.isAlive || space == null) {
+      throw ChaoxingPageException('未取得可用的学习空间菜单');
+    }
+    return space;
+  }
+
+  /// Read the inbox and its red-dot status without opening the WebView or
+  /// changing read state. Both requests use the same account session.
+  Future<({List<ChaoxingNotice> notices, bool? hasNew})> learningSpaceInbox() =>
+      _readWithChallengeAccounting((session) async {
+        final notices = await _notice.list(session);
+        final hasNew = await _notice.hasNew(session);
+        return (notices: notices, hasNew: hasNew);
+      });
+
+  /// Read the current course list without scanning homework or updating the snapshot.
+  Future<List<ChaoxingCourse>> learningSpaceCourses() =>
+      _readWithChallengeAccounting(_mooc.courses);
 
   /// 丢弃内存会话（退出登录 / 手动「重新登录」时调）。
   void invalidateSession() => _sessions.invalidate();

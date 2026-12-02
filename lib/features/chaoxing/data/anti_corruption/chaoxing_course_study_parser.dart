@@ -113,12 +113,21 @@ class ChaoxingStudyCard {
       series.isNotEmpty;
 }
 
+/// 统计端点没有返回可用数据时，对 GUI 和 CLI 使用同一个缺项标识。
+class ChaoxingUnavailableStudyCard {
+  const ChaoxingUnavailableStudyCard(this.id, this.title);
+
+  final String id;
+  final String title;
+}
+
 /// 一门课的**学习记录**视图。
 class ChaoxingCourseStudy {
   const ChaoxingCourseStudy({
     this.courseId = '',
     this.headerText = '',
     this.cards = const [],
+    this.unavailableCards = const [],
     this.remindText = '',
     this.requests = 0,
   });
@@ -130,6 +139,8 @@ class ChaoxingCourseStudy {
 
   /// 统计卡（页面顺序）。
   final List<ChaoxingStudyCard> cards;
+
+  final List<ChaoxingUnavailableStudyCard> unavailableCards;
 
   /// 页面上「智能提醒」那段话（形如「章节任务点完成进度稍显滞后，低于班级 N% 的同学…」）。
   final String remindText;
@@ -316,20 +327,26 @@ ChaoxingStudyCard? chaoxingStudyCardFromJson(
 /// {"status":true,"data":{"counts":[2,…7 项],"dates":["10-17",…7 项]}}
 /// ```
 /// 所以这张卡同时出两个指标（本周合计 / 今日）与一条**序列**（界面画小柱状图）。
-ChaoxingStudyCard? chaoxingStudyWeekPvCard(Object? json) {
+ChaoxingStudyCard? chaoxingStudyWeekPvCard(
+  Object? json, {
+  String title = '在线学习',
+}) {
   final map = _dataMapOf(json);
   if (map == null) return null;
-  final counts = [
-    for (final v in (map['counts'] as List? ?? const []))
-      if (v is num) v.toInt(),
-  ];
-  if (counts.isEmpty) return null;
-  final labels = [
-    for (final v in (map['dates'] as List? ?? const [])) '$v',
-  ];
+  final rawCounts = map['counts'];
+  if (rawCounts is! List || rawCounts.isEmpty ||
+      rawCounts.any((v) => v is! num || !v.isFinite)) {
+    return null;
+  }
+  final counts = [for (final v in rawCounts.cast<num>()) v.toInt()];
+  final rawLabels = map['dates'];
+  final labels = rawLabels is List && rawLabels.length == counts.length &&
+          rawLabels.every((v) => v is String && v.trim().isNotEmpty)
+      ? List<String>.from(rawLabels)
+      : const <String>[];
   final total = counts.fold<int>(0, (a, b) => a + b);
   return ChaoxingStudyCard(
-    title: '在线学习',
+    title: title,
     detailText: '详情',
     metrics: [
       ChaoxingStudyMetric(value: '$total', unit: '次', label: '本周访问'),
@@ -342,12 +359,15 @@ ChaoxingStudyCard? chaoxingStudyWeekPvCard(Object? json) {
   );
 }
 
-/// 取 `data` 子对象（没有就退回顶层）；不是 Map 返回 null。
+/// 区分带元数据的响应信封和真实的扁平指标，失败信息不能成为卡片。
 Map<String, dynamic>? _dataMapOf(Object? json) {
   if (json is! Map) return null;
   final map = json.map((k, v) => MapEntry('$k', v));
-  final data = map['data'];
-  if (data is Map) return data.map((k, v) => MapEntry('$k', v));
+  if (map['status'] == false) return null;
+  if (map.containsKey('data') || map['status'] is bool) {
+    final data = map['data'];
+    return data is Map ? data.map((k, v) => MapEntry('$k', v)) : null;
+  }
   return map;
 }
 

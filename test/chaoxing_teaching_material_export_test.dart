@@ -7,6 +7,66 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course_progress.dart';
 
 void main() {
+  test('counts only a complete reader without downloading or building PDF', () async {
+    for (final complete in [true, false]) {
+      final browser = _FakeBrowser({
+        'pageCount': 2,
+        'pages': [
+          {'number': 2, 'url': 'https://mooc1.chaoxing.com/pages/2.png'},
+          if (complete) {'number': 1, 'url': 'https://mooc1.chaoxing.com/pages/1.png'},
+        ],
+      });
+      final exporter = ChaoxingTeachingMaterialExporter(
+        browserFactory: _FakeBrowserFactory(browser, (_) {}),
+        downloadPage: (_, _, _) async => fail('page count must not download images'),
+        buildPdf: (_) async => fail('page count must not build a PDF'),
+      );
+      final count = exporter.pageCount(
+        tgc: 'synthetic-ticket',
+        course: const ChaoxingCourse(courseId: 'c', classId: 'k', cpi: 'i', name: '示例课程'),
+        progress: const ChaoxingCourseProgress(enc: 'synthetic-enc'),
+        section: const ChaoxingChapterSection(knowledgeId: 'demo-section'),
+      );
+      if (complete) {
+        expect(await count, 2);
+      } else {
+        await expectLater(count, throwsFormatException);
+      }
+      expect(browser.closed, isTrue);
+    }
+  });
+
+  test('loads ordered preview images with the embedded reader path', () async {
+    final browser = _FakeBrowser({
+      'pageCount': 2,
+      'pages': [
+        {'number': 2, 'url': 'https://mooc1.chaoxing.com/pages/2.png'},
+        {'number': 1, 'url': 'https://mooc1.chaoxing.com/pages/1.png'},
+      ],
+    });
+    final exporter = ChaoxingTeachingMaterialExporter(
+      browserFactory: _FakeBrowserFactory(browser, (_) {}),
+      useEmbeddedStudyPath: true,
+      downloadPage: (_, referer, number) async {
+        expect(Uri.parse(referer).path, '/mycourse/studentstudy');
+        expect(browser.navigated!.queryParameters['refer'], referer);
+        return ChaoxingAttachmentFile(
+          fileName: 'page.png', mimeType: 'image/png',
+          bytes: Uint8List.fromList([number]),
+        );
+      },
+      buildPdf: (_) async => fail('preview must not build a PDF'),
+    );
+    final images = await exporter.loadImages(
+      tgc: 'synthetic-ticket',
+      course: const ChaoxingCourse(courseId: 'c', classId: 'k', cpi: 'i', name: '示例课程'),
+      progress: const ChaoxingCourseProgress(enc: 'synthetic-enc'),
+      section: const ChaoxingChapterSection(knowledgeId: 'demo-section'),
+    );
+    expect(images.map((image) => image.single), [1, 2]);
+    expect(browser.closed, isTrue);
+  });
+
   test('downloads only the requested page after validating the reader sequence', () async {
     final browser = _FakeBrowser({
       'pageCount': 2,

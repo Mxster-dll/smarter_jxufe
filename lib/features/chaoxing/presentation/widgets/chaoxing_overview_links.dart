@@ -4,49 +4,46 @@ library;
 import 'package:flutter/material.dart';
 import 'package:smarter_jxufe/design/breakpoints.dart';
 import 'package:smarter_jxufe/design/fluent/fluent.dart';
-import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_query.dart';
 
 class ChaoxingOverviewLinks extends StatelessWidget {
   const ChaoxingOverviewLinks({
     super.key,
-    required this.snapshot,
-    required this.now,
+    required this.today,
     required this.onSelected,
   });
 
-  final ChaoxingSnapshot snapshot;
-  final DateTime now;
+  final ChaoxingToday today;
   final ValueChanged<int> onSelected;
 
   @override
   Widget build(BuildContext context) {
     final p = fluent(context);
-    final openSigns = snapshot.openSignsAt(now).length;
     final entries = [
       (
         label: '待做',
-        value: '${snapshot.todoCount}',
+        value: '${today.todoCount}',
         icon: Icons.assignment_outlined,
         key: 'chaoxingTodoCount',
         tab: 1,
       ),
       (
         label: '未读',
-        value: snapshot.noticesAvailable ? '${snapshot.unreadNoticeCount}' : '—',
+        value: today.noticesAvailable ? '${today.cachedUnreadNoticeCount}' : '—',
         icon: Icons.notifications_none,
         key: 'chaoxingUnreadCount',
         tab: 2,
       ),
       (
         label: '进行中',
-        value: '$openSigns',
+        value: '${today.openSignCount}',
         icon: Icons.how_to_reg_outlined,
         key: 'chaoxingSignCount',
         tab: 3,
       ),
       (
         label: '课程',
-        value: '${snapshot.courses.length}',
+        value: '${today.courseCount}',
         icon: Icons.menu_book_outlined,
         key: 'chaoxingCourseCount',
         tab: 4,
@@ -96,9 +93,9 @@ class ChaoxingOverviewLinks extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('共 ${snapshot.signs.length} 条 · 到课程查看',
+                            Text('共 ${today.signCount} 条 · 到课程查看',
                               style: FluentType.caption.copyWith(color: p.textSecondary)),
-                            Text('已确认未签 ${snapshot.absentSignCount}',
+                            Text('已确认未签 ${today.absentSignCount}',
                               key: const Key('chaoxingAbsentSignCount'),
                               style: FluentType.caption.copyWith(color: p.textSecondary)),
                           ],

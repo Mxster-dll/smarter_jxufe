@@ -24,6 +24,7 @@ import 'package:dio/dio.dart';
 import 'package:smarter_jxufe/core/network/cas_walk.dart';
 import 'package:smarter_jxufe/core/network/trace_text.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_notice_parser.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_space_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_cookie_jar.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_endpoints.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_http_client.dart';
@@ -106,9 +107,20 @@ class ChaoxingAuthRemoteDataSource {
         }
 
         // ④ 学习空间：链路走完，这一页里带着收件箱 token（省掉一次请求）。
+        final body = step.bodyText ?? '';
+        final response = step.response;
+        final landing = Uri.parse(step.url);
+        final space = Uri.parse(ChaoxingEndpoints.spaceBase);
         final session = ChaoxingSession(
           jar: jar,
-          noticeToken: chaoxingNoticeToken(step.bodyText ?? ''),
+          noticeToken: chaoxingNoticeToken(body),
+          space: response != null && response.statusCode == 200 &&
+                  landing.origin == space.origin &&
+                  landing.path == space.path &&
+                  !ChaoxingHttpClient.isChallengePage(response, body) &&
+                  !ChaoxingHttpClient.looksLikeLoginPage(body)
+              ? parseChaoxingSpace(body)
+              : null,
         );
         if (!session.isAlive) {
           throw ChaoxingSessionException(

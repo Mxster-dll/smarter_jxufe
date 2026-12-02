@@ -6,18 +6,16 @@ import 'package:smarter_jxufe/core/network/cas_browser_session.dart';
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/core/web/in_app_web_screen.dart';
 import 'package:smarter_jxufe/core/web/web_session.dart';
-import 'package:smarter_jxufe/features/auth/data/providers/auth_repository_for_account_provider.dart';
 import 'package:smarter_jxufe/design/fluent/fluent.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
-import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_endpoints.dart';
-import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_session.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_teaching_material_export.dart';
 import 'package:smarter_jxufe/core/platform/file_share.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/widgets/detail_layout.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_teaching_material_preview_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course_progress.dart';
-import 'package:smarter_jxufe/features/chaoxing/data/teaching_material_pages.dart';
 import 'package:smarter_jxufe/features/materials/data/images_to_pdf.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 class ChaoxingCourseChapters extends ConsumerWidget {
   const ChaoxingCourseChapters({super.key, required this.course});
@@ -190,7 +188,7 @@ class ChaoxingCourseChapters extends ConsumerWidget {
                       '${s.pendingPoints} 个待完成',
                       style: FluentType.caption.copyWith(color: p.cautionDeep),
                     ),
-                   if (s.canOpen)
+                   if (data.canOpenSection(course, s))
                      IconButton(
                        key: ValueKey('chaoxingOpenTaskPoint:${s.knowledgeId}'),
                        tooltip: '查看任务点',
@@ -207,7 +205,7 @@ class ChaoxingCourseChapters extends ConsumerWidget {
 
   Future<void> _openTaskPoint(BuildContext context, WidgetRef ref,
       ChaoxingCourseProgress data, ChaoxingChapterSection section) async {
-    if (!section.canOpen || data.enc.isEmpty) {
+    if (!data.canOpenSection(course, section)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('这个任务点缺少可靠查看地址')),
       );
@@ -217,12 +215,19 @@ class ChaoxingCourseChapters extends ConsumerWidget {
       (item) => item.sections.contains(section),
       orElse: () => data.chapters.first,
     );
+    final account = ref.read(currentAccountProvider);
+    final buildWebView = ref.read(webViewScreenBuilderProvider);
     await Navigator.of(context).push<void>(MaterialPageRoute(
-      builder: (_) => ChaoxingTeachingMaterialPreviewScreen(
+      builder: (previewContext) => ChaoxingTeachingMaterialPreviewScreen(
         courseName: course.displayName,
         chapter: chapter,
         section: section,
-        onLoadPages: () => _loadTaskPointPages(context, ref, data, section),
+        onLoadPages: () => AppKernel.instance.loadChaoxingTeachingMaterialImages(
+          account: account, course: course, progress: data, section: section,
+          embeddedBrowser: _EmbeddedTeachingMaterialBrowserFactory(
+            previewContext, buildWebView, section.name,
+          ),
+        ),
         onExportPdf: (pages) => _exportTeachingMaterial(
           context,
           pages: pages,
@@ -230,82 +235,6 @@ class ChaoxingCourseChapters extends ConsumerWidget {
         ),
       ),
     ));
-  }
-
-  Future<List<Uint8List>> _loadTaskPointPages(BuildContext context, WidgetRef ref,
-      ChaoxingCourseProgress data, ChaoxingChapterSection section) async {
-      final account = ref.read(currentAccountProvider);
-      final auth = await ref.read(
-        authRepositoryForAccountProvider(account).future,
-      );
-      final result = await auth.ensureTgcFor(ChaoxingEndpoints.casServiceUrl);
-      final tgc = result.fold(
-        (failure) => throw ChaoxingPageException('统一认证登录态不可用：${failure.message}'),
-        (value) => value,
-      );
-      final target = Uri.https(ChaoxingEndpoints.moocHost,
-          ChaoxingEndpoints.moocStudentStudyPath, {
-        'chapterId': section.knowledgeId,
-        'courseId': course.courseId,
-        'clazzid': course.classId,
-        'cpi': course.cpi,
-        'enc': data.enc,
-        'mooc2': '1',
-        'hidetype': '0',
-        'fanyaVersion': '0',
-      });
-      final transfer = Uri.https(ChaoxingEndpoints.moocHost,
-          ChaoxingEndpoints.moocTransferPath, {
-        'moocId': course.courseId,
-        'clazzid': course.classId,
-        'linkTime': '${DateTime.now().millisecondsSinceEpoch}',
-        'ut': 's',
-        'refer': target.toString(),
-      });
-      if (!context.mounted) throw StateError('课件预览已关闭');
-      final request = EmbeddedWebRequest(
-        title: section.name,
-        url: transfer.toString(),
-        cookies: [casTgcCookie(tgc)],
-        captureTeachingMaterialPages: true,
-      );
-      // The WebView is only a background collector. Keep the native slide
-      // preview visible while it loads, then remove this transparent route
-      // when the probe has been collected.
-      final probe = await Navigator.of(context).push<Object?>(
-        PageRouteBuilder<Object?>(
-          opaque: false,
-          barrierColor: Colors.transparent,
-          transitionDuration: Duration.zero,
-          reverseTransitionDuration: Duration.zero,
-          pageBuilder: (_, _, _) =>
-              ref.read(webViewScreenBuilderProvider)(request),
-        ),
-      );
-      if (probe == null) {
-        throw const FormatException('学习通没有返回课件页面，可能是页面加载失败');
-      }
-      if (probe is Map) {
-        final details = probe['captureDiagnostic'];
-        if (details is String) {
-          throw FormatException('未识别到课件页面（$details）');
-        }
-      }
-      final pages = parseTeachingMaterialProbe(probe);
-      final repository = await ref.read(chaoxingRepositoryProvider.future);
-      final imageBytes = <Uint8List>[];
-      for (final page in pages) {
-        final file = await repository.downloadTeachingMaterialPage(
-          url: page.url.toString(),
-          referer: target.toString(),
-          pageNumber: page.number,
-        );
-        if (!file.isImage) {
-          throw FormatException('第 ${page.number} 页没有下载到图片');
-        }
-        imageBytes.add(file.bytes);
-      }
-      return imageBytes;
   }
 
   Future<void> _exportTeachingMaterial(
@@ -336,4 +265,62 @@ class ChaoxingCourseChapters extends ConsumerWidget {
       );
     }
   }
+}
+
+class _EmbeddedTeachingMaterialBrowserFactory
+    implements ChaoxingTeachingMaterialBrowserFactory {
+  _EmbeddedTeachingMaterialBrowserFactory(this.context, this.buildWebView, this.title);
+
+  final BuildContext context;
+  final WebViewScreenBuilder buildWebView;
+  final String title;
+
+  @override
+  Future<ChaoxingTeachingMaterialBrowser> launch({required String tgc}) async =>
+      _EmbeddedTeachingMaterialBrowser(context, buildWebView, title, tgc);
+}
+
+class _EmbeddedTeachingMaterialBrowser implements ChaoxingTeachingMaterialBrowser {
+  _EmbeddedTeachingMaterialBrowser(this._context, this._buildWebView, this._title, this._tgc);
+
+  final BuildContext _context;
+  final WebViewScreenBuilder _buildWebView;
+  final String _title;
+  final String _tgc;
+  Object? _probe;
+
+  @override
+  Future<void> navigate(Uri url) async {
+    if (!_context.mounted) throw StateError('课件预览已关闭');
+    final request = EmbeddedWebRequest(
+      title: _title,
+      url: url.toString(),
+      cookies: [casTgcCookie(_tgc)],
+      captureTeachingMaterialPages: true,
+    );
+    // Keep the native preview visible while WebView collects the page probe.
+    _probe = await Navigator.of(_context).push<Object?>(PageRouteBuilder<Object?>(
+      opaque: false,
+      barrierColor: Colors.transparent,
+      transitionDuration: Duration.zero,
+      reverseTransitionDuration: Duration.zero,
+      pageBuilder: (_, _, _) => _buildWebView(request),
+    ));
+  }
+
+  @override
+  Future<Object?> capturePages() async {
+    final probe = _probe;
+    if (probe == null) {
+      throw const FormatException('学习通没有返回课件页面，可能是页面加载失败');
+    }
+    if (probe is Map && probe['captureDiagnostic'] is String) {
+      throw FormatException('未识别到课件页面（${probe['captureDiagnostic']}）');
+    }
+    return probe;
+  }
+
+  // The collector route has already popped when navigate completes.
+  @override
+  Future<void> close() async {}
 }

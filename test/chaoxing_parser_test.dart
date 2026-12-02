@@ -188,9 +188,10 @@ void main() {
     test('未读数接口的 msg 是布尔，不是条数', () {
       expect(chaoxingNoticeHasNew({'status': true, 'msg': false}), isFalse);
       expect(chaoxingNoticeHasNew({'status': true, 'msg': true}), isTrue);
-      expect(chaoxingNoticeHasNew({'status': true, 'msg': 0}), isFalse);
-      expect(chaoxingNoticeHasNew(null), isFalse);
-      expect(chaoxingNoticeHasNew('oops'), isFalse);
+      expect(chaoxingNoticeHasNew({'status': true, 'msg': 0}), isNull);
+      expect(chaoxingNoticeHasNew({'status': false, 'msg': true}), isNull);
+      expect(chaoxingNoticeHasNew(null), isNull);
+      expect(chaoxingNoticeHasNew('oops'), isNull);
     });
 
     test('脏 JSON 不抛（整条丢，不整表失败）', () {

@@ -41,6 +41,8 @@
 /// 学习记录页的统计XHR需使用HTML中contextPath、pEnc和实际页面Referer。
 library;
 
+import 'chaoxing_course.dart';
+
 /// 一个**任务点小节**（章下的一节）。
 class ChaoxingChapterSection {
   const ChaoxingChapterSection({
@@ -129,6 +131,11 @@ class ChaoxingCourseProgress {
   final List<ChaoxingChapter> chapters;
 
   final String enc;
+
+  /// Whether the reader has the course and section information needed to open.
+  bool canOpenSection(ChaoxingCourse course, ChaoxingChapterSection section) =>
+      course.courseId.isNotEmpty && course.classId.isNotEmpty &&
+      course.cpi.isNotEmpty && enc.isNotEmpty && section.canOpen;
 
   int get chapterCount => chapters.length;
 

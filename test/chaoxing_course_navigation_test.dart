@@ -182,13 +182,19 @@ void main() {
     expect(controller.refreshes, 0, reason: '讨论说明和课程分类导航不能暗发扫描或写操作');
   });
 
-  testWidgets('课程学习记录分类将真实统计卡数值渲染到页面', (tester) async {
+  testWidgets('课程学习记录保留真实零值并单独说明缺项', (tester) async {
     final reads = _Reads()
-      ..studyData = const ChaoxingCourseStudy(cards: [
-        ChaoxingStudyCard(title: '章节任务点', metrics: [
-          ChaoxingStudyMetric(value: '7', unit: '个', label: '已完成任务点'),
-        ]),
-      ]);
+      ..studyData = const ChaoxingCourseStudy(
+        cards: [
+          ChaoxingStudyCard(title: '章节任务点', metrics: [
+            ChaoxingStudyMetric(value: '0', unit: '个', label: '已完成任务点'),
+          ]),
+        ],
+        unavailableCards: [
+          ChaoxingUnavailableStudyCard('online-study', '在线学习'),
+          ChaoxingUnavailableStudyCard('course-points', '课程积分'),
+        ],
+      );
     final controller = _controller();
     await _mount(tester, controller, reads);
     await tester.tap(_mainRow);
@@ -197,8 +203,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(reads.study, 1);
     expect(find.text('章节任务点'), findsOneWidget);
-    expect(find.text('7 个'), findsOneWidget);
+    expect(find.text('0 个'), findsOneWidget);
     expect(find.text('已完成任务点'), findsOneWidget);
+    expect(find.text('部分统计没取到'), findsOneWidget);
+    expect(find.text('在线学习、课程积分'), findsOneWidget);
     expect(find.text('学习记录页里没有可解析的统计卡。'), findsNothing);
     expect(tester.takeException(), isNull);
   });

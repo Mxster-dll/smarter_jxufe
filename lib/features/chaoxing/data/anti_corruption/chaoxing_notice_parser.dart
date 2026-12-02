@@ -36,9 +36,14 @@ String? chaoxingNoticeToken(String html) {
 ///
 /// 容错：非 Map / 缺 `notices.list` / 单条不是 Map → 一律跳过，不抛。
 /// 顺序 = 服务端给的顺序（实测为倒序，最新在前）。
-List<ChaoxingNotice> parseChaoxingNotices(Object? json) {
+List<ChaoxingNotice> parseChaoxingNotices(Object? json) =>
+    tryParseChaoxingNotices(json) ?? const [];
+
+/// Distinguishes a valid empty inbox from an unusable response.
+List<ChaoxingNotice>? tryParseChaoxingNotices(Object? json) {
+  if (json is Map && json['status'] == false) return null;
   final list = _noticeList(json);
-  if (list == null) return const [];
+  if (list == null) return null;
   final out = <ChaoxingNotice>[];
   for (final raw in list) {
     if (raw is! Map) continue;
@@ -47,7 +52,7 @@ List<ChaoxingNotice> parseChaoxingNotices(Object? json) {
     if (notice.title.isEmpty && notice.content.isEmpty) continue;
     out.add(notice);
   }
-  return out;
+  return list.isNotEmpty && out.isEmpty ? null : out;
 }
 
 /// 单条通知（`getNoticeList` 里的一项）。
@@ -108,9 +113,10 @@ List<ChaoxingNoticeAttachment> chaoxingNoticeAttachments(Object? raw) {
 /// ⚠ `msg` 是布尔不是数字 —— 实测本账号（有 20 条通知）也是 `false`，
 /// 所以它表达的是**红点**（有未看过的新通知），不是「未读条数」。
 /// 别把它当计数显示。
-bool chaoxingNoticeHasNew(Object? json) {
-  if (json is! Map) return false;
-  return _bool(json['msg']);
+bool? chaoxingNoticeHasNew(Object? json) {
+  if (json is! Map || json['status'] != true) return null;
+  final value = json['msg'];
+  return value is bool ? value : null;
 }
 
 /// 通知数组的位置（`{"notices":{"list":[…]}}`）；认不出返回 null。

@@ -48,6 +48,14 @@ class ChaoxingCourseStudyView extends ConsumerWidget {
           if (i > 0) const SizedBox(height: FluentSpacing.md),
           _studyCard(context, data.cards[i]),
         ],
+        if (data.unavailableCards.isNotEmpty) ...[
+          const SizedBox(height: FluentSpacing.md),
+          FluentInfoBar(
+            severity: FluentInfoSeverity.warning,
+            title: '部分统计没取到',
+            message: data.unavailableCards.map((card) => card.title).join('、'),
+          ),
+        ],
         const SizedBox(height: FluentSpacing.sm),
         Text(
           '统计已从学习通读取，页面上的空占位不作为数据。'

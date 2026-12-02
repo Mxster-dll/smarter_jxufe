@@ -130,16 +130,4 @@ class ChaoxingNoticeAttachmentRow extends StatelessWidget {
       ),
     );
   }
-
 }
-
-  /// 收件范围人话（原页面把它放在「收件人」那一栏）。
-  String chaoxingNoticeRecipientText(ChaoxingNotice notice) {
-    final parts = <String>[
-      if (notice.recipientNames.isNotEmpty) notice.recipientNames.join('、'),
-      if (notice.recipientClasses.isNotEmpty) notice.recipientClasses.join('、'),
-      if (notice.receiverCount > 0)
-        '已读 ${notice.readCount}/${notice.receiverCount}',
-    ];
-    return parts.join(' · ');
-  }
