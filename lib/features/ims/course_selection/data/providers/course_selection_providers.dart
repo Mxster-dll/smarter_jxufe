@@ -84,7 +84,7 @@ final selectionQuotaProvider =
 ///
 /// ⚠️ 原页面 `wsxk.zx.html` 里这一项的**最终选项**不是这个下拉，而是
 /// `getWsxkTimeRange` 返回的 `kcfw`/`kcfwmc`（页面 `$("kcfw").length=0` 后重建）
-/// → 界面层优先用 `SelectionSession.scopeCodes/scopeNames`，取不到才回退到这里。
+/// → 界面层优先用 `SelectionSession.scopeOptions`，取不到才回退到这里。
 final selectionScopeOptionsProvider =
     FutureProvider.family<List<CourseScope>, SelectionChannel>((
       ref,

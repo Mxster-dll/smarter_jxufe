@@ -201,25 +201,15 @@ class CreditOverviewCards extends StatelessWidget {
                 '${progress.satisfiedElectives.length} 项已满足'
           : '教务未返回选修学分要求',
       footer: _ProgressFooter(
-        ratio: progress.electiveRequired <= 0
-            ? 0
-            : progress.electiveCounted / progress.electiveRequired,
-        inProgressRatio: progress.electiveRequired <= 0
-            ? 0
-            : progress.electives.fold<double>(
-                    0,
-                    (s, e) => s + e.inProgressCounted,
-                  ) /
-                  progress.electiveRequired,
+        ratio: progress.electiveRatio,
+        inProgressRatio: progress.electiveInProgressRatio,
         inProgressText:
-            progress.electives.any((e) => e.inProgress > 0)
-            ? '另有 ${creditText(progress.electives.fold<double>(0, (s, e) => s + e.inProgress))} 学分已选未考'
+            progress.electiveInProgress > 0
+            ? '另有 ${creditText(progress.electiveInProgress)} 学分已选未考'
             : null,
-        tone: progress.hasElectives && progress.electiveRemaining <= 0
-            ? fluent(context).success
-            : null,
+        tone: progress.electivesSatisfied ? fluent(context).success : null,
         text: progress.hasElectives
-            ? (progress.electiveRemaining <= 0
+            ? (progress.electivesSatisfied
                   ? '选修要求已全部满足'
                   : creditGapText(progress.electiveRemaining))
             : '需要教务会话',

@@ -583,6 +583,19 @@ class GraduationCreditProgress {
   List<CreditProgressItem> get satisfiedElectives =>
       [for (final e in electives) if (e.satisfied) e];
 
+  bool get electivesSatisfied => hasElectives && electiveRemaining <= 0;
+
+  double get electiveRatio =>
+      electiveRequired <= 0 ? 0 : electiveCounted / electiveRequired;
+
+  double get electiveInProgress =>
+      electives.fold(0.0, (sum, e) => sum + e.inProgress);
+
+  double get electiveInProgressRatio => electiveRequired <= 0
+      ? 0
+      : electives.fold(0.0, (sum, e) => sum + e.inProgressCounted) /
+          electiveRequired;
+
   /// 必修 + 选修「还差」合计。
   double get totalRemaining => compulsory.remaining + electiveRemaining;
 
@@ -593,9 +606,7 @@ class GraduationCreditProgress {
   ///
   /// ⚠ 它**不冲抵** [grandRemaining] —— 在修不等于拿到手，界面单独标一条。
   double get inProgressTotal =>
-      compulsory.inProgress +
-      practice.inProgress +
-      electives.fold(0.0, (s, e) => s + e.inProgress);
+      compulsory.inProgress + practice.inProgress + electiveInProgress;
 
   /// 未归类课程的学分之和。
   double get unmatchedCredits =>

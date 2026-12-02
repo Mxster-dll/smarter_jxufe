@@ -127,6 +127,20 @@ class SelectionSession {
       .where((e) => e.isNotEmpty)
       .toList(growable: false);
 
+  /// 两列按原始下标配对；空名称只能回退到同位置的代码，不能让后续名称错位。
+  List<CourseScope> get scopeOptions {
+    final codes = kcfw.split(',').map((e) => e.trim()).toList();
+    final names = kcfwmc.split(',').map((e) => e.trim()).toList();
+    return [
+      for (var i = 0; i < codes.length; i++)
+        if (codes[i].isNotEmpty)
+          CourseScope(
+            code: codes[i],
+            name: i < names.length && names[i].isNotEmpty ? names[i] : codes[i],
+          ),
+    ];
+  }
+
   /// 时间区段文案，如「2026-09-14 09:00 → 2026-09-16 17:00」。
   String get windowLabel =>
       (qssj.isEmpty || jssj.isEmpty) ? '' : '$qssj → $jssj';
@@ -234,6 +248,21 @@ class SelectionQuota {
 
   /// 费用说明原文（如「课程学分费用预算总额：1530.0元」）。
   final String feeText;
+
+  /// 选课状态卡口径。「应修」来自培养方案，不能当成选课结果页的学分上限。
+  ({double selectedCredits, double? requiredCredits, double? progress})?
+  get creditSummary {
+    if (usedCredits == null && totalCredits == null) return null;
+    final selected = usedCredits ?? 0.0;
+    final required = specifiedCredits ?? totalCredits;
+    return (
+      selectedCredits: selected,
+      requiredCredits: required,
+      progress: required == null || required <= 0
+          ? null
+          : (selected / required).clamp(0.0, 1.0),
+    );
+  }
 
   static const SelectionQuota empty = SelectionQuota();
 

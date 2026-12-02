@@ -307,8 +307,7 @@ void main() {
 
     test('课程范围用教务下发的 kcfw/kcfwmc（原页面最终形态），不是只靠 MsKcfw', () {
       final code = _code(_viewPath);
-      expect(code.contains('session.scopeCodes'), isTrue);
-      expect(code.contains('session.scopeNames'), isTrue);
+      expect(code.contains('session.scopeOptions'), isTrue);
     });
   });
 }

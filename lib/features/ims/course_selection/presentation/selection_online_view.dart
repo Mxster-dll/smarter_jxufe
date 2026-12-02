@@ -70,24 +70,6 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
     super.dispose();
   }
 
-  /// 课程范围选项：优先教务下发的 `kcfw`/`kcfwmc`（原页面最终的形态），
-  /// 取不到才回退 `MsKcfw` 下拉。
-  List<CourseScope> _scopes(
-    SelectionSession session,
-    List<CourseScope> fallback,
-  ) {
-    final codes = session.scopeCodes;
-    if (codes.isEmpty) return fallback;
-    final names = session.scopeNames;
-    return [
-      for (var i = 0; i < codes.length; i++)
-        CourseScope(
-          code: codes[i],
-          name: (i < names.length && names[i].isNotEmpty) ? names[i] : codes[i],
-        ),
-    ];
-  }
-
   bool _showsGradeMajor(String scope) =>
       !kSelectionScopesWithoutGradeMajor.contains(scope);
 
@@ -110,8 +92,10 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
     final channel = widget.channel;
     final sessionAsync = ref.watch(selectionSessionProvider(channel));
     final session = sessionAsync.valueOrNull ?? SelectionSession.unknown;
-    final scopesAsync = ref.watch(selectionScopeOptionsProvider(channel));
-    final scopes = _scopes(session, scopesAsync.valueOrNull ?? const []);
+    final sessionScopes = session.scopeOptions;
+    final scopes = sessionScopes.isNotEmpty
+        ? sessionScopes
+        : ref.watch(selectionScopeOptionsProvider(channel)).valueOrNull ?? const [];
     final scope = _scope ?? (scopes.isNotEmpty ? scopes.first.code : '');
     final effectiveScope = scope.isEmpty ? 'zxbnj' : scope;
     final gradeMajorOptions = _gradeMajorOptions(channel, effectiveScope);
@@ -256,6 +240,7 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
   ) {
     final scheme = Theme.of(context).colorScheme;
     final accent = fp(context).cardAccent;
+    final creditSummary = quota?.creditSummary;
     return AppCard(
       elevation: 0,
       shape: geCardShape(context),
@@ -305,9 +290,8 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
                 Icons.schedule_outlined,
                 '每日 ${session.dailyLabel}',
               ),
-            if (quota != null &&
-                (quota.usedCredits != null || quota.totalCredits != null))
-              _quotaRow(context, quota),
+            if (quota != null && creditSummary != null)
+              _quotaRow(context, quota, creditSummary),
             if (session.kcfwmc.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -365,16 +349,14 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
     );
   }
 
-  Widget _quotaRow(BuildContext context, SelectionQuota quota) {
+  Widget _quotaRow(
+    BuildContext context,
+    SelectionQuota quota,
+    ({double selectedCredits, double? requiredCredits, double? progress}) summary,
+  ) {
     final scheme = Theme.of(context).colorScheme;
-    final used = quota.usedCredits ?? 0;
-    // ⚠ `zxf` / `zdxf` 是教务的**指定学分**（培养方案应修），**不是**选课上限：
-    // 实测该生 zxf=25.5 而已选也是 25.5，但选课结果页写的「学分上限」是 26
-    //（可选 0.5）→ 这里绝不能写成「上限 25.5」（2026-09-14 订正）。
-    final limit = quota.specifiedCredits ?? quota.totalCredits;
-    final ratio = (limit == null || limit <= 0)
-        ? null
-        : (used / limit).clamp(0.0, 1.0);
+    final requiredCredits = summary.requiredCredits;
+    final ratio = summary.progress;
     return Padding(
       padding: const EdgeInsets.only(top: 10),
       child: Column(
@@ -383,7 +365,7 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
           Row(
             children: [
               Text(
-                '已选 ${geFmt(used)} 学分',
+                '已选 ${geFmt(summary.selectedCredits)} 学分',
                 style: const TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
@@ -395,9 +377,9 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
                   style: TextStyle(fontSize: 12.5, color: scheme.outline),
                 ),
               const Spacer(),
-              if (limit != null)
+              if (requiredCredits != null)
                 Text(
-                  '应修 ${geFmt(limit)}',
+                  '应修 ${geFmt(requiredCredits)}',
                   style: TextStyle(fontSize: 12, color: scheme.outline),
                 ),
             ],
