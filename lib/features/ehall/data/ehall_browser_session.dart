@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
+import 'package:smarter_jxufe/features/ehall/data/ehall_browser_navigation.dart';
 import 'package:smarter_jxufe/features/ehall/data/ehall_browser_reload.dart';
 import 'package:smarter_jxufe/features/ehall/data/ehall_endpoints.dart';
 
@@ -141,7 +142,9 @@ class _CdpEhallBrowserDriver implements EhallBrowserDriver {
   final _reload = EhallBrowserReload(
     isAllowedTarget: EhallBrowserSession.isAllowedTarget,
   );
-  Completer<void>? _pageLoadWaiter;
+  final _navigation = EhallBrowserNavigation(
+    isAllowedTarget: EhallBrowserSession.isAllowedTarget,
+  );
   int _nextId = 0;
   bool _closed = false;
   static Future<_CdpEhallBrowserDriver> launch({required String tgc}) async {
@@ -171,6 +174,7 @@ class _CdpEhallBrowserDriver implements EhallBrowserDriver {
         onError: driver._onSocketError,
       );
       await driver._command('Page.enable');
+      await driver._command('Page.setLifecycleEventsEnabled', {'enabled': true});
       await driver._command('Runtime.enable');
       await driver._command('Network.enable');
       final cookie = await driver._command('Network.setCookie', {
@@ -272,23 +276,9 @@ class _CdpEhallBrowserDriver implements EhallBrowserDriver {
   }
 
   @override
-  Future<String> navigate(String url) async {
+  Future<String> navigate(String url) {
     _ensureOpen();
-    final loadWaiter = Completer<void>();
-    _pageLoadWaiter = loadWaiter;
-    try {
-      final result = await _command('Page.navigate', {'url': url});
-      if (result['errorText'] case final String errorText
-          when errorText.isNotEmpty) {
-        throw StateError('页面导航失败。');
-      }
-      if (result['loaderId'] is String) {
-        await loadWaiter.future.timeout(const Duration(seconds: 30));
-      }
-    } finally {
-      if (identical(_pageLoadWaiter, loadWaiter)) _pageLoadWaiter = null;
-    }
-    return url;
+    return _navigation.run(url, _command);
   }
 
   @override
@@ -390,9 +380,8 @@ class _CdpEhallBrowserDriver implements EhallBrowserDriver {
       if (m['params'] case final Map params) _reload.onRequest(params);
       return;
     }
-    if (m['method'] == 'Page.loadEventFired') {
-      final waiter = _pageLoadWaiter;
-      if (waiter != null && !waiter.isCompleted) waiter.complete();
+    if (m['method'] == 'Page.lifecycleEvent') {
+      if (m['params'] case final Map params) _navigation.onLifecycleEvent(params);
       return;
     }
     if (m['id'] is! int) return;
@@ -409,6 +398,7 @@ class _CdpEhallBrowserDriver implements EhallBrowserDriver {
   void _onSocketDone() => _failPending(StateError('浏览器连接已关闭。'));
   void _onSocketError(Object error) => _failPending(error);
   void _failPending(Object e) {
+    _navigation.onDisconnect();
     for (final c in _pending.values) {
       if (!c.isCompleted) c.completeError(e);
     }
@@ -419,6 +409,7 @@ class _CdpEhallBrowserDriver implements EhallBrowserDriver {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
+    _navigation.onDisconnect();
     try {
       await _socket.close();
     } catch (_) {}

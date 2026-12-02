@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 
+import 'package:smarter_jxufe/core/constants/hive_box_names.dart';
 import 'package:smarter_jxufe/core/network/cas_browser_session.dart';
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/core/network/device_profile_repository.dart';
@@ -16,10 +17,10 @@ import 'package:smarter_jxufe/core/web/web_session.dart';
 import 'package:smarter_jxufe/features/auth/data/auth_repository.dart';
 import 'package:smarter_jxufe/features/auth/data/datasources/auth_local_datasource.dart';
 import 'package:smarter_jxufe/features/auth/data/datasources/auth_remote_datasource.dart';
-import 'package:smarter_jxufe/features/auth/data/providers/auth_repository_for_account_provider.dart';
 import 'package:smarter_jxufe/features/ehall/data/ehall_endpoints.dart';
 import 'package:smarter_jxufe/features/ehall/data/providers/ehall_session_provider.dart';
 import 'package:smarter_jxufe/features/ehall/presentation/ehall_screen.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 智慧江财（ehall）· 复用统一认证登录态的内嵌页守卫。
 ///
@@ -328,7 +329,7 @@ void main() {
       await pump(tester, [
         ...stubs(seen: <EmbeddedWebRequest>[], opened: opened),
         ehallWebSessionProvider.overrideWith(
-          (ref) => throw const EhallSessionException('统一认证登录态不可用：TGC 已过期'),
+          (ref) => throw KernelAuthError('统一认证登录态不可用：TGC 已过期'),
         ),
       ]);
       await tester.pumpAndSettle();
@@ -371,38 +372,38 @@ void main() {
 
   group('智慧江财的内嵌请求口径（2026-10-11 加 · §40.9）', () {
     late Directory tempDir;
-    late Box<String> box;
+    late AppKernel kernel;
     late AuthLocalDataSource local;
-    late _FakeAuthRemote remote;
 
     setUp(() async {
       tempDir = Directory.systemTemp.createTempSync('ehall_mobile_ua_test');
-      Hive.init(tempDir.path);
-      box = await Hive.openBox<String>('ehallMobileUaTest');
-      local = AuthLocalDataSource(box);
-      remote = _FakeAuthRemote();
+      kernel = await AppKernel.open(dataDir: tempDir.path);
+      local = AuthLocalDataSource(await kernel.box(authBoxName));
     });
 
     tearDown(() async {
-      await box.close();
-      await Hive.close();
+      await kernel.close();
       if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
     });
 
     test('请求声明了「按移动端浏览器标识」——门户与 CAS 是按 UA 分版的', () async {
       await local.saveTgc('A', 'tgc-alive');
-      final repo = AuthRepository(
-        localDataSource: local,
-        remoteDataSource: remote,
-        deviceProfileRepo: const DeviceProfileRepository(),
-        account: 'A',
+      final requests = <RequestOptions>[];
+      kernel.loginDio.interceptors.add(
+        InterceptorsWrapper(onRequest: (options, handler) {
+          requests.add(options);
+          handler.resolve(Response<dynamic>(
+            requestOptions: options,
+            statusCode: 302,
+            headers: Headers.fromMap({
+              'location': ['http://ehall.jxufe.edu.cn/callback?ticket=ST-example'],
+            }),
+          ));
+        }),
       );
       final container = ProviderContainer(
         overrides: [
           currentAccountProvider.overrideWith((ref) => 'A'),
-          authRepositoryForAccountProvider.overrideWith(
-            (ref, account) async => repo,
-          ),
         ],
       );
       addTearDown(container.dispose);
@@ -418,6 +419,10 @@ void main() {
       expect(request.url, ehallLoginEntryUrl);
       expect(request.cookies.single.name, 'TGC');
       expect(request.cookies.single.domain, kCasHost);
+      expect(request.cookies.single.value, 'tgc-alive');
+      expect(request.toString(), isNot(contains('tgc-alive')));
+      expect(requests.single.uri.toString(), ehallCasLoginUrl);
+      expect(requests.single.headers['Cookie'], 'TGC=tgc-alive; ');
     });
   });
 
@@ -438,7 +443,7 @@ void main() {
       final source = File(
         'lib/features/ehall/data/providers/ehall_session_provider.dart',
       ).readAsStringSync();
-      expect(source.contains('ensureTgcFor'), isTrue);
+      expect(source.contains('prepareEhallWebRequest'), isTrue);
       expect(source.contains('debugPrint'), isFalse);
       expect(source.contains('print('), isFalse);
     });
