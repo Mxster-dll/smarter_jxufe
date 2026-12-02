@@ -2,12 +2,13 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
-import 'package:smarter_jxufe/features/ims/auth/data/providers/ims_session_provider.dart';
 import 'package:smarter_jxufe/features/ims/teaching_plan/data/teaching_plan_repository.dart';
 import 'package:smarter_jxufe/features/ims/teaching_plan/domain/teaching_plan_report.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 final teachingPlanRepositoryProvider = Provider<TeachingPlanRepository>((ref) {
-  return TeachingPlanRepository(ref.watch(imsSessionProvider));
+  final account = ref.watch(currentAccountProvider);
+  return AppKernel.instance.teachingPlanRepositoryForAccount(account);
 });
 
 // Riverpod 刷新时保留旧值；账号必须进入缓存键，而不能只作为依赖。

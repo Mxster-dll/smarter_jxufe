@@ -130,16 +130,9 @@ class _AwardCatalogSheetState extends State<_AwardCatalogSheet> {
   Widget build(BuildContext context) {
     final accent = fp(context).competitionAward;
     final results = widget.catalog.search(_query);
-    // 跨版本搜索是按「类别 + 名称」去重的，但同名不同子项目可能撞上同一个
-    // `klass-serial` Key（Key 必须唯一）→ 渲染前按 Key 再去一次重。
-    final seen = <String>{};
     final groups = <CompetitionClass, List<CompetitionEntry>>{};
-    for (final klass in CompetitionClass.values) {
-      for (final e in results) {
-        if (e.klass != klass) continue;
-        if (!seen.add('${e.klass.name}-${e.serial}')) continue;
-        groups.putIfAbsent(klass, () => []).add(e);
-      }
+    for (final e in results) {
+      groups.putIfAbsent(e.klass, () => []).add(e);
     }
 
     return ConstrainedBox(
@@ -215,7 +208,7 @@ class _AwardCatalogSheetState extends State<_AwardCatalogSheet> {
                         for (final e in groups[klass]!)
                           ListTile(
                             key: Key(
-                              'awardCatalogEntry-${e.klass.name}-${e.serial}',
+                              'awardCatalogEntry-${e.klass.name}-${e.displayName}',
                             ),
                             dense: true,
                             contentPadding: EdgeInsets.zero,

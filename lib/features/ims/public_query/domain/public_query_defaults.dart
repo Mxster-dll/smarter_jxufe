@@ -14,10 +14,10 @@
 /// `nj=2026` 里没有——学院/专业/班级三项默认全靠它才对得上（见 §14）。
 ///
 /// ⚠ 班级列表**必须**用「与班级配套的校区」去取（`xqdm`）：校区不对 → 列表里没有这个班，
-/// 报告也会恒回「没有检索到记录」。跨校区纠正在界面层（要发请求）完成。
+/// 报告也会恒回「没有检索到记录」。跨校区纠正由共享账号默认值模块完成。
 library;
 
-import 'package:flutter/foundation.dart';
+import 'package:meta/meta.dart';
 import 'package:smarter_jxufe/domain/entities/classroom.dart';
 
 /// 名称归一化：剥掉开头的 `[码]` 前缀（与 `PublicQueryOption.displayName` 同口径）、
@@ -33,6 +33,16 @@ export 'package:smarter_jxufe/domain/entities/classroom.dart'
     show normalizePublicQueryName;
 
 import 'package:smarter_jxufe/features/ims/public_query/domain/public_query.dart';
+import 'package:smarter_jxufe/features/school_calendar/domain/teaching_week.dart';
+import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_semester.dart';
+
+/// 初选教学周不随报表学期切换；超出查询页可选周次时从第 1 周开始。
+int publicQueryDefaultWeek(DateTime now, List<WxSemesterArrangement> terms) {
+  final week = resolveTeachingWeek(now, terms: terms)?.week ?? 0;
+  return week >= 1 && week <= kPublicQueryWeeks ? week : 1;
+}
+
+const int kPublicQueryWeeks = 20;
 
 /// 账号侧输入（只取匹配要用的字段，别把整个 `StudentInfo` 灌进判定层）。
 @immutable
@@ -152,7 +162,7 @@ String publicQueryGradeOf(String enrollYear, int baseYear) {
   return '$baseYear';
 }
 
-/// 账号信息 + 各层选项列表 → 默认筛选（**纯函数**；发请求的部分在界面层）。
+/// 账号信息 + 各层选项列表 → 默认筛选（**纯函数**；候选读取在数据层）。
 ///
 /// [classes] 必须是**用已匹配到的 年级/校区/学院/专业** 取回来的班级列表
 /// （班级码与校区配套），否则匹配不到你的班。

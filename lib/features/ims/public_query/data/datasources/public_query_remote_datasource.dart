@@ -230,7 +230,15 @@ class PublicQueryRemoteDataSource {
       query: 'kblx=${request.kind.reportType}',
     );
     final html = decodeGbkBytes(response.data ?? const <int>[]);
-    if (jwSessionExpired(html)) throw StateError('凭证已失效，请重新登录！');
+    if (jwSessionExpired(html)) throw const JwSessionExpiredException();
+    final status = response.statusCode;
+    if (status != null && (status < 200 || status >= 300)) {
+      throw DioException.badResponse(
+        statusCode: status,
+        requestOptions: response.requestOptions,
+        response: response,
+      );
+    }
     return html;
   }
 }

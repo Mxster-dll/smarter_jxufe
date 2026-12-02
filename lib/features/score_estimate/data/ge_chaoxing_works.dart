@@ -16,9 +16,6 @@
 ///   多门命中时取「已评分作业最多」的那门，并合并**同学期**的多教学班。
 library;
 
-import 'package:flutter/foundation.dart';
-
-import '../../chaoxing/data/chaoxing_store.dart';
 import '../../chaoxing/domain/chaoxing_course.dart';
 import '../../chaoxing/domain/chaoxing_snapshot.dart';
 import '../../chaoxing/domain/chaoxing_work.dart';
@@ -177,15 +174,4 @@ GeChaoxingHomework? geChaoxingHomeworkFor(
     works: works,
     fetchedAt: snapshot.fetchedAt,
   );
-}
-
-/// 读学习通快照缓存（离线；任何异常 → null，不抛）。
-Future<ChaoxingSnapshot?> loadGeChaoxingSnapshot({String? account}) async {
-  try {
-    final store = await ChaoxingStore.open(account);
-    return await store.load();
-  } catch (e) {
-    debugPrint('[score_estimate] 读学习通作业缓存失败：$e');
-    return null;
-  }
 }

@@ -12,6 +12,14 @@
 /// 同一门课挂过又重修通过，仍然会出现在记录里。
 library;
 
+import 'package:smarter_jxufe/features/ims/grades/domain/grade.dart';
+
+bool isFailedGrade(Grade grade) {
+  final credit = double.tryParse(grade.credit.trim()) ?? 0;
+  final earned = double.tryParse(grade.earnedCredit.trim()) ?? 0;
+  return credit > 0 && earned <= 0;
+}
+
 /// 一条挂科记录。
 class FailedGrade {
   /// 课程代码（可能为空 —— 成绩表偶有缺码的行）。

@@ -61,7 +61,7 @@ class HomeGridMetrics {
   static const double compactCardHeight = 94;
 
   /// 宽屏最大列数（再宽也不铺更多列，避免磁贴被拉爆）。
-  static const int maxCols = 6;
+  static const int maxCols = kHomeGridMaxColumns;
 
   /// 按可用宽度算度量。
   static HomeGridMetrics of(double maxWidth) {

@@ -409,13 +409,13 @@ void main() {
       expect(hits, ['lib/features/score_estimate/domain/ge_chaoxing_sync.dart']);
     });
 
-    test('课程详情页在进页面时自动同步，且用领域层唯一入口', () {
+    test('课程详情页在进页面时自动同步，且用 AppKernel 共享入口', () {
       final src = read(
         'lib/features/score_estimate/presentation/course_detail_screen.dart',
       );
       expect(src.contains('await _syncChaoxingHomework();'), isTrue);
-      expect(src.contains('geApplyChaoxingHomework('), isTrue);
-      expect(src.contains('geChaoxingSnapshotProvider'), isTrue);
+      expect(src.contains('AppKernel.instance.scoreEstimateChaoxing(_account)'), isTrue);
+      expect(src.contains('geApplyChaoxingHomework('), isFalse);
       // 改分项 / 改课后立刻重对一次（否则用户得「退出再进」才生效）：3 个调用点。
       final hooks = RegExp(r'_resyncChaoxing\(\);').allMatches(src).length;
       expect(hooks, greaterThanOrEqualTo(3), reason: '加/改分项、改名各一处');

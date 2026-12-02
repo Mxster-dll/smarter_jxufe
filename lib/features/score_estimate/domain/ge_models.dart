@@ -23,6 +23,12 @@ import 'ge_memo.dart';
 /// 分项计分方式。
 enum GePartMode { up, down, score }
 
+const gePartMaxCount = 1 << 30;
+
+/// 负计数从总次数开始扣减，正计数从零累加。
+int gePartInitialCount(GePartMode mode, int target) =>
+    mode == GePartMode.down ? target : 0;
+
 /// 计分方式中文标签。
 String gePartModeLabel(GePartMode mode) => switch (mode) {
   GePartMode.up => '正计数',
@@ -107,7 +113,7 @@ class GePart {
       name: json['name'] as String? ?? '',
       mode: GePartMode.values.asNameMap()[json['mode']] ?? GePartMode.up,
       target: target < 1 ? 1 : target,
-      current: ((json['current'] as num?)?.toInt() ?? 0).clamp(0, 1 << 30),
+      current: ((json['current'] as num?)?.toInt() ?? 0).clamp(0, gePartMaxCount),
       // 旧数据无 score 字段 → 0（不影响计数型分项）。
       score: ((json['score'] as num?)?.toDouble() ?? 0).clamp(0.0, 1e6),
       cap: ((json['cap'] as num?)?.toDouble() ?? 0).clamp(0.0, 1e6),
@@ -138,6 +144,16 @@ class GePart {
     note: note ?? this.note,
     source: source ?? this.source,
   );
+
+  /// 调整完成数（正计数）或剩余数（负计数）；不用于直接分数。
+  GePart bumpCount(int delta) {
+    final limit = switch (mode) {
+      GePartMode.up => gePartMaxCount,
+      GePartMode.down => target,
+      GePartMode.score => throw StateError('直接分数分项不能增减次数。'),
+    };
+    return copyWith(current: (current + delta).clamp(0, limit));
+  }
 }
 
 /// 一门可独立估算的课程。

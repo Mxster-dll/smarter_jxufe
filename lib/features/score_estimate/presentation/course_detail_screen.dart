@@ -8,7 +8,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
+import '../../../core/errors/app_exception.dart';
 import '../../../core/network/current_account_provider.dart';
 import '../../../design/feature_palette.dart';
 import '../data/ge_chaoxing_works.dart';
@@ -31,6 +33,7 @@ import 'ge_course_cards.dart';
 import 'ge_deadline_card.dart';
 import 'ge_dialogs.dart';
 import 'ge_memo_card.dart';
+import 'ge_memo_picker.dart';
 import 'ge_ratio_bar.dart';
 import 'ge_summary_card.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
@@ -70,11 +73,13 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
 
   /// 备忘录图片存储（应用私有目录；初始化失败只是图片功能不可用）。
   GeMemoStore? _memoStore;
+  late final String _account;
   bool _memoBusy = false;
 
   @override
   void initState() {
     super.initState();
+    _account = ref.read(currentAccountProvider);
     _c = widget.course;
     _finalCtrl = TextEditingController(
       text: _c.finalScore == null ? '' : geFmt(_c.finalScore!, decimals: 1),
@@ -109,6 +114,9 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
       setState(() {
         _store = store;
         _allCourses = all;
+        for (final course in all) {
+          if (course.id == _c.id) _c = _c.copyWith(memo: course.memo);
+        }
         _loading = false;
       });
       // 进详情页即按当前数据重排截止提醒（幂等，数据没变时不做任何事）。
@@ -126,55 +134,44 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
     await _initSummary();
   }
 
-  /// 自动同步：把学习通作业均分写进本课的「作业」分项（用户口径 2026-09-22）。
-  ///
-  /// **只有这门课已经给出作业的占比**（= 已有带分值上限的「作业」分项）才接入，
-  /// 且只覆盖 [gePartSourceChaoxing] 来源的分项；计数型分项要用户点「接入」才改写。
-  /// 口径与边界全在 `domain/ge_chaoxing_sync.dart`，这里只负责取数 + 落库。
-  /// ⚠ 取的是**学习通页最近一次取数的缓存**，本页不发任何超星请求（请求配额，见 §30）。
-  Future<void> _syncChaoxingHomework() async {
-    GeChaoxingHomework? homework;
+  /// GUI 与 CLI 共用内核用例：只读最近一次学习通快照，不发超星请求。
+  Future<void> _syncChaoxingHomework({
+    bool force = false,
+    String? expectedPartId,
+  }) async {
     try {
-      final snapshot = await ref.read(geChaoxingSnapshotProvider.future);
-      homework = geChaoxingHomeworkFor(snapshot, _c.name);
+      await _queueCourseChange(() async {
+        if (!mounted || ref.read(currentAccountProvider) != _account) return;
+        final before = _c;
+        final outcome = await AppKernel.instance.scoreEstimateChaoxing(_account)
+            .syncCourse(before.id, force: force, expectedPartId: expectedPartId);
+        if (!mounted || ref.read(currentAccountProvider) != _account) return;
+        setState(() {
+          if (_c.name == before.name) _chaoxing = outcome.homework;
+          final part = outcome.change?.part;
+          if (part != null) {
+            // 只合并内核修改的分项；同步期间在页面编辑过的分项仍由后续保存处理。
+            _c = _c.copyWith(parts: [
+              for (final current in _c.parts)
+                if (current.id == part.id && before.parts.contains(current))
+                  part
+                else
+                  current,
+            ]);
+          }
+        });
+      });
     } catch (e) {
-      debugPrint('[score_estimate] 读取学习通作业缓存失败：$e');
+      debugPrint('[score_estimate] 学习通作业同步失败：$e');
+      if (force) _memoSnack(friendlyErrorText(e));
     }
-    if (!mounted) return;
-    final hw = homework;
-    if (hw != null) {
-      final result = geApplyChaoxingHomework(
-        _c,
-        average: hw.average,
-        workCount: hw.count,
-        fetchedAt: hw.fetchedAt,
-      );
-      if (result != null) {
-        debugPrint(
-          '[score_estimate] 学习通作业已接入「${result.part.name}」：'
-          '均分 ${result.average}（${result.workCount} 条）',
-        );
-        _mutate(result.course);
-      }
-    }
-    setState(() => _chaoxing = hw);
   }
 
   /// 用户明确点「接入」：允许把计数型分项改写成「直接分数」。
-  ///
-  /// 与自动同步只差 `force: true`（自动同步遇到计数型分项会收手，见
-  /// `domain/ge_chaoxing_sync.dart` 的第 4 条）。
   void _bindChaoxingHomework() {
-    final hw = _chaoxing;
-    if (hw == null) return;
-    final result = geApplyChaoxingHomework(
-      _c,
-      average: hw.average,
-      workCount: hw.count,
-      fetchedAt: hw.fetchedAt,
-      force: true,
-    );
-    if (result != null) _mutate(result.course);
+    final target = geHomeworkPartOf(_c);
+    if (_chaoxing == null || target == null) return;
+    unawaited(_syncChaoxingHomework(force: true, expectedPartId: target.id));
   }
 
   /// 汇总卡的辅助数据（教务成绩 / 培养方案）：失败只影响汇总卡，不阻塞本页。
@@ -224,16 +221,11 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
   void _queueSave() {
     final store = _store;
     if (store == null) return;
-    _saving = _saving.then((_) async {
-      final list = await store.loadCourses();
+    unawaited(_queueCourseChange(() => store.editCourses((list) {
       final idx = list.indexWhere((x) => x.id == _c.id);
-      if (idx < 0) {
-        list.add(_c);
-      } else {
-        list[idx] = _c;
-      }
-      await store.saveCourses(list);
-    });
+      if (idx < 0) return;
+      list[idx] = _c.copyWith(memo: list[idx].memo);
+    })).catchError((Object error) => _memoSnack(friendlyErrorText(error))));
   }
 
   // ---- 课程信息（改名 / 占比 / 学分 / 备注） ----
@@ -273,8 +265,7 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
   }
 
   /// 改完分项 / 课程名后立刻对一次学习通作业 —— 否则用户得「退出再进」才生效
-  /// （缓存已在内存里，这一步零网络请求；没变化时 `geApplyChaoxingHomework` 返回
-  /// null，不写库）。
+  /// （内核从本地缓存重对；没变化时不写库）。
   void _resyncChaoxing() => unawaited(_syncChaoxingHomework());
 
   Future<void> _editPart(GePart p) async {
@@ -304,28 +295,14 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
 
   /// 步进器：+1 / −1（正计数上下移动完成数；负计数上下移动剩余数）。
   void _bump(GePart p, int delta) {
-    final isDown = p.mode == GePartMode.down;
-    if (isDown) {
-      final next = (p.current + delta).clamp(0, p.target);
-      _mutate(
-        _c.copyWith(
-          parts: [
-            for (final x in _c.parts)
-              if (x.id == p.id) x.copyWith(current: next) else x,
-          ],
-        ),
-      );
-    } else {
-      final next = (p.current + delta).clamp(0, 1 << 30);
-      _mutate(
-        _c.copyWith(
-          parts: [
-            for (final x in _c.parts)
-              if (x.id == p.id) x.copyWith(current: next) else x,
-          ],
-        ),
-      );
-    }
+    _mutate(
+      _c.copyWith(
+        parts: [
+          for (final x in _c.parts)
+            if (x.id == p.id) x.bumpCount(delta) else x,
+        ],
+      ),
+    );
   }
 
   @override
@@ -346,12 +323,13 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
     final calc = geCalc(_c);
     // 顶部汇总卡（与列表页同一口径，见 ge_summary.dart）。
     // 用户口径（2026-09-26）：**既要算含本课、也要算不含本课** —— 主数字显示含本课的
-    // 加权平均，右侧胶囊给出本课带来的提升 / 减少（`_withoutCourseAverage()`）。
+    // 加权平均，右侧胶囊给出本课带来的提升 / 减少。
     final summaryData = _summaryReady
         ? geSummarize(
             prior: _prior,
             courses: _summaryCourses(),
             index: _curriculum,
+            compareCourseId: _c.id,
           )
         : null;
     final chaoxingNotice = _chaoxingNotice(context);
@@ -379,8 +357,13 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
           if (summaryData != null) ...[
             GeWeightedSummaryCard(
               summary: summaryData.summary,
-              withoutCourseAverage: _withoutCourseAverage(),
-              courseExcludedNote: _courseExcludedNote(),
+              withoutCourseAverage: summaryData.courseImpact?.withoutCourseAverage,
+              courseExcludedNote: switch (summaryData.courseImpact?.exclusion) {
+                GeCourseWeightExclusion.actualGrade => '同名教务成绩已计入',
+                GeCourseWeightExclusion.noCredits => '学分为 0，暂未计入',
+                GeCourseWeightExclusion.noFinal => '未填期末，暂未计入',
+                null => null,
+              },
             ),
             const SizedBox(height: 12),
           ],
@@ -468,8 +451,7 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
 
   // ---- 备忘录（文字 + 图片） ----
 
-  /// 当前账号（备忘录图片按账号分档存放，切号不串图）。
-  String get _account => ref.read(currentAccountProvider);
+  bool get _memoAccountActive => mounted && ref.read(currentAccountProvider) == _account;
 
   Future<void> _initMemoStore() async {
     try {
@@ -491,15 +473,33 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
     busy: _memoBusy,
     mobile: geMemoMobilePlatformOn(defaultTargetPlatform.name),
     resolvePath: _memoPath,
-    onChanged: (memo) => _mutate(_c.copyWith(memo: memo)),
+    onChanged: (memo) => unawaited(_setMemoText(memo.text)),
     onPickImages: _addMemoImages,
     onRemoveImage: _removeMemoImage,
   );
 
+  Future<void> _setMemoText(String value) async {
+    if (!_memoAccountActive) return;
+    final app = AppKernel.instance.scoreEstimateMemo(_account);
+    final id = _c.id;
+    setState(() => _c = _c.copyWith(memo: _c.memo.copyWith(text: value)));
+    try {
+      await _queueCourseChange(() async { await app.setText(id, value); });
+    } catch (e) {
+      _memoSnack(friendlyErrorText(e));
+    }
+  }
+
+  Future<void> _queueCourseChange(Future<void> Function() change) {
+    final pending = _saving.then((_) => change());
+    _saving = pending.then<void>((_) {}, onError: (Object _) {});
+    return pending;
+  }
+
   /// 选图 → 按 1600px 压缩 → 落盘 → 追加进备忘录（逐张失败原因汇总提示）。
   Future<void> _addMemoImages(GeMemoPickSource source) async {
-    final store = _memoStore;
-    if (store == null) {
+    if (!_memoAccountActive) return;
+    if (_memoStore == null) {
       _memoSnack('备忘录目录还没准备好，请稍后重试');
       return;
     }
@@ -512,51 +512,43 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
     setState(() => _memoBusy = true);
     try {
       final sources = await ref.read(geMemoPickerProvider).pick(source);
-      if (sources.isEmpty) return; // 用户取消
-      final result = await importGeMemoImages(
-        store: store,
-        account: _account,
-        courseId: _c.id,
-        sources: sources,
-        remainingSlots: _c.memo.remainingSlots,
-      );
-      if (!mounted) return;
-      if (result.added.isNotEmpty) {
-        _mutate(
-          _c.copyWith(
-            memo: _c.memo.copyWith(
-              images: [..._c.memo.images, ...result.added],
-            ),
-          ),
-        );
-      }
-      _memoReport(result);
+      if (sources.isEmpty || !_memoAccountActive) return;
+      final app = AppKernel.instance.scoreEstimateMemo(_account);
+      final id = _c.id;
+      await _queueCourseChange(() async {
+        final out = await app.addImages(id, sources);
+        if (!_memoAccountActive) return;
+        _replaceMemoImages(out.memo);
+        _memoReport(out.result);
+      });
     } catch (e) {
       debugPrint('[score_estimate] 备忘录导入异常：$e');
-      _memoSnack('导入失败：$e');
+      _memoSnack(friendlyErrorText(e));
     } finally {
       if (mounted) setState(() => _memoBusy = false);
     }
   }
 
-  /// 删除一张图片：先摘记录（界面同帧消失），再删私有目录里的文件。
+  /// 删除一张图片：内核先摘记录，再删私有目录里的文件。
   Future<void> _removeMemoImage(GeMemoImage image) async {
-    _mutate(
-      _c.copyWith(
-        memo: _c.memo.copyWith(
-          images: [
-            for (final x in _c.memo.images)
-              if (x.fileName != image.fileName) x,
-          ],
-        ),
-      ),
-    );
-    await _memoStore?.remove(
-      account: _account,
-      courseId: _c.id,
-      fileName: image.fileName,
-    );
+    if (!_memoAccountActive) return;
+    final app = AppKernel.instance.scoreEstimateMemo(_account);
+    final id = _c.id;
+    try {
+      await _queueCourseChange(() async {
+        final memo = await app.removeImage(id, image.fileName);
+        if (_memoAccountActive) _replaceMemoImages(memo);
+      });
+    } catch (error) {
+      _memoSnack(friendlyErrorText(error));
+      rethrow;
+    }
   }
+
+  void _replaceMemoImages(GeMemo memo) => setState(() {
+    // 用户可能在压缩图片期间继续打字，不覆盖还在保存队列中的文字。
+    _c = _c.copyWith(memo: _c.memo.copyWith(images: memo.images));
+  });
 
   /// 导入结果提示（成功条数 + 前 3 条跳过原因）。
   void _memoReport(GeMemoImportResult result) {
@@ -693,39 +685,6 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
     dailyPercent: _c.dailyPercent,
     onChanged: _setDailyPercent,
   );
-
-  // ---- 卡片 1 的「含本课 / 不含本课」口径（用户 2026-09-26） ----
-
-  /// 不含本课的加权平均（`null` = 不比较）。
-  ///
-  /// 与含本课那份（`build` 里的 `summaryData`）走**同一个** `geSummarize`，
-  /// 只差课程列表里有没有本课 —— 两份口径不可能漂移。
-  double? _withoutCourseAverage() {
-    if (!_summaryReady || _allCourses.isEmpty) return null;
-    final others = [
-      for (final x in _summaryCourses())
-        if (x.id != _c.id) x,
-    ];
-    return geSummarize(
-      prior: _prior,
-      courses: others,
-      index: _curriculum,
-    ).summary.average;
-  }
-
-  /// 本课没进合计的原因（`null` = 已计入 → 汇总卡显示 Δ 胶囊）。
-  ///
-  /// 与 `data/ge_summary.dart` 的计入条件逐条对齐：同名教务成绩优先、
-  /// 学分为 0 不计入、未填期末不计入。
-  String? _courseExcludedNote() {
-    final priorNames = {for (final p in _prior) p.courseName.trim()};
-    if (priorNames.contains(_c.name.trim())) return '同名教务成绩已计入';
-    if (geEffectiveCredits(_curriculum, _c).credits <= 0) {
-      return '学分为 0，暂未计入';
-    }
-    if (_c.finalScore == null) return '未填期末，暂未计入';
-    return null;
-  }
 
   /// 平时分项的渲染顺序：**「作业」那张排最前**（用户口径里它是卡片 3），
   /// 其余保持用户添加顺序；没有作业分项时顺序完全不变。

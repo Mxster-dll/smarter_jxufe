@@ -9,12 +9,15 @@ import 'package:smarter_jxufe/features/school_calendar/data/providers/wxcal_prov
 import 'package:smarter_jxufe/features/tice/data/models/tice_models.dart';
 import 'package:smarter_jxufe/features/tice/data/providers/tice_providers.dart';
 import 'package:smarter_jxufe/features/tice/data/tice_estimate_prefs.dart';
+import 'package:smarter_jxufe/features/tice/data/tice_item_readings.dart';
+import 'package:smarter_jxufe/features/tice/data/tice_overall_application_service.dart';
 import 'package:smarter_jxufe/features/tice/data/tice_remote_datasource.dart';
 import 'package:smarter_jxufe/features/tice/data/tice_stu_num.dart';
 import 'package:smarter_jxufe/features/tice/domain/tice_overall.dart';
 import 'package:smarter_jxufe/features/tice/domain/tice_standard.dart';
 import 'package:smarter_jxufe/features/tice/presentation/tice_band_axis.dart';
 import 'package:smarter_jxufe/features/tice/presentation/tice_estimate_sheet.dart';
+import 'package:smarter_jxufe/features/tice/presentation/tice_grade_style.dart';
 import 'package:smarter_jxufe/features/tice/presentation/tice_standard_original_screen.dart';
 import 'package:smarter_jxufe/features/tice/presentation/tice_standard_sheet.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
@@ -162,16 +165,11 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
     required int studyYears,
     required int current,
   }) {
-    if (enrollYear == null) {
-      return [current - 3, current - 2, current - 1, current];
-    }
-    final fourth = enrollYear + studyYears - 1;
-    return [
-      enrollYear,
-      enrollYear + 1,
-      enrollYear + 2,
-      fourth < enrollYear + 3 ? enrollYear + 3 : fourth,
-    ];
+    return ticeOverallRunYears(
+      enrollYear: enrollYear,
+      studyYears: studyYears,
+      currentYear: current,
+    );
   }
 
   /// 查一批学年（已查过的跳过）。
@@ -187,7 +185,27 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
       return;
     }
     try {
-      final fetched = await _dataSource.queryYears(_stuNum, missing);
+      final missingRunYears = missing.where(_runYears.contains).toSet();
+      final fetched = <int, TiceResult>{};
+      if (missingRunYears.isNotEmpty && _profile != null) {
+        final report = await TiceOverallApplicationService(
+          remote: _dataSource,
+          readEstimateScores: (studentNumber, year) async {
+            final estimates = _store.forYear(studentNumber, year);
+            final scores = <TiceItemKind, double>{};
+            for (final entry in estimates.entries) {
+              final score = entry.value.score;
+              if (score != null && score.isFinite) scores[entry.key] = score;
+            }
+            return scores;
+          },
+        ).read(profile: _profile!, currentYear: _currentXn);
+        fetched.addAll(report.results);
+      }
+      final extraYears = missing.where((year) => !_runYears.contains(year)).toSet();
+      if (extraYears.isNotEmpty) {
+        fetched.addAll(await _dataSource.queryYears(_stuNum, extraYears.toList()));
+      }
       if (!mounted || seq != _requestSeq) return;
       setState(() {
         _loading = false;
@@ -251,83 +269,38 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
   TiceYearLevel _levelOfYear(int year) =>
       TiceYearLevel.ofGrade(_gradeOfYear(year));
 
-  /// 把接口的原始成绩文本解析成数值（耐力跑 = 秒）。
-  double? _parseActualRaw(TiceItemKind kind, TiceItem item) {
-    final text = item.result.trim();
-    if (text.isEmpty) return null;
-    if (kind == TiceItemKind.enduranceRun) return parseTiceRunSeconds(text);
-    return double.tryParse(text.replaceAll(',', '.'));
-  }
-
-  double? _parseScore(TiceItem item) =>
-      double.tryParse(item.score.trim().replaceAll(',', '.'));
-
   /// 四次成绩（含估分覆盖）→ 总评。
   TiceOverall get _overall =>
       TiceOverall(runs: [for (final year in _runYears) _scoreRunOfYear(year)]);
 
   /// 学年卡与总评复用同一份成绩整形；非总评学年也可单独查看。
   TiceScoreRun _scoreRunOfYear(int year) {
-    final yearResult = _yearResultOf(year);
-    final actualByKind = <TiceItemKind, TiceItem>{};
-    if (yearResult != null) {
-      for (final item in yearResult.items) {
-        final kind = ticeItemKindOf(code: item.code, name: item.name);
-        if (kind != null) actualByKind[kind] = item;
-      }
-    }
     final estimates = _store.forYear(_stuNum, year);
-    final scores = <TiceItemKind, double>{};
-    var estimatedItems = 0;
-    for (final kind in TiceItemKind.values) {
-      final estimate = estimates[kind];
-      if (estimate != null && estimate.score != null) estimatedItems++;
-      final score =
-          estimate?.score ??
-          (actualByKind[kind] == null
-              ? null
-              : _parseScore(actualByKind[kind]!));
-      if (score != null) scores[kind] = score;
+    final estimateScores = <TiceItemKind, double>{};
+    for (final entry in estimates.entries) {
+      final score = entry.value.score;
+      if (score != null && score.isFinite) estimateScores[entry.key] = score;
     }
-    return TiceScoreRun(
+    return ticeScoreRunFromResult(
       year: year,
-      actualTotal: yearResult?.totalScore,
-      actualGrade: yearResult?.totalGrade ?? '',
-      projectedTotal: ticeWeightedTotal(scores),
-      scoredItems: scores.length,
-      estimatedItems: estimatedItems,
+      actual: _yearResultOf(year),
+      estimates: estimateScores,
     );
   }
 
   /// 当前学年的分项行（实测 + 估分）。
   List<_ItemRow> _itemRows(int year) {
-    final yearResult = _yearResultOf(year);
     final level = _levelOfYear(year);
-    final actualByKind = <TiceItemKind, TiceItem>{};
-    if (yearResult != null) {
-      for (final item in yearResult.items) {
-        final kind = ticeItemKindOf(code: item.code, name: item.name);
-        if (kind != null) actualByKind[kind] = item;
-      }
-    }
     return [
-      for (final kind in TiceItemKind.values)
-        _buildRow(kind, actualByKind[kind], level, year),
+      for (final item in ticeItemReadings(_yearResultOf(year), _store.forYear(_stuNum, year)))
+        _buildRow(item, level),
     ];
   }
 
-  _ItemRow _buildRow(
-    TiceItemKind kind,
-    TiceItem? actual,
-    TiceYearLevel level,
-    int year,
-  ) {
+  _ItemRow _buildRow(TiceItemReading item, TiceYearLevel level) {
+    final kind = item.kind;
     final standard = ticeItemStandardOf(kind, _sex, level);
-    final estimate = _store.of(_stuNum, year, kind);
-    final actualRaw = actual == null ? null : _parseActualRaw(kind, actual);
-    final actualScore = actual == null ? null : _parseScore(actual);
-    final score = estimate?.score ?? actualScore;
-    final raw = estimate?.raw ?? actualRaw;
+    final raw = item.raw;
     final isBmi = kind == TiceItemKind.bmi;
     final segments = isBmi
         ? ticeBmiSegments(_sex)
@@ -342,13 +315,11 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
       segments: segments,
       marker: marker,
       raw: raw,
-      score: score,
-      grade: score != null
-          ? ticeGradeText(score)
-          : (actual?.grade.trim() ?? ''),
-      estimated: estimate != null && !estimate.isEmpty,
-      actualRaw: actualRaw,
-      actualScore: actualScore,
+      score: item.score,
+      grade: item.grade,
+      estimated: item.estimated,
+      actualRaw: item.actualRaw,
+      actualScore: item.actualScore,
     );
   }
 

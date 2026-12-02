@@ -105,6 +105,38 @@ void main() {
     expect(next.throttled, isTrue);
     expect(next.failedSignCourseKeys, [_target.key]);
   });
+
+  test('批量更新区分本次成功、失败与未尝试，风控后不再请求', () async {
+    final store = _Store();
+    final old = _sign(_oldCourse, 'old');
+    final source = _Signs([_sign(_target, 'new')])
+      ..challengeCourseKey = _otherCourse.key;
+    final repository = _repository(source, store);
+    final snapshot = ChaoxingSnapshot(
+      courses: const [_target, _otherCourse, _oldCourse],
+      signs: [old],
+      failedSignCourseKeys: [_oldCourse.key],
+    );
+    final progress = <(int, int)>[];
+    final result = await repository.refreshSignStatistics(snapshot,
+      allCourses: true, onProgress: (p) => progress.add((p.done, p.total)));
+    expect(result.updatedCourseKeys, [_target.key]);
+    expect(result.failedCourseKeys, [_otherCourse.key]);
+    expect(result.pendingCourseKeys, [_oldCourse.key]);
+    expect(result.throttled, isTrue);
+    expect(result.snapshot.signs.map((sign) => sign.activeId), ['old', 'new']);
+    expect(store.saved, same(result.snapshot));
+    expect(progress.last, (2, 3));
+
+    final cooling = await repository.refreshSignStatistics(result.snapshot, allCourses: true);
+    expect(cooling.throttled, isTrue);
+    expect(cooling.pendingCourseKeys, [_target.key, _otherCourse.key, _oldCourse.key]);
+    expect(cooling.updatedCourseKeys, isEmpty);
+    expect(cooling.failedCourseKeys, isEmpty);
+    expect(source.listCalls, [_target.key, _otherCourse.key]);
+    expect(source.detailCalls, isEmpty);
+    expect(store.saved, same(result.snapshot));
+  });
 }
 
 ChaoxingRepository _repository(_Signs source, _Store store) {
@@ -138,11 +170,14 @@ class _Signs extends ChaoxingSignRemoteDataSource {
   final List<ChaoxingSign> detailCalls = [];
   bool failList = false;
   bool challenge = false;
+  String? challengeCourseKey;
 
   @override
   Future<List<ChaoxingSign>> signsOf(ChaoxingSession session, ChaoxingCourse course) async {
     listCalls.add(course.key);
-    if (challenge) throw ChaoxingChallengedException('synthetic challenge');
+    if (challenge || course.key == challengeCourseKey) {
+      throw ChaoxingChallengedException('synthetic challenge');
+    }
     if (failList) throw StateError('synthetic list failure');
     return items;
   }

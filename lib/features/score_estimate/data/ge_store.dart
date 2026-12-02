@@ -15,7 +15,11 @@ class GeStore {
 
   const GeStore(this.box);
 
-  Future<List<GeCourse>> loadCourses() async {
+  static final _pendingWrites = Expando<Future<void>>();
+
+  Future<List<GeCourse>> loadCourses() async => _readCourses();
+
+  List<GeCourse> _readCourses() {
     final raw = box.get(_kCourses);
     if (raw == null || raw.isEmpty) return [];
     try {
@@ -31,5 +35,28 @@ class GeStore {
   }
 
   Future<void> saveCourses(List<GeCourse> list) =>
+      _enqueue(() => _writeCourses(list));
+
+  /// Edit the latest ledger, sharing a write queue across stores for this box.
+  /// The callback is synchronous so reads/imports can happen before entering it.
+  Future<T> editCourses<T>(T Function(List<GeCourse>) edit) => _enqueue(() async {
+    final before = _readCourses();
+    final next = [...before];
+    final result = edit(next);
+    if (before.length != next.length ||
+        Iterable<int>.generate(next.length).any((i) => !identical(before[i], next[i]))) {
+      await _writeCourses(next);
+    }
+    return result;
+  });
+
+  Future<T> _enqueue<T>(Future<T> Function() operation) {
+    final pending = (_pendingWrites[box] ?? Future<void>.value())
+        .then((_) => operation());
+    _pendingWrites[box] = pending.then<void>((_) {}, onError: (Object _) {});
+    return pending;
+  }
+
+  Future<void> _writeCourses(List<GeCourse> list) =>
       box.put(_kCourses, jsonEncode([for (final c in list) c.toJson()]));
 }

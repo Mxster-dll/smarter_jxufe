@@ -4,40 +4,23 @@ library;
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive/hive.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
-import 'package:smarter_jxufe/core/storage/account_scoped_box.dart';
-import 'package:smarter_jxufe/features/comprehensive_service/data/providers/volunteer_hours_providers.dart';
 import 'package:smarter_jxufe/features/score_estimate/data/ge_providers.dart';
-import 'package:smarter_jxufe/features/school_calendar/data/providers/school_time_providers.dart';
 import 'package:smarter_jxufe/features/zongce/data/zc_store.dart';
 import 'package:smarter_jxufe/features/zongce/domain/zc_models.dart';
 import 'package:smarter_jxufe/features/zongce/domain/zc_year_sources.dart';
-
-/// 综测本地 box 的**基础**名（实际 box 按账号隔离）。
-const zcBoxName = 'zongce';
-
-/// 综测本地 box（**按账号隔离**：本人录的材料与认定结果不该跨账号串）。
-///
-/// 见 `core/storage/account_scoped_box.dart`：box 名 = `zongce_<账号>`，
-/// 账号未确定时用 `zongce__none`；旧的全局 box 被第一个打开的账号迁移认领一次。
-///
-/// 注：材料附件目录（`zc_files`）仍全校共用——它只存图片等附件，文件名唯一，
-/// 且列表只从**本账号的 box** 读，因此不会互相看见；反之若按账号分目录，
-/// 存量附件会立刻变孤儿。
-final zcBoxProvider = FutureProvider<Box<String>>(
-  (ref) => openAccountScopedBox(zcBoxName, ref.watch(currentAccountProvider)),
-);
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 final zcStoreProvider = FutureProvider<ZcStore>((ref) async {
-  final box = await ref.watch(zcBoxProvider.future);
+  final account = ref.watch(currentAccountProvider);
   final dir = await getApplicationSupportDirectory();
+  // Preserve the original attachment directory; only the metadata is account-scoped.
   final filesDir = p.join(dir.path, 'zc_files');
   await Directory(filesDir).create(recursive: true);
-  return ZcStore(box, filesDir);
+  return AppKernel.instance.zcStore(account, filesDir: filesDir);
 });
 
 /// 证明材料库（数据源层，供测算页与独立材料库页共同 watch）。
@@ -77,9 +60,8 @@ final zcAutoVolunteerProvider = FutureProvider.family<double?, int>((
   yearEnd,
 ) async {
   try {
-    final acts = await ref.watch(volunteerActivitiesProvider.future);
-    final table = await ref.watch(schoolTimeTableProvider(yearEnd - 1).future);
-    return zcVolunteerHoursForYear(acts, yearEnd: yearEnd, table: table);
+    final account = ref.watch(currentAccountProvider);
+    return await AppKernel.instance.zcAutoVolunteerHours(account, yearEnd);
   } catch (_) {
     return null;
   }

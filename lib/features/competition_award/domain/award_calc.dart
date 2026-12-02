@@ -181,6 +181,12 @@ String? classITierOf(String raw) {
   return null;
 }
 
+/// 登记前只测算当前草稿，不计入账本中的其它记录或经验系数。
+AwardRecordOutcome competitionAwardDraftOutcomeOf(
+  CompetitionAwardRecord draft,
+  AwardStandard standard,
+) => competitionAwardOutcomeOf(records: [draft], standard: standard).items.single;
+
 /// 计算获奖记录的奖励合计。
 ///
 /// [coefficients] = 赛事经验系数（用户 2026-09-18 要求手动设置，见

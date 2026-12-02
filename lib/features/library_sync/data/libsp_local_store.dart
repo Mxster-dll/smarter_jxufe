@@ -9,15 +9,15 @@
 ///    带 `imsAuth` 的载荷），一律跳过不写 —— 同步通道不能变成任意写入口。
 library;
 
-import 'package:flutter/foundation.dart';
 import 'package:hive/hive.dart';
 
+import 'package:smarter_jxufe/core/logging/app_log.dart';
 import 'package:smarter_jxufe/core/storage/account_scoped_box.dart';
 import 'package:smarter_jxufe/features/library_sync/data/libsp_payload.dart';
 import 'package:smarter_jxufe/features/library_sync/domain/libsp_remote.dart';
 import 'package:smarter_jxufe/features/score_estimate/data/ge_store.dart';
 import 'package:smarter_jxufe/features/score_estimate/domain/ge_models.dart';
-import 'package:smarter_jxufe/features/zongce/data/zc_providers.dart';
+import 'package:smarter_jxufe/features/zongce/data/zc_store.dart';
 
 /// Hive 实现。
 class HiveLibspLocalStore implements LibspLocalStore {
@@ -39,7 +39,7 @@ class HiveLibspLocalStore implements LibspLocalStore {
         }
         if (entries.isNotEmpty) out[name] = entries;
       } catch (e) {
-        debugPrint('[libsp] 读取偏好 $name 失败：$e');
+        appLog('[libsp] 读取偏好 $name 失败：$e');
       }
     }
     return out;
@@ -49,7 +49,7 @@ class HiveLibspLocalStore implements LibspLocalStore {
   Future<void> writePrefs(Map<String, Map<String, String>> prefs) async {
     for (final entry in prefs.entries) {
       if (!kLibspSyncedPrefBoxes.contains(entry.key)) {
-        debugPrint('[libsp] 忽略非白名单 box：${entry.key}');
+        appLog('[libsp] 忽略非白名单 box：${entry.key}');
         continue;
       }
       // 只覆盖载荷里出现的 key（不整箱清空），避免把本机新增的偏好抹掉。
@@ -59,7 +59,7 @@ class HiveLibspLocalStore implements LibspLocalStore {
           await box.put(kv.key, kv.value);
         }
       } catch (e) {
-        debugPrint('[libsp] 写入偏好 ${entry.key} 失败：$e');
+        appLog('[libsp] 写入偏好 ${entry.key} 失败：$e');
       }
     }
   }
@@ -71,7 +71,7 @@ class HiveLibspLocalStore implements LibspLocalStore {
       final courses = await GeStore(box).loadCourses();
       return [for (final c in courses) c.toJson()];
     } catch (e) {
-      debugPrint('[libsp] 读取分数估计失败：$e');
+      appLog('[libsp] 读取分数估计失败：$e');
       return const [];
     }
   }
@@ -86,7 +86,7 @@ class HiveLibspLocalStore implements LibspLocalStore {
         for (final json in courses) GeCourse.fromJson(json),
       ]);
     } catch (e) {
-      debugPrint('[libsp] 写入分数估计失败：$e');
+      appLog('[libsp] 写入分数估计失败：$e');
     }
   }
 
@@ -101,7 +101,7 @@ class HiveLibspLocalStore implements LibspLocalStore {
       }
       return out;
     } catch (e) {
-      debugPrint('[libsp] 读取综测失败：$e');
+      appLog('[libsp] 读取综测失败：$e');
       return const {};
     }
   }
@@ -114,7 +114,7 @@ class HiveLibspLocalStore implements LibspLocalStore {
         await box.put(entry.key, entry.value);
       }
     } catch (e) {
-      debugPrint('[libsp] 写入综测失败：$e');
+      appLog('[libsp] 写入综测失败：$e');
     }
   }
 }

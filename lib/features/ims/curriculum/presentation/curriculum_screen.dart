@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/core/navigation/page_auto_refresh.dart';
 import 'package:smarter_jxufe/core/navigation/service_nav.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
+import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/design/breakpoints.dart';
 import 'package:smarter_jxufe/design/fluent/fluent.dart';
 import 'package:smarter_jxufe/features/ims/course/data/models/course.dart';
@@ -109,9 +110,9 @@ class _CurriculumScreenState extends ConsumerState<CurriculumScreen> {
           Expanded(
             child: asyncState.when(
               loading: () => const FluentLoading(message: '正在读取培养方案…'),
-              error: (error, _) => _ErrorView(
+              error: (error, _) => AppErrorState(
                 title: '培养方案读取失败',
-                message: '$error',
+                error: error,
                 onRetry: () => ref.invalidate(curriculumViewModelProvider),
               ),
               data: (state) => _buildContent(context, state, viewModel),
@@ -392,37 +393,6 @@ class _SourceFootnote extends StatelessWidget {
             ),
           ),
       ],
-    );
-  }
-}
-
-/// 整页取数失败（依赖装配阶段就抛了）：Fluent InfoBar + 重试。
-class _ErrorView extends StatelessWidget {
-  const _ErrorView({
-    required this.title,
-    required this.message,
-    required this.onRetry,
-  });
-
-  final String title;
-  final String message;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(FluentSpacing.xl),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
-          child: FluentInfoBar(
-            severity: FluentInfoSeverity.error,
-            title: title,
-            message: message,
-            action: FluentButton(label: '重试', onPressed: onRetry),
-          ),
-        ),
-      ),
     );
   }
 }

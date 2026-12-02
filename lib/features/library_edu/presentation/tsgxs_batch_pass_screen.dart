@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
+import 'package:smarter_jxufe/design/section_title.dart';
 import 'package:smarter_jxufe/design/status_palette.dart';
 import 'package:smarter_jxufe/features/library_edu/data/providers/tsgxs_providers.dart';
 import 'package:smarter_jxufe/features/library_edu/data/tsgxs_prefs.dart';
@@ -202,7 +203,7 @@ class _TsgxsBatchPassScreenState extends ConsumerState<TsgxsBatchPassScreen> {
         children: [
           _buildHeaderCard(context, scheme, chapters.length, done, isBackdoor),
           const SizedBox(height: 20),
-          _sectionTitle(context, '章节进度', Icons.map_outlined),
+          appSectionTitle(context, text: '章节进度', icon: Icons.map_outlined),
           const SizedBox(height: 10),
           if (chapters.isEmpty)
             _card(
@@ -224,7 +225,7 @@ class _TsgxsBatchPassScreenState extends ConsumerState<TsgxsBatchPassScreen> {
             ],
           if (_log.isNotEmpty) ...[
             const SizedBox(height: 12),
-            _sectionTitle(context, '运行记录', Icons.article_outlined),
+            appSectionTitle(context, text: '运行记录', icon: Icons.article_outlined),
             const SizedBox(height: 10),
             _card(
               context,
@@ -431,22 +432,6 @@ class _TsgxsBatchPassScreenState extends ConsumerState<TsgxsBatchPassScreen> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _sectionTitle(BuildContext context, String title, IconData icon) {
-    final scheme = Theme.of(context).colorScheme;
-    return Row(
-      children: [
-        Container(width: 3, height: 14, color: scheme.primary),
-        const SizedBox(width: 8),
-        Icon(icon, size: 15, color: scheme.primary),
-        const SizedBox(width: 6),
-        Text(
-          title,
-          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
-        ),
-      ],
     );
   }
 

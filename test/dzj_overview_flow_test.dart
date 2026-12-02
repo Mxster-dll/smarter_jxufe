@@ -103,12 +103,12 @@ class _FakeAuthRepo implements DzjAuthRepository {
   int clearCount = 0;
 
   @override
-  Future<DzjSession> getSession(String account, {bool forceRefresh = false}) async {
+  Future<DzjSession> getSession(String account, {bool forceRefresh = false, bool allowMfa = true}) async {
     return const DzjSession(session: 'SESSION-1', fixedSalt: _salt);
   }
 
   @override
-  Future<DzjSession> refreshSession(String account) async {
+  Future<DzjSession> refreshSession(String account, {bool allowMfa = true}) async {
     refreshCount++;
     onRefresh?.call();
     return const DzjSession(session: 'SESSION-2', fixedSalt: _salt);

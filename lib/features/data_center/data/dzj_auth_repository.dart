@@ -34,12 +34,13 @@ class DzjAuthRepository {
   Future<DzjSession> getSession(
     String account, {
     bool forceRefresh = false,
+    bool allowMfa = true,
   }) async {
     if (!forceRefresh) {
       final cached = _localDataSource.getSession(account);
       if (cached != null) return cached;
     }
-    return refreshSession(account);
+    return refreshSession(account, allowMfa: allowMfa);
   }
 
   /// 正在进行的会话换取（按账户）—— **单飞**。
@@ -54,11 +55,11 @@ class DzjAuthRepository {
   final Map<String, Future<DzjSession>> _inFlight = {};
 
   /// 走统一认证完整换取并持久化该账户会话（并发调用只换一次）。
-  Future<DzjSession> refreshSession(String account) {
+  Future<DzjSession> refreshSession(String account, {bool allowMfa = true}) {
     final running = _inFlight[account];
     if (running != null) return running;
 
-    final future = _establish(account);
+    final future = _establish(account, allowMfa: allowMfa);
     _inFlight[account] = future;
     return future.whenComplete(() {
       if (identical(_inFlight[account], future)) _inFlight.remove(account);
@@ -66,9 +67,10 @@ class DzjAuthRepository {
   }
 
   /// 真正的换取动作（[refreshSession] 的单飞壳子包在外面）。
-  Future<DzjSession> _establish(String account) async {
+  Future<DzjSession> _establish(String account, {required bool allowMfa}) async {
     final redirectResult = await _authRepository.getServiceRedirectUrl(
       casServiceUrl,
+      allowMfa: allowMfa,
     );
     final ticketUrl = redirectResult.fold(
       (failure) => throw DzjApiException('获取统一认证票据失败：${failure.message ?? failure}'),

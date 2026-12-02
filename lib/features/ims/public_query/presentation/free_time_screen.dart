@@ -29,7 +29,6 @@ import 'package:smarter_jxufe/features/ims/public_query/presentation/free_time_v
 import 'package:smarter_jxufe/features/ims/public_query/presentation/public_query_option_sheet.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/wxcal_providers.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/school_term.dart';
-import 'package:smarter_jxufe/features/school_calendar/domain/teaching_week.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 import 'package:smarter_jxufe/design/settings_section.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
@@ -55,7 +54,7 @@ class _FreeTimeScreenState extends ConsumerState<FreeTimeScreen> {
   String _grade = '';
   String _department = '';
   String _major = '';
-  String _trainLevel = '05';
+  String _trainLevel = kPublicQueryDefaultTrainLevel;
 
   /// 参与对照的班级（多选，顺序即添加顺序）。
   final List<PublicQueryOption> _classes = [];
@@ -73,10 +72,7 @@ class _FreeTimeScreenState extends ConsumerState<FreeTimeScreen> {
   void initState() {
     super.initState();
     final terms = ref.read(offlineSemesterTermsProvider);
-    final teachingWeek = resolveTeachingWeek(_now, terms: terms);
-    _week = teachingWeek != null && teachingWeek.week > 0
-        ? teachingWeek.week
-        : 1;
+    _week = publicQueryDefaultWeek(_now, terms);
     _refresher = PageAutoRefresher(onRefresh: _refreshAll)..start();
   }
 
@@ -96,12 +92,8 @@ class _FreeTimeScreenState extends ConsumerState<FreeTimeScreen> {
 
   PublicQueryTerm? _effectiveTerm(List<PublicQueryTerm> terms) {
     if (_term != null) return _term;
-    if (terms.isEmpty) return null;
     final resolve = currentSchoolTerm(_now, terms: ref.read(offlineSemesterTermsProvider));
-    for (final t in terms) {
-      if (t.matches(resolve.xn, resolve.xq)) return t;
-    }
-    return terms.first;
+    return selectPublicQueryTerm(terms, year: resolve.xn, semester: resolve.xq);
   }
 
   /// 「添加班级」用的候选列表请求（筛选条件只影响这个列表）。
@@ -536,7 +528,7 @@ class _FreeTimeScreenState extends ConsumerState<FreeTimeScreen> {
                         isExpanded: true,
                         value: _week,
                         items: [
-                          for (var w = 1; w <= 20; w++)
+                          for (var w = 1; w <= kPublicQueryWeeks; w++)
                             DropdownMenuItem(value: w, child: Text('第 $w 周')),
                         ],
                         onChanged: (v) => setState(() => _week = v ?? 1),
@@ -588,7 +580,7 @@ class _FreeTimeScreenState extends ConsumerState<FreeTimeScreen> {
           context,
           Icons.group_add_outlined,
           '还没有选班级',
-          '点上面「添加班级」挑 2 个以上班级，就能看到它们共同没有课的时间。',
+          '点上面「添加班级」查看一个班的无课时间，或选择多个班找共同空档。',
         ),
       ];
     }
@@ -608,6 +600,10 @@ class _FreeTimeScreenState extends ConsumerState<FreeTimeScreen> {
         } else {
           loading++;
         }
+        continue;
+      }
+      if (result.isEmpty) {
+        failed.add(klass.displayName);
         continue;
       }
       columns.add(
@@ -635,6 +631,7 @@ class _FreeTimeScreenState extends ConsumerState<FreeTimeScreen> {
         FreeTimeView(
           columns: columns,
           week: _week,
+          confirmAvailability: loading == 0 && failed.isEmpty,
           maxPeriod: 12,
           includeWeekend: _includeWeekend,
           minPeriods: _minPeriods,

@@ -13,56 +13,13 @@
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_tool_result.dart';
 
-/// 一个工具的声明（会原样塞进请求体的 `tools`）。
-class AiToolSpec {
-  final String name;
-
-  /// 给模型看的功能说明。**写得越清楚，模型选错工具的概率越低** ——
-  /// 尤其要写清「什么时候用」和「返回什么」，而不仅是「这是什么」。
-  final String description;
-
-  /// JSON Schema（`{type:'object', properties:{...}, required:[...]}`）。
-  final Map<String, dynamic> parameters;
-
-  const AiToolSpec({
-    required this.name,
-    required this.description,
-    this.parameters = const {'type': 'object', 'properties': <String, dynamic>{}},
-  });
-
-  Map<String, dynamic> toWire() => {
-    'type': 'function',
-    'function': {
-      'name': name,
-      'description': description,
-      'parameters': parameters,
-    },
-  };
-
-  @override
-  String toString() => 'AiToolSpec($name)';
-}
-
-/// 工具执行结果。
-class AiToolResult {
-  /// 是否成功（失败时 [content] 依然要有内容 —— 它是给模型看的错误说明，
-  /// 模型据此决定「换个参数重试」还是「如实告诉用户」）。
-  final bool ok;
-
-  /// 给模型的文本。
-  final String content;
-
-  /// 给界面的结构化数据（可选；界面用它渲染卡片 / 生成跳转按钮）。
-  final Map<String, dynamic>? ui;
-
-  const AiToolResult.ok(this.content, {this.ui}) : ok = true;
-
-  const AiToolResult.fail(this.content, {this.ui}) : ok = false;
-
-  @override
-  String toString() => 'AiToolResult(ok=$ok, ${content.length}字)';
-}
+export 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart'
+    show AiToolSpec;
+export 'package:smarter_jxufe/features/ai/domain/ai_tool_result.dart'
+    show AiToolResult;
 
 /// 一次写操作的确认请求（弹给用户看的内容）。
 class AiWriteRequest {

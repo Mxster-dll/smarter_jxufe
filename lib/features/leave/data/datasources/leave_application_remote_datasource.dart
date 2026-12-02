@@ -11,6 +11,10 @@ class LeaveSubmissionUnknownException extends AppException {
   const LeaveSubmissionUnknownException(super.message);
 }
 
+const _submissionUnknown = LeaveSubmissionUnknownException(
+  '未收到明确的提交结果。请勿重复提交，先返回列表刷新核对。',
+);
+
 /// 原生请假流程模块。
 ///
 /// 外部接口只有 [prepareApplication] 与 [submit]。四段初始化、路由守卫、班主任
@@ -253,7 +257,7 @@ class LeaveApplicationRemoteDataSource {
       options: Options(responseType: ResponseType.bytes),
     );
     final bytes = response.data;
-    if (bytes == null || bytes.isEmpty) {
+    if (response.statusCode != 200 || bytes == null || bytes.isEmpty) {
       throw const LeaveApiException('请假材料预览加载失败');
     }
     return bytes;
@@ -328,14 +332,13 @@ class LeaveApplicationRemoteDataSource {
 
     Map<String, dynamic> result;
     try {
-      result = await _publicFlow(guid: guid, dataMap: inner);
+      result = await _publicFlow(guid: guid, dataMap: inner, submitting: true);
     } on DioException catch (_) {
-      throw const LeaveSubmissionUnknownException(
-        '提交后网络中断，结果未知。请勿重复提交，先返回列表刷新核对。',
-      );
+      throw _submissionUnknown;
     }
     final statusCode = result['statusCode'];
     final message = _text(result['message']);
+    if (statusCode == null || message.isEmpty) throw _submissionUnknown;
     if ((statusCode != 200 && statusCode != '200') || message != '操作成功') {
       throw LeaveApiException(
         message.isEmpty ? '请假提交失败：statusCode $statusCode' : message,
@@ -500,11 +503,13 @@ class LeaveApplicationRemoteDataSource {
   Future<Map<String, dynamic>> _publicFlow({
     required String guid,
     required Map<String, dynamic> dataMap,
+    bool submitting = false,
   }) {
     return _postSigned(
       'publicInterfaceFlow',
       guid: guid,
       params: <String, dynamic>{'dataMap': jsonEncode(dataMap)},
+      submitting: submitting,
     );
   }
 
@@ -512,6 +517,7 @@ class LeaveApplicationRemoteDataSource {
     String endpoint, {
     required String guid,
     required Map<String, dynamic> params,
+    bool submitting = false,
   }) async {
     final body = bnSignedBody(
       guid: guid,
@@ -523,8 +529,21 @@ class LeaveApplicationRemoteDataSource {
       '$_interface/$endpoint',
       data: body,
     );
-    final data = _decode(response.data);
+    if (submitting && response.statusCode != 200) throw _submissionUnknown;
+    final Map<String, dynamic> data;
+    try {
+      data = _decode(response.data);
+    } on FormatException {
+      if (submitting) throw _submissionUnknown;
+      rethrow;
+    } on LeaveApiException {
+      if (submitting) throw _submissionUnknown;
+      rethrow;
+    }
     final code = data['code'];
+    if (submitting && int.tryParse(code.toString()) == null) {
+      throw _submissionUnknown;
+    }
     if (code != 1 && code != '1') {
       throw LeaveApiException(
         _text(data['message'], fallback: '请假流程接口返回 code $code'),

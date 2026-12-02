@@ -11,6 +11,7 @@ import 'package:smarter_jxufe/core/web/web_session.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
+import 'package:smarter_jxufe/features/net_fee/data/datasources/net_fee_recharge_remote_datasource.dart';
 import 'package:smarter_jxufe/features/net_fee/data/providers/net_fee_providers.dart';
 import 'package:smarter_jxufe/features/net_fee/data/qr_pay_url.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_models.dart';
@@ -62,12 +63,14 @@ class NetFeePayScreen extends ConsumerStatefulWidget {
 }
 
 class _NetFeePayScreenState extends ConsumerState<NetFeePayScreen> {
+  late final _source = ref.read(netFeeCheckoutFactoryProvider)();
   NetFeeOrder? _order;
   Uint8List? _qrBytes;
   String? _error;
   bool _creating = true;
   bool _paid = false;
   bool _expired = false;
+  bool _outcomeUnknown = false;
   Timer? _poller;
   DateTime? _startedAt;
 
@@ -93,26 +96,29 @@ class _NetFeePayScreenState extends ConsumerState<NetFeePayScreen> {
   }
 
   /// 下单 + 取二维码 + 开始轮询；手机端顺带解出 `weixin://` 并唤起微信。
-  Future<void> _createOrder() async {
+  Future<void> _createOrder({bool reuseOrder = false}) async {
     _poller?.cancel();
+    final knownOrder = reuseOrder ? _order : null;
     setState(() {
       _creating = true;
       _error = null;
       _paid = false;
       _expired = false;
-      _order = null;
+      _order = knownOrder;
+      _outcomeUnknown = false;
       _qrBytes = null;
       _payUrl = null;
       _wechatOpened = false;
       _launchError = null;
     });
     try {
-      final source = ref.read(netFeeRechargeRemoteDataSourceProvider);
-      final order = await source.createOrder(
+      final order = knownOrder ?? await _source.createOrder(
         account: widget.request.account,
         amount: widget.request.amount,
       );
-      final bytes = await source.fetchQrImage(order.orderNo);
+      if (!mounted) return;
+      _order = order;
+      final bytes = await _source.fetchQrImage(order.orderNo);
       // 解码是纯本地计算（139×139 的图，毫秒级），失败也不影响下面的二维码显示。
       final payUrl = decodeWeChatPayUrl(bytes);
       if (!mounted) return;
@@ -132,6 +138,7 @@ class _NetFeePayScreenState extends ConsumerState<NetFeePayScreen> {
       if (!mounted) return;
       setState(() {
         _error = friendlyErrorText(e);
+        _outcomeUnknown = e is NetFeeRechargeOutcomeUnknownException;
         _creating = false;
       });
     }
@@ -177,10 +184,8 @@ class _NetFeePayScreenState extends ConsumerState<NetFeePayScreen> {
       return;
     }
     try {
-      final state = await ref
-          .read(netFeeRechargeRemoteDataSourceProvider)
-          .fetchPayState(order.orderNo);
-      if (!mounted) return;
+      final state = await _source.fetchPayState(order.orderNo);
+      if (!mounted || !identical(_order, order)) return;
       if (state == kNetFeePayStatePaid) {
         _poller?.cancel();
         setState(() {
@@ -250,11 +255,11 @@ class _NetFeePayScreenState extends ConsumerState<NetFeePayScreen> {
             child: AppErrorState(
               error: _error!,
               title: '没能生成二维码',
-              onRetry: _createOrder,
+              onRetry: _outcomeUnknown ? null : () => _createOrder(reuseOrder: true),
               retryKey: const Key('netfeePayRetry'),
             ),
           ),
-          Padding(
+          if (!_outcomeUnknown && _order == null) Padding(
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
             child: OutlinedButton.icon(
               key: const Key('netfeePayFallbackWeb'),

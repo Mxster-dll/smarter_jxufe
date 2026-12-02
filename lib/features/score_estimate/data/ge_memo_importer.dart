@@ -1,65 +1,17 @@
-/// 分数估计 · 备忘录图片的导入链路：选图 → 压缩 → 落盘。
-///
-/// 三段职责分开，便于单测：
-/// 1. 选图 = [GeMemoPicker]（[PlatformGeMemoPicker] = 相册 / 拍照 / 文件多选）；
-/// 2. 压缩 = [geMemoCompressImage]（纯函数，可跑在 isolate 上）；
-/// 3. 编排 = [importGeMemoImages]（体积/数量限额、逐张落盘、失败原因汇总）。
-///
-/// 选图**不传** `maxWidth/maxHeight/imageQuality` 给 image_picker：
-/// 压缩口径只留 [geMemoCompressImage] 一处（否则原生压一次、Dart 再压一次，
-/// "压到 1600px" 的约定会分散在两个地方）。
+/// 分数估计 · 备忘录图片压缩与落盘（GUI / CLI 共用）。
 library;
 
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:typed_data';
 
-import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
-import 'package:image_picker/image_picker.dart';
-import 'package:path/path.dart' as p;
 
+import '../../../core/logging/app_log.dart';
 import '../domain/ge_memo.dart';
 import 'ge_memo_store.dart';
 
-/// 取图来源。
-enum GeMemoPickSource {
-  /// 相册（移动端；桌面端没有相册概念，只有文件对话框）。
-  gallery,
-
-  /// 拍照（**仅移动端**）。
-  camera,
-
-  /// 文件多选（桌面 / 移动都可用）。
-  files,
-}
-
-/// 本平台可用的取图来源（桌面端只给文件多选）。
-List<GeMemoPickSource> geMemoPickSources({required bool mobile}) => mobile
-    ? const [
-        GeMemoPickSource.gallery,
-        GeMemoPickSource.camera,
-        GeMemoPickSource.files,
-      ]
-    : const [GeMemoPickSource.files];
-
-/// 取图项主标题。
-String geMemoPickLabel(GeMemoPickSource source, {required bool mobile}) =>
-    switch (source) {
-      GeMemoPickSource.gallery => '从相册选择',
-      GeMemoPickSource.camera => '拍照',
-      GeMemoPickSource.files => '选择图片文件',
-    };
-
-/// 取图项副标题。
-String geMemoPickHint(GeMemoPickSource source, {required bool mobile}) =>
-    switch (source) {
-      GeMemoPickSource.gallery => '可一次选择多张',
-      GeMemoPickSource.camera => '拍完自动加入备忘录',
-      GeMemoPickSource.files => mobile ? '从文件管理器中多选' : '可一次多选图片文件',
-    };
-
 /// 待导入的一张源图（**只带路径**：导入时先查体积，超限的不会被读进内存）。
-@immutable
 class GeMemoSourceFile {
   /// 展示用文件名。
   final String name;
@@ -70,52 +22,7 @@ class GeMemoSourceFile {
   const GeMemoSourceFile({required this.name, required this.path});
 }
 
-/// 选图接口（测试注入假实现，见 `geMemoPickerProvider`）。
-abstract interface class GeMemoPicker {
-  /// 返回用户选中的文件；取消 → 空列表。
-  Future<List<GeMemoSourceFile>> pick(GeMemoPickSource source);
-}
-
-/// 真实实现：相册 / 拍照走 image_picker，文件多选走 file_picker。
-class PlatformGeMemoPicker implements GeMemoPicker {
-  const PlatformGeMemoPicker();
-
-  @override
-  Future<List<GeMemoSourceFile>> pick(GeMemoPickSource source) async {
-    switch (source) {
-      case GeMemoPickSource.camera:
-        // 桌面端 image_picker 无相机实现（ImageSource.camera 抛 StateError）。
-        if (!geMemoMobilePlatformOn(defaultTargetPlatform.name)) {
-          return const [];
-        }
-        final shot = await ImagePicker().pickImage(source: ImageSource.camera);
-        if (shot == null || shot.path.isEmpty) return const [];
-        return [GeMemoSourceFile(name: p.basename(shot.path), path: shot.path)];
-      case GeMemoPickSource.gallery:
-        final picked = await ImagePicker().pickMultiImage();
-        return [
-          for (final file in picked)
-            if (file.path.isNotEmpty)
-              GeMemoSourceFile(name: p.basename(file.path), path: file.path),
-        ];
-      case GeMemoPickSource.files:
-        final result = await FilePicker.pickFiles(
-          allowMultiple: true,
-          type: FileType.custom,
-          allowedExtensions: geMemoImageExtensions.toList(),
-        );
-        final files = result?.files ?? const <PlatformFile>[];
-        return [
-          for (final file in files)
-            if ((file.path ?? '').isNotEmpty)
-              GeMemoSourceFile(name: file.name, path: file.path!),
-        ];
-    }
-  }
-}
-
 /// 压缩结果。
-@immutable
 class GeMemoCompressed {
   final Uint8List bytes;
   final int width;
@@ -233,7 +140,7 @@ GeMemoCompressed geMemoCompressImage(
   );
 }
 
-/// 默认参数版本（喂给 `compute`：`compute` 只能传一个位置参数）。
+/// Isolate 使用的默认压缩参数。
 GeMemoCompressed geMemoCompressDefault(Uint8List bytes) =>
     geMemoCompressImage(bytes);
 
@@ -253,7 +160,6 @@ enum GeMemoSkipReason {
 }
 
 /// 一张被跳过的图片。
-@immutable
 class GeMemoImportSkip {
   final String name;
   final GeMemoSkipReason reason;
@@ -273,7 +179,6 @@ String geMemoSkipText(GeMemoImportSkip skip) {
 }
 
 /// 一次导入的结果。
-@immutable
 class GeMemoImportResult {
   /// 已落盘、可直接追加进备忘录的图片。
   final List<GeMemoImage> added;
@@ -339,7 +244,7 @@ Future<GeMemoImportResult> importGeMemoImages({
       final raw = await file.readAsBytes();
       final compressed = compress != null
           ? compress(raw)
-          : await compute(geMemoCompressDefault, raw);
+          : await Isolate.run(() => geMemoCompressDefault(raw));
 
       final fileName = await store.save(
         account: account,
@@ -359,7 +264,7 @@ Future<GeMemoImportResult> importGeMemoImages({
     } on FormatException {
       skipped.add(GeMemoImportSkip(source.name, GeMemoSkipReason.undecodable));
     } catch (error) {
-      debugPrint('[score_estimate] 备忘录导入失败（${source.name}）：$error');
+      appLog('[score_estimate] 备忘录导入失败（${source.name}）：$error');
       skipped.add(GeMemoImportSkip(source.name, GeMemoSkipReason.failed));
     }
   }

@@ -124,7 +124,7 @@ class QrCodeRepository {
     String account,
     String password,
     String mfaState, {
-    int pollingInterval = 1500,
+    int pollingInterval = MfaLoginRemoteDataSource.qrPollingIntervalMs,
   }) async {
     _activeLoginType = _LoginType.mfa;
     _pollingInterval = pollingInterval;
@@ -137,17 +137,12 @@ class QrCodeRepository {
     _mfaAttestServer = attestServer;
     _mfaGid = gid;
 
-    final (verifyCode, imgUrl) = await _mfaLoginDs.fetchQrCode(
-      attestServer,
-      gid,
-    );
-
-    final img = await _mfaLoginDs.downloadQrCode(imgUrl);
+    final qr = await _mfaLoginDs.requestQrImage(attestServer, gid);
     _qrCodeData = QrCodeData(
       id: gid,
-      verifyCode: verifyCode,
-      imgUrl: imgUrl,
-      img: img,
+      verifyCode: qr.verifyCode,
+      imgUrl: qr.imageUrl,
+      img: qr.image,
     );
     _setStatus(QrCodeStatus.pending);
     _startPolling();
@@ -193,17 +188,12 @@ class QrCodeRepository {
     _mfaAttestServer = attestServer;
     _mfaGid = gid;
 
-    final (verifyCode, imgUrl) = await _mfaLoginDs.fetchQrCode(
-      attestServer,
-      gid,
-    );
-
-    final img = await _mfaLoginDs.downloadQrCode(imgUrl);
+    final qr = await _mfaLoginDs.requestQrImage(attestServer, gid);
     _qrCodeData = QrCodeData(
       id: gid,
-      verifyCode: verifyCode,
-      imgUrl: imgUrl,
-      img: img,
+      verifyCode: qr.verifyCode,
+      imgUrl: qr.imageUrl,
+      img: qr.image,
     );
     _setStatus(QrCodeStatus.pending);
     _startPolling();
@@ -257,10 +247,20 @@ class QrCodeRepository {
   }
 
   void _startPolling() {
-    _pollingTimer?.cancel();
+    _stopPolling();
+    if (_statusSubject.isClosed) return;
+    var inFlight = false;
     _pollingTimer = Timer.periodic(
       Duration(milliseconds: _pollingInterval),
-      (_) => _pollStatus(),
+      (timer) async {
+        if (inFlight) return;
+        inFlight = true;
+        try {
+          await _pollStatus(timer);
+        } finally {
+          inFlight = false;
+        }
+      },
     );
   }
 
@@ -269,7 +269,7 @@ class QrCodeRepository {
     _pollingTimer = null;
   }
 
-  Future<void> _pollStatus() async {
+  Future<void> _pollStatus(Timer timer) async {
     try {
       final QrCodeStatus? status = switch (_activeLoginType) {
         _LoginType.scan => await _scanLoginDs.pollStatus(_scanCookie!),
@@ -281,7 +281,7 @@ class QrCodeRepository {
         null => null,
       };
 
-      if (status != null) {
+      if (status != null && identical(timer, _pollingTimer)) {
         _setStatus(status);
         if (status.isFinal) {
           _stopPolling();

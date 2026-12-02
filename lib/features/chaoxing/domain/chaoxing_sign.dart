@@ -4,6 +4,8 @@
 /// `userStatus` 是个人状态，`status` 是活动状态，两者必须分别保存。
 library;
 
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
+
 /// 一次签到活动的「我的状态」。
 ///
 /// 码值字典出自站方 `dealSignStatus`：`0/null 缺勤(未参与) / 1 已签 / 2 代签 / 4 请假 / 5 缺勤 /
@@ -151,6 +153,10 @@ class ChaoxingSign {
 
   /// 唯一键（跨课不会撞：`activeId` 本身全局唯一，带上 `courseId` 便于按课过滤）。
   String get key => '$courseId/$activeId';
+
+  /// 旧快照可能没有班级编号；有编号时不得混入同课的其他班级。
+  bool belongsToCourse(ChaoxingCourse course) =>
+      courseId == course.courseId && (classId.isEmpty || classId == course.classId);
 
   /// 这门课里这一次签到现在还在进行中。
   bool isOpenAt(DateTime now) {

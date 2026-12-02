@@ -1,4 +1,4 @@
-/// 主页布局偏好的持久化（Hive `homePrefs` 单 key）。
+/// 主页布局偏好的持久化（Hive 主页偏好 box）。
 ///
 /// 与 `my_campus_prefs.dart` / `calendar_prefs.dart` 同款：`ChangeNotifier`
 /// 而非 `AsyncNotifier` —— 设置页改完要**立刻**反映到主页（切换布局不该等
@@ -7,12 +7,11 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive/hive.dart';
 
-import 'package:smarter_jxufe/core/storage/box_reload_watcher.dart';
-import 'package:smarter_jxufe/design/glass.dart';
+import 'package:smarter_jxufe/core/storage/hive_prefs_store.dart';
+import 'package:smarter_jxufe/design/glass_values.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_gap.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_glass.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_radius.dart';
@@ -20,97 +19,45 @@ import 'package:smarter_jxufe/features/home/domain/home_card_shadow.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_style.dart';
 import 'package:smarter_jxufe/features/home/domain/home_layout.dart';
 import 'package:smarter_jxufe/features/home/domain/home_sidebar_side.dart';
+import 'package:smarter_jxufe/features/home/data/home_layout_storage.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
-/// 存储 box 名（与 `myCampusPrefs`、`schoolCalendarPrefs` 等分开）。
-const homePrefsBoxName = 'homePrefs';
-
-/// 布局 key（值为 [HomeLayout.name]；缺省 = 宫格）。
-///
-/// 公开（不是私有）：云同步恢复 / 测试都要按 key 直接读写同一个 box。
-const homeLayoutPrefsKey = 'homeLayout';
-
-/// 卡片形态 key（值为 [HomeCardStyle.name]；缺省 = 都不显示）。
-///
-/// 与 [homeLayoutPrefsKey] **同 box、不同 key**：两项偏好都只管主页，且都在设置页
-/// 「主页布局」那一张卡里改，分成两个 box 只会多一份打开失败的处理。
-const homeCardStyleKey = 'homeCardStyle';
-
-/// 卡片间距系数 key（值为十进制整数文本，单位逻辑像素；缺省 [kCardGapDefault]）。
-///
-/// 用户 2026-10-09 三轮口径：「卡片与卡片之间的距离为 **2a**、卡片与窗口之间
-/// （**十七轮改成 `a`**：卡片间距与窗口边距同值，见 `cardGapMetricsOf`）
-/// （卡片与标题栏之间的距离不受此限制）的距离为 **a**，然后 a 可以通过设置调」。
-/// 阈值与派生量（边距 / 卡片间距 / 外围补白）见
-/// `features/home/domain/home_card_gap.dart` 的 [cardGapMetricsOf]。
-const homeCardGapKey = 'homeCardGap';
-
-/// 卡片圆角 key（值为十进制整数文本，单位逻辑像素；缺省 [kCardRadiusDefault]）。
-///
-/// 用户 2026-10-09 十五轮：「我希望卡片圆角大小也是可控的」。
-/// 阈值与夹取见 `features/home/domain/home_card_radius.dart`。
-const homeCardRadiusKey = 'homeCardRadius';
-
-/// 窄窗口**自动收起侧栏** key（值为 'true' / 'false'，缺省 = **开**）。
-///
-/// 用户 2026-10-10：「加一个在 900 时，侧边栏自动收起的设置项，默认开启」——
-/// 阈值常量 = `home_layout.dart` 的 [homeSidebarAutoCollapseWidth]（900）。
-/// 语义是「跨过那条线时收一次」，之后用户手动展开仍然算数。
-const homeAutoCollapseSidebarKey = 'homeAutoCollapseSidebar';
-
-/// **侧栏卡片阴影** key（值为 'true' / 'false'，缺省 = [kCardShadowDefault] = **关**）。
-///
-/// 用户 2026-10-10 三十六轮：「我希望侧边栏内容卡片的阴影是可选的」。
-const homeSidebarCardShadowKey = 'homeSidebarCardShadow';
-
-/// **内容卡片阴影** key（值为 'true' / 'false'，缺省 = [kCardShadowDefault] = **关**）。
-///
-/// 与侧栏那个**各自独立**（用户当面选定的口径：两块各自的开关）。
-const homeContentCardShadowKey = 'homeContentCardShadow';
-
-/// **侧栏贴哪一边** key（值为 [HomeSidebarSide.name]，缺省 = **left**）。
-///
-/// 用户 2026-10-11：「我希望可以设置侧边栏的位置在上下左右，其中在上下时，
-/// 文本改成竖向显示」。
-///
-/// ⚠ 兜底必须是 `left`（见 [HomeSidebarSide.fromName]）：这个 key 是**新加的**，
-/// 老用户盘上没有它 —— 收到 null 要还原成他们一直看的样子（左侧），
-/// 不能落到 `values.first`（那是 top）。
-const homeSidebarSideKey = 'homeSidebarSide';
-
-/// **侧栏卡片毛玻璃** key（值为 'true' / 'false'，缺省 = [kCardGlassDefault] = **关**）。
-///
-/// 用户 2026-10-11：「内容卡片还可以独立设置毛玻璃效果」（侧栏那张一并给）。
-const homeSidebarCardGlassKey = 'homeSidebarCardGlass';
-
-/// **内容卡片毛玻璃** key（值为 'true' / 'false'，缺省 = **关**）。
-///
-/// 与侧栏那个**各自独立**（与两个阴影开关同一口径）。
-const homeContentCardGlassKey = 'homeContentCardGlass';
-
-/// **毛玻璃强度** key（值为整数文本 σ；缺省 = [kCardGlassBlurDefault]）。
-///
-/// 两块卡片**共用一条强度**（只有"哪张卡磨砂"是各自独立的）——
-/// 强度是观感参数，两处各调一套没有意义；背景图那张有它自己的强度。
-const homeCardGlassBlurKey = 'homeCardGlassBlur';
+export 'package:smarter_jxufe/features/home/data/home_layout_storage.dart'
+    show homeCardStyleKey,
+        homeCardGapKey,
+        homeCardRadiusKey,
+        homeAutoCollapseSidebarKey,
+        homeSidebarCardShadowKey,
+        homeContentCardShadowKey,
+        homeSidebarSideKey,
+        homeSidebarCardGlassKey,
+        homeContentCardGlassKey,
+        homeCardGlassBlurKey,
+        homeLayoutPrefsKey,
+        homePrefsBoxName;
 
 /// 主页布局偏好存储（内存缓存 + Hive 落盘）。
 ///
 /// 落盘「尽力而为」：Hive 打开失败时仅本次会话生效，不抛异常、不影响界面。
-/// 混入 [BoxReloadWatcher]：**外部写入**（云同步「从云端恢复」）也要反映到界面。
-class HomeLayoutStore extends ChangeNotifier with BoxReloadWatcher {
-  HomeLayout _layout = HomeLayout.grid;
-  HomeSidebarSide _sidebarSide = HomeSidebarSide.left;
-  HomeCardStyle _cardStyle = HomeCardStyle.none;
-  double _cardGap = kCardGapDefault;
-  double _cardRadius = kCardRadiusDefault;
-  bool _autoCollapseSidebar = true;
-  bool _sidebarCardShadow = kCardShadowDefault;
-  bool _contentCardShadow = kCardShadowDefault;
-  bool _sidebarCardGlass = kCardGlassDefault;
-  bool _contentCardGlass = kCardGlassDefault;
-  double _cardGlassBlur = kCardGlassBlurDefault;
-  Box<String>? _box;
-  Future<void>? _loading;
+/// 混入 [HivePrefsStore]：**外部写入**（云同步「从云端恢复」）也要反映到界面。
+class HomeLayoutStore extends HivePrefsStore {
+  HomeLayoutStore() : super(homePrefsBoxName, openBox: _openPrefsBox);
+
+  static Future<Box<String>> _openPrefsBox() =>
+      AppKernel.current?.openHomePrefsBox() ??
+      Hive.openBox<String>(homePrefsBoxName);
+
+  HomeLayout _layout = defaultHomeLayoutPrefs.layout;
+  HomeSidebarSide _sidebarSide = defaultHomeLayoutPrefs.sidebarSide;
+  HomeCardStyle _cardStyle = defaultHomeLayoutPrefs.cardStyle;
+  double _cardGap = defaultHomeLayoutPrefs.cardGap;
+  double _cardRadius = defaultHomeLayoutPrefs.cardRadius;
+  bool _autoCollapseSidebar = defaultHomeLayoutPrefs.autoCollapseSidebar;
+  bool _sidebarCardShadow = defaultHomeLayoutPrefs.sidebarCardShadow;
+  bool _contentCardShadow = defaultHomeLayoutPrefs.contentCardShadow;
+  bool _sidebarCardGlass = defaultHomeLayoutPrefs.sidebarCardGlass;
+  bool _contentCardGlass = defaultHomeLayoutPrefs.contentCardGlass;
+  double _cardGlassBlur = defaultHomeLayoutPrefs.cardGlassBlur;
 
   /// 当前布局（默认宫格）。
   HomeLayout get layout => _layout;
@@ -154,21 +101,7 @@ class HomeLayoutStore extends ChangeNotifier with BoxReloadWatcher {
   double get effectiveContentGlassBlur =>
       _contentCardGlass ? _cardGlassBlur : 0;
 
-  /// 首次读取落盘值（幂等：并发调用共用同一个 Future）。
-  Future<void> ensureLoaded() => _loading ??= _load();
-
-  Future<void> _load() async {
-    try {
-      final box = await Hive.openBox<String>(homePrefsBoxName);
-      _box = box;
-      bindBoxReload(box, _readFromBox);
-      _readFromBox(box);
-    } catch (_) {
-      // 存档不可用 / 损坏：保持默认（宫格 + 无卡片）。
-    }
-  }
-
-  /// 从 box 重读（首载与外部写入共用）；四个值都没变就不通知。
+  /// 从 box 重读（首载与外部写入共用）；值都没变就不通知。
   ///
   /// ⚠ **这里不许写盘**（只读）：它同时是 box 监听器的回调，写盘会再把监听器叫起来。
   ///
@@ -177,51 +110,33 @@ class HomeLayoutStore extends ChangeNotifier with BoxReloadWatcher {
   /// **把每个建 store 的用例挂到超时**（实测整份 `test/home_card_style_test.dart` 从 1 秒
   /// 变成逐例 12~30 秒超时；换成不 await 的 `box.put` 也一样）。
   /// 结论：**改默认值就只改常量，别迁移**；用户要新默认按一下「恢复默认」。
-  void _readFromBox(Box<String> box) {
-    final parsed = HomeLayout.fromName(box.get(homeLayoutPrefsKey));
-    final parsedSide = HomeSidebarSide.fromName(box.get(homeSidebarSideKey));
-    final parsedCard = HomeCardStyle.fromName(box.get(homeCardStyleKey));
-    final parsedGap = parseCardGap(box.get(homeCardGapKey));
-    final parsedRadius = parseCardRadius(box.get(homeCardRadiusKey));
-    // 缺省 = true（用户 2026-10-10 指定「默认开启」）：只有显式写过 'false' 才是关。
-    final parsedAutoCollapse = box.get(homeAutoCollapseSidebarKey) != 'false';
-    // 阴影：缺省 = kCardShadowDefault（= false，用户 2026-10-10 选定「默认没有阴影」）
-    // —— 只有显式写过 'true' 才开。
-    final parsedSidebarShadow =
-        box.get(homeSidebarCardShadowKey) == 'true';
-    final parsedContentShadow =
-        box.get(homeContentCardShadowKey) == 'true';
-    // 毛玻璃：缺省 = kCardGlassDefault（= false）—— 同上，只有 'true' 才开；
-    // 强度缺省 = kCardGlassBlurDefault（开关关着时它不参与渲染）。
-    final parsedSidebarGlass = box.get(homeSidebarCardGlassKey) == 'true';
-    final parsedContentGlass = box.get(homeContentCardGlassKey) == 'true';
-    final parsedGlassBlur =
-        parseGlassBlur(box.get(homeCardGlassBlurKey)) ?? kCardGlassBlurDefault;
-
-    if (parsed == _layout &&
-        parsedSide == _sidebarSide &&
-        parsedCard == _cardStyle &&
-        parsedGap == _cardGap &&
-        parsedRadius == _cardRadius &&
-        parsedAutoCollapse == _autoCollapseSidebar &&
-        parsedSidebarShadow == _sidebarCardShadow &&
-        parsedContentShadow == _contentCardShadow &&
-        parsedSidebarGlass == _sidebarCardGlass &&
-        parsedContentGlass == _contentCardGlass &&
-        parsedGlassBlur == _cardGlassBlur) {
+  @override
+  void readPrefs(String? Function(String key) get) {
+    final next = readHomeLayoutPrefs(get);
+    if (next.layout == _layout &&
+        next.sidebarSide == _sidebarSide &&
+        next.cardStyle == _cardStyle &&
+        next.cardGap == _cardGap &&
+        next.cardRadius == _cardRadius &&
+        next.autoCollapseSidebar == _autoCollapseSidebar &&
+        next.sidebarCardShadow == _sidebarCardShadow &&
+        next.contentCardShadow == _contentCardShadow &&
+        next.sidebarCardGlass == _sidebarCardGlass &&
+        next.contentCardGlass == _contentCardGlass &&
+        next.cardGlassBlur == _cardGlassBlur) {
       return;
     }
-    _layout = parsed;
-    _sidebarSide = parsedSide;
-    _cardStyle = parsedCard;
-    _cardGap = parsedGap;
-    _cardRadius = parsedRadius;
-    _autoCollapseSidebar = parsedAutoCollapse;
-    _sidebarCardShadow = parsedSidebarShadow;
-    _contentCardShadow = parsedContentShadow;
-    _sidebarCardGlass = parsedSidebarGlass;
-    _contentCardGlass = parsedContentGlass;
-    _cardGlassBlur = parsedGlassBlur;
+    _layout = next.layout;
+    _sidebarSide = next.sidebarSide;
+    _cardStyle = next.cardStyle;
+    _cardGap = next.cardGap;
+    _cardRadius = next.cardRadius;
+    _autoCollapseSidebar = next.autoCollapseSidebar;
+    _sidebarCardShadow = next.sidebarCardShadow;
+    _contentCardShadow = next.contentCardShadow;
+    _sidebarCardGlass = next.sidebarCardGlass;
+    _contentCardGlass = next.contentCardGlass;
+    _cardGlassBlur = next.cardGlassBlur;
     notifyListeners();
   }
 
@@ -231,7 +146,7 @@ class HomeLayoutStore extends ChangeNotifier with BoxReloadWatcher {
     if (next == _layout) return;
     _layout = next;
     notifyListeners();
-    await _write(homeLayoutPrefsKey, next.name);
+    await writePref(homeLayoutPrefsKey, next.name);
   }
 
   /// 写入侧栏贴哪一边。绝不抛异常。
@@ -240,7 +155,7 @@ class HomeLayoutStore extends ChangeNotifier with BoxReloadWatcher {
     if (next == _sidebarSide) return;
     _sidebarSide = next;
     notifyListeners();
-    await _write(homeSidebarSideKey, next.name);
+    await writePref(homeSidebarSideKey, next.name);
   }
 
   /// 写入新的卡片形态。绝不抛异常。
@@ -249,7 +164,7 @@ class HomeLayoutStore extends ChangeNotifier with BoxReloadWatcher {
     if (next == _cardStyle) return;
     _cardStyle = next;
     notifyListeners();
-    await _write(homeCardStyleKey, next.name);
+    await writePref(homeCardStyleKey, next.name);
   }
 
   /// 写入新的卡片间距系数 `a`（超范围一律夹回，绝不抛异常）。
@@ -259,7 +174,7 @@ class HomeLayoutStore extends ChangeNotifier with BoxReloadWatcher {
     if (clamped == _cardGap) return;
     _cardGap = clamped;
     notifyListeners();
-    await _write(homeCardGapKey, formatCardGap(clamped));
+    await writePref(homeCardGapKey, formatCardGap(clamped));
   }
 
   /// 写入「窄窗口自动收起侧栏」。绝不抛异常。
@@ -268,7 +183,7 @@ class HomeLayoutStore extends ChangeNotifier with BoxReloadWatcher {
     if (next == _autoCollapseSidebar) return;
     _autoCollapseSidebar = next;
     notifyListeners();
-    await _write(homeAutoCollapseSidebarKey, next ? 'true' : 'false');
+    await writePref(homeAutoCollapseSidebarKey, next ? 'true' : 'false');
   }
 
   /// 写入新的卡片圆角（超范围一律夹回，绝不抛异常）。
@@ -278,7 +193,7 @@ class HomeLayoutStore extends ChangeNotifier with BoxReloadWatcher {
     if (clamped == _cardRadius) return;
     _cardRadius = clamped;
     notifyListeners();
-    await _write(homeCardRadiusKey, formatCardRadius(clamped));
+    await writePref(homeCardRadiusKey, formatCardRadius(clamped));
   }
 
   /// 写入「侧栏卡片阴影」。绝不抛异常。
@@ -287,7 +202,7 @@ class HomeLayoutStore extends ChangeNotifier with BoxReloadWatcher {
     if (next == _sidebarCardShadow) return;
     _sidebarCardShadow = next;
     notifyListeners();
-    await _write(homeSidebarCardShadowKey, next ? 'true' : 'false');
+    await writePref(homeSidebarCardShadowKey, next ? 'true' : 'false');
   }
 
   /// 写入「内容卡片阴影」。绝不抛异常。
@@ -296,7 +211,7 @@ class HomeLayoutStore extends ChangeNotifier with BoxReloadWatcher {
     if (next == _contentCardShadow) return;
     _contentCardShadow = next;
     notifyListeners();
-    await _write(homeContentCardShadowKey, next ? 'true' : 'false');
+    await writePref(homeContentCardShadowKey, next ? 'true' : 'false');
   }
 
   /// 写入「侧栏卡片毛玻璃」。绝不抛异常。
@@ -305,7 +220,7 @@ class HomeLayoutStore extends ChangeNotifier with BoxReloadWatcher {
     if (next == _sidebarCardGlass) return;
     _sidebarCardGlass = next;
     notifyListeners();
-    await _write(homeSidebarCardGlassKey, next ? 'true' : 'false');
+    await writePref(homeSidebarCardGlassKey, next ? 'true' : 'false');
   }
 
   /// 写入「内容卡片毛玻璃」。绝不抛异常。
@@ -314,7 +229,7 @@ class HomeLayoutStore extends ChangeNotifier with BoxReloadWatcher {
     if (next == _contentCardGlass) return;
     _contentCardGlass = next;
     notifyListeners();
-    await _write(homeContentCardGlassKey, next ? 'true' : 'false');
+    await writePref(homeContentCardGlassKey, next ? 'true' : 'false');
   }
 
   /// 写入毛玻璃强度（越界一律夹回、吸整数档）。绝不抛异常。
@@ -324,18 +239,7 @@ class HomeLayoutStore extends ChangeNotifier with BoxReloadWatcher {
     if (clamped == _cardGlassBlur) return;
     _cardGlassBlur = clamped;
     notifyListeners();
-    await _write(homeCardGlassBlurKey, formatGlassBlur(clamped));
-  }
-
-  /// 落盘一个 key（存储不可用 / 写失败 → 仅本次会话生效，不影响界面）。
-  Future<void> _write(String key, String value) async {
-    final box = _box;
-    if (box == null) return;
-    try {
-      await box.put(key, value);
-    } catch (_) {
-      // 落盘失败不影响本次会话内的显示。
-    }
+    await writePref(homeCardGlassBlurKey, formatGlassBlur(clamped));
   }
 
 }

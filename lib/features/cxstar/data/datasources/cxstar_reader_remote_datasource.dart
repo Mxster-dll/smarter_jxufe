@@ -126,22 +126,59 @@ class CxstarReaderRemoteDataSource {
     required String bookId,
   }) async {
     try {
-      final json = await _json(
-        '/api/books/$bookId/read/progress',
-        token: token,
-        bookId: bookId,
-      );
-      final page = json['page'];
-      if (page is int) return page;
-      if (page is num) return page.toInt();
-      if (page is String) return int.tryParse(page.trim());
-      return null;
+      return await fetchProgressOrThrow(token: token, bookId: bookId);
     } on CxstarApiException {
       return null;
     }
   }
 
-  /// 上报续读位（翻页后调用；失败静默由调用方决定）。
+  /// Queries the resume position without treating a failed request as empty.
+  Future<int?> fetchProgressOrThrow({
+    required String token,
+    required String bookId,
+  }) async {
+    final json = await _json(
+      '/api/books/$bookId/read/progress',
+      token: token,
+      bookId: bookId,
+    );
+    final page = json['page'];
+    if (page == null) return null;
+    if (page is int) return page;
+    if (page is num && page.isFinite) return page.toInt();
+    if (page is String) {
+      if (page.trim().isEmpty) return null;
+      final number = int.tryParse(page.trim());
+      if (number != null) return number;
+    }
+    throw const CxstarApiException('畅想之星续读页码格式异常');
+  }
+
+  /// GUI 翻页复用当前阅读会话；单次命令没有会话时才按需打开。
+  Future<void> saveReadingPosition({
+    required CxstarReaderContext context,
+    required String bookId,
+    required int page,
+    CxstarReadSession? session,
+    void Function()? beforeWrite,
+  }) async {
+    if (page < 1) throw RangeError.range(page, 1, null, 'page');
+    final active = session ?? await fetchSession(
+      token: context.token, bookId: bookId, pinst: context.pinst,
+    );
+    if (session == null && active.totalPage < 1) {
+      throw const CxstarApiException('无法确认该书总页数，未保存续读位置');
+    }
+    if (active.totalPage > 0 && page > active.totalPage) {
+      throw RangeError.range(page, 1, active.totalPage, 'page');
+    }
+    beforeWrite?.call();
+    await postProgress(
+      token: context.token, bookId: bookId, page: page, logId: active.logId,
+    );
+  }
+
+  /// 上报续读位。只有已知的空成功回执才视为已保存。
   Future<void> postProgress({
     required String token,
     required String bookId,
@@ -170,6 +207,10 @@ class CxstarReaderRemoteDataSource {
       final status = resp.statusCode ?? 0;
       if (status == 401) {
         throw const CxstarApiException('畅想之星会话已失效，请重新用统一身份认证登录');
+      }
+      if ((status != 200 && status != 204) ||
+          (resp.data?.toString().trim().isNotEmpty ?? false)) {
+        throw const CxstarApiException('畅想之星没有返回明确的续读位置保存回执');
       }
     } on DioException catch (e) {
       throw CxstarApiException('畅想之星进度上报失败:${e.message ?? e.type.name}');

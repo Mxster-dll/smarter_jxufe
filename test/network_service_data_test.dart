@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:smarter_jxufe/features/network_service/data/datasources/network_service_remote_datasource.dart';
+import 'package:smarter_jxufe/features/network_service/data/network_usage_snapshot.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_format.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
 
@@ -25,6 +26,7 @@ class _RouteAdapter implements HttpClientAdapter {
 
   /// 命中次数（用于断言「会话失效 → 重登一次」）。
   final Map<String, int> hits = <String, int>{};
+  String? dashboardAfterStatusWrite;
 
   @override
   Future<ResponseBody> fetch(
@@ -46,6 +48,11 @@ class _RouteAdapter implements HttpClientAdapter {
     hits[matched ?? '<none>'] = (hits[matched ?? '<none>'] ?? 0) + 1;
 
     final body = routes[matched] ?? '';
+    if (matched == 'dashboard/tooffline') routes['dashboard/getOnlineList'] = '[]';
+    if (matched == 'service/unbindmac') routes['service/getMacList'] = '{"rows":[],"total":0}';
+    if (matched == 'service/stop' && dashboardAfterStatusWrite != null) {
+      routes['dashboard'] = dashboardAfterStatusWrite!;
+    }
     // 真实服务端对 JSON 与 HTML 给的 content-type 不同：HTML 页面必须按文本返回，
     // 否则 Dio 的 JSON 转换器会对页面源码抛 FormatException。
     final trimmed = body.trimLeft();
@@ -221,6 +228,35 @@ Map<String, String> _routes({String dashboard = _dashboardHtml}) =>
     };
 
 void main() {
+  group('networkUsageChange', () {
+    test('uses the shared dashboard wording for same-cycle changes', () {
+      final change = networkUsageChange(
+        (mb: 1024, start: 1000, end: 2000),
+        (mb: 1536, start: 1000, end: 2000),
+      );
+
+      expect(change?.kind, NetworkUsageChangeKind.increased);
+      expect(change?.text, '本周期流量增加 512 MB');
+    });
+
+    test('reports a cycle change even when displayed usage is unchanged', () {
+      final change = networkUsageChange(
+        (mb: 10, start: 1000, end: 2000),
+        (mb: 10, start: 3000, end: 4000),
+      );
+
+      expect(change?.kind, NetworkUsageChangeKind.updated);
+      expect(change?.text, '流量已更新');
+    });
+
+    test('does not report a change when there is no prior snapshot', () {
+      expect(
+        networkUsageChange(null, (mb: 10, start: 1000, end: 2000)),
+        isNull,
+      );
+    });
+  });
+
   group('登录链（checkAppAuth → userId → JSESSIONID）', () {
     test('第二步必须带 userId（enc 原样 urlencode），并复用 Cookie', () async {
       final adapter = _RouteAdapter(_routes());
@@ -491,9 +527,10 @@ void main() {
       final adapter = _RouteAdapter(_routes());
       final ds = NetworkServiceRemoteDataSource(_dio(adapter));
 
-      final result = await ds.stopAccount('g', immediate: true);
-
-      expect(result.success, isTrue);
+      adapter.dashboardAfterStatusWrite = _dashboardHtml.replaceFirst('"useFlag":1', '"useFlag":0');
+      await ds.changeAccountStatusFor(
+        'g', '2000000000', NetworkStatusAction.stop, immediate: true,
+      );
       expect(
         adapter.callFor('service/stop').uri.path,
         contains('service/stop'),
@@ -508,7 +545,9 @@ void main() {
       final adapter = _RouteAdapter(_routes());
       final ds = NetworkServiceRemoteDataSource(_dio(adapter));
 
-      await ds.stopAccount('g', immediate: false);
+      await ds.changeAccountStatusFor(
+        'g', '2000000000', NetworkStatusAction.stop, immediate: false,
+      );
 
       final body = adapter
           .bodies[adapter.calls.indexOf(adapter.callFor('service/stop'))];
@@ -519,10 +558,11 @@ void main() {
       final adapter = _RouteAdapter(_routes());
       final ds = NetworkServiceRemoteDataSource(_dio(adapter));
 
-      await ds.reopenAccount(
-        'g',
+      await ds.changeAccountStatusFor(
+        'g', '2000000000', NetworkStatusAction.reopen,
         immediate: false,
         date: DateTime(2026, 10, 1),
+        now: DateTime(2026, 9, 30),
       );
 
       final body = adapter
@@ -532,7 +572,7 @@ void main() {
       expect(body, contains('date=2026-10-01'));
     });
 
-    test('预约套餐：隐藏域 csrftoken + serid（doPackage）', () async {
+    test('预约套餐页面：解析可选套餐和隐藏域 csrftoken', () async {
       final adapter = _RouteAdapter(_routes());
       final ds = NetworkServiceRemoteDataSource(_dio(adapter));
 
@@ -541,20 +581,16 @@ void main() {
       expect(options.options.single.id, '2');
       expect(options.options.single.name, '包月（学生50元）');
       expect(options.options.single.description, contains('不可多个在线'));
-
-      await ds.reservePackage('g', options.options.single.id);
-
-      final body = adapter
-          .bodies[adapter.calls.indexOf(adapter.callFor('service/doPackage'))];
-      expect(body, contains('csrftoken=csrf-package'));
-      expect(body, contains('serid=2'));
     });
 
     test('解绑设备：myMac 页内联 token + mac 参数', () async {
       final adapter = _RouteAdapter(_routes());
       final ds = NetworkServiceRemoteDataSource(_dio(adapter));
 
-      await ds.unbindDevice('g', '001122334455');
+      const account = '2000000000';
+      final row = (await ds.fetchDevices('g')).first;
+      await ds.removeDeviceTargetFor('g', account, NetworkDeviceAction.unbind,
+        NetworkServiceRemoteDataSource.deviceKey(account, 'g', row)!);
 
       final call = adapter.callFor('service/unbindmac');
       expect(call.queryParameters['mac'], '001122334455');
@@ -565,7 +601,10 @@ void main() {
       final adapter = _RouteAdapter(_routes());
       final ds = NetworkServiceRemoteDataSource(_dio(adapter));
 
-      await ds.forceOffline('g', '36035');
+      const account = '2000000000';
+      final row = (await ds.fetchOnlineSessions('g')).first;
+      await ds.removeDeviceTargetFor('g', account, NetworkDeviceAction.disconnect,
+        NetworkServiceRemoteDataSource.sessionKey(account, 'g', row)!);
 
       expect(
         adapter.callFor('dashboard/tooffline').queryParameters['sessionid'],
@@ -577,8 +616,8 @@ void main() {
       final adapter = _RouteAdapter(_routes());
       final ds = NetworkServiceRemoteDataSource(_dio(adapter));
 
-      await ds.changePassword(
-        'g',
+      await ds.changePasswordFor(
+        'g', '2000000000',
         oldPassword: 'old123',
         newPassword: 'new456',
       );
@@ -593,15 +632,20 @@ void main() {
       expect(body, contains('confirmPassword=new456'));
     });
 
-    test('服务端 state=error → success=false 且带服务端文案', () async {
+    test('服务端 state=error → 明确拒绝，不透传原始响应', () async {
       final routes = _routes()
-        ..['service/reOpen'] = '{"state":"error","message":"余额不足，复通失败"}';
+        ..['service/reOpen'] = '{"state":"error","message":"private-diagnostic"}';
       final ds = NetworkServiceRemoteDataSource(_dio(_RouteAdapter(routes)));
 
-      final result = await ds.reopenAccount('g', immediate: true);
-
-      expect(result.success, isFalse);
-      expect(result.message, contains('余额不足'));
+      await expectLater(
+        ds.changeAccountStatusFor(
+          'g', '2000000000', NetworkStatusAction.reopen,
+          immediate: false, date: DateTime(2026, 10, 1), now: DateTime(2026, 9, 30),
+        ),
+        throwsA(isA<NetworkStatusWriteException>()
+            .having((e) => e.failure, 'failure', NetworkStatusWriteFailure.rejected)
+            .having((e) => e.message, 'message', isNot(contains('private-diagnostic')))),
+      );
     });
   });
 

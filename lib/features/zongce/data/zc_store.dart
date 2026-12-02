@@ -1,6 +1,7 @@
 /// 综测本地存储：材料清单 + 各学年手动输入 + 附件文件管理。
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -9,10 +10,14 @@ import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
 import '../domain/zc_models.dart';
+import '../domain/zc_material_edit.dart';
 
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
+import 'package:smarter_jxufe/core/logging/app_log.dart';
 
 const _kMaterials = 'materials';
+const zcBoxName = 'zongce';
+const zcFilesDirectoryKey = '__attachmentFilesDir';
 String _kManual(int year) => 'manual-$year';
 const _uuid = Uuid();
 
@@ -21,13 +26,24 @@ class ZcFileException extends AppException {
   const ZcFileException(super.message);
 }
 
+class ZcMaterialNotFoundException extends AppException {
+  const ZcMaterialNotFoundException() : super('没有找到指定的本地材料记录。');
+}
+
 class ZcStore {
   final Box<String> box;
 
-  /// 附件绝对目录（已创建）。
-  final String filesDir;
+  /// 附件目录；首次导入时按需创建。
+  final String _defaultFilesDir;
 
-  ZcStore(this.box, this.filesDir);
+  ZcStore(this.box, this._defaultFilesDir);
+
+  String get filesDir {
+    final saved = box.get(zcFilesDirectoryKey)?.trim();
+    return saved == null || saved.isEmpty ? _defaultFilesDir : saved;
+  }
+
+  static final _materialWrites = Expando<Future<void>>();
 
   // ---- 材料 ----
   Future<List<ZcMaterial>> loadMaterials() async {
@@ -43,8 +59,102 @@ class ZcStore {
   Future<void> saveMaterials(List<ZcMaterial> list) =>
       box.put(_kMaterials, zcMaterialsJson(list));
 
+  /// Save against the latest account ledger. The callback edits metadata only;
+  /// existing attachments are preserved unless explicitly removed.
+  Future<ZcMaterial> saveMaterial({
+    String? id,
+    required ZcMaterial Function(ZcMaterial? before) edit,
+    List<String> importPaths = const [],
+    List<String> removeFiles = const [],
+  }) => _writeMaterial(() async {
+    final all = await loadMaterials();
+    final before = id == null ? null : _findMaterial(all, id);
+    final candidate = edit(before);
+    final issue = zcMaterialEditIssue(candidate);
+    if (issue != null) throw FormatException(issue);
+    final files = before?.files ?? const <String>[];
+    final removed = removeFiles.where(files.contains).toSet();
+    return _saveMaterialFiles(
+      all, before, candidate, importPaths,
+      files.where((file) => !removed.contains(file)).toList(), removed,
+    );
+  });
+
+  /// Attachment-only edits do not revalidate legacy metadata.
+  Future<ZcMaterial> updateMaterialAttachments(
+    String id, {
+    List<String> importPaths = const [],
+    int? removeIndex,
+  }) => _writeMaterial(() async {
+    final all = await loadMaterials();
+    final before = _findMaterial(all, id);
+    if (removeIndex != null &&
+        (removeIndex < 0 || removeIndex >= before.files.length)) {
+      throw const FormatException('附件索引超出范围。');
+    }
+    final kept = before.files.toList();
+    final removed = {if (removeIndex != null) kept.removeAt(removeIndex)};
+    return _saveMaterialFiles(all, before, before, importPaths, kept, removed);
+  });
+
+  Future<ZcMaterial> _saveMaterialFiles(
+    List<ZcMaterial> all,
+    ZcMaterial? before,
+    ZcMaterial candidate,
+    List<String> importPaths,
+    List<String> retained,
+    Set<String> removed,
+  ) async {
+    final added = <String>[];
+    late final ZcMaterial saved;
+    late final List<ZcMaterial> next;
+    try {
+      for (final path in importPaths) {
+        added.add(await importFile(path));
+      }
+      saved = candidate.copyWith(
+        id: before?.id ?? _uuid.v4(),
+        files: [...retained, ...added],
+      );
+      next = [
+        for (final item in all) item.id == before?.id ? saved : item,
+        if (before == null) saved,
+      ];
+      if (added.isNotEmpty && (box.get(zcFilesDirectoryKey)?.trim().isEmpty ?? true)) {
+        await box.put(zcFilesDirectoryKey, p.absolute(filesDir));
+      }
+      await saveMaterials(next);
+    } catch (_) {
+      await _cleanAttachments(added, const []);
+      rethrow;
+    }
+    await _cleanAttachments(removed, next);
+    return saved;
+  }
+
+  Future<T> _writeMaterial<T>(Future<T> Function() action) async {
+    final previous = _materialWrites[box];
+    final done = Completer<void>();
+    _materialWrites[box] = done.future;
+    try {
+      if (previous != null) await previous;
+      return await action();
+    } finally {
+      if (identical(_materialWrites[box], done.future)) _materialWrites[box] = null;
+      done.complete();
+    }
+  }
+
+  ZcMaterial _findMaterial(List<ZcMaterial> all, String id) {
+    final matches = all.where((item) => item.id == id);
+    if (matches.length != 1) throw const ZcMaterialNotFoundException();
+    return matches.single;
+  }
+
   // ---- 手动输入 ----
-  Future<ZcManual> loadManual(int year) async {
+  Future<ZcManual> loadManual(int year) async => _readManual(year);
+
+  ZcManual _readManual(int year) {
     final raw = box.get(_kManual(year));
     if (raw == null || raw.isEmpty) return const ZcManual();
     try {
@@ -60,36 +170,71 @@ class ZcStore {
   Future<void> saveManual(int year, ZcManual manual) =>
       box.put(_kManual(year), jsonEncode(manual.toJson()));
 
-  // ---- 附件 ----
-  String get _fileStamp => _uuid.v4().substring(0, 8);
+  Future<ZcManual> patchManual(int year, Map<String, Object?> updates) async {
+    final updated = _readManual(year).applyPatch(updates);
+    await saveManual(year, updated);
+    return updated;
+  }
 
+  /// Patch just the measured score against the latest ledger after the lookup.
+  /// Null means the current ledger is exempt; no write is started in that case.
+  Future<void>? fillMeasuredTice(int year, double score) {
+    final latest = _readManual(year);
+    if (latest.tMian) return null;
+    return saveManual(year, latest.applyPatch({'tScore': score}));
+  }
+
+  // ---- 附件 ----
   /// 把外部文件拷入附件目录，返回相对文件名（含原扩展名）。
   Future<String> importFile(String srcPath) async {
     final src = File(srcPath);
-    if (!await src.exists()) {
-      throw ZcFileException('文件不存在：$srcPath');
+    if (!await src.exists()) throw const ZcFileException('附件文件不存在。');
+    await Directory(filesDir).create(recursive: true);
+    final rel = '${_uuid.v4()}${p.extension(srcPath)}';
+    final dest = File(fileAbsPath(rel));
+    await dest.create(exclusive: true);
+    try {
+      await src.copy(dest.path);
+      return rel;
+    } catch (_) {
+      await _cleanAttachments([rel], const []);
+      rethrow;
     }
-    final ext = p.extension(srcPath);
-    final rel = '$_fileStamp$ext';
-    await src.copy(p.join(filesDir, rel));
-    return rel;
   }
 
-  String fileAbsPath(String rel) => p.join(filesDir, rel);
+  /// Resolve a stored attachment name, rejecting absolute paths and traversal.
+  String fileAbsPath(String rel) {
+    final root = p.normalize(p.absolute(filesDir));
+    final path = p.normalize(p.absolute(p.join(root, rel)));
+    if (path == root || !p.isWithin(root, path)) {
+      throw const ZcFileException('附件路径无效。');
+    }
+    return path;
+  }
 
   Future<void> deleteFile(String rel) async {
-    final f = File(p.join(filesDir, rel));
+    final f = File(fileAbsPath(rel));
     if (await f.exists()) await f.delete();
   }
 
-  /// 删除材料及其附件（孤儿清理）。
-  Future<void> deleteMaterial(List<ZcMaterial> all, ZcMaterial m) async {
-    for (final rel in m.files) {
-      await deleteFile(rel);
+  Future<void> _cleanAttachments(Iterable<String> names, List<ZcMaterial> kept) async {
+    final retained = {for (final item in kept) ...item.files};
+    for (final rel in names.toSet().difference(retained)) {
+      try {
+        await deleteFile(rel);
+      } on Object {
+        appLog('材料附件清理失败。');
+      }
     }
-    await saveMaterials([
-      for (final x in all)
-        if (x.id != m.id) x,
-    ]);
   }
+
+  /// 删除材料，账本保存成功后再清理它不再使用的附件。
+  Future<ZcMaterial> deleteMaterial(String id) => _writeMaterial(() async {
+    final all = await loadMaterials();
+    final removed = _findMaterial(all, id);
+    final kept = all.where((item) => item.id != id).toList();
+    await saveMaterials(kept);
+    await _cleanAttachments(removed.files, kept);
+    return removed;
+  });
 }

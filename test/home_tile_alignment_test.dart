@@ -2,6 +2,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:smarter_jxufe/cli/cli_app.dart';
+import 'package:smarter_jxufe/cli/cli_capabilities.dart';
+import 'package:smarter_jxufe/features/home/domain/home_service_ids.dart';
 import 'package:smarter_jxufe/features/home/presentation/home_service_catalog.dart';
 
 /// 首页服务目录守卫。
@@ -16,6 +19,41 @@ void main() {
   final entries = homeServiceEntries(push: (_) {});
   final titles = entries.map((e) => e.title).toList();
 
+  test('CLI 能力清单对每一个首页目录入口明确登记覆盖状态', () {
+    final home = cliFeatureCoverage.where((f) => f.surface == 'home-catalog');
+    expect(home.map((f) => f.title), unorderedEquals(titles));
+    final ids = cliFeatureCoverage.map((f) => f.id).toList();
+    expect(ids.toSet(), hasLength(ids.length));
+  });
+
+  test('能力台账引用的命令都已注册，覆盖状态均明确', () {
+    final commandNames = defaultCliCommands().map((command) => command.name).toSet();
+    commandNames.add('ehall-browser');
+    const statuses = {'supported', 'partial', 'gui-only', 'missing'};
+
+    for (final feature in cliFeatureCoverage) {
+      expect(statuses, contains(feature.status), reason: feature.id);
+      expect(
+        commandNames,
+        containsAll(feature.commands),
+        reason: feature.id,
+      );
+      if (feature.surface == 'home-catalog') {
+        expect(feature.status, isNot('missing'), reason: feature.id);
+      }
+    }
+  });
+
+  test('每个已注册 CLI 命令都归属到 GUI 能力台账', () {
+    final commandNames = defaultCliCommands().map((command) => command.name).toSet();
+    commandNames.add('ehall-browser');
+    final coveredCommands = cliFeatureCoverage
+        .expand((feature) => feature.commands)
+        .toSet();
+
+    expect(coveredCommands, containsAll(commandNames));
+  });
+
   test('目录条目齐全（33 条）', () {
     // 25 = 并行工作流新增两项后的 23 + 2026-09-17 新增「推免成绩 / 竞赛奖励」两项；
     // 26 = 2026-09-19 新增「AI 助手」（内置对话式问答，排在第一格）；
@@ -29,6 +67,7 @@ void main() {
     // 33 = 2026-10-11 新增「江财校园百科」（随包只读内容页：目录 + 检索 + 正文，
     //      紧挨「规章制度」，见 docs/agents/53）。
     expect(entries.length, 33, reason: '增删服务入口请同步本测试与 AGENTS.md §3');
+    expect(titles, homeServiceTitles);
   });
 
   test('「智慧江财」是内嵌网页入口，且排在四枚教务磁贴之后', () {

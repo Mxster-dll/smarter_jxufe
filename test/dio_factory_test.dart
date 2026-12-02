@@ -16,7 +16,7 @@ import 'package:smarter_jxufe/core/network/dio_factory.dart';
 /// 允许自己写 `BaseOptions(` 的文件 → 理由（**必须写清为什么不能套工厂**，
 /// 只写包名等于没写）。
 const Map<String, String> baseOptionsAllowList = <String, String>{
-  'lib/features/ai/data/ai_providers.dart':
+  'lib/features/ai/data/ai_client.dart':
       'AI 客户端与校园站点抓取语义相反：没有 baseUrl、要 sendTimeout 60s + '
       'receiveTimeout 5min、且非 2xx 必须抛异常。套 createAppDio 得连传 5 个覆盖'
       '参数，比这段手写更难读。',

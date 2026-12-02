@@ -11,32 +11,23 @@ import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/breakpoints.dart';
 import 'package:smarter_jxufe/design/card_texture.dart';
-import 'package:smarter_jxufe/features/ims/grades/domain/weighted_grade.dart';
+import 'package:smarter_jxufe/features/ims/grades/domain/grade_rankings.dart';
 
 class GradesRankingRow extends StatelessWidget {
   const GradesRankingRow({
     super.key,
-    required this.wg,
-    required this.classTotal,
-    required this.majorTotal,
-    required this.gradeTotal,
+    required this.rankings,
+    required this.isLoading,
   });
 
-  final WeightedGrade? wg;
-  final int classTotal;
-  final int majorTotal;
-  final int gradeTotal;
+  final GradeRankings rankings;
+  final bool isLoading;
 
   @override
   Widget build(BuildContext context) {
-    final isLoading = wg == null;
-
-    final classRank = wg?.classRank ?? 0;
-    final majorRank = wg?.majorRank ?? 0;
-    final gradeRank = wg?.gradeRank ?? 0;
-
-    Widget wideCard(int index, int rank, int total) {
-      final ratio = rank / total;
+    Widget wideCard(int index, GradeRanking ranking) {
+      final rank = ranking.rank;
+      final total = ranking.total;
       return Expanded(
         child: AppCard(
           color: AppColors.card(context),
@@ -80,7 +71,7 @@ class GradesRankingRow extends StatelessWidget {
                       ),
                       const Spacer(),
                       Text(
-                        '${(ratio * 100).toStringAsFixed(1)}%',
+                        '${ranking.percentText}%',
                         style: TextStyle(
                           fontSize: 11,
                           color: Theme.of(
@@ -95,7 +86,7 @@ class GradesRankingRow extends StatelessWidget {
                 ClipRRect(
                   borderRadius: BorderRadius.circular(3),
                   child: LinearProgressIndicator(
-                    value: isLoading ? 0 : ratio.clamp(0.0, 1.0),
+                    value: isLoading ? 0 : ranking.ratio.clamp(0.0, 1.0),
                     minHeight: 6,
                     backgroundColor: Theme.of(
                       context,
@@ -112,8 +103,9 @@ class GradesRankingRow extends StatelessWidget {
       );
     }
 
-    Widget narrowRow(int rank, int total, double rankWidth, double pctWidth) {
-      final ratio = rank / total;
+    Widget narrowRow(GradeRanking ranking, double rankWidth, double pctWidth) {
+      final rank = ranking.rank;
+      final total = ranking.total;
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(
@@ -154,7 +146,7 @@ class GradesRankingRow extends StatelessWidget {
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(3),
                 child: LinearProgressIndicator(
-                  value: isLoading ? 0 : ratio.clamp(0.0, 1.0),
+                  value: isLoading ? 0 : ranking.ratio.clamp(0.0, 1.0),
                   minHeight: 6,
                   backgroundColor: Theme.of(
                     context,
@@ -169,7 +161,7 @@ class GradesRankingRow extends StatelessWidget {
             SizedBox(
               width: pctWidth,
               child: Text(
-                '${(ratio * 100).toStringAsFixed(1)}%',
+                '${ranking.percentText}%',
                 textAlign: TextAlign.right,
                 style: TextStyle(
                   fontSize: 11,
@@ -192,14 +184,10 @@ class GradesRankingRow extends StatelessWidget {
             // 计算最宽行的排名和百分比宽度，使进度条对齐
             final tp = TextPainter(textDirection: TextDirection.ltr);
             double maxRankW = 0, maxPctW = 0;
-            for (final (r, t) in [
-              (classRank, classTotal),
-              (majorRank, majorTotal),
-              (gradeRank, gradeTotal),
-            ]) {
+            for (final ranking in rankings.entries) {
               // 排名用20px bold + 4px间距 + "/ total"用12px
               tp.text = TextSpan(
-                text: '$r',
+                text: '${ranking.rank}',
                 style: const TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
@@ -208,14 +196,14 @@ class GradesRankingRow extends StatelessWidget {
               tp.layout();
               double w = tp.width + 4;
               tp.text = TextSpan(
-                text: '/ $t',
+                text: '/ ${ranking.total}',
                 style: const TextStyle(fontSize: 12),
               );
               tp.layout();
               w += tp.width;
               if (w > maxRankW) maxRankW = w;
               tp.text = TextSpan(
-                text: '${(r / t * 100).toStringAsFixed(1)}%',
+                text: '${ranking.percentText}%',
                 style: const TextStyle(fontSize: 11),
               );
               tp.layout();
@@ -236,9 +224,8 @@ class GradesRankingRow extends StatelessWidget {
                 ),
                 child: Column(
                   children: [
-                    narrowRow(classRank, classTotal, maxRankW, maxPctW),
-                    narrowRow(majorRank, majorTotal, maxRankW, maxPctW),
-                    narrowRow(gradeRank, gradeTotal, maxRankW, maxPctW),
+                    for (final ranking in rankings.entries)
+                      narrowRow(ranking, maxRankW, maxPctW),
                   ],
                 ),
               ),
@@ -246,9 +233,8 @@ class GradesRankingRow extends StatelessWidget {
           }
           return Row(
             children: [
-              wideCard(0, classRank, classTotal),
-              wideCard(1, majorRank, majorTotal),
-              wideCard(2, gradeRank, gradeTotal),
+              for (final (index, ranking) in rankings.entries.indexed)
+                wideCard(index, ranking),
             ],
           );
         },

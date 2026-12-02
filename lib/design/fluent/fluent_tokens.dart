@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:smarter_jxufe/design/app_ladder.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
+import 'package:smarter_jxufe/design/fluent/fluent_radius_values.dart';
 
 /// WinUI 3 / Fluent Design 设计令牌（**浅色 + 深色**）—— 手工映射到 Flutter。
 ///
@@ -398,10 +399,10 @@ abstract final class FluentSpacing {
 /// 圆角：**只有两档**。
 abstract final class FluentRadius {
   /// 4 —— 按钮 / 输入框 / 列表项（ControlCornerRadius）
-  static const double control = 4;
+  static const double control = kFluentControlRadius;
 
   /// 8 —— 卡片 / 弹窗 / 浮层（OverlayCornerRadius）
-  static const double overlay = 8;
+  static const double overlay = kFluentOverlayRadius;
 
   static const BorderRadius controlAll = BorderRadius.all(
     Radius.circular(control),

@@ -44,6 +44,8 @@ import 'package:smarter_jxufe/features/ims/schedule/data/providers/schedule_disp
 import 'package:smarter_jxufe/features/ims/schedule/data/providers/schedule_repository_provider.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/reschedule_repository.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/schedule_display_prefs.dart';
+import 'package:smarter_jxufe/features/ims/schedule/data/schedule_application.dart';
+import 'package:smarter_jxufe/features/ims/schedule/data/schedule_cache_repository.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_time.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/period_time.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/reschedule.dart';
@@ -51,7 +53,6 @@ import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_entry.dart';
 import 'package:smarter_jxufe/features/ims/schedule/presentation/schedule_screen.dart';
 import 'package:smarter_jxufe/features/ims/schedule/presentation/schedule_week_picker.dart';
 import 'package:smarter_jxufe/features/ims/schedule/presentation/week_pager.dart';
-import 'package:smarter_jxufe/features/ims/student_info/data/anti_corruption/student_info_mapper.dart';
 import 'package:smarter_jxufe/features/ims/student_info/data/anti_corruption/student_info_xml_parser.dart';
 import 'package:smarter_jxufe/features/ims/student_info/data/providers/student_info_repository_provider.dart';
 import 'package:smarter_jxufe/features/ims/student_info/data/student_info_repository.dart';
@@ -124,12 +125,10 @@ List<ScheduleEntry> _entriesWithSaturday(int week) => [
 ];
 
 /// 学籍替身：屏幕只用 `serialNo` / `enrollYear` 两项（`_serialNo` 为空会直接
-/// 进错误态、连课表都不画）。走真解析器 + 真映射器造一个最小 `StudentInfo`，
+/// 进错误态、连课表都不画）。走真实解析器造一个最小 `StudentInfo`，
 /// 免得手抄 80 多个必填字段。
-StudentInfo _studentInfo() => StudentInfoMapper().fromParsed(
-  StudentInfoXmlParser().parse(
-    '<xh>2202500001</xh><xm>同学甲</xm><rxnj>2025</rxnj>',
-  ),
+StudentInfo _studentInfo() => const StudentInfoXmlParser().parse(
+  '<xh>2202500001</xh><xm>同学甲</xm><rxnj>2025</rxnj>',
 );
 
 /// 课表仓库替身：只实现屏幕真正调用的 `getSchedule`。
@@ -147,6 +146,21 @@ class _FakeScheduleRepository implements ScheduleRepository {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeScheduleCacheRepository extends ScheduleCacheRepository {
+  _FakeScheduleCacheRepository(this.entries)
+    : super(_FakeScheduleRepository(entries));
+
+  final List<ScheduleEntry> entries;
+
+  @override
+  Future<CachedSchedule> load({
+    required String year,
+    required String semester,
+    required String studentId,
+    bool refresh = false,
+  }) async => CachedSchedule(entries: entries);
 }
 
 /// 学籍仓库替身：只给缓存读。
@@ -185,6 +199,10 @@ Widget _app({
     scheduleRepositoryProvider.overrideWith(
       (ref) async => _FakeScheduleRepository(entries ?? _weekdayEntries()),
     ),
+    scheduleApplicationProvider.overrideWith((ref) async => ScheduleApplication(
+      repository: _FakeScheduleCacheRepository(entries ?? _weekdayEntries()),
+      studentIds: () async => const ['2202500001'],
+    )),
     rescheduleStoreProvider.overrideWith(
       (ref) => RescheduleStore(repository: _FakeRescheduleRepository()),
     ),

@@ -393,8 +393,8 @@ class AaScreen extends ConsumerWidget {
     }
     final created = await showAaExpenseEditor(context, members: data.members);
     if (created == null) return;
-    final store = await ref.read(aaStoreProvider.future);
-    await store.saveExpenses([...data.expenses, created]);
+    final application = await ref.read(aaApplicationProvider.future);
+    await application.saveExpense(created);
     ref.invalidate(aaDataProvider);
   }
 
@@ -410,11 +410,8 @@ class AaScreen extends ConsumerWidget {
       initial: e,
     );
     if (edited == null) return;
-    final store = await ref.read(aaStoreProvider.future);
-    await store.saveExpenses([
-      for (final x in data.expenses)
-        if (x.id == e.id) edited else x,
-    ]);
+    final application = await ref.read(aaApplicationProvider.future);
+    await application.saveExpense(edited);
     ref.invalidate(aaDataProvider);
   }
 
@@ -445,11 +442,8 @@ class AaScreen extends ConsumerWidget {
       ),
     );
     if (ok != true) return;
-    final store = await ref.read(aaStoreProvider.future);
-    await store.saveExpenses([
-      for (final x in data.expenses)
-        if (x.id != e.id) x,
-    ]);
+    final application = await ref.read(aaApplicationProvider.future);
+    await application.deleteExpense(e.id);
     ref.invalidate(aaDataProvider);
   }
 

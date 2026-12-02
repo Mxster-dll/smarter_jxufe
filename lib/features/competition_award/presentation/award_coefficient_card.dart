@@ -15,6 +15,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
@@ -279,7 +280,16 @@ class _AwardCoefficientSheetState extends State<_AwardCoefficientSheet> {
     final factor = _factor;
     if (name.isEmpty || factor == null || _busy) return;
     setState(() => _busy = true);
-    await widget.onSave(name, factor);
+    try {
+      await widget.onSave(name, factor);
+    } on AppException catch (error) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(friendlyErrorText(error))),
+      );
+      return;
+    }
     if (!mounted) return;
     Navigator.of(context).pop();
   }

@@ -10,9 +10,15 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
+import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
+import 'package:smarter_jxufe/features/auth/data/account_avatar_application.dart';
 import 'package:smarter_jxufe/features/auth/data/account_avatar_controller.dart';
 import 'package:smarter_jxufe/features/auth/data/account_avatar_store.dart';
+import 'package:smarter_jxufe/features/auth/data/datasources/account_local_datasource.dart';
+import 'package:smarter_jxufe/features/auth/data/account_repository.dart';
+import 'package:smarter_jxufe/features/auth/domain/entities/account.dart';
 import 'package:smarter_jxufe/features/auth/domain/account_avatar.dart';
 
 void main() {
@@ -89,12 +95,16 @@ void main() {
       if (root.existsSync()) root.deleteSync(recursive: true);
     });
 
-    File makeSource(String name) =>
-        File(p.join(source.path, name))..writeAsBytesSync([1, 2, 3]);
+    File makeSource(String name) {
+      final image = img.Image(width: 2, height: 2);
+      final bytes = name.endsWith('.jpg') ? img.encodeJpg(image) : img.encodePng(image);
+      return File(p.join(source.path, name))..writeAsBytesSync(bytes);
+    }
 
     test('保存后 resolve 命中，且文件落在私有目录内', () async {
-      final fileName = await store.save('0000000', makeSource('me.png').path);
-      expect(fileName, '0000000.png');
+      final fileName = await store.save('0000000', makeSource('me.txt').path);
+      expect(store.ownsName('0000000', fileName), isTrue);
+      expect(p.extension(fileName), '.png');
 
       final resolved = store.resolve(fileName);
       expect(resolved, isNotNull);
@@ -102,23 +112,24 @@ void main() {
       expect(p.isWithin(store.directory.path, resolved), isTrue);
     });
 
-    test('换扩展名时清掉旧文件（一个账号只留一个）', () async {
+    test('写新文件时保留旧图，账号记录提交由应用层负责', () async {
       final first = await store.save('0000000', makeSource('a.png').path);
       final second = await store.save('0000000', makeSource('b.jpg').path);
-      expect(first, '0000000.png');
-      expect(second, '0000000.jpg');
-      expect(File(store.pathOf(first)).existsSync(), isFalse);
-      expect(store.directory.listSync().whereType<File>().length, 1);
+      expect(p.extension(first), '.png');
+      expect(p.extension(second), '.jpg');
+      expect(File(store.pathOf(first)).existsSync(), isTrue);
+      expect(store.directory.listSync().whereType<File>().length, 2);
     });
 
     test('不同账号互不干扰', () async {
-      await store.save('0000000', makeSource('a.png').path);
-      await store.save('2202500002', makeSource('b.png').path);
+      final first = await store.save('0000000', makeSource('a.png').path);
+      final second = await store.save('2202500002', makeSource('b.png').path);
       expect(store.directory.listSync().whereType<File>().length, 2);
 
-      await store.removeAllOf('0000000');
-      expect(store.resolve('0000000.png'), isNull);
-      expect(store.resolve('2202500002.png'), isNotNull);
+      expect(store.ownsName('0000000', second), isFalse);
+      await store.remove(first);
+      expect(store.resolve(first), isNull);
+      expect(store.resolve(second), isNotNull);
     });
 
     test('remove 后 resolve 返回 null（→ 界面回退首字）', () async {
@@ -130,7 +141,8 @@ void main() {
     test('源文件就是已存头像 → 不自我删除', () async {
       final fileName = await store.save('0000000', makeSource('a.png').path);
       final again = await store.save('0000000', store.pathOf(fileName));
-      expect(again, fileName);
+      expect(again, isNot(fileName));
+      expect(store.resolve(again), isNotNull);
       expect(store.resolve(fileName), isNotNull);
     });
 
@@ -138,7 +150,104 @@ void main() {
       expect(store.resolve(''), isNull);
       expect(store.resolve('nope.png'), isNull);
       await store.remove('nope.png');
-      await store.removeAllOf('0000000');
+      expect(store.resolve('../nope.png'), isNull);
+    });
+  });
+
+  group('AccountAvatarApplication（GUI / CLI 共用用例）', () {
+    late Directory root;
+    late Directory source;
+    late AccountAvatarApplication application;
+    late Box<String> accountsBox;
+    var boxSequence = 0;
+
+    setUpAll(() async {
+      root = await Directory.systemTemp.createTemp('sjx_avatar_application_');
+      Hive.init(root.path);
+    });
+
+    tearDownAll(() {
+      if (root.existsSync()) root.deleteSync(recursive: true);
+    });
+
+    setUp(() async {
+      source = Directory(p.join(root.path, 'src-$boxSequence'))..createSync();
+      accountsBox = await Hive.openBox<String>('avatar_app_${boxSequence++}');
+      final repository = AccountRepository(AccountLocalDataSource(accountsBox));
+      await repository.saveAccount(const Account(
+        cardNumber: '2202500001', password: 'Test123456', displayName: '同学甲',
+      ));
+      await repository.saveAccount(const Account(
+        cardNumber: '2202500002', password: 'Test123456', displayName: '同学乙',
+      ));
+      application = AccountAvatarApplication(
+        repository, AccountAvatarStore(Directory(p.join(root.path, 'avatars'))),
+      );
+    });
+
+    File makeImage(String name, {bool valid = true}) {
+      final file = File(p.join(source.path, name));
+      if (valid) {
+        file.writeAsBytesSync(img.encodePng(img.Image(width: 2, height: 2)));
+      } else {
+        file.writeAsStringSync('not an image');
+      }
+      return file;
+    }
+
+    tearDown(() async {
+      await accountsBox.deleteFromDisk();
+      if (source.existsSync()) source.deleteSync(recursive: true);
+    });
+
+    test('设置和清除只改目标账号，且成功替换后回收旧文件', () async {
+      final first = await application.set('2202500001', makeImage('first.png').path);
+      final firstPath = first.path!;
+      expect(first.fileName, contains('2202500001-'));
+      expect(File(firstPath).existsSync(), isTrue);
+      expect(application.read('2202500002').path, isNull);
+
+      final second = await application.set('2202500001', makeImage('second.png').path);
+      expect(second.path, isNot(firstPath));
+      expect(File(firstPath).existsSync(), isFalse);
+      expect(File(second.path!).existsSync(), isTrue);
+
+      expect(await application.clear('2202500001'), isTrue);
+      expect(application.read('2202500001'), (fileName: '', path: null));
+      expect(File(second.path!).existsSync(), isFalse);
+      expect(await application.clear('2202500001'), isFalse);
+    });
+
+    test('坏图片替换失败时保留旧头像及其账户引用', () async {
+      final existing = await application.set('2202500001', makeImage('valid.png').path);
+      await expectLater(
+        application.set('2202500001', makeImage('invalid.png', valid: false).path),
+        throwsA(isA<AccountAvatarException>()),
+      );
+      expect(application.read('2202500001'), existing);
+      expect(File(existing.path!).existsSync(), isTrue);
+    });
+
+    test('导出不暴露源路径且绝不覆盖既有目标文件', () async {
+      await application.set('2202500001', makeImage('export.png').path);
+      final destination = File(p.join(source.path, 'existing.bin'))..writeAsStringSync('keep');
+      await expectLater(
+        application.export('2202500001', destination.path),
+        throwsA(isA<AccountAvatarException>()),
+      );
+      expect(destination.readAsStringSync(), 'keep');
+
+      final output = p.join(source.path, 'avatar-copy.png');
+      expect(await application.export('2202500001', output), 'png');
+      expect(File(output).readAsBytesSync(), img.encodePng(img.Image(width: 2, height: 2)));
+      expect(application.read('2202500001').path, isNot(output));
+    });
+
+    test('不存在的账号不能读写头像', () {
+      expect(
+        () => application.read('2202500999'),
+        throwsA(isA<AccountAvatarException>()),
+      );
     });
   });
 

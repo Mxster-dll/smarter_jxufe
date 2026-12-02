@@ -38,10 +38,15 @@ enum CalendarBadgeStyle {
   /// 是否需要在数字下方再排一行角标（决定日期行高 32 / 40）。
   bool get isTall => this != CalendarBadgeStyle.cornerTag;
 
-  static CalendarBadgeStyle fromName(String? name) => values.firstWhere(
-    (e) => e.name == name,
-    orElse: () => CalendarBadgeStyle.underNumber,
-  );
+  static CalendarBadgeStyle? tryParse(String? name) {
+    for (final style in values) {
+      if (style.name == name) return style;
+    }
+    return null;
+  }
+
+  static CalendarBadgeStyle fromName(String? name) =>
+      tryParse(name) ?? underNumber;
 }
 
 /// 标记类型（决定角标配色）。

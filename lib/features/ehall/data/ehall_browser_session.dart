@@ -4,7 +4,9 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
+import 'package:smarter_jxufe/features/ehall/data/ehall_browser_reload.dart';
 import 'package:smarter_jxufe/features/ehall/data/ehall_endpoints.dart';
 
 const _portalHost = 'ehall.jxufe.edu.cn';
@@ -14,6 +16,10 @@ abstract interface class EhallBrowserDriver {
   Future<String> navigate(String url);
   Future<String> source();
   Future<Map<String, Object?>> dom();
+  Future<Uint8List> screenshot();
+  Future<bool> back();
+  Future<bool> forward();
+  Future<bool> reload();
   Future<Object?> evaluate(String expression);
   Future<Object?> click(String selector);
   Future<void> close();
@@ -74,6 +80,30 @@ class EhallBrowserSession implements EhallBrowserDriver {
   }
 
   @override
+  Future<Uint8List> screenshot() {
+    _ensureOpen();
+    return _driver.screenshot();
+  }
+
+  @override
+  Future<bool> back() {
+    _ensureOpen();
+    return _driver.back();
+  }
+
+  @override
+  Future<bool> forward() {
+    _ensureOpen();
+    return _driver.forward();
+  }
+
+  @override
+  Future<bool> reload() {
+    _ensureOpen();
+    return _driver.reload();
+  }
+
+  @override
   Future<Object?> evaluate(String expression) {
     _ensureOpen();
     if (!_allowActions) throw const BrowserActionNotAllowed();
@@ -108,6 +138,9 @@ class _CdpEhallBrowserDriver implements EhallBrowserDriver {
   final Directory _profile;
   final WebSocket _socket;
   final Map<int, Completer<Map<String, Object?>>> _pending = {};
+  final _reload = EhallBrowserReload(
+    isAllowedTarget: EhallBrowserSession.isAllowedTarget,
+  );
   Completer<void>? _pageLoadWaiter;
   int _nextId = 0;
   bool _closed = false;
@@ -273,6 +306,46 @@ class _CdpEhallBrowserDriver implements EhallBrowserDriver {
   }
 
   @override
+  Future<Uint8List> screenshot() async {
+    final result = await _command('Page.captureScreenshot', {
+      'format': 'png',
+      'fromSurface': true,
+      'captureBeyondViewport': false,
+    });
+    final data = result['data'];
+    if (data is! String || data.isEmpty) {
+      throw StateError('浏览器未返回有效截图。');
+    }
+    return Uint8List.fromList(base64Decode(data));
+  }
+
+  @override
+  Future<bool> back() => _moveInHistory(-1);
+
+  @override
+  Future<bool> forward() => _moveInHistory(1);
+
+  @override
+  Future<bool> reload() => _reload.run(_command);
+
+  Future<bool> _moveInHistory(int delta) async {
+    final history = await _command('Page.getNavigationHistory');
+    final currentIndex = history['currentIndex'];
+    final entries = history['entries'];
+    if (currentIndex is! int || entries is! List) {
+      throw StateError('浏览器未返回有效导航历史。');
+    }
+    final targetIndex = currentIndex + delta;
+    if (targetIndex < 0 || targetIndex >= entries.length) return false;
+    final target = entries[targetIndex];
+    if (target is! Map || target['id'] is! int) {
+      throw StateError('浏览器未返回有效导航历史条目。');
+    }
+    await _command('Page.navigateToHistoryEntry', {'entryId': target['id']});
+    return true;
+  }
+
+  @override
   Future<Object?> evaluate(String expression) => _evaluate(expression);
   Future<Object?> _evaluate(String expression) async {
     final r = await _command('Runtime.evaluate', {
@@ -313,6 +386,10 @@ class _CdpEhallBrowserDriver implements EhallBrowserDriver {
   void _onMessage(dynamic raw) {
     final m = jsonDecode(raw as String);
     if (m is! Map) return;
+    if (m['method'] == 'Network.requestWillBeSent') {
+      if (m['params'] case final Map params) _reload.onRequest(params);
+      return;
+    }
     if (m['method'] == 'Page.loadEventFired') {
       final waiter = _pageLoadWaiter;
       if (waiter != null && !waiter.isCompleted) waiter.complete();

@@ -1,9 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:smarter_jxufe/core/network/device_profile_repository_provider.dart';
 import 'package:smarter_jxufe/features/auth/data/auth_repository.dart';
-import 'package:smarter_jxufe/features/auth/data/providers/auth_local_datasource_provider.dart';
-import 'package:smarter_jxufe/features/auth/data/providers/auth_remote_datasource_provider.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// **指定账号**的统一登录（CAS）仓库 —— 手写 provider（非 riverpod_generator）。
 ///
@@ -28,14 +26,6 @@ import 'package:smarter_jxufe/features/auth/data/providers/auth_remote_datasourc
 /// 注意：这里刻意**不用** `autoDispose` —— [authRepositoryProvider] 与
 /// `imsSessionProvider` 都会 `ref.read` 它，自动销毁会让在途的 future 被丢弃。
 final authRepositoryForAccountProvider =
-    FutureProvider.family<AuthRepository, String>((ref, account) async {
-  final localDataSource = await ref.watch(authLocalDataSourceProvider.future);
-  // 旧版无账号单键 → 认领给本账号（其它账号调用时不动旧键）。
-  await localDataSource.claimLegacyCredentials(account);
-  return AuthRepository(
-    localDataSource: localDataSource,
-    remoteDataSource: ref.watch(authRemoteDataSourceProvider),
-    deviceProfileRepo: ref.watch(deviceProfileRepositoryProvider),
-    account: account,
-  );
-});
+    FutureProvider.family<AuthRepository, String>(
+  (ref, account) => AppKernel.instance.authRepository(account: account),
+);

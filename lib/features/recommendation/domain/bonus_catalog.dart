@@ -86,6 +86,9 @@ class BonusOption {
 
   bool get hasTiers => tiers.isNotEmpty;
 
+  /// 选中项目时仅自动选中唯一档位；多档时必须由用户选择。
+  String? get defaultTierLabel => tiers.length == 1 ? tiers.single.label : null;
+
   /// 取该选项在给定获奖等级下的基准分（[tierLabel] 为空且选项只有一档时取该档）。
   double? pointsOf(String? tierLabel) {
     if (tiers.isEmpty) return points;
@@ -191,6 +194,20 @@ class BonusCatalog {
     for (final o in options)
       if (o.category == category) o,
   ];
+
+  /// 保留资料库顺序。关键词只查项目名、细则和分组，与登记表单一致。
+  List<BonusOption> search(String keyword, {BonusCategory? category}) {
+    final query = keyword.trim();
+    return [
+      for (final option in options)
+        if ((category == null || option.category == category) &&
+            (query.isEmpty ||
+                option.label.contains(query) ||
+                (option.detail?.contains(query) ?? false) ||
+                (option.group?.contains(query) ?? false)))
+          option,
+    ];
+  }
 
   BonusOption? optionById(String id) {
     for (final o in options) {

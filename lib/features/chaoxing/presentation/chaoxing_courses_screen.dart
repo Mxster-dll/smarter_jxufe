@@ -33,9 +33,9 @@ class _ChaoxingCoursesScreenState extends ConsumerState<ChaoxingCoursesScreen> {
     final terms = <String>{for (final c in snapshot.courses)
       if (c.termLabel.isNotEmpty) c.termLabel}.toList()..sort((a, b) => b.compareTo(a));
     final selectedTerm = terms.contains(_term) ? _term : null;
-    final courses = snapshot.courses.where((c) =>
-      (selectedTerm == null || c.termLabel == selectedTerm) &&
-      chaoxingMatchesQuery(_query, [c.displayName, c.termLabel])).toList();
+    final courses = chaoxingFilteredCourses(
+      snapshot.courses, term: selectedTerm, query: _query,
+    );
     final byCourse = chaoxingWorksByCourse(snapshot);
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

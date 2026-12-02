@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
+import 'package:smarter_jxufe/design/section_title.dart';
 import 'package:smarter_jxufe/features/library_edu/data/providers/tsgxs_providers.dart';
 import 'package:smarter_jxufe/features/library_edu/data/tsgxs_prefs.dart';
 import 'package:smarter_jxufe/features/library_edu/domain/tsgxs_models.dart';
@@ -66,7 +67,7 @@ class TsgxsHomeScreen extends ConsumerWidget {
               _buildBatchPassCard(context, scheme, chaptersAsync),
             ],
             const SizedBox(height: 20),
-            _sectionTitle(context, '学习进度', Icons.map_outlined),
+            appSectionTitle(context, text: '学习进度', icon: Icons.map_outlined),
             const SizedBox(height: 10),
             ...chaptersAsync.when(
               loading: () => [_loadingCard(context)],
@@ -84,7 +85,7 @@ class TsgxsHomeScreen extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 10),
-            _sectionTitle(context, '更多', Icons.more_horiz),
+            appSectionTitle(context, text: '更多', icon: Icons.more_horiz),
             const SizedBox(height: 10),
             _entryTile(
               context,
@@ -463,22 +464,6 @@ class TsgxsHomeScreen extends ConsumerWidget {
         onTap: () =>
             Navigator.of(context).push(MaterialPageRoute(builder: (_) => page)),
       ),
-    );
-  }
-
-  Widget _sectionTitle(BuildContext context, String title, IconData icon) {
-    final scheme = Theme.of(context).colorScheme;
-    return Row(
-      children: [
-        Container(width: 3, height: 14, color: scheme.primary),
-        const SizedBox(width: 8),
-        Icon(icon, size: 15, color: scheme.primary),
-        const SizedBox(width: 6),
-        Text(
-          title,
-          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
-        ),
-      ],
     );
   }
 

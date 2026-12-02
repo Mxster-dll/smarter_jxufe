@@ -339,7 +339,7 @@ void main() {
 
     await _tap(tester, find.byKey(const Key('awardRangePreset-currentTerm')));
 
-    // 261 第一学期兜底区间（九月起，见 award_common.dart 的 awardRangeOfPreset）。
+    // 261 第一学期兜底区间（九月起，见 award_range.dart 的 awardRangeOfPreset）。
     expect(find.text('2026-09-01'), findsOneWidget);
     expect(find.text('2027-01-31'), findsOneWidget);
     expect(_total(tester), '6000 元');
@@ -980,7 +980,7 @@ void main() {
     expect(src.contains('paneAppBar('), isTrue);
     expect(src.contains('PageAutoRefresher('), isTrue);
     // 时间范围只喂给唯一口径函数，页面不自己算钱。
-    expect(src.contains('competitionAwardOutcomeOf('), isTrue);
+    expect(src.contains('competitionAwardReportOf('), isTrue);
     expect(src.contains('Color(0x'), isFalse);
     expect(
       RegExp(r'(?<![A-Za-z])Colors\.').hasMatch(src),

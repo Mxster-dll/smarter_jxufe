@@ -108,6 +108,7 @@ class CourseSectionQuery {
     required this.channel,
     required this.internalCode,
     required this.courseName,
+    this.scope,
   });
 
   final SelectionChannel channel;
@@ -115,21 +116,22 @@ class CourseSectionQuery {
   /// 教务内部课程代码（列表隐藏格 `kcdm`）。
   final String internalCode;
   final String courseName;
+  final String? scope;
 
   @override
   bool operator ==(Object other) =>
       other is CourseSectionQuery &&
       other.channel == channel &&
-      other.internalCode == internalCode;
+      other.internalCode == internalCode && other.scope == scope;
 
   @override
-  int get hashCode => Object.hash(channel, internalCode);
+  int get hashCode => Object.hash(channel, internalCode, scope);
 
   @override
   String toString() => 'CourseSectionQuery($internalCode)';
 }
 
-/// 选课仓库：所有方法都自带「会话失效 → 续期 → 重试一次」。
+/// 读请求可在会话失效后续期重试；写请求绝不自动重发。
 class CourseSelectionRepository {
   CourseSelectionRepository({
     required CourseSelectionRemoteDataSource remote,
@@ -235,6 +237,7 @@ class CourseSelectionRepository {
         session: session,
         studentId: studentId,
         internalCode: query.internalCode,
+        scope: query.scope,
       ),
     );
     final page = parseSections(html);
@@ -245,6 +248,12 @@ class CourseSelectionRepository {
     final html = await _run(_remote.fetchResultHtml);
     return parseSelectionResult(html);
   }
+
+  Future<SelectionResult> fetchResultForVerification() async =>
+      parseSelectionResult(
+        await _run(_remote.fetchResultHtml),
+        requireCompleteReport: true,
+      );
 
   Future<SelectionResult> fetchAllResult({
     required String studentId,
@@ -327,7 +336,9 @@ class CourseSelectionRepository {
     required bool isCx,
     required bool isYxtj,
     required bool allowTimeConflict,
-  }) {
+    required String scope,
+    required void Function() beforeSend,
+  }) async {
     final fields = <String, String>{
       'xktype': '${session.xktype}',
       'yxsjct': session.yxsjct,
@@ -349,7 +360,7 @@ class CourseSelectionRepository {
       'is_checkTime': allowTimeConflict ? '0' : '1',
       'zfx_m': section.timeConflictFlag,
       'outnumber': section.outnumber,
-      'kcfw': session.scopeCodes.isEmpty ? 'zxbnj' : session.scopeCodes.first,
+      'kcfw': scope,
       'njzy': '',
       'xk_points': '0',
       'is_buy_book': buyBook ? '1' : '0',
@@ -362,12 +373,10 @@ class CourseSelectionRepository {
       'xqdm': section.campusCode,
       'kcmc': section.className,
     };
-    return _run(
-      () => _remote.submitSelection(
-        session: session,
-        studentId: studentId,
-        fields: fields,
-      ),
+    _remote.jsessionId = await _ticket() ?? '';
+    return _remote.submitSelection(
+      fields: fields,
+      beforeSend: beforeSend,
     );
   }
 
@@ -381,8 +390,11 @@ class CourseSelectionRepository {
     required String zymc,
     required List<String> itemCodes,
     required bool withinWindow,
-  }) => _run(
-    () => _remote.cancelSelection(
+    void Function()? beforeSend,
+  }) async {
+    _remote.jsessionId = await _ticket() ?? '';
+    beforeSend?.call();
+    return _remote.cancelSelection(
       studentId: studentId,
       xn: xn,
       xqM: xqM,
@@ -391,6 +403,6 @@ class CourseSelectionRepository {
       zymc: zymc,
       itemCodes: itemCodes,
       withinWindow: withinWindow,
-    ),
-  );
+    );
+  }
 }

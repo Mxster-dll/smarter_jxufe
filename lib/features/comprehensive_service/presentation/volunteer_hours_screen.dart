@@ -7,6 +7,7 @@ import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/models/volunteer_activity.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/providers/volunteer_hours_providers.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/domain/volunteer_hours_stats.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
 
@@ -166,15 +167,12 @@ class _VolunteerHoursScreenState extends ConsumerState<VolunteerHoursScreen> {
     BuildContext context,
     List<VolunteerActivity> activities,
   ) {
-    final totalHours = activities.fold<double>(
-      0,
-      (sum, a) => sum + (double.tryParse(a.recognizedHours) ?? 0),
-    );
+    final recognition = VolunteerHoursProgress(activities);
 
     return Column(
       children: [
         // 进度条
-        _buildProgressBar(context, totalHours),
+        _buildProgressBar(context, recognition),
         const SizedBox(height: 8),
         // 记录数 + 导出入口（导出的是学校平台那份 Word 原件）
         Padding(
@@ -249,13 +247,14 @@ class _VolunteerHoursScreenState extends ConsumerState<VolunteerHoursScreen> {
     );
   }
 
-  Widget _buildProgressBar(BuildContext context, double totalHours) {
-    const milestones = [0, 20, 30, 50, 100];
-    const scores = ['0分', '1分', '1.5分', '2分', '4分'];
-    const maxHours = 100.0;
-    final clamped = totalHours.clamp(0, maxHours);
-    final progress = clamped / maxHours;
-    final currentScore = _getScore(totalHours);
+  Widget _buildProgressBar(
+    BuildContext context,
+    VolunteerHoursProgress recognition,
+  ) {
+    const milestones = VolunteerHoursProgress.milestones;
+    final maxHours = VolunteerHoursProgress.hourLimit;
+    final totalHours = recognition.totalHours;
+    final progress = recognition.fraction;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
@@ -278,7 +277,7 @@ class _VolunteerHoursScreenState extends ConsumerState<VolunteerHoursScreen> {
                 final nodeShifts = List.filled(milestones.length, 0.0);
 
                 for (var i = 0; i < milestones.length; i++) {
-                  final nodeX = (milestones[i] / maxHours) * barWidth;
+                  final nodeX = (milestones[i].hours / maxHours) * barWidth;
                   final gap = (currentX - nodeX).abs();
                   final overlap = halfWidth * 2 - gap;
                   if (overlap > 0) {
@@ -327,24 +326,24 @@ class _VolunteerHoursScreenState extends ConsumerState<VolunteerHoursScreen> {
                         ),
                       ),
                     ),
-                    // 5 个节点
-                    for (var i = 0; i < milestones.length; i++)
+                    // 认定档位节点
+                    for (final (i, step) in milestones.indexed)
                       Positioned(
                         left:
-                            (milestones[i] / maxHours) * barWidth -
+                            (step.hours / maxHours) * barWidth -
                             6 +
                             nodeShifts[i],
                         top: 1,
                         child: Column(
                           children: [
                             Text(
-                              '${milestones[i]}h',
+                              '${step.hours}h',
                               style: TextStyle(
                                 fontSize: 10,
-                                fontWeight: clamped >= milestones[i]
+                                fontWeight: recognition.reaches(step.hours)
                                     ? FontWeight.bold
                                     : FontWeight.normal,
-                                color: clamped >= milestones[i]
+                                color: recognition.reaches(step.hours)
                                     ? AppColors.tone(
                                         context,
                                         Colors.deepOrange[700]!,
@@ -358,7 +357,7 @@ class _VolunteerHoursScreenState extends ConsumerState<VolunteerHoursScreen> {
                               height: 12,
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                color: clamped >= milestones[i]
+                                color: recognition.reaches(step.hours)
                                     ? AppColors.tone(
                                         context,
                                         Colors.deepOrange[600]!,
@@ -368,7 +367,7 @@ class _VolunteerHoursScreenState extends ConsumerState<VolunteerHoursScreen> {
                                     // 保留「无填充」语义，避免改变浅色渲染结果。
                                     : null,
                                 border: Border.all(
-                                  color: clamped >= milestones[i]
+                                  color: recognition.reaches(step.hours)
                                       ? AppColors.tone(
                                           context,
                                           Colors.deepOrange[700]!,
@@ -380,10 +379,10 @@ class _VolunteerHoursScreenState extends ConsumerState<VolunteerHoursScreen> {
                             ),
                             const SizedBox(height: 3),
                             Text(
-                              scores[i],
+                              '${step.score}分',
                               style: TextStyle(
                                 fontSize: 9,
-                                color: clamped >= milestones[i]
+                                color: recognition.reaches(step.hours)
                                     ? AppColors.tone(
                                         context,
                                         Colors.deepOrange[400]!,
@@ -418,7 +417,7 @@ class _VolunteerHoursScreenState extends ConsumerState<VolunteerHoursScreen> {
                               ),
                               const SizedBox(height: 17),
                               Text(
-                                currentScore,
+                                '${recognition.score}分',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
                                   fontSize: 11,
@@ -441,14 +440,6 @@ class _VolunteerHoursScreenState extends ConsumerState<VolunteerHoursScreen> {
         ],
       ),
     );
-  }
-
-  String _getScore(double hours) {
-    if (hours >= 100) return '4分';
-    if (hours >= 50) return '2分';
-    if (hours >= 30) return '1.5分';
-    if (hours >= 20) return '1分';
-    return '0分';
   }
 
   Widget _buildActivityCard(BuildContext context, VolunteerActivity activity) {

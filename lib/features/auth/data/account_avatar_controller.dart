@@ -2,10 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
-import 'package:smarter_jxufe/features/auth/data/account_avatar_store.dart';
-import 'package:smarter_jxufe/features/auth/data/account_repository.dart';
+import 'package:smarter_jxufe/features/auth/data/account_avatar_application.dart';
 import 'package:smarter_jxufe/features/auth/domain/account_avatar.dart';
-import 'package:smarter_jxufe/features/auth/domain/entities/account.dart';
 
 /// 头像操作结果。
 enum AvatarActionResult {
@@ -41,12 +39,12 @@ AvatarActionResult avatarResultForPickError(Object error) {
 /// 换图/移除**同帧**生效。不用 `FutureProvider` —— 那中间有异步空窗，
 /// 界面会先闪一次旧头像（见会话级 AGENTS.md §3 的偏好存储约定）。
 class AccountAvatarController extends ChangeNotifier {
-  AccountAvatarStore? _store;
-  AccountRepository? _repository;
+  AccountAvatarApplication? _application;
   String _cardNumber = '';
   String _fileName = '';
   String? _filePath;
   bool _busy = false;
+  bool _disposed = false;
 
   /// 当前账号卡号（空 = 未登录）。
   String get cardNumber => _cardNumber;
@@ -63,8 +61,7 @@ class AccountAvatarController extends ChangeNotifier {
   bool get busy => _busy;
 
   /// 依赖齐备且已登录（否则换图入口应视为不可用）。
-  bool get ready =>
-      _store != null && _repository != null && _cardNumber.isNotEmpty;
+  bool get ready => _application != null && _cardNumber.isNotEmpty;
 
   /// 当前平台是否有相机（Android / iOS）。
   ///
@@ -74,16 +71,24 @@ class AccountAvatarController extends ChangeNotifier {
 
   /// 绑定依赖并同步当前账号头像（provider 在存储/账户就绪、账号切换时调用）。
   void bind({
-    required AccountAvatarStore store,
-    required AccountRepository repository,
+    required AccountAvatarApplication? application,
     required String cardNumber,
   }) {
-    _store = store;
-    _repository = repository;
+    _application = application;
     _cardNumber = cardNumber;
-    _fileName = _fileNameOf(repository, cardNumber);
-    _filePath = store.resolve(_fileName);
+    _refresh();
     notifyListeners();
+  }
+
+  void _refresh() {
+    AccountAvatarState? state;
+    try {
+      if (ready) state = _application!.read(_cardNumber);
+    } on AccountAvatarException {
+      // Login can select an account before it has been saved locally.
+    }
+    _fileName = state?.fileName ?? '';
+    _filePath = state?.path;
   }
 
   /// 取图 → 拷贝进私有目录 → 文件名写进账户记录。
@@ -94,18 +99,18 @@ class AccountAvatarController extends ChangeNotifier {
   Future<AvatarActionResult> pick({
     AvatarSource source = AvatarSource.gallery,
   }) async {
-    final store = _store;
-    final repository = _repository;
-    if (store == null || repository == null || _cardNumber.isEmpty || _busy) {
+    final application = _application;
+    final account = _cardNumber;
+    if (!ready || application == null || _busy) {
       return AvatarActionResult.failed;
     }
     if (source == AvatarSource.camera && !isMobile) {
       return AvatarActionResult.failed;
     }
 
-    final XFile? picked;
+    _busy = true;
     try {
-      picked = await ImagePicker().pickImage(
+      final picked = await ImagePicker().pickImage(
         source: source == AvatarSource.camera
             ? ImageSource.camera
             : ImageSource.gallery,
@@ -113,39 +118,25 @@ class AccountAvatarController extends ChangeNotifier {
         maxHeight: 1080,
         imageQuality: 90,
       );
+      if (picked == null || _disposed || _cardNumber != account ||
+          !identical(_application, application)) {
+        return AvatarActionResult.cancelled;
+      }
+      notifyListeners();
+      await application.set(account, picked.path);
+      return AvatarActionResult.updated;
     } catch (error) {
       return avatarResultForPickError(error);
-    }
-    if (picked == null) {
-      return AvatarActionResult.cancelled;
-    }
-    final sourcePath = picked.path;
-    if (sourcePath.isEmpty) {
-      return AvatarActionResult.failed;
-    }
-
-    _busy = true;
-    notifyListeners();
-    try {
-      final fileName = await store.save(_cardNumber, sourcePath);
-      final saved = await repository.updateAvatar(_cardNumber, fileName);
-      if (saved.isLeft()) return AvatarActionResult.failed;
-      _fileName = fileName;
-      _filePath = store.resolve(fileName);
-      return AvatarActionResult.updated;
-    } catch (_) {
-      return AvatarActionResult.failed;
     } finally {
-      _busy = false;
-      notifyListeners();
+      _finish();
     }
   }
 
   /// 移除头像：账户字段清空 + 删本地文件 → 回退姓名首字。
   Future<AvatarActionResult> clear() async {
-    final store = _store;
-    final repository = _repository;
-    if (store == null || repository == null || _cardNumber.isEmpty || _busy) {
+    final application = _application;
+    final account = _cardNumber;
+    if (!ready || application == null || _busy) {
       return AvatarActionResult.failed;
     }
     if (_fileName.isEmpty && _filePath == null) {
@@ -155,31 +146,25 @@ class AccountAvatarController extends ChangeNotifier {
     _busy = true;
     notifyListeners();
     try {
-      final saved = await repository.updateAvatar(_cardNumber, '');
-      if (saved.isLeft()) return AvatarActionResult.failed;
-      final oldFileName = _fileName;
-      _fileName = '';
-      _filePath = null;
-      await store.remove(oldFileName);
-      return AvatarActionResult.updated;
+      final changed = await application.clear(account);
+      return changed ? AvatarActionResult.updated : AvatarActionResult.cancelled;
     } catch (_) {
       return AvatarActionResult.failed;
     } finally {
-      _busy = false;
-      notifyListeners();
+      _finish();
     }
   }
 
-  /// 从账户列表里取该卡号的头像文件名（账户缺失 / 未登录 → 空串）。
-  String _fileNameOf(AccountRepository repository, String cardNumber) {
-    if (cardNumber.isEmpty) return '';
-    final accounts = repository.getAccounts().fold(
-      (_) => const <Account>[],
-      (list) => list,
-    );
-    for (final account in accounts) {
-      if (account.cardNumber == cardNumber) return account.avatar;
-    }
-    return '';
+  void _finish() {
+    _busy = false;
+    if (_disposed) return;
+    _refresh();
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 }

@@ -14,8 +14,8 @@ import 'package:flutter/material.dart';
 
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
-import 'package:smarter_jxufe/features/tice/data/models/tice_models.dart';
 import 'package:smarter_jxufe/features/tice/domain/tice_standard.dart';
+import 'package:smarter_jxufe/features/tice/presentation/tice_grade_style.dart';
 
 /// 某一档的颜色：按等级上色（优秀绿 / 良好蓝 / 及格橙 / 不及格红），
 /// 低等级压成淡色 —— 20 段挤在一条轴上也不糊。

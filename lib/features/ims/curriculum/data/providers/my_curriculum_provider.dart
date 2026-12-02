@@ -1,32 +1,25 @@
-/// 「本专业培养方案」的唯一链路：学籍 → 学院 → 专业 → 培养方案。
+/// 本专业课程链路：学籍 → 学院 → 专业 → 培养方案。
 ///
-/// 这条链原先后被抄了三份（`aiCurriculumProvider` /
-/// `curriculumImportanceMapProvider` / `geCurriculumIndexProvider`），
-/// 2026-10-08 收拢到这里 —— 新功能（毕业学分进度）直接用，
-/// 那两处已改成从这里派生，只有分数估计那处带自己的降级日志暂未迁
-/// （见各自的注释）。
-///
-/// 离线特性：`CurriculumRepository.getCurriculumIn` **命中本地缓存不发网络**，
-/// 所以只要用户打开过一次培养方案页，这里离线也能拿到。任一步失败返回 null，
-/// 调用方按「拿不到」处理 —— 不编数据。
+/// 定位规则由 [resolveMyPlanKey] 统一实现，实践环节、成绩、AI 与 CLI 共用。
 library;
 
+import 'package:dartz/dartz.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/core/errors/failures.dart';
 import 'package:smarter_jxufe/features/college/data/providers/college_repository_provider.dart';
-import 'package:smarter_jxufe/features/college/domain/college.dart';
+import 'package:smarter_jxufe/features/ims/curriculum/data/my_plan_lookup.dart';
 import 'package:smarter_jxufe/features/ims/curriculum/data/providers/curriculum_repository_provider.dart';
 import 'package:smarter_jxufe/features/ims/curriculum/domain/curriculum.dart';
+import 'package:smarter_jxufe/features/ims/curriculum/domain/curriculum_key.dart';
 import 'package:smarter_jxufe/features/ims/student_info/data/providers/student_info_repository_provider.dart';
 import 'package:smarter_jxufe/features/ims/student_info/domain/student_info.dart';
 import 'package:smarter_jxufe/features/major/data/providers/major_repository_provider.dart';
-import 'package:smarter_jxufe/features/major/domain/major.dart';
 
 /// 本机缓存的学籍（离线；没有就 null）。
 final myStudentInfoProvider = FutureProvider<StudentInfo?>((ref) async {
   try {
-    final repo = await ref.watch(studentInfoRepositoryProvider.future);
-    return repo.getCachedStudentInfo().fold((_) => null, (i) => i);
+    return await _readStudentInfo(ref);
   } catch (_) {
     return null;
   }
@@ -36,10 +29,8 @@ final myStudentInfoProvider = FutureProvider<StudentInfo?>((ref) async {
 final myCurriculumProvider = FutureProvider<Curriculum?>((ref) async {
   try {
     final key = await ref.watch(myPlanKeyProvider.future);
-    if (key == null) return null;
-    final repo = await ref.watch(curriculumRepositoryProvider.future);
-    final result = await repo.getCurriculumIn(key.year, key.college, key.major);
-    return result.fold((_) => null, (c) => c);
+    final result = await _loadCurriculumForKey(ref, key);
+    return result?.fold((_) => null, (c) => c);
   } catch (_) {
     return null;
   }
@@ -52,60 +43,46 @@ final myCohortProvider = FutureProvider<int?>((ref) async {
 });
 
 /// 「本专业」的定位三元组：入学年 + 学院 + 专业（都已按名字在教务列表里对上号）。
-///
-/// 抽出来是因为**理论课程**与**实践环节**是两张表、两条仓库调用，但定位方式
-/// 一模一样（学籍 → 学院按名匹配 → 专业按名匹配）。2026-10-08 加实践环节时
-/// 收拢到这里，别再抄第三份。
-class MyPlanKey {
-  final int year;
-  final College college;
-  final Major major;
-
-  const MyPlanKey({
-    required this.year,
-    required this.college,
-    required this.major,
-  });
-}
-
-/// 定位本专业；任一步失败返回 null（不编）。
-final myPlanKeyProvider = FutureProvider<MyPlanKey?>((ref) async {
+final myPlanKeyProvider = FutureProvider<CurriculumKey?>((ref) async {
   try {
-    final si = await ref.watch(myStudentInfoProvider.future);
-    if (si == null) return null;
-    final year = int.tryParse(si.enrollYear.trim());
-    if (year == null) return null;
-
-    final collegeRepo = await ref.watch(collegeRepositoryProvider.future);
-    final colleges = (await collegeRepo.getAllCollege()).fold(
-      (_) => const <College>[],
-      (list) => list,
-    );
-    College? college;
-    for (final c in colleges) {
-      if (c.name == si.college) {
-        college = c;
-        break;
-      }
-    }
-    if (college == null) return null;
-
-    final majorRepo = await ref.watch(majorRepositoryProvider.future);
-    final majors = (await majorRepo.getAllMajorIn(
-      college,
-      year: year,
-    )).fold((_) => const <Major>[], (list) => list);
-    Major? major;
-    for (final m in majors) {
-      if (m.name == si.major) {
-        major = m;
-        break;
-      }
-    }
-    if (major == null) return null;
-
-    return MyPlanKey(year: year, college: college, major: major);
+    final student = await ref.watch(myStudentInfoProvider.future);
+    return await _resolveKey(ref, student);
   } catch (_) {
     return null;
   }
 });
+
+/// 重新读当前学籍并查询培养方案，供各自可刷新的 provider 复用。
+/// null = 未定位到专业；Left = 已定位，但取表失败。仓库装配异常照常抛出。
+Future<Either<Failure, Curriculum>?> loadMyCurriculum(Ref ref) async {
+  final student = await _readStudentInfo(ref);
+  final key = await _resolveKey(ref, student);
+  return _loadCurriculumForKey(ref, key);
+}
+
+Future<StudentInfo?> _readStudentInfo(Ref ref) async {
+  final repo = await ref.watch(studentInfoRepositoryProvider.future);
+  return repo.getCachedStudentInfo().fold((_) => null, (i) => i);
+}
+
+Future<CurriculumKey?> _resolveKey(Ref ref, StudentInfo? student) =>
+    resolveMyPlanKey(
+      student,
+      loadColleges: () async {
+        final repo = await ref.watch(collegeRepositoryProvider.future);
+        return repo.getAllCollege();
+      },
+      loadMajors: (college, year) async {
+        final repo = await ref.watch(majorRepositoryProvider.future);
+        return repo.getAllMajorIn(college, year: year);
+      },
+    );
+
+Future<Either<Failure, Curriculum>?> _loadCurriculumForKey(
+  Ref ref,
+  CurriculumKey? key,
+) async {
+  if (key == null) return null;
+  final repo = await ref.watch(curriculumRepositoryProvider.future);
+  return repo.getCurriculumIn(key.year, key.college, key.major);
+}

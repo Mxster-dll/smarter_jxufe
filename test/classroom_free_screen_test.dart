@@ -14,7 +14,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:smarter_jxufe/design/app_theme.dart';
-import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/domain/entities/classroom.dart';
 import 'package:smarter_jxufe/features/campus_address/data/my_campus_prefs.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
@@ -140,6 +139,7 @@ Future<void> _pumpPage(
   double dpr = 1,
   Key? boundaryKey,
   _FakeAliasStore? aliasStore,
+  PublicQueryResult? report,
 }) async {
   tester.view.physicalSize = physicalSize;
   tester.view.devicePixelRatio = dpr;
@@ -170,7 +170,7 @@ Future<void> _pumpPage(
         ),
         publicQueryReportProvider.overrideWith(
           (ref, request) async =>
-              PublicQueryResult(html: '', timetables: _timetables),
+              report ?? PublicQueryResult(html: '', timetables: _timetables),
         ),
       ],
       child: MaterialApp(
@@ -336,6 +336,26 @@ void main() {
     expect(find.byKey(const Key('classroomFreeSummary')), findsNothing);
   });
 
+  testWidgets('无法识别的报表不会在两种模式中报告空闲', (tester) async {
+    await _pumpPage(
+      tester,
+      report: const PublicQueryResult(html: '<html></html>', timetables: []),
+    );
+    expect(find.textContaining('不能确认空闲时段'), findsOneWidget);
+    expect(find.byKey(const Key('classroomFreeSummary')), findsNothing);
+
+    await tester.tap(find.text('按教室查空闲'));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('classroomFreePickRoom')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('classroomFreeRoomOption-1000264')));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('不能确认空闲时段'), findsOneWidget);
+    expect(find.byKey(const Key('classroomRoomHeader')), findsNothing);
+    expect(find.byKey(const Key('classroomFreeRetry')), findsOneWidget);
+  });
+
   testWidgets('点结果行 → 切到「按教室查空闲」并带上这间教室', (tester) async {
     await _pumpPage(tester);
     await tester.tap(find.byKey(const Key('classroomFreeRow-麦一教1110')));
@@ -374,13 +394,18 @@ void main() {
     expect(find.text('周一 1-5 节'), findsOneWidget);
   });
 
-  testWidgets('选楼房会连带清掉已选教室（避免跨楼旧值）', (tester) async {
+  testWidgets('选楼房后只列报表内教室，不加入仅目录可见的其他教室', (tester) async {
     await _pumpPage(tester);
+    const directoryOnly = Key('classroomFreeRow-麦一教1109');
+    const inReport = Key('classroomFreeRow-麦一教1110');
+    expect(find.byKey(directoryOnly), findsOneWidget);
     await tester.tap(find.byKey(const Key('classroomFreeBuilding')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('白云楼').last);
     await tester.pumpAndSettle();
     expect(find.text('白云楼'), findsOneWidget);
+    expect(find.byKey(inReport), findsOneWidget);
+    expect(find.byKey(directoryOnly), findsNothing);
     // 模式 A 的提示文案要说明「只列该楼有排课记录的教室」。
     expect(find.textContaining('只列**该楼有排课记录**的教室'), findsOneWidget);
   });
@@ -441,7 +466,7 @@ void main() {
       expect(find.text('撤销'), findsOneWidget);
     });
 
-    testWidgets('撤销 → 表回到登记前那一份', (tester) async {
+    testWidgets('撤销只恢复本次登记的键，保留后来登记的无关教室', (tester) async {
       final store = _FakeAliasStore();
       await gotoUnrecognized(tester, store);
       await tester.tap(find.byKey(const Key('classroomFreeRegisterAlias')));
@@ -452,6 +477,10 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
       expect(store.table.isEmpty, isFalse);
+      await store.remember(
+        room: const ClassroomInfo(code: 'independent-room', name: '示例教室202'),
+        alias: '另一间教室',
+      );
 
       // ⚠ 不能 `tap(find.text('撤销'))`：视口是 1100×2600，而 SnackBar 排在 y≈2617
       //   —— 命中测试落空（实测警告：offset would not hit test）。所以
@@ -461,7 +490,9 @@ void main() {
       bar.action!.onPressed();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
-      expect(store.table.isEmpty, isTrue, reason: '撤销 = 恢复登记之前那一份');
+      expect(store.table.resolve('麦一教1110'), isNull);
+      expect(store.table.resolve('麦一教1108'), isNull);
+      expect(store.table.resolve('另一间教室')?.code, 'independent-room');
     });
 
     testWidgets('★ 平时点「选择教室」只换不登记（表不许被污染）', (tester) async {
@@ -547,8 +578,10 @@ void main() {
     expect(find.byKey(const Key('classroomFreeRetry')), findsOneWidget);
   });
 
+  Finder periodFinder(int period) => find.byKey(Key('classroomFreePeriod-$period'));
+
   FilterChip periodChip(WidgetTester tester, int period) =>
-      tester.widget<FilterChip>(find.byKey(Key('classroomFreePeriod-$period')));
+      tester.widget<FilterChip>(periodFinder(period));
 
   /// 某一格星期胶囊的文字色。
   Color? weekdayLabelColor(WidgetTester tester, int day) => tester
@@ -678,59 +711,18 @@ void main() {
     expect(find.byKey(const Key('classroomFreeSummary')), findsNothing);
   });
 
-  testWidgets('节次胶囊的选中色 = 成绩页那套红实心件（不是页面强调色）', (tester) async {
-    // 用户 2026-09-20：「单个按钮被选中，显示为 #C62828 底；连续选中的按钮之间要显示为
-    // 用 #C62828 连接」—— 即成绩页那套红实心件（AppColors.errorFill / onErrorFill）。
-    await _pumpPage(tester); // 00:00 → 自动选中 1-5
-    final ctx = tester.element(find.byKey(const Key('classroomFreePeriod-3')));
-    final red = AppColors.errorFill(ctx);
-    final onRed = AppColors.onErrorFill(ctx);
-    final accent = fp(ctx).publicQuery;
-
-    // 连成一段：整段共用一块**不透明红底**（不是强调色的淡化档）。
-    final run = tester.widget<Container>(
-      find.byKey(const Key('classroomFreePeriodRun-1-5')),
-    );
-    final runFill = (run.decoration! as BoxDecoration).color!;
-    expect(runFill, red);
-    expect(runFill.a, 1.0, reason: '实心，不是半透明淡底');
-    expect(runFill, isNot(accent), reason: '不再是页面强调色（紫）');
-    expect(periodLabelColor(tester, 3), onRed, reason: '红底上用 onErrorFill 白字');
-    // 整段那块红**只有外层一个绘制方**：胶囊自己是透明的。
-    //
-    // ⚠ 光把胶囊改成透明是不够的（2026-09-20 实测）：`FilterChip` 的底是 `Ink` 画在一个
-    // **没有显式 color 的 `Material`** 上，那层 Material 取主题 `canvasColor`（本应用浅色
-    // = 纯白、深色 = 卡片黑）—— 于是每格的抗锯齿边缘会跟白/黑混出一列 1px 的异色，连续
-    // 选中时每一格边上留一条「细线」（用户八轮报的现象）。所以 `_chipFill` 顺手把这块红
-    // 也写进 `canvasColor`，这条断言钉住它。
-    expect(periodChip(tester, 3).selectedColor, Colors.transparent);
-    expect(periodChip(tester, 3).backgroundColor, Colors.transparent);
-    expect(
-      Theme.of(
-        tester.element(find.byKey(const Key('classroomFreePeriod-3'))),
-      ).canvasColor,
-      red,
-      reason: '红必须同时是 canvasColor（chip 内部 Material 的底色），否则边缘混出细线',
-    );
-    expect(
-      periodChip(tester, 6).backgroundColor,
-      Colors.transparent,
-      reason: '未选中的格子同样不涂底色（与选中态宽度一致）',
-    );
-
-    // 只留一格选中 → 同样是这块红（单格走 classroomFreePeriodFill-<p>）。
-    for (final p in const [1, 2, 3, 4]) {
-      await tester.tap(find.byKey(Key('classroomFreePeriod-$p')));
-      await tester.pump();
+  testWidgets('节次红底由共享画层绘制，未选中时保留描边', (tester) async {
+    await _pumpPage(tester);
+    final ctx = tester.element(periodFinder(3));
+    expect(Theme.of(ctx).canvasColor, Colors.transparent);
+    for (final p in [3, 6]) {
+      expect(periodChip(tester, p).selectedColor, Colors.transparent);
+      expect(periodChip(tester, p).backgroundColor, Colors.transparent);
     }
-    expect(find.byKey(const Key('classroomFreePeriodRun-1-5')), findsNothing);
-    final single = tester.widget<Container>(
-      find.byKey(const Key('classroomFreePeriodFill-5')),
-    );
-    expect((single.decoration! as BoxDecoration).color, red);
-    expect(periodLabelColor(tester, 5), onRed);
-    // 未选中的格子仍是描边、文字走灰。
-    expect(periodLabelColor(tester, 6), isNot(onRed));
+    expect(periodLabelColor(tester, 3), AppColors.onErrorFill(ctx));
+    expect(periodLabelColor(tester, 6), AppColors.textMuted(ctx));
+    expect(periodChip(tester, 3).side, BorderSide.none);
+    expect(periodChip(tester, 6).side, BorderSide.none);
   });
   testWidgets('星期胶囊选中后也是同一块红实心件（原来只有紫字，深色下像没选中）', (
     tester,
@@ -795,317 +787,107 @@ void main() {
     expect(tester.getSize(find.byKey(const Key('classroomFreePeriod-3'))), before);
   });
 
-  testWidgets('连续选中的节次合并成一张卡片，但每一格仍可独立点击', (tester) async {
-    await _pumpPage(tester); // 00:00 → 自动 1-5 节
-    final run = find.byKey(const Key('classroomFreePeriodRun-1-5'));
-    expect(run, findsOneWidget, reason: '1-5 连续选中 → 视觉上一张卡片');
-    expect(
-      find.descendant(of: run, matching: find.byType(FilterChip)),
-      findsNWidgets(5),
-    );
-    // 「一张卡片」的几何判据：合并容器的底要**连续覆盖** 1..5 全部格子（含格子之间
-    // 的间隙）—— 格子自己是透明的，所以容器一跨到底 = 视觉上一整块。
-    final runRect = tester.getRect(run);
-    final firstRect = tester.getRect(
-      find.byKey(const Key('classroomFreePeriod-1')),
-    );
-    final lastRect = tester.getRect(
-      find.byKey(const Key('classroomFreePeriod-5')),
-    );
-    expect(runRect.left, closeTo(firstRect.left, 1));
-    expect(runRect.right, closeTo(lastRect.right, 1));
-    expect(runRect.height, closeTo(firstRect.height, 1));
-    // 未选中的格子各自独立，不许出现「单格合并容器」。
-    expect(find.byKey(const Key('classroomFreePeriodRun-6-6')), findsNothing);
-    // 独立点击：点中间那一格只改它自己 → 合并段裂成两段。
-    await tester.tap(find.byKey(const Key('classroomFreePeriod-3')));
+  const shotKey = Key('classroomFreeShot');
+  testWidgets('液态分断和连接：细颈、首帧连续，并且独立格子不挪位', (tester) async {
+    await _pumpPage(tester, physicalSize: const Size(800, 1300),
+        boundaryKey: shotKey);
+    await tester.pumpAndSettle();
+    final red = AppColors.errorFill(tester.element(periodFinder(3)));
+    final rects = [for (var p = 1; p <= 12; p++) tester.getRect(periodFinder(p))];
+    final left = rects[1];
+    final middle = rects[2];
+    final right = rects[3];
+    const ratio = 1.5;
+    Future<({int left, int right, bool tip})> sample() async {
+      final pixels = await _capturePixels(tester, shotKey, ratio: ratio);
+      int neck(double x) {
+        var height = 0;
+        for (var y = (middle.top * ratio).ceil(); y < middle.bottom * ratio; y++) {
+          if (_near(pixels.at((x * ratio).floor(), y), red)) height++;
+        }
+        return height;
+      }
+      return (
+        left: [
+          for (var x = left.right + 1; x <= middle.center.dx - 8; x++) neck(x),
+        ].reduce((a, b) => a < b ? a : b),
+        right: [
+          for (var x = middle.center.dx + 8; x <= right.left - 1; x++) neck(x),
+        ].reduce((a, b) => a < b ? a : b),
+        tip: _near(pixels.at(((left.right + 1) * ratio).floor(),
+            (middle.center.dy * ratio).floor()), red),
+      );
+    }
+
+    final full = await sample();
+    expect(full.left, greaterThan(middle.height * ratio - 3));
+    expect(full.right, full.left);
+    await tester.tap(periodFinder(3));
     await tester.pump();
+    expect(await sample(), full);
     expect(periodChip(tester, 3).selected, isFalse);
     expect(periodChip(tester, 2).selected, isTrue);
     expect(periodChip(tester, 4).selected, isTrue);
-    expect(find.byKey(const Key('classroomFreePeriodRun-1-5')), findsNothing);
-    expect(find.byKey(const Key('classroomFreePeriodRun-1-2')), findsOneWidget);
-    expect(find.byKey(const Key('classroomFreePeriodRun-4-5')), findsOneWidget);
-  });
 
-  testWidgets('合并前后总宽不变：后面的格子不会因为合并而挪位', (tester) async {
-    await _pumpPage(tester, now: DateTime(2026, 9, 16, 9, 40)); // 自动 3-5
-    // 先取消第 5 节 → 3、4 各自独立；记下第 6 节的位置。
-    await tester.tap(find.byKey(const Key('classroomFreePeriod-5')));
+    var sawNeck = false;
+    var sawRecoil = false;
+    final frames = <({int left, int right, bool tip})>[];
+    for (var frame = 0; frame < 22; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      final shape = await sample();
+      frames.add(shape);
+      sawNeck |= shape.left > 1 && shape.left < full.left / 2;
+      sawRecoil |= sawNeck && shape.left == 0 && shape.tip;
+    }
+    expect(sawNeck, isTrue, reason: '分断前收成细颈：$frames');
+    expect(sawRecoil, isTrue, reason: '分断后仍可见回缩的液瓣：$frames');
+    final split = await sample();
+    expect(split, (left: 0, right: 0, tip: false));
+
+    await tester.tap(periodFinder(3));
     await tester.pump();
-    final loose = tester.getTopLeft(find.byKey(const Key('classroomFreePeriod-6')));
-    // 再勾回第 5 节 → 3-5 合并成一张卡片。
-    // ⚠ 必须 `pumpAndSettle`：合并现在有个 220ms 的「连过去」过渡，合并段本身要等它跑完
-    // 才成立（`kClassroomJointDuration`）；几何判据不受影响 —— 过渡期间总宽就不变。
-    await tester.tap(find.byKey(const Key('classroomFreePeriod-5')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('classroomFreePeriodRun-3-5')), findsOneWidget);
-    final merged = tester.getTopLeft(find.byKey(const Key('classroomFreePeriod-6')));
-    expect(
-      merged.dx,
-      closeTo(loose.dx, 0.01),
-      reason: '合并段内部间隔 = Wrap.spacing，合并前后总宽一致',
-    );
-    expect(merged.dy, loose.dy, reason: '也不许因此换行');
-  });
-  testWidgets('相连的节次之间不画分格线、选中格不带描边', (tester) async {
-    // 用户 2026-09-20 六轮：「相连的节数按钮之间不要显示分割线」+「被选中的节数按钮
-    // 不要显示边框」。
-    await _pumpPage(tester); // 00:00 → 自动选中 1-5
-    final run = find.byKey(const Key('classroomFreePeriodRun-1-5'));
-
-    // 段内只剩等宽**透明占位**（宽 = Wrap.spacing），没有任何画出来的分格件。
-    expect(
-      find.descendant(
-        of: run,
-        matching: find.byWidgetPredicate(
-          (w) => w is SizedBox && w.width == kClassroomChipGap && w.child == null,
-        ),
-      ),
-      findsNWidgets(4),
-      reason: '5 格之间 4 个占位；几何不变式靠它维持，但画面上看不见',
-    );
-    expect(
-      find.descendant(
-        of: run,
-        matching: find.byWidgetPredicate(
-          (w) =>
-              w is Container &&
-              w.constraints?.maxWidth == 1 &&
-              w.constraints?.maxHeight == 16,
-        ),
-      ),
-      findsNothing,
-      reason: '旧版那条 1px×16 的分格线必须消失',
-    );
-
-    // 合并段 = 一整块矩形：段内格子自己**不画底色**（透明），整块红只由外层 `_chipFill`
-    // 出 —— 它同时把这块红写进 `canvasColor`，于是 chip 内部那层没有显式颜色的 Material
-    // 也是红的，格子边缘的抗锯齿混不出异色（用户 2026-09-20 八轮：「被连续选中的按钮
-    // 视觉上要是一个矩形，但是现有的实现会导致中间有细线影响效果」）。
-    for (final p in const [1, 2, 3, 4, 5]) {
-      expect(
-        periodChip(tester, p).selectedColor,
-        Colors.transparent,
-        reason: '第 $p 节在段内：整段只由外层那一块红出画',
-      );
-      expect(periodChip(tester, p).backgroundColor, Colors.transparent);
-    }
-    expect(
-      Theme.of(
-        tester.element(find.byKey(const Key('classroomFreePeriod-3'))),
-      ).canvasColor,
-      AppColors.errorFill(
-        tester.element(find.byKey(const Key('classroomFreePeriod-3'))),
-      ),
-      reason: '段内 canvasColor 必须是同一块红',
-    );
-    // 段外 / 未选中的格子仍是描边胶囊（它们本来就是独立按钮）。
-    expect(
-      (periodChip(tester, 6).shape as RoundedRectangleBorder).borderRadius,
-      BorderRadius.circular(8),
-    );
-    expect(
-      (tester
-                  .widget<FilterChip>(
-                    find.byKey(const Key('classroomFreeWeekday-3')),
-                  )
-                  .shape
-              as RoundedRectangleBorder)
-          .borderRadius,
-      BorderRadius.circular(8),
-      reason: '星期格不是合并段，保持圆角',
-    );
-
-    // 选中 = 红实心件 + 透明描边；未选中仍保留细描边胶囊。
-    for (final p in const [1, 2, 3, 4, 5]) {
-      expect(
-        periodChip(tester, p).side?.color,
-        Colors.transparent,
-        reason: '第 $p 节已选中：不许再套一圈边框',
-      );
-    }
-    expect(
-      periodChip(tester, 6).side?.color,
-      isNot(Colors.transparent),
-      reason: '未选中的格子仍是描边胶囊（否则看不出还能点）',
-    );
-    // 星期格同一口径（注入 2026-09-16 = 周三 → 3 号选中）。
-    expect(
-      tester
-          .widget<FilterChip>(find.byKey(const Key('classroomFreeWeekday-3')))
-          .side
-          ?.color,
-      Colors.transparent,
-    );
-    expect(
-      tester
-          .widget<FilterChip>(find.byKey(const Key('classroomFreeWeekday-1')))
-          .side
-          ?.color,
-      isNot(Colors.transparent),
-    );
-  });
-
-  testWidgets('连接 / 断开的过渡：第一帧 = 按下前、末帧 = 稳态（两端都不跳）', (tester) async {
-    // 用户 2026-09-20 九轮：「我希望为查无课时间功能内的节数选择器添加动画，尤其是两段
-    // 连续选中的段被连接时，以及单一连续段被分开时」。
-    await _pumpPage(tester); // 00:00 → 自动选中 1-5
-    final ctx = tester.element(find.byKey(const Key('classroomFreePeriod-3')));
-    final red = AppColors.errorFill(ctx);
-    final onRed = AppColors.onErrorFill(ctx);
-    final muted = AppColors.textMuted(ctx);
-
-    // 先拆开：点掉第 3 节 → 1-2 与 4-5 两段，中间那格没选中。
-    await tester.tap(find.byKey(const Key('classroomFreePeriod-3')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('classroomFreePeriodRun-1-2')), findsOneWidget);
-    expect(find.byKey(const Key('classroomFreePeriodRun-4-5')), findsOneWidget);
-    expect(find.byKey(const Key('classroomFreePeriodFill-3')), findsNothing);
-    expect(
-      find.byKey(const Key('classroomFreePeriodJoints')),
-      findsNothing,
-      reason: '稳态没有缝要画',
-    );
-
-    // 再点回来 → 开始「连接」。
-    await tester.tap(find.byKey(const Key('classroomFreePeriod-3')));
-    await tester.pump(); // t = 0
-
-    // ① 第一帧：画面必须还是按下前那一帧 —— 两段仍在、中间那格仍是「没选中」的样子。
-    expect(find.byKey(const Key('classroomFreePeriodRun-1-2')), findsOneWidget);
-    expect(find.byKey(const Key('classroomFreePeriodRun-4-5')), findsOneWidget);
-    expect(find.byKey(const Key('classroomFreePeriodFill-3')), findsNothing);
-    expect(periodLabelColor(tester, 3), muted, reason: '这一帧它还不红，文字是灰的');
-    expect(
-      periodChip(tester, 3).side?.color,
-      isNot(Colors.transparent),
-      reason: '这一帧也还带着描边',
-    );
-    // 提交态已经翻了（数据上它已经选中）—— 视觉由进度决定，两者刻意分开。
+    expect(await sample(), split);
     expect(periodChip(tester, 3).selected, isTrue);
-    expect(
-      find.byKey(const Key('classroomFreePeriodJoints')),
-      findsOneWidget,
-      reason: '两条缝的桥接覆盖层这时已就位（宽度从 0 长起）',
-    );
+    sawNeck = false;
+    frames.clear();
+    for (var frame = 0; frame < 22; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      final shape = await sample();
+      frames.add(shape);
+      sawNeck |= shape.left > 1 && shape.left < full.left / 2;
+      expect([for (var p = 1; p <= 12; p++) tester.getRect(periodFinder(p))], rects);
+    }
+    expect(sawNeck, isTrue, reason: '连接时先接成细颈：$frames');
+    expect(await sample(), full);
 
-    // ② 中段：中间那格自己带上一层带 alpha 的红，正是「连过去」的过程。
-    await tester.pump(const Duration(milliseconds: 110));
-    final mid = periodChip(tester, 3).backgroundColor!;
-    expect(mid.a, greaterThan(0));
-    expect(mid.a, lessThan(1));
-    expect(periodLabelColor(tester, 3), isNot(muted));
-    expect(periodLabelColor(tester, 3), isNot(onRed), reason: '文字在灰 → 白之间');
-    expect(
-      find.byKey(const Key('classroomFreePeriodFill-3')),
-      findsNothing,
-      reason: '过渡里不走 `_chipFill`（红由格子自己按 alpha 涂，免得同一块红叠两次）',
-    );
-
-    // ③ 末帧：与稳态逐值相同。
-    final run = find.byKey(const Key('classroomFreePeriodRun-1-5'));
+    await tester.tap(periodFinder(3));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    final reversing = await sample();
+    expect(reversing.left, inExclusiveRange(0, full.left));
+    expect(reversing.right, inExclusiveRange(0, full.right));
+    await tester.tap(periodFinder(3));
+    await tester.pump();
+    expect(await sample(), reversing, reason: '快速反向从当前轮廓继续');
     await tester.pumpAndSettle();
-    expect(run, findsOneWidget);
-    expect(
-      (tester.widget<Container>(run).decoration! as BoxDecoration).color,
-      red,
-      reason: '合并后就是一整块实心红',
-    );
-    expect(periodLabelColor(tester, 3), onRed);
-    expect(periodChip(tester, 3).backgroundColor, Colors.transparent);
-    expect(periodChip(tester, 3).side?.color, Colors.transparent);
-    expect(
-      find.byKey(const Key('classroomFreePeriodJoints')),
-      findsNothing,
-      reason: '过渡一结束就把覆盖层摘掉',
-    );
+    expect(await sample(), full);
   });
 
-  testWidgets('拆开时同理：第一帧中间那格看起来仍是选中的（提交态已经翻了）', (tester) async {
-    await _pumpPage(tester); // 00:00 → 自动选中 1-5（一整段）
-    final ctx = tester.element(find.byKey(const Key('classroomFreePeriod-3')));
-    final onRed = AppColors.onErrorFill(ctx);
-    expect(find.byKey(const Key('classroomFreePeriodRun-1-5')), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('classroomFreePeriod-3')));
-    await tester.pump(); // t = 0
-
-    // 结构上那一段已经拆成「两段 + 中间一格」，但**观感**必须还是原来那一整块红 ——
-    // 中间那格仍是红底白字、无描边，两侧的缝由桥接件补上。
-    expect(find.byKey(const Key('classroomFreePeriodRun-1-5')), findsNothing);
-    expect(find.byKey(const Key('classroomFreePeriodRun-1-2')), findsOneWidget);
-    expect(find.byKey(const Key('classroomFreePeriodRun-4-5')), findsOneWidget);
-    final first = tester.widget<Container>(
-      find.byKey(const Key('classroomFreePeriodFill-3')),
-    );
-    expect(
-      (first.decoration! as BoxDecoration).color,
-      AppColors.errorFill(ctx),
-      reason: '第一帧它看起来仍然是选中的（走稳态那条逐值相同的路）',
-    );
-    expect(periodLabelColor(tester, 3), onRed);
-    expect(periodChip(tester, 3).side?.color, Colors.transparent);
-    // ⚠ 视觉 ≠ 提交态：数据上这一格已经没选中了，可这一帧它还是红的。
-    expect(periodChip(tester, 3).selected, isFalse);
-    expect(
-      find.byKey(const Key('classroomFreePeriodJoints')),
-      findsOneWidget,
-    );
-
-    // 中段：红在退（格子自带一层带 alpha 的红），缝在收。
-    await tester.pump(const Duration(milliseconds: 110));
-    final mid = periodChip(tester, 3).backgroundColor!;
-    expect(mid.a, greaterThan(0));
-    expect(mid.a, lessThan(1));
-    expect(find.byKey(const Key('classroomFreePeriodFill-3')), findsNothing);
-
+  testWidgets('窄屏换行时只在同一行连接', (tester) async {
+    await _pumpPage(tester, physicalSize: const Size(240, 1800),
+        myCampus: null, boundaryKey: shotKey);
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('classroomFreePeriodRun-1-2')), findsOneWidget);
-    expect(find.byKey(const Key('classroomFreePeriodRun-4-5')), findsOneWidget);
-    expect(find.byKey(const Key('classroomFreePeriodFill-3')), findsNothing);
-    expect(find.byKey(const Key('classroomFreePeriodJoints')), findsNothing);
-  });
-
-  testWidgets('拆开的第一帧在像素上仍是一整块红（桥接件盖住了缝与圆角缺口）', (tester) async {
-    // 这条是「不许跳一下」的硬证据：过渡第一帧把 1..5 整块区域扫一遍，任何一列冒出
-    // 别的颜色都算「起手就跳了」（两侧格子各有 8px 圆角，桥接件不侵入就一定会露白）。
-    const shotKey = Key('classroomFreeShot');
-    await _pumpPage(
-      tester,
-      physicalSize: const Size(1501, 2601),
-      dpr: 1.5,
-      boundaryKey: shotKey,
-    );
-    await tester.pumpAndSettle();
-    final run = find.byKey(const Key('classroomFreePeriodRun-1-5'));
-    final fill = (tester.widget<Container>(run).decoration! as BoxDecoration)
-        .color!;
-
-    await tester.tap(find.byKey(const Key('classroomFreePeriod-3')));
-    await tester.pump(); // 过渡第一帧
-
-    final pixels = await _capturePixels(tester, shotKey, ratio: 1.5);
-    final cellRects = [
-      for (final p in const [1, 2, 3, 4, 5])
-        tester.getRect(find.byKey(Key('classroomFreePeriod-$p'))),
-    ];
-    expect(
-      _scanSolidRect(
-        pixels,
-        Rect.fromLTRB(
-          cellRects.first.left,
-          cellRects.first.top,
-          cellRects.last.right,
-          cellRects.last.bottom,
-        ),
-        fill,
-        ratio: 1.5,
-        glyphRects: cellRects,
-      ),
-      isEmpty,
-      reason: '这一帧看起来必须还是按下前那一整块红',
-    );
+    final rects = [for (var p = 1; p <= 5; p++) tester.getRect(periodFinder(p))];
+    final rowEnd = rects.indexWhere((rect) => rect.top != rects.first.top) - 1;
+    expect(rowEnd, greaterThan(0));
+    final red = AppColors.errorFill(tester.element(periodFinder(1)));
+    final pixels = await _capturePixels(tester, shotKey);
+    final end = rects[rowEnd];
+    final next = rects[rowEnd + 1];
+    final seam = (rects[rowEnd - 1].right + end.left) / 2;
+    expect(_near(pixels.at(seam.floor(), end.center.dy.floor()), red), isTrue);
+    expect(_near(pixels.at(end.right.floor() + 1, end.center.dy.floor()), red), isFalse);
+    expect(_near(pixels.at(next.left.ceil() - 2, next.center.dy.floor()), red), isFalse);
   });
 
   testWidgets('拖动选择：从第 7 节横拖到第 10 节 → 7-10 连成一段', (tester) async {
@@ -1121,10 +903,6 @@ void main() {
       periodChip(tester, 5).selected,
       isTrue,
       reason: '原有那一段（1-5）不该被拖动清掉',
-    );
-    expect(
-      find.byKey(const Key('classroomFreePeriodRun-7-10')),
-      findsOneWidget,
     );
     expect(
       find.byKey(const Key('classroomFreePeriodAutoHint')),
@@ -1159,7 +937,8 @@ void main() {
     expect(periodChip(tester, 8).selected, isTrue, reason: '停在 8 → 选到 8');
     await gesture.up();
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('classroomFreePeriodRun-7-8')), findsOneWidget);
+    expect(periodChip(tester, 7).selected, isTrue);
+    expect(periodChip(tester, 9).selected, isFalse);
   });
 
   testWidgets('连续选中段在像素上就是一整块矩形：浅色 / 深色两档都没有异色细线', (tester) async {
@@ -1167,7 +946,6 @@ void main() {
     // 中间有细线影响效果」。这条测试**直接看像素**：整段内部（跳过白字那些列）从上到下
     // 必须是同一个底色 —— 只要哪一列冒出别的颜色，就是那条细线。
     // 1.5 倍 dpr + 非整宽：把格子边界压在像素中间，最容易逼出接缝。
-    const shotKey = Key('classroomFreeShot');
     for (final (label, theme) in <(String, ThemeData)>[
       ('浅色', appLightTheme),
       ('深色', appDarkTheme),
@@ -1183,10 +961,7 @@ void main() {
       // 转场的位移），而 `tester.getRect` 给的是含位移的全局坐标 —— 转场没结束就对不上，
       // 会扫到别的行的像素（曾因此把白卡片当成「整段不是红的」）。
       await tester.pumpAndSettle();
-      final run = find.byKey(const Key('classroomFreePeriodRun-1-5'));
-      expect(run, findsOneWidget, reason: '$label：自动选中 1-5');
-      final fill =
-          (tester.widget<Container>(run).decoration! as BoxDecoration).color!;
+      final fill = AppColors.errorFill(tester.element(periodFinder(1)));
       final pixels = await _capturePixels(tester, shotKey, ratio: 1.5);
       final cellRects = [
         for (final p in const [1, 2, 3, 4, 5])
@@ -1195,7 +970,7 @@ void main() {
       expect(
         _scanSolidRect(
           pixels,
-          tester.getRect(run),
+          cellRects.first.expandToInclude(cellRects.last),
           fill,
           ratio: 1.5,
           glyphRects: cellRects,
@@ -1238,17 +1013,17 @@ void main() {
     expect(find.text('不限（整个校区）'), findsNothing);
   });
 
-  testWidgets('默认教学楼不在当前校区 → 不预选（楼房码按校区编）', (tester) async {
+  testWidgets('默认教学楼属于另一校区，即使楼房码相同也不预选', (tester) async {
     await _pumpPage(
       tester,
       defaultBuilding: const PublicQueryBuilding(
         campusCode: '1',
         campusName: '蛟桥园校区',
-        buildingCode: '99',
-        buildingName: '不存在的楼',
+        buildingCode: '35',
+        buildingName: '另一校区的楼',
       ),
     );
-    expect(find.text('不存在的楼'), findsNothing);
+    expect(find.text('白云楼'), findsNothing);
     expect(find.text('不限（整个校区）'), findsOneWidget);
   });
 }

@@ -159,8 +159,9 @@ TsgxsQuestion parseTsgxsQuestion(Map<String, dynamic> json) {
 TsgxsAnswerResult parseTsgxsAnswerResult(Map<String, dynamic> json) {
   final q = _asMap(json['examQuestion']);
   return TsgxsAnswerResult(
-    success: _asInt(json['Success']),
+    success: _receiptCode(json['Success']),
     isCorrect: json['isCorrect'] == true,
+    hasGradingResult: json['isCorrect'] is bool,
     isRestart: json['isRestart'] == true,
     correctRaw: q['answer']?.toString() ?? '',
     analysis: q['answeranalysis']?.toString() ?? '',
@@ -177,7 +178,7 @@ TsgxsAnswerResult parseTsgxsAnswerResult(Map<String, dynamic> json) {
 /// 解析 `POST /web/exam/GetGameRole` 的 JSON。
 TsgxsExamFinishResult parseTsgxsFinishResult(Map<String, dynamic> json) {
   return TsgxsExamFinishResult(
-    success: _asInt(json['Success']),
+    success: _receiptCode(json['Success']),
     nextChapterId: _guidOrNull(json['NCid']?.toString()),
     examinations: _asInt(json['Examinations']),
     props: _asList(json['PropsInfos'])
@@ -201,6 +202,12 @@ int _asInt(Object? v) {
   if (v is num) return v.toInt();
   return int.tryParse(v?.toString() ?? '') ?? 0;
 }
+
+int _receiptCode(Object? value) => switch (value) {
+  int code => code,
+  String code => int.tryParse(code) ?? 0,
+  _ => 0,
+};
 
 String? _guidOrNull(String? s) {
   final v = (s ?? '').trim();

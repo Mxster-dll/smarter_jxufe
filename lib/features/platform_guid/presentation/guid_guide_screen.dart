@@ -1,12 +1,15 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/section_title.dart';
+import 'package:smarter_jxufe/features/platform_guid/data/guid_capture_capability.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/guid_capture_session.dart';
+import 'package:smarter_jxufe/features/platform_guid/data/platform_guid_store.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 
@@ -14,21 +17,11 @@ import 'package:smarter_jxufe/design/app_theme.dart';
 ///
 /// 用户粘贴的可能是完整 URL / 日志 / 接口参数，这里只取第一个
 /// `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx` 形态串。
-final _guidRe = RegExp(
-  r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}',
-);
-
 /// 从文本提取 GUID；找不到返回 null。
-String? guidFromText(String raw) {
-  final m = _guidRe.firstMatch(raw.trim());
-  return m?.group(0);
-}
+String? guidFromText(String raw) => extractPlatformGuid(raw);
 
 /// 判断字符串本身是否是一个合法 GUID。
-bool isValidGuid(String value) {
-  final v = value.trim();
-  return _guidRe.hasMatch(v) && v.length == 36;
-}
+bool isValidGuid(String value) => isValidPlatformGuid(value);
 
 /// 「获取平台标识（GUID）」向导页。
 ///
@@ -45,6 +38,7 @@ class GuidGuideScreen extends ConsumerStatefulWidget {
 class _GuidGuideScreenState extends ConsumerState<GuidGuideScreen> {
   final _pasteCtrl = TextEditingController();
   late final GuidCaptureSession _session;
+  bool _autoSaved = false;
 
   /// 微信是否在运行（null = 未检测）。
   bool? _wxRunning;
@@ -52,8 +46,17 @@ class _GuidGuideScreenState extends ConsumerState<GuidGuideScreen> {
   @override
   void initState() {
     super.initState();
-    _session = GuidCaptureSession();
+    _session = GuidCaptureSession(
+      onCaptured: (guid) => unawaited(_persistCapturedGuid(guid)),
+    );
     _session.addListener(_onSessionChanged);
+  }
+
+  Future<void> _persistCapturedGuid(String guid) async {
+    final saved = await _saveGuid(guid, announce: false);
+    if (saved && mounted) {
+      setState(() => _autoSaved = true);
+    }
   }
 
   void _onSessionChanged() {
@@ -63,7 +66,6 @@ class _GuidGuideScreenState extends ConsumerState<GuidGuideScreen> {
   @override
   void dispose() {
     _session.removeListener(_onSessionChanged);
-    unawaited(_session.cancel());
     _session.dispose();
     _pasteCtrl.dispose();
     super.dispose();
@@ -76,19 +78,62 @@ class _GuidGuideScreenState extends ConsumerState<GuidGuideScreen> {
     setState(() => _wxRunning = running);
   }
 
-  Future<void> _saveGuid(String guid) async {
-    final box = await ref.read(platformGuidBoxProvider.future);
-    await savePlatformGuid(box, guid);
-    ref.invalidate(platformGuidProvider);
-    if (mounted) {
-      ScaffoldMessenger.of(context)
-        ..clearSnackBars()
-        ..showSnackBar(
-          SnackBar(
-            content: Text('已保存平台标识，校园网 / 请假 / 校历实时源已生效'),
-            duration: const Duration(seconds: 2),
-          ),
-        );
+  Future<void> _openWechat() async {
+    final opened = await GuidCaptureSession.startWechat();
+    await _checkWechat();
+    if (!opened && mounted) {
+      _showWechatFailure('未能打开微信，请手动启动后进入「智慧江财」');
+    }
+  }
+
+  Future<void> _restartWechat() async {
+    final stopped = await GuidCaptureSession.stopWechat();
+    final opened = stopped && await GuidCaptureSession.startWechat();
+    await _checkWechat();
+    if (!opened && mounted) {
+      _showWechatFailure('未能重启微信，请手动完全退出微信后再打开');
+    }
+  }
+
+  void _showWechatFailure(String message) {
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(content: Text(message), duration: const Duration(seconds: 3)),
+      );
+  }
+
+  Future<bool> _saveGuid(String guid, {bool announce = true}) async {
+    if (!mounted) return false;
+    try {
+      final box = await ref.read(platformGuidBoxProvider.future);
+      if (!mounted) return false;
+      await savePlatformGuid(box, guid);
+      if (!mounted) return true;
+      ref.invalidate(platformGuidProvider);
+      if (announce && mounted) {
+        ScaffoldMessenger.of(context)
+          ..clearSnackBars()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('已保存平台标识，校园网 / 请假 / 校历实时源已生效'),
+              duration: const Duration(seconds: 2),
+            ),
+          );
+      }
+      return true;
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..clearSnackBars()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('保存平台标识失败：$e'),
+              duration: const Duration(seconds: 3),
+            ),
+          );
+      }
+      return false;
     }
   }
 
@@ -169,6 +214,10 @@ class _GuidGuideScreenState extends ConsumerState<GuidGuideScreen> {
   // ---------- App 内一键捕获 ----------
 
   Widget _buildCaptureCard(BuildContext context, ColorScheme scheme) {
+    final platformName = defaultTargetPlatform.name;
+    if (!supportsOneClickGuidCapture(platformName)) {
+      return _captureUnsupportedCard(context, scheme, platformName);
+    }
     switch (_session.stage) {
       case GuidCaptureStage.idle:
         return _captureIdleCard(context, scheme);
@@ -181,6 +230,36 @@ class _GuidGuideScreenState extends ConsumerState<GuidGuideScreen> {
       case GuidCaptureStage.stopped:
         return _captureStoppedCard(context, scheme);
     }
+  }
+
+  Widget _captureUnsupportedCard(
+    BuildContext context,
+    ColorScheme scheme,
+    String platformName,
+  ) {
+    return _whiteCard(
+      context,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.devices_other_outlined, size: 20, color: scheme.primary),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                oneClickGuidCaptureUnavailableText(platformName),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.6,
+                  color: scheme.onSurface,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _captureIdleCard(BuildContext context, ColorScheme scheme) {
@@ -275,7 +354,9 @@ class _GuidGuideScreenState extends ConsumerState<GuidGuideScreen> {
                 const SizedBox(width: 14),
                 Expanded(
                   child: Text(
-                    '正在监听…',
+                    _session.capturedGuid == null
+                        ? '正在监听…'
+                        : '已捕获，正在恢复系统设置…',
                     style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w600,
@@ -283,10 +364,11 @@ class _GuidGuideScreenState extends ConsumerState<GuidGuideScreen> {
                     ),
                   ),
                 ),
-                TextButton(
-                  onPressed: () => unawaited(_session.cancel()),
-                  child: Text('取消', style: TextStyle(color: scheme.error)),
-                ),
+                if (_session.capturedGuid == null)
+                  TextButton(
+                    onPressed: () => unawaited(_session.cancel()),
+                    child: Text('取消', style: TextStyle(color: scheme.error)),
+                  ),
               ],
             ),
             const SizedBox(height: 12),
@@ -317,10 +399,7 @@ class _GuidGuideScreenState extends ConsumerState<GuidGuideScreen> {
               Align(
                 alignment: Alignment.centerRight,
                 child: FilledButton.icon(
-                  onPressed: () async {
-                    await GuidCaptureSession.startWechat();
-                    await _checkWechat();
-                  },
+                  onPressed: _openWechat,
                   icon: const Icon(Icons.open_in_new, size: 16),
                   label: const Text('打开微信'),
                 ),
@@ -342,11 +421,7 @@ class _GuidGuideScreenState extends ConsumerState<GuidGuideScreen> {
               Align(
                 alignment: Alignment.centerRight,
                 child: OutlinedButton.icon(
-                  onPressed: () async {
-                    await GuidCaptureSession.stopWechat();
-                    await GuidCaptureSession.startWechat();
-                    await _checkWechat();
-                  },
+                  onPressed: _restartWechat,
                   icon: const Icon(Icons.refresh, size: 16),
                   label: const Text('重启微信'),
                 ),
@@ -409,7 +484,9 @@ class _GuidGuideScreenState extends ConsumerState<GuidGuideScreen> {
             ),
             const SizedBox(height: 4),
             Text(
-              '系统设置已自动还原。点击保存即配置到校园网 / 请假 / 校历。',
+              _autoSaved
+                  ? '系统设置已自动还原，GUID 已自动配置到校园网 / 请假 / 校历。'
+                  : '系统设置已自动还原，正在自动保存；若未完成可点下方保存。',
               style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
             ),
             const SizedBox(height: 12),
@@ -419,14 +496,22 @@ class _GuidGuideScreenState extends ConsumerState<GuidGuideScreen> {
                 TextButton(
                   onPressed: () {
                     _session.reset();
-                    setState(() => _wxRunning = null);
+                    setState(() {
+                      _wxRunning = null;
+                      _autoSaved = false;
+                    });
                   },
                   child: const Text('重新捕获'),
                 ),
                 const SizedBox(width: 8),
-                if (guid != null)
+                if (guid != null && !_autoSaved)
                   FilledButton.icon(
-                    onPressed: () => unawaited(_saveGuid(guid)),
+                    onPressed: () async {
+                      final saved = await _saveGuid(guid);
+                      if (saved && mounted) {
+                        setState(() => _autoSaved = true);
+                      }
+                    },
                     icon: const Icon(Icons.save_outlined, size: 18),
                     label: const Text('保存'),
                   ),
@@ -470,7 +555,10 @@ class _GuidGuideScreenState extends ConsumerState<GuidGuideScreen> {
                 TextButton(
                   onPressed: () {
                     _session.reset();
-                    setState(() => _wxRunning = null);
+                    setState(() {
+                      _wxRunning = null;
+                      _autoSaved = false;
+                    });
                   },
                   child: const Text('重试'),
                 ),

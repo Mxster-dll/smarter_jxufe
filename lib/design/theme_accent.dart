@@ -37,6 +37,10 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:smarter_jxufe/features/settings/domain/theme_accent_names.dart';
+
+export 'package:smarter_jxufe/features/settings/domain/theme_accent_names.dart'
+    show kThemeAccentNames;
 
 /// 主题强调色的五档预设（**顺序即设置页里的排列顺序**）。
 ///
@@ -84,7 +88,7 @@ const ThemeAccent kThemeAccentDefault = ThemeAccent.campusRed;
 /// —— 盘上是脏值时，「保持默认」与「落到第一档」在这一版恰好同值（都是校红），
 /// 但语义必须分开写（以后默认档换了才不会被脏值带走）。
 ThemeAccent? themeAccentFromName(String? name) {
-  if (name == null) return null;
+  if (name == null || !kThemeAccentNames.contains(name)) return null;
   for (final accent in ThemeAccent.values) {
     if (accent.name == name) return accent;
   }

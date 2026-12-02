@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:smarter_jxufe/features/score_estimate/data/ge_deadline_reminders.dart';
 import 'package:smarter_jxufe/features/score_estimate/domain/ge_deadline.dart';
+import 'package:smarter_jxufe/features/score_estimate/domain/ge_deadline_reminder_plan.dart';
 import 'package:smarter_jxufe/features/score_estimate/domain/ge_models.dart';
 import 'package:smarter_jxufe/shared/services/notification_service.dart';
 

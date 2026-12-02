@@ -189,6 +189,7 @@ class ChaoxingMoocRemoteDataSource {
     ChaoxingSession session, {
     required ChaoxingWorkSubmitRequest request,
     required String referer,
+    void Function()? beforeSend,
   }) async {
     final response = await _http.post(
       'https://${ChaoxingEndpoints.moocHost}${request.urlPath}',
@@ -196,10 +197,15 @@ class ChaoxingMoocRemoteDataSource {
       form: request.body,
       referer: referer,
       throttle: true,
+      beforeSend: beforeSend,
     );
     final body = _body(response);
     ChaoxingHttpClient.ensureUsable(response, body);
-    return ChaoxingWorkSubmitResult.fromJson(_tryJson(body), draft: request.draft);
+    final status = response.statusCode ?? 0;
+    return ChaoxingWorkSubmitResult.fromJson(
+      status >= 200 && status < 300 ? _tryJson(body) : null,
+      draft: request.draft,
+    );
   }
 
   /// 课程页的**学习记录**（页面壳 + 4 个真实统计请求）。

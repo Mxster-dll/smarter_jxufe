@@ -10,7 +10,7 @@
 /// （与 `home_card_gap.dart` / `home_card_style.dart` 同一套路）。
 library;
 
-import 'package:smarter_jxufe/design/fluent/fluent_tokens.dart';
+import 'package:smarter_jxufe/design/fluent/fluent_radius_values.dart';
 
 /// 圆角默认值 = **毕业学分页那套 Fluent 卡片的圆角**（`FluentRadius.overlay` = 8）。
 ///
@@ -23,7 +23,7 @@ import 'package:smarter_jxufe/design/fluent/fluent_tokens.dart';
 /// ⚠ 历史：十五轮时默认值取的是 `kAppCardRadius`（12，页面内小卡口径）。
 /// 十六轮按用户口径改成 Fluent 卡片那一档 —— 于是**已经落盘过 12 的用户不会自动变**
 /// （他们显式调过/或存过默认值），要回到新默认按一下「恢复默认」即可。
-const double kCardRadiusDefault = FluentRadius.overlay;
+const double kCardRadiusDefault = kFluentOverlayRadius;
 
 /// 圆角下限：**0**（允许直角）。
 ///

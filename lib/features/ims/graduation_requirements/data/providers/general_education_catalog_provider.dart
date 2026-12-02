@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -11,7 +9,7 @@ import 'package:smarter_jxufe/features/ims/graduation_requirements/domain/genera
 /// 生成脚本 = `tool/make_ge_catalog.py`（源 xlsx 不入库），
 /// 守卫 = `test/general_education_catalog_test.dart`。
 const String kGeneralEducationCatalogAsset =
-    'assets/general_education/ge_catalog.json';
+    'assets/$generalEducationCatalogPath';
 
 /// asset 解析器 Provider。
 final generalEducationCatalogParserProvider =
@@ -24,17 +22,8 @@ final generalEducationCatalogParserProvider =
 /// 读失败时返回 [GeneralEducationCatalog.empty] 而不是抛异常：这一项只是
 /// 四个通识模块的口径来源，缺了不该把整页打红（页面会照实说明）。
 final generalEducationCatalogProvider = FutureProvider<GeneralEducationCatalog>(
-  (ref) async {
-    final parser = ref.watch(generalEducationCatalogParserProvider);
-    try {
-      final raw = await rootBundle.loadString(kGeneralEducationCatalogAsset);
-      final decoded = json.decode(raw);
-      if (decoded is! Map<String, dynamic>) {
-        return GeneralEducationCatalog.empty;
-      }
-      return parser.parse(decoded);
-    } catch (_) {
-      return GeneralEducationCatalog.empty;
-    }
-  },
+  (ref) => loadGeneralEducationCatalog(
+    () => rootBundle.loadString(kGeneralEducationCatalogAsset),
+    parser: ref.watch(generalEducationCatalogParserProvider),
+  ),
 );

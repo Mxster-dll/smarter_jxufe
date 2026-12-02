@@ -24,6 +24,31 @@ import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_display_days
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_entry.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/term_weeks.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_effect.dart';
+import 'package:smarter_jxufe/features/school_calendar/domain/school_term.dart';
+import 'package:smarter_jxufe/features/school_calendar/domain/teaching_week.dart';
+import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_semester.dart';
+
+/// GUI 与 CLI 的默认周和日期锚点。历史学期可手选周次，但不硬猜日期。
+({bool isCurrent, int? currentWeek, DateTime? firstMonday})
+resolveScheduleTermContext({
+  required DateTime now,
+  required List<WxSemesterArrangement> terms,
+  required ({int xn, int xq}) selected,
+}) {
+  final isCurrent = currentSchoolTerm(now, terms: terms) == selected;
+  final teachingWeek = isCurrent
+      ? resolveTeachingWeek(now, terms: terms)
+      : null;
+  if (teachingWeek == null ||
+      !teachingWeek.term.matches(xn: selected.xn, xq: selected.xq)) {
+    return (isCurrent: isCurrent, currentWeek: null, firstMonday: null);
+  }
+  return (
+    isCurrent: isCurrent,
+    currentWeek: teachingWeek.isBeforeTerm ? null : teachingWeek.week,
+    firstMonday: teachingWeek.firstMonday,
+  );
+}
 
 /// 课表按校历显示所需的上下文（页面算一次、两个视图共用）。
 class ScheduleCalendarContext {

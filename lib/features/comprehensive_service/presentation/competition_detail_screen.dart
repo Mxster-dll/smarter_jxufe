@@ -215,8 +215,11 @@ class _CompetitionDetailScreenState
 }
 
 /// 申请详情：官网 `detail.html?id=&code=look`。
-CompetitionDetailLoader competitionApplyDetailLoader(int id) =>
-    (repository, account) => repository.fetchApplyDetail(account, id: id);
+CompetitionDetailLoader competitionApplyDetailLoader(
+  int id,
+  CompetitionType type,
+) =>
+    (repository, account) => repository.fetchApplyDetail(account, id: id, type: type);
 
 /// 公示详情：官网 `xd_detail.html?id=&code=look&team=`。
 CompetitionDetailLoader competitionPublicityDetailLoader(

@@ -79,18 +79,18 @@ double? parseAwardCoefficient(String raw) {
   var text = raw.trim();
   if (text.isEmpty) return null;
   text = text.replaceAll('％', '%').replaceAll(RegExp(r'\s+'), '');
-  var scale = 1.0;
+  var divisor = 1;
   if (text.endsWith('%')) {
-    scale = 0.01;
+    divisor = 100;
     text = text.substring(0, text.length - 1);
   } else if (text.endsWith('折')) {
-    scale = 0.1;
+    divisor = 10;
     text = text.substring(0, text.length - 1);
   }
   if (text.startsWith('.')) text = '0$text';
   final value = double.tryParse(text);
   if (value == null || value.isNaN || value.isInfinite) return null;
-  final factor = value * scale;
+  final factor = value / divisor;
   if (factor < kAwardCoefficientMin || factor > kAwardCoefficientMax) {
     return null;
   }

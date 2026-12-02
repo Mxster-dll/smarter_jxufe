@@ -20,7 +20,6 @@ import 'package:smarter_jxufe/features/aa/domain/aa_models.dart';
 import 'package:smarter_jxufe/features/aa/domain/aa_settlement.dart';
 import 'package:smarter_jxufe/features/aa/presentation/aa_members_screen.dart';
 import 'package:smarter_jxufe/features/aa/presentation/aa_screen.dart';
-import 'package:smarter_jxufe/features/auth/data/providers/account_display_name_provider.dart';
 import 'package:smarter_jxufe/features/data_center/data/providers/data_center_providers.dart';
 import 'package:smarter_jxufe/features/data_center/domain/dzj_peer.dart';
 
@@ -669,41 +668,6 @@ void main() {
   }
 
   group('添加自己 / 添加舍友', () {
-    test('aaSelfInfoProvider：取账号显示名并去空白（学籍链读不到就留空）', () async {
-      final c = ProviderContainer(
-        overrides: [
-          currentAccountNameProvider.overrideWith((ref) async => '  张三  '),
-        ],
-      );
-      addTearDown(c.dispose);
-      final me = await c.read(aaSelfInfoProvider.future);
-      expect(me.name, '张三');
-      // 学籍缓存里没有这条账号的数据 → 学号/班级留空，**不瞎猜**
-      expect(me.studentNo, '');
-      expect(me.className, '');
-    });
-
-    test('aaSelfInfoProvider：取不到 / 只有空白 / 读失败 → 姓名空串', () async {
-      ProviderContainer of(String? Function() name) {
-        final c = ProviderContainer(
-          overrides: [
-            currentAccountNameProvider.overrideWith((ref) async => name()),
-          ],
-        );
-        addTearDown(c.dispose);
-        return c;
-      }
-
-      expect((await of(() => null).read(aaSelfInfoProvider.future)).name, '');
-      expect((await of(() => '   ').read(aaSelfInfoProvider.future)).name, '');
-      expect(
-        (await of(() => throw Exception('账号库读不到')).read(
-          aaSelfInfoProvider.future,
-        )).name,
-        '',
-      );
-    });
-
     test('学号取值序：学籍 studentId → userId → 当前账号，只认 8 位以上纯数字', () {
       expect(
         aaStudentNoOf(studentId: '2202500001', userId: 'x', account: 'y'),

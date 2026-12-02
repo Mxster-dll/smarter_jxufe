@@ -11,11 +11,13 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/models/competition.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/providers/competition_providers.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/data/ssp_exception.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/presentation/competition_apply_form_screen.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/presentation/competition_detail_screen.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/presentation/competition_widgets.dart';
@@ -68,10 +70,10 @@ class _CompetitionScreenState extends ConsumerState<CompetitionScreen>
   }
 
   Future<void> _openApplyForm() async {
-    final submitted = await Navigator.of(context).push<bool>(
+    final refreshNeeded = await Navigator.of(context).push<bool>(
       MaterialPageRoute(builder: (_) => const CompetitionApplyFormScreen()),
     );
-    if (submitted ?? false) {
+    if (mounted && refreshNeeded == true) {
       _refreshCurrent();
     }
   }
@@ -81,7 +83,7 @@ class _CompetitionScreenState extends ConsumerState<CompetitionScreen>
       MaterialPageRoute(
         builder: (_) => CompetitionDetailScreen(
           title: '申请详情',
-          loader: competitionApplyDetailLoader(apply.id),
+          loader: competitionApplyDetailLoader(apply.id, apply.type),
           summary: _summaryLines(
             title: apply.gameName,
             lines: [
@@ -132,6 +134,8 @@ class _CompetitionScreenState extends ConsumerState<CompetitionScreen>
   }
 
   Future<void> _deleteApply(CompetitionApply apply) async {
+    final account = ref.read(currentAccountProvider);
+    if (account.isEmpty || _deleting) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -150,18 +154,34 @@ class _CompetitionScreenState extends ConsumerState<CompetitionScreen>
         ],
       ),
     );
-    if (!(confirmed ?? false) || !mounted) return;
+    if (confirmed != true || !mounted || _deleting) return;
+    if (ref.read(currentAccountProvider) != account) {
+      showCompetitionMessage(context, '账号已切换，未发送删除请求。');
+      return;
+    }
     setState(() => _deleting = true);
     try {
-      final account = ref.read(currentAccountProvider);
       final repository = await ref.read(competitionRepositoryProvider.future);
-      await repository.deleteApplies(account, [apply.id]);
+      await repository.deleteApplyChecked(
+        account, id: apply.id, year: apply.year, gameName: apply.gameName,
+        beforeSend: () {
+          if (!mounted || ref.read(currentAccountProvider) != account) {
+            throw const SspApiException('账号或页面已切换，未发送删除请求。');
+          }
+        },
+      );
       if (!mounted) return;
+      ref.invalidate(competitionApplyListProvider);
+      if (ref.read(currentAccountProvider) != account) return;
       showCompetitionMessage(context, '已删除');
-      _refreshCurrent();
-    } catch (error) {
+    } on CompetitionDeleteOutcomeUnknownException catch (error) {
       if (!mounted) return;
-      showCompetitionMessage(context, '删除失败：$error');
+      ref.invalidate(competitionApplyListProvider);
+      if (ref.read(currentAccountProvider) != account) return;
+      showCompetitionMessage(context, error.message);
+    } catch (error) {
+      if (!mounted || ref.read(currentAccountProvider) != account) return;
+      showCompetitionMessage(context, friendlyErrorText(error));
     } finally {
       if (mounted) setState(() => _deleting = false);
     }

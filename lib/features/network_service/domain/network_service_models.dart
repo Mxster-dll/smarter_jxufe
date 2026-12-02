@@ -8,6 +8,15 @@
 /// 以及账单行的毫秒数组；解析统一走 [networkMillis] / [networkDateTime] / [networkNum]。
 library;
 
+String? validateNetworkOldPassword(String value) =>
+    value.isEmpty ? '请输入原密码' : null;
+
+String? validateNetworkNewPassword(String value) {
+  if (value.length < 6 || value.length > 16) return '新密码需 6–16 位';
+  if (value.contains(' ')) return '新密码不能包含空格';
+  return null;
+}
+
 /// 网络服务账号概览（首页 `/dashboard` 内嵌 `window.user`）。
 class NetworkAccount {
   const NetworkAccount({

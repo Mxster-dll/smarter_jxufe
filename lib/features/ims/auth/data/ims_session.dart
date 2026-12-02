@@ -40,6 +40,18 @@ abstract interface class ImsSessionStore {
 /// CAS 侧的重定向解析：返回 IMS 回跳地址与 gid。
 typedef ImsRedirectResolver = Future<({String url, String? gid})> Function();
 
+typedef ImsSessionStatus = ({
+  bool hasSession,
+  ImsSessionPhase phase,
+  DateTime? issuedAt,
+});
+
+typedef ImsManualRefreshResult = ({
+  ImsProbeResult probe,
+  bool renewed,
+  Object? error,
+});
+
 /// **全局唯一的 IMS 实例**（成绩 / 课表 / 毕业学分 / 培养方案 / 我的 共用）。
 ///
 /// 设计口径（2026-09-11 与用户确认）：
@@ -132,10 +144,10 @@ class ImsSession {
       await adopt(fresh);
       appLog('[ImsSession] 换票成功 account=$account');
       return fresh;
-    } catch (e, s) {
+    } catch (e) {
       _phase = ImsSessionPhase.failed;
       _lastError = e;
-      appLog('[ImsSession] 换票失败 account=$account: $e\n$s');
+      appLog('[ImsSession] 换票失败 account=$account: ${e.runtimeType}');
       rethrow;
     }
   }
@@ -145,6 +157,30 @@ class ImsSession {
   /// 给「设置页卡片首屏」这类只想展示状态的场景用：`ensureReady()` 在本地没有
   /// 令牌时会顺手走一次 CAS 换票，而打开设置页并不该触发登录。
   Future<String?> peek() async => _jsessionId ?? await _restore();
+
+  /// 本地状态，不返回令牌、也不判断服务器是否仍接受它。
+  Future<ImsSessionStatus> localStatus() async {
+    await peek();
+    return (hasSession: hasSession, phase: phase, issuedAt: issuedAt);
+  }
+
+  /// 设置页的手动刷新用例。探活结论保留，即使后续换票失败。
+  /// [beforeRenew] 让设有超时的前端在探活返回后阻止已取消的换票。
+  Future<ImsManualRefreshResult> refreshIfNeeded({
+    void Function()? beforeRenew,
+  }) async {
+    final probeResult = await probe();
+    if (imsTokenRefreshActionFor(probeResult) == ImsTokenRefreshAction.keepCurrent) {
+      return (probe: probeResult, renewed: false, error: null);
+    }
+    beforeRenew?.call();
+    try {
+      await renew();
+      return (probe: probeResult, renewed: true, error: null);
+    } catch (error) {
+      return (probe: probeResult, renewed: false, error: error);
+    }
+  }
 
   /// 探活：用当前令牌打一个最便宜的**会话门控**端点，看教务还认不认它。
   ///
@@ -180,7 +216,7 @@ class ImsSession {
       return ImsProbeResult.unknown;
     } catch (e) {
       _lastError = e;
-      appLog('[ImsSession] 探活失败 account=$account: $e');
+      appLog('[ImsSession] 探活失败 account=$account: ${e.runtimeType}');
       return ImsProbeResult.unknown;
     }
   }

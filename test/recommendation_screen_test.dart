@@ -327,6 +327,30 @@ void main() {
     expect(find.text('0.00'), findsNothing);
   });
 
+  testWidgets('缺附加分规则时保留加权成绩，不把它显示为综合成绩', (tester) async {
+    await pumpPage(tester, weighted: _available, overrideCatalog: BonusCatalog.empty);
+    expect(find.text('推免加权平均成绩'), findsOneWidget);
+    expect(find.text('91.86'), findsWidgets);
+    expect(find.text('附加分规则不可用'), findsOneWidget);
+    expect(find.text('= 综合成绩'), findsNothing);
+    expect(find.byKey(const Key('recWeightedToggle')), findsOneWidget);
+  });
+
+  testWidgets('缺成绩时保留附加分，不把它显示为综合成绩', (tester) async {
+    await pumpPage(
+      tester,
+      weighted: const RecommendationWeightedResult(
+        weighted: RecommendationWeighted.zero, importanceAvailable: true,
+      ),
+      items: [contestItem('rec-1', tier: '金奖', rank: 1)],
+    );
+    final summary = find.byKey(const Key('recSummaryCard'));
+    expect(find.text('暂无可参与推免加权的成绩'), findsOneWidget);
+    expect(find.descendant(of: summary, matching: find.text('+10.00')), findsOneWidget);
+    expect(find.text('= 综合成绩'), findsNothing);
+    expect(find.byKey(const Key('recWeightedToggle')), findsNothing);
+  });
+
   testWidgets('加分项按类别分组，未计入的条目标出原因', (tester) async {
     final counted = contestItem('rec-1', tier: '金奖', rank: 1);
     final missingTier = contestItem('rec-2');

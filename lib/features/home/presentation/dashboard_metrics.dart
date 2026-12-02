@@ -38,6 +38,7 @@ import 'package:smarter_jxufe/features/home/data/providers/dashboard_providers.d
 import 'package:smarter_jxufe/features/home/data/providers/electricity_card_state.dart';
 
 import 'package:smarter_jxufe/features/home/domain/grade_rank_badge.dart';
+import 'package:smarter_jxufe/features/home/domain/dashboard_homework_status.dart';
 
 import 'package:smarter_jxufe/features/ims/grades/data/providers/weighted_grade_repository_provider.dart';
 
@@ -282,12 +283,7 @@ Widget dashboardHomework(BuildContext context, WidgetRef ref) {
   final works = snapshot?.openWorks ?? const <ChaoxingWork>[];
   final error = async.error;
   final status = error != null ? errorMessage(error)
-      : snapshot == null ? '作业尚未更新'
-      : snapshot.throttled ? '作业数据暂不完整'
-      : snapshot.failedCourseKeys.isNotEmpty ? '部分课程作业未取到'
-      : snapshot.pendingCourseKeys.isNotEmpty ? '部分课程尚未扫描'
-      : snapshot.fetchedAt == null ? '作业尚未更新'
-      : null;
+      : DashboardHomeworkStatus.fromSnapshot(snapshot)?.text;
   if (works.isEmpty) {
     final Widget content;
     if (async.isLoading || initialSync) {

@@ -15,6 +15,7 @@ import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_repository.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_query.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
@@ -173,28 +174,15 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
     final progress = ref.watch(chaoxingProgressProvider);
     final busy = _fullUpdateRunning || async.isLoading || progress != null;
     final course = widget.course;
-    final scopedSigns = course == null ? snapshot.signs : snapshot.signs.where((sign) =>
-        sign.courseId == course.courseId &&
-        (sign.classId.isEmpty || sign.classId == course.classId)).toList();
-    final failedKeys = snapshot.failedSignCourseKeys.where((key) =>
-        course == null || key == course.key).toList();
-    final courseNames = {
-      for (final c in snapshot.courses) c.courseId: c.name,
-      if (course != null) course.courseId: course.name,
-    };
+    final (:totalCount, :unknownCount, signs: visible, :failedKeys, :courseNames) =
+        chaoxingSignList(snapshot, course: course, query: _query,
+          filter: _filter, now: _now);
 
     final failedCourseNames = failedKeys
         .map((key) => courseNames[key.split('/').first] ?? '')
         .where((name) => name.isNotEmpty).toSet();
     final failedCourseNote = failedCourseNames.isEmpty
         ? '' : '受影响课程：${failedCourseNames.join('、')}。';
-    final visible = filterChaoxingSigns(
-      scopedSigns,
-      query: _query,
-      filter: _filter,
-      now: _now,
-      courseNames: courseNames,
-    );
     final active = visible.where((sign) => sign.isOpenAt(_now)).toList();
     final byCourse = <String, List<ChaoxingSign>>{};
     for (final sign in visible.where((item) => !item.isOpenAt(_now))) {
@@ -228,7 +216,7 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
           ],
           ChaoxingSignFilters(
             hint: course == null ? '搜索课程、签到方式或状态' : '搜索本课签到方式或状态',
-            summary: '显示 ${visible.length} / ${scopedSigns.length} 条 · 当前活动优先',
+            summary: '显示 ${visible.length} / $totalCount 条 · 当前活动优先',
             query: _query,
             filter: _filter,
             onQueryChanged: (value) => setState(() => _query = value),
@@ -282,7 +270,7 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
               title: '签到记录',
               children: [
                 ChaoxingEmptyHint(
-                  text: scopedSigns.isNotEmpty
+                  text: totalCount > 0
                       ? '没有符合搜索或筛选条件的签到记录。'
                       : course != null
                            ? failedKeys.isNotEmpty
@@ -308,8 +296,7 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
               ),
               const SizedBox(height: FluentSpacing.md),
             ],
-          if (course == null) _buildActionsCard(snapshot, busy, progress,
-            scopedSigns.where((sign) => !sign.statusLoaded || !sign.status.isKnown).length),
+          if (course == null) _buildActionsCard(snapshot, busy, progress, unknownCount),
         ],
       );
     // The parent course page already owns a ListView and its background.

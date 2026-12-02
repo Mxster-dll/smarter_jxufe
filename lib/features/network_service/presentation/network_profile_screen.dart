@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/core/network/dio_providers.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
+import 'package:smarter_jxufe/features/network_service/data/datasources/network_service_remote_datasource.dart';
 import 'package:smarter_jxufe/features/network_service/data/providers/network_service_providers.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
 import 'package:smarter_jxufe/features/network_service/presentation/network_actions.dart';
 import 'package:smarter_jxufe/features/network_service/presentation/network_common.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 账号设置：详细资料（联系电话 / 电子邮箱 / 账单地址 / 单位）与修改上网密码。
 ///
@@ -247,9 +250,10 @@ class _NetworkProfileScreenState extends ConsumerState<NetworkProfileScreen> {
   }
 
   Future<void> _changePassword() async {
-    final oldCtrl = TextEditingController();
-    final newCtrl = TextEditingController();
-    final confirmCtrl = TextEditingController();
+    final account = ref.read(currentAccountProvider);
+    bool stillCurrent() => mounted && ref.read(currentAccountProvider) == account;
+    var oldPassword = '';
+    var newPassword = '';
     final formKey = GlobalKey<FormState>();
 
     final confirmed = await showDialog<bool>(
@@ -266,45 +270,37 @@ class _NetworkProfileScreenState extends ConsumerState<NetworkProfileScreen> {
               children: [
                 TextFormField(
                   key: const Key('netsvc_pwd_old'),
-                  controller: oldCtrl,
+                  onChanged: (value) => oldPassword = value,
                   obscureText: true,
                   decoration: const InputDecoration(
                     labelText: '原密码',
                     isDense: true,
                     border: OutlineInputBorder(),
                   ),
-                  validator: (v) => (v == null || v.isEmpty) ? '请输入原密码' : null,
+                  validator: (v) => validateNetworkOldPassword(v ?? ''),
                 ),
                 const SizedBox(height: 10),
                 TextFormField(
                   key: const Key('netsvc_pwd_new'),
-                  controller: newCtrl,
+                  onChanged: (value) => newPassword = value,
                   obscureText: true,
                   decoration: const InputDecoration(
                     labelText: '新密码（6–16 位）',
                     isDense: true,
                     border: OutlineInputBorder(),
                   ),
-                  validator: (v) {
-                    final text = v ?? '';
-                    if (text.length < 6 || text.length > 16) {
-                      return '新密码需 6–16 位';
-                    }
-                    if (text.contains(' ')) return '新密码不能包含空格';
-                    return null;
-                  },
+                  validator: (v) => validateNetworkNewPassword(v ?? ''),
                 ),
                 const SizedBox(height: 10),
                 TextFormField(
                   key: const Key('netsvc_pwd_confirm'),
-                  controller: confirmCtrl,
                   obscureText: true,
                   decoration: const InputDecoration(
                     labelText: '确认新密码',
                     isDense: true,
                     border: OutlineInputBorder(),
                   ),
-                  validator: (v) => v == newCtrl.text ? null : '两次输入的密码不一样',
+                  validator: (v) => v == newPassword ? null : '两次输入的密码不一样',
                 ),
               ],
             ),
@@ -327,20 +323,37 @@ class _NetworkProfileScreenState extends ConsumerState<NetworkProfileScreen> {
       ),
     );
 
-    final oldPwd = oldCtrl.text;
-    final newPwd = newCtrl.text;
-    oldCtrl.dispose();
-    newCtrl.dispose();
-    confirmCtrl.dispose();
+    if (confirmed != true || !mounted || ref.read(currentAccountProvider) != account) return;
+    final dio = ref.read(wxcourseDioProvider);
+    void requireCurrent() {
+      if (!stillCurrent()) {
+        throw const NetworkServiceException('账号已切换，未提交办理。');
+      }
+    }
 
-    if (confirmed != true || !mounted) return;
+    void refresh() {
+      if (stillCurrent()) ref.invalidate(networkAccountProvider);
+    }
+
     await runNetworkAction(
       context,
       ref,
-      action: (guid) => networkSourceOf(
-        ref,
-      ).changePassword(guid, oldPassword: oldPwd, newPassword: newPwd),
-      successFallback: '密码修改成功，请用新密码重新认证',
+      action: (guid) async {
+        requireCurrent();
+        try {
+          await AppKernel.instance.changeNetworkPassword(
+            account, guid, oldPassword: oldPassword, newPassword: newPassword,
+            dio: dio, beforeWrite: requireCurrent,
+          );
+        } on NetworkPasswordWriteException catch (error) {
+          if (error.failure == NetworkPasswordWriteFailure.outcomeUnknown) refresh();
+          rethrow;
+        }
+        return const NetworkActionResult(
+          success: true, message: '校园网服务已受理改密，请用新密码重新认证。',
+        );
+      },
+      invalidate: refresh,
     );
   }
 }

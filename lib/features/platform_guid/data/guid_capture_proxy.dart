@@ -8,14 +8,13 @@ import 'dart:typed_data';
 /// 用途：捕获微信小程序「智慧江财」与 wxcourse.jxufe.* 通信时请求里携带的
 /// 平台用户标识（platformUsername=GUID），供 App 内「获取平台标识」使用。
 ///
-/// 工作原理（利用 dart:io 自带的 SecureServerSocket，无需 mitmproxy）：
+/// 工作原理（利用 dart:io 自带的 `SecureSocket.secureServer`，无需 mitmproxy）：
 ///  1. 本地起普通 HTTP 代理端口，接收客户端的 `CONNECT host:443`；
 ///  2. 命中目标域（wxcourse.jxufe.edu.cn / wxcourse.jxufe.cn）时：
 ///     a. 以客户端身份连接真实服务器（SecureSocket.connect，验证真证书）；
-///     b. 本地另开一个回环 SecureServerSocket（bind loopback:0），把微信
-///        连接上来的字节泵进该回环端口 —— 微信的 TLS ClientHello 因此被
-///        我们自签证书（构造时注入的 [tlsContext]）服务端握手；
-///     c. accept 得到解密后的明文连接，与真实服务器连接双向转发，并在
+///     b. 暂停 CONNECT 头读取订阅，用 `SecureSocket.secureServer` 就地把
+///        当前连接升级成 TLS 服务端（证书来自构造时注入的 [tlsContext]）；
+///     c. 得到解密后的明文连接，与真实服务器连接双向转发，并在
 ///        转发字节流中扫描 platformUsername=GUID；
 ///  3. 其余域名直接 TCP 隧道透传（不解密）。
 ///
@@ -60,7 +59,12 @@ class GuidCaptureProxy {
   }
 
   Future<void> stop() async {
-    _stopping = true;
+    await stopListening();
+    await finishStop();
+  }
+
+  /// 停止接收新连接，但继续转发已建立的请求。
+  Future<void> stopListening() async {
     final srv = _server;
     _server = null;
     try {
@@ -68,6 +72,12 @@ class GuidCaptureProxy {
     } catch (_) {
       // 停止阶段尽力而为：监听套接字关不掉也无所谓（引用已置空，端口随进程回收）。
     }
+  }
+
+  /// 给命中的当前请求一点时间收完响应，再关闭全部连接。
+  Future<void> finishStop({Duration drain = Duration.zero}) async {
+    if (drain > Duration.zero) await Future<void>.delayed(drain);
+    _stopping = true;
     for (final s in List<Socket>.of(_live)) {
       try {
         s.destroy();
@@ -97,6 +107,7 @@ class GuidCaptureProxy {
     final outbox = <List<int>>[];
     bool sinkSet = false;
     void Function(List<int>)? sink;
+    StreamSubscription<List<int>>? subscription;
 
     // 把数据转发到已建立的目标（目标就绪前排入 outbox）。
     void send(List<int> data) {
@@ -112,14 +123,20 @@ class GuidCaptureProxy {
       }
     }
 
-    client.listen(
+    subscription = client.listen(
       (data) {
         if (!headParsed) {
           headBytes.addAll(data);
           final text = latin1.decode(headBytes, allowInvalid: true);
-          if (_hasHeaderEnd(text)) {
+          final end = text.indexOf('\r\n\r\n');
+          if (end >= 0) {
             headParsed = true;
-            _handleConnect(client, text, send, (s) {
+            // SecureSocket.secureServer 会接管这条 Socket。先暂停当前订阅，
+            // 避免 CONNECT 后紧随其后的 TLS ClientHello 被旧回调吃掉。
+            final sub = subscription!;
+            sub.pause();
+            final trailing = headBytes.sublist(end + 4);
+            unawaited(_handleConnect(client, text, trailing, sub, send, (s) {
               sink = s;
               sinkSet = true;
               for (final o in outbox) {
@@ -131,7 +148,10 @@ class GuidCaptureProxy {
                 }
               }
               outbox.clear();
-            });
+            }));
+          } else if (headBytes.length > 65536) {
+            // CONNECT 头异常大，直接拒绝，避免无限积压。
+            client.destroy();
           }
         } else {
           send(data);
@@ -143,15 +163,15 @@ class GuidCaptureProxy {
     );
   }
 
-  bool _hasHeaderEnd(String text) => text.contains('\r\n\r\n');
-
   /// 解析 CONNECT 并按其目标分派（tunnel / MITM）。
-  void _handleConnect(
+  Future<void> _handleConnect(
     Socket client,
     String headText,
+    List<int> trailing,
+    StreamSubscription<List<int>> clientSub,
     void Function(List<int>) send,
     void Function(void Function(List<int>)) establish,
-  ) {
+  ) async {
     final lines = const LineSplitter().convert(headText);
     final first = lines.isEmpty ? '' : lines.first;
     final parts = first.split(' ');
@@ -166,9 +186,9 @@ class GuidCaptureProxy {
         colon > 0 ? int.tryParse(authority.substring(colon + 1)) ?? 443 : 443;
 
     if (_isTarget(host)) {
-      unawaited(_mitm(client, host, port, send, establish));
+      await _mitm(client, host, port, trailing);
     } else {
-      unawaited(_tunnel(client, host, port, establish));
+      await _tunnel(client, host, port, trailing, clientSub, establish);
     }
   }
 
@@ -180,6 +200,8 @@ class GuidCaptureProxy {
     Socket client,
     String host,
     int port,
+    List<int> trailing,
+    StreamSubscription<List<int>> clientSub,
     void Function(void Function(List<int>)) establish,
   ) async {
     Socket up;
@@ -196,6 +218,14 @@ class GuidCaptureProxy {
     _live.add(up);
     client.write('HTTP/1.1 200 Connection established\r\n\r\n');
     establish((d) => up.add(d));
+    clientSub.resume();
+    if (trailing.isNotEmpty) {
+      try {
+        up.add(trailing);
+      } catch (_) {
+        client.destroy();
+      }
+    }
     up.listen(
       (d) => client.add(d),
       onDone: () => client.destroy(),
@@ -212,8 +242,7 @@ class GuidCaptureProxy {
     Socket client,
     String host,
     int port,
-    void Function(List<int>) send,
-    void Function(void Function(List<int>)) establish,
+    List<int> trailing,
   ) async {
     SecureSocket up;
     try {
@@ -228,52 +257,22 @@ class GuidCaptureProxy {
     }
     _live.add(up);
 
-    // 回环 TLS 前端：接收转发来的 ClientHello 并完成服务端握手。
-    SecureServerSocket sslServer;
-    Socket loop;
-    try {
-      sslServer = await SecureServerSocket.bind(
-        InternetAddress.loopbackIPv4,
-        0,
-        _tlsContext,
-      );
-      loop = await Socket.connect(
-        InternetAddress.loopbackIPv4,
-        sslServer.port,
-        timeout: const Duration(seconds: 5),
-      );
-    } catch (_) {
-      up.destroy();
-      client.destroy();
-      return;
-    }
-    _live.add(loop);
-    // 回环 TLS 前端的握手/密文回复送回客户端。
-    loop.listen(
-      (d) => client.add(d),
-      onDone: () => client.destroy(),
-      onError: (_) => client.destroy(),
-      cancelOnError: true,
-    );
-    // 客户端后续字节（TLS 密文）→ 回环 TLS 前端。
-    establish((d) => loop.add(d));
-
-    // 管道就绪后再放行客户端开始 TLS 握手。
+    // 就地把客户端 Socket 升级成 TLS 服务端。相比“再起回环端口、把字节
+    // 来回泵一遍”，这条路径少两份流和一次握手竞态，微信的 ClientHello
+    // 直接由当前连接处理。
     client.write('HTTP/1.1 200 Connection established\r\n\r\n');
-
     SecureSocket down;
     try {
-      down = await sslServer.first.timeout(const Duration(seconds: 20));
+      down = await SecureSocket.secureServer(
+        client,
+        _tlsContext,
+        bufferedData: trailing.isEmpty ? null : trailing,
+      );
     } catch (_) {
-      unawaited(sslServer.close());
       up.destroy();
       client.destroy();
-      loop.destroy();
-      _live.remove(loop);
       return;
     }
-    unawaited(sslServer.close());
-    _live.remove(loop);
     _live.add(down);
 
     // 明文应用层：down(微信侧解密) <-> up(真实服务器)，下行扫描。

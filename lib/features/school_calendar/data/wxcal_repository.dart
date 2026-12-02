@@ -58,16 +58,20 @@ class WxcalRepository {
   bool get hasLive => canUseLiveSource(guid);
 
   /// 拉取全部学期安排；实时失败自动回退离线（调用方可在 UI 提示源）。
-  Future<List<WxSemesterArrangement>> fetchAll() async {
+  Future<List<WxSemesterArrangement>> fetchAll() async =>
+      (await fetchWithSource()).terms;
+
+  Future<({List<WxSemesterArrangement> terms, bool isLive})> fetchWithSource() async {
     if (hasLive) {
       try {
         // 测试可显式覆盖；生产的 null 会回落到签名模块内置共享密钥。
-        return await live.fetchAll(guid: guid!.trim(), secret: secret);
+        final terms = await live.fetchAll(guid: guid!.trim(), secret: secret);
+        if (terms.isNotEmpty) return (terms: terms, isLive: true);
       } catch (_) {
         // 实时失败静默回退内置快照。
       }
     }
-    return wxcalOfflineToDomain();
+    return (terms: wxcalOfflineToDomain(), isLive: false);
   }
 
   /// 在结果中找 (xn, xq) 对应的学期（无匹配返回 null，如暑期 xq=2）。

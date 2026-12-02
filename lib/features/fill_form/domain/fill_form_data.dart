@@ -54,7 +54,8 @@ class FillFormData {
   final double? weighted;
   final double? minScore;
   final double? credits;
-  final bool hasFail;
+  /// null = no reliable grade data for this academic year.
+  final bool? hasFail;
 
   // ---- 综测 ----
   final ZcManual manual;
@@ -95,7 +96,7 @@ class FillFormData {
     this.weighted,
     this.minScore,
     this.credits,
-    this.hasFail = false,
+    this.hasFail,
     this.manual = const ZcManual(),
     this.volunteerHours,
     this.zc,

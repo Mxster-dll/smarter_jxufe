@@ -11,7 +11,7 @@ import 'package:flutter/material.dart';
 
 import '../../../design/app_theme.dart';
 import '../../../design/feature_palette.dart';
-import '../data/ge_memo_importer.dart';
+import 'ge_memo_picker.dart';
 import '../domain/ge_memo.dart';
 import 'ge_common.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
@@ -186,7 +186,11 @@ class _GeMemoCardState extends State<GeMemoCard> {
       message: '图片文件会从应用私有目录里删除，无法恢复。',
     );
     if (!ok || !mounted) return;
-    await widget.onRemoveImage(image);
+    try {
+      await widget.onRemoveImage(image);
+    } catch (_) {
+      // The caller reports the error; keep the image visible.
+    }
   }
 
   Future<void> _openViewer(int index) async {
@@ -448,7 +452,11 @@ class _GeMemoViewerScreenState extends State<_GeMemoViewerScreen> {
       message: '图片文件会从应用私有目录里删除，无法恢复。',
     );
     if (!ok || !mounted) return;
-    await onDelete(image);
+    try {
+      await onDelete(image);
+    } catch (_) {
+      return; // The caller reports the error; do not advance the viewer.
+    }
     if (!mounted) return;
     final rest = [
       for (final x in _images)

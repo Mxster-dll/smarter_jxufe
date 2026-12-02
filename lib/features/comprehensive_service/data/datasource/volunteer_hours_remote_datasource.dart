@@ -6,6 +6,7 @@ import 'package:html/parser.dart' as html_parser;
 import 'package:smarter_jxufe/core/network/sso_login_page.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/anti_corruption/volunteer_detail_parser.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/datasource/ssp_auth_remote_datasource.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/data/datasource/ssp_html_page.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/models/volunteer_activity.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/models/volunteer_export_file.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/ssp_exception.dart';
@@ -33,32 +34,11 @@ class VolunteerHoursRemoteDataSource {
   Future<List<VolunteerActivity>> fetchVolunteerActivities({
     required String sessionId,
   }) async {
-    final response = await _dio.get(
+    final body = await fetchSspHtmlPage(
+      _dio,
       '/admin/tzz/StuVolWork/stu_list.html',
-      options: Options(
-        headers: {
-          'Cookie': 'JSESSIONID=$sessionId',
-          'Referer': 'http://ssp.jxufe.edu.cn/admin/common/main.html',
-        },
-        followRedirects: false,
-      ),
+      sessionId: sessionId,
     );
-
-    final status = response.statusCode ?? 0;
-
-    // 3xx（登录页/失效页重定向）→ 会话已过期
-    if (status >= 300 && status < 400) {
-      throw SspSessionExpiredException();
-    }
-
-    if (status != 200) {
-      throw SspApiException('请求失败: $status');
-    }
-
-    final body = response.data?.toString() ?? '';
-    if (ssoLoginPage(body)) {
-      throw SspSessionExpiredException();
-    }
 
     return _parseHtml(body);
   }
@@ -74,31 +54,13 @@ class VolunteerHoursRemoteDataSource {
     required String detailType,
   }) async {
     final path = activityDetailPaths[detailType] ?? activityDetailPaths['0']!;
-    final response = await _dio.get<String>(
+    final body = await fetchSspHtmlPage(
+      _dio,
       '$path?id=$detailId&type=$detailType',
-      options: Options(
-        headers: {
-          'Cookie': 'JSESSIONID=$sessionId',
-          'Referer':
-              'http://ssp.jxufe.edu.cn/admin/tzz/StuVolWork/stu_list.html',
-        },
-        followRedirects: false,
-        responseType: ResponseType.plain,
-      ),
+      sessionId: sessionId,
+      referer: 'http://ssp.jxufe.edu.cn/admin/tzz/StuVolWork/stu_list.html',
+      responseType: ResponseType.plain,
     );
-
-    final status = response.statusCode ?? 0;
-    if (status >= 300 && status < 400) {
-      throw SspSessionExpiredException();
-    }
-    if (status != 200) {
-      throw SspApiException('请求失败: $status');
-    }
-
-    final body = response.data ?? '';
-    if (ssoLoginPage(body)) {
-      throw SspSessionExpiredException();
-    }
 
     return parseVolunteerActivityTime(body);
   }
@@ -163,10 +125,10 @@ class VolunteerHoursRemoteDataSource {
   List<VolunteerActivity> _parseHtml(String html) {
     final document = html_parser.parse(html);
     final table = document.querySelector('#listTable');
-    if (table == null) return [];
-
-    final tbody = table.querySelector('tbody');
-    if (tbody == null) return [];
+    final tbody = table?.querySelector('tbody');
+    if (tbody == null) {
+      throw const SspApiException('未能识别志愿时长列表，请稍后重试。');
+    }
 
     final rows = tbody.querySelectorAll('tr');
     final List<VolunteerActivity> activities = [];

@@ -1,8 +1,9 @@
 import 'package:smarter_jxufe/features/data_center/data/datasource/dzj_api_remote_datasource.dart';
 import 'package:smarter_jxufe/features/data_center/data/datasource/dzj_auth_remote_datasource.dart';
 import 'package:smarter_jxufe/features/data_center/data/dzj_auth_repository.dart';
+import 'package:smarter_jxufe/features/data_center/data/dzj_rank_cohort_snapshots.dart';
 import 'package:smarter_jxufe/features/data_center/data/models/data_center_models.dart';
-import 'package:smarter_jxufe/features/data_center/domain/dzj_extra.dart';
+import 'package:smarter_jxufe/features/data_center/domain/dzj_extra_models.dart';
 import 'package:smarter_jxufe/features/data_center/domain/dzj_my_fields.dart';
 import 'package:smarter_jxufe/features/data_center/domain/dzj_page_body.dart';
 import 'package:smarter_jxufe/features/data_center/domain/dzj_page_tree.dart';
@@ -17,12 +18,15 @@ import 'package:smarter_jxufe/features/data_center/domain/dzj_peer.dart';
 class DataCenterRepository {
   final DzjAuthRepository _authRepository;
   final DzjApiRemoteDataSource _remoteDataSource;
+  final DzjRankCohortSnapshots? _rankCohorts;
 
   DataCenterRepository({
     required DzjAuthRepository authRepository,
     required DzjApiRemoteDataSource remoteDataSource,
+    DzjRankCohortSnapshots? rankCohorts,
   }) : _authRepository = authRepository,
-       _remoteDataSource = remoteDataSource;
+       _remoteDataSource = remoteDataSource,
+       _rankCohorts = rankCohorts;
 
   /// 拉取指定账户的全量概览。
   ///
@@ -62,9 +66,9 @@ class DataCenterRepository {
   /// 先丢掉本地那份死会话再换：不然 `getSession` 下一次还会把它捞回来。
   /// 走的是 [DzjAuthRepository.refreshSession]，因此 TGC 过期时会自动用缓存
   /// 凭据静默重登（需要 MFA 才弹框）—— 用户不必回登录页重输密码。
-  Future<void> renewSession(String account) async {
+  Future<void> renewSession(String account, {bool allowMfa = true}) async {
     await _authRepository.clearSession(account);
-    await _authRepository.refreshSession(account);
+    await _authRepository.refreshSession(account, allowMfa: allowMfa);
   }
 
   /// 仅拉取指定账户的网费余额（轻量单卡查询，供仪表盘 / 网费页兜底）。
@@ -98,16 +102,89 @@ class DataCenterRepository {
   Future<List<DzjPeer>> fetchPeers(
     String account,
     DzjPeerDimension dimension,
+  ) async => (await fetchPeerPage(account, dimension)).peers;
+
+  Future<DzjPeerPage> fetchPeerPage(
+    String account,
+    DzjPeerDimension dimension,
   ) async {
     final session = await _authRepository.getSession(account);
-    final first = await _remoteDataSource.fetchPeers(session, dimension);
+    DzjPeerPage? first;
+    try {
+      first = await _remoteDataSource.fetchPeerPage(session, dimension);
+    } on DzjSessionExpiredException {
+      first = null;
+    }
     if (first != null) return first;
     final freshSession = await _authRepository.refreshSession(account);
-    final retry = await _remoteDataSource.fetchPeers(freshSession, dimension);
+    final retry = await _remoteDataSource.fetchPeerPage(freshSession, dimension);
     if (retry == null) {
       throw DzjApiException('「${dimension.label}」名单加载失败，请稍后重试');
     }
     return retry;
+  }
+
+  Future<DzjPeerRoster> fetchPeerRoster(
+    String account,
+    DzjPeerRelation relation,
+  ) async {
+    final twin = relation.twin;
+    final pages = await Future.wait([
+      fetchPeerPage(account, relation.primary),
+      if (twin != null) fetchPeerPage(account, twin),
+    ]);
+    return DzjPeerRoster(pages.first, pages.length == 2 ? pages.last : null);
+  }
+
+  /// 取齐关系卡各来源，独立来源失败时仍保留其他来源的数据。
+  Future<DzjRelationCardSnapshot> fetchRelationCard(String account) async {
+    Future<({T? value, Object? error})> load<T>(
+      Future<T?> Function() fetch,
+    ) async {
+      try {
+        return (value: await fetch(), error: null);
+      } catch (error) {
+        return (value: null, error: error);
+      }
+    }
+
+    final schoolRequest = load(() => fetchPeerCounts(account));
+    final relatedRequest = load(() => fetchRelatedCounts(account));
+    final gradeCollegeRequest = load(
+      () => fetchPeerCount(account, DzjPeerDimension.gradeCollege),
+    );
+    final school = await schoolRequest;
+    final related = await relatedRequest;
+    final gradeCollege = await gradeCollegeRequest;
+    if (school.value == null && related.value == null &&
+        (gradeCollege.value ?? 0) <= 0) {
+      throw school.error ?? related.error ??
+          DzjApiException('个人数据中心关系数据加载失败');
+    }
+
+    final entries = DzjPeerEntry.build(
+      relationCounts: school.value,
+      relatedCounts: related.value,
+      gradeCollege: gradeCollege.value,
+    );
+    final merged = entries.where((entry) => entry.relation.merges).toList();
+    final rosters = await Future.wait([
+      for (final entry in merged) load(() => fetchPeerRoster(account, entry.relation)),
+    ]);
+    final gradeCount = school.value?[DzjPeerDimension.grade.key];
+    return DzjRelationCardSnapshot(
+      gradeCount: (gradeCount ?? -1) < 0 ? null : gradeCount,
+      entries: entries,
+      rosters: {
+        for (final (i, result) in rosters.indexed)
+          merged[i].relation: ?result.value,
+      },
+      unavailableSources: [
+        if (school.value == null) 'schoolRelations',
+        if (related.value == null) 'relatedPeople',
+        if (gradeCollege.value == null) 'gradeCollege',
+      ],
+    );
   }
 
   /// 某个维度（可带服务端过滤）的**人数**——只取 `total`，不把行拉回来。
@@ -122,10 +199,15 @@ class DataCenterRepository {
     DzjPeerDimension dimension,
   ) async {
     final session = await _authRepository.getSession(account);
-    final first = await _remoteDataSource.fetchPeerCount(session, dimension);
-    if (first != null) return first;
-    final freshSession = await _authRepository.refreshSession(account);
-    return _remoteDataSource.fetchPeerCount(freshSession, dimension);
+    var count = await _remoteDataSource.fetchPeerCount(session, dimension);
+    if (count == null) {
+      final freshSession = await _authRepository.refreshSession(account);
+      count = await _remoteDataSource.fetchPeerCount(freshSession, dimension);
+    }
+    if (dimension == DzjPeerDimension.gradeCollege) {
+      await _rankCohorts?.saveGradeCollege(account, count);
+    }
+    return count;
   }
 
   /// 「校内关系」五维**人数**（同年级 / 同班级 / 同年级同专业 / 舍友 / 同学院同生日）。
@@ -137,22 +219,26 @@ class DataCenterRepository {
   /// 现在由 `dzjPeerCountsProvider` 按需拉，卡片先画「正在读取…」。
   ///
   /// 会话失效时刷新会话后重试一次；两次都失败则抛（界面给「重试」）。
-  Future<Map<String, int>> fetchPeerCounts(String account) async {
+  Future<Map<String, int>> fetchPeerCounts(
+    String account, {
+    Set<String>? keys,
+  }) async {
     final session = await _authRepository.getSession(account);
     Map<String, int>? first;
     try {
-      first = await _remoteDataSource.fetchPeerCounts(session);
+      first = await _remoteDataSource.fetchPeerCounts(session, keys: keys);
     } on DzjSessionExpiredException {
       first = null; // 与"这一维真的没人"区分开：这里当作该换会话了
     }
-    if (first != null) return first;
-
-    final freshSession = await _authRepository.refreshSession(account);
-    final retry = await _remoteDataSource.fetchPeerCounts(freshSession);
-    if (retry == null) {
-      throw DzjApiException('「校内关系」人数加载失败，请稍后重试');
+    if (first == null) {
+      final freshSession = await _authRepository.refreshSession(account);
+      first = await _remoteDataSource.fetchPeerCounts(freshSession, keys: keys);
+      if (first == null) {
+        throw DzjApiException('「校内关系」人数加载失败，请稍后重试');
+      }
     }
-    return retry;
+    await _rankCohorts?.saveRelations(account, first);
+    return first;
   }
 
   /// 拉取「相关人员」（第二个页面）六个维度的**人数**（供数据中心「相关人员」卡）。
@@ -265,11 +351,11 @@ class DataCenterRepository {
   /// 是占位符 SQL，恒 0 行。
   ///
   /// 失败一律回空表：这只是「我的」页的补充色块，取不到就退回学籍缓存。
-  Future<Map<String, String>> fetchBasicInfo(String account) async {
-    final session = await _authRepository.getSession(account);
+  Future<Map<String, String>> fetchBasicInfo(String account, {bool allowMfa = true}) async {
+    final session = await _authRepository.getSession(account, allowMfa: allowMfa);
     final out = await _collectBasicInfo(session, account);
     if (out.isNotEmpty) return out;
-    final fresh = await _authRepository.refreshSession(account);
+    final fresh = await _authRepository.refreshSession(account, allowMfa: allowMfa);
     return _collectBasicInfo(fresh, account);
   }
 
@@ -292,12 +378,12 @@ class DataCenterRepository {
   /// 首页与「住宿信息」子页上的**动态文本 / 指标组件**，一块一个请求、并发取；
   /// **单块失败只让它缺席**（该行回落到学籍缓存，或者干脆不显示），绝不因为一个组件挂了
   /// 就把整页拖成错误页。全部失败 → 回空表（「我的」页照常见人）。
-  Future<Map<String, String>> fetchMyFields(String account) async {
-    final session = await _authRepository.getSession(account);
+  Future<Map<String, String>> fetchMyFields(String account, {bool allowMfa = true}) async {
+    final session = await _authRepository.getSession(account, allowMfa: allowMfa);
     final out = await _collectMyFields(session);
     if (out.isNotEmpty) return out;
     // 一块都没取到，多半是会话刚失效 → 刷新后重试一次。
-    final fresh = await _authRepository.refreshSession(account);
+    final fresh = await _authRepository.refreshSession(account, allowMfa: allowMfa);
     return _collectMyFields(fresh);
   }
 

@@ -4,10 +4,11 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/course_selection_repository.dart';
-import 'package:smarter_jxufe/features/ims/course_selection/data/datasources/course_selection_remote_datasource.dart';
+import 'package:smarter_jxufe/features/ims/auth/data/providers/ims_session_provider.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/providers/course_selection_providers.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_models.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_parsers.dart';
@@ -16,29 +17,33 @@ import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dar
 Future<void> showCourseSectionSheet({
   required BuildContext context,
   required WidgetRef ref,
-  required SelectionChannel channel,
+  required OptionalCourseQuery query,
   required OptionalCourse course,
   required SelectionSession session,
 }) {
+  final account = ref.read(imsSessionProvider).account;
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (_) =>
-        _CourseSectionSheet(channel: channel, course: course, session: session),
+    builder: (_) => _CourseSectionSheet(
+      query: query, course: course, session: session, account: account,
+    ),
   );
 }
 
 class _CourseSectionSheet extends ConsumerStatefulWidget {
   const _CourseSectionSheet({
-    required this.channel,
+    required this.query,
     required this.course,
     required this.session,
+    required this.account,
   });
 
-  final SelectionChannel channel;
+  final OptionalCourseQuery query;
   final OptionalCourse course;
   final SelectionSession session;
+  final String account;
 
   @override
   ConsumerState<_CourseSectionSheet> createState() =>
@@ -57,9 +62,10 @@ class _CourseSectionSheetState extends ConsumerState<_CourseSectionSheet> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final query = CourseSectionQuery(
-      channel: widget.channel,
+      channel: widget.query.channel,
       internalCode: widget.course.internalCode,
       courseName: widget.course.name,
+      scope: widget.query.scope,
     );
     final sectionsAsync = ref.watch(courseSectionsProvider(query));
     return SafeArea(
@@ -246,11 +252,15 @@ class _CourseSectionSheetState extends ConsumerState<_CourseSectionSheet> {
 
   Future<void> _submit() async {
     final section = _section;
+    final buyBook = _buyBook;
+    final isCx = _isCx;
+    final isYxtj = _isYxtj;
+    final allowTimeConflict = _allowTimeConflict;
     if (section == null) {
       _toast('请先选定上课班号');
       return;
     }
-    if (_buyBook == null) {
+    if (buyBook == null) {
       _toast('需选定是否购买教材');
       return;
     }
@@ -276,7 +286,7 @@ class _CourseSectionSheetState extends ConsumerState<_CourseSectionSheet> {
               if (section.teacher.isNotEmpty) Text('任课教师：${section.teacher}'),
               if (section.timePlace.isNotEmpty)
                 Text('上课时间地点：${section.timePlace}'),
-              Text('购买教材：${_buyBook == true ? '是' : '否'}'),
+              Text('购买教材：${buyBook ? '是' : '否'}'),
               const Divider(height: 20),
               // ⚠ 强制核对（2026-09-15 退选事故后统一口径）：破坏/写入类操作必须让用户
               // **看着课程名与教学班号**确认一次，不能顺手点确认。
@@ -320,48 +330,24 @@ class _CourseSectionSheetState extends ConsumerState<_CourseSectionSheet> {
     setState(() => _submitting = true);
     try {
       final actions = ref.read(courseSelectionActionsProvider);
-      // 与教务一致：先问「该课程是否允许选择」，被拒时把教务原文带给用户。
-      final allowed = await actions.checkSelectable(
-        channel: widget.channel,
-        internalCode: widget.course.internalCode,
-      );
-      if (!allowed.ok) {
-        _toast(allowed.message.isEmpty ? '该课程当前不可选' : allowed.message);
-        return;
-      }
       final outcome = await actions.submitAndVerify(
-        channel: widget.channel,
+        query: widget.query,
+        confirmedSession: widget.session,
+        expectedAccount: widget.account,
         course: widget.course,
         section: section,
-        buyBook: _buyBook == true,
-        isCx: _isCx,
-        isYxtj: _isYxtj,
-        allowTimeConflict: _allowTimeConflict,
+        buyBook: buyBook,
+        isCx: isCx,
+        isYxtj: isYxtj,
+        allowTimeConflict: allowTimeConflict,
       );
       if (!mounted) return;
-      final write = outcome.write;
-      final check = outcome.check;
-      // 教务的写应答零信息量（空 items / 不存在的码都回「操作成功!」，见
-      // `parseWriteEnvelope`）→ **对账结论优先**，且没对上账就不要说「选课成功」。
-      if (!write.ok) {
-        _toast(
-          check == null
-              ? (write.message.isEmpty ? '选课失败' : write.message)
-              : '教务未接受这次选课'
-                    '（${write.message.isEmpty ? '无返回' : write.message}）；'
-                    '最新选课结果：${check.message}',
-        );
-      } else if (check == null) {
-        _toast(
-          '选课请求已提交（教务回「${write.message}」），但没能重读选课结果核对 —— '
-          '请到教务确认是否真的选上',
-        );
-      } else {
-        _toast(check.message);
-        if (check.ok && mounted) Navigator.of(context).pop();
+      _toast(outcome.message);
+      if (outcome.check?.ok == true || outcome.writeAttempted) {
+        Navigator.of(context).pop();
       }
     } catch (error) {
-      _toast('选课失败：$error');
+      _toast(friendlyErrorText(error));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }

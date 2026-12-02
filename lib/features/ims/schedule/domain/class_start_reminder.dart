@@ -15,17 +15,20 @@
 /// - 预排未来 [classReminderHorizonDays] 天、上限 [classReminderMaxScheduled] 条，
 ///   数据变动 / 回前台整段重排（幂等，见 `data/class_reminder_sync.dart`）。
 ///
-/// 本文件**无 IO、无 Flutter 依赖**（只用 `@immutable`），便于单测。
+/// 排期计算不执行 IO；发送系统通知由调用方负责。
 library;
 
 import 'package:flutter/foundation.dart';
 
+import 'package:smarter_jxufe/features/ims/schedule/domain/class_reminder_lead.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/live_session.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/period_time.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/reschedule.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_board.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_entry.dart';
 import 'package:smarter_jxufe/shared/services/notification_service.dart';
+
+export 'package:smarter_jxufe/features/ims/schedule/domain/class_reminder_lead.dart';
 
 /// 通知 id 区间起点。
 ///
@@ -42,16 +45,6 @@ const int classReminderMaxScheduled = 60;
 /// 预排未来的天数（一周足够：每次回前台 / 数据变动都会整段重排）。
 const int classReminderHorizonDays = 7;
 
-/// 默认提前量：30 分钟（用户原话「默认30」）。
-const int classReminderDefaultLeadMinutes = 30;
-
-/// 设置页可选的提前量（分钟）。
-const List<int> classReminderLeadOptions = <int>[5, 10, 15, 20, 30, 45, 60];
-
-/// 提前量下限 / 上限（脏存档夹紧用）。
-const int classReminderMinLeadMinutes = 1;
-const int classReminderMaxLeadMinutes = 120;
-
 /// 触发时刻至少要晚于「现在」这么久，否则夹到此刻（防止一进 App 就弹一串）。
 const Duration classReminderMinLead = Duration(seconds: 20);
 
@@ -59,13 +52,6 @@ const Duration classReminderMinLead = Duration(seconds: 20);
 bool classStartIdInRange(int id) =>
     id >= classStartNotifyIdBase &&
     id < classStartNotifyIdBase + classStartNotifyIdSpan;
-
-/// 把提前量夹进 [classReminderMinLeadMinutes]–[classReminderMaxLeadMinutes]。
-int clampClassReminderLead(int minutes) {
-  if (minutes < classReminderMinLeadMinutes) return classReminderMinLeadMinutes;
-  if (minutes > classReminderMaxLeadMinutes) return classReminderMaxLeadMinutes;
-  return minutes;
-}
 
 /// 提前量的中文文案：「提前 30 分钟」「提前 1 小时」。
 String classReminderLeadLabel(int minutes) => minutes >= 60 && minutes % 60 == 0

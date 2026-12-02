@@ -7,6 +7,8 @@
 /// 读取模型；原生发起的流程会话与草稿模型见 `leave_application.dart`。
 library;
 
+import 'dart:typed_data';
+
 /// 请假列表行（getCurrentActHandProcessFlow · 我参与的流程）。
 class LeaveListRecord {
   const LeaveListRecord({
@@ -235,6 +237,18 @@ class LeaveOfficialProof {
   /// 官方下载地址（供「复制下载地址」用）。
   final String sourceUrl;
 }
+
+/// PDF 是校方原件，PNG 是从同一份原件渲染的图片。
+enum LeaveProofFormat {
+  pdf('application/pdf'),
+  png('image/png');
+
+  const LeaveProofFormat(this.mimeType);
+
+  final String mimeType;
+}
+
+typedef LeaveProofExport = ({Uint8List bytes, String fileName, String mimeType});
 
 /// 详情页汇总（单条请假 + 审批历史）。
 class LeaveDetailBundle {

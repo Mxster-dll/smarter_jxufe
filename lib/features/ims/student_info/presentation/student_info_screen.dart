@@ -10,12 +10,12 @@ import 'package:smarter_jxufe/features/auth/data/account_avatar_controller.dart'
 import 'package:smarter_jxufe/features/auth/data/providers/account_avatar_provider.dart';
 import 'package:smarter_jxufe/features/auth/domain/account_avatar.dart';
 import 'package:smarter_jxufe/features/data_center/data/providers/data_center_providers.dart';
-import 'package:smarter_jxufe/features/data_center/domain/dzj_basic_info.dart';
 import 'package:smarter_jxufe/features/data_center/domain/dzj_my_fields.dart';
 import 'package:smarter_jxufe/features/data_center/presentation/dzj_my_field_row.dart';
 import 'package:smarter_jxufe/features/ims/data/ims_exception.dart';
 import 'package:smarter_jxufe/features/ims/student_info/data/providers/student_info_repository_provider.dart';
 import 'package:smarter_jxufe/features/ims/student_info/domain/student_info.dart';
+import 'package:smarter_jxufe/features/ims/student_info/domain/student_profile_fields.dart';
 import 'package:smarter_jxufe/features/ims/student_info/presentation/account_screen.dart';
 import 'package:smarter_jxufe/shared/widgets/account_avatar.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
@@ -96,49 +96,15 @@ class StudentInfoScreen extends ConsumerWidget {
           data: (m) => m,
           orElse: () => const <String, String>{},
         );
-    final remote = <String, String>{
-      ...ref
-          .watch(dzjMyFieldsProvider)
-          .maybeWhen(
-            data: (m) => m,
-            orElse: () => const <String, String>{},
-          ),
-      ...basic,
-    };
-    // ⚠ 本地值的键必须与行标签一致（枚举那六个用 `DzjMyField.label`，表单那 39 项用
-    // `DzjBasicField.label`）—— 合并按标签对位，键写错那一行就既不上色也查不出冲突。
-    final dzj = dzjMergeMap(
-      dzjMergeFields(
-        labels: <String>[
-          for (final f in DzjMyField.values) f.label,
-          for (final f in dzjBasicFields) f.label,
-        ],
-        local: <String, String>{
-          '姓名': i.name,
-          '一卡通号': localCardNo,
-          '院系': i.college,
-          '学号': i.studentId,
-          '性别': i.gender,
-          '出生日期': i.birthDate,
-          '民族': i.ethnicity,
-          '政治面貌': i.politicalStatus,
-          '籍贯': i.hometown,
-          '证件号码': i.idCardNo,
-          '所属单位': i.college,
-          '所属专业': i.major,
-          '所属班级': i.className,
-          '所在年级': i.enrollYear,
-          '培养层次': i.trainLevel,
-          '考生号': i.gaokaoNo,
-          '考生类别': i.examineeType,
-          '录取专业': i.admittedMajor,
-          '手机号码': i.phone,
-          '电子邮箱': i.email,
-          '宿舍地址': i.dormInfo,
-        },
-        remote: remote,
+    final dzj = mergeStudentProfileFields(
+      info: i,
+      account: account,
+      basicInfo: basic,
+      myFields: ref.watch(dzjMyFieldsProvider).maybeWhen(
+        data: (m) => m,
+        orElse: () => const <String, String>{},
       ),
-    );
+    ).fields;
 
     final leftCards = <Widget>[
       _card(context, '身份信息', [
@@ -359,11 +325,12 @@ class StudentInfoScreen extends ConsumerWidget {
 
   /// 头像操作面板：取图（相册 / 拍照）/ 移除。
   ///
-  /// 图片**只存本机**并绑定到当前账号（`avatars/<卡号>.<ext>`），
+  /// 图片**只存本机**的共享数据目录，并绑定到当前账号，
   /// 不联网、不随账户同步。「拍照」只在移动端出现 —— 桌面端 image_picker
   /// 没有相机实现（见 `AccountAvatarController.isMobile`）。
   Future<void> _showAvatarSheet(BuildContext context, WidgetRef ref) async {
     final controller = ref.read(accountAvatarProvider);
+    final account = controller.cardNumber;
     final hasImage = controller.hasImage;
     final isMobile = controller.isMobile;
 
@@ -398,7 +365,7 @@ class StudentInfoScreen extends ConsumerWidget {
         ),
       ),
     );
-    if (action == null || !context.mounted) return;
+    if (action == null || !context.mounted || controller.cardNumber != account) return;
 
     final result = switch (action) {
       _AvatarAction.gallery => await controller.pick(),

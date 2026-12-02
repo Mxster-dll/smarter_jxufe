@@ -2,8 +2,6 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive/hive.dart';
 
-import 'package:smarter_jxufe/core/network/device_profile_repository_provider.dart';
-import 'package:smarter_jxufe/core/network/dio_factory.dart';
 import 'package:smarter_jxufe/core/network/dio_providers.dart';
 import 'package:smarter_jxufe/features/auth/data/providers/auth_repository_provider.dart';
 import 'package:smarter_jxufe/features/library_edu/data/tsgxs_api_remote_datasource.dart';
@@ -14,28 +12,13 @@ import 'package:smarter_jxufe/features/library_edu/data/tsgxs_auth_repository.da
 import 'package:smarter_jxufe/features/library_edu/data/tsgxs_progress_store.dart';
 import 'package:smarter_jxufe/features/library_edu/data/tsgxs_repository.dart';
 import 'package:smarter_jxufe/features/library_edu/domain/tsgxs_models.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 入馆教育(tsgxs.jxufe.cn)专用 Dio。
 ///
 /// 平台为 http(80)，不预设 Cookie 默认头——每个请求的会话 Cookie
 /// 由会话仓库显式传入(与 SSP 相同的约定)。
-final tsgxsDioProvider = Provider<Dio>((ref) {
-  final deviceProfileRepo = ref.watch(deviceProfileRepositoryProvider);
-  return createAppDio(
-    baseUrl: 'http://tsgxs.jxufe.cn',
-    connectTimeout: const Duration(seconds: 15),
-    receiveTimeout: const Duration(seconds: 30),
-    followRedirects: false,
-    userAgent: deviceProfileRepo.userAgent,
-    headers: {
-      'Accept':
-          'text/html,application/xhtml+xml,application/xml;q=0.9,'
-          'image/avif,image/webp,image/apng,*/*;q=0.8,'
-          'application/signed-exchange;v=b3;q=0.7',
-      'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8,en-GB;q=0.7,en-US;q=0.6',
-    },
-  );
-});
+final tsgxsDioProvider = Provider<Dio>((ref) => AppKernel.instance.tsgxsDio);
 
 /// 入馆教育会话存储 Box(按账户 key)。
 final tsgxsAuthBoxProvider = FutureProvider<Box<String>>(
@@ -78,10 +61,8 @@ final tsgxsApiDataSourceProvider = Provider<TsgxsApiRemoteDataSource>(
 
 /// 业务仓库(带会话自动续期)。
 final tsgxsRepositoryProvider = FutureProvider<TsgxsRepository>((ref) async {
-  return TsgxsRepository(
-    auth: await ref.watch(tsgxsAuthRepositoryProvider.future),
-    api: ref.watch(tsgxsApiDataSourceProvider),
-  );
+  final account = ref.watch(currentAccountProvider);
+  return AppKernel.instance.tsgxsRepository(account: account);
 });
 
 /// 首页(章节 id 列表 + 皮肤 id)。
@@ -191,12 +172,12 @@ final tsgxsExamStatusProvider = FutureProvider.family<TsgxsExamStatus, String>((
 final tsgxsVisitedStoreProvider = FutureProvider<TsgxsVisitedStore>((
   ref,
 ) async {
-  final box = await ref.watch(tsgxsAuthBoxProvider.future);
-  return TsgxsVisitedStore(box, ref.watch(currentAccountProvider));
+  return AppKernel.instance.tsgxsVisitedStore(
+    account: ref.watch(currentAccountProvider),
+  );
 });
 
 /// 本地题库(题目 id → 正确答案,跨账号共享)。
 final tsgxsAnswerBankProvider = FutureProvider<TsgxsAnswerBank>((ref) async {
-  final box = await ref.watch(tsgxsAuthBoxProvider.future);
-  return TsgxsAnswerBank(box);
+  return AppKernel.instance.tsgxsAnswerBank();
 });

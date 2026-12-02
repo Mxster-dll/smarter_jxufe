@@ -84,16 +84,21 @@ class ClassroomOccupancy {
   }
 
   /// `[startPeriod, endPeriod]` 整段是否**全部**空闲（任一节被占即 false）。
+  /// 不指定周次时，任一周的排课都算占用；不指定节次范围时查整天。
   bool freeIn({
-    required int week,
+    required int? week,
     required int weekday,
-    required int startPeriod,
-    required int endPeriod,
+    required int? startPeriod,
+    required int? endPeriod,
   }) {
-    for (var p = startPeriod; p <= endPeriod; p++) {
-      if (busyAt(week: week, weekday: weekday, period: p)) return false;
+    if (startPeriod != null && endPeriod != null && endPeriod < startPeriod) {
+      return true;
     }
-    return true;
+    return !slots.any((slot) =>
+        slot.weekday == weekday &&
+        (week == null || slot.coversWeek(week)) &&
+        (startPeriod == null || slot.endPeriod >= startPeriod) &&
+        (endPeriod == null || slot.startPeriod <= endPeriod));
   }
 
   /// 占用某格的课程名（用于「为什么这间不行」）。

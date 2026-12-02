@@ -9,6 +9,8 @@
 library;
 
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
+
+import 'cxstar_json.dart';
 /// 畅想之星接口异常（message 直接可展示）。
 class CxstarApiException extends AppException {
 
@@ -109,22 +111,15 @@ class CxstarReadSummary {
     this.level = 0,
   });
 
-  static int _int(Object? v) {
-    if (v is int) return v;
-    if (v is num) return v.toInt();
-    if (v is String) return int.tryParse(v.trim()) ?? 0;
-    return 0;
-  }
-
   factory CxstarReadSummary.fromJson(Map<String, dynamic> json) =>
       CxstarReadSummary(
-        readCount: _int(json['readCount']),
-        finishCount: _int(json['finishCount']),
-        noteCount: _int(json['noteCount']),
-        commentCount: _int(json['commentCount']),
-        readMinutes: _int(json['readMinutes']),
-        todayReadMinutes: _int(json['todayReadMinutes']),
-        level: _int(json['level']),
+        readCount: cxstarNum(json['readCount']),
+        finishCount: cxstarNum(json['finishCount']),
+        noteCount: cxstarNum(json['noteCount']),
+        commentCount: cxstarNum(json['commentCount']),
+        readMinutes: cxstarNum(json['readMinutes']),
+        todayReadMinutes: cxstarNum(json['todayReadMinutes']),
+        level: cxstarNum(json['level']),
       );
 }
 

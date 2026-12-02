@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:smarter_jxufe/features/tice/data/tice_estimate_prefs.dart';
+import 'package:smarter_jxufe/features/tice/data/tice_item_readings.dart';
 import 'package:smarter_jxufe/features/tice/domain/tice_standard.dart';
 import 'package:smarter_jxufe/features/tice/presentation/tice_band_axis.dart';
 import 'package:smarter_jxufe/features/tice/presentation/tice_standard_sheet.dart';
@@ -133,15 +134,6 @@ class _TiceEstimateSheetState extends State<_TiceEstimateSheet> {
     return _standard?.rawForScore(score);
   }
 
-  double? _parseRaw(String text) {
-    if (widget.kind == TiceItemKind.enduranceRun) {
-      return parseTiceRunSeconds(text);
-    }
-    final t = text.trim().replaceAll(',', '.');
-    if (t.isEmpty) return null;
-    return double.tryParse(t);
-  }
-
   String _rawText(double? value) {
     if (value == null) return '';
     if (widget.kind == TiceItemKind.enduranceRun) {
@@ -155,7 +147,7 @@ class _TiceEstimateSheetState extends State<_TiceEstimateSheet> {
 
   void _onRawChanged() {
     if (_syncing) return;
-    final raw = _parseRaw(_rawCtrl.text);
+    final raw = parseTiceRaw(widget.kind, _rawCtrl.text);
     if (raw == null) {
       // 输入到一半（如「3:」）→ 只记住「暂无值」，不硬改另一个框。
       setState(() => _raw = null);
@@ -178,7 +170,7 @@ class _TiceEstimateSheetState extends State<_TiceEstimateSheet> {
       setState(() => _score = null);
       return;
     }
-    final score = double.tryParse(text.replaceAll(',', '.'));
+    final score = parseTiceScore(text);
     if (score == null) {
       setState(() => _score = null);
       return;

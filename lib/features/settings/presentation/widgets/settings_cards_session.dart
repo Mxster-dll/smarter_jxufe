@@ -6,6 +6,8 @@
 library;
 
 import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
@@ -14,8 +16,9 @@ import 'package:smarter_jxufe/features/ims/auth/data/ims_session.dart';
 import 'package:smarter_jxufe/features/ims/auth/data/providers/ims_session_provider.dart';
 import 'package:smarter_jxufe/features/ims/auth/domain/ims_token_refresh.dart';
 import 'package:smarter_jxufe/features/ims/public_query/data/public_query_prefs.dart';
-import 'package:smarter_jxufe/features/platform_guid/presentation/guid_guide_screen.dart';
+import 'package:smarter_jxufe/features/platform_guid/data/guid_capture_capability.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
+import 'package:smarter_jxufe/features/platform_guid/presentation/guid_guide_screen.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'settings_cards.dart';
@@ -109,6 +112,7 @@ class SettingsPlatformGuidCard extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
     final guid = ref.watch(platformGuidProvider).valueOrNull;
     final configured = guid != null && guid.isNotEmpty;
+    final canCapture = supportsOneClickGuidCapture(defaultTargetPlatform.name);
     return AppCard(
       elevation: 0,
       margin: EdgeInsets.zero,
@@ -188,8 +192,11 @@ class SettingsPlatformGuidCard extends ConsumerWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'GUID 由微信授权「智慧江财」下发，等同账号标识，一次获取长期有效；'
-                    'App 内可一键抓取，也可从剪贴板或手动粘贴保存。',
+                    canCapture
+                        ? 'GUID 由微信授权「智慧江财」下发，等同账号标识，一次获取长期有效；'
+                              'Windows 电脑上可一键抓取，也可从剪贴板或手动粘贴保存。'
+                        : 'GUID 由微信授权「智慧江财」下发，等同账号标识，一次获取长期有效；'
+                              '移动端请在 Windows 电脑上获取，或从剪贴板 / 手动粘贴保存。',
                     style: TextStyle(
                       fontSize: 11.5,
                       height: 1.6,
@@ -242,8 +249,12 @@ class SettingsImsSessionCardState extends ConsumerState<SettingsImsSessionCard> 
   /// 首屏只读本地（内存 → 磁盘）令牌：**一个请求都不发，更不会顺手换票**
   /// （`ensureReady()` 在本地没有令牌时会走 CAS 换票，打开设置页不该触发登录）。
   Future<void> _loadLocal() async {
-    await ref.read(imsSessionProvider).peek();
-    if (mounted) setState(() => _loading = false);
+    if (!mounted) return;
+    final session = ref.read(imsSessionProvider);
+    await session.localStatus();
+    if (mounted && identical(session, ref.read(imsSessionProvider))) {
+      setState(() => _loading = false);
+    }
   }
 
   /// 按一下按钮：探活 → 只有「失效 / 本机没有 / 判不出」才换票。
@@ -254,27 +265,19 @@ class SettingsImsSessionCardState extends ConsumerState<SettingsImsSessionCard> 
       _busy = true;
       _error = null;
     });
-    var probe = ImsProbeResult.unknown;
-    var success = false;
-    try {
-      probe = await session.probe();
-      if (imsTokenRefreshActionFor(probe) == ImsTokenRefreshAction.renew) {
-        await session.renew();
-      }
-      success = true;
-    } catch (e) {
-      if (mounted) setState(() => _error = _shortError(e));
-    }
-    if (!mounted) return;
+    final result = await session.refreshIfNeeded();
+    if (!mounted || !identical(session, ref.read(imsSessionProvider))) return;
+    final error = result.error;
     setState(() {
       _busy = false;
       _loading = false;
-      _probe = probe;
+      _probe = result.probe;
+      _error = error == null ? null : _shortError(error);
       _checkedAt = DateTime.now();
     });
     messenger.showSnackBar(
       SnackBar(
-        content: Text(imsRefreshOutcomeText(probe: probe, success: success)),
+        content: Text(imsRefreshOutcomeText(probe: result.probe, success: error == null)),
       ),
     );
   }
@@ -338,6 +341,7 @@ class SettingsImsSessionCardState extends ConsumerState<SettingsImsSessionCard> 
     ref.listen(imsSessionProvider, (prev, next) {
       if (prev?.account != next.account) {
         setState(() {
+          _busy = false;
           _probe = null;
           _error = null;
           _checkedAt = null;

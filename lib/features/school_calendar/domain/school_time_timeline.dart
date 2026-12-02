@@ -127,7 +127,8 @@ class SchoolTimelineSlot {
     required this.end,
     required this.certain,
     required this.hasKnownStart,
-  });
+    DateTime? knownEnd,
+  }) : _knownEnd = knownEnd;
 
   /// 槽位名：`第一学期` / `寒假` / `第二学期` / `第二阶段` / `暑假`。
   final String name;
@@ -143,6 +144,13 @@ class SchoolTimelineSlot {
 
   /// 教务是否给了起点（false = 完全未公布，一个日期都不许写）。
   final bool hasKnownStart;
+
+  DateTime? get knownStart => hasKnownStart ? start : null;
+
+  final DateTime? _knownEnd;
+
+  /// The available end date, never the drawing fallback.
+  DateTime? get knownEnd => _knownEnd ?? (certain ? end : null);
 
   /// 含首含尾的天数（与教务文案同口径：`01-16 ~ 03-01` = 45 天）。
   int get days => end.difference(start).inDays + 1;
@@ -252,6 +260,7 @@ List<SchoolTimelineSlot> schoolTimelineSlots({
         // 起止都来自教务才算「已公布」；靠等分补出来的一律标 false（虚线 + 待公布）。
         certain: start != null && end != null,
         hasKnownStart: start != null,
+        knownEnd: end,
       ),
     );
   }

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:image/image.dart' as image;
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_http_client.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_session.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_attachment.dart';
@@ -23,8 +24,17 @@ class ChaoxingAttachmentDownloader {
     required String fileName,
     required String referer,
     bool allowTrustedChaoxingCookie = false,
+    bool rasterImageOnly = false,
   }) async {
-    var uri = _trustedUri(url);
+    Uri validate(String value) {
+      final uri = _trustedUri(value);
+      if (rasterImageOnly && !isTrustedImageUri(uri)) {
+        throw ChaoxingPageException('图片地址不安全或不是学习通受信任域名');
+      }
+      return uri;
+    }
+
+    var uri = validate(url);
     final refererUri = Uri.tryParse(referer);
     final refererHost = refererUri?.host;
     bool sendSession(Uri target) => target.host == refererHost ||
@@ -53,7 +63,7 @@ class ChaoxingAttachmentDownloader {
         if (hop == ChaoxingHttpClient.maxRedirectHops) {
           throw ChaoxingPageException('附件下载跳转次数过多，已停止');
         }
-        uri = _trustedUri(uri.resolve(location).toString());
+        uri = validate(uri.resolve(location).toString());
         continue;
       }
       break;
@@ -63,7 +73,8 @@ class ChaoxingAttachmentDownloader {
     if (result == null) throw ChaoxingPageException('附件下载没有响应');
     var bytes = Uint8List.fromList(await _readLimited(result.data));
     var body = utf8.decode(bytes, allowMalformed: true);
-    final landingTarget = _cloudDiskLandingTarget(body, result.requestOptions.uri);
+    final landingTarget = rasterImageOnly ? null :
+        _cloudDiskLandingTarget(body, result.requestOptions.uri);
     if (landingTarget != null) {
       var target = landingTarget;
       Response<dynamic>? cloudResponse;
@@ -102,6 +113,20 @@ class ChaoxingAttachmentDownloader {
     }
     if (bytes.isEmpty) throw ChaoxingPageException('附件内容为空');
     if (bytes.length > maxFileBytes) throw ChaoxingPageException('附件超过50 MB限制，已停止下载');
+
+    if (rasterImageOnly) {
+      final (extension, mime) = switch (image.findFormatForData(bytes).name) {
+        'png' => ('png', 'image/png'),
+        'jpg' || 'jpeg' => ('jpg', 'image/jpeg'),
+        'gif' => ('gif', 'image/gif'),
+        'webp' => ('webp', 'image/webp'),
+        'bmp' => ('bmp', 'image/bmp'),
+        _ => throw ChaoxingPageException('学习通没有返回可识别的通知图片'),
+      };
+      return ChaoxingAttachmentFile(
+        fileName: _safeFileName('$fileName.$extension'), mimeType: mime, bytes: bytes,
+      );
+    }
 
     final headerType = result.headers.value('content-type')?.split(';').first.trim();
     final mime = headerType == null || headerType.isEmpty || headerType == 'application/octet-stream'
@@ -165,6 +190,9 @@ class ChaoxingAttachmentDownloader {
   static bool _isTrustedHost(String host) =>
       _trustedExactHosts.contains(host) ||
       _trustedDomains.any((domain) => host == domain || host.endsWith('.$domain'));
+
+  static bool isTrustedImageUri(Uri uri) => uri.scheme == 'https' && uri.port == 443 &&
+      !uri.authority.contains('@') && _isTrustedHost(uri.host) && uri.path.isNotEmpty;
 
   /// Some work attachments first return a single-link cloud-disk landing page.
   /// Follow only the exact trusted CDN host and an explicit download/file path.

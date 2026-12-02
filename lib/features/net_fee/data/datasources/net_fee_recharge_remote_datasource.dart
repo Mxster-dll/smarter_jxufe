@@ -13,6 +13,11 @@ class NetFeeRechargeException extends AppException {
   const NetFeeRechargeException(super.message);
 }
 
+class NetFeeRechargeOutcomeUnknownException extends NetFeeRechargeException {
+  const NetFeeRechargeOutcomeUnknownException()
+    : super('校方可能已创建充值订单，但没有返回可确认的回执。请先核对，不要直接重试。');
+}
+
 /// 校方 WebPay 收银台的**原生实现**：下单 → 取二维码 → 轮询订单状态。
 ///
 /// **为什么要有它**（2026-10-09 · 用户原话「不要内嵌网页，把二维码封装到我们的 UI 里」）：
@@ -37,9 +42,10 @@ class NetFeeRechargeException extends AppException {
 /// 与 `netFeeDioProvider`（wxcourse 小程序平台，Referer 是 servicewechat）不是同一套，
 /// 所以 Dio 也是单独一个（见 `net_fee_providers.dart` 的 `netFeeWebPayDioProvider`）。
 class NetFeeRechargeRemoteDataSource {
-  NetFeeRechargeRemoteDataSource(this._dio);
+  NetFeeRechargeRemoteDataSource(this._dio, {this.beforeSubmit});
 
   final Dio _dio;
+  final void Function()? beforeSubmit;
 
   /// 单域分桶 —— 整条链只认 `self.jxufe.cn` 的 `JSESSIONID`。
   ///
@@ -71,6 +77,7 @@ class NetFeeRechargeRemoteDataSource {
     _jar = HostCookieJar();
     _referer = null;
     _ajaxToken = '';
+    _lastOrder = null;
 
     final amountText = fmtYuan(netFeeNormalizeAmount(amount));
     final formUrl =
@@ -90,6 +97,7 @@ class NetFeeRechargeRemoteDataSource {
     }
 
     // ② 提交订单（**必须带 Referer**，否则 403）。
+    beforeSubmit?.call();
     final Response<dynamic> submitted;
     try {
       submitted = await _dio.post<dynamic>(
@@ -117,8 +125,8 @@ class NetFeeRechargeRemoteDataSource {
           headers: _headers(referer),
         ),
       );
-    } on DioException catch (e) {
-      throw NetFeeRechargeException('提交充值订单失败：${_dioText(e)}');
+    } on DioException {
+      throw const NetFeeRechargeOutcomeUnknownException();
     }
     _jar.absorbUrl(
       Uri.parse('$kNetFeeWebPayOrigin/WebPay/submitRecharge'),
@@ -128,25 +136,29 @@ class NetFeeRechargeRemoteDataSource {
     if (status == 403) {
       throw const NetFeeRechargeException('校方拒绝了这次下单（页面令牌已过期），请重新发起充值');
     }
-    if (status >= 400) {
-      throw NetFeeRechargeException('提交充值订单失败：HTTP $status');
+    if (status != 200 && status != 302 && status != 303) {
+      throw const NetFeeRechargeOutcomeUnknownException();
     }
 
     // ③ 扫码页：订单号与二维码路径只在这里。
     //    正常是 302 → /WebPay/wxPaySaoma；若服务端直接回了页面（200）就用它自己。
     final location = submitted.headers.value('location');
-    final payHtml = (location != null && location.isNotEmpty)
-        ? await _getText(_absolutize(location), referer: referer)
-        : _asText(submitted.data);
+    final String payHtml;
+    try {
+      payHtml = (location != null && location.isNotEmpty)
+          ? await _getText(_schoolRedirect(submitted.requestOptions.uri, location),
+              referer: referer)
+          : _asText(submitted.data);
+    } on NetFeeRechargeException {
+      throw const NetFeeRechargeOutcomeUnknownException();
+    }
     _ajaxToken = _ajaxCsrfToken(payHtml).isNotEmpty
         ? _ajaxCsrfToken(payHtml)
         : _ajaxToken;
 
     final orderNo = _idValue(payHtml, 'orderno');
-    if (orderNo.isEmpty) {
-      throw const NetFeeRechargeException(
-        '校方没有返回订单号 —— 通常是金额或账号不被接受（金额需在校方允许范围内）',
-      );
+    if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(orderNo)) {
+      throw const NetFeeRechargeOutcomeUnknownException();
     }
     final order = NetFeeOrder(
       orderNo: orderNo,
@@ -170,6 +182,9 @@ class NetFeeRechargeRemoteDataSource {
     final decoded = _jsonOf(text);
     final order = decoded is Map ? decoded['order'] : null;
     if (order is! Map) return '';
+    if (order['orderno'] != null && order['orderno'].toString() != orderNo) {
+      return '';
+    }
     return order['paystate']?.toString() ?? '';
   }
 
@@ -180,12 +195,14 @@ class NetFeeRechargeRemoteDataSource {
         netFeeQrCodeUrl(orderNo),
         options: Options(
           responseType: ResponseType.bytes,
+          followRedirects: false,
           headers: _headers(_referer),
         ),
       );
       final bytes = resp.data;
-      if (bytes == null || bytes.isEmpty) {
-        throw const NetFeeRechargeException('二维码图片是空的，请点「刷新二维码」重试');
+      if (resp.statusCode != 200 || bytes == null || bytes.length < 3 ||
+          bytes[0] != 0xff || bytes[1] != 0xd8 || bytes[2] != 0xff) {
+        throw const NetFeeRechargeException('这笔订单的二维码暂不可用。');
       }
       return Uint8List.fromList(bytes);
     } on DioException catch (e) {
@@ -204,27 +221,32 @@ class NetFeeRechargeRemoteDataSource {
   }
 
   /// 取文本（HTML / JSON 都走它）——**统一 plain**，免得被 content-type 坑。
-  Future<String> _getText(String url, {String? referer}) async {
+  Future<String> _getText(String url, {String? referer, int redirects = 0}) async {
     try {
       final resp = await _dio.get<dynamic>(
         url,
         options: Options(
           responseType: ResponseType.plain,
+          followRedirects: false,
           headers: _headers(referer ?? _referer),
         ),
       );
       _jar.absorbUrl(Uri.parse(url), resp.headers['set-cookie']);
-      // 第一次成功拿到页面时记下「最终地址」当 Referer（可能带 ;jsessionid=）。
-      final finalUrl = resp.realUri.toString();
-      _referer ??= finalUrl.split(';').first;
       final status = resp.statusCode ?? 0;
-      if (status >= 400) {
+      final location = resp.headers.value('location');
+      if (status >= 300 && status < 400 && location != null && redirects < 3) {
+        return _getText(_schoolRedirect(resp.requestOptions.uri, location),
+          referer: referer, redirects: redirects + 1);
+      }
+      if (status != 200) {
         throw NetFeeRechargeException(
           status == 403
               ? '校方拒绝了这次请求（页面令牌或会话已过期），请重新发起充值'
               : '校方返回 HTTP $status',
         );
       }
+      // 第一次成功拿到页面时记下最终地址，不把 URL 会话标识放进 Referer。
+      _referer ??= url.replaceAll(RegExp(r';jsessionid=[^/?;]*', caseSensitive: false), '');
       return _asText(resp.data);
     } on DioException catch (e) {
       throw NetFeeRechargeException('连不上校方充值页：${_dioText(e)}');
@@ -238,11 +260,17 @@ class NetFeeRechargeRemoteDataSource {
     return data.toString();
   }
 
-  /// 把 `Location`（可能是 `/WebPay/wxPaySaoma` 或相对路径）补成绝对地址。
-  static String _absolutize(String location) {
-    if (location.startsWith('http')) return location;
-    final path = location.startsWith('/') ? location : '/$location';
-    return '$kNetFeeWebPayOrigin$path';
+  /// 只跟随校方收银台同源跳转，不转发会话到其他站点。
+  static String _schoolRedirect(Uri from, String location) {
+    final target = Uri.tryParse(location);
+    if (target != null) {
+      final resolved = from.resolveUri(target);
+      if (resolved.scheme == 'https' && resolved.host == _host &&
+          resolved.port == 443 && resolved.userInfo.isEmpty) {
+        return resolved.toString();
+      }
+    }
+    throw const NetFeeRechargeException('校方收银台返回了不受信任的跳转。');
   }
 
   static dynamic _jsonOf(String text) {
@@ -270,6 +298,6 @@ class NetFeeRechargeRemoteDataSource {
     if (e.error is FormatException) return '服务响应格式异常';
     final status = e.response?.statusCode;
     if (status != null) return 'HTTP $status';
-    return e.message ?? '网络请求失败';
+    return '网络请求失败';
   }
 }

@@ -351,9 +351,9 @@ class _HomeServiceGridState extends State<HomeServiceGrid> {
   /// 已保存布局 → 与当前目录对账 → 按当前列数贴合（**没有**抠格、**没有**拆缝）。
   HomeGridLayout _savedLayout(HomeGridMetrics metrics) {
     final titles = <String>[for (final e in widget.entries) e.title];
-    final base =
-        widget.layout ?? HomeGridLayout.flow(titles: titles, cols: metrics.cols);
-    return base.reconcile(titles).fitTo(metrics.cols);
+    return HomeGridLayout.forDisplay(
+      saved: widget.layout, titles: titles, cols: metrics.cols,
+    );
   }
 
   /// 计算基准布局 = 已保存布局 +（拖单格时）把那格从原卡里抠出来。

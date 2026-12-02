@@ -167,7 +167,7 @@ void main() {
       final remote = FakeRemote();
       if (failAfterAdds != null) remote.failAfterAdds = failAfterAdds;
       final controller = LibspSyncController(
-        service: () async => LibspSyncService(
+        service: (_) async => LibspSyncService(
           remote: remote,
           store: FakeStore(),
           newId: () => 'test-id',
@@ -187,7 +187,7 @@ void main() {
       expect(controller.debounce, _fast, reason: '注入生效');
       // 不注入时取常量。
       final plain = LibspSyncController(
-        service: () async => LibspSyncService(
+        service: (_) async => LibspSyncService(
           remote: FakeRemote(),
           store: FakeStore(),
           newId: () => 'x',

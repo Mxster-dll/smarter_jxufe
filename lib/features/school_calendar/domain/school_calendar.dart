@@ -61,6 +61,16 @@ class CalendarMonth {
     required this.rows,
   });
 
+  int get daysInMonth => DateTime(year, month + 1, 0).day;
+
+  /// Official week and day-kind entries, indexed by day of this month.
+  Map<int, ({String? weekNo, CalendarDayKind? kind})> get byDay => {
+    for (final row in rows)
+      for (var i = 0; i < row.days.length; i++)
+        if (row.days[i] case final int day)
+          day: (weekNo: row.weekNo, kind: row.kindAt(i)),
+  };
+
   String get label =>
       '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}';
 }

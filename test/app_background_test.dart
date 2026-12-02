@@ -242,16 +242,16 @@ void main() {
     test('overlayAlphaFor：没覆盖值 → 按亮度取默认档；有 → 用它（夹取后）', () {
       const none = BackgroundPrefs();
       expect(none.usesDefaultOverlayAlpha, isTrue);
-      expect(none.overlayAlphaFor(Brightness.light), 0.85);
-      expect(none.overlayAlphaFor(Brightness.dark), 0.88);
+      expect(none.overlayAlphaFor(dark: false), 0.85);
+      expect(none.overlayAlphaFor(dark: true), 0.88);
 
       const custom = BackgroundPrefs(overlayAlpha: 0.7);
       expect(custom.usesDefaultOverlayAlpha, isFalse);
-      expect(custom.overlayAlphaFor(Brightness.light), 0.70);
-      expect(custom.overlayAlphaFor(Brightness.dark), 0.70);
+      expect(custom.overlayAlphaFor(dark: false), 0.70);
+      expect(custom.overlayAlphaFor(dark: true), 0.70);
 
       const dirty = BackgroundPrefs(overlayAlpha: 0.1);
-      expect(dirty.overlayAlphaFor(Brightness.light), 0.65);
+      expect(dirty.overlayAlphaFor(dark: false), 0.65);
     });
 
     test('★ 开屏三态（用户拍板的优先级链）', () {

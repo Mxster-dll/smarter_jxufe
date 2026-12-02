@@ -5,6 +5,8 @@ import 'package:hive/hive.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/anti_corruption/period_table_html_parser.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/datasources/period_table_remote_datasource.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/period_time.dart';
+import 'package:smarter_jxufe/features/school_calendar/domain/school_term.dart';
+import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_semester.dart';
 import 'package:smarter_jxufe/utils/Log.dart';
 
 /// 作息时间表 Hive box 名。
@@ -29,22 +31,35 @@ class PeriodTableRepository {
   }) : _remote = remote,
        _parser = parser;
 
+  /// 两种前端都用当下学期的作息作为课表刻度，即使正在查看历史课表。
+  Future<PeriodTable> getCurrentTable({
+    required DateTime now,
+    required List<WxSemesterArrangement> terms,
+    bool cachedOnly = false,
+  }) {
+    final term = currentSchoolTerm(now, terms: terms);
+    return getTable(xn: term.xn, xq: term.xq, cachedOnly: cachedOnly);
+  }
+
   /// 取作息表。
   ///
   /// [xn] 学年起始年（如 2026），[xq] 学段（0 第一学期 / 1 第二学期）。
   /// [refresh] 为 false 时优先命中缓存；缓存未命中或 [refresh] 为 true 才走网络。
+  /// [cachedOnly] 禁止联网，优先使用指定学期的缓存，再走通用回退链。
   Future<PeriodTable> getTable({
     required int xn,
     required int xq,
     bool refresh = false,
+    bool cachedOnly = false,
   }) async {
     final box = await Hive.openBox<String>(periodTableBoxName);
     final key = _key(xn, xq);
 
-    if (!refresh) {
+    if (!refresh || cachedOnly) {
       final cached = _decode(box.get(key));
       if (cached != null && cached.isUsable) return cached;
     }
+    if (cachedOnly) return _fallback(box);
 
     try {
       final html = await _remote.fetchTimetableHtml(xn: xn, xq: xq);
@@ -61,7 +76,7 @@ class PeriodTableRepository {
     return _fallback(box);
   }
 
-  /// 同步读取缓存中最近一个学期的作息表；没有则返回内置表。
+  /// 仅从缓存读取最近一个学期的作息表；没有则返回内置表。
   ///
   /// 用于界面首帧先渲染已知内容，避免空白等待。
   Future<PeriodTable> cachedOrBuiltin() async {

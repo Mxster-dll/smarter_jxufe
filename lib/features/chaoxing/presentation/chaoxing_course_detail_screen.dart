@@ -6,9 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/design/fluent/fluent.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_query.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
-import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
-import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_common.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_notice_detail_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_work_detail_screen.dart';
@@ -45,7 +44,7 @@ class _ChaoxingCourseDetailScreenState extends ConsumerState<ChaoxingCourseDetai
   Widget build(BuildContext context) {
     final snapshot = ref.watch(chaoxingControllerProvider).valueOrNull ??
         ChaoxingSnapshot.empty;
-    final works = snapshot.works.where((w) => w.courseId == course.courseId).toList();
+    final overview = chaoxingCourseOverview(snapshot, course);
     final now = DateTime.now();
     return Scaffold(
       appBar: AppBar(title: const Text('课程页'), centerTitle: false),
@@ -54,16 +53,16 @@ class _ChaoxingCourseDetailScreenState extends ConsumerState<ChaoxingCourseDetai
           FluentSpacing.lg, FluentSpacing.xl, FluentSpacing.lg, 48), children: [
           ChaoxingDetailHeader(title: course.displayName,
             subtitle: [if (course.termLabel.isNotEmpty) course.termLabel,
-              '作业 ${works.length} 条'].join(' · ')),
+              '作业 ${overview.works.length} 条'].join(' · ')),
           const SizedBox(height: FluentSpacing.lg),
           FluentSelectorBar(items: [for (final tab in ChaoxingCourseTab.values) tab.label],
             selectedIndex: _tab.index,
             onChanged: (i) => setState(() => _tab = ChaoxingCourseTab.values[i])),
           const SizedBox(height: FluentSpacing.xl),
           switch (_tab) {
-            ChaoxingCourseTab.overview => _overview(snapshot, works, now),
+            ChaoxingCourseTab.overview => _overview(overview, now),
             ChaoxingCourseTab.chapters => ChaoxingCourseChapters(course: course),
-            ChaoxingCourseTab.works => _works(snapshot, works, now),
+            ChaoxingCourseTab.works => _works(overview, now),
             ChaoxingCourseTab.material => ChaoxingCourseMaterials(course: course),
             ChaoxingCourseTab.signs => ChaoxingSignsScreen(
               key: ValueKey('courseSigns:${course.key}'), course: course, embedded: true),
@@ -77,14 +76,9 @@ class _ChaoxingCourseDetailScreenState extends ConsumerState<ChaoxingCourseDetai
     );
   }
 
-  Widget _overview(ChaoxingSnapshot snapshot, List<ChaoxingWork> works, DateTime now) {
-    final signs = snapshot.signs.where((s) => s.courseId == course.courseId &&
-        (s.classId.isEmpty || s.classId == course.classId)).toList();
-    final notices = snapshot.notices.where((n) => n.courseId == course.courseId).toList();
-    final note = chaoxingCourseScanNote(snapshot, course.key);
-    final signFailed = snapshot.failedSignCourseKeys.contains(course.key);
-    final signCoverage = signFailed ? '本轮没取到，显示上次记录'
-        : note.isNotEmpty ? '本轮扫描不完整，记录可能有遗漏' : '';
+  Widget _overview(ChaoxingCourseOverview overview, DateTime now) {
+    final (:works, :openWorkCount, :signs, :notices, scanNote: note,
+      :signCoverage, :noticesAvailable) = overview;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       ChaoxingDetailSection(
         title: '课程学习工具',
@@ -132,7 +126,7 @@ class _ChaoxingCourseDetailScreenState extends ConsumerState<ChaoxingCourseDetai
       ],
       ChaoxingDetailSection(title: '这门课', child: Column(children: [
         FluentListRow(title: '作业',
-          description: '${works.length} 条 · 待做 ${works.where((w) => w.status.isOpen).length} 条',
+          description: '${works.length} 条 · 待做 $openWorkCount 条',
           trailing: const Icon(Icons.chevron_right),
           onTap: () => setState(() => _tab = ChaoxingCourseTab.works)),
         FluentListRow(
@@ -144,11 +138,11 @@ class _ChaoxingCourseDetailScreenState extends ConsumerState<ChaoxingCourseDetai
           onTap: () => setState(() => _tab = ChaoxingCourseTab.signs),
         ),
         ExpansionTile(title: const Text('通知'),
-          subtitle: Text(snapshot.noticesAvailable ? '${notices.length} 条' : '本轮通知没取到'),
+          subtitle: Text(noticesAvailable ? '${notices.length} 条' : '本轮通知没取到'),
           tilePadding: const EdgeInsets.symmetric(horizontal: FluentSpacing.md),
           children: [
             if (notices.isEmpty) Padding(padding: const EdgeInsets.all(FluentSpacing.lg),
-              child: Text(snapshot.noticesAvailable ? '当前收件箱没有这门课的通知' : '通知暂不可用')),
+              child: Text(noticesAvailable ? '当前收件箱没有这门课的通知' : '通知暂不可用')),
             for (final notice in notices) ChaoxingNoticeRow(notice: notice, now: now,
               onTap: () => openChaoxingNoticeDetail(context, notice,
                 courseName: course.displayName)),
@@ -160,8 +154,9 @@ class _ChaoxingCourseDetailScreenState extends ConsumerState<ChaoxingCourseDetai
     ]);
   }
 
-  Widget _works(ChaoxingSnapshot snapshot, List<ChaoxingWork> works, DateTime now) {
-    final note = chaoxingCourseScanNote(snapshot, course.key);
+  Widget _works(ChaoxingCourseOverview overview, DateTime now) {
+    final works = overview.works;
+    final note = overview.scanNote;
     if (works.isEmpty) {
       return chaoxingDetailPlain(context, note.isEmpty ? '这门课没有作业记录。' : note);
     }

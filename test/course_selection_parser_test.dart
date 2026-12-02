@@ -113,6 +113,7 @@ void main() {
     test('统计与课程列表', () {
       final result = parseSelectionResult(
         fixture('course_selection_result.html'),
+        requireCompleteReport: true,
       );
       expect(result.termLabel, '2026-2027学年第一学期');
       expect(result.creditLimit, 26);

@@ -212,6 +212,7 @@ void main() {
   group('恢复摘要文案（不做盲盒覆盖）', () {
     test('列出时间、课程数、偏好项与云端词条数', () {
       final summary = LibspCloudSummary(
+        snapshotId: 'fixture',
         generatedAt: DateTime(2026, 9, 17, 14, 22).millisecondsSinceEpoch,
         courseCount: 10,
         prefEntryCount: 5,
@@ -231,6 +232,7 @@ void main() {
 
     test('被精简过的快照要在摘要里说出来', () {
       final summary = LibspCloudSummary(
+        snapshotId: 'fixture',
         generatedAt: 0,
         courseCount: 3,
         prefEntryCount: 0,

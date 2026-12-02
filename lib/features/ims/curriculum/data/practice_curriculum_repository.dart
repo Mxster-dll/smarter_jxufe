@@ -32,9 +32,12 @@ class PracticeCurriculumRepository {
     College college,
     Major major, {
     bool forceRefresh = false,
+    bool cacheOnly = false,
   }) async {
     try {
       final cached = _localDataSource.get(year, college.name, major.name);
+      if (cacheOnly && cached == null) return Left(CacheFailure('没有实践环节缓存'));
+      if (cacheOnly) return Right(cached!);
       if (!forceRefresh && cached != null) return Right(cached);
 
       final jsessionResult = await _imsAuthRepo.getJsessionId();

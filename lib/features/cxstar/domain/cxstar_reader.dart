@@ -13,9 +13,13 @@
 library;
 
 import 'dart:convert';
-
 import 'package:crypto/crypto.dart';
 import 'package:uuid/uuid.dart';
+
+import 'cxstar_json.dart';
+
+/// Personal reading-session heartbeat cadence shared by GUI and CLI adapters.
+const Duration cxstarReaderHeartbeat = Duration(seconds: 60);
 
 /// 签名密钥（前端硬编码，逆向所得；原样为 base64 `MTIzNDU2`）。
 const String cxstarSignSecret = '123456';
@@ -92,20 +96,13 @@ class CxstarReadSession {
     this.isBorrowMode = false,
   });
 
-  static int _int(Object? v) {
-    if (v is int) return v;
-    if (v is num) return v.toInt();
-    if (v is String) return int.tryParse(v.trim()) ?? 0;
-    return 0;
-  }
-
   factory CxstarReadSession.fromJson(Map<String, dynamic> json) =>
       CxstarReadSession(
         title: '${json['title'] ?? ''}',
-        page: _int(json['page']),
-        paragraph: _int(json['paragraph']),
-        totalPage: _int(json['totalPage']),
-        trialPage: _int(json['trialPage']),
+        page: cxstarNum(json['page']),
+        paragraph: cxstarNum(json['paragraph']),
+        totalPage: cxstarNum(json['totalPage']),
+        trialPage: cxstarNum(json['trialPage']),
         logId: '${json['logId'] ?? ''}',
         watermark: '${json['watermark'] ?? ''}',
         isbuy: json['isbuy'] == true,
@@ -130,7 +127,7 @@ class CxstarCatalogNode {
   factory CxstarCatalogNode.fromJson(Map<String, dynamic> json) =>
       CxstarCatalogNode(
         title: '${json['title'] ?? ''}',
-        page: CxstarReadSession._int(json['page']),
+        page: cxstarNum(json['page']),
         children: [
           for (final c in (json['children'] as List?) ?? const [])
             if (c is Map) CxstarCatalogNode.fromJson(c.cast<String, dynamic>()),

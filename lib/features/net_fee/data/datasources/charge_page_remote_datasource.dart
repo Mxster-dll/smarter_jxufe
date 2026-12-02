@@ -32,7 +32,13 @@ class ChargePageRemoteDataSource {
   /// 取原始 HTML（空响应体直接判失败 —— 空串会让解析器解出「什么都没有」，
   /// 那种情况下页面应当走「取不到」而不是「这页是空的」）。
   Future<String> fetchHtml(ChargeDocKind kind) async {
-    final response = await _dio.get<String>(pathOf(kind));
+    final response = await _dio.get<String>(
+      pathOf(kind),
+      options: Options(followRedirects: false, responseType: ResponseType.plain),
+    );
+    if (response.statusCode != 200) {
+      throw const ChargePageException('校方充值说明不可用');
+    }
     final html = response.data;
     if (html == null || html.trim().isEmpty) {
       throw const ChargePageException('服务端返回了空页面');

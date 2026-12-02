@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/charge_document.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_models.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_recharge.dart';
 import 'package:smarter_jxufe/features/net_fee/presentation/charge_doc_screen.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 打开「校园网充值」面板，返回用户填好的 [NetFeeRechargeRequest]；
 /// `null` = 用户取消。
@@ -117,12 +119,7 @@ class _NetFeeRechargeSheetState extends State<NetFeeRechargeSheet> {
   /// 目标模式下**还需充值多少**（= 目标 − 当前余额，规整到分）。
   ///
   /// 余额拿不到（`widget.balance == null`）时返回 `null` —— 那种情况下这个模式没法算。
-  double? get _needToReachTarget {
-    final target = _targetAmount;
-    final balance = widget.balance;
-    if (target == null || balance == null) return null;
-    return netFeeNormalizeAmount(target - balance);
-  }
+  double? get _needToReachTarget => netFeeAmountToTarget(_targetAmount, widget.balance);
 
   /// 当前金额（`null` = 还没填出合法数字）。
   double? get _amount {
@@ -134,6 +131,7 @@ class _NetFeeRechargeSheetState extends State<NetFeeRechargeSheet> {
     if (quick != null) return quick;
     final text = _customCtrl.text.trim();
     if (text.isEmpty) return null;
+    if (netFeeRechargeAmountError(text) != null) return null;
     return double.tryParse(text);
   }
 
@@ -185,39 +183,20 @@ class _NetFeeRechargeSheetState extends State<NetFeeRechargeSheet> {
   }
 
   void _submit() {
-    final accountError = netFeeRechargeAccountError(_accountCtrl.text);
-    if (accountError != null) {
-      setState(() => _error = accountError);
+    final NetFeeRechargeRequest request;
+    try {
+      request = AppKernel.instance.prepareNetFeeRecharge(
+        account: _accountCtrl.text,
+        amountInput: _byTarget
+            ? _targetQuick?.toString() ?? _targetCtrl.text
+            : _quick?.toString() ?? _customCtrl.text,
+        byTarget: _byTarget,
+        balance: widget.balance,
+        kind: _kind,
+      );
+    } on NetFeeRechargeInputException catch (error) {
+      setState(() => _error = friendlyErrorText(error));
       return;
-    }
-
-    final double amount;
-    if (_byTarget) {
-      final balance = widget.balance;
-      if (balance == null) {
-        setState(() => _error = '当前拿不到账户余额，请改用「按金额充值」');
-        return;
-      }
-      if (_targetAmount == null) {
-        setState(() => _error = '请选择或输入目标余额');
-        return;
-      }
-      final need = _needToReachTarget;
-      if (need == null || need <= 0) {
-        setState(
-          () => _error = '目标余额要高于当前余额（${fmtYuan(balance)} 元）',
-        );
-        return;
-      }
-      amount = need;
-    } else {
-      final raw = _quick?.toString() ?? _customCtrl.text;
-      final amountError = netFeeRechargeAmountError(raw);
-      if (amountError != null) {
-        setState(() => _error = amountError);
-        return;
-      }
-      amount = netFeeNormalizeAmount(double.parse(raw.trim()));
     }
 
     if (!_noticeAccepted) {
@@ -225,13 +204,7 @@ class _NetFeeRechargeSheetState extends State<NetFeeRechargeSheet> {
       return;
     }
 
-    Navigator.of(context).pop(
-      NetFeeRechargeRequest(
-        account: _accountCtrl.text.trim(),
-        amount: amount,
-        kind: _kind,
-      ),
-    );
+    Navigator.of(context).pop(request);
   }
 
   @override

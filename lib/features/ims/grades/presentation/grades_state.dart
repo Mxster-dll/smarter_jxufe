@@ -48,7 +48,7 @@ class GradesState {
       (selectMajor ? 1 : 0) + (selectMinor ? 1 : 0) + (selectWeiZhuan ? 1 : 0);
 
   /// 构建查询参数。
-  GradesQueryParams get params => GradesQueryParams(
+  GradesQueryParams get params => GradesQueryParams.forSelection(
     enrollYear: '2025',
     timeLimit: timeLimit,
     showRawGrade: showRawGrade,
@@ -56,12 +56,7 @@ class GradesState {
     selectMinor: selectMinor,
     selectWeiZhuan: selectWeiZhuan,
     onlyNotPassed: onlyNotPassed,
-    semesterXq: timeLimit == TimeLimit.semester ? semesterXq : null,
-    academicYear: timeLimit != TimeLimit.sinceEnrollment
-        ? academicYear.toString()
-        : null,
-    academicYearNext: timeLimit != TimeLimit.sinceEnrollment
-        ? (academicYear + 1).toString()
-        : null,
+    semesterXq: semesterXq,
+    academicYear: academicYear,
   );
 }

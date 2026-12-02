@@ -460,7 +460,7 @@ void main() {
           isTrue);
       expect(stats.contains('schoolYearOrFallback(table, xn)'), isTrue);
       // 竞赛奖励的「本学年」筛选预设同样走本层（「本学期」的近似区间有意保留）
-      final award = _read('lib/features/competition_award/presentation/award_common.dart');
+      final award = _read('lib/features/competition_award/domain/award_range.dart');
       final yearBranch = award.substring(
         award.indexOf('AwardRangePreset.currentYear'),
         award.indexOf('for (final t in terms)'),
@@ -470,15 +470,22 @@ void main() {
           reason: '「本学年」分支里不许再出现日期算术');
     });
 
-    test('志愿时长的两个取数入口都把校历传下去了', () {
-      final home = _read('lib/features/home/data/providers/dashboard_providers.dart');
+    test('志愿时长取数与校历表组装共用内核', () {
       final zc = _read('lib/features/zongce/data/zc_providers.dart');
-      expect(home.contains('schoolTimeTableProvider(term.xn)'), isTrue);
-      expect(home.contains('volunteerHoursStats(activities, xn: term.xn, table: table)'),
+      final kernel = _read('lib/kernel/app_kernel.dart');
+      expect(kernel.contains('dashboardVolunteerHours({'), isTrue);
+      expect(zc.contains('AppKernel.instance.zcAutoVolunteerHours(account, yearEnd)'),
           isTrue);
-      expect(zc.contains('schoolTimeTableProvider(yearEnd - 1)'), isTrue);
-      expect(zc.contains('zcVolunteerHoursForYear(acts, yearEnd: yearEnd, table: table)'),
+      expect(kernel.contains('_refreshVolunteerHoursForYear(account, _dashboardVolunteerYear(now))'),
           isTrue);
+      expect(kernel.contains('_refreshVolunteerHoursForYear(account, yearEnd - 1)'),
+          isTrue);
+      final refresh = kernel.substring(
+        kernel.indexOf('Future<VolunteerHoursStats> _refreshVolunteerHoursForYear('),
+        kernel.indexOf('cachedDashboardVolunteerHours({'),
+      );
+      expect(refresh, contains('final table = await schoolTimeTable(xn)'));
+      expect(refresh, contains('volunteerHoursStats(activities, xn: xn, table: table)'));
       // 综测的转发层也要能收表
       final sources = _read('lib/features/zongce/domain/zc_year_sources.dart');
       expect(sources.contains('table: table'), isTrue);

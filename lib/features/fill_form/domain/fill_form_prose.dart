@@ -32,7 +32,7 @@ String proseMainPerformance(FillFormData d) {
   if (min != null) gradeLine.add('单科最低 $min 分');
   final cr = ffNum(d.credits);
   if (cr != null) gradeLine.add('学年所修学分 $cr 分');
-  gradeLine.add(d.hasFail ? '有不及格课程' : '无不及格课程');
+  if (d.hasFail != null) gradeLine.add(d.hasFail! ? '有不及格课程' : '无不及格课程');
   lines.add('${gradeLine.join('，')}。');
 
   final duty = _dutyLine(d);
@@ -132,7 +132,7 @@ String? proseDeeds(FillFormData d) {
         [
           if (w != null) '学年加权平均成绩 $w 分',
           if (min != null) '单科最低 $min 分',
-          d.hasFail ? '有不及格课程' : '无不及格课程',
+          if (d.hasFail != null) d.hasFail! ? '有不及格课程' : '无不及格课程',
           if (d.zc != null) '综合素质测评等次「${d.zc!.overall.label}」',
         ].join('，')
       }。',
@@ -232,7 +232,7 @@ String? proseReason(FillFormData d) {
   final grade = <String>[
     if (ffNum(d.weighted) != null) '学年加权平均成绩 ${ffNum(d.weighted)} 分',
     if (ffNum(d.minScore) != null) '单科最低 ${ffNum(d.minScore)} 分',
-    d.hasFail ? '有不及格课程' : '无不及格课程',
+    if (d.hasFail != null) d.hasFail! ? '有不及格课程' : '无不及格课程',
   ];
   if (grade.isNotEmpty) lines.add('${grade.join('，')}。');
   final honors = ffByType(

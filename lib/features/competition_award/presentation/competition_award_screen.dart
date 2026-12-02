@@ -24,20 +24,21 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/core/navigation/page_auto_refresh.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
-import 'package:smarter_jxufe/features/materials/domain/material_award_bridge.dart';
+import 'package:smarter_jxufe/features/materials/presentation/material_award_reconciliation.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/wxcal_providers.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 import 'package:smarter_jxufe/features/zongce/data/zc_providers.dart';
-import 'package:smarter_jxufe/features/zongce/domain/zc_models.dart';
 
 import '../data/competition_award_store.dart';
 import '../domain/award_calc.dart';
 import '../domain/award_coefficient.dart';
 import '../domain/award_record.dart';
 import '../domain/award_standard.dart';
+import '../domain/competition_award_report.dart';
 import '../domain/competition_catalog.dart';
 import 'award_catalog_card.dart';
 import 'award_coefficient_card.dart';
@@ -178,9 +179,16 @@ class _CompetitionAwardScreenState
           '删除后该赛事的记录恢复按奖励标准全额计算。',
     );
     if (!ok || !mounted) return;
-    await ref
-        .read(competitionAwardStoreProvider)
-        .removeCoefficient(coefficient.competitionName);
+    try {
+      await ref
+          .read(competitionAwardStoreProvider)
+          .removeCoefficient(coefficient.competitionName);
+    } on AppException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(friendlyErrorText(error))),
+      );
+    }
   }
 
   @override
@@ -194,26 +202,19 @@ class _CompetitionAwardScreenState
 
     final standard = standardAsync.valueOrNull ?? AwardStandard.empty;
     final catalog = catalogAsync.valueOrNull ?? CompetitionCatalog.empty;
-    // 材料库 → 获奖记录：**自动带入**（用户 2026-09-18 裁定「加分项自动从资料库中
-    // 获取」+「直接按自动识别结果计入」，不再逐条手填）。自动条目不落库，每次由材料库
-    // 现算，所以材料库一改这里立刻跟着变；被「忽略」的材料记在 store 里，映射口径
-    // 全在 `material_award_bridge.dart`，页面不自己拼。
     final materialsAsync = ref.watch(zcMaterialsProvider);
-    final materialLinks = materialAwardRecordLinks(
-      materialsAsync.valueOrNull ?? const <ZcMaterial>[],
-      excludedMaterialIds: store.excludedMaterialIds,
-      existing: store.records,
-    );
-    final autoRecords = linkedValuesOf(materialLinks);
-    // 合计必须把自动记录算进去：**手填在前、自动在后**（顺序只影响行序，不影响钱）。
-    // 赛事经验系数（手动设置，用户 2026-09-18 要求）在计算层里乘在折减后、取最高前。
-    final outcome = competitionAwardOutcomeOf(
-      records: [...store.records, ...autoRecords],
+    final report = competitionAwardReportOf(
+      manualRecords: store.records,
+      materials: materialsAsync.valueOrNull ?? const [],
       standard: standard,
-      range: _range,
+      catalog: catalog,
+      excludedMaterialIds: store.excludedMaterialIds,
       coefficients: store.coefficientTable,
+      range: _range,
       divideTeamSize: _divideTeamSize,
     );
+    final autoRecords = report.autoRecords;
+    final outcome = report.outcome;
 
     // 资料库两条解析链都还没值：仍在读 / 读失败 —— 用一张卡说清楚并给「重试」。
     // （只要有一条拿到了值就正常渲染：两条链各自还有卡内的空态提示。）
@@ -272,18 +273,20 @@ class _CompetitionAwardScreenState
             outcome: outcome,
             records: store.records,
             autoRecords: autoRecords,
-            skipped: unlinkedOf(materialLinks),
+            skipped: report.unlinkedMaterials,
             ignoredMaterialIds: store.excludedMaterialIds,
             loaded: store.loaded,
             onAdd: _addRecord,
             onEdit: _editRecord,
             onDelete: _deleteRecord,
-            onIgnoreMaterial: (materialId) =>
-                store.excludeMaterial(materialId),
+            onIgnoreMaterial: (materialId) => saveMaterialAwardReview(
+              context, () => store.excludeMaterial(materialId),
+            ),
             // 忽略是可逆的（用户 2026-09-18：「可以忽略某些项，但是没有恢复手段」）：
             // 恢复 = 把材料 id 从忽略名单里摘掉，材料库本身一个字都不改。
-            onRestoreMaterial: (materialId) =>
-                store.includeMaterial(materialId),
+            onRestoreMaterial: (materialId) => saveMaterialAwardReview(
+              context, () => store.includeMaterial(materialId),
+            ),
           ),
           if (!libraryLoading && !libraryError) ...[
             const SizedBox(height: 26),

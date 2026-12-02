@@ -1,65 +1,16 @@
-/// 图书馆订阅词云同步 · providers（唯一装配点）。
+/// 图书馆订阅词云同步 · GUI 生命周期与控制器。服务装配由 AppKernel 统一负责。
 library;
 
 import 'dart:async';
 
-import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:uuid/uuid.dart';
 
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
-import 'package:smarter_jxufe/core/network/dio_factory.dart';
 import 'package:smarter_jxufe/core/storage/local_data_revision.dart';
-import 'package:smarter_jxufe/features/auth/data/providers/auth_repository_provider.dart';
-import 'package:smarter_jxufe/features/library_sync/data/datasources/libsp_auth_remote_datasource.dart';
-import 'package:smarter_jxufe/features/library_sync/data/datasources/libsp_subscribe_remote_datasource.dart';
 import 'package:smarter_jxufe/features/library_sync/data/libsp_dirty_watch.dart';
-import 'package:smarter_jxufe/features/library_sync/data/libsp_local_store.dart';
-import 'package:smarter_jxufe/features/library_sync/data/libsp_remote_adapter.dart';
 import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_controller.dart';
 import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_prefs.dart';
-import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_service.dart';
-
-/// 图书馆请求专用 Dio（与其它平台的会话互不干扰）。
-final libspDioProvider = Provider<Dio>((ref) {
-  return createAppDio(
-    connectTimeout: const Duration(seconds: 15),
-    receiveTimeout: const Duration(seconds: 25),
-    sendTimeout: const Duration(seconds: 25),
-    // 自己跟随重定向（换证链要逐跳看 Set-Cookie）。
-    followRedirects: false,
-  );
-});
-
-final libspAuthRemoteDataSourceProvider = Provider<LibspAuthRemoteDataSource>(
-  (ref) => LibspAuthRemoteDataSource(ref.watch(libspDioProvider)),
-);
-
-final libspSubscribeRemoteDataSourceProvider =
-    Provider<LibspSubscribeRemoteDataSource>(
-      (ref) => LibspSubscribeRemoteDataSource(ref.watch(libspDioProvider)),
-    );
-
-/// 远端端口（会话随用随换，失效只重换一次）。
-final libspRemoteProvider = FutureProvider<LibspRemoteAdapter>((ref) async {
-  final authRepository = await ref.watch(authRepositoryProvider.future);
-  return LibspRemoteAdapter(
-    subscribe: ref.watch(libspSubscribeRemoteDataSourceProvider),
-    auth: ref.watch(libspAuthRemoteDataSourceProvider),
-    authRepository: authRepository,
-  );
-});
-
-/// 同步服务（本机存储按当前账号隔离）。
-final libspSyncServiceProvider = FutureProvider<LibspSyncService>((ref) async {
-  final remote = await ref.watch(libspRemoteProvider.future);
-  final account = ref.watch(currentAccountProvider);
-  return LibspSyncService(
-    remote: remote,
-    store: HiveLibspLocalStore(account: account),
-    newId: () => const Uuid().v4(),
-  );
-});
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 控制器（界面唯一入口）。
 ///
@@ -73,7 +24,7 @@ final libspSyncServiceProvider = FutureProvider<LibspSyncService>((ref) async {
 final libspSyncControllerProvider = ChangeNotifierProvider<LibspSyncController>(
   (ref) {
     final controller = LibspSyncController(
-      service: () => ref.read(libspSyncServiceProvider.future),
+      service: (account) => AppKernel.instance.libspSyncService(account: account),
       prefs: ref.read(libspSyncPrefsProvider.notifier),
       gate: ref.watch(libspSyncGateProvider),
       account: () => ref.read(currentAccountProvider),

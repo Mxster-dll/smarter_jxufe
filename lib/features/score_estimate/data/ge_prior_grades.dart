@@ -9,21 +9,17 @@
 /// box 不存在时一律返回空列表，不抛异常。
 library;
 
-import 'dart:convert';
-
-import 'package:flutter/foundation.dart';
 import 'package:hive/hive.dart';
+import 'package:smarter_jxufe/core/logging/app_log.dart';
 
+import '../../../core/constants/hive_box_names.dart';
 import '../../../core/storage/account_scoped_box.dart';
+import '../../ims/grades/data/datasources/grades_local_datasource.dart';
 import '../../ims/grades/domain/grades_exclusions.dart';
-import '../../ims/grades/domain/grades_result.dart';
 
 /// 成绩缓存 box 的**基础**名（实际 box 按账号隔离，与
 /// `lib/features/ims/grades/data/providers/grades_box_provider.dart` 一致）。
-const geGradesBoxName = 'gradesCache';
-
-/// 成绩缓存键前缀（由 GradesLocalDataSource.cacheKey 生成）。
-const _gradesKeyPrefix = 'grades|';
+const geGradesBoxName = gradesCacheBoxName;
 
 /// 教务成绩中的一门「已出成绩」课程。
 class GePriorGrade {
@@ -64,52 +60,38 @@ List<GePriorGrade> gePriorGradesFromBox(
   }
   final byCode = <String, GePriorGrade>{};
   var excluded = 0;
-  for (final key in box.keys) {
-    if (key is! String || !key.startsWith(_gradesKeyPrefix)) {
+  final rows = GradesLocalDataSource(box).readCachedRows(
+    onMalformed: (key, error) {
+      if (error != null) {
+        appLog('[score_estimate] 成绩缓存副本解析失败 <$key>：$error');
+      }
+    },
+  );
+  for (final g in rows) {
+    final name = g.courseName.trim();
+    if (name.isEmpty) {
       continue;
     }
-    final raw = box.get(key);
-    if (raw == null) {
+    final code = g.courseCode.trim();
+    // 与成绩页「课程加权」同口径：实践类课程不参与统计。
+    if (filter.excludes(code: code, name: name)) {
+      excluded++;
       continue;
     }
-    final GradesResult result;
-    try {
-      final decoded = json.decode(raw);
-      if (decoded is! Map<String, dynamic>) {
-        continue;
-      }
-      result = GradesResult.fromMap(decoded);
-    } catch (e) {
-      // 缓存损坏：跳过该副本（并留痕，避免静默失败）。
-      debugPrint('[score_estimate] 成绩缓存副本解析失败 <$key>：$e');
-      continue;
-    }
-    for (final g in result.grades) {
-      final name = g.courseName.trim();
-      if (name.isEmpty) {
-        continue;
-      }
-      // 与成绩页「课程加权」同口径：实践类课程不参与统计。
-      if (filter.excludes(code: g.courseCode.trim(), name: name)) {
-        excluded++;
-        continue;
-      }
-      final code = g.courseCode.trim();
-      final grade = GePriorGrade(
-        courseCode: code.isEmpty ? name : code,
-        courseName: name,
-        score: double.tryParse(g.score.trim()) ?? 0,
-        credits: double.tryParse(g.credit.trim()) ?? 0,
-        semester: g.semester,
-      );
-      final prev = byCode[grade.courseCode];
-      // semester 为 '251' 形式，字典序即时间序 → 取较新的一条。
-      if (prev == null || grade.semester.compareTo(prev.semester) >= 0) {
-        byCode[grade.courseCode] = grade;
-      }
+    final grade = GePriorGrade(
+      courseCode: code.isEmpty ? name : code,
+      courseName: name,
+      score: double.tryParse(g.score.trim()) ?? 0,
+      credits: double.tryParse(g.credit.trim()) ?? 0,
+      semester: g.semester,
+    );
+    final prev = byCode[grade.courseCode];
+    // semester 为 '251' 形式，字典序即时间序 → 取较新的一条。
+    if (prev == null || grade.semester.compareTo(prev.semester) >= 0) {
+      byCode[grade.courseCode] = grade;
     }
   }
-  debugPrint(
+  appLog(
     '[score_estimate] 成绩缓存 keys=${box.keys.length} → 计入 ${byCode.length} 门，'
     '按成绩页口径排除 $excluded 条',
   );
@@ -133,7 +115,7 @@ Future<List<GePriorGrade>> loadGePriorGrades({
     final box = await openAccountScopedBox(geGradesBoxName, account);
     return gePriorGradesFromBox(box, filter: filter);
   } catch (e, st) {
-    debugPrint('[score_estimate] 打开成绩缓存 box 失败：$e\n$st');
+    appLog('[score_estimate] 打开成绩缓存 box 失败：$e\n$st');
     return const [];
   }
 }

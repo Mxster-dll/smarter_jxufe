@@ -1,10 +1,8 @@
-import 'package:flutter/painting.dart' show Color;
-import 'package:smarter_jxufe/design/status_palette.dart';
-
 /// 国家学生体质健康测试（赛康精益 www.skjycx.com）数据模型。
 ///
 /// 接口为微信小程序「赛康精益」后端：POST /src/StuSpace/queryStuResult.php。
-/// 本 App 仅查询当前登录账号本人，学号取自登录账号。
+/// 本 App 仅查询当前登录账号本人。
+library;
 
 /// 单分项成绩。
 class TiceItem {
@@ -125,22 +123,6 @@ class TiceResult {
     }
     return years.length == 1 ? years.first : null;
   }
-}
-
-/// 单分项等级 → 语义色。优秀绿 / 良好蓝 / 及格橙 / 不及格红。
-class TiceGradeStyle {
-  static const excellent = TiceTone.excellent;
-  static const good = TiceTone.good;
-  static const pass = TiceTone.pass;
-  static const fail = TiceTone.fail;
-
-  static Color colorOf(String grade) => switch (grade.trim()) {
-        '优秀' => excellent,
-        '良好' => good,
-        '及格' => pass,
-        '不及格' => fail,
-        _ => TiceTone.unknown,
-      };
 }
 
 String _str(Object? v) => v == null ? '' : '$v';

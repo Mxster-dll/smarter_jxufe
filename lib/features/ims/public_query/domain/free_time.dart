@@ -138,30 +138,41 @@ int _minutes(String hhmm) {
 
 /// 为某一教学周构造占用矩阵：`grid[weekday][period]` = 该格被占用的对照对象数。
 ///
-/// 返回 7 行（周一…周日）× `maxPeriod + 1` 列（第 0 列占位，便于直接用节次索引）。
+/// 星期和节次直接索引；第 0 行和第 0 列占位。
 List<List<int>> buildOccupancyGrid({
   required List<ScheduleSlot> slots,
   required int week,
   int maxPeriod = 12,
+}) => [
+  for (final day in buildOccupancyOwnerGrid(
+    occupied: slots.map((slot) => (
+      owner: slot.owner.isEmpty ? slot.courseName : slot.owner,
+      slot: slot,
+    )),
+    week: week,
+    maxPeriod: maxPeriod,
+  ))
+    [for (final owners in day) owners.length],
+];
+
+/// 同一教学周每格的占用对象。相同对象在同一格只出现一次；
+/// 调用方提供对象身份，可以区分同名班级或代码相同的班级与教师。
+List<List<Set<T>>> buildOccupancyOwnerGrid<T>({
+  required Iterable<({T owner, ScheduleSlot slot})> occupied,
+  required int week,
+  int maxPeriod = 12,
 }) {
   final grid = [
-    for (var d = 0; d <= 7; d++) List<int>.filled(maxPeriod + 1, 0),
+    for (var d = 0; d <= 7; d++)
+      List<Set<T>>.generate(maxPeriod + 1, (_) => <T>{}),
   ];
-  final owners = [
-    for (var d = 0; d <= 7; d++) List<Set<String>>.generate(
-      maxPeriod + 1,
-      (_) => <String>{},
-    ),
-  ];
-  for (final s in slots) {
+  for (final (:owner, slot: s) in occupied) {
     if (s.weekday < 1 || s.weekday > 7) continue;
     if (!s.coversWeek(week)) continue;
     final from = s.startPeriod < 1 ? 1 : s.startPeriod;
     final to = s.endPeriod > maxPeriod ? maxPeriod : s.endPeriod;
     for (var p = from; p <= to; p++) {
-      // 同一对象在同一格重复占用只算一次（同班两门课撞同一格）
-      final key = s.owner.isEmpty ? s.courseName : s.owner;
-      if (owners[s.weekday][p].add(key)) grid[s.weekday][p]++;
+      grid[s.weekday][p].add(owner);
     }
   }
   return grid;

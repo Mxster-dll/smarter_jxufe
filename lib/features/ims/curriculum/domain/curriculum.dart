@@ -3,6 +3,7 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 
 import 'package:smarter_jxufe/core/constants/hive_type_ids.dart';
 import 'package:smarter_jxufe/features/ims/course/data/models/course.dart';
+import 'package:smarter_jxufe/features/ims/course/data/models/course_importance.dart';
 
 part 'curriculum.freezed.dart';
 part 'curriculum.g.dart';
@@ -18,3 +19,7 @@ class Curriculum with _$Curriculum {
     @HiveField(4) DateTime? lastUpdated,
   }) = _Curriculum;
 }
+
+Map<String, CourseImportance> curriculumImportanceOf(Curriculum curriculum) => {
+  for (final course in curriculum.courses) course.code: course.importance,
+};

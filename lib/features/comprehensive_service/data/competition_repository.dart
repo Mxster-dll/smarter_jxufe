@@ -1,3 +1,5 @@
+import 'package:dio/dio.dart';
+
 import 'package:smarter_jxufe/features/comprehensive_service/data/datasource/competition_remote_datasource.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/datasource/ssp_auth_remote_datasource.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/models/competition.dart';
@@ -8,7 +10,7 @@ import 'package:smarter_jxufe/features/comprehensive_service/data/ssp_exception.
 ///
 /// 组合 [SspAuthRepository]（综合管理平台会话）与 [CompetitionRemoteDataSource]：
 /// - 首次进入自动换取并持久化 JSESSIONID（与第二课堂学分 / 志愿时长同一套会话）；
-/// - 会话过期自动刷新后重试一次；
+/// - 会话过期只重试读取；上传、申报和删除不重发；
 /// - 反复过期向上抛出明确错误。
 ///
 /// 每次调用都独立走一遍「取会话 → 请求 → 失败刷新重试」，所以列表翻页 / 搜索之间不会
@@ -17,12 +19,15 @@ import 'package:smarter_jxufe/features/comprehensive_service/data/ssp_exception.
 class CompetitionRepository {
   final SspAuthRepository _sspAuthRepository;
   final CompetitionRemoteDataSource _remote;
+  final Future<String?> Function(String account) _readStudentNumber;
 
   CompetitionRepository({
     required SspAuthRepository sspAuthRepository,
     required CompetitionRemoteDataSource remoteDataSource,
+    required Future<String?> Function(String account) readStudentNumber,
   }) : _sspAuthRepository = sspAuthRepository,
-       _remote = remoteDataSource;
+       _remote = remoteDataSource,
+       _readStudentNumber = readStudentNumber;
 
   /// 我的申请列表。
   Future<CompetitionPage<CompetitionApply>> fetchApplyList(
@@ -132,41 +137,208 @@ class CompetitionRepository {
         _remote.fetchPublicityDetail(sessionId: sessionId, id: id, type: type),
   );
 
-  /// 上传证书图片 → 附件 id（失败时抛异常，由界面提示）。
-  Future<int> uploadAttachment(
-    String account,
-    CompetitionAttachment attachment,
-  ) => _withSession(
-    account,
-    (sessionId) =>
-        _remote.uploadAttachment(sessionId: sessionId, attachment: attachment),
-  );
+  /// Resolve the logged-in applicant through the same directory used by both frontends.
+  Future<CompetitionStudent> fetchApplicant(String account) async {
+    final number = await _readStudentNumber(account);
+    if (number == null || number.isEmpty) {
+      throw const CompetitionApplyPreflightException('读不到本人学籍学号，请先加载「我的」学籍信息。');
+    }
+    return _findExactStudent(account, number);
+  }
 
-  /// 提交申请（返回官网提示文案）。
-  Future<String> submitApply(
+  Future<CompetitionStudent> _findExactStudent(String account, String number) async {
+    final page = await fetchStudents(account, studentId: number);
+    final matches = page.items.where((row) => row.studentId == number);
+    if (page.hasNext || matches.length != 1 || matches.single.rowId <= 0) {
+      throw const CompetitionApplyPreflightException('无法在平台成员目录唯一确认所选学号。');
+    }
+    return matches.single;
+  }
+
+  /// Validate before uploading and confirm a new personal application by read-back.
+  /// A successful add.do response is not evidence that an application was saved.
+  Future<CompetitionApply> submitApplyChecked(
     String account, {
-    required int gameId,
-    required String remark,
+    required CompetitionGame game,
+    required String awardName,
     required CompetitionType type,
-    List<String> memberIds = const [],
-    required List<int> attachmentIds,
-  }) => _withSession(
-    account,
-    (sessionId) => _remote.submitApply(
-      sessionId: sessionId,
-      gameId: gameId,
-      remark: remark,
-      type: type,
-      memberIds: memberIds,
-      attachmentIds: attachmentIds,
-    ),
-  );
+    List<String> memberStudentIds = const [],
+    required List<CompetitionAttachment> attachments,
+    void Function()? beforeSend,
+  }) async {
+    if (account.isEmpty || game.id <= 0 || game.year.trim().isEmpty ||
+        game.name.trim().isEmpty || awardName.trim().isEmpty) {
+      throw const CompetitionApplyInputException('请选择比赛和奖项。');
+    }
+    final images = List<CompetitionAttachment>.of(attachments);
+    if (images.isEmpty || images.length > competitionMaxAttachments || images.any(
+      (image) => image.sizeInBytes > competitionMaxAttachmentBytes || image.uploadMimeType == null,
+    )) {
+      throw const CompetitionApplyInputException('请提供 1–10 张 JPG/JPEG/PNG 证书图片，每张不超过 3 MiB。');
+    }
+    final numbers = memberStudentIds.map((id) => id.trim()).toList(growable: false);
+    if (type == CompetitionType.individual && numbers.isNotEmpty ||
+        type == CompetitionType.team && (numbers.length < competitionMinTeamMembers ||
+          numbers.any((id) => id.isEmpty) || numbers.toSet().length != numbers.length)) {
+      throw const CompetitionApplyInputException('个人申请不能有团队成员；团队申请至少要有两名不同成员。');
+    }
+    final awards = await fetchAwards(account, gameId: game.id);
+    final matches = awards.where((award) => award.gameId == game.id && award.name == awardName);
+    if (matches.length != 1) {
+      throw const CompetitionApplyPreflightException('该比赛未找到唯一对应的可选奖项，未提交。');
+    }
+    final remark = matches.single.remarkFor(game);
+    final memberIds = <String>[];
+    CompetitionStudent? applicant;
+    if (type == CompetitionType.team) {
+      applicant = await fetchApplicant(account);
+      if (!numbers.contains(applicant.studentId)) {
+        throw const CompetitionApplyInputException('团队成员必须包含申请人本人。');
+      }
+      for (final number in numbers) {
+        final member = number == applicant.studentId ? applicant : await _findExactStudent(account, number);
+        if (memberIds.contains(member.teamValue)) {
+          throw const CompetitionApplyPreflightException('团队成员的内部 ID 重复，未提交。');
+        }
+        memberIds.add(member.teamValue);
+      }
+    }
+    final Map<int, CompetitionApply> before;
+    try {
+      before = await _applySnapshot(account, game.year, game.name);
+    } on CompetitionDeleteTargetException {
+      throw const CompetitionApplyPreflightException('无法确认当前本人申请列表，未提交。');
+    }
+    final sessionId = await _sspAuthRepository.getSessionId(account);
+    final attachmentIds = <int>[];
+    for (final image in images) {
+      beforeSend?.call();
+      final attachmentId = await _remote.uploadAttachment(
+        sessionId: sessionId,
+        attachment: CompetitionAttachment(
+          fileName: image.fileName, bytes: image.bytes, mimeType: image.uploadMimeType,
+        ),
+      );
+      if (attachmentId <= 0 || attachmentIds.contains(attachmentId)) {
+        throw const SspApiException('证书上传回执无效，未发送申请。');
+      }
+      attachmentIds.add(attachmentId);
+    }
+    beforeSend?.call();
+    try {
+      await _remote.submitApply(sessionId: sessionId, gameId: game.id,
+        remark: remark, type: type, memberIds: memberIds, attachmentIds: attachmentIds,
+      );
+    } on DioException {
+      // The remote write may still have committed; verify without replaying it.
+    } on SspSessionExpiredException {
+      // Only the reads below may refresh and retry.
+    } on SspApiException {
+      // An unsuccessful or malformed receipt is not proof either way.
+    }
+    const unknown = CompetitionApplyOutcomeUnknownException();
+    try {
+      final after = await _applySnapshot(account, game.year, game.name);
+      if (after.length != before.length + 1 || before.keys.any((id) => !after.containsKey(id))) {
+        throw unknown;
+      }
+      final added = after.values.singleWhere((row) => !before.containsKey(row.id));
+      if (added.gameName != game.name || added.type != type ||
+          (applicant != null && added.studentId != applicant.studentId)) {
+        throw unknown;
+      }
+      final award = await fetchApplyAward(account, id: added.id, type: type);
+      final expected = CompetitionAwardLevel.parse(remark);
+      if (expected.isEmpty || award.submitted != expected) {
+        throw unknown;
+      }
+      return added;
+    } on DioException {
+      throw unknown;
+    } on SspSessionExpiredException {
+      throw unknown;
+    } on SspApiException {
+      throw unknown;
+    }
+  }
 
-  /// 删除申请。
-  Future<void> deleteApplies(String account, List<int> ids) => _withSession(
-    account,
-    (sessionId) => _remote.deleteApplies(sessionId: sessionId, ids: ids),
-  );
+  /// 删除本人申请。仅当完整的前后列表恰好相差目标记录时才确认成功。
+  Future<void> deleteApplyChecked(
+    String account, {
+    required int id,
+    required String year,
+    required String gameName,
+    void Function()? beforeSend,
+  }) async {
+    final expectedYear = year.trim();
+    final expectedName = gameName.trim();
+    if (account.isEmpty || id <= 0 ||
+        expectedYear.isEmpty || expectedName.isEmpty) {
+      throw const CompetitionDeleteTargetException();
+    }
+    final before = await _applySnapshot(account, expectedYear, expectedName);
+    final target = before[id];
+    if (target == null || target.gameName != expectedName) {
+      throw const CompetitionDeleteTargetException();
+    }
+
+    final sessionId = await _sspAuthRepository.getSessionId(account);
+    beforeSend?.call();
+    try {
+      await _remote.deleteApplies(sessionId: sessionId, ids: [id]);
+    } on DioException {
+      // The request may have been applied even if the response was lost.
+    } on SspSessionExpiredException {
+      // Only the read below may refresh and retry, not the mutation.
+    } on SspApiException {
+      // A missing or unsuccessful receipt is not proof of server state.
+    }
+
+    Map<int, CompetitionApply> after;
+    try {
+      after = await _applySnapshot(account, expectedYear, expectedName);
+    } on DioException {
+      throw const CompetitionDeleteOutcomeUnknownException();
+    } on SspApiException {
+      throw const CompetitionDeleteOutcomeUnknownException();
+    } on SspSessionExpiredException {
+      throw const CompetitionDeleteOutcomeUnknownException();
+    }
+    if (after.containsKey(id) ||
+        after.length != before.length - 1 ||
+        after.keys.any((key) => !before.containsKey(key))) {
+      throw const CompetitionDeleteOutcomeUnknownException();
+    }
+  }
+
+  Future<Map<int, CompetitionApply>> _applySnapshot(
+    String account, String year, String gameName,
+  ) => _withSession(account, (sessionId) async {
+    final items = <int, CompetitionApply>{};
+    int? total;
+    int? pageSize;
+    var pages = 1;
+    for (var page = 1; page <= pages; page++) {
+      final batch = await _remote.fetchApplyPageForWrite(
+        sessionId: sessionId, page: page, year: year, gameName: gameName,
+      );
+      total ??= batch.total;
+      pageSize ??= batch.pageSize;
+      pages = batch.total == 0 ? 1 : (batch.total - 1) ~/ batch.pageSize + 1;
+      if (batch.total != total || batch.pageSize != pageSize || pages > 20) {
+        throw const CompetitionDeleteTargetException();
+      }
+      for (final row in batch.items) {
+        if (row.id <= 0 || row.year != year ||
+            !row.gameName.contains(gameName) || items.containsKey(row.id)) {
+          throw const CompetitionDeleteTargetException();
+        }
+        items[row.id] = row;
+      }
+    }
+    if (items.length != total) throw const CompetitionDeleteTargetException();
+    return items;
+  });
 
   /// 取会话 → 执行 → 会话过期则刷新后重试一次。
   Future<T> _withSession<T>(

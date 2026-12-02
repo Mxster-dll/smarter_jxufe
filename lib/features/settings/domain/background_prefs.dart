@@ -3,22 +3,58 @@
 /// 口径全文见 `docs/agents/51-自定义背景与主题色.md`；用户拍板原话在
 /// `docs/待办细化-2026-10-11.md` ⑥。
 ///
-/// 三项偏好（**同一个 Hive box、三个 key**，见
-/// `features/settings/data/app_background_prefs.dart`）：
+/// 四项偏好（共用存储见 app_background_storage.dart）：
 /// | 项 | 说明 |
 /// |---|---|
 /// | [appImagePath] | 全应用那一张（垫在卡片下）；空 = 不铺背景 |
 /// | [splashImagePath] | 开屏那一张；**空 = 跟随应用背景** |
 /// | [overlayAlpha] | 遮罩不透明度覆盖值；`null` = 跟随亮度默认档（浅 0.85 / 深 0.88）|
+/// | [blur] | 背景图自身的模糊强度（0 = 关） |
 library;
 
-import 'package:flutter/material.dart';
+import 'package:smarter_jxufe/design/glass_values.dart';
 
-import 'package:smarter_jxufe/design/app_background.dart';
-import 'package:smarter_jxufe/design/glass.dart';
+/// 遮罩默认不透明度 · **浅色档**（用户 2026-10-11 拍板的口径：默认 85%）。
+///
+/// 语义 = 「遮罩盖住多少」：0.85 → 背景图只剩 15% 透出来，
+/// 于是页面边缘是一层"带纹理的白"，正文/次级文字压在它上面仍然读得清。
+const double kAppBackgroundOverlayDefaultLight = 0.85;
+
+/// 遮罩默认不透明度 · **深色档**（**单独一档**，用户 2026-10-11 拍板：
+/// 「深色下的默认值单独一档」）。
+///
+/// 取 **0.88**（比浅色那一档再压 3 个点）：同一张照片在深底上透出来比在浅底上
+/// **更扎眼**（浅色是"给白底加一点纹理"，深色是"深底上浮起一片亮"），
+/// 所以深色的默认档更沉一点。两档各自是独立常量 —— 改深色不会连坐浅色。
+const double kAppBackgroundOverlayDefaultDark = 0.88;
+
+/// 遮罩可调下限。
+///
+/// ⚠ **不是随手取的 0**：遮罩是页面底上唯一那层"保对比度"的东西，正文
+/// （浅色 `onSurface` / 深色 `#EBEBEB`）压在「遮罩 + 最坏情况下的背景图」上
+/// 仍要过 WCAG AA（4.5:1）：
+/// - 浅色最坏（背景图纯黑）：遮罩 = 白 `@ a` → 底 = `255a`，解得 **a ≥ 0.537**；
+/// - 深色最坏（背景图纯白）：遮罩 = `#121212 @ a` → 底 = `18a + 255(1−a)`，解得 **a ≥ 0.624**。
+///
+/// 取两者上整 **0.65**（对 0.01 步长的滑杆，落在刻度上）。再往下拖正文就会掉到
+/// AA 以下 —— 那时"换个背景"换来的是"读不清"，不是本次要的东西。
+const double kAppBackgroundOverlayMin = 0.65;
+
+/// 遮罩可调上限 = **1.0**（= 遮罩全不透明，背景图完全看不见）。
+///
+/// 保留这一档是有用的：想"先留着图、暂时不想看见"时拖到底即可，
+/// 不必去按「清除」（清除会把选过的路径丢掉）。
+const double kAppBackgroundOverlayMax = 1.0;
+
+/// 滑杆步长（每 1% 一格）。
+const double kAppBackgroundOverlayStep = 0.01;
+/// 夹取遮罩值（盘上脏数据 / 滑杆越界都走这里；NaN / 无穷 → 浅色默认档）。
+double clampAppBackgroundOverlay(double value) {
+  if (value.isNaN || value.isInfinite) return kAppBackgroundOverlayDefaultLight;
+  return value.clamp(kAppBackgroundOverlayMin, kAppBackgroundOverlayMax);
+}
 
 /// 背景偏好四项（不可变）。
-@immutable
 class BackgroundPrefs {
   const BackgroundPrefs({
     this.appImagePath,
@@ -58,9 +94,13 @@ class BackgroundPrefs {
   bool get hasAnyImage => hasAppImage || hasSplashImage;
 
   /// 当前亮度下**实际用**的遮罩不透明度（覆盖值已夹取）。
-  double overlayAlphaFor(Brightness brightness) {
+  double overlayAlphaFor({required bool dark}) {
     final override = overlayAlpha;
-    if (override == null) return appBackgroundOverlayDefault(brightness);
+    if (override == null) {
+      return dark
+          ? kAppBackgroundOverlayDefaultDark
+          : kAppBackgroundOverlayDefaultLight;
+    }
     return clampAppBackgroundOverlay(override);
   }
 
@@ -146,7 +186,6 @@ enum SplashBackgroundSource {
 }
 
 /// 开屏背景的**最终落点**（纯逻辑，守卫直接调它断言三个状态）。
-@immutable
 class SplashBackgroundPlan {
   const SplashBackgroundPlan(this.source, this.imagePath);
 

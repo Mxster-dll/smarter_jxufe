@@ -10,11 +10,20 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:smarter_jxufe/core/network/trace_text.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
 
 import '../domain/ai_config.dart';
 import '../domain/ai_message.dart';
-import '../tools/ai_tool.dart';
 import 'ai_stream.dart';
+
+/// The AI endpoint is deliberately isolated from school-authenticated Dio clients.
+Dio createAiDio() => Dio(
+  BaseOptions(
+    connectTimeout: const Duration(seconds: 20),
+    sendTimeout: const Duration(seconds: 60),
+    receiveTimeout: const Duration(minutes: 5),
+  ),
+);
 
 /// 一次完整回复（流结束 / 非流式响应解析后的结果）。
 class AiCompletion {

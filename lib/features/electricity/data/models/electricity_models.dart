@@ -74,6 +74,22 @@ class RoomBindingRecord {
     required this.roomName,
   });
 
+  factory RoomBindingRecord.fromNodes({
+    required RoomNode campus,
+    required RoomNode building,
+    required RoomNode floor,
+    required RoomNode room,
+  }) => RoomBindingRecord(
+    campusId: campus.id,
+    buildingId: building.id,
+    floorId: floor.id,
+    roomId: room.id,
+    campusName: campus.name,
+    buildingName: building.name,
+    floorName: floor.name,
+    roomName: room.name,
+  );
+
   /// 展示串，如「麦庐校区 · 北区5栋 · 6层 · 05602」。
   String get display => '$campusName · $buildingName · $floorName · $roomName';
 
@@ -107,6 +123,20 @@ class ElectricityApiException extends AppException {
   final int code;
 
   const ElectricityApiException(this.code, super.message);
+}
+
+class ElectricityRoomNotFoundException extends AppException {
+  const ElectricityRoomNotFoundException(super.message);
+}
+
+class ElectricityRechargeOutcomeUnknownException extends ElectricityApiException {
+  const ElectricityRechargeOutcomeUnknownException()
+    : super(-1, '无法确认校园卡扣款结果。请先核对校园卡流水及电费充值记录，不要直接重试。');
+}
+
+class ElectricityBindingUnconfirmedException extends AppException {
+  const ElectricityBindingUnconfirmedException()
+    : super('未收到明确的绑定结果，请先查询目标房间的电量，核对后再决定是否重试。');
 }
 
 /// 电费充值服务端确认的绑定房间。其 id 用于充值接口，不假设等于本地目录节点 id。

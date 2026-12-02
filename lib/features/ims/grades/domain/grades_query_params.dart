@@ -26,6 +26,32 @@ class GradesQueryParams {
     this.academicYearNext,
   });
 
+  /// 将成绩页与 CLI 共用的筛选映射为教务查询；学年以起始年份为准。
+  factory GradesQueryParams.forSelection({
+    required String enrollYear,
+    required TimeLimit timeLimit,
+    int? academicYear,
+    String? semesterXq,
+    bool showRawGrade = false,
+    bool selectMajor = true,
+    bool selectMinor = true,
+    bool selectWeiZhuan = true,
+    bool onlyNotPassed = false,
+  }) => GradesQueryParams(
+    enrollYear: enrollYear,
+    timeLimit: timeLimit,
+    showRawGrade: showRawGrade,
+    selectMajor: selectMajor,
+    selectMinor: selectMinor,
+    selectWeiZhuan: selectWeiZhuan,
+    onlyNotPassed: onlyNotPassed,
+    semesterXq: timeLimit == TimeLimit.semester ? semesterXq : null,
+    academicYear: timeLimit == TimeLimit.sinceEnrollment
+        ? null : academicYear?.toString(),
+    academicYearNext: timeLimit == TimeLimit.sinceEnrollment || academicYear == null
+        ? null : (academicYear + 1).toString(),
+  );
+
   @override
   bool operator ==(Object other) =>
       other is GradesQueryParams &&

@@ -14,7 +14,15 @@ import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_semester.dar
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 
 import '../domain/award_calc.dart';
+import '../domain/award_range.dart';
 import 'award_common.dart';
+
+String _presetLabel(AwardRangePreset preset) => switch (preset) {
+  AwardRangePreset.currentTerm => '本学期',
+  AwardRangePreset.currentYear => '本学年',
+  AwardRangePreset.recentYear => '近一年',
+  AwardRangePreset.all => '全部',
+};
 
 class AwardRangeCard extends StatelessWidget {
   const AwardRangeCard({
@@ -143,7 +151,10 @@ class AwardRangeCard extends StatelessWidget {
                   for (final preset in AwardRangePreset.values)
                     ButtonSegment(
                       value: preset,
-                      label: Text(preset.label, key: preset.key),
+                      label: Text(
+                        _presetLabel(preset),
+                        key: Key('awardRangePreset-${preset.name}'),
+                      ),
                     ),
                 ],
                 selected: {if (selectedPreset != null) selectedPreset},

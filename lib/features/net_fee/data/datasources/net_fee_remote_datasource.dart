@@ -187,8 +187,9 @@ class NetFeeRemoteDataSource {
       },
     );
     final data = _body(resp);
+    final code = data['code'];
     final result = data['result'];
-    if (result is! Map) {
+    if (resp.statusCode != 200 || (code != 200 && code != '200') || result is! Map) {
       throw const NetFeeApiException('平台账号换取失败：响应缺少 result');
     }
     final enc = result['username']?.toString() ?? '';
@@ -215,19 +216,45 @@ class NetFeeRemoteDataSource {
     required WfczIdentity identity,
     required double amount,
     required String payUrl,
+    void Function()? beforeSubmit,
   }) async {
-    final resp = await _dio.post<dynamic>(
-      payUrl,
-      data: <String, dynamic>{
-        'username': identity.enc,
-        'openId': identity.openId,
-        'total_fee': fmtYuan(netFeeNormalizeAmount(amount)),
-      },
-    );
-    final data = _body(resp);
-    final code = data['code'];
-    if (code == 0 || code == '0') return null;
-    return _message(data, '校园卡支付失败（code $code）');
+    // dict_value is dynamic but credentials may only go to the school's payment origin.
+    final uri = Uri.tryParse(payUrl);
+    final endpoint = uri != null && !uri.hasScheme && !uri.hasAuthority &&
+            uri.path.startsWith('/')
+        ? Uri.parse('https://wxcourse.jxufe.cn').resolveUri(uri)
+        : uri;
+    if (endpoint == null || endpoint.scheme != 'https' ||
+        endpoint.host != 'wxcourse.jxufe.cn' || endpoint.port != 443 ||
+        endpoint.userInfo.isNotEmpty || endpoint.hasFragment ||
+        !endpoint.path.endsWith('/pay/cardPay')) {
+      throw const NetFeeCampusCardUnavailableException('校方未提供可用的校园卡扣款地址。');
+    }
+    beforeSubmit?.call();
+    try {
+      final resp = await _dio.postUri<dynamic>(
+        endpoint,
+        options: Options(followRedirects: false),
+        data: <String, dynamic>{
+          'username': identity.enc,
+          'openId': identity.openId,
+          'total_fee': fmtYuan(netFeeNormalizeAmount(amount)),
+        },
+      );
+      if (resp.statusCode != 200) throw const NetFeeCampusCardOutcomeUnknownException();
+      final data = _body(resp);
+      final code = data['code'];
+      if (code == 0 || code == '0') return null;
+      final parsedCode = code is int ? code : code is String ? int.tryParse(code) : null;
+      if (parsedCode == null || parsedCode == 0) {
+        throw const NetFeeCampusCardOutcomeUnknownException();
+      }
+      return _message(data, '校园卡支付失败（code $parsedCode）');
+    } on DioException {
+      throw const NetFeeCampusCardOutcomeUnknownException();
+    } on NetFeeApiException {
+      throw const NetFeeCampusCardOutcomeUnknownException();
+    }
   }
 
   Map<String, dynamic> _body(Response<dynamic> resp) {

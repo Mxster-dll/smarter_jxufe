@@ -3,26 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/anti_corruption/competition_parser.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/competition_repository.dart';
-import 'package:smarter_jxufe/features/comprehensive_service/data/datasource/competition_remote_datasource.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/models/competition.dart';
-import 'package:smarter_jxufe/features/comprehensive_service/data/providers/ssp_auth_providers.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
-/// 学科竞赛数据源（复用综合管理平台的 Dio）。
-final competitionDataSourceProvider = Provider<CompetitionRemoteDataSource>((
-  ref,
-) {
-  return CompetitionRemoteDataSource(ref.watch(sspDioProvider));
-});
-
-/// 学科竞赛业务仓库（内含会话缓存 / 刷新逻辑）。
-final competitionRepositoryProvider = FutureProvider<CompetitionRepository>((
-  ref,
-) async {
-  final sspAuthRepository = await ref.watch(sspAuthRepositoryProvider.future);
-  return CompetitionRepository(
-    sspAuthRepository: sspAuthRepository,
-    remoteDataSource: ref.watch(competitionDataSourceProvider),
-  );
+/// Competition 仓库：Riverpod 只跟踪当前账号，装配与 CLI 共用。
+final competitionRepositoryProvider = FutureProvider<CompetitionRepository>((ref) {
+  final account = ref.watch(currentAccountProvider);
+  return AppKernel.instance.competitionRepository(account);
 });
 
 /// 未登录时统一抛这个错误（页面显示「请先登录」）。

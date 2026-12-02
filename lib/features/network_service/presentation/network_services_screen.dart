@@ -2,13 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
+import 'package:smarter_jxufe/core/network/dio_providers.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
+import 'package:smarter_jxufe/features/network_service/data/datasources/network_service_remote_datasource.dart';
 import 'package:smarter_jxufe/features/network_service/data/providers/network_service_providers.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
 import 'package:smarter_jxufe/features/network_service/presentation/network_actions.dart';
 import 'package:smarter_jxufe/features/network_service/presentation/network_common.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 账号服务分页：账号服务 / 资费介绍 / 办理记录。
 enum NetworkServicesTab { services, plans, logs }
@@ -443,6 +446,7 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
   // ---------- 写操作 ----------
 
   Future<void> _stopDialog() async {
+    final account = ref.read(currentAccountProvider);
     final choice = await showDialog<_StopChoice>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -475,19 +479,14 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
         ],
       ),
     );
-    if (choice == null || !mounted) return;
-    await runNetworkAction(
-      context,
-      ref,
-      action: (guid) => networkSourceOf(
-        ref,
-      ).stopAccount(guid, immediate: choice == _StopChoice.now),
-      successFallback: choice == _StopChoice.now ? '已提交立即报停' : '已提交预约报停',
-      invalidate: _refreshAll,
+    if (choice == null) return;
+    await _submitAccountStatus(
+      account, NetworkStatusAction.stop, immediate: choice == _StopChoice.now,
     );
   }
 
   Future<void> _reopenDialog() async {
+    final account = ref.read(currentAccountProvider);
     final choice = await showDialog<_ReopenChoice>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -516,33 +515,71 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
         ],
       ),
     );
-    if (choice == null || !mounted) return;
+    if (choice == null || !mounted || ref.read(currentAccountProvider) != account) return;
 
     // 预约复通必须带日期（服务端要求，且只能是明天及以后）。
     DateTime? date;
     if (choice == _ReopenChoice.scheduled) {
+      final now = DateTime.now();
+      final tomorrow = DateTime(now.year, now.month, now.day + 1);
       date = await showDatePicker(
         context: context,
-        initialDate: DateTime.now().add(const Duration(days: 1)),
-        firstDate: DateTime.now().add(const Duration(days: 1)),
-        lastDate: DateTime.now().add(const Duration(days: 90)),
+        initialDate: tomorrow,
+        firstDate: tomorrow,
+        lastDate: DateTime(now.year, now.month, now.day + 90),
         helpText: '选择预约复通日期',
       );
       if (date == null || !mounted) return;
     }
 
+    await _submitAccountStatus(
+      account, NetworkStatusAction.reopen, immediate: choice == _ReopenChoice.now, date: date,
+    );
+  }
+
+  Future<void> _submitAccountStatus(
+    String account,
+    NetworkStatusAction action, {
+    required bool immediate,
+    DateTime? date,
+  }) async {
+    bool stillCurrent() => mounted && ref.read(currentAccountProvider) == account;
+    if (!stillCurrent()) return;
+    final dio = ref.read(wxcourseDioProvider);
+    void refreshCurrentAccount() {
+      if (stillCurrent()) _refreshAll();
+    }
+    final label = action == NetworkStatusAction.stop ? '报停' : '复通';
     await runNetworkAction(
       context,
       ref,
-      action: (guid) => networkSourceOf(
-        ref,
-      ).reopenAccount(guid, immediate: choice == _ReopenChoice.now, date: date),
-      successFallback: choice == _ReopenChoice.now ? '已提交立即复通' : '已提交预约复通',
-      invalidate: _refreshAll,
+      action: (guid) async {
+        try {
+          await AppKernel.instance.changeNetworkAccountStatus(
+            account, guid, action, immediate: immediate, date: date, dio: dio,
+            beforeWrite: () {
+              if (!stillCurrent()) {
+                throw const NetworkServiceException('账号已切换，未提交办理。');
+              }
+            },
+          );
+        } on NetworkStatusWriteException catch (error) {
+          if (error.failure == NetworkStatusWriteFailure.outcomeUnknown) {
+            refreshCurrentAccount();
+          }
+          rethrow;
+        }
+        return NetworkActionResult(
+          success: true,
+          message: immediate ? '已确认$label生效' : '校园网已受理预约$label',
+        );
+      },
+      invalidate: refreshCurrentAccount,
     );
   }
 
   Future<void> _packageDialog() async {
+    final account = ref.read(currentAccountProvider);
     final NetworkPackageOptions options;
     try {
       options = await ref.read(networkPackageOptionsProvider.future);
@@ -557,9 +594,12 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
         );
       return;
     }
-    if (!mounted || options.options.isEmpty) return;
+    if (!mounted || ref.read(currentAccountProvider) != account ||
+        options.options.isEmpty) {
+      return;
+    }
 
-    final picked = await showDialog<String>(
+    final picked = await showDialog<NetworkPlan>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         icon: const Icon(Icons.swap_horiz_outlined),
@@ -586,7 +626,7 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
                         style: const TextStyle(fontSize: 11.5, height: 1.4),
                       ),
                 trailing: const Icon(Icons.chevron_right, size: 18),
-                onTap: () => Navigator.of(dialogContext).pop(plan.id),
+                onTap: () => Navigator.of(dialogContext).pop(plan),
               ),
           ],
         ),
@@ -598,13 +638,33 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
         ],
       ),
     );
-    if (picked == null || !mounted) return;
+    if (picked == null || !mounted || ref.read(currentAccountProvider) != account) return;
+    final dio = ref.read(wxcourseDioProvider);
+    void refreshCurrentAccount() {
+      if (mounted && ref.read(currentAccountProvider) == account) _refreshAll();
+    }
     await runNetworkAction(
       context,
       ref,
-      action: (guid) => networkSourceOf(ref).reservePackage(guid, picked),
-      successFallback: '已提交预约套餐',
-      invalidate: _refreshAll,
+      action: (guid) async {
+        try {
+          await AppKernel.instance.reserveNetworkPackage(
+            account, guid, picked.name, expectedId: picked.id, dio: dio,
+            beforeWrite: () {
+              if (!mounted || ref.read(currentAccountProvider) != account) {
+                throw const NetworkServiceException('账号已切换，未提交预约。');
+              }
+            },
+          );
+        } on NetworkPackageWriteException catch (error) {
+          if (error.failure == NetworkPackageWriteFailure.outcomeUnknown) {
+            refreshCurrentAccount();
+          }
+          rethrow;
+        }
+        return const NetworkActionResult(success: true, message: '已确认套餐预约');
+      },
+      invalidate: refreshCurrentAccount,
     );
   }
 }

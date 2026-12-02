@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
+import 'package:smarter_jxufe/features/ims/public_query/data/public_query_account_defaults.dart';
 import 'package:smarter_jxufe/features/ims/public_query/data/providers/public_query_profile_provider.dart';
 import 'package:smarter_jxufe/features/ims/public_query/data/providers/public_query_providers.dart';
 import 'package:smarter_jxufe/features/ims/public_query/domain/public_query.dart';
@@ -45,7 +46,7 @@ class _PublicQueryScreenState extends ConsumerState<PublicQueryScreen> {
   String _major = '';
 
   /// 培养层次（`DM-PYCC`；实测是真过滤条件，`05`=本科、空串=不限）。
-  String _trainLevel = '05';
+  String _trainLevel = kPublicQueryDefaultTrainLevel;
 
   PublicQueryOption? _teacher;
   PublicQueryOption? _course;
@@ -80,60 +81,28 @@ class _PublicQueryScreenState extends ConsumerState<PublicQueryScreen> {
       DateTime.now(),
       terms: ref.read(offlineSemesterTermsProvider),
     );
-    for (final t in terms) {
-      if (t.matches(resolve.xn, resolve.xq)) return t;
-    }
-    return terms.first;
+    return selectPublicQueryTerm(terms, year: resolve.xn, semester: resolve.xq);
   }
 
   PublicQueryRequest? _buildRequest({PublicQueryOption? overrideClass}) {
     final terms = ref.read(publicQueryTermsProvider).valueOrNull ?? const [];
     final term = _effectiveTerm(terms);
     if (term == null) return null;
-    return _requestWith(
+    return PublicQueryRequest(
+      kind: _kind,
       term: term,
-      campus: _campus,
-      department: _department,
-      major: _major,
+      campusCode: _campus,
+      departmentCode: _department,
+      majorCode: _major,
       classCode: overrideClass?.code ?? _class?.code ?? '',
       teacherCode: _teacher?.code ?? '',
       courseCode: _course?.code ?? '',
-      building: _building,
-      room: _kind == PublicQueryKind.classroom ? (_roomEntry?.code ?? '') : '',
-      grade: _grade,
+      buildingCode: _building,
+      roomCode: _kind == PublicQueryKind.classroom ? (_roomEntry?.code ?? '') : '',
+      grade: _grade.isEmpty ? '${term.xn}' : _grade,
+      trainLevel: _trainLevel,
     );
   }
-
-  /// 显式参数的请求构造。
-  ///
-  /// 账号默认值解析要**试多个校区**（班级码必须与校区配套），拿不到页面上还没落地的
-  /// 字段，故把构造逻辑抽到这里；[_buildRequest] 只是它「按当前页面状态」的包装。
-  PublicQueryRequest _requestWith({
-    required PublicQueryTerm term,
-    PublicQueryKind? kind,
-    String campus = '',
-    String department = '',
-    String major = '',
-    String classCode = '',
-    String teacherCode = '',
-    String courseCode = '',
-    String building = '',
-    String room = '',
-    String grade = '',
-  }) => PublicQueryRequest(
-    kind: kind ?? _kind,
-    term: term,
-    campusCode: campus,
-    departmentCode: department,
-    majorCode: major,
-    classCode: classCode,
-    teacherCode: teacherCode,
-    courseCode: courseCode,
-    buildingCode: building,
-    roomCode: room,
-    grade: grade.isEmpty ? '${term.xn}' : grade,
-    trainLevel: _trainLevel,
-  );
 
   @override
   Widget build(BuildContext context) {
@@ -400,130 +369,34 @@ class _PublicQueryScreenState extends ConsumerState<PublicQueryScreen> {
 
   // ---------------- 账号默认值 ----------------
 
-  /// 解析账号默认筛选（学籍缓存 + 「我的校区」偏好 + 教务各层列表）。
-  ///
-  /// 任一步取不到只影响对应那一项（其余照填）；连学籍和校区偏好都没有 → 返回 null。
-  ///
-  /// 口径要点（详见 `domain/public_query_defaults.dart`）：
-  /// - 年级用**学籍入学年**（`2025` 级），不是学年——学院/专业/班级列表都按 `nj` 分档；
-  /// - 班级列表必须用**与班级配套的校区**取；「我的校区」对不上时逐个校区再试。
+  /// 学籍缓存与「我的校区」仍由 provider 提供；两端共用候选匹配顺序。
   Future<PublicQueryAccountDefaults?> _resolveAccountDefaults() async {
     final profile = await _loadProfile();
     if (!mounted || profile == null) return null;
 
     final terms = await _loadOptions(ref.read(publicQueryTermsProvider.future));
     if (!mounted) return null;
-    final term = _effectiveTerm(terms);
-    final grade = publicQueryGradeOf(
-      profile.enrollYear,
-      term?.xn ?? DateTime.now().year,
-    );
+    Future<List<PublicQueryOption>> options(
+      Future<List<PublicQueryOption>> Function() load,
+    ) => mounted ? _loadOptions(load()) : Future.value(const []);
 
-    final campuses = await _loadOptions(
-      ref.read(publicQueryCampusesProvider.future),
-    );
-    if (!mounted) return null;
-    final colleges = await _loadOptions(
-      ref.read(publicQueryCollegesProvider(grade).future),
-    );
-    if (!mounted) return null;
-    final college = matchPublicQueryOption(colleges, profile.college);
-    final majors = college == null
-        ? const <PublicQueryOption>[]
-        : await _loadOptions(
-            ref.read(
-              publicQueryMajorsProvider('$grade|${college.code}').future,
-            ),
-          );
-    if (!mounted) return null;
-    final major = matchPublicQueryOption(majors, profile.major);
-
-    var campus = matchPublicQueryOption(campuses, profile.campusName);
-    PublicQueryOption? klass;
-    if (term != null && profile.className.isNotEmpty) {
-      // 找班级分三步（班级码必须与校区配套，校区错了列表里没有这个班）：
-      // ① 先按「我的校区」取；② 没命中就逐个校区试；③ 都没命中才退回「不限校区」。
-      if (campus != null) {
-        klass = await _findClassIn(
-          term: term,
-          grade: grade,
-          campusCode: campus.code,
-          collegeCode: college?.code ?? '',
-          majorCode: major?.code ?? '',
-          className: profile.className,
-        );
-        if (!mounted) return null;
-      }
-      if (klass == null) {
-        for (final candidate in campuses) {
-          if (candidate.code == campus?.code) continue;
-          final found = await _findClassIn(
-            term: term,
-            grade: grade,
-            campusCode: candidate.code,
-            collegeCode: college?.code ?? '',
-            majorCode: major?.code ?? '',
-            className: profile.className,
-          );
-          if (!mounted) return null;
-          if (found == null) continue;
-          klass = found;
-          campus = candidate;
-          break;
-        }
-      }
-      if (klass == null) {
-        // 最后一步：不带校区过滤还能查到就填班级，但**校区留空**（不猜 ——
-        // 报告允许 `selXQ` 空 + `selBJ` 精确查，班级与校区的配套关系没能确认）。
-        final found = await _findClassIn(
-          term: term,
-          grade: grade,
-          campusCode: '',
-          collegeCode: college?.code ?? '',
-          majorCode: major?.code ?? '',
-          className: profile.className,
-        );
-        if (!mounted) return null;
-        if (found != null) {
-          klass = found;
-          campus = null;
-        }
-      }
-    }
-    return PublicQueryAccountDefaults(
-      grade: grade,
-      campus: campus,
-      college: college,
-      major: major,
-      klass: klass,
-    );
-  }
-
-  /// 在指定校区下取班级列表并匹配学籍班级名（取不到 / 匹配不上返回 null）。
-  Future<PublicQueryOption?> _findClassIn({
-    required PublicQueryTerm term,
-    required String grade,
-    required String campusCode,
-    required String collegeCode,
-    required String majorCode,
-    required String className,
-  }) async {
-    if (className.trim().isEmpty) return null;
-    final options = await _loadOptions(
-      ref.read(
-        publicQueryComboBoxProvider(
-          _requestWith(
-            term: term,
-            kind: PublicQueryKind.klass,
-            campus: campusCode,
-            department: collegeCode,
-            major: majorCode,
-            grade: grade,
-          ),
-        ).future,
+    return loadPublicQueryAccountDefaults(
+      profile: profile,
+      term: _effectiveTerm(terms),
+      fallbackYear: DateTime.now().year,
+      loadCampuses: () => options(
+        () => ref.read(publicQueryCampusesProvider.future),
+      ),
+      loadColleges: (grade) => options(
+        () => ref.read(publicQueryCollegesProvider(grade).future),
+      ),
+      loadMajors: (grade, college) => options(
+        () => ref.read(publicQueryMajorsProvider('$grade|$college').future),
+      ),
+      loadClasses: (request) => options(
+        () => ref.read(publicQueryComboBoxProvider(request).future),
       ),
     );
-    return matchPublicQueryOption(options, className);
   }
 
   /// 账号侧匹配输入（学籍缓存 + 「我的校区」偏好，见

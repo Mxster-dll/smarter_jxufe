@@ -5,11 +5,12 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:smarter_jxufe/features/ims/student_info/data/providers/student_info_repository_provider.dart';
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/calendar_prefs.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/wxcal_providers.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_mark.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_semester.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 校历显示偏好（改动即时通知，页面直接 watch）。
 ///
@@ -18,7 +19,9 @@ import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_semester.dar
 final calendarPrefsStoreProvider = ChangeNotifierProvider<CalendarPrefsStore>((
   ref,
 ) {
-  final store = CalendarPrefsStore();
+  final store = CalendarPrefsStore(
+    openBox: AppKernel.instance.openCalendarPrefsBox,
+  );
   unawaited(store.ensureLoaded());
   return store;
 });
@@ -27,13 +30,9 @@ final calendarPrefsStoreProvider = ChangeNotifierProvider<CalendarPrefsStore>((
 ///
 /// 离线缓存命中即可用；取不到（未登录 / 未同步学籍）返回 [CalendarViewer.unknown]
 /// —— 判定侧退化为「不过滤事件、军训不显示」，不阻塞校历展示。
-final calendarViewerProvider = FutureProvider<CalendarViewer>((ref) async {
-  final repo = await ref.watch(studentInfoRepositoryProvider.future);
-  final info = repo.getCachedStudentInfo().fold((_) => null, (info) => info);
-  return CalendarViewer(
-    enrollYear: int.tryParse(info?.enrollYear.trim() ?? ''),
-    trainLevel: info?.trainLevel,
-  );
+final calendarViewerProvider = FutureProvider<CalendarViewer>((ref) {
+  final account = ref.watch(currentAccountProvider);
+  return AppKernel.instance.calendarViewer(account: account);
 });
 
 /// 角标索引：由全部学期官方安排 + 显示偏好 + 学籍条件构建。
@@ -47,11 +46,6 @@ final calendarMarkIndexProvider = Provider<CalendarMarkIndex>((ref) {
 
   return CalendarMarkIndex.build(
     terms: terms,
-    options: CalendarMarkOptions(
-      enrollYear: viewer.enrollYear,
-      alwaysShowMilitary: prefs.alwaysShowMilitary,
-      filterByCategory: prefs.filterByCategory,
-      trainLevel: viewer.trainLevel,
-    ),
+    options: prefs.markOptions(viewer),
   );
 });

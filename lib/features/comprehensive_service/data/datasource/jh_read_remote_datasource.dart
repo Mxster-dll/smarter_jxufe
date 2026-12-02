@@ -1,10 +1,9 @@
 import 'package:dio/dio.dart';
 import 'package:html/parser.dart' as html_parser;
 
-import 'package:smarter_jxufe/core/network/sso_login_page.dart';
-import 'package:smarter_jxufe/features/comprehensive_service/data/datasource/ssp_auth_remote_datasource.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/data/datasource/ssp_auth_remote_datasource.dart' show SspSessionExpiredException;
+import 'package:smarter_jxufe/features/comprehensive_service/data/datasource/ssp_html_page.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/models/jh_read_record.dart';
-import 'package:smarter_jxufe/features/comprehensive_service/data/ssp_exception.dart';
 
 /// 蛟湖阅读详单远程数据源（SSP 学工平台）。
 ///
@@ -28,38 +27,17 @@ class JhReadRemoteDataSource {
     required String sessionId,
     required String studentName,
   }) async {
-    final response = await _dio.get(
+    final body = await fetchSspHtmlPage(
+      _dio,
       '/admin/tzz/puVolunteer/read_list.html',
+      sessionId: sessionId,
       queryParameters: {
         'pageInit': 'yes',
         'pageNumber': '1',
         'pageSize': '20',
         'search_like_studentInfo.name': studentName,
       },
-      options: Options(
-        headers: {
-          'Cookie': 'JSESSIONID=$sessionId',
-          'Referer': 'http://ssp.jxufe.edu.cn/admin/common/main.html',
-        },
-        followRedirects: false,
-      ),
     );
-
-    final status = response.statusCode ?? 0;
-
-    // 3xx（登录页/失效页重定向）→ 会话已过期
-    if (status >= 300 && status < 400) {
-      throw SspSessionExpiredException();
-    }
-
-    if (status != 200) {
-      throw SspApiException('请求失败: $status');
-    }
-
-    final body = response.data?.toString() ?? '';
-    if (ssoLoginPage(body)) {
-      throw SspSessionExpiredException();
-    }
 
     return _parseHtml(body);
   }

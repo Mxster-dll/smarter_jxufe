@@ -49,10 +49,7 @@ const List<String> kAiStarterQuestions = [
 ///
 /// 顺带挡掉 `tool` 与 `system`（前者由轨迹条代表，后者是提示词）。
 /// 单独抽成函数是为了能单测：规则藏在 `build` 里就只能靠 widget 测试碰运气。
-bool aiShouldRenderMessage(AiChatMessage m) {
-  if (m.role != AiRole.user && m.role != AiRole.assistant) return false;
-  return m.content.trim().isNotEmpty;
-}
+bool aiShouldRenderMessage(AiChatMessage m) => m.isVisibleInTranscript;
 
 /// 复制一段文本到系统剪贴板 + 轻提示。
 ///

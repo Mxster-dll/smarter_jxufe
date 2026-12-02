@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/design/app_segmented_control.dart';
+import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/course_selection_repository.dart';
@@ -134,11 +135,11 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
     // B 标签（「这门课顶哪一项要求」）的依据：与毕业学分页**同一个 provider**
     // （同一份培养方案 + 通识课程库 + 教务要求表 + 成绩缓存）。
     final reportAsync = ref.watch(graduationCreditReportProvider);
-    final gap = reportAsync.valueOrNull?.gap;
-    final targets = reportAsync.valueOrNull?.progress.targets;
     // ⚠ 闸门是 `gap.ready`（三路依据齐了才贴标签）：缺一路就宁可说「没取到」，
     // 也不许猜（硬约束 ⑤ + 「认不出就不猜」同源）。
-    final tagsReady = (gap?.ready ?? false) && (targets?.usable ?? false);
+    final credit = reportAsync.valueOrNull?.selectionCredit;
+    final gap = credit?.gap;
+    final targets = credit?.targets;
 
     final all = coursesAsync.valueOrNull?.courses ?? const <OptionalCourse>[];
     final filters = reconcileOptionalCourseFilters(
@@ -186,15 +187,23 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
               padding: EdgeInsets.symmetric(vertical: 32),
               child: Center(child: CircularProgressIndicator()),
             ),
-            error: (error, _) => _errorCard(context, '$error'),
+            error: (error, _) => AppCard(
+              child: AppErrorState(
+                error: error,
+                title: '加载失败',
+                compact: true,
+                retryIcon: false,
+                onRetry: () => ref.invalidate(optionalCoursesProvider),
+              ),
+            ),
             data: (result) => _courseList(
               context,
               result,
               filtered,
               session,
-              channel,
+              query,
               filters: filters,
-              targets: tagsReady ? targets : null,
+              targets: targets,
               tagsUnavailableReason: _tagsUnavailableReason(
                 reportAsync,
                 gap?.missingText,
@@ -704,7 +713,7 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
     ({List<OptionalCourse> courses, int? total}) result,
     List<OptionalCourse> filtered,
     SelectionSession session,
-    SelectionChannel channel, {
+    OptionalCourseQuery query, {
     required ({String categoryKey, String attribute}) filters,
     required CreditTargetResolver? targets,
     required String tagsUnavailableReason,
@@ -773,7 +782,7 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
               onRetry: () => ref.invalidate(graduationCreditReportProvider),
             ),
           for (final course in filtered)
-            _courseTile(context, course, session, channel, targets),
+            _courseTile(context, course, session, query, targets),
         ],
       ),
     );
@@ -783,7 +792,7 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
     BuildContext context,
     OptionalCourse course,
     SelectionSession session,
-    SelectionChannel channel,
+    OptionalCourseQuery query,
     CreditTargetResolver? targets,
   ) {
     final scheme = Theme.of(context).colorScheme;
@@ -833,46 +842,12 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
               onPressed: () => showCourseSectionSheet(
                 context: context,
                 ref: ref,
-                channel: channel,
+                query: query,
                 course: course,
                 session: session,
               ),
               child: const Text('选择'),
             ),
-    );
-  }
-
-  Widget _errorCard(BuildContext context, String message) {
-    final scheme = Theme.of(context).colorScheme;
-    return AppCard(
-      elevation: 0,
-      shape: geCardShape(context),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '加载失败',
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w600,
-                color: scheme.error,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(message, style: const TextStyle(fontSize: 12.5)),
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: () => ref.invalidate(optionalCoursesProvider),
-                child: const Text('重试'),
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

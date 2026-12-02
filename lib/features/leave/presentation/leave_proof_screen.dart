@@ -8,9 +8,9 @@ import 'package:pdfrx/pdfrx.dart';
 
 import 'package:smarter_jxufe/core/platform/file_share.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
-import 'package:smarter_jxufe/features/leave/data/leave_proof_image.dart';
 import 'package:smarter_jxufe/features/leave/data/providers/leave_providers.dart';
 import 'package:smarter_jxufe/features/leave/domain/leave_models.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 「学生请假证明」——**校方电子签章 PDF 原件**的查看页。
 ///
@@ -20,7 +20,7 @@ import 'package:smarter_jxufe/features/leave/domain/leave_models.dart';
 ///   1. 查看 —— App 内直接渲染同一份 PDF（不再是系统浏览器）；
 ///   2. 分享 —— 把 PDF 原件交给系统分享面板；
 ///   3. 导出 PDF —— 桌面端另存原件；
-///   4. 导出图片 —— 把**同一份原件**按 300 DPI 渲染成 PNG（见 [renderProofPdfToPng]）。
+///   4. 导出图片 —— 把**同一份原件**按 300 DPI 渲染成 PNG。
 ///
 /// ⚠ 这里**不重新排版证明内容**：一旦自己画一张「证明」，就不再是学校签发的原件。
 /// 页面上查看 / 分享 / 两种导出共用 [LeaveOfficialProof.bytes] 同一份字节。
@@ -87,7 +87,7 @@ class _LeaveProofScreenState extends ConsumerState<LeaveProofScreen> {
       onPressed: _busy ? null : () => _share(proof),
       icon: const Icon(Icons.share_outlined),
     ),
-    PopupMenuButton<_ProofExportKind>(
+    PopupMenuButton<LeaveProofFormat>(
       key: const Key('leaveProofExport'),
       tooltip: '导出请假证明',
       enabled: !_busy,
@@ -95,7 +95,7 @@ class _LeaveProofScreenState extends ConsumerState<LeaveProofScreen> {
       itemBuilder: (context) => const [
         PopupMenuItem(
           key: Key('leaveProofExportPdf'),
-          value: _ProofExportKind.pdf,
+          value: LeaveProofFormat.pdf,
           child: ListTile(
             dense: true,
             contentPadding: EdgeInsets.zero,
@@ -105,7 +105,7 @@ class _LeaveProofScreenState extends ConsumerState<LeaveProofScreen> {
         ),
         PopupMenuItem(
           key: Key('leaveProofExportImage'),
-          value: _ProofExportKind.image,
+          value: LeaveProofFormat.png,
           child: ListTile(
             dense: true,
             contentPadding: EdgeInsets.zero,
@@ -219,42 +219,30 @@ class _LeaveProofScreenState extends ConsumerState<LeaveProofScreen> {
   }
 
   /// 导出：PDF 原件直出；图片是**把同一份 PDF 渲染成 PNG**（不是重新排版证明）。
-  Future<void> _export(LeaveOfficialProof proof, _ProofExportKind kind) async {
+  Future<void> _export(LeaveOfficialProof proof, LeaveProofFormat kind) async {
     if (_busy) return;
+    final isImage = kind == LeaveProofFormat.png;
     setState(() {
       _busy = true;
-      _busyLabel = kind == _ProofExportKind.image ? '正在生成图片' : '正在导出';
+      _busyLabel = isImage ? '正在生成图片' : '正在导出';
     });
     try {
-      final Uint8List bytes;
-      final String fileName;
-      final String mimeType;
-      if (kind == _ProofExportKind.image) {
-        bytes = await renderProofPdfToPng(
-          Uint8List.fromList(proof.bytes),
-          sourceName: proof.sourceUrl,
-        );
-        fileName = _withExtension(proof.fileName, 'png');
-        mimeType = 'image/png';
-      } else {
-        bytes = Uint8List.fromList(proof.bytes);
-        fileName = proof.fileName;
-        mimeType = 'application/pdf';
-      }
+      final (:bytes, :fileName, :mimeType) =
+          await AppKernel.instance.buildLeaveProofExport(proof, kind);
       if (!mounted) return;
 
       if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
         final path = await FilePicker.saveFile(
-          dialogTitle: kind == _ProofExportKind.image ? '导出证明图片' : '导出请假证明',
+          dialogTitle: isImage ? '导出证明图片' : '导出请假证明',
           fileName: fileName,
           type: FileType.custom,
-          allowedExtensions: [kind == _ProofExportKind.image ? 'png' : 'pdf'],
+          allowedExtensions: [kind.name],
           bytes: bytes,
         );
         if (!mounted) return;
         if (path != null) {
           _snack(
-            kind == _ProofExportKind.image ? '证明图片已导出' : '请假证明已导出',
+            isImage ? '证明图片已导出' : '请假证明已导出',
             action: SnackBarAction(
               label: '打开',
               onPressed: () => FileShare.openFile(path),
@@ -274,7 +262,7 @@ class _LeaveProofScreenState extends ConsumerState<LeaveProofScreen> {
     } catch (error) {
       if (mounted) {
         _snack(
-          kind == _ProofExportKind.image ? '生成证明图片失败：$error' : '导出失败：$error',
+          isImage ? '生成证明图片失败：$error' : '导出失败：$error',
         );
       }
     } finally {
@@ -287,13 +275,6 @@ class _LeaveProofScreenState extends ConsumerState<LeaveProofScreen> {
     }
   }
 
-  /// `x.pdf` → `x.png`（只换扩展名，证明文件名本身保持校方口径）。
-  String _withExtension(String fileName, String extension) {
-    final dot = fileName.lastIndexOf('.');
-    final stem = dot > 0 ? fileName.substring(0, dot) : fileName;
-    return '$stem.$extension';
-  }
-
   void _snack(String message, {SnackBarAction? action}) {
     ScaffoldMessenger.of(
       context,
@@ -302,6 +283,3 @@ class _LeaveProofScreenState extends ConsumerState<LeaveProofScreen> {
     );
   }
 }
-
-/// 导出的两种形态：PDF 是校方原件，PNG 是把该原件渲染成图片。
-enum _ProofExportKind { pdf, image }

@@ -33,7 +33,9 @@ class SettingsHomeworkDeadlineCard extends ConsumerWidget {
                   key: const Key('homeworkDeadlineThreshold'),
                   value: prefs.thresholdDays,
                   items: [
-                    for (var days = 1; days <= 30; days++)
+                    for (var days = kHomeworkDeadlineMinDays;
+                        days <= kHomeworkDeadlineMaxDays;
+                        days++)
                       DropdownMenuItem(value: days, child: Text('$days 天')),
                   ],
                   onChanged: (days) {

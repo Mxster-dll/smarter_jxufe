@@ -10,22 +10,14 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'ai_client.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 裸 Dio（无 cookie / 无拦截器）。
 final aiDioProvider = Provider<Dio>((ref) {
-  final dio = Dio(
-    BaseOptions(
-      connectTimeout: const Duration(seconds: 20),
-      sendTimeout: const Duration(seconds: 60),
-      // 大模型首字延迟可能几十秒（尤其推理模型），给足
-      receiveTimeout: const Duration(minutes: 5),
-    ),
-  );
-  ref.onDispose(dio.close);
-  return dio;
+  return AppKernel.instance.aiDio;
 });
 
 /// OpenAI 兼容客户端。
 final aiClientProvider = Provider<AiClient>(
-  (ref) => AiClient(ref.watch(aiDioProvider)),
+  (ref) => AppKernel.instance.aiClientFor(ref.watch(aiDioProvider)),
 );

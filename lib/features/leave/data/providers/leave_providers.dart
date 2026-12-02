@@ -1,41 +1,21 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:smarter_jxufe/core/network/device_profile_repository_provider.dart';
-import 'package:smarter_jxufe/core/network/dio_factory.dart';
 import 'package:smarter_jxufe/core/network/dio_providers.dart';
 import 'package:smarter_jxufe/features/leave/data/datasources/leave_remote_datasource.dart';
-import 'package:smarter_jxufe/features/leave/data/leave_api_guard_interceptor.dart';
 import 'package:smarter_jxufe/features/leave/domain/leave_models.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
-import 'package:smarter_jxufe/features/school_calendar/data/datasources/wxcal_remote_datasource.dart'
-    show bnAppSecret;
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 请假接口专用 Dio（平台管理域 .edu.cn，与校历/网费同款来源头）。
 ///
 /// 服务端按来源放行：须带 servicewechat 页面 Referer 与浏览器 UA；
 /// GUID + bn 签名的鉴权在请求体内（见 [LeaveRemoteDataSource]）。
-final leaveDioProvider = Provider<Dio>((ref) {
-  final deviceProfileRepo = ref.watch(deviceProfileRepositoryProvider);
-  final dio = createAppDio(
-    baseUrl: 'https://wxcourse.jxufe.edu.cn',
-    connectTimeout: const Duration(seconds: 12),
-    receiveTimeout: const Duration(seconds: 20),
-    userAgent: deviceProfileRepo.userAgent,
-    headers: {
-      'Referer':
-          'https://servicewechat.com/wx70c0beda0bb7b021/143/page-frame.html',
-      'Accept': 'application/json, text/plain, */*',
-    },
-  );
-  dio.interceptors.add(LeaveApiGuardInterceptor(dio));
-  return dio;
-});
+final leaveDioProvider = Provider<Dio>((ref) => AppKernel.instance.leaveDio);
 
 /// 请假远程数据源（复用校历签名模块内置的共享 appSecret）。
 final leaveRemoteDataSourceProvider = Provider<LeaveRemoteDataSource>(
-  (ref) =>
-      LeaveRemoteDataSource(ref.watch(leaveDioProvider), secret: bnAppSecret),
+  (ref) => AppKernel.instance.leaveRemoteDataSource,
 );
 
 /// 请假链路的统一前置条件：用户已配置平台 GUID。
@@ -109,19 +89,7 @@ final leaveOfficialProofProvider = FutureProvider.autoDispose
       if (account.isEmpty) {
         throw const LeaveApiException('请先登录后再查看请假证明');
       }
-      final guid = await ref.watch(platformGuidProvider.future);
-      final problem = leavePreconditionError(guid);
-      if (problem != null) {
-        throw LeaveApiException(problem.replaceFirst('请假记录', '请假证明'));
-      }
-      return ref
-          .watch(leaveRemoteDataSourceProvider)
-          .fetchOfficialProof(
-            wxUsername: info.appliedByUsername.isEmpty
-                ? account
-                : info.appliedByUsername,
-            instanceId: info.instanceId,
-            name: info.appliedByName,
-            applyDate: info.applyDate,
-          );
+      // 保留 GUID 变更时自动重取；由内核读取并校验当前值。
+      await ref.watch(platformGuidProvider.future);
+      return AppKernel.instance.leaveOfficialProof(account: account, info: info);
     });

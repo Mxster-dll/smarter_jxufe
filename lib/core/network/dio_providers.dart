@@ -6,6 +6,7 @@ import 'package:smarter_jxufe/core/network/debug_proxy.dart';
 import 'package:smarter_jxufe/core/network/device_profile_repository_provider.dart';
 import 'package:smarter_jxufe/core/network/dio_factory.dart';
 import 'package:smarter_jxufe/features/ims/auth/data/providers/ims_session_provider.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 当前登录账户卡号（学号）。
 ///
@@ -55,17 +56,4 @@ final currentLoginDioProvider = Provider<Dio>((ref) {
 ///
 /// 放在 core/network，避免一个 feature 为了共享传输配置反向依赖另一个
 /// feature。具体业务数据源与会话仍由各自 feature 管理。
-final wxcourseDioProvider = Provider<Dio>((ref) {
-  final deviceProfileRepo = ref.watch(deviceProfileRepositoryProvider);
-  return createAppDio(
-    baseUrl: 'https://wxcourse.jxufe.cn',
-    connectTimeout: const Duration(seconds: 12),
-    receiveTimeout: const Duration(seconds: 20),
-    userAgent: deviceProfileRepo.userAgent,
-    headers: {
-      'Referer':
-          'https://servicewechat.com/wx70c0beda0bb7b021/143/page-frame.html',
-      'Accept': 'application/json, text/plain, */*',
-    },
-  );
-});
+final wxcourseDioProvider = Provider<Dio>((ref) => AppKernel.instance.wxCourseDio);

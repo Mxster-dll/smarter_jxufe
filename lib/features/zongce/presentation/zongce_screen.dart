@@ -3,12 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/core/storage/local_data_revision.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/providers/volunteer_hours_providers.dart';
 import 'package:smarter_jxufe/features/score_estimate/data/ge_providers.dart';
-import 'package:smarter_jxufe/features/tice/data/providers/tice_providers.dart';
 import 'package:smarter_jxufe/features/tice/data/tice_remote_datasource.dart';
-import 'package:smarter_jxufe/features/tice/data/tice_stu_num.dart';
 import 'package:smarter_jxufe/features/zongce/data/zc_providers.dart';
 import 'package:smarter_jxufe/features/zongce/data/zc_store.dart';
 import 'package:smarter_jxufe/features/zongce/domain/zc_catalog.dart';
@@ -20,6 +19,7 @@ import 'package:smarter_jxufe/features/zongce/presentation/zongce_widgets.dart';
 import 'package:smarter_jxufe/features/zongce/presentation/widgets/volunteer_bar.dart';
 import 'package:smarter_jxufe/features/zongce/presentation/widgets/weight_sheet.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 import 'package:smarter_jxufe/shared/widgets/academic_year_picker.dart';
 import 'package:smarter_jxufe/shared/widgets/count_stepper.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
@@ -42,19 +42,18 @@ class ZongceScreen extends ConsumerStatefulWidget {
 }
 
 class _ZongceScreenState extends ConsumerState<ZongceScreen> {
-  /// 学年选择器可回溯的学年数（当前测评学年往前 [zcYearWindow] 个）。
-  static const int zcYearWindow = 5;
-
   late int _year;
   bool _ready = false;
   ZcManual _manual = const ZcManual();
   ZcStore? _store;
+  String? _storeAccount;
   String? _loadError;
 
   // ---- 体测成绩自动获取（赛康体测平台，仅当用户未手动编辑时回填）----
   bool _ticeBusy = false; // 自动查询进行中
   bool _ticeTouched = false; // 本学年用户已手动编辑体测分数（防覆盖）
   String? _ticeNote; // 输入行来源提示（busy/成功/失败/已手填）
+  int _ticeRequestId = 0;
 
   /// 五育语义色（同原网页：德红 / 智蓝 / 体绿 / 美紫 / 劳青）。
 
@@ -69,11 +68,14 @@ class _ZongceScreenState extends ConsumerState<ZongceScreen> {
 
   Future<void> _init() async {
     try {
+      final account = ref.read(currentAccountProvider);
       final store = await ref.read(zcStoreProvider.future);
       final manual = await store.loadManual(_year);
       if (!mounted) return;
+      if (account != ref.read(currentAccountProvider)) return _init();
       setState(() {
         _store = store;
+        _storeAccount = account;
         _manual = manual;
         _ready = true;
       });
@@ -89,38 +91,54 @@ class _ZongceScreenState extends ConsumerState<ZongceScreen> {
 
   /// 从赛康体测平台自动获取体测成绩并回填（默认值；用户手动改过则不覆盖）。
   ///
-  /// 综测 [yearEnd] 学年的体测在上一学年秋季窗口完成（如 2025-2026 学年的
+  /// 综测学年的体测在开始年的秋季窗口完成（如 2025-2026 学年的
   /// 体测 = 2025 年秋季 = 窗口年 [_year] - 1）。
   Future<void> _autoTice() async {
-    if (!_ready) return;
+    final store = _store;
+    if (!_ready || store == null) return;
     final yearEnd = _year;
+    final account = ref.read(currentAccountProvider);
+    if (account != _storeAccount) return;
+    final requestId = ++_ticeRequestId;
+    bool isCurrent() => mounted && requestId == _ticeRequestId &&
+        yearEnd == _year && account == ref.read(currentAccountProvider);
     setState(() {
       _ticeBusy = true;
       _ticeNote = '正在从体测平台自动获取成绩…';
     });
     String? note;
     try {
-      final stuNum = await resolveTiceStuNum(ref);
-      if (stuNum.isEmpty) {
+      final reading = await AppKernel.instance.zcTiceReading(account, yearEnd);
+      if (!isCurrent()) return;
+      if (reading == null) {
         note = '未取得学号，请手动填写体测成绩';
       } else {
-        final result = await ref
-            .read(ticeRemoteDataSourceProvider)
-            .query(stuNum, yearEnd - 1);
-        final score = result.ok && result.years.isNotEmpty
-            ? result.years.last.totalScore
-            : null;
+        final score = reading.score;
         if (score == null) {
-          note = '自动获取未命中（${result.message}），请手动填写或勾选免测';
+          note = '自动获取未命中（${reading.message}），请手动填写或勾选免测';
         } else if (_ticeTouched) {
           note = '检测到体测成绩 ${zcFmt(score)} 分（已手动填写，未覆盖）';
         } else if (_manual.tMian) {
           note = '检测到体测成绩 ${zcFmt(score)} 分（当前勾选免测，可取消后自动填入）';
         } else {
-          _updateManual(
-            _manual.copyWith(tScore: score.clamp(0, 100).toDouble()),
-          );
-          note = '已自动获取 ${yearEnd - 1} 学年体测成绩 ${zcFmt(score)} 分 · 可手动修改';
+          final save = store.fillMeasuredTice(yearEnd, score);
+          if (save == null) {
+            note = '学年账本已标记免测，未回填体测成绩';
+          } else {
+            final previousScore = _manual.tScore;
+            setState(() => _manual = _manual.copyWith(tScore: score));
+            try {
+              await save;
+            } catch (_) {
+              if (isCurrent() && !_ticeTouched) {
+                setState(() => _manual = _manual.copyWith(tScore: previousScore));
+              }
+              rethrow;
+            }
+            if (!_ticeTouched && !_manual.tMian) {
+              note = '已自动获取 ${yearEnd - 1} 学年体测成绩 ${zcFmt(score)} 分 · 可手动修改';
+            }
+          }
         }
       }
     } on TiceRequestException catch (e) {
@@ -128,7 +146,7 @@ class _ZongceScreenState extends ConsumerState<ZongceScreen> {
     } catch (_) {
       note = '自动获取失败，请手动填写体测成绩';
     }
-    if (!mounted || yearEnd != _year) return; // 学年已切换则丢弃
+    if (!isCurrent()) return;
     setState(() {
       _ticeBusy = false;
       _ticeNote = note;
@@ -147,7 +165,7 @@ class _ZongceScreenState extends ConsumerState<ZongceScreen> {
   void _updateManual(ZcManual m) {
     setState(() => _manual = m);
     final store = _store;
-    if (store != null) {
+    if (store != null && _storeAccount == ref.read(currentAccountProvider)) {
       store.saveManual(_year, m).catchError((Object e) {
         debugPrint('[ZC] save manual failed: $e');
       });
@@ -322,7 +340,7 @@ class _ZongceScreenState extends ConsumerState<ZongceScreen> {
   /// 与页面算的年整整差一年。现在显式换算：传 `_year - 1`（= 学年开始年），
   /// 回来 `+ 1` 还原成结束年。
   ///
-  /// 范围 = 当前测评学年往前 [zcYearWindow] 个学年 **+ 当前学年那一对**
+  /// 范围由 [zcYearPickerRange] 统一计算，包含 **当前学年那一对**
   /// （`endYear: latestEnd + 1` 才放得下 `2026-2027`）—— 用户 2026-09-27：
   /// 「今年是 2026-2027 学年，……实际应该显示到 2027 的文本」。默认选中的仍是
   /// **上一学年**（9 月起评的是刚结束的那一学年，见 `zcDefaultYear`）。
@@ -332,7 +350,6 @@ class _ZongceScreenState extends ConsumerState<ZongceScreen> {
     final range = zcYearPickerRange(
       latestEnd: zcDefaultYear(DateTime.now()),
       yearEnd: _year,
-      window: zcYearWindow,
     );
     return SizedBox(
       width: double.infinity,

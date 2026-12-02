@@ -97,6 +97,19 @@ class CompetitionAwardRecord {
     this.note,
   });
 
+  factory CompetitionAwardRecord.fromCatalog(
+    CompetitionEntry entry,
+    AwardStandard standard, {
+    String currentTier = '',
+  }) => CompetitionAwardRecord(
+    id: 'draft',
+    competitionName: entry.name,
+    klass: entry.klass,
+    tierLabel: standard.recordTierFor(entry.klass, currentTier),
+    scope: AwardScope.national,
+    edition: entry.edition,
+  );
+
   /// 生效的团队人数：**只有团体赛才看人数**（个人赛恒为 1），越界一律回落 1。
   int get effectiveTeamSize => isTeam ? clampTeamSize(teamSize) : kMinTeamSize;
 

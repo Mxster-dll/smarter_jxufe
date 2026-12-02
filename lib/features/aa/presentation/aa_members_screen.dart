@@ -21,7 +21,6 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:uuid/uuid.dart';
 
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
@@ -30,8 +29,6 @@ import 'package:smarter_jxufe/features/aa/domain/aa_import.dart';
 import 'package:smarter_jxufe/features/aa/domain/aa_models.dart';
 import 'package:smarter_jxufe/features/aa/domain/aa_settlement.dart';
 import 'package:smarter_jxufe/features/aa/presentation/aa_member_sheet.dart';
-import 'package:smarter_jxufe/features/data_center/data/providers/data_center_providers.dart';
-import 'package:smarter_jxufe/features/data_center/domain/dzj_peer.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 
 class AaMembersScreen extends ConsumerStatefulWidget {
@@ -81,12 +78,12 @@ class _AaMembersScreenState extends ConsumerState<AaMembersScreen> {
               ),
               OutlinedButton(
                 key: const Key('aaAddSelf'),
-                onPressed: _busy == null ? () => _addSelf(ref, data) : null,
+                onPressed: _busy == null ? () => _addSelf(ref) : null,
                 child: const Text('添加我自己'),
               ),
               OutlinedButton(
                 key: const Key('aaImportRoommates'),
-                onPressed: _busy == null ? () => _importRoommates(ref, data) : null,
+                onPressed: _busy == null ? () => _importRoommates(ref) : null,
                 child: _busy == 'roommates'
                     ? const SizedBox(
                         width: 16,
@@ -100,7 +97,7 @@ class _AaMembersScreenState extends ConsumerState<AaMembersScreen> {
               if (data.members.any((m) => m.detail.isEmpty))
                 OutlinedButton(
                   key: const Key('aaBackfillMembers'),
-                  onPressed: _busy == null ? () => _backfill(ref, data) : null,
+                  onPressed: _busy == null ? () => _backfill(ref) : null,
                   child: _busy == 'backfill'
                       ? const SizedBox(
                           width: 16,
@@ -192,16 +189,12 @@ class _AaMembersScreenState extends ConsumerState<AaMembersScreen> {
   ) async {
     final draft = await showAaMemberEditor(context);
     if (draft == null) return;
-    final store = await ref.read(aaStoreProvider.future);
-    await store.saveMembers([
-      ...data.members,
-      AaMember(
-        id: const Uuid().v4(),
-        name: draft.name,
-        studentNo: draft.studentNo,
-        className: draft.className,
-      ),
-    ]);
+    final application = await ref.read(aaApplicationProvider.future);
+    await application.addMember(
+      name: draft.name,
+      studentNo: draft.studentNo,
+      className: draft.className,
+    );
     ref.invalidate(aaDataProvider);
   }
 
@@ -214,34 +207,16 @@ class _AaMembersScreenState extends ConsumerState<AaMembersScreen> {
   /// ⚠ 这里用 `State.context`（不接 `BuildContext` 参数）：`await` 之后的
   /// `if (!mounted)` 才与要用的 context 同源，否则 analyzer 判
   /// `use_build_context_synchronously`（跨 async gap 用了被守卫之外的 context）。
-  Future<void> _addSelf(WidgetRef ref, AaData data) async {
+  Future<void> _addSelf(WidgetRef ref) async {
     if (_busy != null) return;
     setState(() => _busy = 'self');
     try {
-      final me = await ref.read(aaSelfInfoProvider.future);
-      if (!mounted) return;
-      if (me.name.isEmpty) {
-        _toast(aaSelfNameMissingHint);
-        return;
-      }
-      final result = aaImportMembers(
-        existing: data.members,
-        people: [
-          AaImportPerson(
-            me.name,
-            studentNo: me.studentNo,
-            className: me.className,
-          ),
-        ],
+      final result = await ref.read(aaDirectoryApplicationProvider.future).then(
+        (application) => application.addSelf(),
       );
-      if (result.changed) {
-        final store = await ref.read(aaStoreProvider.future);
-        await store.saveMembers(result.members);
-        if (!mounted) return;
-        ref.invalidate(aaDataProvider);
-      }
       if (!mounted) return;
-      _toast(aaSelfImportMessage(name: me.name, added: result.changed));
+      if (result.import.changed) ref.invalidate(aaDataProvider);
+      _toast(result.summary);
     } finally {
       if (mounted) setState(() => _busy = null);
     }
@@ -258,35 +233,16 @@ class _AaMembersScreenState extends ConsumerState<AaMembersScreen> {
   ///
   /// 五轮起学号 / 班级一起带进账本（[AaImportPerson.fromPeer]）：数据中心名单本来
   /// 就有这两列，导入时丢掉等于白查一次。
-  Future<void> _importRoommates(WidgetRef ref, AaData data) async {
+  Future<void> _importRoommates(WidgetRef ref) async {
     if (_busy != null) return;
     setState(() => _busy = 'roommates');
     try {
-      final peers = await ref.read(
-        dzjPeersProvider(aaRoommateDimension).future,
-      );
-      // 自己的姓名 / 学号 / 班级是本地读，几乎瞬时 —— 放网络之后，网络失败就不必读。
-      final me = await ref.read(aaSelfInfoProvider.future);
+      final result = await ref
+          .read(aaDirectoryApplicationProvider.future)
+          .then((application) => application.importRoommates());
       if (!mounted) return;
-      if (peers.isEmpty) {
-        _toast('没有取到${aaRoommateDimension.label}名单');
-        return;
-      }
-      final imported = aaImportRoommates(
-        existing: data.members,
-        selfName: me.name,
-        selfStudentNo: me.studentNo,
-        selfClassName: me.className,
-        roommates: [for (final p in peers) AaImportPerson.fromPeer(p)],
-      );
-      if (imported.changed) {
-        final store = await ref.read(aaStoreProvider.future);
-        await store.saveMembers(imported.members);
-        if (!mounted) return;
-        ref.invalidate(aaDataProvider);
-      }
-      if (!mounted) return;
-      _toast(imported.summary);
+      if (result.result?.changed ?? false) ref.invalidate(aaDataProvider);
+      _toast(result.summary);
     } catch (e) {
       if (!mounted) return;
       _toast('读取名单失败：${friendlyErrorText(e)}');
@@ -300,46 +256,15 @@ class _AaMembersScreenState extends ConsumerState<AaMembersScreen> {
   /// 名单来源 = 舍友维度（学号）+ **同班同学**维度（班级）+ 我自己（学籍缓存）：
   /// 舍友名单只有「学号 / 校区」，班级在同班名单里 —— 两个维度合并才把两个字段都凑齐。
   /// 只在有人缺标识时出现（见按钮行的条件），补完自动消失。
-  Future<void> _backfill(WidgetRef ref, AaData data) async {
+  Future<void> _backfill(WidgetRef ref) async {
     if (_busy != null) return;
     setState(() => _busy = 'backfill');
     try {
-      final roommates = await ref.read(
-        dzjPeersProvider(aaRoommateDimension).future,
-      );
-      // 班级来自「同班同学」维度（[aaClassDimension]，只读不落库）；
-      // 这一维失败不该让整件事失败。
-      var classmates = const <DzjPeer>[];
-      try {
-        classmates = await ref.read(
-          dzjPeersProvider(aaClassDimension).future,
-        );
-      } catch (_) {}
-      final me = await ref.read(aaSelfInfoProvider.future);
+      final result = await ref
+          .read(aaDirectoryApplicationProvider.future)
+          .then((application) => application.backfill());
       if (!mounted) return;
-
-      final people = <AaImportPerson>[
-        for (final p in roommates) AaImportPerson.fromPeer(p),
-        for (final p in classmates) AaImportPerson.fromPeer(p),
-        if (me.name.isNotEmpty)
-          AaImportPerson(
-            me.name,
-            studentNo: me.studentNo,
-            className: me.className,
-          ),
-      ];
-      if (people.isEmpty) {
-        _toast('没有取到可用于补全的名单');
-        return;
-      }
-      final result = aaBackfillMembers(existing: data.members, people: people);
-      if (result.changed) {
-        final store = await ref.read(aaStoreProvider.future);
-        await store.saveMembers(result.members);
-        if (!mounted) return;
-        ref.invalidate(aaDataProvider);
-      }
-      if (!mounted) return;
+      if (result.changed) ref.invalidate(aaDataProvider);
       _toast(result.summary);
     } catch (e) {
       if (!mounted) return;
@@ -365,18 +290,13 @@ class _AaMembersScreenState extends ConsumerState<AaMembersScreen> {
       title: '编辑成员',
     );
     if (draft == null) return;
-    final store = await ref.read(aaStoreProvider.future);
-    await store.saveMembers([
-      for (final x in data.members)
-        if (x.id == m.id)
-          x.copyWith(
-            name: draft.name,
-            studentNo: draft.studentNo,
-            className: draft.className,
-          )
-        else
-          x,
-    ]);
+    final application = await ref.read(aaApplicationProvider.future);
+    await application.updateMember(
+      id: m.id,
+      name: draft.name,
+      studentNo: draft.studentNo,
+      className: draft.className,
+    );
     ref.invalidate(aaDataProvider);
   }
 
@@ -441,25 +361,8 @@ class _AaMembersScreenState extends ConsumerState<AaMembersScreen> {
     );
     if (ok != true) return;
 
-    final store = await ref.read(aaStoreProvider.future);
-    await store.saveMembers([
-      for (final x in data.members)
-        if (x.id != m.id) x,
-    ]);
-    if (joined.isNotEmpty) {
-      await store.saveExpenses([
-        for (final e in data.expenses)
-          if (e.participantIds.contains(m.id))
-            e.copyWith(
-              participantIds: [
-                for (final id in e.participantIds)
-                  if (id != m.id) id,
-              ],
-            )
-          else
-            e,
-      ]);
-    }
+    final application = await ref.read(aaApplicationProvider.future);
+    await application.deleteMember(m.id);
     ref.invalidate(aaDataProvider);
   }
 }

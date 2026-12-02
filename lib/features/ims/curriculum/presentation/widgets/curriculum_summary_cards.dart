@@ -53,7 +53,7 @@ class CurriculumOverviewCards extends StatelessWidget {
       description: practice == null
           ? '实践环节表未取到（需要教务会话）'
           : '共 ${practice!.stages.length} 项 · '
-                '${_practiceBreakdown(practice!.stages)}',
+                '${_practiceBreakdown(practice!)}',
     );
 
     return LayoutBuilder(
@@ -84,18 +84,10 @@ class CurriculumOverviewCards extends StatelessWidget {
   }
 
   /// 「军训 2 · 科研创新实践 4 · …」（按首次出现顺序）。
-  static String _practiceBreakdown(List<PracticeStage> stages) {
-    final order = <String>[];
-    final credits = <String, double>{};
-    for (final stage in stages) {
-      final key = stage.category.trim().isEmpty ? '未分类' : stage.category.trim();
-      if (!credits.containsKey(key)) order.add(key);
-      credits[key] = (credits[key] ?? 0) + stage.credit;
-    }
-    return [
-      for (final key in order) '$key ${crCreditText(credits[key]!)}',
-    ].join(' · ');
-  }
+  static String _practiceBreakdown(PracticeCurriculum practice) => [
+    for (final entry in practice.categoryCredits.entries)
+      '${entry.key} ${crCreditText(entry.value)}',
+  ].join(' · ');
 }
 
 /// 各大类学分占比：一条 [FluentShareBar] + 与条上深浅一一对应的图例。

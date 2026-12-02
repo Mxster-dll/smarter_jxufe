@@ -3,7 +3,6 @@ import 'package:dartz/dartz.dart';
 import 'package:smarter_jxufe/core/errors/failures.dart';
 import 'package:smarter_jxufe/core/exception/sync_failure.dart';
 import 'package:smarter_jxufe/features/ims/auth/data/ims_auth_repository.dart';
-import 'package:smarter_jxufe/features/ims/student_info/data/anti_corruption/student_info_mapper.dart';
 import 'package:smarter_jxufe/features/ims/student_info/data/anti_corruption/student_info_xml_parser.dart';
 import 'package:smarter_jxufe/features/ims/student_info/data/datasources/student_info_local_datasource.dart';
 import 'package:smarter_jxufe/features/ims/student_info/data/datasources/student_info_remote_datasource.dart';
@@ -13,19 +12,16 @@ class StudentInfoRepository {
   final StudentInfoLocalDataSource _localDataSource;
   final StudentInfoRemoteDataSource _remoteDataSource;
   final StudentInfoXmlParser _xmlParser;
-  final StudentInfoMapper _mapper;
   final ImsAuthRepository _imsAuthRepo;
 
   StudentInfoRepository({
     required StudentInfoLocalDataSource localDataSource,
     required StudentInfoRemoteDataSource remoteDataSource,
     required StudentInfoXmlParser xmlParser,
-    required StudentInfoMapper mapper,
     required ImsAuthRepository imsAuthRepo,
   }) : _localDataSource = localDataSource,
        _remoteDataSource = remoteDataSource,
        _xmlParser = xmlParser,
-       _mapper = mapper,
        _imsAuthRepo = imsAuthRepo;
 
   /// 获取缓存的用户信息，无缓存时返回 null。
@@ -59,8 +55,7 @@ class StudentInfoRepository {
         final xml = await _remoteDataSource.fetchStudentInfoXml(
           jsessionId: jsessionId,
         );
-        final parsed = _xmlParser.parse(xml);
-        final info = _mapper.fromParsed(parsed);
+        final info = _xmlParser.parse(xml);
         await _localDataSource.saveStudentInfo(info);
         return Right(info);
       } catch (e) {

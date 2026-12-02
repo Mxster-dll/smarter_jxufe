@@ -11,18 +11,13 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/features/ai/tools/ai_tool.dart';
-import 'package:smarter_jxufe/features/college/data/providers/college_repository_provider.dart';
-import 'package:smarter_jxufe/features/college/domain/college.dart';
-import 'package:smarter_jxufe/features/ims/curriculum/data/providers/curriculum_repository_provider.dart';
+import 'package:smarter_jxufe/features/ims/curriculum/data/providers/my_curriculum_provider.dart';
 import 'package:smarter_jxufe/features/ims/curriculum/domain/curriculum.dart';
 // ⚠ 毕业学分现在只经 `graduationCreditReportProvider`（要求 + 已修进度一套算完）。
 // 它内部的 `graduationRequirementsProvider` 定义在**页面文件**里（不在
 // data/providers/），这是既成事实；别为了「层次好看」把要求表再复制一份过来。
 import 'package:smarter_jxufe/features/ims/graduation_requirements/data/providers/credit_progress_provider.dart'
     show GraduationCreditReport, graduationCreditReportProvider;
-import 'package:smarter_jxufe/features/ims/student_info/data/providers/student_info_repository_provider.dart';
-import 'package:smarter_jxufe/features/major/data/providers/major_repository_provider.dart';
-import 'package:smarter_jxufe/features/major/domain/major.dart';
 
 /// 本专业培养方案全文（拿不到就是 null）。
 ///
@@ -30,48 +25,8 @@ import 'package:smarter_jxufe/features/major/domain/major.dart';
 /// **完整课程表**，才能回答「培养方案里有哪些课」「每个类别多少学分」。
 final aiCurriculumProvider = FutureProvider<Curriculum?>((ref) async {
   try {
-    final studentInfoRepo = await ref.watch(
-      studentInfoRepositoryProvider.future,
-    );
-    final si = studentInfoRepo.getCachedStudentInfo().fold(
-      (_) => null,
-      (i) => i,
-    );
-    if (si == null) return null;
-    final year = int.tryParse(si.enrollYear);
-    if (year == null) return null;
-
-    final collegeRepo = await ref.watch(collegeRepositoryProvider.future);
-    final colleges = (await collegeRepo.getAllCollege()).fold(
-      (_) => const <College>[],
-      (list) => list,
-    );
-    College? college;
-    for (final c in colleges) {
-      if (c.name == si.college) {
-        college = c;
-        break;
-      }
-    }
-    if (college == null) return null;
-
-    final majorRepo = await ref.watch(majorRepositoryProvider.future);
-    final majors = (await majorRepo.getAllMajorIn(
-      college,
-      year: year,
-    )).fold((_) => const <Major>[], (list) => list);
-    Major? major;
-    for (final m in majors) {
-      if (m.name == si.major) {
-        major = m;
-        break;
-      }
-    }
-    if (major == null) return null;
-
-    final repo = await ref.watch(curriculumRepositoryProvider.future);
-    final result = await repo.getCurriculumIn(year, college, major);
-    return result.fold((_) => null, (c) => c);
+    final result = await loadMyCurriculum(ref);
+    return result?.fold((_) => null, (c) => c);
   } catch (_) {
     return null;
   }

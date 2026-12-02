@@ -123,6 +123,18 @@ class PracticeCurriculum {
   double get totalCredits =>
       stages.fold<double>(0, (sum, s) => sum + s.credit);
 
+  /// 学分按环节类别汇总，保留类别在方案中的首次出现顺序。
+  Map<String, double> get categoryCredits {
+    final credits = <String, double>{};
+    for (final stage in stages) {
+      final category = stage.category.trim();
+      final label = category.isEmpty ? '未分类' : category;
+      credits.update(label, (sum) => sum + stage.credit,
+          ifAbsent: () => stage.credit);
+    }
+    return credits;
+  }
+
   /// 表里出现的全部环节代码（用于「实践类课程不计入加权」的判定）。
   Set<String> get codes => {
     for (final s in stages)

@@ -27,9 +27,11 @@ class CollegeRepository {
 
   Future<Either<Failure, List<College>>> getAllCollege({
     bool forceRefresh = false,
+    bool cacheOnly = false,
   }) async {
     try {
       final cacheColleges = _localDataSource.getAllCollege();
+      if (cacheOnly) return Right(cacheColleges);
 
       final needRefresh = forceRefresh || cacheColleges.isEmpty;
       if (!needRefresh) return Right(cacheColleges);

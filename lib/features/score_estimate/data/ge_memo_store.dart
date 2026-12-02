@@ -19,6 +19,9 @@ class GeMemoStore {
   /// 根目录（通常是应用私有目录下的 `ge_memos/`）。
   final Directory directory;
 
+  static bool _isFileName(String name) =>
+      RegExp(r'^[A-Za-z0-9_-]+[.][A-Za-z0-9]+$').hasMatch(name);
+
   /// 某账号某课程的图片目录（不保证存在）。
   Directory courseDir(String account, String courseId) => Directory(
     p.join(
@@ -34,9 +37,10 @@ class GeMemoStore {
 
   /// 文件存在时返回绝对路径，否则 null（→ 界面回退占位图）。
   String? resolve(String account, String courseId, String fileName) {
-    if (fileName.isEmpty) return null;
+    if (!_isFileName(fileName)) return null;
     final file = File(pathOf(account, courseId, fileName));
-    return file.existsSync() ? file.path : null;
+    return FileSystemEntity.typeSync(file.path, followLinks: false) ==
+        FileSystemEntityType.file ? file.absolute.path : null;
   }
 
   /// 落盘一张图片，返回文件名。
@@ -55,6 +59,7 @@ class GeMemoStore {
     final name = (fileName == null || fileName.isEmpty)
         ? '${const Uuid().v4()}.${geMemoNormalizeExt('x.$ext')}'
         : fileName;
+    if (!_isFileName(name)) throw ArgumentError.value(name, 'fileName');
     await File(p.join(dir.path, name)).writeAsBytes(bytes, flush: true);
     return name;
   }
@@ -65,7 +70,7 @@ class GeMemoStore {
     required String courseId,
     required String fileName,
   }) async {
-    if (fileName.isEmpty) return;
+    if (!_isFileName(fileName)) return;
     await _deleteQuietly(File(pathOf(account, courseId, fileName)));
   }
 
@@ -73,9 +78,40 @@ class GeMemoStore {
   Future<void> removeAllOfCourse(String account, String courseId) async {
     final dir = courseDir(account, courseId);
     if (!dir.existsSync()) return;
-    for (final entity in dir.listSync()) {
+    for (final entity in dir.listSync(followLinks: false)) {
       if (entity is File) await _deleteQuietly(entity);
     }
+  }
+
+  /// Preserve old GUI images while moving both frontends to the data directory.
+  /// Only the old store's account/course/file layout is copied; originals stay put.
+  Future<void> copyLegacyFrom(Directory legacy) async {
+    if (p.equals(p.absolute(legacy.path), p.absolute(directory.path)) ||
+        !await legacy.exists()) {
+      return;
+    }
+    final marker = File(p.join(directory.path, '.legacy-copied'));
+    if (await marker.exists()) return;
+    await for (final account in legacy.list(followLinks: false)) {
+      final accountName = p.basename(account.path);
+      if (account is! Directory || accountName != geMemoSafeSegment(accountName)) continue;
+      await for (final course in account.list(followLinks: false)) {
+        final courseId = p.basename(course.path);
+        if (course is! Directory || courseId != geMemoSafeSegment(courseId)) continue;
+        await for (final image in course.list(followLinks: false)) {
+          final name = p.basename(image.path);
+          if (image is! File || !_isFileName(name)) continue;
+          final target = File(pathOf(accountName, courseId, name));
+          if (await FileSystemEntity.type(target.path, followLinks: false) !=
+              FileSystemEntityType.notFound) {
+            continue;
+          }
+          await target.parent.create(recursive: true);
+          await image.copy(target.path);
+        }
+      }
+    }
+    await marker.create(recursive: true);
   }
 
   /// 删除该账号的全部备忘录图片（删除账号时调用）。

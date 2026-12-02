@@ -106,17 +106,20 @@ ClassroomInfo? classroomInfoNamed(
     return remembered;
   }
 
-  // ② 全等。
-  for (final room in rooms) {
-    if (room.matchKey == key) return room;
+  ClassroomInfo? unique(Iterable<ClassroomInfo> matches) {
+    final first = matches.firstOrNull;
+    if (first == null) return null;
+    return matches.every((room) => room.code == first.code) ? first : null;
   }
-  // ③ 互相包含。
-  for (final room in rooms) {
+
+  // ② 全等。遇同名异码就停止，不能用包含关系绕过歧义。
+  final exact = rooms.where((room) => room.matchKey == key);
+  if (exact.isNotEmpty) return unique(exact);
+  // ③ 互相包含，但仍必须唯一。
+  return unique(rooms.where((room) {
     final other = room.matchKey;
-    if (other.isEmpty) continue;
-    if (other.contains(key) || key.contains(other)) return room;
-  }
-  return null;
+    return other.isNotEmpty && (other.contains(key) || key.contains(other));
+  }));
 }
 
 /// 教务教室下拉的一项 → [ClassroomInfo]（名称为空时返回 `null`）。
@@ -136,17 +139,32 @@ ClassroomInfo? parseClassroomInfo(PublicQueryOption option) {
   );
 }
 
-/// 教务教室下拉 → 教室清单（**保序、去重**，名称相同的只留第一条）。
-List<ClassroomInfo> parseClassroomInfos(Iterable<PublicQueryOption> options) {
+/// 教务教室下拉 → 教室清单。默认保序、按名称去重；需要判断是否同名异码时保留所有条目。
+List<ClassroomInfo> parseClassroomInfos(
+  Iterable<PublicQueryOption> options, {
+  bool deduplicateNames = true,
+}) {
   final seen = <String>{};
   final result = <ClassroomInfo>[];
   for (final o in options) {
     final info = parseClassroomInfo(o);
     if (info == null) continue;
-    if (!seen.add(info.matchKey)) continue;
+    if (deduplicateNames && !seen.add(info.matchKey)) continue;
     result.add(info);
   }
   return result;
+}
+
+/// 选教室目录只按显示名称和类型作包含匹配，不匹配内部代码。
+List<ClassroomInfo> filterClassroomDirectory(List<ClassroomInfo> rooms, String query) {
+  final key = normalizePublicQueryName(query);
+  if (key.isEmpty) return rooms;
+  return [
+    for (final room in rooms)
+      if (normalizePublicQueryName(room.name).contains(key) ||
+          normalizePublicQueryName(room.kind).contains(key))
+        room,
+  ];
 }
 
 /// 课表报表 + 教室清单 → 每间教室的占用。
@@ -155,12 +173,12 @@ List<ClassroomInfo> parseClassroomInfos(Iterable<PublicQueryOption> options) {
 /// - [rooms]：教室下拉清单结果；**在报表里没出现的教室按「整学期空闲」补进来**
 ///   （教务报表只列有排课的教室，从没排过课的教室只能靠清单补）。
 ///
-/// ⚠ 选了**单个楼房**时不要把整校区的清单灌进来（清单接口的 `lf_m` 不生效，
-/// 它给的是全校区教室），否则会把别的楼的教室算成「空闲」。此时传 `rooms: const []`，
-/// 只用报表里那份（该楼有排课的教室）——界面里已写明这条限制。
+/// 单楼房查询设 [includeDirectoryOnly] 为 false：目录只补身份，不能把其他楼
+/// 的教室加入结果。归一名对应多个目录码时，不猜选其中一个。
 List<ClassroomOccupancy> classroomOccupanciesOf({
   required List<PublicTimetable> timetables,
   Iterable<ClassroomInfo> rooms = const [],
+  bool includeDirectoryOnly = true,
 }) {
   final slotsByKey = <String, List<ScheduleSlot>>{};
   final nameByKey = <String, String>{};
@@ -179,12 +197,20 @@ List<ClassroomOccupancy> classroomOccupanciesOf({
     if (kind.isNotEmpty) kindByKey[key] = kind;
   }
 
+  final roomsByKey = <String, Map<String, ClassroomInfo>>{};
+  for (final room in rooms) {
+    if (room.matchKey.isEmpty || room.code.trim().isEmpty) continue;
+    roomsByKey.putIfAbsent(room.matchKey, () => {}).putIfAbsent(room.code, () => room);
+  }
   final result = <ClassroomOccupancy>[];
   final used = <String>{};
-  for (final info in rooms) {
+  for (final MapEntry(key: key, value: matches) in roomsByKey.entries) {
+    if (matches.length != 1 || (!includeDirectoryOnly && !slotsByKey.containsKey(key))) {
+      continue;
+    }
+    final info = matches.values.single;
     if (!isPhysicalClassroom(info)) continue;
-    final key = info.matchKey;
-    if (key.isEmpty || !used.add(key)) continue;
+    used.add(key);
     final reportKind = kindByKey[key] ?? '';
     result.add(
       ClassroomOccupancy(
@@ -221,6 +247,49 @@ List<ClassroomOccupancy> classroomOccupanciesOf({
     return a.name.compareTo(b.name);
   });
   return result;
+}
+
+/// 将单间教室的报表对齐到已选教室的身份，保留目录提供的码和容量。
+///
+/// 报表没有教室码，只接受归一名全等或用户登记的别名；含有其他教室的
+/// 报表不能靠顺序或名称包含关系猜测。真正的空报表才等于整学期无排课；
+/// 报表有内容却无法确认该教室时返回 null，避免误报空闲。
+ClassroomOccupancy? classroomOccupancyForRoom({
+  required List<PublicTimetable> timetables,
+  required ClassroomInfo room,
+  ClassroomAliasTable aliases = const ClassroomAliasTable.empty(),
+}) {
+  if (timetables.isEmpty) return ClassroomOccupancy(classroom: room);
+
+  var matched = false;
+  var building = '';
+  var kind = room.kind;
+  final slots = <ScheduleSlot>[];
+  for (final table in timetables) {
+    final key = normalizePublicQueryName(table.owner);
+    if (key.isEmpty) continue;
+    final remembered = aliases.resolve(key);
+    if (remembered != null ? remembered != room : key != room.matchKey) {
+      continue;
+    }
+    matched = true;
+    final reportBuilding = table.fieldOf('楼房');
+    final reportKind = table.fieldOf('教室类型');
+    if (reportBuilding.isNotEmpty) building = reportBuilding;
+    if (reportKind.isNotEmpty) kind = reportKind;
+    slots.addAll(slotsOfTimetables([table]));
+  }
+  if (!matched) return null;
+  return ClassroomOccupancy(
+    classroom: ClassroomInfo(
+      code: room.code,
+      name: room.name,
+      kind: kind,
+      capacity: room.capacity,
+    ),
+    building: building,
+    slots: slots,
+  );
 }
 
 /// 该批教室涉及的教学周数（取所有占用槽的最大 `endWeek`）。

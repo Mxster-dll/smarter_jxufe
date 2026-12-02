@@ -383,7 +383,10 @@ class TsgxsApiRemoteDataSource {
         referer: 'http://tsgxs.jxufe.cn/Web/Chapter/Index/$chapterId',
       );
     } on TsgxsAccessDeniedException {
-      return const TsgxsExamPage(message: '答题尚未开放:需先学完本章全部线索(上一章未通过也会锁定本章)');
+      return const TsgxsExamPage(
+        blocked: true,
+        message: '答题尚未开放:需先学完本章全部线索(上一章未通过也会锁定本章)',
+      );
     } on TsgxsChapterPassedException {
       // 最后一章已通过 → 平台跳成绩页(没有「下一章」链接可给)。
       return const TsgxsExamPage(passed: true, message: '已通过本章节考试');

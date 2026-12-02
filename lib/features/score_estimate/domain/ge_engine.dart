@@ -175,6 +175,26 @@ GeGoalNeed geRequiredFinal(GeCalc calc, double goal) {
 (double, double) geTotalRange(GeCalc calc) =>
     (calc.dailyContrib, calc.dailyContrib + 100 * calc.finalWeight);
 
+/// 成绩现状：期末已填时显示实际估算，否则显示期末 0~100 时的区间。
+({
+  double? total,
+  double? finalContribution,
+  (double, double) totalRange,
+  (double, double) finalContributionRange,
+  double? pointsToPass,
+}) geEstimateSnapshot(GeCalc calc, double? finalScore) {
+  final total = geTotalWithFinal(calc, finalScore);
+  return (
+    total: total,
+    finalContribution: finalScore == null
+        ? null
+        : calc.finalContrib(finalScore.clamp(0.0, 100.0)),
+    totalRange: geTotalRange(calc),
+    finalContributionRange: (0.0, calc.finalContrib(100)),
+    pointsToPass: total == null ? null : (60 - total).clamp(0.0, 60.0),
+  );
+}
+
 // ─────────────────────── 学分加权平均（对齐成绩页口径） ───────────────────────
 
 /// 加权平均的一个参与项：一门「分数已确定」的课程。

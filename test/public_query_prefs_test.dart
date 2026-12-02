@@ -20,7 +20,7 @@ const _building = PublicQueryBuilding(
 
 void main() {
   group('PublicQueryBuilding', () {
-    test('label 三段拼接（校区缺失时只给楼名）', () {
+    test('label 优先展示名称，缺名称时展示代码', () {
       expect(_building.label, '麦庐园校区 · 白云楼');
       expect(
         const PublicQueryBuilding(
@@ -29,7 +29,7 @@ void main() {
           buildingCode: '35',
           buildingName: '白云楼',
         ).label,
-        '白云楼',
+        '3 · 白云楼',
       );
     });
 

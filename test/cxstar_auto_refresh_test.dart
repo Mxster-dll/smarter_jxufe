@@ -52,6 +52,16 @@ class _CountingRemoteDataSource extends CxstarRemoteDataSource {
   @override
   Future<String> ipLogin() async => 'fake-token';
 
+  Future<CxstarOverview> overview() async {
+    final token = await ipLogin();
+    return CxstarOverview(
+      user: await fetchUser(token),
+      summary: await fetchSummary(token),
+      records: await fetchRecords(token),
+      source: CxstarSessionSource.ipShared,
+    );
+  }
+
   @override
   Future<CxstarUser> fetchUser(String token) async {
     userCalls++;
@@ -239,9 +249,12 @@ void main() {
 
     Widget app(Widget home) => ProviderScope(
       overrides: [
-        // 不配账号、不配手工令牌 → 走 IP 免密兜底，省掉 Hive 与 CAS 依赖。
+        // 用共享内核返回的模型替代真实 Hive 与 CAS，专测页面刷新行为。
         currentAccountProvider.overrideWith((ref) => ''),
-        cxstarPersonalTokenProvider.overrideWith((ref) async => null),
+        cxstarOverviewProvider.overrideWith((ref) => remote.overview()),
+        cxstarReaderContextProvider.overrideWith((ref) async {
+          throw const CxstarApiException('测试账号未配置个人会话');
+        }),
         cxstarRemoteDataSourceProvider.overrideWithValue(remote),
         // ⚠ 闸门实例必须在 app() 之外创建：ProviderScope 重建时若换成新实例，
         // 节流窗口会被清空，测的就不是真实行为了。
@@ -402,7 +415,10 @@ void main() {
     Widget app(Widget home) => ProviderScope(
       overrides: [
         currentAccountProvider.overrideWith((ref) => ''),
-        cxstarPersonalTokenProvider.overrideWith((ref) async => null),
+        cxstarOverviewProvider.overrideWith((ref) => remote.overview()),
+        cxstarReaderContextProvider.overrideWith((ref) async {
+          throw const CxstarApiException('测试账号未配置个人会话');
+        }),
         cxstarRemoteDataSourceProvider.overrideWithValue(remote),
       ],
       child: MaterialApp(
@@ -493,7 +509,7 @@ void main() {
     Widget app(Widget home) => ProviderScope(
       overrides: [
         currentAccountProvider.overrideWith((ref) => ''),
-        cxstarPersonalTokenProvider.overrideWith((ref) async => null),
+        cxstarOverviewProvider.overrideWith((ref) => remote.overview()),
         cxstarRemoteDataSourceProvider.overrideWithValue(remote),
         // 逐书报告与阅读器同用个人会话（公用账号是全校聚合，不给逐书口径）。
         cxstarReaderContextProvider.overrideWith(
@@ -635,7 +651,7 @@ void main() {
         ProviderScope(
           overrides: [
             currentAccountProvider.overrideWith((ref) => ''),
-            cxstarPersonalTokenProvider.overrideWith((ref) async => null),
+            cxstarOverviewProvider.overrideWith((ref) => remote.overview()),
             cxstarRemoteDataSourceProvider.overrideWithValue(remote),
             cxstarReaderContextProvider.overrideWith(
               (ref) async => const CxstarReaderContext(token: 't', pinst: 'p'),

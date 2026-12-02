@@ -47,12 +47,14 @@ SelectedCourse _course(
   String code, {
   String itemCode = '',
   String classCode = '',
+  String status = '选中',
 }) => SelectedCourse(
   name: name,
   cells: const [],
   courseCode: code,
   itemCode: itemCode,
   classCode: classCode,
+  status: status,
 );
 
 SelectionResult _result(List<SelectedCourse> courses) =>
@@ -131,24 +133,28 @@ void main() {
   });
 
   group('选课对账（verifySubmission）', () {
-    final a = _course('会计学', '0509011', itemCode: '0509011-001');
+    final a = _course(
+      '会计学', '0509011', itemCode: '0509011-001', classCode: '0509011-001',
+    );
 
     test('结果里有这门课 → 一致', () {
       final check = verifySubmission(
         after: _result([a]),
         courseCode: '0509011',
         courseName: '会计学',
+        classCode: '0509011-001',
       );
       expect(check.verdict, SelectionSubmitVerdict.confirmed);
       expect(check.ok, isTrue);
       expect(check.message, contains('已选上《会计学》'));
     });
 
-    test('教务回成功但结果里没有 → 报警（假成功）', () {
+    test('同一课程的另一教学班不能当作选课成功', () {
       final check = verifySubmission(
-        after: _result(const []),
+        after: _result([_course('会计学', '0509011', classCode: '0509011-002')]),
         courseCode: '0509011',
         courseName: '会计学',
+        classCode: '0509011-001',
       );
       expect(check.verdict, SelectionSubmitVerdict.missing);
       expect(check.alarming, isTrue);
@@ -161,8 +167,25 @@ void main() {
           after: _result([a]),
           courseCode: '',
           courseName: '会计学',
+          classCode: '0509011-001',
         ).verdict,
         SelectionSubmitVerdict.unverifiable,
+      );
+    });
+
+    test('班号缺失不可核验，已退选行不算成功', () {
+      expect(
+        verifySubmission(
+          after: _result([a]), courseCode: '0509011', courseName: '会计学', classCode: '',
+        ).verdict,
+        SelectionSubmitVerdict.unverifiable,
+      );
+      expect(
+        verifySubmission(
+          after: _result([_course('会计学', '0509011', classCode: '0509011-001', status: '已退选')]),
+          courseCode: '0509011', courseName: '会计学', classCode: '0509011-001',
+        ).verdict,
+        SelectionSubmitVerdict.missing,
       );
     });
   });
@@ -294,24 +317,22 @@ void main() {
       expect(code, contains('_itemCodeFromLastCell'));
     });
 
-    test('写操作门面：两条写入路径都必须对账', () {
-      final code = _code(
+    test('GUI 委托共用选退课用例，写后对账留在用例层', () {
+      final gui = _code(
         'lib/features/ims/course_selection/data/providers/course_selection_providers.dart',
       );
-      expect(code, contains('cancelChecked'));
-      expect(code, contains('verifyCancellation('));
-      expect(code, contains('submitAndVerify'));
-      expect(code, contains('verifySubmission('));
-      expect(
-        code,
-        contains('final after = await repository.fetchResult();'),
-        reason: '对账必须基于**重新拉取**的结果，不能拿旧列表自己比自己',
+      expect(gui, contains('application.cancelChecked('));
+      expect(gui, contains('application.prepareCancel('));
+      expect(gui, contains('_invalidateAfterWrite();'));
+      expect(gui, isNot(contains('verifyCancellation(')));
+      expect(gui, contains('submitAndVerify'));
+      expect(gui, contains('application.submitChecked('));
+      expect(gui, isNot(contains('verifySubmission(')));
+      final shared = _code(
+        'lib/features/ims/course_selection/data/course_selection_application.dart',
       );
-      expect(
-        code,
-        contains('_readFreshResult'),
-        reason: '写前也要重读一次（防在过期列表上操作）',
-      );
+      expect(shared, contains('verifySubmission('));
+      expect(shared, contains('verifyCancellation('));
     });
 
     test('选课确认弹窗同样有核对闸门', () {

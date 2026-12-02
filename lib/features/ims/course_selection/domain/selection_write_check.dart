@@ -149,10 +149,15 @@ enum SelectionSubmitVerdict {
 
 /// 选课对账结果。
 class SelectionSubmitCheck {
-  const SelectionSubmitCheck({required this.verdict, this.courseName = ''});
+  const SelectionSubmitCheck({
+    required this.verdict,
+    this.courseName = '',
+    this.classCode = '',
+  });
 
   final SelectionSubmitVerdict verdict;
   final String courseName;
+  final String classCode;
 
   bool get ok => verdict == SelectionSubmitVerdict.confirmed;
 
@@ -160,9 +165,10 @@ class SelectionSubmitCheck {
   bool get alarming => verdict == SelectionSubmitVerdict.missing;
 
   String get message => switch (verdict) {
-    SelectionSubmitVerdict.confirmed => '已选上《$courseName》，教务结果已核对一致',
+    SelectionSubmitVerdict.confirmed =>
+      '已选上《$courseName》· 教学班 $classCode，教务结果已核对一致',
     SelectionSubmitVerdict.missing =>
-      '教务回了成功，但选课结果里没有《$courseName》——请到教务确认是否真的选上',
+      '选课结果里没有《$courseName》· 教学班 $classCode——请到教务确认是否真的选上',
     SelectionSubmitVerdict.unverifiable => '选课请求已提交，但无法核对结果',
   };
 }
@@ -427,12 +433,14 @@ class SelectionCancelPreparation {
     required this.fresh,
     required this.message,
     this.readFailed = false,
+    this.termLabel = '',
   });
 
   /// 写前核对（[readFailed] 时为 null）。
   final SelectionFreshTargetCheck? fresh;
   final String message;
   final bool readFailed;
+  final String termLabel;
 
   bool get ok => fresh?.ok ?? false;
 
@@ -532,19 +540,27 @@ SelectionSubmitCheck verifySubmission({
   required SelectionResult after,
   required String courseCode,
   required String courseName,
+  required String classCode,
 }) {
   final code = courseCode.trim();
-  if (code.isEmpty) {
+  final targetClass = classCode.trim();
+  if (code.isEmpty || targetClass.isEmpty) {
     return SelectionSubmitCheck(
       verdict: SelectionSubmitVerdict.unverifiable,
       courseName: courseName,
+      classCode: targetClass,
     );
   }
-  final present = after.courses.any((c) => c.courseCode.trim() == code);
+  final present = after.courses.any(
+    (c) => !c.dropped &&
+        c.courseCode.trim() == code &&
+        c.classCode.trim() == targetClass,
+  );
   return SelectionSubmitCheck(
     verdict: present
         ? SelectionSubmitVerdict.confirmed
         : SelectionSubmitVerdict.missing,
     courseName: courseName,
+    classCode: targetClass,
   );
 }

@@ -14,7 +14,7 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_common.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_signs_screen.dart';
-import 'package:smarter_jxufe/features/chaoxing/presentation/widgets/sign_filters.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_query.dart';
 
 const _course = ChaoxingCourse(
   courseId: 'course-a', classId: 'class-a', cpi: 'example', name: '示例课程甲',

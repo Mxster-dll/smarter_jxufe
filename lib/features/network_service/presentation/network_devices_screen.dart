@@ -201,30 +201,7 @@ class _OnlineTile extends ConsumerWidget {
           ),
           TextButton(
             key: Key('netsvc_devices_offline_${session.sessionId}'),
-            onPressed: () async {
-              final ok = await networkConfirm(
-                context,
-                title: '强制下线',
-                message:
-                    '确定要断开 ${session.ip}（${session.terminalLabel}）吗？\n'
-                    '该设备会立刻掉线，需要重新认证才能上网。',
-                confirmText: '强制下线',
-                danger: true,
-              );
-              if (!ok || !context.mounted) return;
-              await runNetworkAction(
-                context,
-                ref,
-                action: (guid) =>
-                    networkSourceOf(ref).forceOffline(guid, session.sessionId),
-                successFallback: '已强制下线',
-                invalidate: () {
-                  ref.invalidate(networkOnlineSessionsProvider);
-                  ref.invalidate(networkDevicesProvider);
-                  ref.invalidate(networkAccountProvider);
-                },
-              );
-            },
+            onPressed: () => confirmNetworkDisconnect(context, ref, session),
             style: TextButton.styleFrom(
               visualDensity: VisualDensity.compact,
               foregroundColor: scheme.error,
@@ -300,7 +277,7 @@ class _BoundDevicesSection extends ConsumerWidget {
                           accent: devices[i].online
                               ? fp(context).networkServiceOk
                               : scheme.onSurfaceVariant,
-                          onTap: () => _unbind(context, ref, devices[i]),
+                          onTap: () => confirmNetworkUnbind(context, ref, devices[i]),
                         ),
                       ],
                     ],
@@ -322,31 +299,4 @@ class _BoundDevicesSection extends ConsumerWidget {
     );
   }
 
-  Future<void> _unbind(
-    BuildContext context,
-    WidgetRef ref,
-    NetworkDevice device,
-  ) async {
-    final ok = await networkConfirm(
-      context,
-      title: '解绑设备',
-      message:
-          '确定解绑 ${networkFormatMac(device.mac)} 吗？\n'
-          '解绑后该设备需要重新认证才能上网。',
-      confirmText: '解绑',
-      danger: true,
-    );
-    if (!ok || !context.mounted) return;
-    await runNetworkAction(
-      context,
-      ref,
-      action: (guid) => networkSourceOf(ref).unbindDevice(guid, device.mac),
-      successFallback: '已解绑该设备',
-      invalidate: () {
-        ref.invalidate(networkDevicesProvider);
-        ref.invalidate(networkOnlineSessionsProvider);
-        ref.invalidate(networkAccountProvider);
-      },
-    );
-  }
 }

@@ -20,9 +20,17 @@ class TsgxsRepository {
 
   Future<T> _withSession<T>(
     String account,
-    Future<T> Function(String cookie) run,
-  ) async {
+    Future<T> Function(String cookie) run, {
+    Future<void> Function()? beforeDispatch,
+    bool retrySession = true,
+  }) async {
     final cookie = await _auth.getSessionCookie(account);
+    if (beforeDispatch != null) {
+      // 确认、检查点等只跑一次。请求已发出后不可换证重放有副作用的操作。
+      await beforeDispatch();
+      return run(cookie);
+    }
+    if (!retrySession) return run(cookie);
     try {
       return await run(cookie);
     } on TsgxsSessionExpiredException {
@@ -53,9 +61,11 @@ class TsgxsRepository {
     String account, {
     required String nodeId,
     required String themeId,
+    Future<void> Function()? beforeDispatch,
   }) => _withSession(
     account,
     (cookie) => _api.fetchContent(cookie, nodeId: nodeId, themeId: themeId),
+    beforeDispatch: beforeDispatch,
   );
 
   /// **后门模式**:逐个「打开」本章线索内容页,诱导服务端把线索记为已学习。
@@ -69,7 +79,8 @@ class TsgxsRepository {
     required String chapterId,
     required String themeId,
     Duration dwell = tsgxsClueSweepDwell,
-    void Function(int done, int total, String nodeId)? onNodeFetched,
+    Future<void> Function()? onBeforeNodeFetch,
+    FutureOr<void> Function(int done, int total, String nodeId)? onNodeFetched,
   }) async {
     var chapter = await fetchChapter(
       account,
@@ -89,9 +100,14 @@ class TsgxsRepository {
     var fetched = 0;
     for (var i = 0; i < chapter.nodes.length; i++) {
       final node = chapter.nodes[i];
-      await fetchContent(account, nodeId: node.id, themeId: themeId);
+      await fetchContent(
+        account,
+        nodeId: node.id,
+        themeId: themeId,
+        beforeDispatch: onBeforeNodeFetch,
+      );
       fetched++;
-      onNodeFetched?.call(fetched, total, node.id);
+      await onNodeFetched?.call(fetched, total, node.id);
       if (i < chapter.nodes.length - 1) {
         await Future<void>.delayed(dwell);
       }
@@ -147,9 +163,11 @@ class TsgxsRepository {
   Future<TsgxsExamPage> fetchExamPage(
     String account, {
     required String chapterId,
+    Future<void> Function()? beforeDispatch,
   }) => _withSession(
     account,
     (cookie) => _api.fetchExamPage(cookie, chapterId: chapterId),
+    beforeDispatch: beforeDispatch,
   );
 
   /// 取一道题。
@@ -157,6 +175,7 @@ class TsgxsRepository {
     String account, {
     required String questionId,
     String? examPageUrl,
+    bool retrySession = true,
   }) => _withSession(
     account,
     (cookie) => _api.fetchExamQuestion(
@@ -164,6 +183,7 @@ class TsgxsRepository {
       questionId: questionId,
       examPageUrl: examPageUrl,
     ),
+    retrySession: retrySession,
   );
 
   /// 提交单题评分。
@@ -176,6 +196,7 @@ class TsgxsRepository {
     required int spendtime,
     String? helpId,
     String? examPageUrl,
+    Future<void> Function()? beforeDispatch,
   }) => _withSession(
     account,
     (cookie) => _api.submitAnswer(
@@ -188,6 +209,7 @@ class TsgxsRepository {
       helpId: helpId,
       examPageUrl: examPageUrl,
     ),
+    beforeDispatch: beforeDispatch,
   );
 
   /// 末题结算。
@@ -197,6 +219,7 @@ class TsgxsRepository {
     required String chapterId,
     required int spendtime,
     String? examPageUrl,
+    Future<void> Function()? beforeDispatch,
   }) => _withSession(
     account,
     (cookie) => _api.finishExam(
@@ -206,5 +229,6 @@ class TsgxsRepository {
       spendtime: spendtime,
       examPageUrl: examPageUrl,
     ),
+    beforeDispatch: beforeDispatch,
   );
 }

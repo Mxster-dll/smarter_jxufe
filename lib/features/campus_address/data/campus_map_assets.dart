@@ -1,0 +1,48 @@
+import 'dart:convert';
+
+import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
+
+/// The bundled official maps, in the order used in the campus gallery.
+class CampusMapEntry {
+  const CampusMapEntry(this.id, this.name);
+
+  final String id;
+  final String name;
+
+  String get asset => 'assets/images/campus_maps/$id.jpg';
+}
+
+const campusMapEntries = <CampusMapEntry>[
+  CampusMapEntry('nt16_i1', '江西财经大学交通示意图'),
+  CampusMapEntry('jqbq', '蛟桥园北区'),
+  CampusMapEntry('jqnq', '蛟桥园南区'),
+  CampusMapEntry('mlbq', '麦庐园北区'),
+  CampusMapEntry('mlnq', '麦庐园南区'),
+  CampusMapEntry('fly', '枫林园校区'),
+  CampusMapEntry('qsxq', '青山园校区'),
+];
+
+/// Both frontends start at the saved campus, or the first campus if unset.
+MyCampus defaultVectorMapCampus(MyCampus? mine) => mine ?? MyCampus.values.first;
+
+/// Keep the original order within both the pinned and unpinned groups.
+List<CampusMapEntry> officialMapsForCampus(MyCampus? mine) =>
+    pinMineFirst(campusMapEntries, (entry) => mine?.matchesMapEntry(entry.name) ?? false);
+
+/// Shared map data as bundled; projection into pixels/metres is a GUI concern.
+class CampusMapAssets {
+  const CampusMapAssets(this.readText);
+
+  final Future<String> Function(String key) readText;
+
+  static const vectorDir = 'assets/campus_map';
+  static String vectorAsset(String id) => '$vectorDir/$id.json';
+
+  Future<Map<String, dynamic>> vector(String id) async {
+    final raw = jsonDecode(await readText(vectorAsset(id)));
+    if (raw is! Map<String, dynamic>) {
+      throw FormatException('校区地图 asset 格式不对：$id');
+    }
+    return raw;
+  }
+}

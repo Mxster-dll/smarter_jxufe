@@ -6,35 +6,38 @@
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive/hive.dart';
 
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
-import 'package:smarter_jxufe/core/storage/account_scoped_box.dart';
+import 'package:smarter_jxufe/features/aa/data/aa_application.dart';
+import 'package:smarter_jxufe/features/aa/data/aa_directory_application.dart';
 import 'package:smarter_jxufe/features/aa/data/aa_store.dart';
+import 'package:smarter_jxufe/features/aa/domain/aa_import.dart';
 import 'package:smarter_jxufe/features/aa/domain/aa_settlement.dart';
-import 'package:smarter_jxufe/features/auth/data/providers/account_display_name_provider.dart';
-import 'package:smarter_jxufe/features/ims/student_info/data/providers/student_info_repository_provider.dart';
-
-/// AA 本地 box 的**基础**名（实际 box 按账号隔离 → `aa_<账号>`）。
-const aaBoxName = 'aa';
-
-/// AA 本地 box（**按账号隔离**：谁跟谁 AA 是私人账，不该跨账号串）。
-///
-/// 见 `core/storage/account_scoped_box.dart`。
-final aaBoxProvider = FutureProvider<Box<String>>(
-  (ref) => openAccountScopedBox(aaBoxName, ref.watch(currentAccountProvider)),
-);
+import 'package:smarter_jxufe/features/data_center/data/providers/data_center_providers.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 final aaStoreProvider = FutureProvider<AaStore>(
-  (ref) async => AaStore(await ref.watch(aaBoxProvider.future)),
+  (ref) => AppKernel.instance.aaStore(ref.watch(currentAccountProvider)),
 );
+
+final aaApplicationProvider = FutureProvider<AaApplication>(
+  (ref) async => AaApplication(await ref.watch(aaStoreProvider.future)),
+);
+
+final aaDirectoryApplicationProvider = FutureProvider<AaDirectoryApplication>((
+  ref,
+) async {
+  return AaDirectoryApplication(
+    ledger: await ref.watch(aaApplicationProvider.future),
+    loadPeers: (dimension) => ref.read(dzjPeersProvider(dimension).future),
+    loadSelfInfo: () => ref.read(aaSelfInfoProvider.future),
+  );
+});
 
 /// 页面唯一的数据源：成员 + 开销 + **结算结果**（结算在领域层算，界面层不重算）。
 final aaDataProvider = FutureProvider<AaData>((ref) async {
   final store = await ref.watch(aaStoreProvider.future);
-  final members = await store.loadMembers();
-  final expenses = await store.loadExpenses();
-  return AaData.of(members: members, expenses: expenses);
+  return store.loadLedger();
 });
 
 /// 「我自己」的**姓名 + 学号 + 班级** —— 「添加我自己」/「添加全部舍友」用。
@@ -51,47 +54,8 @@ final aaDataProvider = FutureProvider<AaData>((ref) async {
 ///
 /// 任何一个取不到 → 空串：界面层据此提示手填（[aaSelfNameMissingHint]），
 /// **绝不能瞎猜一个名字写进账本**。
-final aaSelfInfoProvider = FutureProvider<AaSelfInfo>((ref) async {
-  var name = '';
-  try {
-    name = (await ref.watch(currentAccountNameProvider.future))?.trim() ?? '';
-  } catch (_) {}
+final aaSelfInfoProvider = FutureProvider<AaSelfInfo>(
+  (ref) => AppKernel.instance.aaSelfInfo(ref.watch(currentAccountProvider)),
+);
 
-  var studentNo = '';
-  var className = '';
-  try {
-    final repo = await ref.watch(studentInfoRepositoryProvider.future);
-    final info = repo.getCachedStudentInfo().fold((_) => null, (i) => i);
-    if (info != null) {
-      if (name.isEmpty) name = info.name.trim();
-      className = info.className.trim();
-      studentNo = aaStudentNoOf(
-        studentId: info.studentId,
-        userId: info.userId,
-        account: ref.read(currentAccountProvider),
-      );
-    }
-  } catch (_) {}
-
-  return (name: name, studentNo: studentNo, className: className);
-});
-
-/// 「我自己」的姓名 / 学号 / 班级。
-typedef AaSelfInfo = ({String name, String studentNo, String className});
-
-/// 学号取值序：学籍 `studentId`（`<bz>` 学号）→ `userId`（统一身份认证号，
-/// 学生账号即是学号）→ 当前账号；**只认 8 位以上纯数字**，认不出给空串。
-///
-/// 为什么要判形：`studentId` 在部分账号里混进了体测编号等杂值，直接显示会把
-/// 「学号」写成别人看不懂的一串；宁可留空（界面不显示），也不要写错。
-String aaStudentNoOf({
-  required String studentId,
-  required String userId,
-  required String account,
-}) {
-  for (final s in [studentId, userId, account]) {
-    final t = s.trim();
-    if (RegExp(r'^\d{8,}$').hasMatch(t)) return t;
-  }
-  return '';
-}
+/// 「我自己」的姓名 / 学号 / 班级由领域层的 AaSelfInfo 表示。

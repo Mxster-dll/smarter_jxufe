@@ -10,7 +10,7 @@ library;
 
 import 'package:smarter_jxufe/features/data_center/data/datasource/dzj_auth_remote_datasource.dart';
 import 'package:smarter_jxufe/features/data_center/data/datasource/dzj_api_support.dart';
-import 'package:smarter_jxufe/features/data_center/domain/dzj_extra.dart';
+import 'package:smarter_jxufe/features/data_center/domain/dzj_extra_models.dart';
 import 'package:smarter_jxufe/features/data_center/data/datasource/dzj_api_remote_datasource.dart';
 
 extension DzjApiCards on DzjApiRemoteDataSource {

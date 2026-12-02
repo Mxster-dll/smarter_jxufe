@@ -24,6 +24,25 @@ class ChaoxingNoticeRemoteDataSource {
 
   final ChaoxingHttpClient _http;
 
+  static final _noticePage = Uri.https(ChaoxingEndpoints.noticeHost, ChaoxingEndpoints.noticeDetailPath);
+
+  static Uri? noticeImageUri(String source) {
+    final parsed = Uri.tryParse(source);
+    if (parsed == null || (!parsed.hasScheme && !source.startsWith('/'))) return null;
+    final resolved = _noticePage.resolveUri(parsed).removeFragment();
+    return ChaoxingAttachmentDownloader.isTrustedImageUri(resolved) ? resolved : null;
+  }
+
+  /// 只读取通知正文已显示的位图，不打开正文中的页面或云盘包装页。
+  Future<ChaoxingAttachmentFile> downloadImage(ChaoxingSession session, Uri uri) =>
+      ChaoxingAttachmentDownloader(_http).download(
+        session: session,
+        url: uri.toString(),
+        fileName: '学习通通知图片',
+        referer: _noticePage.toString(),
+        rasterImageOnly: true,
+      );
+
   /// 收件箱更新提示（`msg` 为布尔 = 有没有新通知）。
   ///
   /// ⚠ 它不是「未读条数」：实测本账号有 20 条通知时也是 `false`。

@@ -34,26 +34,9 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import 'app_card.dart';
+import 'glass_values.dart';
 
-/// 模糊强度上限（σ，逻辑像素）。
-///
-/// 30 已经糊到"只剩一片色块"，再大没有意义；下限 0 = **关闭**。
-const double kGlassBlurMax = 30;
-
-/// 模糊强度**滑杆步长**（每 1σ 一格；`divisions` = [kGlassBlurMax] 段 → 31 个刻度）。
-const double kGlassBlurStep = 1;
-
-/// 背景图模糊的默认值 = **0（关）**。
-///
-/// ⚠ 必须是 0：用户没动过这一项时，界面要与改造前**逐像素一致**
-/// （守卫 = `test/glass_test.dart`「默认关 → 与没有这层过滤器逐字节一致」）。
-const double kBackgroundBlurDefault = 0;
-
-/// 卡片毛玻璃的**默认强度**（只在开关打开时才用得上，默认两个开关都是关的）。
-///
-/// 12σ ≈ "看得出磨砂、但底下的图案还认得出轮廓"；开关一打开就能看到效果，
-/// 免得"开了没反应"。
-const double kCardGlassBlurDefault = 12;
+export 'glass_values.dart';
 
 /// 卡片底的**不透明度下限 · 浅色**（算账见文件头）。
 const double kCardGlassFillAlphaLight = 0.65;
@@ -67,30 +50,10 @@ double cardGlassFillAlpha(Brightness brightness) =>
     ? kCardGlassFillAlphaDark
     : kCardGlassFillAlphaLight;
 
-/// 夹取模糊强度（盘上脏数据 / 滑杆越界都走这里；NaN / 无穷 → 0 = 关）。
-double clampGlassBlur(double value) {
-  if (value.isNaN || value.isInfinite) return 0;
-  return value.clamp(0, kGlassBlurMax);
-}
-
-/// 吸附到整数档（滑杆本来每格 1，这里再保险一次：落盘文本是整数）。
-double snapGlassBlur(double value) => clampGlassBlur(value).roundToDouble();
-
-/// 强度 → 盘上文本（整数；0 = 关闭）。
-String formatGlassBlur(double value) => clampGlassBlur(value).round().toString();
-
 /// 强度 → 设置页读数（0 读作「关闭」）。
 String glassBlurLabel(double value) {
   final v = clampGlassBlur(value).round();
   return v <= 0 ? '关闭' : '$v';
-}
-
-/// 盘上文本 → 强度（空 / 认不出 → `null` = 保持当前值）。
-double? parseGlassBlur(String? raw) {
-  if (raw == null) return null;
-  final value = double.tryParse(raw.trim());
-  if (value == null || value.isNaN || value.isInfinite) return null;
-  return clampGlassBlur(value);
 }
 
 /// **模糊自己**（背景图那张图）：把子树先当成一张位图糊掉，再画上去。

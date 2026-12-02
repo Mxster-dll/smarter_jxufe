@@ -7,6 +7,10 @@ library;
 import 'package:hive/hive.dart';
 
 import '../domain/aa_models.dart';
+import '../domain/aa_settlement.dart';
+
+/// 账号级 Hive box 的基础名。
+const aaBoxName = 'aa';
 
 /// 成员名单的键。
 const String aaMembersKey = 'members';
@@ -18,6 +22,12 @@ class AaStore {
   final Box<String> box;
 
   const AaStore(this.box);
+
+  /// GUI 与 CLI 读取同一份账本及其结算结果。
+  Future<AaData> loadLedger() async => AaData.of(
+    members: await loadMembers(),
+    expenses: await loadExpenses(),
+  );
 
   /// 成员（坏数据 → 空表，页面按「还没有成员」处理）。
   Future<List<AaMember>> loadMembers() async {

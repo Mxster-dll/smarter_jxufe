@@ -8,8 +8,7 @@
 ///   跟一个 `input[readonly]` / `select[disabled]` / `textarea[readonly]`；
 /// - 奖项是 JSON（`getCredit.do?gameId=`）。
 ///
-/// 解析一律**容错**：结构不符时返回空列表 / 空详情，不抛异常（页面结构变化时界面显示
-/// 「暂无数据」而不是崩）。
+/// 普通读取**容错**：结构不符时返回空列表 / 空详情；写操作的列表核验拒绝不完整页面。
 library;
 
 import 'dart:convert';
@@ -56,6 +55,40 @@ int competitionTotalPages(String html) {
 List<CompetitionApply> parseCompetitionApplyList(String html) {
   final table = _findListTable(html, const ['比赛年份', '审批状态']);
   if (table == null) return const [];
+  return _parseApplyRows(table);
+}
+
+/// Mutations need positive proof that this is the requested, complete page.
+/// An error page or an unrecognised row must never count as an empty result.
+({List<CompetitionApply> items, int total, int pageSize})?
+parseCompetitionApplyPageForWrite(String html, {required int page}) {
+  final doc = html_parser.parse(html);
+  final table = doc.querySelector('table#listTable');
+  final headings = table?.querySelectorAll('th').map(_cellText).toSet();
+  final pageNumber = int.tryParse(
+    doc.querySelector('input#pageNumber')?.attributes['value'] ?? '',
+  );
+  final pageSize = int.tryParse(
+    doc.querySelector('input#pageSize')?.attributes['value'] ?? '',
+  );
+  final totals = RegExp(r'共\s*(\d+)\s*条记录')
+      .allMatches(doc.body?.text ?? '').toList(growable: false);
+  final total = totals.length == 1 ? int.tryParse(totals.single.group(1)!) : null;
+  if (table == null || headings == null ||
+      !headings.containsAll(const {'比赛年份', '审批状态'}) ||
+      pageNumber != page || pageSize == null || pageSize < 1 || total == null) {
+    return null;
+  }
+  final items = _parseApplyRows(table);
+  final expected = (total - (page - 1) * pageSize).clamp(0, pageSize);
+  final dataRows = table.querySelectorAll('tr').where(
+    (row) => row.querySelectorAll('td').length >= 9,
+  );
+  if (items.length != expected || dataRows.length != items.length) return null;
+  return (items: items, total: total, pageSize: pageSize);
+}
+
+List<CompetitionApply> _parseApplyRows(Element table) {
   final out = <CompetitionApply>[];
   for (final row in table.querySelectorAll('tr')) {
     final cells = row.querySelectorAll('td');

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:hive_flutter/hive_flutter.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'package:smarter_jxufe/core/platform/app_platform.dart';
 import 'package:smarter_jxufe/core/storage/data_dir.dart';
@@ -21,12 +22,12 @@ class HiveInitializer {
   /// ⚠ `Hive.registerAdapter` 对同一个 typeId 重复注册会抛「already registered」，
   /// 因此初始化**只能跑一次**：`main()` 为了在首帧前拿到外观偏好会先调一次，
   /// `SplashScreen._checkAuth()` 随后还会再调一次（历史调用点），两次都必须安全。
-  static Future<void>? _init;
+  static Future<String>? _init;
 
   /// 幂等初始化：重复调用复用同一次结果。
-  static Future<void> init() => _init ??= _run();
+  static Future<String> init() => _init ??= _run();
 
-  static Future<void> _run() async {
+  static Future<String> _run() async {
     // ⚠⚠ **移动端不许传自定义目录**（2026-10-12 修 · 真机黑屏的真因）：
     // [resolveDataDir] 那套是**为桌面写的** —— 它从「当前工作目录」逐级上溯找
     // `pubspec.yaml` 来定位仓库根。PC 上 cwd 是仓库内，对；**Android 上 cwd 是 `/`**，
@@ -43,15 +44,19 @@ class HiveInitializer {
     //
     // 正解：移动端**不传参数**，让 `Hive.initFlutter()` 用它自己的默认值
     // （`getApplicationDocumentsDirectory()` = 应用私有目录，Android 上可写）。
+    final String directory;
     if (isMobileAppPlatform(Platform.operatingSystem)) {
+      directory = (await getApplicationDocumentsDirectory()).path;
       await Hive.initFlutter();
     } else {
       // ⚠ 之所以要传**绝对**路径给 `initFlutter`：它内部是
       // `Hive.init(path.join(文档目录, subDir))`，而 `path.join` 遇到绝对子路径会**整体替换**
       // （实测 `join('C:\\…\\文档', 'D:/…/app_data') == 'D:/…/app_data'`）；传相对子路径会落到
       // 「文档」目录里，不是仓库里这份数据。
-      await Hive.initFlutter(resolveDataDir());
+      directory = Directory(resolveDataDir()).absolute.path;
+      await Hive.initFlutter(directory);
     }
     registerHiveAdapters();
+    return directory;
   }
 }

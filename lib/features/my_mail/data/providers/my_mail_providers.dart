@@ -1,16 +1,14 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
-import 'package:smarter_jxufe/core/network/device_profile_repository_provider.dart';
-import 'package:smarter_jxufe/core/network/dio_factory.dart';
 import 'package:smarter_jxufe/features/my_mail/data/datasources/my_mail_remote_datasource.dart';
 import 'package:smarter_jxufe/features/my_mail/domain/student_mailbox.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart'
     show platformGuidProvider;
 
-/// 未配置平台标识（GUID）时的固定文案（UI 据此显示「去获取平台标识」入口）。
-const String kMyMailNeedGuid = '未配置微信平台标识（GUID），无法读取邮箱账号';
+export 'package:smarter_jxufe/features/my_mail/data/datasources/my_mail_remote_datasource.dart';
 
 /// 判断某个错误是不是「缺 GUID」（页面据此决定要不要给配置入口）。
 bool myMailNeedsGuid(Object error) =>
@@ -20,18 +18,7 @@ bool myMailNeedsGuid(Object error) =>
 ///
 /// 服务器按来源放行：必须携带 servicewechat 页面 Referer 与浏览器 UA。
 final myMailDioProvider = Provider<Dio>((ref) {
-  final deviceProfileRepo = ref.watch(deviceProfileRepositoryProvider);
-  return createAppDio(
-    baseUrl: 'https://wxcourse.jxufe.cn',
-    connectTimeout: const Duration(seconds: 12),
-    receiveTimeout: const Duration(seconds: 20),
-    userAgent: deviceProfileRepo.userAgent,
-    headers: {
-      'Referer':
-          'https://servicewechat.com/wx70c0beda0bb7b021/143/page-frame.html',
-      'Accept': 'application/json, text/plain, */*',
-    },
-  );
+  return AppKernel.instance.myMailDio;
 });
 
 /// 我的邮箱远程数据源。
@@ -51,5 +38,5 @@ final myMailboxProvider = FutureProvider<StudentMailbox>((ref) async {
   if (guid == null || guid.isEmpty) {
     throw const MyMailApiException(kMyMailNeedGuid);
   }
-  return ref.watch(myMailRemoteDataSourceProvider).fetchMailbox(guid);
+  return AppKernel.instance.myMailbox(account: account, guid: guid);
 });

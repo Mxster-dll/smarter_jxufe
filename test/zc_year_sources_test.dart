@@ -181,7 +181,7 @@ void main() {
         reason: '两个自动源都要按学年取数',
       );
       expect(src, contains('zcWeightedForYear'));
-      expect(src, contains('zcVolunteerHoursForYear'));
+      expect(src, contains('zcAutoVolunteerHours'));
       expect(src, contains('gePriorGradesProvider'));
       expect(
         src.contains('weightedGradeRankingProvider'),

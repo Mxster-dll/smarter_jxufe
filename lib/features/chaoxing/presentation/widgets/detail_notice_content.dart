@@ -2,9 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:smarter_jxufe/design/fluent/fluent.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_blocks.dart';
-import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
-import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
-import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 
 /// 段落与富文本保持原顺序，纯文本回落也保留段间距。
 class ChaoxingNoticeBody extends StatelessWidget {
@@ -145,40 +142,4 @@ class ChaoxingNoticeAttachmentRow extends StatelessWidget {
         '已读 ${notice.readCount}/${notice.receiverCount}',
     ];
     return parts.join(' · ');
-  }
-
-  /// 附件里的「作业 / 考试」能不能对上我们已扫到的作业（标题相等或包含 + 同课程）。
-  ChaoxingWork? chaoxingNoticeAttachmentWork(
-    ChaoxingSnapshot snapshot,
-    ChaoxingNoticeAttachment att,
-    ChaoxingNotice notice,
-  ) {
-    if (!att.isWorkLike || att.title.trim().isEmpty) return null;
-    final title = chaoxingCleanText(att.title);
-    final courseId = att.courseId.isNotEmpty ? att.courseId : notice.courseId;
-    if (courseId.isEmpty) return null;
-    for (final w in snapshot.works) {
-      if (courseId.isNotEmpty && w.courseId != courseId) continue;
-      final wt = chaoxingCleanText(w.title);
-      if (wt.isNotEmpty && (title.contains(wt) || wt.contains(title))) return w;
-    }
-    return null;
-  }
-
-  /// 「这条通知提到的作业」（没有附件时的兜底）：**同课程** + 通知标题里含该作业标题。
-  ///
-  /// 口径与 `chaoxingNoticeWorkHints`（主页「通知里的作业提醒」）一致 —— 老师发布作业时
-  /// 平台自动发的通知标题形如 `作业:《课程名》作业标题`，所以「标题包含」就是那条线索。
-  /// ⚠ 课程 id 认不出时**不猜**（跨课程的同名标题会误配）。
-  List<ChaoxingWork> chaoxingNoticeRelatedWorks(ChaoxingSnapshot snapshot, ChaoxingNotice notice) {
-    if (notice.courseId.isEmpty) return const [];
-    final title = chaoxingCleanText(notice.title);
-    if (title.isEmpty) return const [];
-    return [
-      for (final work in snapshot.works)
-        if (work.courseId == notice.courseId &&
-            work.title.trim().isNotEmpty &&
-            title.contains(work.title.trim()))
-          work,
-    ];
   }

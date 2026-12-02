@@ -13,6 +13,8 @@
 ///   整组缺失（用户删光了）**不自愈** —— 那是用户在表达「不要了」（Q13）。
 library;
 
+import 'package:crypto/crypto.dart';
+
 import 'package:smarter_jxufe/features/library_sync/data/libsp_codec.dart';
 import 'package:smarter_jxufe/features/library_sync/data/libsp_payload.dart';
 import 'package:smarter_jxufe/features/library_sync/domain/libsp_chunk.dart';
@@ -29,6 +31,8 @@ enum LibspSyncFailure {
   /// 写入后校验不过（服务端截断、被中间层改写、权限问题…）。
   verifyFailed,
 }
+
+enum LibspRestoreBlock { noSnapshot, snapshotChanged, backupFailed }
 
 /// 同步结果（成功与失败共用一个形状，界面不必分支解析）。
 class LibspSyncOutcome {
@@ -90,12 +94,20 @@ class LibspSyncService {
 
   /// 云端最新版的摘要（给恢复弹窗显示，避免「盲盒覆盖本机数据」）。
   Future<LibspCloudSummary?> latestSummary([LibspCloudState? state]) async {
-    final current = state ?? await inspect();
+    return _restoreCandidate(state ?? await inspect())?.summary;
+  }
+
+  ({LibspSnapshot snapshot, LibspCloudSummary summary})? _restoreCandidate(
+    LibspCloudState current,
+  ) {
     final verified = current.verifiedSlots;
     if (verified.isEmpty) return null;
-    final snapshot = _snapshotOf(verified.first);
+    final payload = _verifiedPayload(verified.first);
+    if (payload == null) return null;
+    final snapshot = decodeLibspSnapshotBytes(payload);
     if (snapshot == null) return null;
-    return LibspCloudSummary(
+    final summary = LibspCloudSummary(
+      snapshotId: sha256.convert(payload).toString(),
       generatedAt: snapshot.generatedAt,
       courseCount: snapshot.courseCount,
       prefEntryCount: snapshot.prefEntryCount,
@@ -105,6 +117,42 @@ class LibspSyncService {
       wordCount: current.mine.length,
       foreignCount: current.foreign.length,
     );
+    return (snapshot: snapshot, summary: summary);
+  }
+
+  /// 两端共用：重新读取，仅恢复确认过的一版；先成功留档再改本机。
+  Future<({LibspRestoreBlock? blocked, LibspCloudSummary? summary})> restoreLatest({
+    required String account,
+    required String expectedSnapshotId,
+    required DateTime Function() clock,
+    void Function()? beforeBackup,
+    Future<void> Function(Future<void> Function())? aroundApply,
+  }) async {
+    final target = _restoreCandidate(await inspect());
+    if (target == null) {
+      return (blocked: LibspRestoreBlock.noSnapshot, summary: null);
+    }
+    if (target.summary.snapshotId != expectedSnapshotId) {
+      return (blocked: LibspRestoreBlock.snapshotChanged, summary: null);
+    }
+    beforeBackup?.call();
+    final archived = await backupBeforeRestore(
+      account: account,
+      nowMs: clock().millisecondsSinceEpoch,
+    );
+    if (!archived) {
+      return (blocked: LibspRestoreBlock.backupFailed, summary: null);
+    }
+    Future<void> apply() => restore(
+      target.snapshot,
+      nowMs: clock().millisecondsSinceEpoch,
+    );
+    if (aroundApply == null) {
+      await apply();
+    } else {
+      await aroundApply(apply);
+    }
+    return (blocked: null, summary: target.summary);
   }
 
   // ───────────────────────────── 上传 ─────────────────────────────
@@ -370,17 +418,20 @@ class LibspSyncService {
   }
 
   LibspSnapshot? _snapshotOf(LibspSlotState slot) {
+    final payload = _verifiedPayload(slot);
+    return payload == null ? null : decodeLibspSnapshotBytes(payload);
+  }
+
+  List<int>? _verifiedPayload(LibspSlotState slot) {
     final joined = joinLibspChunks(slot.chunks);
-    if (joined == null) return null;
-    final payload = unpackLibspEnvelope(joined);
-    if (payload == null) return null;
-    return decodeLibspSnapshotBytes(payload);
+    return joined == null ? null : unpackLibspEnvelope(joined);
   }
 }
 
 /// 云端快照摘要（恢复弹窗展示；**不展示原文**，只报「有多少、什么时候」）。
 class LibspCloudSummary {
   const LibspCloudSummary({
+    required this.snapshotId,
     required this.generatedAt,
     required this.courseCount,
     required this.prefEntryCount,
@@ -391,6 +442,8 @@ class LibspCloudSummary {
     this.foreignCount = 0,
   });
 
+  /// 不含快照原文；同一份数据跨冗余槽位保持不变。
+  final String snapshotId;
   final int generatedAt;
   final int courseCount;
   final int prefEntryCount;

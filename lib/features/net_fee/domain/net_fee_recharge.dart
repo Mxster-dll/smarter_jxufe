@@ -23,6 +23,7 @@
 /// 所以 [netFeeRechargeUrl] 只给一个 PC 口径地址，两端都能吃到账号与金额预填。
 library;
 
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_models.dart';
 
 /// 校方自助支付页（Dr.COM WebPay）的站点根。
@@ -109,8 +110,68 @@ String? netFeeRechargeAmountError(String raw) {
   if (text.isEmpty) return '请选择或输入充值金额';
   final value = double.tryParse(text);
   if (value == null) return '金额只能是数字';
+  if (!(value * 100).isFinite) return '请输入有效的金额';
   if (value <= 0) return '金额要大于 0 元';
+  if (netFeeNormalizeAmount(value) <= 0) return '金额至少为 0.01 元';
   return null;
+}
+
+/// Returns null for invalid input; a non-positive result means no top-up is needed.
+double? netFeeAmountToTarget(double? target, double? balance) {
+  if (target == null || balance == null) return null;
+  final difference = target - balance;
+  if (!(difference * 100).isFinite) return null;
+  return netFeeNormalizeAmount(difference);
+}
+
+class NetFeeRechargeInputException extends AppException {
+  const NetFeeRechargeInputException(super.message);
+}
+
+class NetFeeCampusCardAccountException extends AppException {
+  const NetFeeCampusCardAccountException()
+    : super('校园卡只能为本人充值；无法核对所选账号与计费账号一致。');
+}
+
+class NetFeeCampusCardUnavailableException extends AppException {
+  const NetFeeCampusCardUnavailableException(super.message);
+}
+
+class NetFeeCampusCardOutcomeUnknownException extends AppException {
+  const NetFeeCampusCardOutcomeUnknownException()
+    : super('校园卡扣款结果不明，请先核对一卡通消费或网费充值记录，不要重复扣款。');
+}
+
+NetFeeRechargeRequest prepareNetFeeRechargeRequest({
+  required String account,
+  required String amountInput,
+  required bool byTarget,
+  required double? balance,
+  required NetFeeChargeKind kind,
+}) {
+  final accountError = netFeeRechargeAccountError(account);
+  if (accountError != null) throw NetFeeRechargeInputException(accountError);
+  final input = amountInput.trim();
+  final double amount;
+  if (byTarget) {
+    if (balance == null || !balance.isFinite) {
+      throw const NetFeeRechargeInputException('当前拿不到账户余额，请改用「按金额充值」');
+    }
+    if (input.isEmpty) {
+      throw const NetFeeRechargeInputException('请选择或输入目标余额');
+    }
+    final need = netFeeAmountToTarget(double.tryParse(input), balance);
+    if (need == null) throw const NetFeeRechargeInputException('请输入有效的目标余额');
+    if (need <= 0) {
+      throw NetFeeRechargeInputException('目标余额要高于当前余额（${fmtYuan(balance)} 元）');
+    }
+    amount = need;
+  } else {
+    final error = netFeeRechargeAmountError(input);
+    if (error != null) throw NetFeeRechargeInputException(error);
+    amount = netFeeNormalizeAmount(double.parse(input));
+  }
+  return NetFeeRechargeRequest(account: account.trim(), amount: amount, kind: kind);
 }
 
 /// 网费**充值方式**（校方 `getWfczPayType` 给的那两种，2026-10-09 四轮加）。

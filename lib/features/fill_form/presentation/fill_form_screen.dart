@@ -27,6 +27,7 @@ import 'package:smarter_jxufe/features/fill_form/data/fill_form_providers.dart';
 import 'package:smarter_jxufe/features/fill_form/domain/docx_fields.dart';
 import 'package:smarter_jxufe/features/fill_form/domain/docx_form.dart';
 import 'package:smarter_jxufe/features/fill_form/domain/fill_form_data.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 import 'package:smarter_jxufe/features/zongce/domain/zc_models.dart';
 import 'package:smarter_jxufe/shared/widgets/academic_year_picker.dart';
 
@@ -573,7 +574,7 @@ class _FillFormScreenState extends ConsumerState<FillFormScreen> {
         setState(() => _error = '读不到文件内容，请重新选择。');
         return;
       }
-      final form = DocxForm.fromBytes(bytes);
+      final form = AppKernel.instance.parseFillForm(bytes);
       if (form == null) {
         setState(
           () => _error = '「${file.name}」不是可识别的 .docx'
@@ -618,11 +619,7 @@ class _FillFormScreenState extends ConsumerState<FillFormScreen> {
       final data = await ref.read(fillFormDataProvider(_year).future);
       if (!mounted) return;
       final auto = <String, String>{};
-      for (final f in form.scan.fields) {
-        final v = fillValueFor(f, data) ?? '';
-        if (v.trim().isEmpty) continue;
-        auto[f.id] = v;
-      }
+      auto.addAll(AppKernel.instance.autoFillForm(form, data));
       setState(() {
         _auto
           ..clear()
@@ -651,7 +648,7 @@ class _FillFormScreenState extends ConsumerState<FillFormScreen> {
     if (form == null) return;
     setState(() => _busy = true);
     try {
-      final bytes = form.export(_values);
+      final bytes = AppKernel.instance.exportFillForm(form, _values);
       if (bytes == null) {
         setState(() => _error = '导出失败：原文件解析异常，请换一份表格重试。');
         return;

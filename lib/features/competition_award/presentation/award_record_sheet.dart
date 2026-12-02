@@ -79,8 +79,11 @@ class _AwardRecordSheet extends StatefulWidget {
 }
 
 class _AwardRecordSheetState extends State<_AwardRecordSheet> {
+  late final CompetitionAwardRecord? _preset = widget.preset == null
+      ? null
+      : CompetitionAwardRecord.fromCatalog(widget.preset!, widget.standard);
   late final TextEditingController _nameCtrl = TextEditingController(
-    text: widget.editing?.competitionName ?? widget.preset?.name ?? '',
+    text: widget.editing?.competitionName ?? _preset?.competitionName ?? '',
   );
   late final TextEditingController _noteCtrl = TextEditingController(
     text: widget.editing?.note ?? '',
@@ -88,15 +91,16 @@ class _AwardRecordSheetState extends State<_AwardRecordSheet> {
 
   late CompetitionClass _klass =
       widget.editing?.klass ??
-      widget.preset?.klass ??
+      _preset?.klass ??
       CompetitionClass.ii;
-  late AwardScope _scope = widget.editing?.scope ?? AwardScope.national;
+  late AwardScope _scope =
+      widget.editing?.scope ?? _preset?.scope ?? AwardScope.national;
   late DateTime? _date = widget.editing?.date;
   late bool _hasSpecialTier = widget.editing?.hasSpecialTier ?? false;
   late AwardAdjustment _adjustment =
       widget.editing?.adjustment ?? AwardAdjustment.none;
-  late String? _edition = widget.editing?.edition ?? widget.preset?.edition;
-  late String _tier = widget.editing?.tierLabel ?? '';
+  late String? _edition = widget.editing?.edition ?? _preset?.edition;
+  late String _tier = widget.editing?.tierLabel ?? _preset?.tierLabel ?? '';
 
   /// 团体赛开关 + 团队人数（用户 2026-10-11 拍板：**手填**，不自动识别）。
   late bool _isTeam = widget.editing?.isTeam ?? false;
@@ -107,7 +111,7 @@ class _AwardRecordSheetState extends State<_AwardRecordSheet> {
   @override
   void initState() {
     super.initState();
-    if (_tier.isEmpty) _tier = _firstTier(_klass);
+    if (_tier.isEmpty) _tier = widget.standard.recordTierFor(_klass);
   }
 
   @override
@@ -122,22 +126,12 @@ class _AwardRecordSheetState extends State<_AwardRecordSheet> {
   /// Ⅳ类取**指导教师**那一组：办法里Ⅳ类表本来就只列教师金额（第九条注（1）），
   /// 用学生的口径查是空表、等次连填都填不了；金额是不是 0 由 `award_calc.dart`
   /// 判定（Ⅳ类直接给 0 + 注记原因），与本处的选项无关。
-  List<String> _tiers(CompetitionClass klass) => widget.standard.tierOptions(
-    klass,
-    audience: klass.rewardsStudents
-        ? AwardAudience.student
-        : AwardAudience.teacher,
-  );
-
-  String _firstTier(CompetitionClass klass) {
-    final options = _tiers(klass);
-    return options.isEmpty ? '' : options.first;
-  }
+  List<String> _tiers(CompetitionClass klass) =>
+      widget.standard.recordTierOptions(klass);
 
   void _selectClass(CompetitionClass klass) => setState(() {
     _klass = klass;
-    final options = _tiers(klass);
-    if (!options.contains(_tier)) _tier = _firstTier(klass);
+    _tier = widget.standard.recordTierFor(klass, _tier);
   });
 
   Future<void> _pickDate() async {
@@ -161,12 +155,14 @@ class _AwardRecordSheetState extends State<_AwardRecordSheet> {
       catalog: widget.catalog,
     );
     if (picked == null || !mounted) return;
+    final preset = CompetitionAwardRecord.fromCatalog(
+      picked, widget.standard, currentTier: _tier,
+    );
     setState(() {
-      _nameCtrl.text = picked.name;
-      _klass = picked.klass;
-      _edition = picked.edition;
-      final options = _tiers(picked.klass);
-      if (!options.contains(_tier)) _tier = _firstTier(picked.klass);
+      _nameCtrl.text = preset.competitionName;
+      _klass = preset.klass;
+      _edition = preset.edition;
+      _tier = preset.tierLabel;
     });
   }
 
@@ -188,19 +184,11 @@ class _AwardRecordSheetState extends State<_AwardRecordSheet> {
 
   bool get _canSave => _nameCtrl.text.trim().isNotEmpty;
 
-  /// 团体赛的草稿预览（÷ 人数只发生在最后一步，见 `award_calc.dart` 的红线）。
-  CompetitionAwardRecord get _draftForCalc =>
-      _draft.copyWith(isTeam: _isTeam, teamSize: _teamSize);
-
   String get _previewText {
     if (!_klass.rewardsStudents) {
       return '预计奖励：0 元 —— 办法第九条注（1）：Ⅳ类只奖励指导教师（组），不奖励学生';
     }
-    final item = competitionAwardOutcomeOf(
-      records: [_draftForCalc],
-      standard: widget.standard,
-      range: null,
-    ).items.single;
+    final item = competitionAwardDraftOutcomeOf(_draft, widget.standard);
     if (!item.counted) return '该项按办法不产生奖励：${item.reason}';
     // 用户 2026-10-11 口径：**界面必须同时给出两个数** —— 只显示个人到手会让人
     // 以为奖金缩水，只显示团队总额则是假数字。
@@ -214,7 +202,7 @@ class _AwardRecordSheetState extends State<_AwardRecordSheet> {
   Future<void> _save() async {
     if (!_canSave || _saving) return;
     setState(() => _saving = true);
-    final draft = _draftForCalc;
+    final draft = _draft;
     final record = CompetitionAwardRecord(
       id: widget.editing?.id ?? newAwardRecordId(),
       competitionName: draft.competitionName,

@@ -96,7 +96,9 @@ String? labelValueFor(String label, {String group = '', required FillFormData d}
   if (t == '学年所修学分总数' || t == '所修学分' || t == '学分总数') {
     return ffNum(d.credits);
   }
-  if (t == '是否有挂科' || t == '有无挂科') return d.hasFail ? '有' : '无';
+  if (t == '是否有挂科' || t == '有无挂科') {
+    return d.hasFail == null ? null : (d.hasFail! ? '有' : '无');
+  }
 
   // ---- 综测（全部走引擎）----
   if (t == '综合素质测评等次' || t == '综合测评等次' || t == '综合测评等级' ||

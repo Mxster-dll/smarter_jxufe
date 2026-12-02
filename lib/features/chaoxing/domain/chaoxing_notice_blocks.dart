@@ -99,11 +99,12 @@ List<ChaoxingNoticeBlock> chaoxingNoticeBlocks(String? rtfHtml) {
 /// 从标签属性串里取一个属性的值（支持单双引号与无引号）。
 String _attr(String attrs, String name) {
   final m = RegExp(
-    '$name\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s>]+))',
+    '(?:^|\\s)$name\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s>]+))',
     caseSensitive: false,
   ).firstMatch(attrs);
   if (m == null) return '';
-  return (m.group(1) ?? m.group(2) ?? m.group(3) ?? '').trim();
+  return (m.group(1) ?? m.group(2) ?? m.group(3) ?? '')
+      .replaceAll(RegExp(r'&(?:amp|#38|#x26);', caseSensitive: false), '&').trim();
 }
 
 /// 剥标签 + 解实体 + 收拢空白。

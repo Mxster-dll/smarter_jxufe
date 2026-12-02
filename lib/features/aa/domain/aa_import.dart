@@ -38,6 +38,22 @@ const DzjPeerDimension aaClassDimension = DzjPeerDimension.classGroup;
 /// 取不到自己的姓名时的提示（账号显示名与学籍姓名都为空）。
 const String aaSelfNameMissingHint = '读不到你的姓名，请点「添加成员」手动填写';
 
+/// 「我自己」的姓名 / 学号 / 班级，数据只从本地账号与学籍缓存读取。
+typedef AaSelfInfo = ({String name, String studentNo, String className});
+
+/// 学号取值序：学籍学号 → 统一身份认证号 → 当前账号；只认 8 位以上数字。
+String aaStudentNoOf({
+  required String studentId,
+  required String userId,
+  required String account,
+}) {
+  for (final value in [studentId, userId, account]) {
+    final candidate = value.trim();
+    if (RegExp(r'^\d{8,}$').hasMatch(candidate)) return candidate;
+  }
+  return '';
+}
+
 /// 「添加我自己」的提示文案。
 String aaSelfImportMessage({required String name, required bool added}) =>
     added ? '已添加你自己「$name」' : '「$name」已在名单里';

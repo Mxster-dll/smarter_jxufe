@@ -114,6 +114,18 @@ class AwardStandard {
     return out;
   }
 
+  /// Class IV has teacher tiers only; students can still record the award.
+  List<String> recordTierOptions(CompetitionClass klass) => tierOptions(
+    klass,
+    audience: klass.rewardsStudents ? AwardAudience.student : AwardAudience.teacher,
+  );
+
+  /// Keep the current tier if the selected class still offers it.
+  String recordTierFor(CompetitionClass klass, [String current = '']) {
+    final options = recordTierOptions(klass);
+    return options.contains(current) ? current : options.firstOrNull ?? '';
+  }
+
   /// Ⅰ类各赛项组名（如「中国国际大学生创新大赛、“挑战杯”…课外学术科技作品竞赛」）。
   List<String> groupLabels(CompetitionClass klass) {
     final out = <String>[];

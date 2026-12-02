@@ -653,11 +653,14 @@ void main() {
       expect(directory.contains('news-list-xysz.html'), isTrue, reason: '权威来源要留在注释里');
     });
 
-    test('收藏走 Hive 单 key + BoxReloadWatcher（不新增文件存储）', () {
+    test('收藏走共享 Hive 偏好生命周期（不新增文件存储）', () {
       final source = File(_favoritesFile).readAsStringSync();
-      expect(source.contains("const siteNavPrefsBoxName = 'siteNavPrefs'"), isTrue);
-      expect(source.contains('bindBoxReload'), isTrue);
-      expect(source.contains('jsonEncode'), isTrue);
+      final storage = File('lib/features/site_nav/data/site_favorites_storage.dart')
+          .readAsStringSync();
+      expect(storage.contains("const siteNavPrefsBoxName = 'siteNavPrefs'"), isTrue);
+      expect(source.contains('extends HivePrefsStore'), isTrue);
+      expect(source.contains('siteFavoritesStorageValue'), isTrue);
+      expect(storage.contains('jsonEncode'), isTrue);
     });
 
     test('站点行卡片走卡片契约（不自己拼圆角 + 描边）', () {

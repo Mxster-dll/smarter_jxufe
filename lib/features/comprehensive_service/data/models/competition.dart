@@ -12,6 +12,10 @@ library;
 
 import 'dart:typed_data';
 
+const competitionMaxAttachmentBytes = 3072 * 1024;
+const competitionMaxAttachments = 10;
+const competitionMinTeamMembers = 2;
+
 /// 申请类型（官网表单 `type`：`0` = 个人、`1` = 团队）。
 enum CompetitionType {
   individual('个人'),
@@ -427,4 +431,20 @@ class CompetitionAttachment {
   });
 
   int get sizeInBytes => bytes.length;
+
+  /// Check the file name and magic bytes before any network write.
+  String? get uploadMimeType {
+    final name = fileName.toLowerCase();
+    bool startsWith(List<int> signature) => bytes.length > signature.length &&
+        signature.indexed.every((entry) => bytes[entry.$1] == entry.$2);
+    if (name.endsWith('.png') &&
+        startsWith(const [137, 80, 78, 71, 13, 10, 26, 10])) {
+      return 'image/png';
+    }
+    if ((name.endsWith('.jpg') || name.endsWith('.jpeg')) &&
+        startsWith(const [255, 216, 255])) {
+      return 'image/jpeg';
+    }
+    return null;
+  }
 }

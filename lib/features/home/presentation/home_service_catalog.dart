@@ -25,6 +25,7 @@ import 'package:smarter_jxufe/features/electricity/presentation/electricity_scre
 import 'package:smarter_jxufe/features/fill_form/presentation/fill_form_screen.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/presentation/course_selection_screen.dart';
 import 'package:smarter_jxufe/features/ims/menu/domain/ims_tab.dart';
+import 'package:smarter_jxufe/features/home/domain/home_service_ids.dart';
 import 'package:smarter_jxufe/features/ims/public_query/presentation/classroom_free_screen.dart';
 import 'package:smarter_jxufe/features/ims/public_query/presentation/public_query_screen.dart';
 import 'package:smarter_jxufe/features/ims/splash/presentation/ims_splash_screen.dart';
@@ -108,15 +109,15 @@ List<HomeServiceEntry> homeServiceEntries({
   Widget imsTab(ImsTab tab) => ImsSplashScreen(initialTab: tab);
 
   HomeServiceEntry entry(
+    HomeServiceId service,
     IconData icon,
-    String title,
     String subtitle,
     HomeServiceGroup group,
     Color accent,
     Widget Function() screen,
   ) => HomeServiceEntry(
     icon: icon,
-    title: title,
+    title: service.title,
     subtitle: subtitle,
     group: group,
     accent: accent,
@@ -124,7 +125,7 @@ List<HomeServiceEntry> homeServiceEntries({
     onTap: () => push(screen()),
   );
 
-  return [
+  HomeServiceEntry build(HomeServiceId service) => switch (service) {
     // 内置 AI 助手（用户 2026-09-19 立项）：**宫格第一格**。
     //
     // ⚠ 2026-10-11 改：侧栏那一侧**不再固定**了 —— 用户原话
@@ -133,9 +134,9 @@ List<HomeServiceEntry> homeServiceEntries({
     // 本条目也不再固定到侧栏顶部（那个标志位连同取用函数一并删除）。
     // 它现在由 `home_screen` 底部固定区的**第一行**打开（在右栏内嵌）。
     // **宫格不动**（用户明确「对宫格不动」）：仍按目录顺序排第一格。
-    entry(
+    HomeServiceId.ai => entry(
+      service,
       Icons.auto_awesome_outlined,
-      'AI助手',
       '用对话查成绩 / 课表 / 校规，也能改设置',
       HomeServiceGroup.info,
       f.cardAccent,
@@ -143,41 +144,41 @@ List<HomeServiceEntry> homeServiceEntries({
     ),
     // 填表助手（用户 2026-10-07 从材料库里**独立**出来）：宫格排第 2 格
     // （不抢 AI 助手 2026-09-19 定下的第一格），侧栏自成一组「评优评先」。
-    entry(
+    HomeServiceId.fillForm => entry(
+      service,
       Icons.assignment_turned_in_outlined,
-      '填表助手',
       '上传学校下发的 docx · 自动识别待填项并填好',
       HomeServiceGroup.fillForm,
       f.fillForm,
       () => const FillFormScreen(),
     ),
-    entry(
+    HomeServiceId.curriculum => entry(
+      service,
       ImsTab.curriculum.icon,
-      ImsTab.curriculum.title,
       ImsTab.curriculum.subtitle,
       HomeServiceGroup.ims,
       f.curriculum,
       () => imsTab(ImsTab.curriculum),
     ),
-    entry(
+    HomeServiceId.schedule => entry(
+      service,
       ImsTab.schedule.icon,
-      ImsTab.schedule.title,
       ImsTab.schedule.subtitle,
       HomeServiceGroup.ims,
       f.schedule,
       () => imsTab(ImsTab.schedule),
     ),
-    entry(
+    HomeServiceId.grade => entry(
+      service,
       ImsTab.grade.icon,
-      ImsTab.grade.title,
       ImsTab.grade.subtitle,
       HomeServiceGroup.ims,
       f.grade,
       () => imsTab(ImsTab.grade),
     ),
-    entry(
+    HomeServiceId.graduationRequirements => entry(
+      service,
       ImsTab.graduationRequirements.icon,
-      ImsTab.graduationRequirements.title,
       ImsTab.graduationRequirements.subtitle,
       HomeServiceGroup.ims,
       f.graduation,
@@ -190,170 +191,170 @@ List<HomeServiceEntry> homeServiceEntries({
     // 内嵌浏览器的 Cookie 罐，页面直接是已登录门户（口径与实测链见 docs/agents/40）。
     // 排位：紧接四枚教务磁贴之后 —— 它是教务 / 学工 / 后勤 / 图书馆的总入口，
     // 「门户」挨着「教务」最符合找东西的顺序。
-    entry(
+    HomeServiceId.ehall => entry(
+      service,
       Icons.apps_outlined,
-      '智慧江财',
       '综合服务门户 · 复用统一认证登录态直接进',
       HomeServiceGroup.campus,
       f.ehall,
       () => const EhallScreen(),
     ),
-    entry(
+    HomeServiceId.campusAddress => entry(
+      service,
       Icons.place_outlined,
-      '学校地址',
       '四校区地址与邮编一览',
       HomeServiceGroup.campus,
       f.campus,
       () => const CampusAddressScreen(),
     ),
-    entry(
+    HomeServiceId.campusMap => entry(
+      service,
       Icons.map_outlined,
-      '校区地图',
       '官网四校区地图与交通示意图',
       HomeServiceGroup.campus,
       f.campusMap,
       () => const CampusMapScreen(),
     ),
-    entry(
+    HomeServiceId.volunteer => entry(
+      service,
       Icons.volunteer_activism,
-      '志愿时长',
       '查看学生志愿活动时长统计',
       HomeServiceGroup.campus,
       f.volunteer,
       () => const VolunteerHoursScreen(),
     ),
-    entry(
+    HomeServiceId.secondClass => entry(
+      service,
       Icons.school_outlined,
-      '第二课堂',
       '成绩单与学分预警 · 毕业达标进度',
       HomeServiceGroup.study,
       f.secondClass,
       () => const SecondClassCreditScreen(),
     ),
-    entry(
+    HomeServiceId.competition => entry(
+      service,
       Icons.emoji_events_outlined,
-      '学科竞赛',
       '竞赛申请与公示 · 证书上传 · 团队报名',
       HomeServiceGroup.study,
       f.competition,
       () => const CompetitionScreen(),
     ),
-    entry(
+    HomeServiceId.recommendation => entry(
+      service,
       Icons.flight_takeoff,
-      '推免成绩',
       '推免加权 + 附加分测算 · 加分项取自规章制度',
       HomeServiceGroup.study,
       f.recommendation,
       () => const RecommendationScreen(),
     ),
-    entry(
+    HomeServiceId.competitionAward => entry(
+      service,
       Icons.military_tech_outlined,
-      '竞赛奖励',
       '学科竞赛目录与奖励标准 · 手选时间范围合计',
       HomeServiceGroup.study,
       f.competitionAward,
       () => const CompetitionAwardScreen(),
     ),
-    entry(
+    HomeServiceId.jhRead => entry(
+      service,
       Icons.auto_stories_outlined,
-      '蛟湖阅读',
       '阅读学分四部分进度 · 入馆教育与借阅达标',
       HomeServiceGroup.study,
       f.jhRead,
       () => const JhReadScreen(),
     ),
-    entry(
+    HomeServiceId.dataCenter => entry(
+      service,
       Icons.insights,
-      '数据中心',
       '学业成绩 · 消费 · 图书 · 校园卡全景',
       HomeServiceGroup.info,
       f.dataCenter,
       () => const DataCenterScreen(),
     ),
-    entry(
+    HomeServiceId.electricity => entry(
+      service,
       Icons.electrical_services,
-      '宿舍电费',
       '选择宿舍查询剩余电量 · 未绑定可一键绑定',
       HomeServiceGroup.campus,
       f.electricity,
       () => const ElectricityScreen(),
     ),
-    entry(
+    HomeServiceId.netFee => entry(
+      service,
       Icons.wifi_outlined,
-      '校园网',
       '余额充值 · 网络服务',
       HomeServiceGroup.campus,
       f.netFee,
       () => const NetFeeScreen(),
     ),
-    entry(
+    HomeServiceId.myMail => entry(
+      service,
       Icons.mark_email_read_outlined,
-      '我的邮箱',
       '学校学生邮箱账号与初始密码 · 一键复制',
       HomeServiceGroup.campus,
       f.myMail,
       () => const MyMailScreen(),
     ),
-    entry(
+    HomeServiceId.leave => entry(
+      service,
       Icons.event_note_outlined,
-      '请假',
       '学生请假申请记录 · 审批进度查看',
       HomeServiceGroup.campus,
       f.leave,
       () => const LeaveScreen(),
     ),
     // AA 算账（用户 2026-09-19 立项）：纯本地记账，与教务无关，归「校园生活」。
-    entry(
+    HomeServiceId.aa => entry(
+      service,
       Icons.receipt_long_outlined,
-      'AA算账',
       '聚餐 / 出行分摊 · 自动算出谁该给谁转多少钱',
       HomeServiceGroup.campus,
       f.aaAccount,
       () => const AaScreen(),
     ),
-    entry(
+    HomeServiceId.zongce => entry(
+      service,
       Icons.workspace_premium_outlined,
-      '综合测评',
       '证明材料自动测算 · 五育等次参考',
       HomeServiceGroup.study,
       f.zongce,
       () => const ZongceScreen(),
     ),
-    entry(
+    HomeServiceId.scoreEstimate => entry(
+      service,
       Icons.calculate_outlined,
-      '分数估计',
       '平时分项计数 · 期末反推 · 达线预警',
       HomeServiceGroup.study,
       f.scoreEstimate,
       () => const ScoreEstimateScreen(),
     ),
-    entry(
+    HomeServiceId.tice => entry(
+      service,
       Icons.fitness_center,
-      '体测成绩',
       '国家体质测试总分与分项 · 本人成绩查询',
       HomeServiceGroup.study,
       f.tice,
       () => const TiceScreen(),
     ),
-    entry(
+    HomeServiceId.materials => entry(
+      service,
       Icons.folder_outlined,
-      '材料库',
       '证明文件归档 · 自动带入综测',
       HomeServiceGroup.study,
       f.materials,
       () => const MaterialsScreen(),
     ),
-    entry(
+    HomeServiceId.calendar => entry(
+      service,
       Icons.calendar_month,
-      '校历',
       '学期教学周历 · 开学与假期起止一览',
       HomeServiceGroup.info,
       f.calendar,
       () => const SchoolCalendarScreen(),
     ),
-    entry(
+    HomeServiceId.rules => entry(
+      service,
       Icons.rule_folder_outlined,
-      '规章制度',
       '校规校纪 · 学分学籍 · 竞赛目录 · 奖助办法',
       HomeServiceGroup.info,
       f.rules,
@@ -363,9 +364,9 @@ List<HomeServiceEntry> homeServiceEntries({
     // 形态与「规章制度」同族（只读内容页：目录 + 检索 + 正文），故紧挨着它排；
     // 内容随包进 `assets/campus_wiki/`、运行时解析，图片已本地化。
     // 口径见 docs/agents/53-江财校园百科.md。
-    entry(
+    HomeServiceId.campusWiki => entry(
+      service,
       Icons.menu_book_outlined,
-      '江财校园百科',
       '新生手册 · 吃住行与办事指南 · 全篇可搜',
       HomeServiceGroup.info,
       f.campusWiki,
@@ -375,18 +376,18 @@ List<HomeServiceEntry> homeServiceEntries({
     // 起点并要求「各学院你去找，然后非学院官网的应该也还要很多其他网站」）。
     // 138 条站点目录 + 搜索 / 分类筛选 + 星标收藏（Hive）——
     // **一律用系统浏览器打开**（用户同日拍板否掉内嵌 WebView）。
-    entry(
+    HomeServiceId.siteNav => entry(
+      service,
       Icons.hub_outlined,
-      '网站导航',
       '全校官网一站直达 · 学院 / 部门 / 服务系统 / 科研机构',
       HomeServiceGroup.info,
       f.siteNav,
       () => const SiteNavScreen(),
     ),
     // 「上课实况窗」2026-09-15 从宫格迁到设置页（用户裁定：主页不要显示）。
-    entry(
+    HomeServiceId.publicQuery => entry(
+      service,
       Icons.travel_explore_outlined,
-      '公共查询',
       '按教师/班级/教室/课程查课表 · 多班对照找共同空课时间',
       HomeServiceGroup.ims,
       f.publicQuery,
@@ -395,17 +396,17 @@ List<HomeServiceEntry> homeServiceEntries({
     // 「找空闲教室」2026-09-19 二轮**独立成磁贴** —— 用户原话：「我希望是把查空教室独立，
     // 而不是查无课时间独立」（上一版做反了对象）。原网页 SB11 / SB12 两个子功能，
     // 公共查询页也留了一张入口卡；「多班对照找无课时间」仍走公共查询页那张卡。
-    entry(
+    HomeServiceId.classroomFree => entry(
+      service,
       Icons.meeting_room_outlined,
-      '空闲教室',
       '按时间挑教室 · 按教室看整学期空闲时段',
       HomeServiceGroup.ims,
       f.publicQuery,
       () => const ClassroomFreeScreen(),
     ),
-    entry(
+    HomeServiceId.courseSelection => entry(
+      service,
       Icons.how_to_reg_outlined,
-      '选课',
       '网上选课与选课结果 · 可选课程/教学班 · 退选与扩容申请',
       HomeServiceGroup.ims,
       f.courseSelection,
@@ -415,15 +416,16 @@ List<HomeServiceEntry> homeServiceEntries({
     // 学习空间」这条路发现可以接进来 —— 实测不必绕教学网，直接复用超星统一认证网关
     // 换证即可，详见 `reverse_engineering/学习通接口.md`）。
     // **只读**：课程 / 作业 / 通知，不写任何学习通数据。
-    entry(
+    HomeServiceId.chaoxing => entry(
+      service,
       Icons.assignment_outlined,
-      '学习通',
       '课程 · 待做作业与截止时间 · 通知消息（只读）',
       HomeServiceGroup.study,
       f.chaoxing,
       () => const ChaoxingScreen(),
     ),
-  ];
+  };
+  return [for (final service in HomeServiceId.values) build(service)];
 }
 
 /// 取某个分组的条目（保持 [homeServiceEntries] 的原始顺序）。

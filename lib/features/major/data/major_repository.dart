@@ -30,12 +30,14 @@ class MajorRepository {
     College college, {
     required int year,
     bool forceRefresh = false,
+    bool cacheOnly = false,
   }) async {
     try {
       final cacheMajors = _localDataSource.getAllMajorIn(
         college.name,
         year: year,
       );
+      if (cacheOnly) return Right(cacheMajors);
 
       final needRefresh = forceRefresh || cacheMajors.isEmpty;
       if (!needRefresh) return Right(cacheMajors);

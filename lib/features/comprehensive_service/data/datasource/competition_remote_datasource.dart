@@ -27,7 +27,7 @@ import 'package:smarter_jxufe/features/comprehensive_service/data/ssp_exception.
 /// | 上传证书图片 | POST `/admin/accessory/upload.do?system_dir_path=base/indexdownload` |
 ///
 /// 会话失效（302 / 登录页 HTML）统一抛 [SspSessionExpiredException]，
-/// 由 [CompetitionRepository] 刷新会话后重试一次。
+/// 只读核验可由仓库刷新会话后重试；已发送的写入不会重发。
 class CompetitionRemoteDataSource {
   final Dio _dio;
 
@@ -66,17 +66,8 @@ class CompetitionRemoteDataSource {
     String year = '',
     String gameName = '',
   }) async {
-    final body = await _getPage(
-      applyListPath,
-      sessionId: sessionId,
-      query: competitionPageRequestParams(
-        page: page,
-        pageSize: pageSize,
-        filters: {
-          'search_eq_parent.year': year,
-          'search_like_parent.gameName': gameName,
-        },
-      ),
+    final body = await _fetchApplyPage(
+      sessionId: sessionId, page: page, year: year, gameName: gameName,
     );
     return CompetitionPage(
       items: parseCompetitionApplyList(body),
@@ -84,6 +75,39 @@ class CompetitionRemoteDataSource {
       totalPages: competitionTotalPages(body),
     );
   }
+
+  Future<({List<CompetitionApply> items, int total, int pageSize})>
+  fetchApplyPageForWrite({
+    required String sessionId,
+    required int page,
+    required String year,
+    required String gameName,
+  }) async {
+    final body = await _fetchApplyPage(
+      sessionId: sessionId, page: page, year: year, gameName: gameName,
+    );
+    final result = parseCompetitionApplyPageForWrite(body, page: page);
+    if (result == null) throw const CompetitionDeleteTargetException();
+    return result;
+  }
+
+  Future<String> _fetchApplyPage({
+    required String sessionId,
+    required int page,
+    required String year,
+    required String gameName,
+  }) => _getPage(
+    applyListPath,
+    sessionId: sessionId,
+    query: competitionPageRequestParams(
+      page: page,
+      pageSize: pageSize,
+      filters: {
+        'search_eq_parent.year': year,
+        'search_like_parent.gameName': gameName,
+      },
+    ),
+  );
 
   /// 竞赛公示列表（全校）。
   Future<CompetitionPage<CompetitionPublicity>> fetchPublicityList({
@@ -261,10 +285,10 @@ class CompetitionRemoteDataSource {
     );
     final reply = CompetitionJsonReply.parse(response);
     final ids = reply.attachmentIds;
-    if (!reply.ok || ids.isEmpty) {
+    if (!reply.ok || ids.length != 1 || ids.single <= 0) {
       throw SspApiException(reply.message.isEmpty ? '证书上传失败' : reply.message);
     }
-    return ids.first;
+    return ids.single;
   }
 
   /// 提交申请。返回官网提示文案（成功时形如「申请成功」）。

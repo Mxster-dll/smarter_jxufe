@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/core/navigation/page_auto_refresh.dart';
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/core/web/external_url.dart';
 import 'package:smarter_jxufe/core/web/in_app_web_screen.dart';
 import 'package:smarter_jxufe/core/web/web_session.dart';
@@ -254,12 +255,14 @@ Future<void> _pumpScreen(
           ),
         ),
         // 收银台**默认就给假数据源**：真数据源会去 self.jxufe.cn 下单（真下单！）。
-        netFeeRechargeRemoteDataSourceProvider.overrideWithValue(
-          rechargeSource ?? _FakeRechargeSource(),
+        netFeeCheckoutFactoryProvider.overrideWithValue(
+          () => rechargeSource ?? _FakeRechargeSource(),
         ),
         // 校园卡那条路用小程序侧的数据源（同样必须给假的：真调就是真扣款）。
         if (netFeeSource != null)
           netFeeRemoteDataSourceProvider.overrideWithValue(netFeeSource),
+        if (netFeeSource != null)
+          currentAccountProvider.overrideWith((ref) => summary.username ?? ''),
         platformGuidProvider.overrideWith((ref) async => 'guid-test'),
         inAppWebViewSupportedProvider.overrideWithValue(inAppWebView),
         webViewScreenBuilderProvider.overrideWithValue((request) {
@@ -326,7 +329,7 @@ Future<_FakeRechargeSource> _pumpPayScreen(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        netFeeRechargeRemoteDataSourceProvider.overrideWithValue(src),
+        netFeeCheckoutFactoryProvider.overrideWithValue(() => src),
         inAppWebViewSupportedProvider.overrideWithValue(inAppWebView),
         // 手机端才会走「唤起微信」那条路；测试环境的 defaultTargetPlatform 是
         // android，所以这里显式 override 才能分别覆盖两端。
@@ -725,16 +728,31 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('二维码取不回来 → 也是错误态，可重试', (tester) async {
+    testWidgets('二维码取不回来 → 只重取原订单的二维码', (tester) async {
       final source = await _pumpPayScreen(
         tester,
         source: _FakeRechargeSource(failQr: true),
       );
 
       expect(find.byKey(const Key('netfeePayRetry')), findsOneWidget);
+      expect(find.byKey(const Key('netfeePayFallbackWeb')), findsNothing);
       await tester.tap(find.byKey(const Key('netfeePayRetry')));
       await tester.pumpAndSettle();
-      expect(source.created, 2, reason: '重试要重新下单');
+      expect(source.created, 1);
+      expect(source.qrFetches, 2);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('下单回执不明 → 不给再次下单或网页自动提交入口', (tester) async {
+      final source = await _pumpPayScreen(
+        tester,
+        source: _FakeRechargeSource(failWith: const NetFeeRechargeOutcomeUnknownException()),
+      );
+      expect(find.textContaining('请先核对，不要直接重试'), findsOneWidget);
+      expect(find.byKey(const Key('netfeePayRetry')), findsNothing);
+      expect(find.byKey(const Key('netfeePayFallbackWeb')), findsNothing);
+      expect(source.created, 1);
 
       await tester.pumpWidget(const SizedBox());
     });
@@ -981,6 +999,7 @@ void main() {
     testWidgets('★ 校园卡支付：二次确认后才真的调 cardPay，成功给提示', (tester) async {
       final adapter = _FakeApiAdapter(<String, String>{
         'checkAppAuth': _checkAppAuthBody,
+        '/pay/account': '{"code":"E00","username":"2000000000","balance":10}',
         'getWfczPayType': _wfczPayTypes,
         '/pay/cardPay': '{"code":0}',
       });
@@ -996,7 +1015,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // 还没确认 → 一个接口都不该发
-      expect(adapter.callFor('/pay/cardPay'), isNull);
+      expect(adapter.calls, isEmpty);
       expect(find.byKey(const Key('netfeeCampusPayConfirm')), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('netfeeCampusPayConfirm')));

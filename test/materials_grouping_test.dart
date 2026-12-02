@@ -111,14 +111,13 @@ void main() {
       ]);
     });
 
-    test('分组元数据：label / typeId / count / groupKey', () {
+    test('分组元数据：label / typeId / count', () {
       final group = groupMaterialsByType([
         _m(id: 'a', typeId: ZcTypeId.foreign),
       ]).single;
       expect(group.label, '外语水平');
       expect(group.typeId, ZcTypeId.foreign);
       expect(group.count, 1);
-      expect(group.groupKey, const Key('materialsGroup-foreign'));
     });
   });
 
@@ -228,7 +227,7 @@ void main() {
     test('分组唯一实现挂在 domain，组顺序取自注册表', () {
       expect(domain, contains('List<MaterialGroup> groupMaterialsByType('));
       expect(domain, contains('for (final spec in zcTypeSpecs)'));
-      expect(domain, contains('Key(\'materialsGroup-\${spec.id.name}\')'));
+      expect(screen, contains(r"Key('materialsGroup-${group.typeId.name}')"));
     });
 
     test('材料库条目不再用五育口径（presentation 内不得按 dim 分）', () {

@@ -133,19 +133,7 @@ class _LeaveApplicationScreenState
     final account = _draftAccount;
     final store = _draftStore;
     if (account == null || store == null) return;
-    await store.save(
-      account,
-      LeaveSavedDraft(
-        type: _type,
-        leavesNanchang: _leavesNanchang,
-        start: _start,
-        end: _end,
-        reason: _reasonController.text,
-        promised: _promised,
-        classHours: _classHoursController.text,
-        material: _material,
-      ),
-    );
+    await store.save(account, _savedDraft());
   }
 
   @override
@@ -726,13 +714,8 @@ class _LeaveApplicationScreenState
     return '$base.$extension';
   }
 
-  LeaveDraft _draft() => LeaveDraft(
+  LeaveSavedDraft _savedDraft() => LeaveSavedDraft(
     type: _type,
-    sex: _sex,
-    className: _classController.text,
-    dormitory: _dormController.text,
-    phone: _phoneController.text,
-    parentPhone: _parentPhoneController.text,
     leavesNanchang: _leavesNanchang,
     start: _start,
     end: _end,
@@ -744,7 +727,15 @@ class _LeaveApplicationScreenState
 
   Future<void> _confirmAndSubmit(LeaveApplicationContext value) async {
     if (!_formKey.currentState!.validate()) return;
-    final draft = _draft();
+    final draft = _savedDraft().withPrefill(
+      LeaveDraftPrefill(
+        sex: _sex,
+        className: _classController.text,
+        dormitory: _dormController.text,
+        phone: _phoneController.text,
+        parentPhone: _parentPhoneController.text,
+      ),
+    );
     final errors = draft.validate();
     if (errors.isNotEmpty) {
       _showMessage(errors.first);

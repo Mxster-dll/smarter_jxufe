@@ -18,27 +18,8 @@ import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_controller.d
 import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_prefs.dart';
 import 'package:smarter_jxufe/features/library_sync/data/providers/libsp_providers.dart';
 
-/// 开启同步前必须逐项展示的内容清单（**守卫测试会检查它列出了宿舍房间号**）。
-const List<String> kLibspSyncDisclosureItems = <String>[
-  '外观（深色模式）、校区、主页布局、校历三个开关、入馆教育模式',
-  '电费绑定：校区 + 宿舍房间号',
-  '分数估计：课程名、课程代码、平时占比、学分、各分项与分值、目标分、期末分、课程备注、截止日期',
-  '综测里你自己填写的各项分值',
-];
-
-/// 明确不同步的内容（与 [kLibspSyncDisclosureItems] 对称，不许含糊）。
-const List<String> kLibspSyncExcludedItems = <String>[
-  '登录令牌（教务、畅想之星、数据中台等，换机本就该重新登录）',
-  '课程备忘录的文字与图片',
-  '可重新获取的缓存（成绩、课表、培养方案、学籍）',
-  '设备标识（小程序 GUID）与桌面小组件配置',
-];
-
-/// 数据存放形态的说明（用户能在图书馆界面看到并自行删除）。
-const String kLibspSyncStorageNote =
-    '数据会以「勿删！智慧er江财云同步信息：…」开头的订阅词形式存在图书馆'
-    '「我的订阅」里（约 20 条，占你订阅列表的一部分）。你能在图书馆网站看到并删除它们；'
-    'App 会在下次同步时把缺的补回。你自己原来的订阅词一条都不会被改动。';
+export 'package:smarter_jxufe/features/library_sync/data/libsp_sync_storage.dart'
+    show kLibspSyncDisclosureItems, kLibspSyncExcludedItems, kLibspSyncStorageNote;
 
 /// 设置页「云同步」卡片。
 class LibspSyncCard extends ConsumerWidget {
@@ -72,7 +53,11 @@ class LibspSyncCard extends ConsumerWidget {
                       final agreed = await _showDisclosure(context);
                       if (!agreed) return;
                     }
-                    await prefsStore.setEnabled(value);
+                    try {
+                      await prefsStore.setEnabled(value);
+                    } catch (_) {
+                      if (context.mounted) _snack(context, '同步设置保存失败，请重试');
+                    }
                   },
             title: const Text('同步我的设置与分数估计'),
             subtitle: Text(
@@ -192,7 +177,7 @@ class LibspSyncCard extends ConsumerWidget {
       ),
     );
     if (go != true || !context.mounted) return;
-    final ok = await controller.restoreFromCloud();
+    final ok = await controller.restoreFromCloud(expectedSnapshotId: summary.snapshotId);
     if (!context.mounted) return;
     _snack(context, ok ? '已从云端恢复' : (controller.message ?? '恢复失败'));
   }

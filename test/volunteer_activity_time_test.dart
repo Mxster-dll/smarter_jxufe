@@ -206,6 +206,20 @@ void main() {
     });
   });
 
+  test('累计认定分在达到档位时跳变，超过最大档仍保留实际时长', () {
+    for (final (hours, score) in [
+      ('无法解析', 0), ('19.99', 0), ('20', 1), ('29.99', 1),
+      ('30', 1.5), ('49.99', 1.5), ('50', 2), ('99.99', 2),
+      ('100', 4), ('120.5', 4),
+    ]) {
+      final progress = VolunteerHoursProgress([_activity(hours: hours)]);
+      expect(progress.score, score, reason: hours);
+    }
+    final beyondLimit = VolunteerHoursProgress([_activity(hours: '120.5')]);
+    expect(beyondLimit.totalHours, 120.5);
+    expect(beyondLimit.fraction, 1);
+  });
+
   group('志愿页显示每个活动的时间（用户 2026-09-16 要求）', () {
     Widget app(List<VolunteerActivity> activities) {
       return ProviderScope(
@@ -227,6 +241,16 @@ void main() {
 
       expect(find.text('活动时间：2026-05-26'), findsOneWidget);
       expect(find.text('8 小时'), findsOneWidget);
+    });
+
+    testWidgets('累计时长跨过 30 小时后显示当前分数与档位', (tester) async {
+      await tester.pumpWidget(
+        app([_activity(hours: '2.5'), _activity(index: 2, hours: '28')]),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('31h'), findsOneWidget);
+      expect(find.text('1.5分'), findsNWidgets(2)); // 当前分数和 30 小时档位。
     });
 
     testWidgets('跨天活动显示区间；取不到时间的活动不显示该行', (tester) async {

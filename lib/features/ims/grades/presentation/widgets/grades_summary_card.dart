@@ -1,9 +1,7 @@
 /// 成绩页「总览卡」零件（2026-09-20 从 `grades_screen.dart` 外提 · 架构审查 ⑥）。
 ///
 /// 原 `_GradesScreenState._buildSummary`（310 行）—— 提取成 StatelessWidget，
-/// **State 侧字段一律走显式构造参数**（`excludedCourses` / `retakeScores` / `showDeltas`
-/// 在块内均为只读引用，已逐个核实）。辅助件 `_decimalsForLabel` / `_statCard` 只在本块内
-/// 使用，随块一起搬。
+/// 总览数值由 GUI / CLI 共用的 [GradesReport] 提供。
 library;
 
 import 'package:flutter/material.dart';
@@ -11,54 +9,25 @@ import 'package:flutter/material.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/breakpoints.dart';
-import 'package:smarter_jxufe/features/ims/grades/domain/grade.dart';
+import 'package:smarter_jxufe/features/ims/grades/domain/grades_report.dart';
 
 import 'package:smarter_jxufe/features/ims/grades/presentation/widgets/dashed_border.dart';
 
 class GradesSummaryCard extends StatelessWidget {
   const GradesSummaryCard({
     super.key,
-    required this.grades,
-    required this.avgScore,
-    required this.recommendationScore,
-    required this.hasImportanceMap,
-    required this.hasRetake,
+    required this.report,
     required this.deltas,
-    required this.excludedCourses,
-    required this.retakeScores,
     required this.showDeltas,
   });
 
-  final List<Grade> grades;
-  final double avgScore;
-  final double recommendationScore;
-  final bool hasImportanceMap;
-  final bool hasRetake;
+  final GradesReport report;
   final Map<String, double> deltas;
-  final Set<String> excludedCourses;
-  final Map<String, String> retakeScores;
   final bool showDeltas;
 
   @override
   Widget build(BuildContext context) {
-    if (grades.isEmpty) return const SizedBox.shrink();
-    final filtered = grades
-        .where((g) => !excludedCourses.contains(g.courseName))
-        .toList();
-    if (filtered.isEmpty) return const SizedBox.shrink();
-
-    double totalCredit = 0, totalGpCredit = 0;
-    for (final g in filtered) {
-      final c = double.tryParse(g.credit) ?? 0;
-      final rawScore =
-          double.tryParse(retakeScores[g.courseCode] ?? g.score) ?? 0;
-      final gp = rawScore >= 60
-          ? (double.tryParse(g.credit) ?? 0) * (rawScore / 10 - 5)
-          : 0;
-      totalCredit += c;
-      totalGpCredit += gp;
-    }
-    final avgGp = totalCredit > 0 ? totalGpCredit / totalCredit : 0;
+    if (report.courseCount == 0) return const SizedBox.shrink();
 
     final baseStyle = TextStyle(
       fontSize: 15,
@@ -162,13 +131,13 @@ class GradesSummaryCard extends StatelessWidget {
     }
 
     final cardData = <(String, String, bool)>[
-      ('课程', '${filtered.length}', false),
-      ('总学分', totalCredit.toStringAsFixed(1), false),
-      ('课程加权', avgScore.toStringAsFixed(5), hasRetake),
-      ('GPA', avgGp.toStringAsFixed(2), hasRetake),
+      ('课程', '${report.courseCount}', false),
+      ('总学分', report.credits.toStringAsFixed(1), false),
+      ('课程加权', report.weightedAverage.toStringAsFixed(5), report.hasRetake),
+      ('GPA', report.gpa.toStringAsFixed(2), report.hasRetake),
     ];
-    if (hasImportanceMap) {
-      cardData.add(('推免加权', recommendationScore.toStringAsFixed(5), false));
+    if (report.recommendation case final recommendation?) {
+      cardData.add(('推免加权', recommendation.score.toStringAsFixed(5), false));
     }
 
     return Padding(

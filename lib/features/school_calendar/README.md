@@ -54,8 +54,8 @@
   - `schoolDayText(day)` —— `yyyy-MM-dd`（学校时间里日期文本的唯一格式）。
   已收口：`zc_models.dart` 的 `zcYearWindowContains` / `zcDefaultYear`（转发别名，
   **日期算术已从该文件清零**）、`volunteer_hours_stats.dart` 的私有 `_inYear`（删除）。
-  两条真实链路都传校历：`dashboardVolunteerHoursProvider`（`schoolTimeTableProvider(term.xn)`）、
-  `zcAutoVolunteerProvider`（`schoolTimeTableProvider(yearEnd - 1)`）。
+  两条真实链路都传校历：`dashboardVolunteerHoursProvider`（`schoolTimeTableProvider(term.xn)`）；
+  综测 GUI 与 CLI 共用 `AppKernel.zcAutoVolunteerHours`，由内核组装 `schoolTimeTable(yearEnd - 1)`。
   ⚠ 传表与否会在 **09-01 ~ 09-06** 这段产生分歧（真实学年末可能是 `09-06`）。
 
 ### 页面上怎么看

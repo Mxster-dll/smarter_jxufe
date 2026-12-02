@@ -4,16 +4,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/features/data_center/data/providers/data_center_providers.dart';
-import 'package:smarter_jxufe/features/ims/course/data/models/course_importance.dart';
 import 'package:smarter_jxufe/features/ims/data/ims_exception.dart';
 import 'package:smarter_jxufe/features/ims/grades/data/providers/curriculum_importance_provider.dart';
 import 'package:smarter_jxufe/features/ims/grades/data/providers/grades_repository_provider.dart';
 import 'package:smarter_jxufe/features/ims/grades/data/providers/weighted_grade_repository_provider.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/grade.dart';
-import 'package:smarter_jxufe/features/ims/grades/domain/recommendation_weighted.dart';
+import 'package:smarter_jxufe/features/ims/grades/domain/grade_rankings.dart';
 import 'package:smarter_jxufe/features/ims/grades/data/providers/practice_course_filter_provider.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/grades_exclusions.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/grades_query_params.dart';
+import 'package:smarter_jxufe/features/ims/grades/domain/grades_report.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/grades_result.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/time_limit.dart';
 import 'package:smarter_jxufe/features/ims/grades/presentation/grades_state.dart';
@@ -74,69 +74,6 @@ class _GradesScreenState extends ConsumerState<GradesScreen> {
   /// 每帧在 [build] 里用 provider 重新赋值 —— 与 `_retakeScores` 同一套路。
   PracticeCourseFilter _practiceFilter = PracticeCourseFilter.fallback;
 
-  /// 只看名称的便捷视图（老调用方要 `Set<String>`）。
-  Set<String> get _excludedCourses => _practiceFilter.names;
-
-  List<Grade> _sortGrades(List<Grade> grades, double avgScore) {
-    if (_sortKey == null) return grades;
-    final sorted = List<Grade>.from(grades);
-    sorted.sort((a, b) {
-      int cmp;
-      switch (_sortKey) {
-        case 'courseCode':
-          cmp = a.courseCode.compareTo(b.courseCode);
-        case 'courseName':
-          cmp = a.courseName.compareTo(b.courseName);
-        case 'credit':
-          cmp = (double.tryParse(a.credit) ?? 0).compareTo(
-            double.tryParse(b.credit) ?? 0,
-          );
-        case 'category':
-          cmp = a.category.compareTo(b.category);
-        case 'nature':
-          cmp = a.nature.compareTo(b.nature);
-        case 'examType':
-          cmp = a.examType.compareTo(b.examType);
-        case 'score':
-          cmp = (double.tryParse(a.score) ?? 0).compareTo(
-            double.tryParse(b.score) ?? 0,
-          );
-        case 'gradePoint':
-          cmp = (double.tryParse(a.gradePoint) ?? 0).compareTo(
-            double.tryParse(b.gradePoint) ?? 0,
-          );
-        case 'creditGradePoint':
-          cmp = (double.tryParse(a.creditGradePoint) ?? 0).compareTo(
-            double.tryParse(b.creditGradePoint) ?? 0,
-          );
-        case 'contribution':
-          final ca =
-              ((double.tryParse(a.score) ?? 0) - avgScore) *
-              (double.tryParse(a.credit) ?? 0);
-          final cb =
-              ((double.tryParse(b.score) ?? 0) - avgScore) *
-              (double.tryParse(b.credit) ?? 0);
-          cmp = ca.compareTo(cb);
-        case 'semester':
-          cmp = a.semester.compareTo(b.semester);
-        default:
-          cmp = 0;
-      }
-      return _sortAsc ? cmp : -cmp;
-    });
-    // 排除课程始终排到最后
-    if (_sortKey == 'contribution') {
-      final excluded = sorted
-          .where((g) => _practiceFilter.excludes(code: g.courseCode, name: g.courseName))
-          .toList();
-      sorted.removeWhere(
-        (g) => _practiceFilter.excludes(code: g.courseCode, name: g.courseName),
-      );
-      sorted.addAll(excluded);
-    }
-    return sorted;
-  }
-
   /// 成绩变更的呈现（**唯一实现**在 `features/alerts/domain/grade_alert.dart`）。
   ///
   /// 两件事一次做完：
@@ -184,27 +121,12 @@ class _GradesScreenState extends ConsumerState<GradesScreen> {
     final importanceMap = importanceMapAsync.valueOrNull;
     final rankingAsync = ref.watch(weightedGradeRankingProvider(1));
 
-    // 排名比例的分母总人数：班级/专业取自个人数据中心（数据中心的
-    // 「校内关系」人数，随会话实时刷新）；数据中心不可用（未登录 /
-    // 会话失效 / 加载中）时回退到固定值。
-    //
-    // ⚠ 2026-10-01：改看 `dzjPeerCountsProvider`（**只发那 5 条人数查询**）。
-    // 从前这里 watch 的是整个 `dataCenterOverviewProvider` —— 意味着
-    // **打开成绩页会连带打数据中心首屏那 19 个请求**（学籍 / 学业 / 消费 /
-    // 教材 / 图书 / 登录趋势…），只为拿这两个分母。
-    final peerCounts =
-        ref.watch(dzjPeerCountsProvider).valueOrNull ?? const <String, int>{};
-    int totalOf(String key, int fallback) =>
-        (peerCounts[key] ?? -1) > 0 ? peerCounts[key]! : fallback;
-    final classTotal = totalOf('class', 46);
-    final majorTotal = totalOf('major', 199);
-    // 年级：分母改用数据中心算出来的**「同年级同学院」人数**
-    // （用户 2026-09-20 立项：「把此项的人数，用作成绩页里，第三项排名的基数
-    // 取代掉硬编码的 7900」——教务的年级排名本来就是同学院同年级口径，
-    // 拿全校 7902 当分母会把比例算小一个数量级）。
-    // 取不到（未登录 / 会话失效 / 数据中心不可用）时才回退到那个固定值。
-    final gradeTotal =
-        ref.watch(dzjGradeCollegeCountProvider).valueOrNull ?? 7902;
+    // 分母独立加载，不等数据中心总览或阻塞教务名次；回退规则与 CLI 共用。
+    final rankings = GradeRankings(
+      rankingAsync.valueOrNull,
+      peerCounts: ref.watch(dzjPeerCountsProvider).valueOrNull ?? const {},
+      gradeCollegeCount: ref.watch(dzjGradeCollegeCountProvider).valueOrNull,
+    );
 
     // 监听成绩变更（新增 / 撤回），通过 SnackBar 提示
     ref.listen(gradesProvider(state.params), (prev, next) {
@@ -247,57 +169,22 @@ class _GradesScreenState extends ConsumerState<GradesScreen> {
       });
     }
 
-    double avgScore = 0;
-    double recommendationScore = 0;
-    double totalCredit = 0;
-    double avgGp = 0;
-    int courseCount = 0;
-    if (hasOwnedGradeCache) {
-      final result = gradesAsync.value!;
-      avgScore = _calcAvgScore(result.grades);
-      if (importanceMap != null) {
-        recommendationScore = recommendationWeightedOf(
-          courses: [
-            for (final g in result.grades)
-              RecommendationCourse(
-                courseCode: g.courseCode,
-                courseName: g.courseName,
-                score: double.tryParse(g.score) ?? 0,
-                credits: double.tryParse(g.credit) ?? 0,
-              ),
-          ],
-          importance: importanceMap,
-        ).score;
-      }
-      final filtered = result.grades
-          .where(
-            (g) =>
-                !_practiceFilter.excludes(code: g.courseCode, name: g.courseName),
-          )
-          .toList();
-      courseCount = filtered.length;
-      double tc = 0, tgc = 0;
-      for (final g in filtered) {
-        final c = double.tryParse(g.credit) ?? 0;
-        final rawScore =
-            double.tryParse(_retakeScores[g.courseCode] ?? g.score) ?? 0;
-        final gp = rawScore >= 60 ? c * (rawScore / 10 - 5) : 0;
-        tc += c;
-        tgc += gp;
-      }
-      totalCredit = tc;
-      avgGp = tc > 0 ? tgc / tc : 0;
-    }
+    final report = GradesReport(
+      hasOwnedGradeCache ? gradesAsync.value!.grades : const [],
+      practice: _practiceFilter,
+      retakeScores: _retakeScores,
+      importance: importanceMap,
+    );
 
     // 计算汇总差值并显示浮动提示（仅在数据就绪时计算，避免 loading 帧的零值污染）
     if (hasOwnedGradeCache) {
       final currentStats = <String, double>{
-        '课程': courseCount.toDouble(),
-        '总学分': double.parse(totalCredit.toStringAsFixed(1)),
-        '课程加权': double.parse(avgScore.toStringAsFixed(5)),
-        'GPA': double.parse(avgGp.toStringAsFixed(2)),
-        if (importanceMap != null)
-          '推免加权': double.parse(recommendationScore.toStringAsFixed(5)),
+        '课程': report.courseCount.toDouble(),
+        '总学分': double.parse(report.credits.toStringAsFixed(1)),
+        '课程加权': double.parse(report.weightedAverage.toStringAsFixed(5)),
+        'GPA': double.parse(report.gpa.toStringAsFixed(2)),
+        if (report.recommendation case final recommendation?)
+          '推免加权': double.parse(recommendation.score.toStringAsFixed(5)),
       };
       final statsHash = Object.hashAll(
         currentStats.entries.expand((e) => [e.key, e.value]),
@@ -340,54 +227,24 @@ class _GradesScreenState extends ConsumerState<GradesScreen> {
             active: false,
           ),
         gradesAsync.when(
-          data: (result) => _buildSummaryCard(
-            result,
-            avgScore,
-            recommendationScore,
-            importanceMap,
-          ),
+          data: (_) => _buildSummaryCard(report),
           loading: () => hasOwnedGradeCache
-              ? _buildSummaryCard(
-                  gradesAsync.value!,
-                  avgScore,
-                  recommendationScore,
-                  importanceMap,
-                )
+              ? _buildSummaryCard(report)
               : const SizedBox.shrink(),
           error: (_, _) => hasOwnedGradeCache
-              ? _buildSummaryCard(
-                  gradesAsync.value!,
-                  avgScore,
-                  recommendationScore,
-                  importanceMap,
-                )
+              ? _buildSummaryCard(report)
               : const SizedBox.shrink(),
         ),
         rankingAsync.when(
-          data: (wg) => GradesRankingRow(
-            wg: wg,
-            classTotal: classTotal,
-            majorTotal: majorTotal,
-            gradeTotal: gradeTotal,
-          ),
-          loading: () => GradesRankingRow(
-            wg: null,
-            classTotal: classTotal,
-            majorTotal: majorTotal,
-            gradeTotal: gradeTotal,
-          ),
-          error: (e, _) => GradesRankingRow(
-            wg: null,
-            classTotal: classTotal,
-            majorTotal: majorTotal,
-            gradeTotal: gradeTotal,
-          ),
+          data: (wg) => GradesRankingRow(rankings: rankings, isLoading: wg == null),
+          loading: () => GradesRankingRow(rankings: rankings, isLoading: true),
+          error: (_, _) => GradesRankingRow(rankings: rankings, isLoading: true),
         ),
         Flexible(
           fit: FlexFit.loose,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: _buildGradeTable(context, avgScore, importanceMap),
+            child: _buildGradeTable(context, report),
           ),
         ),
       ],
@@ -396,40 +253,11 @@ class _GradesScreenState extends ConsumerState<GradesScreen> {
     return _wrapWithScaffold(context, content);
   }
 
-  Widget _buildSummaryCard(
-    GradesResult result,
-    double avgScore,
-    double recommendationScore,
-    Map<String, CourseImportance>? importanceMap,
-  ) => GradesSummaryCard(
-    grades: result.grades,
-    avgScore: avgScore,
-    recommendationScore: recommendationScore,
-    hasImportanceMap: importanceMap != null,
-    hasRetake: _retakeScores.isNotEmpty,
+  Widget _buildSummaryCard(GradesReport report) => GradesSummaryCard(
+    report: report,
     deltas: _showDeltas ? _deltaValues : const {},
-    excludedCourses: _excludedCourses,
-    retakeScores: _retakeScores,
     showDeltas: _showDeltas,
   );
-
-  double _calcAvgScore(List<Grade> grades) {
-    final filtered = grades
-        .where(
-          (g) =>
-              !_practiceFilter.excludes(code: g.courseCode, name: g.courseName),
-        )
-        .toList();
-    if (filtered.isEmpty) return 0;
-    double totalCredit = 0, totalScoreCredit = 0;
-    for (final g in filtered) {
-      final c = double.tryParse(g.credit) ?? 0;
-      final s = double.tryParse(_retakeScores[g.courseCode] ?? g.score) ?? 0;
-      totalCredit += c;
-      totalScoreCredit += s * c;
-    }
-    return totalCredit > 0 ? totalScoreCredit / totalCredit : 0;
-  }
 
   /// 弹出重修成绩输入框
   Future<void> _onRetakeTap(Grade g) async {
@@ -529,7 +357,7 @@ class _GradesScreenState extends ConsumerState<GradesScreen> {
             TextButton(
               onPressed: () {
                 final text = controller.text.trim();
-                if (text.isEmpty || double.tryParse(text) == null) {
+                if (!GradesReport.isValidRetakeScore(text)) {
                   ScaffoldMessenger.of(
                     ctx,
                   ).showSnackBar(const SnackBar(content: Text('请输入有效的分数')));
@@ -792,8 +620,7 @@ class _GradesScreenState extends ConsumerState<GradesScreen> {
 
   Widget _buildGradeTable(
     BuildContext context,
-    double avgScore,
-    Map<String, CourseImportance>? importanceMap,
+    GradesReport report,
   ) {
     final state = ref.watch(gradesViewModelProvider);
     final resultAsync = ref.watch(gradesProvider(state.params));
@@ -808,8 +635,7 @@ class _GradesScreenState extends ConsumerState<GradesScreen> {
               context,
               resultAsync.value!,
               state,
-              avgScore,
-              importanceMap,
+              report,
             )
           : const AppLoadingState(),
       error: (e, _) => hasOwnedCache
@@ -817,8 +643,7 @@ class _GradesScreenState extends ConsumerState<GradesScreen> {
               context,
               resultAsync.value!,
               state,
-              avgScore,
-              importanceMap,
+              report,
             )
           : AppErrorState(
               error: e,
@@ -832,8 +657,7 @@ class _GradesScreenState extends ConsumerState<GradesScreen> {
         context,
         result,
         state,
-        avgScore,
-        importanceMap,
+        report,
       ),
     );
   }
@@ -842,16 +666,18 @@ class _GradesScreenState extends ConsumerState<GradesScreen> {
     BuildContext context,
     GradesResult result,
     GradesState state,
-    double avgScore,
-    Map<String, CourseImportance>? importanceMap,
+    GradesReport report,
   ) {
     return result.grades.isEmpty
         ? const AppEmptyState(message: '暂无成绩数据')
         : GradesTable(
-            grades: _sortGrades(result.grades, avgScore),
+            grades: report.sort(
+              result.grades,
+              _sortKey == null ? null : GradeSortColumn.values.byName(_sortKey!),
+              ascending: _sortAsc,
+            ),
             showSemester: state.timeLimit != TimeLimit.semester,
-            avgScore: avgScore,
-            importanceMap: importanceMap,
+            report: report,
             sortKey: _sortKey,
             sortAsc: _sortAsc,
             onSort: (key) => setState(() {
@@ -862,8 +688,6 @@ class _GradesScreenState extends ConsumerState<GradesScreen> {
                 _sortAsc = true;
               }
             }),
-            excludedCourses: _excludedCourses,
-            retakeScores: _retakeScores,
             onRetakeTap: _onRetakeTap,
           );
   }

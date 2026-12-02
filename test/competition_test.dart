@@ -15,7 +15,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/anti_corruption/competition_parser.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/competition_image_picker.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/models/competition.dart';
-import 'package:smarter_jxufe/features/comprehensive_service/presentation/competition_apply_form_screen.dart';
 
 String _fixture(String name) => File('test/fixtures/$name').readAsStringSync();
 

@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -9,6 +7,7 @@ import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/design/section_title.dart';
 import 'package:smarter_jxufe/features/rules/domain/doc_blocks.dart';
 import 'package:smarter_jxufe/features/rules/presentation/widgets/doc_table.dart';
+import 'package:smarter_jxufe/features/tice/data/tice_standard_document.dart';
 import 'package:smarter_jxufe/features/tice/domain/tice_standard.dart';
 import 'package:smarter_jxufe/features/tice/presentation/tice_standard_sheet.dart';
 
@@ -25,7 +24,7 @@ class TiceStandardOriginalScreen extends StatefulWidget {
   final TiceYearLevel level;
   final Future<String> Function()? documentLoader;
 
-  static const assetPath = 'assets/tice/standard_original.json';
+  static const assetPath = TiceStandardDocument.assetPath;
 
   @override
   State<TiceStandardOriginalScreen> createState() =>
@@ -34,17 +33,14 @@ class TiceStandardOriginalScreen extends StatefulWidget {
 
 class _TiceStandardOriginalScreenState
     extends State<TiceStandardOriginalScreen> {
-  late Future<Map<String, dynamic>> _document = _loadDocument();
-  int _section = 0;
-  static const _labels = ['说明', '指标与权重', '评分表', '附表'];
-  static const _headings = ['一、说明', '二、单项指标与权重', '三、评分表', '附表：'];
+  late Future<TiceStandardDocument> _document = _loadDocument();
+  var _section = TiceStandardSection.intro;
 
-  Future<Map<String, dynamic>> _loadDocument() async =>
-      jsonDecode(
-            await (widget.documentLoader?.call() ??
-                rootBundle.loadString(TiceStandardOriginalScreen.assetPath)),
-          )
-          as Map<String, dynamic>;
+  Future<TiceStandardDocument> _loadDocument() async =>
+      TiceStandardDocument.decode(
+        await (widget.documentLoader?.call() ??
+            rootBundle.loadString(TiceStandardOriginalScreen.assetPath)),
+      );
 
   Future<void> _openTable() => Navigator.of(context).push<void>(
     MaterialPageRoute<void>(
@@ -69,18 +65,18 @@ class _TiceStandardOriginalScreenState
             child: Wrap(
               spacing: 8,
               children: [
-                for (var i = 0; i < _labels.length; i++)
+                for (final section in TiceStandardSection.values)
                   ChoiceChip(
-                    key: ValueKey('ticeOriginalSection_$i'),
-                    label: Text(_labels[i]),
-                    selected: i == _section,
-                    onSelected: (_) => setState(() => _section = i),
+                    key: ValueKey('ticeOriginalSection_${section.index}'),
+                    label: Text(section.label),
+                    selected: section == _section,
+                    onSelected: (_) => setState(() => _section = section),
                   ),
               ],
             ),
           ),
           Expanded(
-            child: FutureBuilder<Map<String, dynamic>>(
+            child: FutureBuilder<TiceStandardDocument>(
               future: _document,
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
@@ -92,22 +88,10 @@ class _TiceStandardOriginalScreenState
                 }
                 final document = snapshot.data;
                 if (document == null) return const AppLoadingState();
-                final blocks = (document['blocks'] as List)
-                    .cast<Map<String, dynamic>>();
-                final start = blocks.indexWhere(
-                  (b) => b['text'] == _headings[_section],
-                );
-                final next = _section == _headings.length - 1
-                    ? -1
-                    : blocks.indexWhere(
-                        (b) => b['text'] == _headings[_section + 1],
-                      );
-                final selected = start < 0
-                    ? <Map<String, dynamic>>[]
-                    : blocks.sublist(start, next < 0 ? blocks.length : next);
+                final selected = document.blocks(_section);
                 return SelectionArea(
                   child: ListView.builder(
-                    key: ValueKey('ticeOriginalBody_$_section'),
+                    key: ValueKey('ticeOriginalBody_${_section.index}'),
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                     itemCount: selected.length + 1,
                     itemBuilder: (context, index) => index == 0
@@ -132,7 +116,7 @@ class _TiceStandardOriginalScreenState
     ),
   );
 
-  Widget _sourceHeader(BuildContext context, Map<String, dynamic> document) {
+  Widget _sourceHeader(BuildContext context, TiceStandardDocument document) {
     final scheme = Theme.of(context).colorScheme;
     return AppCard(
       margin: const EdgeInsets.only(bottom: 12),
@@ -143,7 +127,7 @@ class _TiceStandardOriginalScreenState
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '${document['title']}',
+              document.title,
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 6),
@@ -153,7 +137,7 @@ class _TiceStandardOriginalScreenState
             ),
             const SizedBox(height: 6),
             Text(
-              '来源：${document['source']}',
+              '来源：${document.source}',
               style: TextStyle(fontSize: 11, color: scheme.outline),
             ),
           ],
@@ -166,7 +150,7 @@ class _TiceStandardOriginalScreenState
     if (block['type'] == 'paragraph') {
       final text = block['text'] as String;
       final heading =
-          _headings.contains(text) ||
+          TiceStandardSection.values.any((s) => s.heading == text) ||
           text.startsWith('表') ||
           text.startsWith('附表') ||
           text.startsWith('（一）') ||

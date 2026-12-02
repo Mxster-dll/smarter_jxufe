@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/design/fluent/fluent.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_query.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_common.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_notice_detail_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/widgets/chaoxing_list_toolbar.dart';
@@ -40,9 +41,13 @@ class _ChaoxingNoticesScreenState extends ConsumerState<ChaoxingNoticesScreen> {
   Widget build(BuildContext context) {
     final snapshot = ref.watch(chaoxingControllerProvider).valueOrNull;
     final now = DateTime.now();
-    final all = snapshot?.notices ?? const [];
-    final notices = all.where((n) => (_filter != 1 || !n.read) &&
-      (_filter != 2 || n.top) && chaoxingMatchesQuery(_query, [n.title, n.sender, n.content])).toList();
+    final all = snapshot ?? ChaoxingSnapshot.empty;
+    final filter = switch (_filter) {
+      1 => ChaoxingNoticeFilter.unread,
+      2 => ChaoxingNoticeFilter.pinned,
+      _ => ChaoxingNoticeFilter.all,
+    };
+    final notices = chaoxingFilteredNotices(all, filter: filter, query: _query);
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -54,7 +59,7 @@ class _ChaoxingNoticesScreenState extends ConsumerState<ChaoxingNoticesScreen> {
         onReset: () => setState(() { _query = ''; _filter = 0; }),
         summary: '显示 ${notices.length} 条 · 阅读不会标记已读',
         filters: FluentSelectorBar(
-          items: ['全部（${all.length}）', '未读（${all.where((n) => !n.read).length}）', '置顶'],
+          items: ['全部（${all.notices.length}）', '未读（${all.unreadNoticeCount}）', '置顶'],
           selectedIndex: _filter,
           onChanged: (i) => setState(() => _filter = i),
         ),

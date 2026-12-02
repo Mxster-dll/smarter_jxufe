@@ -1,10 +1,10 @@
-/// 自定义背景的持久化（Hive `appBackgroundPrefs` 单 box、三个 key）。
+/// 自定义背景的持久化（Hive `appBackgroundPrefs` 单 box、四个 key）。
 ///
 /// 照 `home_layout_prefs.dart` / `theme_prefs.dart` 那一套：`Box<String>` +
-/// `ChangeNotifier` + [BoxReloadWatcher]（外部写入 —— 云同步恢复 —— 也要反映到界面）。
+/// `ChangeNotifier` + [HivePrefsStore]（外部写入 —— 云同步恢复 —— 也要反映到界面）。
 /// **不用 `FutureProvider`**：那中间有异步空窗，铺了背景的用户下次启动会先闪一帧纯色。
 ///
-/// ⚠ **`_load` / `_readFromBox` 里不许写盘**（只读）：本仓 Hive + 假异步测试环境下，
+/// ⚠ **首载 / `readPrefs` 里不许写盘**（只读）：本仓 Hive + 假异步测试环境下，
 /// 只要 `_load()` 里出现一次 `box.put`/`box.delete`，每个建 store 的用例都会被挂到超时
 /// （§44.1.10 实测整份文件从 1 秒变成逐例 12~30 秒超时）。改默认值就只改常量，别迁移。
 library;
@@ -15,36 +15,27 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive/hive.dart';
 
-import 'package:smarter_jxufe/core/storage/box_reload_watcher.dart';
-import 'package:smarter_jxufe/design/app_background.dart';
-import 'package:smarter_jxufe/design/glass.dart';
+import 'package:smarter_jxufe/core/storage/hive_prefs_store.dart';
+import 'package:smarter_jxufe/design/glass_values.dart';
+import 'package:smarter_jxufe/features/settings/data/app_background_storage.dart';
 import 'package:smarter_jxufe/features/settings/domain/background_prefs.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
-/// 存储 box 名（与 `themePrefs` / `homePrefs` 等分开）。
-const String appBackgroundPrefsBoxName = 'appBackgroundPrefs';
-
-/// 全应用背景图的路径（**本机绝对路径**；缺省 = 不铺）。
-const String backgroundAppImageKey = 'backgroundAppImage';
-
-/// 开屏背景图的路径（缺省 = 跟随应用背景）。
-const String backgroundSplashImageKey = 'backgroundSplashImage';
-
-/// 遮罩不透明度的覆盖值（两位小数文本；缺省 = 跟随亮度默认档）。
-const String backgroundOverlayAlphaKey = 'backgroundOverlayAlpha';
-
-/// 背景图**自身的模糊强度**（整数文本 σ；缺省 `0` = 关）。
-///
-/// 用户 2026-10-11 追加：「背景图本身可以设置毛玻璃效果」。
-/// 口径与夹取在 `lib/design/glass.dart`。
-const String backgroundBlurKey = 'backgroundBlur';
+export 'package:smarter_jxufe/features/settings/data/app_background_storage.dart'
+    show appBackgroundPrefsBoxName, backgroundAppImageKey, backgroundBlurKey,
+        backgroundOverlayAlphaKey, backgroundSplashImageKey;
 
 /// 自定义背景偏好存储（内存缓存 + Hive 落盘；落盘尽力而为）。
-class AppBackgroundStore extends ChangeNotifier with BoxReloadWatcher {
-  BackgroundPrefs _prefs = BackgroundPrefs.none;
-  Box<String>? _box;
-  Future<void>? _loading;
+class AppBackgroundStore extends HivePrefsStore {
+  AppBackgroundStore() : super(appBackgroundPrefsBoxName, openBox: _openBox);
 
-  /// 三项偏好。
+  static Future<Box<String>> _openBox() =>
+      AppKernel.current?.openAppBackgroundPrefsBox() ??
+      Hive.openBox<String>(appBackgroundPrefsBoxName);
+
+  BackgroundPrefs _prefs = BackgroundPrefs.none;
+
+  /// 四项偏好。
   BackgroundPrefs get prefs => _prefs;
 
   /// 全应用背景图（null = 不铺）。
@@ -67,40 +58,17 @@ class AppBackgroundStore extends ChangeNotifier with BoxReloadWatcher {
 
   /// 当前亮度下**实际用**的遮罩不透明度。
   double overlayAlphaFor(Brightness brightness) =>
-      _prefs.overlayAlphaFor(brightness);
+      _prefs.overlayAlphaFor(dark: brightness == Brightness.dark);
 
   /// 开屏那一张的落点（三个状态的唯一判据，见 `splashBackgroundPlan`）。
   SplashBackgroundPlan get splashPlan => splashBackgroundPlan(_prefs);
 
-  /// 首次读取落盘值（幂等：并发调用共用同一个 Future）。
-  Future<void> ensureLoaded() => _loading ??= _load();
-
-  Future<void> _load() async {
-    try {
-      final box = await Hive.openBox<String>(appBackgroundPrefsBoxName);
-      _box = box;
-      bindBoxReload(box, _readFromBox);
-      _readFromBox(box);
-    } catch (_) {
-      // 存档不可用 / 损坏：保持默认（不铺背景），绝不抛异常。
-    }
-  }
-
-  /// 从 box 重读（首载与外部写入共用）；三项都没变就不通知。
+  /// 从 box 重读（首载与外部写入共用）；四项都没变就不通知。
   ///
   /// ⚠ **这里不许写盘**（只读）：它同时是 box 监听器的回调，写盘会把监听器再叫起来。
-  void _readFromBox(Box<String> box) {
-    final next = BackgroundPrefs(
-      appImagePath: parseBackgroundImagePath(box.get(backgroundAppImageKey)),
-      splashImagePath: parseBackgroundImagePath(
-        box.get(backgroundSplashImageKey),
-      ),
-      overlayAlpha: parseBackgroundOverlayAlpha(
-        box.get(backgroundOverlayAlphaKey),
-      ),
-      // 认不出 / 没写过 → 0（关）。
-      blur: parseGlassBlur(box.get(backgroundBlurKey)) ?? kBackgroundBlurDefault,
-    );
+  @override
+  void readPrefs(String? Function(String key) get) {
+    final next = readBackgroundPrefs(get);
     if (next == _prefs) return;
     _prefs = next;
     notifyListeners();
@@ -118,7 +86,7 @@ class AppBackgroundStore extends ChangeNotifier with BoxReloadWatcher {
       blur: _prefs.blur,
     );
     notifyListeners();
-    await _write(backgroundAppImageKey, next);
+    await writePref(backgroundAppImageKey, next);
   }
 
   /// 写入开屏背景图（`null` = 清除 = 跟随应用背景）。绝不抛异常。
@@ -133,7 +101,7 @@ class AppBackgroundStore extends ChangeNotifier with BoxReloadWatcher {
       blur: _prefs.blur,
     );
     notifyListeners();
-    await _write(backgroundSplashImageKey, next);
+    await writePref(backgroundSplashImageKey, next);
   }
 
   /// 写入遮罩不透明度覆盖值（**`null` = 恢复默认档**）。越界一律夹回，绝不抛异常。
@@ -148,7 +116,7 @@ class AppBackgroundStore extends ChangeNotifier with BoxReloadWatcher {
       blur: _prefs.blur,
     );
     notifyListeners();
-    await _write(
+    await writePref(
       backgroundOverlayAlphaKey,
       next == null ? null : formatBackgroundOverlayAlpha(next),
     );
@@ -166,22 +134,7 @@ class AppBackgroundStore extends ChangeNotifier with BoxReloadWatcher {
       blur: next,
     );
     notifyListeners();
-    await _write(backgroundBlurKey, formatGlassBlur(next));
-  }
-
-  /// 落盘一个 key（`value == null` = 删掉这个 key；失败 → 仅本次会话生效）。
-  Future<void> _write(String key, String? value) async {
-    final box = _box;
-    if (box == null) return;
-    try {
-      if (value == null) {
-        await box.delete(key);
-      } else {
-        await box.put(key, value);
-      }
-    } catch (_) {
-      // 落盘失败不影响本次会话内的显示。
-    }
+    await writePref(backgroundBlurKey, formatGlassBlur(next));
   }
 }
 

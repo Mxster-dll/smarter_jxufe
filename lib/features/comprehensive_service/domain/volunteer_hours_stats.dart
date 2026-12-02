@@ -23,6 +23,33 @@ import 'package:smarter_jxufe/features/school_calendar/domain/school_calendar.da
 import 'package:smarter_jxufe/features/school_calendar/domain/school_time.dart'
     show SchoolTimeTable, schoolYearOrFallback;
 
+double _totalRecognizedHours(List<VolunteerActivity> activities) =>
+    activities.fold(0.0, (sum, activity) => sum + activity.hours);
+
+/// 志愿时长页的累计认定进度，不按学年划分，也不是综测志愿分。
+class VolunteerHoursProgress {
+  static const milestones = <({int hours, num score})>[
+    (hours: 0, score: 0),
+    (hours: 20, score: 1),
+    (hours: 30, score: 1.5),
+    (hours: 50, score: 2),
+    (hours: 100, score: 4),
+  ];
+
+  VolunteerHoursProgress(List<VolunteerActivity> activities)
+    : totalHours = _totalRecognizedHours(activities);
+
+  final double totalHours;
+
+  static int get hourLimit => milestones.last.hours;
+
+  double get fraction => totalHours.clamp(0, hourLimit) / hourLimit;
+
+  bool reaches(int hours) => hours == 0 || totalHours >= hours;
+
+  num get score => milestones.lastWhere((step) => reaches(step.hours)).score;
+}
+
 /// 志愿时长统计结果。
 class VolunteerHoursStats {
   /// 全部活动认定时长合计（小时）。
@@ -68,12 +95,10 @@ VolunteerHoursStats volunteerHoursStats(
 }) {
   final year = schoolYearOrFallback(table, xn);
   final previous = schoolYearOrFallback(table, xn - 1);
-  var total = 0.0;
   var currentYear = 0.0;
   var previousYear = 0.0;
   var yearKnown = false;
   for (final activity in activities) {
-    total += activity.hours;
     final date = activity.activityDate;
     if (date == null) continue;
     yearKnown = true;
@@ -84,7 +109,7 @@ VolunteerHoursStats volunteerHoursStats(
     }
   }
   return VolunteerHoursStats(
-    total: total,
+    total: _totalRecognizedHours(activities),
     currentYear: currentYear,
     previousYear: previousYear,
     xn: xn,

@@ -14,7 +14,7 @@ Widget splashBackgroundArea({
   final plan = splashBackgroundPlan(prefs);
   return AppBackgroundArea(
     imagePath: plan.drawsOwnLayer ? plan.imagePath : null,
-    overlayAlpha: prefs.overlayAlphaFor(brightness),
+    overlayAlpha: prefs.overlayAlphaFor(dark: brightness == Brightness.dark),
     child: child,
   );
 }

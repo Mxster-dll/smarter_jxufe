@@ -151,9 +151,12 @@ class GeCourseStatusCard extends StatelessWidget {
     final dp = course.dailyPercent;
     final fw = 100 - dp;
     final f = course.finalScore;
-    final total = geTotalWithFinal(calc, f);
-    final (lo, hi) = geTotalRange(calc);
-    final under = total != null && total < 60;
+    final snapshot = geEstimateSnapshot(calc, f);
+    final total = snapshot.total;
+    final (lo, hi) = snapshot.totalRange;
+    final (finalLo, finalHi) = snapshot.finalContributionRange;
+    final pointsToPass = snapshot.pointsToPass ?? 0;
+    final under = pointsToPass > 0;
 
     return Container(
       width: double.infinity,
@@ -178,9 +181,8 @@ class GeCourseStatusCard extends StatelessWidget {
                 ? '未填 · 按 0 ~ 100 计'
                 : '预估 ${geFmt(f, decimals: 1)} × ${geFmt(fw)}%',
             value: f == null
-                ? '${geFmt(lo - calc.dailyContrib)} ~ '
-                      '${geFmt(hi - calc.dailyContrib)} 分'
-                : '${geFmt(calc.finalContrib(f))} 分',
+                ? '${geFmt(finalLo)} ~ ${geFmt(finalHi)} 分'
+                : '${geFmt(snapshot.finalContribution!)} 分',
           ),
           Divider(height: 14, color: scheme.outlineVariant),
           Row(
@@ -240,7 +242,7 @@ class GeCourseStatusCard extends StatelessWidget {
           if (under) ...[
             const SizedBox(height: 6),
             Text(
-              '低于及格线：距 60 还差 ${geFmt(60 - total)} 分（可看下方反推）',
+              '低于及格线：距 60 还差 ${geFmt(pointsToPass)} 分（可看下方反推）',
               style: TextStyle(
                 fontSize: 11.5,
                 color: scheme.error,

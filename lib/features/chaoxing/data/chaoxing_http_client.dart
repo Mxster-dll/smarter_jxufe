@@ -116,11 +116,10 @@ class ChaoxingHttpClient {
     }
   }
 
-  /// 发一个 **读取型** POST（form 编码），并把响应里的 Cookie 收进 [jar]。
+  /// 发一个 POST（form 编码），并把响应里的 Cookie 收进 [jar]。
   ///
-  /// ⚠ 本模块**只读**：这里只服务站方自己的「用 POST 查数据」接口
-  /// （签到清单 `widget/pcpick/stu/activeList` 就是这种 —— 见 `chaoxing_endpoints.dart`）。
-  /// **永不**用它提交任何东西（点名：`pptSign/stuSignajax` 是签到提交，不许调用）。
+  /// 除经确认的作业暂存/提交外，只用于站方的读取型 POST，不得用于签到等其他写入。
+  /// [beforeSend] 在限流等待后、发送前执行；抛异常则不会发送。
   ///
   /// 不跟随重定向（同 [get] 的默认）：被踢回登录页的 302 原样返回，
   /// 交给调用方的 `ensureUsable` 判失效重换。
@@ -132,10 +131,12 @@ class ChaoxingHttpClient {
     String? referer,
     Duration timeout = const Duration(seconds: 25),
     bool throttle = false,
+    void Function()? beforeSend,
   }) async {
     if (throttle) await _waitTurn();
     final uri = Uri.parse(url);
     final cookie = jar?.headerFor(uri.host) ?? '';
+    beforeSend?.call();
     try {
       final response = await _dio.post<dynamic>(
         uri.toString(),

@@ -10,11 +10,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:smarter_jxufe/features/home/presentation/home_service_catalog.dart';
 import 'package:smarter_jxufe/features/ims/public_query/data/providers/public_query_profile_provider.dart';
 import 'package:smarter_jxufe/features/ims/public_query/data/providers/public_query_providers.dart';
 import 'package:smarter_jxufe/features/ims/public_query/domain/public_query.dart';
 import 'package:smarter_jxufe/features/ims/public_query/domain/public_query_defaults.dart';
 import 'package:smarter_jxufe/features/ims/public_query/domain/public_timetable.dart';
+import 'package:smarter_jxufe/features/ims/public_query/presentation/classroom_free_screen.dart';
 import 'package:smarter_jxufe/features/ims/public_query/presentation/free_time_screen.dart';
 import 'package:smarter_jxufe/features/ims/public_query/presentation/free_time_view.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_time.dart';
@@ -78,7 +80,7 @@ const _profile = PublicQueryAccountProfile(
   campusName: '麦庐园校区',
 );
 
-Future<void> _pumpPage(WidgetTester tester) async {
+Future<void> _pumpPage(WidgetTester tester, {bool missingSecondReport = false}) async {
   tester.view.physicalSize = const Size(1100, 2600);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -95,8 +97,11 @@ Future<void> _pumpPage(WidgetTester tester) async {
           (ref, request) async => _classes,
         ),
         publicQueryReportProvider.overrideWith(
-          (ref, request) async =>
-              PublicQueryResult(html: '', timetables: _timetables),
+          (ref, request) async => PublicQueryResult(
+            html: '',
+            timetables: missingSecondReport && request.classCode == 'c2'
+                ? const [] : _timetables,
+          ),
         ),
       ],
       child: MaterialApp(home: FreeTimeScreen(now: DateTime(2026, 9, 16))),
@@ -174,6 +179,19 @@ void main() {
     expect(find.byKey(const Key('freeTimeClassChip-c1')), findsOneWidget);
   });
 
+  testWidgets('未取得某个班的课表时只展示已知占用，不确认共同空闲', (tester) async {
+    await _pumpPage(tester, missingSecondReport: true);
+    await _addClasses(tester, ['c1', 'c2']);
+    expect(find.text('1 个班的课表没取到'), findsOneWidget);
+    expect(find.textContaining('仅显示已知占用'), findsOneWidget);
+    expect(find.textContaining('空闲时段（'), findsNothing);
+    expect(find.byTooltip('周一第 1 节：占用未知'), findsOneWidget);
+
+    await _removeClass(tester, 'c2');
+    expect(find.textContaining('仅显示已知占用'), findsNothing);
+    expect(find.byTooltip('周一第 1 节：全部空闲'), findsOneWidget);
+  });
+
   testWidgets('时间条件：周次 / 最短连续 / 含周末都在，并且能改', (tester) async {
     await _pumpPage(tester);
     expect(find.byKey(const Key('freeTimeWeek')), findsOneWidget);
@@ -198,9 +216,6 @@ void main() {
     final publicQuery = File(
       'lib/features/ims/public_query/presentation/public_query_screen.dart',
     ).readAsStringSync();
-    final catalog = File(
-      'lib/features/home/presentation/home_service_catalog.dart',
-    ).readAsStringSync();
 
     test('公共查询页只留入口卡，内联的对照实现已整体搬走', () {
       expect(publicQuery.contains("Key('publicQueryFindFreeTime')"), isTrue);
@@ -218,10 +233,11 @@ void main() {
 
     test('「找无课时间」不再占首页磁贴（独立的是「找空闲教室」），只走公共查询页入口卡', () {
       // 用户 2026-09-19 二轮纠正：「我希望是把查空教室独立，而不是查无课时间独立」。
-      expect(catalog.contains("'找无课时间'"), isFalse);
-      expect(catalog.contains('FreeTimeScreen()'), isFalse);
-      expect(catalog.contains("'空闲教室'"), isTrue);
-      expect(catalog.contains('ClassroomFreeScreen()'), isTrue);
+      final entries = homeServiceEntries(push: (_) {});
+      expect(entries.map((e) => e.title), isNot(contains('找无课时间')));
+      expect(entries.any((e) => e.builder() is FreeTimeScreen), isFalse);
+      final classroomEntry = entries.singleWhere((e) => e.title == '空闲教室');
+      expect(classroomEntry.builder(), isA<ClassroomFreeScreen>());
       expect(publicQuery.contains("Key('publicQueryFindFreeTime')"), isTrue);
     });
 

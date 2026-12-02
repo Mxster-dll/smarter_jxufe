@@ -84,12 +84,15 @@ void main() {
     const providerPath =
         'lib/features/ims/course_selection/data/providers/course_selection_providers.dart';
 
-    test('选课模块的 studentId：优先教务 xh，回退学籍 serialNo', () {
-      final source = _code(providerPath);
-      expect(source.contains('session.xh.isNotEmpty'), isTrue);
-      expect(source.contains('info?.serialNo'), isTrue);
+    test('选课模块的 studentId：GUI/CLI 共用内核规则，回退学籍 serialNo', () {
+      final provider = _code(providerPath);
+      final kernel = _code('lib/kernel/app_kernel.dart');
+      expect(provider.contains('courseSelectionStudentId'), isTrue);
+      expect(kernel.contains('session.xh.isNotEmpty'), isTrue);
+      expect(kernel.contains('info?.serialNo'), isTrue);
       // 绝不能再用「用户号」当教务 xh。
-      expect(source.contains('jwStudentId'), isFalse);
+      expect(provider.contains('jwStudentId'), isFalse);
+      expect(kernel.contains('jwStudentId'), isFalse);
     });
 
     test('课表页 / 实时课堂页的 xh 用 serialNo', () {

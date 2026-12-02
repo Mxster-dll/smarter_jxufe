@@ -1,7 +1,7 @@
 /// 成绩页「成绩明细表」零件（2026-09-20 从 `grades_screen.dart` 外提 · 架构审查 ⑥）。
 ///
 /// 原 `_GradesScreenState._buildGradeTableWidget`（275 行）—— 提取成 StatelessWidget；
-/// `excludedCourses` / `retakeScores` 块内只读，`onRetakeTap` 原是 State 方法
+/// `report` 块内只读，`onRetakeTap` 原是 State 方法
 /// `_onRetakeTap(Grade)`，改由调用方注入。原同文件的顶层私有类 `_StickyHeaderTable`
 /// 随块一起搬并**改为公开名** `GradesStickyHeaderTable`（`_` 是库私有，跨文件不可见；
 /// 全仓无其它引用，已核实）。块内局部函数 `buildHeaders` / `buildDataRows` /
@@ -15,34 +15,27 @@ import 'package:smarter_jxufe/design/breakpoints.dart';
 import 'package:smarter_jxufe/design/status_palette.dart';
 import 'package:smarter_jxufe/features/ims/course/data/models/course_importance.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/grade.dart';
+import 'package:smarter_jxufe/features/ims/grades/domain/grades_report.dart';
 
 class GradesTable extends StatelessWidget {
   const GradesTable({
     super.key,
     required this.grades,
     required this.showSemester,
-    required this.avgScore,
-    required Map<String, CourseImportance>? importanceMap,
+    required this.report,
     required this.sortKey,
     required this.sortAsc,
     required this.onSort,
-    required this.excludedCourses,
-    required this.retakeScores,
     required this.onRetakeTap,
-  }) : _importanceMap = importanceMap;
+  });
 
   final List<Grade> grades;
   final bool showSemester;
-  final double avgScore;
+  final GradesReport report;
 
-  /// ⚠ **私有字段**（构造参数仍是公开名）：公有字段不参与 Dart 的类型提升，
-  /// 块内 `if (importanceMap == null) …` 之后按下标取用会报 `unchecked_use_of_nullable_value`。
-  final Map<String, CourseImportance>? _importanceMap;
   final String? sortKey;
   final bool sortAsc;
   final ValueChanged<String> onSort;
-  final Set<String> excludedCourses;
-  final Map<String, String> retakeScores;
   final void Function(Grade grade) onRetakeTap;
 
   @override
@@ -193,18 +186,15 @@ class GradesTable extends StatelessWidget {
 
     List<List<Widget>> buildDataRows(bool isNarrow) {
       return grades.map((g) {
-        final isExcluded = excludedCourses.contains(g.courseName);
-        final hasRetake = retakeScores.containsKey(g.courseCode);
-        final displayScore = hasRetake ? retakeScores[g.courseCode]! : g.score;
-        final s = double.tryParse(displayScore) ?? 0;
-        final c = double.tryParse(g.credit) ?? 0;
-        final contrib = (s - avgScore) * c;
+        final hasRetake = report.simulatedScore(g) != null;
+        final displayScore = report.displayScore(g);
+        final contrib = report.contribution(g);
         final contribWidget = Text(
-          isExcluded ? '' : contrib.toStringAsFixed(1),
+          contrib?.toStringAsFixed(1) ?? '',
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 12,
-            color: !isExcluded && contrib < 0
+            color: contrib != null && contrib < 0
                 ? AppColors.critical(context)
                 : null,
           ),
@@ -264,15 +254,11 @@ class GradesTable extends StatelessWidget {
       }).toList();
     }
 
-    final rowBackgrounds = _importanceMap != null
-        ? grades
-              .map(
-                (g) => _importanceMap[g.courseCode] == CourseImportance.core
-                    ? AppColors.criticalFill(context)
-                    : null,
-              )
-              .toList()
-        : null;
+    final rowBackgrounds = [
+      for (final grade in grades)
+        report.courseImportance(grade) == CourseImportance.core
+            ? AppColors.criticalFill(context) : null,
+    ];
 
     return Padding(
       padding: const EdgeInsets.all(4),

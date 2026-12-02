@@ -29,7 +29,6 @@ import 'package:smarter_jxufe/features/ims/student_info/domain/student_info.dart
 import 'package:smarter_jxufe/features/school_calendar/data/providers/calendar_effect_providers.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/school_calendar_providers.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/wxcal_providers.dart';
-import 'package:smarter_jxufe/features/school_calendar/domain/teaching_week.dart';
 import 'package:smarter_jxufe/shared/widgets/academic_year_picker.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
 
@@ -285,31 +284,19 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
   /// - 开学前（第 0 周）或假期里看下一学期 → 整学期视图（`_week = null`）；
   /// - 查历史学期同理给整学期视图（周次无日期含义，用户仍可自己切）。
   void _syncTermContext({bool resetWeek = false}) {
-    final terms = ref.read(offlineSemesterTermsProvider);
-    final now = DateTime.now();
-    final cur = currentSchoolTerm(now, terms: terms);
-    final isCurrent =
-        cur.xn == _selectedYear && '${cur.xq}' == _selectedSemester;
-
-    DateTime? firstMonday;
-    int? currentWeek;
-    if (isCurrent) {
-      // 直接算而不经 teachingWeekProvider：后者是容器级缓存，跨学期边界
-      // （应用长驻）会拿到旧值；这里每次进入/切换都按当时时间重算。
-      final tw = resolveTeachingWeek(now, terms: terms);
-      if (tw != null && tw.term.matches(xn: cur.xn, xq: cur.xq)) {
-        firstMonday = tw.firstMonday;
-        if (tw.week >= 1) currentWeek = tw.week;
-      }
-    }
+    final termContext = resolveScheduleTermContext(
+      now: DateTime.now(),
+      terms: ref.read(offlineSemesterTermsProvider),
+      selected: (xn: _selectedYear, xq: int.parse(_selectedSemester)),
+    );
 
     if (!mounted) return;
     setState(() {
-      _isCurrentTerm = isCurrent;
-      _firstMonday = firstMonday;
-      _currentWeek = currentWeek;
+      _isCurrentTerm = termContext.isCurrent;
+      _firstMonday = termContext.firstMonday;
+      _currentWeek = termContext.currentWeek;
       if (resetWeek || !_weekInitialized) {
-        _week = currentWeek;
+        _week = termContext.currentWeek;
         _weekInitialized = true;
       }
       // 切学期 / 换学年不走分页器停稳（分页器会被重建）→ 列集合直接跟上。
@@ -335,19 +322,18 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
       if (!mounted || request != _loadRequest) return;
       setState(() => _reschedules = _rescheduleStore.recordsOf(term));
 
-      final repository = await ref.read(scheduleRepositoryProvider.future);
-      final data = await repository.getSchedule(
-        year: term.year,
-        semester: term.semester,
-        studentId: _serialNo,
+      final application = await ref.read(scheduleApplicationProvider.future);
+      final data = await application.refresh(
+        term: (xn: int.parse(term.year), xq: int.parse(term.semester)),
+        preferredStudentId: _serialNo,
       );
       if (!mounted || request != _loadRequest) return;
       setState(() {
-        _entries = data;
+        _entries = data.entries;
         _entriesTerm = term;
         _isLoading = false;
         _isRefreshing = false;
-        _refreshFailed = false;
+        _refreshFailed = data.refreshError != null;
       });
     } catch (e) {
       if (!mounted || request != _loadRequest) return;

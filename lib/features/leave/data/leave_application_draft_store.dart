@@ -52,6 +52,33 @@ class LeaveSavedDraft {
   final String classHours;
   final LeaveMaterial? material;
 
+  LeaveSavedDraft withMaterial(LeaveMaterial? value) => LeaveSavedDraft(
+    type: type,
+    leavesNanchang: leavesNanchang,
+    start: start,
+    end: end,
+    reason: reason,
+    promised: promised,
+    classHours: classHours,
+    material: value,
+  );
+
+  LeaveDraft withPrefill(LeaveDraftPrefill prefill) => LeaveDraft(
+    type: type,
+    sex: prefill.sex,
+    className: prefill.className,
+    dormitory: prefill.dormitory,
+    phone: prefill.phone,
+    parentPhone: prefill.parentPhone,
+    leavesNanchang: leavesNanchang,
+    start: start,
+    end: end,
+    reason: reason,
+    promised: promised,
+    classHours: classHours,
+    material: material,
+  );
+
   Map<String, dynamic> toJson() => <String, dynamic>{
     'type': type.name,
     'leavesNanchang': leavesNanchang,

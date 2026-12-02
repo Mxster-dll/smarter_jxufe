@@ -125,17 +125,8 @@ class _DzjPeerSheetState extends ConsumerState<_DzjPeerSheet> {
   }
 
   /// 本地筛选：姓名 / 学号 / 副标题（年级·班级·专业·宿舍·校区·学院·性别）任意命中。
-  List<DzjPeerRow> _filtered(List<DzjPeerRow> rows) {
-    final q = _filter.text.trim().toLowerCase();
-    if (q.isEmpty) return rows;
-    return [
-      for (final r in rows)
-        if ('${r.peer.name} ${r.peer.userId} ${r.peer.subtitle}'
-            .toLowerCase()
-            .contains(q))
-          r,
-    ];
-  }
+  List<DzjPeerRow> _filtered(List<DzjPeerRow> rows) =>
+      filterDzjPeerRows(rows, _filter.text);
 
   void _refresh() {
     if (_merges) {

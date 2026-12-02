@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
+import 'package:smarter_jxufe/design/section_title.dart';
 import 'package:smarter_jxufe/features/library_edu/data/providers/tsgxs_providers.dart';
 import 'package:smarter_jxufe/features/library_edu/domain/tsgxs_models.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
@@ -51,12 +52,12 @@ class TsgxsGradeScreen extends ConsumerWidget {
             : ListView(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
                 children: [
-                  _sectionTitle(context, '本次成绩', Icons.military_tech_outlined),
+                  appSectionTitle(context, text: '本次成绩', icon: Icons.military_tech_outlined),
                   const SizedBox(height: 10),
                   _gradeTable(context, [grades.first]),
                   if (grades.length > 1) ...[
                     const SizedBox(height: 22),
-                    _sectionTitle(context, '考试记录', Icons.history),
+                    appSectionTitle(context, text: '考试记录', icon: Icons.history),
                     const SizedBox(height: 10),
                     _gradeTable(context, grades),
                   ],
@@ -124,19 +125,4 @@ class TsgxsGradeScreen extends ConsumerWidget {
     );
   }
 
-  Widget _sectionTitle(BuildContext context, String title, IconData icon) {
-    final scheme = Theme.of(context).colorScheme;
-    return Row(
-      children: [
-        Container(width: 3, height: 14, color: scheme.primary),
-        const SizedBox(width: 8),
-        Icon(icon, size: 15, color: scheme.primary),
-        const SizedBox(width: 6),
-        Text(
-          title,
-          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
-        ),
-      ],
-    );
-  }
 }

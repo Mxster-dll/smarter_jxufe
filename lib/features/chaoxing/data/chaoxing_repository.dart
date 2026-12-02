@@ -34,6 +34,7 @@ import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_sign_r
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_attachment.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_blocks.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_scan.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_course_material_parser.dart';
@@ -51,6 +52,14 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 /// 于是它的适配器只能靠真网络验证）。
 typedef ChaoxingTicketFetcher =
     Future<Either<Failure, String>> Function(String casLoginUrl);
+
+typedef ChaoxingSignRefreshResult = ({
+  ChaoxingSnapshot snapshot,
+  List<String> updatedCourseKeys,
+  List<String> failedCourseKeys,
+  List<String> pendingCourseKeys,
+  bool throttled,
+});
 
 /// 学习通仓库。
 class ChaoxingRepository {
@@ -272,6 +281,7 @@ class ChaoxingRepository {
   Future<ChaoxingWorkSubmitResult> submitWork({
     required ChaoxingWorkSubmitRequest request,
     required String referer,
+    void Function()? beforeSend,
   }) async {
     try {
       return await _sessions.runOnce(
@@ -279,6 +289,7 @@ class ChaoxingRepository {
           session,
           request: request,
           referer: referer,
+          beforeSend: beforeSend,
         ),
       );
     } on ChaoxingChallengedException {
@@ -363,6 +374,23 @@ class ChaoxingRepository {
     ),
   );
 
+  /// 通知正文中的可读取图片地址；调用方不得把它作为机器可读输出。
+  static Uri? noticeImageUri(ChaoxingNoticeImage image) =>
+      ChaoxingNoticeRemoteDataSource.noticeImageUri(image.url);
+
+  /// 按需读取当前通知正文中的一张图片，不改变已读状态。
+  Future<ChaoxingAttachmentFile> downloadNoticeImage(
+    ChaoxingNotice notice,
+    ChaoxingNoticeImage image,
+  ) async {
+    final uri = noticeImageUri(image);
+    if (uri == null || !chaoxingNoticeBlocks(notice.rtfContent).any((block) =>
+        block is ChaoxingNoticeImage && noticeImageUri(block) == uri)) {
+      throw ChaoxingPageException('通知正文中没有可下载的这张图片');
+    }
+    return _readWithChallengeAccounting((session) => _notice.downloadImage(session, uri));
+  }
+
   /// 按需下载作业题页里的附件。
   Future<ChaoxingAttachmentFile> downloadWorkAttachment(
     ChaoxingWorkAttachment attachment, {
@@ -412,21 +440,37 @@ class ChaoxingRepository {
     bool allCourses = false,
     ChaoxingCourse? course,
     void Function(ChaoxingProgress progress)? onProgress,
+  }) async => (await refreshSignStatistics(
+    current, allCourses: allCourses, course: course, onProgress: onProgress,
+  )).snapshot;
+
+  /// The snapshot retains cached data. The course lists describe only this run.
+  Future<ChaoxingSignRefreshResult> refreshSignStatistics(
+    ChaoxingSnapshot current, {
+    bool allCourses = false,
+    ChaoxingCourse? course,
+    void Function(ChaoxingProgress progress)? onProgress,
   }) async {
     // A course page always wins over the legacy allCourses flag. Never widen a
     // targeted request to another class of the same course.
     final pool = course != null ? [course] : allCourses
         ? current.courses
         : chaoxingScanTargets(current.courses, currentTermCode: currentTermCode);
-    if (pool.isEmpty) return current;
-    bool belongsTo(ChaoxingSign sign, ChaoxingCourse target) =>
-        sign.courseId == target.courseId &&
-        (sign.classId.isEmpty || sign.classId == target.classId);
-
+    if (pool.isEmpty || challengeCooldownLeft != null) {
+      final cooling = pool.isNotEmpty;
+      return (
+        snapshot: cooling ? current.copyWith(throttled: true) : current,
+        updatedCourseKeys: const <String>[],
+        failedCourseKeys: const <String>[],
+        pendingCourseKeys: [for (final target in pool) target.key],
+        throttled: cooling,
+      );
+    }
     var merged = current.signs;
     final failedSigns = <String>{};
     final okKeys = <String>{};
     var challenged = false;
+    var attempted = 0;
 
     // ① 清单：逐课（串行 —— 与流水线并发相比，这里更在意「可预期地撞上冷却」）。
     for (var i = 0; i < pool.length; i++) {
@@ -435,13 +479,14 @@ class ChaoxingRepository {
       onProgress?.call(
         ChaoxingProgress(phase: ChaoxingPhase.signs, done: i, total: pool.length),
       );
+      attempted++;
       try {
         final list = await _signsOfCourse(course);
         okKeys.add(course.key);
         merged = [
           for (final s in merged)
-            if (!belongsTo(s, course)) s,
-          ...list.where((sign) => belongsTo(sign, course)),
+            if (!s.belongsToCourse(course)) s,
+          ...list.where((sign) => sign.belongsToCourse(course)),
         ];
       } on ChaoxingChallengedException catch (e) {
         challenged = true;
@@ -454,14 +499,6 @@ class ChaoxingRepository {
     }
 
     if (challenged) _challengedAt = _now();
-    onProgress?.call(
-      ChaoxingProgress(
-        phase: ChaoxingPhase.signs,
-        done: pool.length,
-        total: pool.length,
-      ),
-    );
-
     final next = current.copyWith(
       signs: merged,
       // 没扫的课保留上一次的失败标记（否则界面会说「都成功」）。
@@ -474,7 +511,16 @@ class ChaoxingRepository {
       throttled: challenged,
     );
     await store.save(next);
-    return next;
+    onProgress?.call(ChaoxingProgress(
+      phase: ChaoxingPhase.signs, done: attempted, total: pool.length,
+    ));
+    return (
+      snapshot: next,
+      updatedCourseKeys: okKeys.toList(),
+      failedCourseKeys: failedSigns.toList(),
+      pendingCourseKeys: [for (final target in pool.skip(attempted)) target.key],
+      throttled: challenged,
+    );
   }
 
   /// 用 [updated] 替换列表里同键的那条（键 = `courseId/activeId`）。

@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:smarter_jxufe/features/ai/data/ai_client.dart';
+import 'package:smarter_jxufe/features/ai/data/ai_conversation_runner.dart';
 import 'package:smarter_jxufe/features/ai/data/ai_chat_store.dart';
 import 'package:smarter_jxufe/features/ai/data/ai_providers.dart';
 import 'package:smarter_jxufe/features/ai/data/ai_settings_store.dart';
@@ -59,6 +60,16 @@ class AiToolTrace {
     preview: preview ?? this.preview,
     ui: ui,
   );
+
+  AiToolTrace withResult(AiToolResult result) => AiToolTrace(
+    name: name,
+    label: label,
+    args: args,
+    ok: result.ok,
+    running: false,
+    preview: _preview(result.content),
+    ui: result.ui,
+  );
 }
 
 /// 工具名 → 给用户看的中文动作说明。
@@ -90,14 +101,20 @@ String aiToolLabel(String name) => kAiToolLabels[name] ?? name;
 class AiChatController extends ChangeNotifier {
   final Ref _ref;
   final DateTime Function() clock;
+  final AiConversationRunner _runner;
 
   AiChatController(this._ref, {DateTime Function()? clock})
-    : clock = clock ?? DateTime.now;
+    : clock = clock ?? DateTime.now,
+      _runner = AiConversationRunner(
+        _ref.read(aiClientProvider),
+        clock: clock ?? DateTime.now,
+      );
 
   final List<AiChatMessage> _messages = [];
   final List<AiToolTrace> _traces = [];
 
   bool _busy = false;
+  bool _clearing = false;
   bool _cancelRequested = false;
   bool _disposed = false;
   String _streamText = '';
@@ -106,20 +123,18 @@ class AiChatController extends ChangeNotifier {
   AiUsage _lastUsage = AiUsage.none;
 
   /// 会话级降级标记（不写回配置 —— 用户下次仍然按自己的设置来）。
-  bool _toolsDisabled = false;
-  bool _streamDisabled = false;
 
   /// 写操作确认回调；界面在 initState 里挂上。没挂 = 一律拒绝（安全默认值）。
   Future<bool> Function(AiWriteRequest request)? onConfirmWrite;
 
   List<AiChatMessage> get messages => List.unmodifiable(_messages);
   List<AiToolTrace> get traces => List.unmodifiable(_traces);
-  bool get busy => _busy;
+  bool get busy => _busy || _clearing;
   String get streamText => _streamText;
   String get streamReasoning => _streamReasoning;
   String? get error => _error;
   AiUsage get lastUsage => _lastUsage;
-  bool get toolsDisabled => _toolsDisabled;
+  bool get toolsDisabled => _runner.toolsDisabled;
 
   /// 是否还没有任何消息（首次进入引导页用）。
   bool get isEmpty => _messages.isEmpty && !_busy;
@@ -141,17 +156,23 @@ class AiChatController extends ChangeNotifier {
 
   /// 清空对话。
   Future<void> clear() async {
-    _messages.clear();
-    _traces.clear();
-    _streamText = '';
-    _streamReasoning = '';
-    _error = null;
-    _lastUsage = AiUsage.none;
+    if (busy || _disposed) return;
+    final account = _ref.read(currentAccountProvider);
+    _clearing = true;
     _safeNotify();
     try {
-      await saveAiChat(_ref.read(currentAccountProvider), const []);
+      await clearAiChat(account);
+      _messages.clear();
+      _traces.clear();
+      _streamText = '';
+      _streamReasoning = '';
+      _error = null;
+      _lastUsage = AiUsage.none;
     } catch (_) {
-      // 落盘失败不影响本次会话
+      _error = '未能清除本机 AI 对话，请稍后重试。';
+    } finally {
+      _clearing = false;
+      _safeNotify();
     }
   }
 
@@ -171,7 +192,7 @@ class AiChatController extends ChangeNotifier {
   /// 发一条用户消息并跑到「最终回答」为止。
   Future<void> send(String text) async {
     final input = text.trim();
-    if (input.isEmpty || _busy) return;
+    if (input.isEmpty || busy) return;
 
     final config = _ref.read(aiSettingsStoreProvider).settings.active;
     if (config == null || !config.ready) {
@@ -210,244 +231,85 @@ class AiChatController extends ChangeNotifier {
   /// 工具循环本体。
   Future<void> _runLoop(AiConfig config) async {
     final settings = _ref.read(aiSettingsStoreProvider).settings;
-    final maxRounds = settings.maxToolRounds;
-    final client = _ref.read(aiClientProvider);
-
-    // 降级时预取的「已知数据」只算一次（它要跑好几个工具，不便宜）
-    String dataPack = '';
-
-    for (var round = 0; round <= maxRounds; round++) {
-      if (_cancelRequested) {
-        _appendNotice('（已停止）');
-        return;
-      }
-      // 是否处于降级态（用户关掉了 tools，或端点明确拒绝过 tools）
-      final degraded = !config.useTools || _toolsDisabled;
-      if (degraded && dataPack.isEmpty) {
-        dataPack = await buildAiDataPack(_toolContext());
-        dataPack = dataPack.isEmpty ? '（没有取到任何本地数据）' : dataPack;
-      }
-      // 最后一轮不再给工具：逼模型用已经查到的东西作答，而不是继续查
-      final useTools = !degraded && round < maxRounds;
-
-      final snapshot = config.includeSnapshot
-          ? await buildAiSnapshot(_ref, now: clock())
-          : '';
-      final system = AiChatMessage(
-        id: 'system',
-        role: AiRole.system,
-        content: aiSystemPrompt(
-          snapshot: snapshot,
-          dataPack: dataPack,
-          toolsEnabled: useTools,
-          extra: config.extraSystemPrompt,
-        ),
-        createdAt: clock(),
-      );
-
-      final toolSpecs = useTools
-          ? [for (final t in availableAiTools(_toolContext())) t.spec]
-          : const <AiToolSpec>[];
-      final completion = await _streamOnce(
-        client: client,
-        config: config,
-        system: system,
-        tools: toolSpecs,
-      );
-      if (completion == null) return; // 已经置了 _error
-      if (_cancelRequested) {
-        _appendNotice('（已停止）');
-        return;
-      }
-
-      _lastUsage = completion.usage;
-
-      if (!completion.hasToolCalls) {
-        _messages.add(
-          AiChatMessage(
-            id: const Uuid().v4(),
-            role: AiRole.assistant,
-            content: completion.content.trim().isEmpty
-                ? '（模型没有返回内容）'
-                : completion.content,
-            createdAt: clock(),
+    final traceIndexes = <String, int>{};
+    final outcome = await _runner.runTurn(
+      config: config,
+      history: _messages,
+      maxToolRounds: settings.maxToolRounds,
+      isCancelled: () => _cancelRequested,
+      availableTools: () => [
+        for (final tool in availableAiTools(_toolContext())) tool.spec,
+      ],
+      buildDataPack: () => buildAiDataPack(_toolContext()),
+      buildSystemMessage: ({required toolsEnabled, required dataPack}) async {
+        final snapshot = config.includeSnapshot
+            ? await buildAiSnapshot(_ref, now: clock())
+            : '';
+        return AiChatMessage(
+          id: 'system',
+          role: AiRole.system,
+          content: aiSystemPrompt(
+            snapshot: snapshot,
+            dataPack: dataPack,
+            toolsEnabled: toolsEnabled,
+            extra: config.extraSystemPrompt,
           ),
-        );
-        _safeNotify();
-        return;
-      }
-
-      // 有工具调用：先落 assistant 消息（content 可能是空串，配 toolCalls 一起发回）
-      _messages.add(
-        AiChatMessage(
-          id: const Uuid().v4(),
-          role: AiRole.assistant,
-          content: completion.content,
-          toolCalls: completion.toolCalls,
           createdAt: clock(),
-        ),
-      );
-      _streamText = '';
-      _streamReasoning = '';
-      _safeNotify();
-
-      await _runToolCalls(completion.toolCalls);
-
-      if (round == maxRounds) {
-        _appendNotice('（已达工具调用轮次上限，先给你目前查到的结果）');
-        return;
-      }
-    }
-  }
-
-  /// 跑一轮工具调用，把结果作为 `tool` 消息接回对话。
-  Future<void> _runToolCalls(List<AiToolCall> calls) async {
-    final ctx = _toolContext();
-    for (final call in calls) {
-      final label = aiToolLabel(call.name);
-      final index = _traces.length;
-      _traces.add(
-        AiToolTrace(
+        );
+      },
+      executeTool: (call) async {
+        final tool = aiToolByName(call.name);
+        if (tool == null) return AiToolResult.fail('工具不存在。');
+        return tool.run(_toolContext(), call.args);
+      },
+      onText: (text) {
+        if (text.isEmpty) {
+          _streamText = '';
+        } else {
+          _streamText += text;
+        }
+        _safeNotify();
+      },
+      onReasoning: (text) {
+        if (text.isEmpty) {
+          _streamReasoning = '';
+        } else {
+          _streamReasoning += text;
+        }
+        _safeNotify();
+      },
+      onToolStarted: (call) {
+        traceIndexes[call.id] = _traces.length;
+        _traces.add(AiToolTrace(
           name: call.name,
-          label: label,
+          label: aiToolLabel(call.name),
           args: call.args,
           running: true,
-        ),
-      );
-      _safeNotify();
-
-      AiToolResult result;
-      final tool = aiToolByName(call.name);
-      if (tool == null) {
-        result = AiToolResult.fail(
-          '不存在名为 ${call.name} 的工具。可用工具：${kAllAiTools.map((t) => t.spec.name).join('、')}',
-        );
-      } else {
-        try {
-          result = await tool.run(ctx, call.args);
-        } catch (e) {
-          result = AiToolResult.fail('工具执行异常：$e');
-        }
-      }
-
-      _traces[index] = AiToolTrace(
-        name: call.name,
-        label: label,
-        args: call.args,
-        running: false,
-        ok: result.ok,
-        preview: _preview(result.content),
-        ui: result.ui,
-      );
-      _messages.add(
-        AiChatMessage(
-          id: const Uuid().v4(),
-          role: AiRole.tool,
-          content: result.content,
-          toolCallId: call.id,
-          toolName: call.name,
-          createdAt: clock(),
-        ),
-      );
-      _safeNotify();
-      if (_cancelRequested) return;
-    }
-  }
-
-  /// 发一次请求并消费事件流。
-  ///
-  /// 返回 null 表示这一轮失败（[_error] 已置好）；三条降级都在这里就地重试。
-  Future<AiCompletion?> _streamOnce({
-    required AiClient client,
-    required AiConfig config,
-    required AiChatMessage system,
-    required List<AiToolSpec> tools,
-  }) async {
-    var includeStreamOptions = true;
-    var stream = config.stream && !_streamDisabled;
-    var droppedTools = false;
-
-    for (var attempt = 0; attempt < 4; attempt++) {
-      _streamText = '';
-      _streamReasoning = '';
-      _safeNotify();
-
-      AiCompletion? done;
-      AiErrorEvent? failure;
-      final history = _trimHistory(system);
-
-      await for (final event in client.chat(
-        config: config,
-        messages: history,
-        tools: droppedTools ? const <AiToolSpec>[] : tools,
-        stream: stream,
-        includeStreamOptions: includeStreamOptions,
-      )) {
-        switch (event) {
-          case AiTextEvent(:final text):
-            _streamText += text;
-            _safeNotify();
-          case AiReasoningEvent(:final text):
-            _streamReasoning += text;
-            _safeNotify();
-          case AiDoneEvent(:final completion):
-            done = completion;
-          case AiErrorEvent():
-            failure = event;
-        }
-        if (_cancelRequested) break;
-      }
-
-      if (done != null) return done;
-      if (_cancelRequested) return null;
-      if (failure == null) {
-        _error = '请求中断了，请重试。';
+        ));
         _safeNotify();
-        return null;
-      }
-
-      // ── 三条自动降级（每次只降一档，最多重试 4 次）──
-      if (failure.streamOptionsRejected && includeStreamOptions) {
-        includeStreamOptions = false;
-        continue;
-      }
-      if (failure.streamUnsupported && stream) {
-        stream = false;
-        _streamDisabled = true;
-        continue;
-      }
-      if (failure.toolsUnsupported && !droppedTools) {
-        droppedTools = true;
-        _toolsDisabled = true;
+      },
+      onToolFinished: (call, result) {
+        final index = traceIndexes.remove(call.id);
+        if (index == null || index >= _traces.length) return;
+        _traces[index] = _traces[index].withResult(result);
         _safeNotify();
-        continue;
-      }
-      _error = failure.message;
+      },
+      onAssistantMessage: (message) {
+        _messages.add(message);
+        _safeNotify();
+      },
+      onToolMessage: (message) {
+        _messages.add(message);
+        _safeNotify();
+      },
+      onNotice: _appendNotice,
+      newId: () => const Uuid().v4(),
+      onUsage: (usage) => _lastUsage = usage,
+    );
+    if (outcome.error != null) {
+      _error = outcome.error;
       _safeNotify();
-      return null;
     }
-    _error = '多次重试仍未成功，请检查配置或稍后再试。';
-    _safeNotify();
-    return null;
-  }
-
-  /// 裁剪历史：保留最近的若干条，但**绝不拆散 tool_calls 与它的 tool 结果**
-  /// （拆散会让端点直接 400）。
-  List<AiChatMessage> _trimHistory(AiChatMessage system) {
-    const maxTail = 40;
-    final wire = AiChatMessage.wireFiltered(_messages);
-    if (wire.length <= maxTail) return [system, ...wire];
-
-    var start = wire.length - maxTail;
-    // 往前退到一条 user 消息（对话轮次的自然边界）
-    while (start > 0 && wire[start].role != AiRole.user) {
-      start--;
-    }
-    // 再退到「不属于任何未闭合 tool 结果」的位置
-    while (start > 0 && wire[start].role == AiRole.tool) {
-      start--;
-    }
-    return [system, ...wire.sublist(start)];
   }
 
   AiToolContext _toolContext() => AiToolContext(

@@ -108,6 +108,7 @@ class CourseSelectionRemoteDataSource {
     Map<String, String>? fields,
     String? rawBody,
     bool utf8Body = false,
+    bool? followRedirects,
   }) async {
     final isPost = fields != null || rawBody != null;
     final String? body =
@@ -122,6 +123,7 @@ class CourseSelectionRemoteDataSource {
         method: isPost ? 'POST' : 'GET',
         responseType: ResponseType.bytes,
         receiveTimeout: const Duration(seconds: 150),
+        followRedirects: followRedirects,
         headers: _headers(referer, form: isPost),
       ),
     );
@@ -365,12 +367,21 @@ class CourseSelectionRemoteDataSource {
     required SelectionSession session,
     required String studentId,
     required String internalCode,
+    String? scope,
   }) {
-    final query =
-        'xn=${session.xn}&xq_m=${session.xqM}&xh=$studentId'
-        '&kcdm=$internalCode&skbjdm=&xktype=${session.xktype}'
-        '&kcfw=${session.scopeCodes.isEmpty ? 'zxbnj' : session.scopeCodes.first}'
-        '&isyxkc=false&lcid=${session.lcid}';
+    final selectionScope = scope ??
+        (session.scopeCodes.isEmpty ? 'zxbnj' : session.scopeCodes.first);
+    final query = Uri(queryParameters: {
+      'xn': session.xn,
+      'xq_m': session.xqM,
+      'xh': studentId,
+      'kcdm': internalCode,
+      'skbjdm': '',
+      'xktype': '${session.xktype}',
+      'kcfw': selectionScope,
+      'isyxkc': 'false',
+      'lcid': session.lcid,
+    }).query;
     return _bytes(
       '/taglib/DataTable.jsp?tableId=6142&fre=1&$query',
       referer: '$_host/student/report/wsxk.zx_promt.jsp',
@@ -387,9 +398,7 @@ class CourseSelectionRemoteDataSource {
         'electiveCourseForm.is_checkTime': '1',
         'electiveCourseForm.zfx_m': '0',
         'electiveCourseForm.outnumber': '0',
-        'electiveCourseForm.kcfw': session.scopeCodes.isEmpty
-            ? 'zxbnj'
-            : session.scopeCodes.first,
+        'electiveCourseForm.kcfw': selectionScope,
         'xxkckzfs': session.xxkckzfs,
         'yxkzyfxxk': session.yxkzyfxxk,
         'xsszxq': '3',
@@ -536,9 +545,8 @@ class CourseSelectionRemoteDataSource {
   /// 教务前端的做法：`serialize()` 整张确认页表单 → 剥掉 `electiveCourseForm.` 前缀
   /// → `getEncParams()`（`params=base64(strEnc(明文,临时密钥))&token=&timestamp=`）→ POST。
   Future<SelectionWriteResult> submitSelection({
-    required SelectionSession session,
-    required String studentId,
     required Map<String, String> fields,
+    required void Function() beforeSend,
   }) async {
     final material = await fetchEncryptMaterial();
     if (material.deskey.isEmpty || material.timestamp.isEmpty) {
@@ -550,10 +558,12 @@ class CourseSelectionRemoteDataSource {
       tempDeskey: material.deskey,
       timestamp: material.timestamp,
     );
+    beforeSend();
     final bytes = await _bytes(
       '/jw/common/saveElectiveCourse.action',
       referer: '$_host/student/report/wsxk.zx_promt.jsp',
       rawBody: body,
+      followRedirects: false,
     );
     // 写响应可能是裸 JSON，也可能是 iframe 回调页（`parent._callBack("…")`）——见 parseWriteEnvelope。
     final envelope = parseWriteEnvelope(_decodeEnvelopeText(bytes));

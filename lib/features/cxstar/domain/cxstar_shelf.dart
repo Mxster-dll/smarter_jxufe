@@ -9,12 +9,8 @@
 /// - `GET /api/system/hotSearch?pinst=<pinst>` → 热门检索词。
 library;
 
-/// 宽松取整（服务端同类字段在 string / int 之间摇摆）。
-int cxstarNum(Object? raw) {
-  if (raw is num) return raw.toInt();
-  if (raw is String) return int.tryParse(raw.trim()) ?? 0;
-  return 0;
-}
+import 'cxstar_json.dart';
+export 'cxstar_json.dart' show cxstarNum;
 
 /// 去掉检索结果里的高亮标签与实体（服务端会把命中词包成 `<em>…</em>`）。
 String cxstarPlainText(String raw) {

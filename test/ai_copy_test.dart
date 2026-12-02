@@ -120,6 +120,15 @@ void main() {
     await tester.pump(const Duration(milliseconds: 60));
   }
 
+  test('清除历史失败时不误报成功', () async {
+    final box = await Hive.openBox<String>(aiChatBoxName);
+    await box.put('chat|none', _historyJson());
+    await box.close();
+
+    await expectLater(clearAiChat('', openedBox: box), throwsA(isA<HiveError>()));
+    expect((await loadAiChat('')).map((message) => message.id), ['u1', 'a1']);
+  });
+
   group('消息一键复制（用户 2026-09-27）', () {
     testWidgets('★ 提问与回答各有一颗复制按钮，点了一字不差地进剪贴板', (tester) async {
       await pumpWithHistory(tester);

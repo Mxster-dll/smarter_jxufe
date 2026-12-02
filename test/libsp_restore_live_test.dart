@@ -13,16 +13,14 @@
 //    既不通知也不炸（Hive 的事件可能晚一拍到达）。
 //
 // ⚠ 与 `libsp_debounce_test.dart` 同款口径：用**真时钟**的 `test()`（链路含真实 Hive
-// 文件 I/O，`testWidgets` 的假异步区里真 I/O 回调永远等不到 → 挂死）；整个文件**一个**
-// 临时目录 + 每个测试 `deleteFromDisk()` 清箱（每例各 init 一个目录会让上一个测试打开的
-// box 留在 Hive 缓存里、断言串味）。
+// 文件 I/O，`testWidgets` 的假异步区里真 I/O 回调永远等不到 → 挂死）。
+// 每例显式开关内核，避免已关闭的 Hive box 留在内核缓存里。
 
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hive_flutter/hive_flutter.dart';
 
 import 'package:smarter_jxufe/features/campus_address/data/my_campus_prefs.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
@@ -37,6 +35,7 @@ import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_service.dart
 import 'package:smarter_jxufe/features/school_calendar/data/calendar_prefs.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_mark.dart';
 import 'package:smarter_jxufe/features/settings/data/theme_prefs.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 import 'libsp_sync_test.dart' show FakeRemote, FakeStore;
 
@@ -45,19 +44,16 @@ Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 80))
 
 void main() {
   late Directory dir;
+  late AppKernel kernel;
 
-  setUpAll(() async {
+  setUp(() async {
     dir = await Directory.systemTemp.createTemp('libsp_live_');
-    Hive.init(dir.path);
+    kernel = await AppKernel.open(dataDir: dir.path);
   });
 
   tearDown(() async {
-    await Hive.deleteFromDisk();
-  });
-
-  tearDownAll(() async {
-    await Hive.close();
-    if (dir.existsSync()) dir.deleteSync(recursive: true);
+    await kernel.close();
+    await dir.delete(recursive: true);
   });
 
   /// 走**真实恢复写入路径**（`LibspSyncService.restore` 内部就是调它）。
@@ -270,7 +266,7 @@ void main() {
       await prefs.setEnabled(true);
       final remote = FakeRemote();
       final controller = LibspSyncController(
-        service: () async => LibspSyncService(
+        service: (_) async => LibspSyncService(
           remote: remote,
           store: FakeStore(),
           newId: () => 'test-id',
@@ -293,7 +289,8 @@ void main() {
       await controller.syncNow(); // 先有一版云端快照
       expect(controller.status, LibspSyncStatus.ok);
 
-      expect(await controller.restoreFromCloud(), isTrue);
+      final preview = (await controller.preview())!;
+      expect(await controller.restoreFromCloud(expectedSnapshotId: preview.snapshotId), isTrue);
       expect(restored, 1);
     });
 
@@ -302,7 +299,7 @@ void main() {
       final (controller, _) = await build(onRestored: () => restored++);
       addTearDown(controller.dispose);
 
-      expect(await controller.restoreFromCloud(), isFalse);
+      expect(await controller.restoreFromCloud(expectedSnapshotId: 'missing'), isFalse);
       expect(controller.status, LibspSyncStatus.failed);
       expect(restored, 0, reason: '什么都没恢复，不该让页面重读');
     });

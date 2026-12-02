@@ -12,3 +12,30 @@ import 'package:smarter_jxufe/core/errors/app_exception.dart';
 class SspApiException extends AppException {
   const SspApiException(super.message);
 }
+
+class SspAuthenticationException extends SspApiException {
+  const SspAuthenticationException(super.message);
+}
+
+class CompetitionDeleteTargetException extends SspApiException {
+  const CompetitionDeleteTargetException()
+    : super('无法在本人申请列表确认要删除的记录，未发送删除请求。');
+}
+
+class CompetitionDeleteOutcomeUnknownException extends SspApiException {
+  const CompetitionDeleteOutcomeUnknownException()
+    : super('无法确认删除结果。请刷新本人申请列表核对，不要直接重试。');
+}
+
+class CompetitionApplyInputException extends SspApiException {
+  const CompetitionApplyInputException(super.message);
+}
+
+class CompetitionApplyPreflightException extends SspApiException {
+  const CompetitionApplyPreflightException(super.message);
+}
+
+class CompetitionApplyOutcomeUnknownException extends SspApiException {
+  const CompetitionApplyOutcomeUnknownException()
+    : super('无法确认提交结果。请刷新本人申请列表核对，不要直接重试。');
+}

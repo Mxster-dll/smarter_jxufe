@@ -24,10 +24,16 @@ const int aiChatMaxMessages = 60;
 
 String _keyFor(String account) => 'chat|${account.isEmpty ? 'none' : account}';
 
+/// Explicit deletion must report storage failures instead of swallowing them.
+Future<void> clearAiChat(String account, {Box<String>? openedBox}) async {
+  final box = openedBox ?? await Hive.openBox<String>(aiChatBoxName);
+  await box.delete(_keyFor(account));
+}
+
 /// 读取某账号的对话历史（任何失败 → 空列表，绝不抛）。
-Future<List<AiChatMessage>> loadAiChat(String account) async {
+Future<List<AiChatMessage>> loadAiChat(String account, {Box<String>? openedBox}) async {
   try {
-    final box = await Hive.openBox<String>(aiChatBoxName);
+    final box = openedBox ?? await Hive.openBox<String>(aiChatBoxName);
     final raw = box.get(_keyFor(account));
     return decodeAiChat(raw);
   } catch (_) {
@@ -40,17 +46,31 @@ Future<void> saveAiChat(String account, List<AiChatMessage> messages) async {
   try {
     final box = await Hive.openBox<String>(aiChatBoxName);
     if (messages.isEmpty) {
-      await box.delete(_keyFor(account));
+      await clearAiChat(account, openedBox: box);
       return;
     }
-    final keep = messages.length <= aiChatMaxMessages
-        ? messages
-        : messages.sublist(messages.length - aiChatMaxMessages);
-    final raw = jsonEncode([for (final m in keep) m.toJson()]);
-    await box.put(_keyFor(account), raw);
+    await _writeAiChat(box, _keyFor(account), messages);
   } catch (_) {
     // 落盘失败不影响本次会话
   }
+}
+
+/// Keep existing GUI messages intact when adding a completed CLI turn.
+Future<void> appendAiChat(
+  String account,
+  List<AiChatMessage> turn, {
+  required Box<String> openedBox,
+}) async {
+  final key = _keyFor(account);
+  final existing = decodeAiChat(openedBox.get(key));
+  await _writeAiChat(openedBox, key, [...existing, ...turn]);
+}
+
+Future<void> _writeAiChat(Box<String> box, String key, List<AiChatMessage> messages) {
+  final keep = messages.length <= aiChatMaxMessages
+      ? messages
+      : messages.sublist(messages.length - aiChatMaxMessages);
+  return box.put(key, jsonEncode([for (final message in keep) message.toJson()]));
 }
 
 /// 容错解析（坏条目逐条丢弃；整表坏 → 空列表）。

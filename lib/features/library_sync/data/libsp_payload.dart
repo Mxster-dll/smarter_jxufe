@@ -12,6 +12,8 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:smarter_jxufe/core/constants/hive_box_names.dart';
+
 /// 载荷编码版本（进载荷，供未来换编码方案时识别）。
 const int kLibspPayloadVersion = 1;
 
@@ -40,7 +42,7 @@ const List<String> kLibspSyncedPrefBoxes = <String>[
 const List<String> kLibspExcludedBoxes = <String>[
   'imsAuth', 'auth', 'account', 'sspAuth', 'dzjAuth', 'cxstar', 'readCredit',
   'wxPlatform', 'homeWidget', 'tsgxs', //
-  'gradesCache', 'scheduleCache', 'curriculums', 'studentInfo', //
+  gradesCacheBoxName, 'scheduleCache', 'curriculums', 'studentInfo', //
   'colleges', 'majors', 'periodTable', 'scheduleReschedules', //
   'classroomAliases', // 用户自建（教室别名表）—— 本轮不同步，理由见上
 ];

@@ -730,16 +730,6 @@ void main() {
       }
     });
 
-    test('选了楼房时只信报表（不能把整校区清单灌进来）', () {
-      final code = read(
-        'lib/features/ims/public_query/presentation/classroom_free_screen.dart',
-      );
-      expect(
-        code.contains('rooms: _building.isEmpty ? infos : const <ClassroomInfo>[]'),
-        isTrue,
-      );
-    });
-
     test('公共查询页有两个入口，且都 push 到找教室页', () {
       final code = read(
         'lib/features/ims/public_query/presentation/public_query_screen.dart',

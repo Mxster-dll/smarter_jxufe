@@ -7,8 +7,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/design/app_segmented_control.dart';
+import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
+import 'package:smarter_jxufe/features/ims/auth/data/providers/ims_session_provider.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/datasources/course_selection_remote_datasource.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/providers/course_selection_providers.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_models.dart';
@@ -71,7 +73,18 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
               padding: EdgeInsets.symmetric(vertical: 32),
               child: Center(child: CircularProgressIndicator()),
             ),
-            error: (error, _) => _errorCard(context, '$error'),
+            error: (error, _) => AppCard(
+              child: AppErrorState(
+                error: error,
+                title: '加载失败',
+                compact: true,
+                retryIcon: false,
+                onRetry: () {
+                  ref.invalidate(selectionResultProvider);
+                  ref.invalidate(allSelectionResultProvider);
+                },
+              ),
+            ),
             data: (result) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -333,6 +346,7 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
     // 教务退选端点是 fire-and-forget（空 items / 不存在的码都回「操作成功!」），
     // 在**过期列表**上提交一个刚被退掉的码，界面既不知道会不会命中别的课、也无从回滚。
     final actions = ref.read(courseSelectionActionsProvider);
+    final account = ref.read(imsSessionProvider).account;
     final SelectionCancelPreparation prep;
     try {
       prep = await actions.prepareCancel(
@@ -374,6 +388,7 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
                 ),
               ),
               const SizedBox(height: 6),
+              Text('学期：${prep.termLabel}'),
               if (target.teacher.isNotEmpty) Text('任课教师：${target.teacher}'),
               if (target.credits != null) Text('学分：${geFmt(target.credits!)}'),
               if (target.timePlace.isNotEmpty)
@@ -430,6 +445,8 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
       final outcome = await actions.cancelChecked(
         itemCode: target.itemCode,
         courseName: target.name,
+        expectedTerm: prep.termLabel,
+        expectedAccount: account,
       );
       if (!mounted) return;
       await _reportCancelOutcome(outcome);
@@ -474,42 +491,5 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  Widget _errorCard(BuildContext context, String message) {
-    final scheme = Theme.of(context).colorScheme;
-    return AppCard(
-      elevation: 0,
-      shape: geCardShape(context),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '加载失败',
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w600,
-                color: scheme.error,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(message, style: const TextStyle(fontSize: 12.5)),
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: () {
-                  ref.invalidate(selectionResultProvider);
-                  ref.invalidate(allSelectionResultProvider);
-                },
-                child: const Text('重试'),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }

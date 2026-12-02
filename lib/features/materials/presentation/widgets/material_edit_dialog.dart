@@ -10,6 +10,8 @@ import 'package:file_picker/file_picker.dart';
 
 import 'package:flutter/material.dart';
 
+import 'package:path/path.dart' as p;
+
 import 'package:smarter_jxufe/design/app_card.dart';
 
 import 'package:smarter_jxufe/design/app_segmented_control.dart';
@@ -18,13 +20,13 @@ import 'package:smarter_jxufe/design/app_theme.dart';
 
 import 'package:smarter_jxufe/features/materials/domain/material_award_bridge.dart';
 
-import 'package:smarter_jxufe/features/zongce/data/zc_store.dart';
-
 import 'package:smarter_jxufe/features/zongce/domain/zc_activity.dart';
 
 import 'package:smarter_jxufe/features/zongce/domain/zc_catalog.dart';
 
 import 'package:smarter_jxufe/features/zongce/domain/zc_foreign.dart';
+
+import 'package:smarter_jxufe/features/zongce/domain/zc_material_edit.dart';
 
 import 'package:smarter_jxufe/features/zongce/domain/zc_models.dart';
 
@@ -38,7 +40,9 @@ sealed class MaterialEditResult {}
 
 class MaterialEditSave extends MaterialEditResult {
   final MaterialDraft draft;
-  MaterialEditSave(this.draft);
+  final List<String> importPaths;
+  final List<String> removeFiles;
+  MaterialEditSave(this.draft, {required this.importPaths, required this.removeFiles});
 }
 
 class MaterialEditDelete extends MaterialEditResult {}
@@ -143,7 +147,6 @@ class MaterialDraft {
 }
 
 class MaterialEditDialog extends StatefulWidget {
-  final ZcStore store;
   final ZcMaterial? existing;
 
   /// 日期可选范围下限（= 入学年 1 月 1 日）。
@@ -164,7 +167,6 @@ class MaterialEditDialog extends StatefulWidget {
   const MaterialEditDialog({
       super.key,
     
-    required this.store,
     required this.existing,
     required this.firstDate,
     this.initialType,
@@ -184,6 +186,7 @@ class MaterialEditDialogState extends State<MaterialEditDialog> {
   final _qtyCtrl = TextEditingController();
   final _scoreCtrl = TextEditingController();
   final _rankCtrl = TextEditingController();
+  final _importPaths = <String>[];
   DateTime? _date;
 
   @override
@@ -257,7 +260,7 @@ class MaterialEditDialogState extends State<MaterialEditDialog> {
     });
   }
 
-  /// 名次输入 → 值：空串 = 留空（null）；越界 / 认不出 = 原样记下，由 [_rankInvalid] 拦。
+  /// 名次输入 → 值：空串 = 留空（null）；非数字由共享校验拦截。
   void _onRankChanged(String s) {
     setState(() {
       final t = s.trim();
@@ -265,16 +268,8 @@ class MaterialEditDialogState extends State<MaterialEditDialog> {
     });
   }
 
-  /// 名次填了但填错（非数字 / 越界）—— 保存禁用并给原因，不静默丢弃。
-  bool get _rankInvalid {
-    final t = _rankCtrl.text.trim();
-    if (t.isEmpty) return false;
-    final v = int.tryParse(t);
-    return v == null || v < 1 || v > kMaxMaterialRank;
-  }
-
   void _onNameChanged(String v) {
-    // ⚠ 必须无条件 `setState`：名称直接参与 `_valid`（必填）与 `_invalidHint`，
+    // ⚠ 必须无条件 `setState`：名称直接参与保存校验，
     // 旧写法在「非竞赛类型」和「竞赛类型但名字不命中目录」两条路上都不重建 →
     // 填完名称后「保存」还是灰的、也不给原因（与次数输入框同款坑，
     // 2026-09-27 一并修）。
@@ -296,24 +291,13 @@ class MaterialEditDialogState extends State<MaterialEditDialog> {
   Future<void> _pickFiles() async {
     try {
       final res = await FilePicker.pickFiles(allowMultiple: true);
-      if (res == null) return;
+      if (res == null || !mounted) return;
       final paths = [
         for (final f in res.files)
           if (f.path != null) f.path!,
       ];
       if (paths.isEmpty) return;
-      for (final path in paths) {
-        try {
-          final rel = await widget.store.importFile(path);
-          if (!mounted) return;
-          setState(() => _d.files = [..._d.files, rel]);
-        } catch (e) {
-          if (!mounted) return;
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text('导入附件失败：$e')));
-        }
-      }
+      setState(() => _importPaths.addAll(paths.where((p) => !_importPaths.contains(p))));
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(
@@ -322,9 +306,7 @@ class MaterialEditDialogState extends State<MaterialEditDialog> {
     }
   }
 
-  Future<void> _removeFile(String rel) async {
-    await widget.store.deleteFile(rel);
-    if (!mounted) return;
+  void _removeFile(String rel) {
     setState(
       () => _d.files = [
         for (final f in _d.files)
@@ -332,6 +314,15 @@ class MaterialEditDialogState extends State<MaterialEditDialog> {
       ],
     );
   }
+
+  MaterialEditSave _pendingEdit() => MaterialEditSave(
+    _d,
+    importPaths: List.unmodifiable(_importPaths),
+    removeFiles: [
+      for (final file in widget.existing?.files ?? const <String>[])
+        if (!_d.files.contains(file)) file,
+    ],
+  );
 
   /// 竞赛：从目录里点选具体比赛时，「比赛名」与「类别（Ⅰ~Ⅳ）」都是**已定事实**，
   /// 表单里按固定项展示（用户 2026-09-17 裁定「不要把比赛名和类别显示为可选，
@@ -371,70 +362,21 @@ class MaterialEditDialogState extends State<MaterialEditDialog> {
     });
   }
 
-  bool get _valid {
-    final spec = _spec;
-    if (spec.needName && _d.name.trim().isEmpty) return false;
-    // ⚠ **日期不是必填**（用户 2026-11-03：「很多时候证书没有下来，就填不了，
-    // 我们希望支持不填入日期就可以添加材料」）。空日期在模型层本来就是合法值
-    // （`ZcMaterial.date` 返回 null），下游都已按「没有日期」处理：
-    // 列表排序排最后、填表助手的「（2025年）」省略、推免旧规则（2025-01-01 前
-    // 名次 ≥6 折 0.5）不适用（按新规则不折减）、去重键不生成。
-    if (spec.needCat && _d.cat.isEmpty) return false;
-    if (spec.id == ZcTypeId.foreign) {
-      // 外语：目录内**按原始成绩查表 10 档位**（等级类证书无需填分）；
-      // 目录外的「其他证书」才需要手填分值（单项不高于 2 分）。
-      final cert = zcForeignCertOf(_d.name.trim());
-      final needsValue = cert == null || cert.needsScore;
-      if (needsValue && (_d.manualScore == null || _d.manualScore! < 0)) {
-        return false;
-      }
-    }
-    // ⚠ `spec.levels` 为空的类型（今天只有「思想教育 · 活动参与」，它走**次数**
-    // 输入）必须跳过这条 —— 否则 `0 >= 0` 恒真，保存按钮永远灰着、也没有任何
-    // 提示（用户 2026-09-27 报的「思想教育-活动参与添加材料时无法保存」）。
-    if (spec.levels.isNotEmpty &&
-        (_d.level < 0 || _d.level >= spec.levels.length)) {
-      return false;
-    }
-    // 次数型：0 次 = 0 分，存进去只会是条「没分」的材料 → 要求至少 1 次。
-    if (spec.qtyLabel != null && _d.qty < 1) return false;
-    if (spec.opts.isNotEmpty && (_d.opt < 0 || _d.opt >= spec.opts.length)) {
-      return false;
-    }
-    if (_isContest && _rankInvalid) return false;
-    return true;
-  }
-
-  String? get _invalidHint {
-    final spec = _spec;
-    if (spec.needName && _d.name.trim().isEmpty) {
-      return '请填写名称';
-    }
-    if (spec.needCat && _d.cat.isEmpty) {
-      return '比赛名称未识别出类别，请手动选择类别';
-    }
-    if (spec.id == ZcTypeId.foreign) {
-      final cert = zcForeignCertOf(_d.name.trim());
-      if (cert == null && _d.manualScore == null) {
-        return '请填写加分分值（目录外的其他证书，单项不高于 2 分）';
-      }
-      if (cert != null && cert.needsScore && _d.manualScore == null) {
-        return '请填写原始成绩（如四级 489、雅思 6.5、托福 90、GRE 320）';
-      }
-    }
-    if (spec.qtyLabel != null && _d.qty < 1) {
-      return '请填写${spec.qtyLabel}';
-    }
-    if (_isContest && _rankInvalid) {
-      return '名次请填 1~$kMaxMaterialRank 的整数，或留空';
-    }
-    return null;
-  }
+  String? get _invalidHint => zcMaterialEditIssue(
+    _d.toMaterial(),
+    malformedRank: _rankCtrl.text.trim().isNotEmpty && _d.rank == null,
+  );
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final spec = _spec;
+    final issue = _invalidHint;
+    final attachments = <({String name, VoidCallback remove})>[
+      for (final file in _d.files) (name: file, remove: () => _removeFile(file)),
+      for (final path in _importPaths)
+        (name: p.basename(path), remove: () => setState(() => _importPaths.remove(path))),
+    ];
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
       child: ConstrainedBox(
@@ -663,9 +605,9 @@ class MaterialEditDialogState extends State<MaterialEditDialog> {
                       children: [
                         Expanded(
                           child: Text(
-                            _d.files.isEmpty
+                            attachments.isEmpty
                                 ? '证明文件（可选）'
-                                : '证明文件 ${_d.files.length}',
+                                : '证明文件 ${attachments.length}',
                             style: TextStyle(
                               fontSize: 13,
                               color: scheme.outline,
@@ -679,8 +621,7 @@ class MaterialEditDialogState extends State<MaterialEditDialog> {
                         ),
                       ],
                     ),
-                    if (_d.files.isNotEmpty)
-                      for (final f in _d.files)
+                    for (final file in attachments)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 4),
                           child: Row(
@@ -693,14 +634,14 @@ class MaterialEditDialogState extends State<MaterialEditDialog> {
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
-                                  f,
+                                  file.name,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(fontSize: 12),
                                 ),
                               ),
                               InkWell(
-                                onTap: () => _removeFile(f),
+                                onTap: file.remove,
                                 child: Icon(
                                   Icons.close,
                                   size: 16,
@@ -746,19 +687,19 @@ class MaterialEditDialogState extends State<MaterialEditDialog> {
                   ),
                   const SizedBox(width: 8),
                   FilledButton(
-                    onPressed: _valid
-                        ? () => Navigator.of(context).pop(MaterialEditSave(_d))
+                    onPressed: issue == null
+                        ? () => Navigator.of(context).pop(_pendingEdit())
                         : null,
                     child: const Text('保存'),
                   ),
                 ],
               ),
             ),
-            if (_invalidHint != null)
+            if (issue != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Text(
-                  _invalidHint!,
+                  issue,
                   style: TextStyle(fontSize: 12, color: scheme.error),
                 ),
               ),

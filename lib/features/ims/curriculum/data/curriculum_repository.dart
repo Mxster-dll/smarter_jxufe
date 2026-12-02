@@ -45,11 +45,16 @@ class CurriculumRepository {
     College college,
     Major major, {
     bool forceRefresh = false,
+    bool cacheOnly = false,
   }) async {
     try {
       final key = CurriculumKey(year: year, college: college, major: major);
 
       final cacheCurriculum = _localDataSource.getCurriculumByKey(key);
+      if (cacheOnly && cacheCurriculum == null) {
+        return Left(CacheFailure('没有本专业培养方案缓存'));
+      }
+      if (cacheOnly) return Right(cacheCurriculum!);
       if (!forceRefresh && cacheCurriculum != null) return Right(cacheCurriculum);
 
       final fetched = await _fetch(key);
@@ -70,11 +75,14 @@ class CurriculumRepository {
     College college,
     Major major, {
     bool forceRefresh = false,
+    bool cacheOnly = false,
   }) async {
     try {
       final key = CurriculumKey(year: year, college: college, major: major);
 
       final cached = _alignedCachedTerms(key);
+      if (cacheOnly && cached == null) return Left(CacheFailure('没有开课学期缓存'));
+      if (cacheOnly) return Right(cached!.semesters);
       if (!forceRefresh && cached != null) return Right(cached.semesters);
 
       final fetched = await _fetch(key);

@@ -3,10 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/core/navigation/page_auto_refresh.dart';
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/design/section_title.dart';
-import 'package:smarter_jxufe/features/net_fee/data/datasources/net_fee_remote_datasource.dart';
 import 'package:smarter_jxufe/features/net_fee/data/providers/net_fee_providers.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/charge_document.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_models.dart';
@@ -23,6 +23,7 @@ import 'package:smarter_jxufe/features/platform_guid/presentation/guid_guide_scr
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/design/settings_section.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 校园网（原「网费」）：账户余额充值 + 网络服务。
 ///
@@ -39,6 +40,8 @@ class NetFeeScreen extends ConsumerStatefulWidget {
 }
 
 class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
+  bool _campusCardPaymentInFlight = false;
+
   late final PageAutoRefresher _autoRefresh = PageAutoRefresher(
     onRefresh: _refreshAll,
   );
@@ -517,6 +520,8 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
   /// ⚠ 校方接口一提交就扣、没有密码也没有「未支付」中间态 → 这里**必须**再确认一次
   /// （面板里已经用红字说清，但那是说明不是确认）。
   Future<void> _payByCampusCard(NetFeeRechargeRequest request) async {
+    if (_campusCardPaymentInFlight) return;
+    final selectedAccount = ref.read(currentAccountProvider);
     final amountText = fmtYuan(request.amount);
     final account = request.account;
     final confirmed = await showDialog<bool>(
@@ -542,7 +547,8 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !mounted || _campusCardPaymentInFlight) return;
+    _campusCardPaymentInFlight = true;
 
     final messenger = ScaffoldMessenger.of(context);
     messenger
@@ -554,27 +560,22 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
         ),
       );
     try {
-      final guid = await ref.read(platformGuidProvider.future);
-      if (guid == null || guid.isEmpty) {
-        throw const NetFeeApiException('未配置平台标识（GUID），无法使用校园卡支付');
-      }
       final source = ref.read(netFeeRemoteDataSourceProvider);
-      final identity = await source.fetchWfczIdentity(guid);
-      final types = await source.fetchChargeTypes();
-      WfczChargeType? card;
-      for (final t in types) {
-        if (t.kind == NetFeeChargeKind.campusCard) {
-          card = t;
-          break;
-        }
-      }
-      if (card == null) {
-        throw const NetFeeApiException('校方当前没有开通校园卡支付');
-      }
-      final error = await source.payByCampusCard(
-        identity: identity,
-        amount: request.amount,
-        payUrl: card.url,
+      final guid = await ref.read(platformGuidProvider.future);
+      final error = await AppKernel.instance.payNetFeeByCampusCard(
+        request: request,
+        selectedAccount: selectedAccount,
+        readGuid: () async => guid,
+        remote: source,
+        beforeSubmit: () {
+          if (!mounted || ref.read(currentAccountProvider) != selectedAccount) {
+            throw const NetFeeCampusCardAccountException();
+          }
+          final currentGuid = ref.read(platformGuidProvider);
+          if (currentGuid.isLoading || currentGuid.valueOrNull != guid) {
+            throw const NetFeeCampusCardUnavailableException('平台标识已变更，未提交校园卡扣款。');
+          }
+        },
       );
       if (!mounted) return;
       messenger
@@ -596,10 +597,12 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
         ..clearSnackBars()
         ..showSnackBar(
           SnackBar(
-            content: Text('校园卡支付失败：${friendlyErrorText(e)}'),
+            content: Text(friendlyErrorText(e)),
             duration: const Duration(seconds: 6),
           ),
         );
+    } finally {
+      _campusCardPaymentInFlight = false;
     }
   }
 

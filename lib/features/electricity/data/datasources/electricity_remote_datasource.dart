@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import 'package:smarter_jxufe/core/network/dio_factory.dart';
 import 'package:smarter_jxufe/features/electricity/data/models/electricity_models.dart';
 import 'package:smarter_jxufe/features/electricity/domain/electricity_recharge.dart';
 
@@ -90,12 +91,61 @@ class ElectricityRemoteDataSource {
 
   // ---------- 绑定 ----------
 
-  /// 将 [username]（学号）绑定到 [roomId]（智慧江财内自选宿舍）。
-  Future<void> bindRoom({required String username, required int roomId}) async {
-    await _get(
-      '/electricity_charges/room/bindUserRoom',
-      queryParameters: {'username': username, 'roomId': roomId},
+  /// Resolve a full path; a room ID (or display number) alone cannot prove it
+  /// belongs to any of the parents supplied by the caller.
+  Future<RoomBindingRecord> resolveRoom({
+    required int campusId,
+    required int buildingId,
+    required int floorId,
+    required int roomId,
+  }) async {
+    RoomNode match(List<RoomNode> nodes, int id, String level) {
+      final matches = nodes.where((node) => node.id == id).toList();
+      if (matches.length != 1) {
+        throw ElectricityRoomNotFoundException('目录中无法唯一确认$level ID $id。');
+      }
+      return matches.single;
+    }
+
+    final campus = match(await fetchCampusList(), campusId, '校区');
+    final building = match(await fetchBuildings(campus.id), buildingId, '楼栋');
+    final floor = match(await fetchFloors(building.id), floorId, '楼层');
+    final room = match(await fetchRooms(floor.id), roomId, '房间');
+    return RoomBindingRecord.fromNodes(
+      campus: campus, building: building, floor: floor, room: room,
     );
+  }
+
+  /// 将 [username]（学号）绑定到 [roomId]（智慧江财内自选宿舍）。
+  /// This GET changes server state. Never follow redirects or replay it.
+  Future<void> bindRoom({
+    required String username,
+    required int roomId,
+    void Function()? beforeSend,
+  }) async {
+    beforeSend?.call();
+    final Response<Object?> response;
+    try {
+      response = await _dio.get<Object?>(
+        '/electricity_charges/room/bindUserRoom',
+        queryParameters: {'username': username, 'roomId': roomId},
+        options: Options(
+          followRedirects: false,
+          validateStatus: rejectNon2xxStatus,
+        ),
+      );
+    } on DioException {
+      throw const ElectricityBindingUnconfirmedException();
+    }
+    final data = _asMap(response.data);
+    if (data['code'] == 1) return;
+    if (data['code'] == -1) {
+      final message = data['message'];
+      throw ElectricityApiException(
+        -1, message is String && message.isNotEmpty ? message : '服务端拒绝绑定',
+      );
+    }
+    throw const ElectricityBindingUnconfirmedException();
   }
 
   // ---------- 余额查询 ----------
@@ -146,25 +196,28 @@ class ElectricityRemoteDataSource {
     );
     final result = _unwrap(response.data);
     final list = result is Map ? result['data'] : null;
-    final records = <ChargingRecord>[];
-    if (list is List) {
-      for (final item in list) {
-        if (item is! Map) continue;
-        final money = item['money'];
-        final remark = item['remark'];
-        if (money is! String || remark is! String) continue;
-        final moneyYuan = (double.tryParse(money) ?? 0) / 100;
-        records.add(
-          ChargingRecord(
-            amountYuan: moneyYuan,
-            payTypeName: item['payTypeName'] as String? ?? '',
-            remark: remark,
-            paidAt: _parseUtcTime(item['createTime']),
-          ),
-        );
-      }
-    }
     final allCount = result is Map ? result['allCount'] : null;
+    if (list is! List) {
+      if (list == null && allCount == 0) return (const <ChargingRecord>[], 0);
+      throw const FormatException('缺少电费充值记录列表');
+    }
+    final records = <ChargingRecord>[];
+    for (final item in list) {
+      if (item is! Map) throw const FormatException('电费充值记录格式异常');
+      final money = item['money'];
+      final cents = money is num ? money.toDouble() : double.tryParse('$money');
+      if (cents == null || !cents.isFinite) {
+        throw const FormatException('电费充值金额格式异常');
+      }
+      final payType = item['payTypeName'];
+      final remark = item['remark'];
+      records.add(ChargingRecord(
+        amountYuan: cents / 100,
+        payTypeName: payType is String ? payType : '',
+        remark: remark is String ? remark : '',
+        paidAt: _parseUtcTime(item['createTime']),
+      ));
+    }
     return (records, allCount is num ? allCount.toInt() : records.length);
   }
 
@@ -283,7 +336,7 @@ class ElectricityRemoteDataSource {
     return ElectricityBoundRechargeRoom(
       id: roomId,
       displayName: longName,
-      minAmount: minAmount > 0 ? minAmount : 0.01,
+      minAmount: minAmount.isFinite && minAmount > 0 ? minAmount : 0.01,
     );
   }
 
@@ -293,6 +346,9 @@ class ElectricityRemoteDataSource {
       '/electricity_charges/api/charges/findPayTypeList',
       data: const <String, Object?>{},
     );
+    if (response.statusCode != 200) {
+      throw const ElectricityApiException(-1, '校方未返回有效的电费支付渠道');
+    }
     final result = _unwrap(response.data);
     if (result is! List) return const [];
     return [
@@ -319,38 +375,43 @@ class ElectricityRemoteDataSource {
     required int roomId,
     required double amount,
     required ElectricityPayType payType,
+    void Function()? beforeSubmit,
   }) async {
     if (payType.key != 'card') {
       throw const ElectricityApiException(-1, '当前仅支持校园卡充值通道');
     }
-    if (!payType.path.startsWith('/pay/') || payType.path.contains('..')) {
+    if (payType.path != '/pay/cardPay') {
       throw const ElectricityApiException(-1, '充值方式地址无效');
     }
-    final url = '${_dio.options.baseUrl}/electricity_charges${payType.path}';
-    final response = await _dio.post<dynamic>(
-      url,
-      data: {
-        'username': identity.userId,
-        'openId': identity.openId,
-        'roomId': roomId,
-        'money': amount.toStringAsFixed(2),
-      },
-    );
+    final uri = Uri.https('wxcourse.jxufe.cn', '/electricity_charges/pay/cardPay');
+    beforeSubmit?.call();
+    final Response<dynamic> response;
+    try {
+      response = await _dio.postUri<dynamic>(
+        uri,
+        options: Options(followRedirects: false),
+        data: {
+          'username': identity.userId,
+          'openId': identity.openId,
+          'roomId': roomId,
+          'money': amount.toStringAsFixed(2),
+        },
+      );
+    } on DioException {
+      throw const ElectricityRechargeOutcomeUnknownException();
+    }
     final data = _asMap(response.data);
     if (response.statusCode != 200 ||
         data.isEmpty ||
         data['code'] == -1 ||
         data['code'] == '-1' ||
         !_isTruthy(data['success'])) {
-      throw ElectricityApiException(
-        data['code'] is num ? (data['code'] as num).toInt() : -1,
-        data['message']?.toString() ?? '校园卡充值未获服务端确认',
-      );
+      throw const ElectricityRechargeOutcomeUnknownException();
     }
     final rawResult = data['result'];
     final result = rawResult is String ? _decodeJsonMap(rawResult) : rawResult;
     if (result is! Map) {
-      throw const ElectricityApiException(-1, '充值响应异常，无法确认充值结果');
+      throw const ElectricityRechargeOutcomeUnknownException();
     }
     final remark = result['remark']?.toString().trim() ?? '';
     return remark.isEmpty ? null : remark;

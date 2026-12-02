@@ -19,6 +19,7 @@ import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/design/status_palette.dart';
 import 'package:smarter_jxufe/features/settings/data/theme_prefs.dart';
+import 'package:smarter_jxufe/features/settings/domain/theme_accent_names.dart';
 
 /// 一条「语义色」的取值快照（键 = 人读得懂的名字，值 = 色）。
 ///
@@ -111,6 +112,7 @@ void main() {
   group('① 预设色板：五档、只有五档', () {
     test('五档且顺序 / 名字固定（校红 / 蓝 / 紫 / 石青 / 深灰）', () {
       expect(ThemeAccent.values.length, 5, reason: '用户 2026-10-11 拍板：只给预设色板');
+      expect(ThemeAccent.values.map((a) => a.name).toList(), kThemeAccentNames);
       expect(ThemeAccent.values.map((a) => a.name).toList(), [
         'campusRed',
         'blue',

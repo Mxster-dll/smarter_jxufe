@@ -50,10 +50,6 @@ class _MemoryStore extends ZcStore {
       ..addAll(list);
   }
 
-  @override
-  Future<void> deleteMaterial(List<ZcMaterial> all, ZcMaterial m) async {
-    items.removeWhere((x) => x.id == m.id);
-  }
 }
 
 void main() {
@@ -950,7 +946,6 @@ void main() {
                 onPressed: () => showDialog<MaterialEditResult>(
                   context: ctx,
                   builder: (_) => MaterialEditDialog(
-                    store: store,
                     existing: null,
                     firstDate: DateTime(2020, 1, 1),
                     initialType: ZcTypeId.honorP,

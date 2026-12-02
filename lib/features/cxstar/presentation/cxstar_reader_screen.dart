@@ -25,9 +25,6 @@ import 'package:smarter_jxufe/features/cxstar/data/providers/cxstar_reader_provi
 import 'package:smarter_jxufe/features/cxstar/domain/cxstar_reader.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
 
-/// 心跳间隔（实测该间隔可持续入账）。
-const Duration cxstarReaderHeartbeat = Duration(seconds: 60);
-
 /// 翻页后上报续读位的防抖时长。
 const Duration cxstarReaderProgressDebounce = Duration(seconds: 2);
 
@@ -201,15 +198,16 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
 
   Future<void> _reportProgress(int page) async {
     final context = _context;
-    if (context == null) return;
+    final session = _session;
+    if (context == null || session == null) return;
     try {
       await ref
           .read(cxstarReaderDataSourceProvider)
-          .postProgress(
-            token: context.token,
+          .saveReadingPosition(
+            context: context,
             bookId: widget.bookId,
             page: page,
-            logId: _session?.logId ?? '',
+            session: session,
           );
     } catch (_) {
       // 进度上报失败不影响阅读。

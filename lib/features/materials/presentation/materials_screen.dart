@@ -4,11 +4,11 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/core/platform/file_share.dart';
 import 'package:smarter_jxufe/core/navigation/bottom_nav_claim.dart';
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/design/section_title.dart';
-import 'package:uuid/uuid.dart';
 
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
@@ -16,7 +16,6 @@ import 'package:smarter_jxufe/features/ai/data/ai_providers.dart';
 import 'package:smarter_jxufe/features/ai/data/ai_settings_store.dart';
 import 'package:smarter_jxufe/features/materials/data/material_image_pick.dart';
 import 'package:smarter_jxufe/features/materials/data/material_scan.dart';
-import 'package:smarter_jxufe/features/materials/data/images_to_pdf.dart';
 import 'package:smarter_jxufe/features/zongce/data/zc_providers.dart';
 import 'package:smarter_jxufe/features/zongce/domain/zc_activity.dart';
 import 'package:smarter_jxufe/features/zongce/domain/zc_catalog.dart';
@@ -29,6 +28,7 @@ import 'package:smarter_jxufe/features/materials/presentation/material_tags.dart
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/calendar_prefs_providers.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 材料库：独立于综测的证明文件档案（竞赛证书/奖状/评优证明等），
 /// 作为综测计算的数据源之一（同 Hive box 'zongce' key 'materials'）。
@@ -187,7 +187,7 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
         }
         images.add(bytes);
       }
-      final bytes = await imagesToPdf(images);
+      final bytes = await AppKernel.instance.buildMaterialsPdf(images);
       if (!mounted) return;
       if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
         final path = await FilePicker.saveFile(
@@ -232,7 +232,7 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
   List<Widget> _materialSection(BuildContext context, MaterialGroup group) {
     return [
       Padding(
-        key: group.groupKey,
+        key: Key('materialsGroup-${group.typeId.name}'),
         padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
         child: appSectionTitle(context, text: '${group.label} · ${group.count}'),
       ),
@@ -403,7 +403,7 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
     final source = await _pickScanSource();
     if (source == null || !mounted) return;
 
-    PickedMaterialImage? picked;
+    Uint8List? picked;
     try {
       picked = await pickMaterialScanImage(source);
     } catch (e) {
@@ -411,10 +411,6 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
       return;
     }
     if (picked == null || !mounted) return;
-
-    // 手机原图 3–5 MB：先压到长边 1600 / JPEG q82 再发（在 isolate 里做，不卡界面）。
-    final bytes = await compressMaterialScanImageAsync(picked.bytes);
-    if (!mounted) return;
 
     MaterialScanResult? scan;
     String? failure;
@@ -424,15 +420,13 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
       builder: (_) => const MaterialScanningDialog(),
     );
     try {
-      scan = await scanMaterialCertificate(
+      scan = await AppKernel.instance.scanMaterial(
+        picked,
         client: ref.read(aiClientProvider),
         config: config,
-        imageBytes: bytes,
-        // 压缩后统一是 JPEG（见 compressMaterialScanImageAsync）。
-        mime: 'image/jpeg',
       );
     } catch (e) {
-      failure = e is MaterialScanException ? e.message : '识别失败：$e';
+      failure = e is MaterialScanException ? e.message : 'AI 识图失败，请稍后重试。';
     }
     if (mounted) Navigator.of(context, rootNavigator: true).pop();
     await dialog;
@@ -451,19 +445,14 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
 
   /// AI 结果 → 表单草稿（级别/奖项越界由解析层给 null，这里回落到 0）。
   MaterialDraft _draftFromScan(MaterialScanResult scan) {
-    final note = [
-      'AI 识别，请核对',
-      if (scan.reason.isNotEmpty) scan.reason,
-      if (scan.lowConfidence) '（模型自评把握不大）',
-    ].join('；');
     return MaterialDraft(
       typeId: scan.typeId,
       name: scan.name,
       dateIso: scan.dateIso,
       org: scan.org,
-      level: scan.levelIndex ?? 0,
-      opt: scan.optionIndex ?? 0,
-      note: note,
+      level: scan.draftLevel,
+      opt: scan.draftOption,
+      note: scan.draftNote,
     );
   }
 
@@ -527,7 +516,6 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
     final result = await showDialog<MaterialEditResult>(
       context: context,
       builder: (_) => MaterialEditDialog(
-        store: store,
         existing: existing,
         firstDate: firstDate,
         initialType: type,
@@ -557,38 +545,33 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
       );
       if (ok != true || !mounted) return false;
       try {
-        final all = await store.loadMaterials();
-        await store.deleteMaterial(all, target);
+        await store.deleteMaterial(target.id);
         if (!mounted) return false;
         ref.invalidate(zcMaterialsProvider);
       } catch (e) {
         if (!mounted) return false;
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('删除失败：$e')));
+        ).showSnackBar(SnackBar(content: Text('删除失败：${friendlyErrorText(e)}')));
+        return false;
       }
       return true;
     }
-    final draft = (result as MaterialEditSave).draft;
+    final save = result as MaterialEditSave;
     try {
-      final all = await store.loadMaterials();
-      if (existing == null) {
-        final m = draft.toMaterial(id: const Uuid().v4());
-        await store.saveMaterials([...all, m]);
-      } else {
-        final updated = draft.toMaterial(id: existing.id);
-        await store.saveMaterials([
-          for (final x in all)
-            if (x.id == existing.id) updated else x,
-        ]);
-      }
+      await store.saveMaterial(
+        id: existing?.id,
+        edit: (_) => save.draft.toMaterial(),
+        importPaths: save.importPaths,
+        removeFiles: save.removeFiles,
+      );
       if (!mounted) return false;
       ref.invalidate(zcMaterialsProvider);
     } catch (e) {
       if (!mounted) return false;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('保存失败：$e')));
+      ).showSnackBar(SnackBar(content: Text('保存失败：${friendlyErrorText(e)}')));
       return false;
     }
     return true;

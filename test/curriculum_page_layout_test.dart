@@ -157,12 +157,16 @@ CurriculumState _state({
 /// ⚠ 必须重写 `reload` —— 真实现会去碰 `late final` 的仓库字段，
 /// 测试里没装配依赖，会抛 `LateInitializationError`。
 class _FakeViewModel extends CurriculumViewModel {
-  _FakeViewModel(this.initial);
+  _FakeViewModel(this.initial, {this.onBuild});
 
   final CurriculumState initial;
+  final VoidCallback? onBuild;
 
   @override
-  Future<CurriculumState> build() async => initial;
+  Future<CurriculumState> build() async {
+    onBuild?.call();
+    return initial;
+  }
 
   @override
   Future<void> reload({bool force = false}) async {}
@@ -174,6 +178,7 @@ Future<void> _pump(
   double height, {
   CurriculumState? state,
   bool settle = true,
+  VoidCallback? onBuild,
 }) async {
   tester.view.physicalSize = Size(width, height);
   tester.view.devicePixelRatio = 1;
@@ -182,7 +187,10 @@ Future<void> _pump(
     ProviderScope(
       overrides: [
         curriculumViewModelProvider.overrideWith(
-          () => _FakeViewModel(state ?? _state(courses: _courses)),
+          () => _FakeViewModel(
+            state ?? _state(courses: _courses),
+            onBuild: onBuild,
+          ),
         ),
       ],
       child: MaterialApp(
@@ -214,6 +222,27 @@ Future<void> _scrollTo(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
+  testWidgets('主数据失败：显示友好文案，重试重新装配培养方案', (tester) async {
+    var attempts = 0;
+    await _pump(
+      tester,
+      360,
+      800,
+      onBuild: () {
+        if (++attempts == 1) throw Exception('暂时无法连接教务');
+      },
+    );
+    expect(find.text('培养方案读取失败'), findsOneWidget);
+    expect(find.text('暂时无法连接教务'), findsOneWidget);
+    expect(find.textContaining('Exception:'), findsNothing);
+
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(attempts, 2);
+    expect(find.text('培养方案读取失败'), findsNothing);
+    expect(find.text('理论课程（教学计划）'), findsOneWidget);
+  });
+
   testWidgets('宽窗口：指标卡 / 分组清单 / 实践环节 / 脚注都画得出来', (tester) async {
     await _pump(tester, 1200, 900);
     // 指标卡

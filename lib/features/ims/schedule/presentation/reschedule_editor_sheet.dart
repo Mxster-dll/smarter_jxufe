@@ -5,6 +5,7 @@ import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/providers/reschedule_providers.dart';
+import 'package:smarter_jxufe/features/ims/schedule/data/reschedule_application.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_time.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/reschedule.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/reschedule_engine.dart';
@@ -260,31 +261,24 @@ class _RescheduleEditorSheetState extends State<_RescheduleEditorSheet> {
 
   // ─── 保存 ─────────────────────────────────────────────────────
 
-  String? _validate() {
-    if (_courseName.isEmpty) return '请填写课程名称';
-    if (_kind == RescheduleKind.cancel) return null;
-    if (_startPeriod > _endPeriod) return '起始节次不能晚于结束节次';
-    if (_kind == RescheduleKind.move &&
-        _originDay == _targetDay &&
-        _originStart == _startPeriod &&
-        _originEnd == _endPeriod &&
-        _roomCtrl.text.trim() == _originRoom &&
-        _teacherCtrl.text.trim() == _originTeacher) {
-      return '时间和地点都没变，无需调课';
-    }
-    return null;
-  }
-
   Future<void> _save() async {
-    final err = _validate();
+    final now = DateTime.now();
+    final record = _buildRecord(now);
+    final err = RescheduleApplication.validate(record);
     if (err != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
       return;
     }
     setState(() => _saving = true);
-    final now = DateTime.now();
+
+    await widget.store.upsert(widget.term, record);
+    if (!mounted) return;
+    Navigator.of(context).pop(true);
+  }
+
+  Reschedule _buildRecord(DateTime now) {
     final teacherText = _teacherCtrl.text.trim();
-    final record = Reschedule(
+    return Reschedule(
       id: widget.existing?.id ?? const Uuid().v4(),
       kind: _kind,
       scope: _scope,
@@ -311,10 +305,6 @@ class _RescheduleEditorSheetState extends State<_RescheduleEditorSheet> {
       createdAt: widget.existing?.createdAt ?? now,
       updatedAt: now,
     );
-
-    await widget.store.upsert(widget.term, record);
-    if (!mounted) return;
-    Navigator.of(context).pop(true);
   }
 
   Future<void> _delete() async {

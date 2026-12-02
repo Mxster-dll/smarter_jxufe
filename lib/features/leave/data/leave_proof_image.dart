@@ -1,6 +1,28 @@
-import 'package:flutter/foundation.dart';
+import 'dart:isolate';
+import 'dart:typed_data';
+
 import 'package:image/image.dart' as img;
-import 'package:pdfrx/pdfrx.dart';
+import 'package:pdfrx_engine/pdfrx_engine.dart';
+
+import '../domain/leave_models.dart';
+
+/// Export the official PDF unchanged, or rasterize that same original to PNG.
+Future<LeaveProofExport> exportLeaveProof(
+  LeaveOfficialProof proof,
+  LeaveProofFormat format,
+) async {
+  final bytes = Uint8List.fromList(proof.bytes);
+  if (format == LeaveProofFormat.pdf) {
+    return (bytes: bytes, fileName: proof.fileName, mimeType: format.mimeType);
+  }
+  final dot = proof.fileName.lastIndexOf('.');
+  final stem = dot > 0 ? proof.fileName.substring(0, dot) : proof.fileName;
+  return (
+    bytes: await renderProofPdfToPng(bytes, sourceName: proof.sourceUrl),
+    fileName: '$stem.${format.name}',
+    mimeType: format.mimeType,
+  );
+}
 
 /// 图片导出的默认分辨率。
 ///
@@ -83,12 +105,7 @@ Future<Uint8List> renderProofPdfToPng(
     // A4/300DPI 一页就有 2479×3508×4 ≈ 34.8 MB，再复制一份全尺寸画布在低端安卓上
     // 是实打实的峰值风险；单页时那份画布除了搬家没有任何作用。
     if (layers.length == 1) {
-      final only = layers.single;
-      return compute(_encodeCompositePng, <String, Object>{
-        'bytes': only.bytes,
-        'width': only.width,
-        'height': only.height,
-      });
+      return _encodeInBackground(layers.single);
     }
 
     final canvasWidth = layers
@@ -98,7 +115,8 @@ Future<Uint8List> renderProofPdfToPng(
       0,
       (sum, layer) => sum + layer.height,
     );
-    final canvas = img.Image(width: canvasWidth, height: canvasHeight);
+    final canvas = img.Image(width: canvasWidth, height: canvasHeight, numChannels: 4);
+    img.fill(canvas, color: img.ColorRgba8(255, 255, 255, 255));
     var offsetY = 0;
     for (final layer in layers) {
       img.compositeImage(
@@ -117,24 +135,18 @@ Future<Uint8List> renderProofPdfToPng(
     }
 
     // PNG 编码是这里唯一的重活（A4/300DPI 约 870 万像素）：放到后台 isolate，
-    // 渲染必须留在主 isolate（pdfium 的调用约束），编码不必陪着卡界面。
-    final flatten = Uint8List.fromList(
-      canvas.getBytes(order: img.ChannelOrder.bgra),
-    );
-    return compute(_encodeCompositePng, <String, Object>{
-      'bytes': flatten,
-      'width': canvasWidth,
-      'height': canvasHeight,
-    });
+    return _encodeInBackground(_RasterPage(
+      bytes: canvas.getBytes(order: img.ChannelOrder.bgra),
+      width: canvasWidth,
+      height: canvasHeight,
+    ));
   } finally {
     await document.dispose();
   }
 }
 
-Uint8List _encodeCompositePng(Map<String, Object> payload) => encodeBgraToPng(
-  payload['bytes']! as Uint8List,
-  width: payload['width']! as int,
-  height: payload['height']! as int,
+Future<Uint8List> _encodeInBackground(_RasterPage page) => Isolate.run(
+  () => encodeBgraToPng(page.bytes, width: page.width, height: page.height),
 );
 
 class _RasterPage {

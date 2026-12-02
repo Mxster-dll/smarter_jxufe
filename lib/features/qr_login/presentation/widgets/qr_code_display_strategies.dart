@@ -117,7 +117,7 @@ final class AuthorizedDisplayStrategy implements QrCodeDisplayStrategy {
       ),
       const SizedBox(height: 6),
       Text(
-        '欢迎回来',
+        '已在手机端确认',
         style: TextStyle(color: AppColors.textMuted(context), fontSize: 13),
       ),
     ],

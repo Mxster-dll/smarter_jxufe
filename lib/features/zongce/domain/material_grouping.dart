@@ -16,8 +16,7 @@
 ///   所以这里只按类型名匹配、不需要「未归类」兜底组 —— 但这条不变式有守卫
 ///   （`test/materials_grouping_test.dart`：输出条数之和 == 输入条数），别静默丢行。
 ///
-/// 页面侧唯一调用点 = 材料库主页（`materials_screen.dart`）的 `_buildBody`；
-/// **不要再在页面里按 `dim` 分一遍**。
+/// 材料库主页、CLI 与 AI 助手共用，调用侧不要再按 `dim` 分一遍。
 ///
 /// ⚠ 2026-11-03 从材料库的 domain 搬到综测的 domain：AI 助手（`life_tools.dart`）
 /// 早就 import 它来列材料，而材料库又要 import `ai` 做识图 → 两边一闭环就多出一条
@@ -25,13 +24,10 @@
 /// 这个领域；搬过来后 **ai → zongce、materials → zongce** 各走各的，环消失。
 library;
 
-import 'package:flutter/foundation.dart';
-
 import 'zc_catalog.dart';
 import 'zc_models.dart';
 
 /// 一个二级分类分组：类型规格 + 该类型下的材料（已按时间倒序）。
-@immutable
 class MaterialGroup {
   const MaterialGroup({required this.spec, required this.materials});
 
@@ -44,10 +40,6 @@ class MaterialGroup {
   String get label => spec.label;
 
   int get count => materials.length;
-
-  /// 分组标题的 Key（`materialsGroup-<typeId.name>`）——挂在标题行的根 widget 上，
-  /// 供守卫测试定位（列表是 lazy 的，屏外分组取不到，测试请先滚到可见）。
-  Key get groupKey => Key('materialsGroup-${spec.id.name}');
 }
 
 /// 按二级分类分组（唯一实现）。

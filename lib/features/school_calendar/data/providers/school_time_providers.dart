@@ -1,9 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:smarter_jxufe/features/school_calendar/data/providers/school_calendar_providers.dart';
-import 'package:smarter_jxufe/features/school_calendar/domain/school_calendar.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/school_time.dart';
-import 'package:smarter_jxufe/features/school_calendar/domain/school_time_timeline.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 学校时间轴（学年 / 学期 / 假期）—— **其它模块取学校时间的唯一入口**。
 ///
@@ -33,26 +31,7 @@ export 'package:smarter_jxufe/features/school_calendar/domain/school_time_timeli
 /// [xn] 学年的学校时间表。
 final schoolTimeTableProvider =
     FutureProvider.family<SchoolTimeTable, int>((ref, xn) async {
-  Future<SchoolCalendar?> take(int yn, int xq) async {
-    try {
-      return await ref.read(
-        schoolCalendarProvider((xn: yn, xq: xq)).future,
-      );
-    } catch (_) {
-      // 未公布（空壳页 → SchoolCalendarException）或网络失败：跳过该学段。
-      return null;
-    }
-  }
-
-  final calendars = <SchoolCalendar>[];
-  for (final xq in schoolYearTermSegments) {
-    final calendar = await take(xn, xq);
-    if (calendar != null) calendars.add(calendar);
-  }
-  final nextFirst = await take(xn + 1, 0);
-  if (nextFirst != null) calendars.add(nextFirst);
-
-  return SchoolTimeTable.fromCalendars(calendars);
+  return AppKernel.instance.schoolTimeTable(xn);
 });
 
 /// 单个学年（[schoolTimeTableProvider] 的便捷投影）。

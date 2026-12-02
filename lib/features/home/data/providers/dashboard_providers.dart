@@ -13,16 +13,14 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/network/dio_providers.dart';
-import 'package:smarter_jxufe/features/comprehensive_service/data/providers/volunteer_hours_providers.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/domain/volunteer_hours_stats.dart';
 import 'package:smarter_jxufe/features/electricity/data/models/electricity_models.dart';
 import 'package:smarter_jxufe/features/electricity/data/providers/electricity_providers.dart';
-import 'package:smarter_jxufe/features/ims/schedule/data/providers/live_class_providers.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/providers/reschedule_providers.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/reschedule_engine.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_board.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/calendar_effect_providers.dart';
-import 'package:smarter_jxufe/features/school_calendar/data/providers/school_time_providers.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/wxcal_providers.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_effect.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/school_term.dart';
@@ -110,8 +108,12 @@ final dashboardElectricityProvider = FutureProvider<ElectricityBalance?>((
   final account = ref.watch(currentAccountProvider);
   final record = await ref.watch(dashboardElectricityBindingProvider(account).future);
   if (record == null) return null;
-  final dataSource = ref.watch(electricityRemoteDataSourceProvider);
-  return dataSource.fetchBalance(username: account, roomId: record.roomId);
+  return AppKernel.instance.refreshElectricityBalance(
+    account,
+    record,
+    source: ref.watch(electricityRemoteDataSourceProvider),
+    persistSnapshot: false,
+  );
 });
 
 /// 志愿时长：当前账号活动记录 `recognizedHours` 求和，并额外给出**本学年**口径
@@ -124,14 +126,10 @@ final dashboardElectricityProvider = FutureProvider<ElectricityBalance?>((
 final dashboardVolunteerHoursProvider = FutureProvider<VolunteerHoursStats>((
   ref,
 ) async {
-  final activities = await ref.watch(volunteerActivitiesProvider.future);
+  final account = ref.watch(currentAccountProvider);
+  if (account.isEmpty) return volunteerHoursStats(const [], xn: DateTime.now().year);
   final now = DateTime.now();
-  final term = currentSchoolTerm(
-    now,
-    terms: ref.watch(offlineSemesterTermsProvider),
-  );
-  final table = await ref.watch(schoolTimeTableProvider(term.xn).future);
-  return volunteerHoursStats(activities, xn: term.xn, table: table);
+  return AppKernel.instance.dashboardVolunteerHours(account: account, now: now);
 });
 
 /// 今日课程：取当前学期课表，按今天（**含校历效应与本地调课**）过滤并按时段排序。
@@ -153,15 +151,10 @@ final dashboardTodayCoursesProvider = FutureProvider<List<TodayCourse>>((
   // 有什么课；从前直接用在线仓库，一次失败就在首页摊一张红字
   // 「课表获取失败：凭证已失效，请重新登录」（用户 2026-09-19 报的问题）。
   // 缓存也为空时才把异常抛给卡片。
-  final cacheRepository = await ref.watch(
-    scheduleCacheRepositoryProvider.future,
+  final schedule = await AppKernel.instance.scheduleApplication(
+    account: account,
   );
-  final cached = await cacheRepository.load(
-    year: '${term.xn}',
-    semester: '${term.xq}',
-    studentId: account,
-    refresh: true,
-  );
+  final cached = await schedule.refresh(term: term);
   final entries = cached.entries;
 
   // 校历效应（假期 / 补课）——与课表页同一份索引。

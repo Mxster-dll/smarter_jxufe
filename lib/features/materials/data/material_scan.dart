@@ -8,13 +8,15 @@
 /// 2. 解析 = [parseMaterialScanResult]（纯函数：剥围栏 → JSON → 类型/档位/日期归一）；
 /// 3. 请求 = [scanMaterialCertificate]（OpenAI 兼容多模态：`content` 数组 + `image_url`）。
 ///
-/// ⚠ 图片按 base64 塞进 `image_url`（不是先上传到某处再给 URL）；调用方负责先压缩
-/// （见 `material_image_pick.dart`），否则手机原图 3–5 MB 会让请求很慢、部分端点直接 413。
+/// 图片先压缩，再以 base64 直接发送给已配置的视觉模型。
 library;
 
 import 'dart:convert';
+import 'dart:isolate';
+import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart';
+import 'package:image/image.dart' as img;
+import 'package:meta/meta.dart';
 
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/features/ai/data/ai_client.dart';
@@ -61,6 +63,25 @@ class MaterialScanResult {
   final String reason;
 
   bool get lowConfidence => confidence == 'low';
+
+  /// 未识别的档位按编辑器默认值预填；识别结果本身仍保留 null。
+  int get draftLevel => levelIndex ?? 0;
+  int get draftOption => optionIndex ?? 0;
+  String get draftNote => [
+    'AI 识别，请核对',
+    if (reason.isNotEmpty) reason,
+    if (lowConfidence) '（模型自评把握不大）',
+  ].join('；');
+
+  Map<String, Object?> draftJson() => {
+    'typeId': typeId.name,
+    'name': name,
+    'dateIso': dateIso,
+    'org': org,
+    'level': draftLevel,
+    'opt': draftOption,
+    'note': draftNote,
+  };
 }
 
 /// 识图失败（给用户看的中文原因）。
@@ -69,6 +90,54 @@ class MaterialScanResult {
 /// 基类的 `toString()` 恒等于 message，界面 `'…：$e'` 打出来就是干净文案。
 class MaterialScanException extends AppException {
   const MaterialScanException(super.message);
+}
+
+class MaterialScanImageException extends MaterialScanException {
+  const MaterialScanImageException() : super('无法识别图片，请选择有效的图片文件。');
+}
+
+/// GUI 与 CLI 的完整识图流程；只返回预填结果，不写材料账本。
+Future<MaterialScanResult> scanMaterialImage({
+  required AiClient client,
+  required AiConfig config,
+  required Uint8List imageBytes,
+}) async {
+  final jpeg = await _prepareMaterialScanImage(imageBytes);
+  return scanMaterialCertificate(
+    client: client,
+    config: config,
+    imageBytes: jpeg,
+    mime: 'image/jpeg',
+  );
+}
+
+// Keep the isolate closure out of the scope that holds the HTTP client.
+Future<Uint8List> _prepareMaterialScanImage(Uint8List bytes) =>
+    Isolate.run(() => _encodeMaterialScanJpeg(bytes));
+
+Uint8List _encodeMaterialScanJpeg(Uint8List bytes) {
+  const maxEdge = 1600;
+  try {
+    final decoded = img.decodeImage(bytes);
+    if (decoded == null || decoded.width <= 0 || decoded.height <= 0) {
+      throw const MaterialScanImageException();
+    }
+    final oriented = img.bakeOrientation(decoded);
+    final working = oriented.width <= maxEdge && oriented.height <= maxEdge
+        ? oriented
+        : img.copyResize(
+            oriented,
+            width: oriented.width >= oriented.height ? maxEdge : null,
+            height: oriented.height > oriented.width ? maxEdge : null,
+            interpolation: img.Interpolation.linear,
+          );
+    final flattened = img.Image(width: working.width, height: working.height);
+    img.fill(flattened, color: img.ColorRgb8(255, 255, 255));
+    img.compositeImage(flattened, working);
+    return img.encodeJpg(flattened, quality: 82);
+  } catch (_) {
+    throw const MaterialScanImageException();
+  }
 }
 
 /// 材料类型与档位清单（提示词用）——**从 `zcTypeSpecs` 现生成**。
@@ -227,7 +296,6 @@ Future<MaterialScanResult> scanMaterialCertificate({
   ];
 
   final buffer = StringBuffer();
-  String? error;
   await for (final event in client.chat(
     config: config,
     messages: messages,
@@ -237,13 +305,11 @@ Future<MaterialScanResult> scanMaterialCertificate({
     if (event is AiTextEvent) {
       buffer.write(event.text);
     } else if (event is AiErrorEvent) {
-      error = event.message;
-      break;
+      throw const MaterialScanException('AI 识图请求失败，请检查 AI 助手配置或稍后重试。');
     } else if (event is AiDoneEvent && buffer.isEmpty) {
       buffer.write(event.completion.content);
     }
   }
-  if (error != null) throw MaterialScanException(error);
   final parsed = parseMaterialScanResult(buffer.toString());
   if (parsed == null) {
     throw const MaterialScanException(

@@ -2,8 +2,8 @@ import 'package:dio/dio.dart';
 import 'package:html/parser.dart' as html_parser;
 import 'package:html/dom.dart';
 
-import 'package:smarter_jxufe/core/network/sso_login_page.dart';
-import 'package:smarter_jxufe/features/comprehensive_service/data/datasource/ssp_auth_remote_datasource.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/data/datasource/ssp_auth_remote_datasource.dart' show SspSessionExpiredException;
+import 'package:smarter_jxufe/features/comprehensive_service/data/datasource/ssp_html_page.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/models/second_class_credit.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/ssp_exception.dart';
 
@@ -29,44 +29,14 @@ class SecondClassCreditRemoteDataSource {
   Future<SecondClassCreditReport> fetchCreditReport({
     required String sessionId,
   }) async {
-    final body = await _getPage(_reportUrl, sessionId);
+    final body = await fetchSspHtmlPage(_dio, _reportUrl, sessionId: sessionId);
     return _parseReport(body);
   }
 
   /// 拉取学分预警板（首页内嵌表格）。
   Future<CreditBoardData> fetchCreditBoard({required String sessionId}) async {
-    final body = await _getPage(_homeUrl, sessionId);
+    final body = await fetchSspHtmlPage(_dio, _homeUrl, sessionId: sessionId);
     return _parseBoard(body);
-  }
-
-  Future<String> _getPage(String path, String sessionId) async {
-    final response = await _dio.get(
-      path,
-      options: Options(
-        headers: {
-          'Cookie': 'JSESSIONID=$sessionId',
-          'Referer': 'http://ssp.jxufe.edu.cn/admin/common/main.html',
-        },
-        followRedirects: false,
-      ),
-    );
-
-    final status = response.statusCode ?? 0;
-
-    // 3xx（登录页/失效页重定向）→ 会话已过期
-    if (status >= 300 && status < 400) {
-      throw SspSessionExpiredException();
-    }
-
-    if (status != 200) {
-      throw SspApiException('请求失败: $status');
-    }
-
-    final body = response.data?.toString() ?? '';
-    if (ssoLoginPage(body)) {
-      throw SspSessionExpiredException();
-    }
-    return body;
   }
 
   // ---- 成绩单解析 ----

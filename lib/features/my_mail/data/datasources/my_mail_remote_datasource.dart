@@ -5,6 +5,9 @@ import 'package:dio/dio.dart';
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/features/my_mail/domain/student_mailbox.dart';
 
+/// 未配置平台标识（GUID）时的固定文案。
+const String kMyMailNeedGuid = '未配置微信平台标识（GUID），无法读取邮箱账号';
+
 /// 我的邮箱接口异常（message 面向 UI 直显）。
 class MyMailApiException extends AppException {
 

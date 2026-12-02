@@ -1,29 +1,16 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/network/dio_providers.dart';
-import 'package:smarter_jxufe/features/comprehensive_service/data/datasource/volunteer_hours_remote_datasource.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/models/volunteer_activity.dart';
-import 'package:smarter_jxufe/features/comprehensive_service/data/providers/ssp_auth_providers.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/ssp_exception.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/volunteer_hours_repository.dart';
 
-/// 志愿服务时长数据源提供者。
-final volunteerHoursDataSourceProvider =
-    Provider<VolunteerHoursRemoteDataSource>((ref) {
-      return VolunteerHoursRemoteDataSource(ref.watch(sspDioProvider));
-    });
-
-/// 志愿服务时长业务仓库（内含会话缓存/刷新逻辑）。
-final volunteerHoursRepositoryProvider =
-    FutureProvider<VolunteerHoursRepository>((ref) async {
-      final sspAuthRepository = await ref.watch(
-        sspAuthRepositoryProvider.future,
-      );
-      return VolunteerHoursRepository(
-        sspAuthRepository: sspAuthRepository,
-        remoteDataSource: ref.watch(volunteerHoursDataSourceProvider),
-      );
-    });
+/// VolunteerHours 仓库：Riverpod 只跟踪当前账号，装配与 CLI 共用。
+final volunteerHoursRepositoryProvider = FutureProvider<VolunteerHoursRepository>((ref) {
+  final account = ref.watch(currentAccountProvider);
+  return AppKernel.instance.volunteerHoursRepository(account);
+});
 
 /// 当前账户的志愿服务活动列表。
 ///

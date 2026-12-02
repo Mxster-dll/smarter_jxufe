@@ -8,6 +8,7 @@ import 'package:smarter_jxufe/features/ims/curriculum/data/practice_curriculum_r
 import 'package:smarter_jxufe/features/ims/curriculum/data/providers/curriculum_repository_provider.dart';
 import 'package:smarter_jxufe/features/ims/curriculum/data/providers/practice_curriculum_providers.dart';
 import 'package:smarter_jxufe/features/ims/curriculum/data/curriculum_repository.dart';
+import 'package:smarter_jxufe/features/ims/curriculum/domain/curriculum_key.dart';
 import 'package:smarter_jxufe/features/ims/curriculum/presentation/curriculum_state.dart';
 import 'package:smarter_jxufe/features/ims/student_info/data/providers/student_info_repository_provider.dart';
 import 'package:smarter_jxufe/features/ims/student_info/domain/student_info.dart';
@@ -60,11 +61,7 @@ class CurriculumViewModel extends _$CurriculumViewModel {
         ? int.tryParse(studentInfo!.enrollYear)
         : null;
 
-    // 确保年份列表包含入学年份
-    List<int> years = List.generate(16, (i) => 2025 - i);
-    if (defaultYear != null && !years.contains(defaultYear)) {
-      years = [defaultYear, ...years];
-    }
+    final years = curriculumCohortYears(defaultYear);
 
     // 初始状态（加载学院中，预填年份）
     state = AsyncData(

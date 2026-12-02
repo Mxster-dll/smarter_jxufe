@@ -329,7 +329,7 @@ class SettingsAppearanceCard extends ConsumerWidget {
                 for (final accent in ThemeAccent.values)
                   ButtonSegment(
                     value: accent,
-                    label: Column(
+                    label: Row(
                       key: Key('themeAccentOption-${accent.name}'),
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -344,7 +344,7 @@ class SettingsAppearanceCard extends ConsumerWidget {
                                 : null,
                           ),
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(width: 6),
                         Text(accent.label),
                       ],
                     ),

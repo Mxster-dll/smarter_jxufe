@@ -88,6 +88,80 @@ class ClassroomAlias {
   String toString() => 'ClassroomAlias($aliasKey → ${room.name})';
 }
 
+bool _sameAlias(ClassroomAlias? a, ClassroomAlias? b) =>
+    identical(a, b) ||
+    (a != null && b != null &&
+        a.aliasKey == b.aliasKey && a.source == b.source &&
+        a.room.code == b.room.code && a.room.name == b.room.name &&
+        a.room.capacity == b.room.capacity && a.room.kind == b.room.kind);
+
+typedef ClassroomAliasRegistration = ({
+  ClassroomAliasTable table,
+  ClassroomAliasUndo? undo,
+});
+
+/// Only the entries changed by one registration, not a snapshot of the table.
+class ClassroomAliasUndo {
+  final List<({ClassroomAlias? before, ClassroomAlias after})> _changes;
+
+  ClassroomAliasUndo._(this._changes);
+
+  List<Map<String, Object?>> toJson() => [
+    for (final change in _changes)
+      {'before': change.before?.toJson(), 'after': change.after.toJson()},
+  ];
+
+  static ClassroomAliasUndo? fromJson(Object? raw) {
+    if (raw is! List || raw.isEmpty || raw.length > 2) return null;
+    ClassroomAlias? parseEntry(Object? value) {
+      if (value is! Map || value['source'] is! String) return null;
+      final room = value['room'];
+      if (room is! Map || room['code'] is! String ||
+          room['kind'] is! String || room['capacity'] is! int) {
+        return null;
+      }
+      return ClassroomAlias.fromJson(value);
+    }
+
+    final changes = <({ClassroomAlias? before, ClassroomAlias after})>[];
+    final keys = <String>{};
+    for (final item in raw) {
+      if (item is! Map || !item.containsKey('before')) return null;
+      final before = parseEntry(item['before']);
+      final after = parseEntry(item['after']);
+      if (after == null ||
+          !keys.add(after.aliasKey) ||
+          (item['before'] != null && before?.aliasKey != after.aliasKey) ||
+          _sameAlias(before, after)) {
+        return null;
+      }
+      changes.add((before: before, after: after));
+    }
+    return ClassroomAliasUndo._(changes);
+  }
+
+  /// Null means at least one affected entry has changed since registration.
+  /// Check all entries before reverting any, and leave other entries alone.
+  ClassroomAliasTable? applyTo(ClassroomAliasTable current) {
+    for (final change in _changes) {
+      if (!_sameAlias(current._byKey[change.after.aliasKey], change.after)) {
+        return null;
+      }
+    }
+    final byKey = Map<String, ClassroomAlias>.of(current._byKey);
+    for (final change in _changes) {
+      final key = change.after.aliasKey;
+      final before = change.before;
+      if (before == null) {
+        byKey.remove(key);
+      } else {
+        byKey[key] = before;
+      }
+    }
+    return ClassroomAliasTable._(byKey);
+  }
+}
+
 /// 教室别名表（**纯数据 + 纯逻辑，零 IO**）。
 ///
 /// 落盘在 feature 侧（`public_query/data/` 的 store，Hive `Box<String>` 单 key JSON），
@@ -170,6 +244,25 @@ class ClassroomAliasTable {
       );
     }
     return ClassroomAliasTable._(byKey);
+  }
+
+  ClassroomAliasRegistration register({
+    required ClassroomInfo room,
+    required String alias,
+    String source = '',
+  }) {
+    final next = upsert(room: room, alias: alias, source: source);
+    final changes = <({ClassroomAlias? before, ClassroomAlias after})>[];
+    for (final key in {room.matchKey, normalizePublicQueryName(alias)}) {
+      final before = _byKey[key];
+      final after = next._byKey[key];
+      if (after != null && !_sameAlias(before, after)) {
+        changes.add((before: before, after: after));
+      }
+    }
+    return changes.isEmpty
+        ? (table: this, undo: null)
+        : (table: next, undo: ClassroomAliasUndo._(changes));
   }
 
   /// 忘掉一个键（[key] 原始名字，内部归一化）。

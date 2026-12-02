@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,6 +6,7 @@ import 'package:smarter_jxufe/design/section_title.dart';
 import 'package:smarter_jxufe/features/campus_address/data/my_campus_prefs.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
 import 'package:smarter_jxufe/features/electricity/data/datasources/electricity_remote_datasource.dart';
+import 'package:smarter_jxufe/features/electricity/data/electricity_recharge_application.dart';
 import 'package:smarter_jxufe/features/electricity/data/models/electricity_models.dart';
 import 'package:smarter_jxufe/features/electricity/data/providers/electricity_providers.dart';
 import 'package:smarter_jxufe/features/electricity/domain/electricity_recharge.dart';
@@ -18,6 +17,7 @@ import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/features/electricity/presentation/widgets/electricity_widgets.dart';
 import 'package:smarter_jxufe/features/electricity/presentation/widgets/electricity_picker_dialog.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 宿舍电费页。
 ///
@@ -39,7 +39,7 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
   final _usernameController = TextEditingController();
   String _originalUsername = '';
   String? _serviceAccount;
-  ElectricityRechargeIdentity? _serviceIdentity;
+  ElectricityRechargeAccount? _rechargeAccount;
 
   List<RoomNode> _campuses = [];
   List<RoomNode> _buildings = [];
@@ -73,6 +73,9 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
   ElectricityRemoteDataSource get _dataSource =>
       ref.read(electricityRemoteDataSourceProvider);
 
+  ElectricityRechargeApplication get _rechargeApplication =>
+      AppKernel.instance.electricityRechargeApplication(source: _dataSource);
+
   @override
   void initState() {
     super.initState();
@@ -90,31 +93,31 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
 
   // ---------- 本地绑定记忆 ----------
 
-  Future<({String account, ElectricityRechargeIdentity? identity})>
+  Future<({String account, ElectricityRechargeAccount? recharge})>
   _resolveServiceContext() async {
     final cachedAccount = _serviceAccount;
     if (cachedAccount != null) {
-      return (account: cachedAccount, identity: _serviceIdentity);
+      return (account: cachedAccount, recharge: _rechargeAccount);
     }
 
     final guid = await ref.read(platformGuidProvider.future);
     if (guid == null || guid.trim().isEmpty) {
-      return (account: _originalUsername, identity: null);
+      return (account: _originalUsername, recharge: null);
     }
-    final identity = await _dataSource.fetchRechargeIdentity(guid);
-    final account = await _dataSource.fetchRechargeAccount(identity);
+    final recharge = await _rechargeApplication.openAccount(guid);
+    final account = recharge.account;
     if (mounted) {
       setState(() {
-        _serviceIdentity = identity;
+        _rechargeAccount = recharge;
         _serviceAccount = account;
         _usernameController.text = account;
       });
     }
-    return (account: account, identity: identity);
+    return (account: account, recharge: recharge);
   }
 
   Future<void> _restoreBinding() async {
-    final ({String account, ElectricityRechargeIdentity? identity}) serviceContext;
+    final ({String account, ElectricityRechargeAccount? recharge}) serviceContext;
     try {
       serviceContext = await _resolveServiceContext();
     } catch (e) {
@@ -125,21 +128,12 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
     final username = serviceContext.account;
     if (username.isEmpty) return;
     try {
-      final box = await ref.read(electricityBindingBoxProvider.future);
-      final raw = box.get(username) ?? box.get(_originalUsername);
-      if (raw == null || !mounted) return;
-      final json = jsonDecode(raw);
-      if (json is! Map) return;
-      final record = RoomBindingRecord.fromJson(
-        json.map((k, v) => MapEntry(k.toString(), v)),
+      final record = await AppKernel.instance.electricityBinding(
+        username,
+        fallbackAccount: _originalUsername,
       );
-      if (record.roomId <= 0 || !mounted) return;
-      final rechargeRoom = serviceContext.identity == null
-          ? null
-          : await _dataSource.fetchBoundRechargeRoom(
-              username: username,
-              identity: serviceContext.identity!,
-            );
+      if (record == null || !mounted) return;
+      final rechargeRoom = await serviceContext.recharge?.boundRoom();
       if (!mounted) return;
       setState(() {
         _binding = record;
@@ -165,8 +159,7 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
 
   Future<void> _saveBinding(RoomBindingRecord record) async {
     try {
-      final box = await ref.read(electricityBindingBoxProvider.future);
-      await box.put(_username(), jsonEncode(record.toJson()));
+      await AppKernel.instance.rememberElectricityRoom(_username(), record);
     } catch (_) {
       // 写盘失败不影响本次查询。
     }
@@ -287,7 +280,7 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
     if (_loadingPayTypes) return;
     setState(() => _loadingPayTypes = true);
     try {
-      final types = await _dataSource.fetchRechargeTypes();
+      final types = await _rechargeApplication.availablePayTypes();
       if (!mounted) return;
       setState(() {
         _payTypes = types;
@@ -307,21 +300,18 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
       _showError('校方当前未返回可用的电费充值方式');
       return;
     }
-    final ElectricityRechargeIdentity identity;
+    final ElectricityRechargeAccount recharge;
     final ElectricityBoundRechargeRoom rechargeRoom;
     final String serviceAccount;
     try {
       final serviceContext = await _resolveServiceContext();
-      final resolvedIdentity = serviceContext.identity;
-      if (resolvedIdentity == null) {
+      final resolvedAccount = serviceContext.recharge;
+      if (resolvedAccount == null) {
         throw const ElectricityApiException(-1, '未配置微信平台标识（GUID）');
       }
-      identity = resolvedIdentity;
+      recharge = resolvedAccount;
       serviceAccount = serviceContext.account;
-      rechargeRoom = await _dataSource.fetchBoundRechargeRoom(
-        username: serviceAccount,
-        identity: identity,
-      );
+      rechargeRoom = await recharge.boundRoom();
     } catch (e) {
       _showError(elMessageOf(e));
       return;
@@ -368,7 +358,7 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
     if (confirmed != true || !mounted) return;
     await _payElectricityByCard(
       request,
-      identity: identity,
+      recharge: recharge,
       rechargeRoom: rechargeRoom,
       serviceAccount: serviceAccount,
     );
@@ -376,18 +366,13 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
 
   Future<void> _payElectricityByCard(
     ElectricityRechargeRequest request, {
-    required ElectricityRechargeIdentity identity,
+    required ElectricityRechargeAccount recharge,
     required ElectricityBoundRechargeRoom rechargeRoom,
     required String serviceAccount,
   }) async {
     setState(() => _busy = true);
     try {
-      final remark = await _dataSource.payByCampusCard(
-        identity: identity,
-        roomId: rechargeRoom.id,
-        amount: request.amount,
-        payType: request.payType,
-      );
+      final remark = await recharge.payByCampusCard(rechargeRoom, request);
       if (!mounted) return;
       setState(() => _busy = false);
       ScaffoldMessenger.of(context)
@@ -448,14 +433,11 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
       _error = null;
     });
     try {
-      await _dataSource.bindRoom(username: username, roomId: targetRoomId);
+      await AppKernel.instance.bindElectricityRoom(
+        username, targetRoomId, source: _dataSource,
+      );
       final serviceContext = await _resolveServiceContext();
-      final rechargeRoom = serviceContext.identity == null
-          ? null
-          : await _dataSource.fetchBoundRechargeRoom(
-              username: serviceContext.account,
-              identity: serviceContext.identity!,
-            );
+      final rechargeRoom = await serviceContext.recharge?.boundRoom();
       if (!mounted) return;
       setState(() => _busy = false);
       ScaffoldMessenger.of(
@@ -547,28 +529,23 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
       blocks: _roomBlocks(),
     );
     if (roomId == null || !mounted) return;
-    // 组装本地记忆记录并落盘。
-    String? floorName;
-    int? floorId;
-    String? roomName;
+    // 从已经查过的目录构建本地记忆，不重复请求。
+    final campus = _campuses.where((node) => node.id == _campusId).firstOrNull;
+    final building = _buildings.where((node) => node.id == _buildingId).firstOrNull;
+    RoomNode? floor;
+    RoomNode? room;
     for (final g in _floorGroups) {
-      for (final r in g.rooms) {
-        if (r.id == roomId) {
-          floorName = g.floorName;
-          floorId = g.floorId;
-          roomName = r.name;
-        }
-      }
+      room = g.rooms.where((node) => node.id == roomId).firstOrNull;
+      if (room == null) continue;
+      floor = RoomNode(id: g.floorId, name: g.floorName);
+      break;
     }
-    final record = RoomBindingRecord(
-      campusId: _campusId ?? 0,
-      buildingId: _buildingId ?? 0,
-      floorId: floorId ?? 0,
-      roomId: roomId,
-      campusName: _campusName(),
-      buildingName: _selectedBuildingName() ?? '',
-      floorName: floorName ?? '',
-      roomName: roomName ?? '',
+    if (campus == null || building == null || floor == null || room == null) {
+      _showError('目录已变化，请重新选择宿舍');
+      return;
+    }
+    final record = RoomBindingRecord.fromNodes(
+      campus: campus, building: building, floor: floor, room: room,
     );
     setState(() {
       _roomId = roomId;
@@ -581,13 +558,6 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
     });
     await _saveBinding(record);
     await _autoQuery(roomId: roomId);
-  }
-
-  String _campusName() {
-    for (final c in _campuses) {
-      if (c.id == _campusId) return c.name;
-    }
-    return '';
   }
 
   String? _selectedBuildingName() {

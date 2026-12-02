@@ -27,9 +27,13 @@ mixin BoxReloadWatcher on ChangeNotifier {
 
   /// 订阅 [box] 的写入事件：事件到达后调 [read]（**由 [read] 自己判等**，
   /// 值没变就别通知；自己 `save()` 的那次写入也会走一遍，判等后静默）。
-  void bindBoxReload(Box<String> box, void Function(Box<String> box) read) {
+  void bindBoxReload(
+    Box<String> box,
+    void Function(Box<String> box) read, {
+    String? key,
+  }) {
     _boxSubscriptions.add(
-      box.watch().listen((_) {
+      box.watch(key: key).listen((_) {
         // Hive 的事件是异步投递的，`dispose()` 之后仍可能有一拍在路上；
         // 此时 `notifyListeners()` 会抛「used after being disposed」→ 丢弃。
         if (_released) return;

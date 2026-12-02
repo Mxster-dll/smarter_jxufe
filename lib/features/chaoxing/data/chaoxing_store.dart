@@ -4,7 +4,7 @@
 /// - box 名 `<base>_<账号>`（`openAccountScopedBox`，未登录时 `chaoxing__none`），
 ///   切账号不会读到别人的数据；
 /// - `Box<String>` 单 key 存整表 JSON；
-/// - **任何异常都不抛** —— 缓存坏了当「没缓存」处理，界面自己会重新取数。
+/// - 读写缓存容错；显式清除失败必须通知调用者，不能误报已清除。
 ///
 /// ⚠ 这里**只缓存业务数据**（课程 / 作业 / 通知），**不缓存会话 Cookie**：
 /// 会话是凭据，重建只要 4 个请求（`auth.hive` 里的 TGC 还在），
@@ -13,6 +13,7 @@ library;
 
 import 'dart:convert';
 
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/core/logging/app_log.dart';
 import 'package:hive/hive.dart';
 
@@ -24,6 +25,10 @@ const String kChaoxingBoxName = 'chaoxing';
 
 /// 整表 JSON 的 key。
 const String kChaoxingSnapshotKey = 'snapshot';
+
+class ChaoxingCacheClearException extends AppException {
+  const ChaoxingCacheClearException() : super('未能清除学习通本地快照。');
+}
 
 /// 学习通快照存储。
 class ChaoxingStore {
@@ -59,12 +64,12 @@ class ChaoxingStore {
     }
   }
 
-  /// 清缓存（「清除本机学习通数据」用）。
+  /// 只删除快照；等删除成功后，调用方才能报告已清除。
   Future<void> clear() async {
     try {
       await _box.delete(kChaoxingSnapshotKey);
-    } catch (e) {
-      appLog('[chaoxing] 清快照缓存失败：$e');
+    } catch (_) {
+      throw const ChaoxingCacheClearException();
     }
   }
 

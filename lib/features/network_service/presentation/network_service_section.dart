@@ -419,7 +419,7 @@ class _SessionTile extends ConsumerWidget {
           ),
           TextButton(
             key: Key('netsvc_offline_${session.sessionId}'),
-            onPressed: () => _forceOffline(context, ref),
+            onPressed: () => confirmNetworkDisconnect(context, ref, session),
             style: TextButton.styleFrom(
               visualDensity: VisualDensity.compact,
               foregroundColor: scheme.error,
@@ -431,29 +431,6 @@ class _SessionTile extends ConsumerWidget {
     );
   }
 
-  Future<void> _forceOffline(BuildContext context, WidgetRef ref) async {
-    final ok = await networkConfirm(
-      context,
-      title: '强制下线',
-      message:
-          '确定要断开 ${session.ip}（${session.terminalLabel}）的在线连接吗？\n'
-          '该设备会立刻掉线，需要重新认证才能上网。',
-      confirmText: '强制下线',
-      danger: true,
-    );
-    if (!ok || !context.mounted) return;
-    await runNetworkAction(
-      context,
-      ref,
-      action: (guid) =>
-          networkSourceOf(ref).forceOffline(guid, session.sessionId),
-      successFallback: '已强制下线',
-      invalidate: () {
-        ref.invalidate(networkOnlineSessionsProvider);
-        ref.invalidate(networkLoginHistoryProvider);
-      },
-    );
-  }
 }
 
 // ---------- 近期上网记录 ----------

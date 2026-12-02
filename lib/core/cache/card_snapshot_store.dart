@@ -19,6 +19,12 @@ class CardSnapshotStore<T> {
   final Map<String, dynamic> Function(T) encode;
   final T? Function(Map<String, dynamic>) decode;
 
+  /// Apply the same age limit to in-memory and on-disk snapshots.
+  bool isRecent(DateTime savedAt, DateTime now) {
+    final age = now.difference(savedAt);
+    return !age.isNegative && age <= maxAge;
+  }
+
   Future<({T value, DateTime savedAt})?> read(String key) async {
     try {
       final box = await Hive.openBox<String>(boxName);
@@ -30,9 +36,7 @@ class CardSnapshotStore<T> {
       }
       final timestamp = json['savedAt'];
       final savedAt = timestamp is String ? DateTime.tryParse(timestamp) : null;
-      if (savedAt == null) return null;
-      final age = DateTime.now().difference(savedAt);
-      if (age.isNegative || age > maxAge) return null;
+      if (savedAt == null || !isRecent(savedAt, DateTime.now())) return null;
       final payload = json['payload'];
       if (payload is! Map<String, dynamic>) return null;
       final value = decode(payload);

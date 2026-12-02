@@ -18,11 +18,21 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smarter_jxufe/cli/cli_app.dart';
+import 'package:smarter_jxufe/core/constants/hive_box_names.dart';
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 
+import 'package:smarter_jxufe/features/auth/domain/entities/account.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/data/datasource/ssp_auth_local_datasource.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/data/models/volunteer_activity.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/data/providers/volunteer_hours_providers.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/data/volunteer_hours_snapshot.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/domain/volunteer_hours_stats.dart';
 import 'package:smarter_jxufe/features/fill_form/data/fill_form_providers.dart';
 import 'package:smarter_jxufe/features/fill_form/domain/docx_fields.dart';
 import 'package:smarter_jxufe/features/fill_form/domain/docx_form.dart';
@@ -30,12 +40,14 @@ import 'package:smarter_jxufe/features/fill_form/domain/docx_package.dart';
 import 'package:smarter_jxufe/features/fill_form/domain/fill_form_data.dart';
 import 'package:smarter_jxufe/features/fill_form/presentation/fill_form_screen.dart';
 import 'package:smarter_jxufe/features/home/presentation/home_service_catalog.dart';
+import 'package:smarter_jxufe/features/school_calendar/data/providers/school_time_providers.dart';
 import 'package:smarter_jxufe/features/score_estimate/data/ge_prior_grades.dart';
 import 'package:smarter_jxufe/features/zongce/data/zc_providers.dart';
 import 'package:smarter_jxufe/features/zongce/domain/zc_catalog.dart';
 import 'package:smarter_jxufe/features/zongce/domain/zc_engine.dart';
 import 'package:smarter_jxufe/features/zongce/domain/zc_models.dart';
 import 'package:smarter_jxufe/features/zongce/domain/zc_year_sources.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 // ---------------------------------------------------------------------------
 // 合成 docx
@@ -392,6 +404,7 @@ FillFormData _dataWithStudentInfo() {
 }
 
 void main() {
+  _cliTests();
   // =========================================================================
   group('docx 包：解包 / 重打包', () {
     test('解包后其余部件逐字节原样、重打包还能再解', () {
@@ -1106,6 +1119,282 @@ void main() {
       expect(find.text('同学甲'), findsOneWidget);
     });
   });
+}
+
+void _cliTests() {
+  test('填表 CLI 按官方学年刷新志愿建议并保留可用快照', () async {
+    final dir = await Directory.systemTemp.createTemp('sjxufe-fill-form-live');
+    addTearDown(() async {
+      await AppKernel.current?.close();
+      await dir.delete(recursive: true);
+    });
+    const account = '2202500001';
+    final template = File('${dir.path}/template.docx');
+    final output = File('${dir.path}/filled.docx');
+    await template.writeAsBytes(_buildDocx(_doc(_tbl([
+      _tr([_tc(_p('姓名')), _tc(_emptyP())]),
+      _tr([_tc(_p('志愿时长')), _tc(_emptyP())]),
+    ]))));
+    final registration = _buildDocx(_doc(_tbl([
+      _tr(['1', '社区服务', '2026年9月3日', 'A类', '2.5小时']
+          .map((cell) => _tc(_p(cell))).toList()),
+    ])));
+    final setup = await AppKernel.open(dataDir: dir.path);
+    await (await setup.accountRepository()).saveAccount(
+      const Account(cardNumber: account, password: 'Test123456'),
+    );
+    await SspAuthLocalDataSource(await setup.box(sspAuthBoxName))
+        .saveSessionId(account, '<REDACTED>');
+    await (await setup.accountBox('studentInfo', account: account)).put(
+      'studentInfo', jsonEncode({'userId': account, 'name': '同学甲'}),
+    );
+    await setup.close();
+
+    var mode = 'dated';
+    var sspRequests = 0;
+    final calendarYears = <String>[];
+    ResponseBody html(String body, {String? cookie}) => ResponseBody.fromString(
+      body, 200, headers: {
+        Headers.contentTypeHeader: ['text/html; charset=utf-8'],
+        if (cookie != null) 'set-cookie': [cookie],
+      },
+    );
+
+    Future<Map<String, dynamic>> run(List<String> args) async {
+      final out = StringBuffer();
+      final err = StringBuffer();
+      final code = await runCli(
+        ['fill-form', ...args, '--file', template.path, '--account', account],
+        out: out, err: err,
+        openKernel: ({dataDir, account}) async {
+          final kernel = await AppKernel.open(dataDir: dir.path, account: account);
+          kernel.sspDio.httpClientAdapter = _FillFormAdapter((request) {
+            sspRequests++;
+            switch (request.uri.path.split('/').last) {
+              case 'stu_list.html':
+                return html(mode == 'failed' ? '<html>服务异常</html>' : '''
+                  <table id="listTable"><tbody><tr>
+                  <td>1</td><td>社区服务</td><td></td><td></td><td></td>
+                  <td></td><td>2.5</td><td>已通过</td><td>已认定</td><td></td>
+                  </tr></tbody></table>''');
+              case 'downloadInfo.do':
+                return mode == 'dated'
+                    ? ResponseBody.fromBytes(registration, 200)
+                    : html('无登记表');
+              default:
+                fail('unexpected SSP request: ${request.uri.path}');
+            }
+          });
+          kernel.schoolCalendarDio.httpClientAdapter = _FillFormAdapter((request) {
+            if (request.method == 'GET') {
+              return html('', cookie: 'JSESSIONID=synthetic-session; Path=/');
+            }
+            final form = Uri.splitQueryString(request.data as String);
+            final year = form['xn']!;
+            if (form['xq_m'] != '0') return html('<html></html>');
+            calendarYears.add(year);
+            return html('''<table>
+              <tr><td>月份</td><td>$year-09</td></tr>
+              <tr><td>周次</td><td>一</td></tr>
+              <tr><td>1</td><td><span class="workday">10</span></td></tr>
+              </table><textarea name="bz">学期开始日期：$year-09-10</textarea>''');
+          });
+          return kernel;
+        },
+      );
+      final envelope = jsonDecode(out.toString()) as Map<String, dynamic>;
+      expect(code == 0, envelope['ok'], reason: '$out $err');
+      return envelope;
+    }
+
+    const preview = ['inspect', '--year', '2026'];
+    dynamic suggestion(Map<String, dynamic> r) =>
+        r['data']['fields'][1]['suggestedValue'];
+    final local = await run(preview);
+    expect(suggestion(local), isNull);
+    expect((await run(['inspect', '--refresh-volunteer']))['error']['code'], 'usage');
+    for (final flag in ['--cached', '--no-refresh']) {
+      expect((await run([...preview, flag, '--refresh-volunteer']))['error']['code'], 'usage');
+    }
+    final invalidOutput = await run([
+      'export', '--year', '2026', '--refresh-volunteer', '--output', template.path,
+    ]);
+    expect(invalidOutput['error']['code'], 'usage');
+    expect(sspRequests, 0);
+    expect(calendarYears, isEmpty);
+
+    final live = await run([...preview, '--refresh-volunteer']);
+    expect(suggestion(live), '2.5');
+    expect(live['meta']['volunteer']['source'], 'live');
+    expect(calendarYears, ['2025', '2026']);
+    expect(sspRequests, 2);
+    final cached = await run([...preview, '--cached']);
+    expect(suggestion(cached), '2.5');
+    expect(cached['meta']['volunteer']['source'], 'cache');
+    expect(sspRequests, 2);
+
+    // Undated data must not be a zero or replace a usable dated snapshot.
+    for (final unavailable in ['undated', 'failed']) {
+      mode = unavailable;
+      final fallback = await run([...preview, '--refresh-volunteer']);
+      expect(suggestion(fallback), '2.5');
+      expect(fallback['meta']['volunteer'], {
+        'source': 'cache', 'refresh': 'unavailable',
+        'fetchedAt': cached['meta']['volunteer']['fetchedAt'],
+      });
+    }
+    final unknown = await run(['inspect', '--year', '2025', '--refresh-volunteer']);
+    expect(suggestion(unknown), isNull);
+    expect(unknown['data']['fields'][0]['suggestedValue'], '同学甲');
+    expect(unknown['meta']['volunteer'], {'source': 'unavailable', 'refresh': 'unavailable'});
+    expect(suggestion(await run([...preview, '--cached'])), '2.5');
+    mode = 'dated';
+    final exported = await run([
+      'export', '--year', '2026', '--refresh-volunteer', '--output', output.path,
+    ]);
+    expect(exported['meta']['volunteer']['source'], 'live');
+    final doc = DocxPackage.fromBytes(await output.readAsBytes())!;
+    expect(doc.readUtf8(kDocxDocumentPart), contains('2.5'));
+  });
+
+  test('填表 CLI 扫描、自动填与 GUI 同源，并导出新文件', () async {
+    final dir = await Directory.systemTemp.createTemp('sjxufe-fill-form');
+    addTearDown(() async {
+      await AppKernel.current?.close();
+      await dir.delete(recursive: true);
+    });
+    const account = '2202500001';
+    const other = '2202500002';
+    final source = File('${dir.path}/template.docx');
+    final output = File('${dir.path}/filled.docx');
+    final values = File('${dir.path}/values.json');
+    final input = _buildDocx(_doc(_tbl([
+      _tr([_tc(_p('姓名')), _tc(_emptyP())]),
+      _tr([_tc(_p('最低单科成绩')), _tc(_emptyP())]),
+      _tr([_tc(_p('是否有挂科')), _tc(_emptyP())]),
+      _tr([_tc(_p('志愿时长')), _tc(_emptyP())]),
+    ])));
+    await source.writeAsBytes(input);
+    final kernel = await AppKernel.open(dataDir: dir.path);
+    final accounts = await kernel.accountRepository();
+    await accounts.saveAccount(const Account(cardNumber: account, password: 'Test123456'));
+    await accounts.saveAccount(const Account(cardNumber: other, password: 'Test123456'));
+    await writeVolunteerHoursSnapshot(
+      account,
+      const VolunteerHoursStats(
+        total: 20, currentYear: 12.5, previousYear: 7.5,
+        xn: 2025, yearKnown: true,
+      ),
+      DateTime.now(),
+    );
+    final student = await kernel.accountBox('studentInfo', account: account);
+    await student.put('studentInfo', jsonEncode({'userId': account, 'name': '同学甲'}));
+    final now = DateTime(2026, 11, 29);
+    final gui = ProviderContainer(overrides: [
+      currentAccountProvider.overrideWith((ref) => account),
+      volunteerActivitiesProvider.overrideWith((ref) async => const [
+        VolunteerActivity(index: 1, activityName: '合成活动', initiator: '',
+          responsiblePerson: '', department: '', activityCategory: '',
+          recognizedHours: '12.5', applicationStatus: '', recognitionStatus: '',
+          detailId: '', detailType: '', startDate: '2026-03-12'),
+      ]),
+      schoolTimeTableProvider.overrideWith((ref, year) async => SchoolTimeTable.fromCalendars(const [])),
+    ]);
+    try {
+      final guiData = await gui.read(fillFormDataProvider(2026).future);
+      expect(guiData.name, '同学甲');
+      expect(guiData.volunteerHours, 12.5);
+    } finally {
+      gui.dispose();
+    }
+    await kernel.close();
+
+    Future<({int code, Map<String, dynamic> envelope})> run(List<String> args) async {
+      final out = StringBuffer();
+      final code = await runCli(
+        ['fill-form', ...args, '--file', source.path, '--data-dir', dir.path],
+        out: out, err: StringBuffer(), now: now,
+      );
+      return (code: code, envelope: jsonDecode(out.toString()) as Map<String, dynamic>);
+    }
+
+    final inspected = await run(['inspect', '--cached']);
+    expect(inspected.code, 0, reason: '${inspected.envelope}');
+    final fields = inspected.envelope['data']['fields'] as List;
+    expect(fields.map((f) => f['label']), [
+      '姓名', '最低单科成绩', '是否有挂科', '志愿时长',
+    ]);
+    expect(fields.map((f) => f['suggestedValue']), everyElement(isNull));
+    final id = fields.first['id'] as String;
+
+    final preview = await run(['inspect', '--cached', '--year', '2026', '--account', account]);
+    expect(preview.code, 0, reason: '${preview.envelope}');
+    final suggestions = preview.envelope['data']['fields'] as List;
+    expect(suggestions.first['suggestedValue'], '同学甲');
+    expect(suggestions[1]['suggestedValue'], isNull);
+    expect(suggestions[2]['suggestedValue'], isNull);
+    expect(suggestions[3]['suggestedValue'], '12.5');
+    final otherPreview = await run(['inspect', '--cached', '--year', '2026', '--account', other]);
+    expect(otherPreview.code, 0, reason: '${otherPreview.envelope}');
+    expect(otherPreview.envelope['data']['fields'][3]['suggestedValue'], isNull);
+    final priorYear = await run(['inspect', '--cached', '--year', '2025', '--account', account]);
+    expect(priorYear.code, 0);
+    expect(priorYear.envelope['data']['fields'][3]['suggestedValue'], isNull);
+    expect((await run(['inspect', '--year', '2026', '--account', '2202500003']))
+        .envelope['error']['code'], 'not_logged_in');
+
+    await values.writeAsString('{broken');
+    expect((await run(['export', '--output', output.path, '--values', values.path]))
+        .envelope['error']['code'], 'usage');
+    await values.writeAsString(jsonEncode({'unknown-field': '示例'}));
+    expect((await run(['export', '--output', output.path, '--values', values.path]))
+        .envelope['error']['code'], 'usage');
+    expect(await output.exists(), isFalse);
+
+    final cleared = File('${dir.path}/cleared.docx');
+    await values.writeAsString(jsonEncode({id: '', fields[3]['id'] as String: ''}));
+    final clearedResult = await run(['export', '--output', cleared.path,
+      '--values', values.path, '--year', '2026', '--account', account]);
+    expect(clearedResult.code, 0, reason: '${clearedResult.envelope}');
+    expect(clearedResult.envelope['data']['filledFieldIds'], isEmpty);
+    final clearedDoc = DocxPackage.fromBytes(await cleared.readAsBytes())!;
+    expect(clearedDoc.readUtf8(kDocxDocumentPart), isNot(contains('同学甲')));
+
+    await values.writeAsString(jsonEncode({id: '同学乙'}));
+    final args = ['export', '--output', output.path, '--values', values.path,
+      '--year', '2026', '--account', account];
+    final exported = await run(args);
+    expect(exported.code, 0, reason: '${exported.envelope}');
+    final doc = DocxPackage.fromBytes(await output.readAsBytes())!;
+    expect(doc.readUtf8(kDocxDocumentPart), contains('同学乙'));
+    expect(doc.readUtf8(kDocxDocumentPart), contains('12.5'));
+    expect(doc.readUtf8(kDocxDocumentPart), isNot(contains('同学甲')));
+    expect(await source.readAsBytes(), input);
+    expect((await run(args)).envelope['error']['code'], 'usage');
+    expect((await run(['export', '--output', source.path, '--values', values.path]))
+        .envelope['error']['code'], 'usage');
+    expect((await run(['inspect', '--year'])).envelope['error']['code'], 'usage');
+    expect((await run(['inspect', '--account'])).envelope['error']['code'], 'usage');
+    expect((await run(['export', '--output', cleared.path, '--values']))
+        .envelope['error']['code'], 'usage');
+    expect(await source.readAsBytes(), input);
+  });
+}
+
+class _FillFormAdapter implements HttpClientAdapter {
+  _FillFormAdapter(this.respond);
+
+  final ResponseBody Function(RequestOptions) respond;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => respond(options);
+
+  @override
+  void close({bool force = false}) {}
 }
 
 String _numOf(double v) {

@@ -3,7 +3,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
-import 'package:smarter_jxufe/features/net_fee/data/providers/net_fee_providers.dart';
+import 'package:dio/dio.dart';
+import 'package:smarter_jxufe/features/net_fee/data/datasources/net_fee_remote_datasource.dart';
+import 'package:smarter_jxufe/features/net_fee/data/net_fee_application_service.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_models.dart';
 
 void main() {
@@ -37,6 +39,34 @@ void main() {
   });
 
   group('NetFeeSummaryCache', () {
+    test('application cache read never calls HTTP or portal fallback', () async {
+      await cache.write(account, guid, liveSummary);
+      var httpRequests = 0;
+      var portalRequests = 0;
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              httpRequests++;
+              handler.reject(DioException(requestOptions: options));
+            },
+          ),
+        );
+      final service = NetFeeApplicationService(
+        remote: NetFeeRemoteDataSource(dio),
+        fetchPortalBalance: (_) async {
+          portalRequests++;
+          return 0;
+        },
+      );
+
+      final summary = await service.readCached(account, guid);
+
+      expect(summary?.balance, 31);
+      expect(httpRequests, 0);
+      expect(portalRequests, 0);
+    });
+
     test('隔离不同账号', () async {
       const otherAccount = '2202500002';
       await cache.write(account, guid, liveSummary);

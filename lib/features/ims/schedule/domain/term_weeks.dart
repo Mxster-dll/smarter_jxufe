@@ -57,10 +57,33 @@ int clampTeachingWeek(int target, {required int lastWeek}) {
   return target > lastWeek ? lastWeek : target;
 }
 
+enum TeachingWeekLimitSource { schoolCalendar, schedule, fallback }
+
+/// 本学期最后教学周及其来源。GUI 周选择器和 CLI 都用这一条优先级。
+({int lastWeek, TeachingWeekLimitSource source}) resolveTeachingWeekLimit({
+  SchoolCalendar? calendar,
+  List<ScheduleEntry> entries = const [],
+  int fallback = fallbackTeachingWeeks,
+}) {
+  final official = lastWeekFromCalendar(calendar);
+  if (official != null) {
+    return (lastWeek: official, source: TeachingWeekLimitSource.schoolCalendar);
+  }
+  final scheduled = lastWeekFromEntries(entries);
+  if (scheduled != null) {
+    return (lastWeek: scheduled, source: TeachingWeekLimitSource.schedule);
+  }
+  return (lastWeek: fallback, source: TeachingWeekLimitSource.fallback);
+}
+
 /// 本学期最后教学周：教务校历优先 → 课表周次兜底 → [fallbackTeachingWeeks]。
 int resolveLastTeachingWeek({
   SchoolCalendar? calendar,
   List<ScheduleEntry> entries = const [],
   int fallback = fallbackTeachingWeeks,
 }) =>
-    lastWeekFromCalendar(calendar) ?? lastWeekFromEntries(entries) ?? fallback;
+    resolveTeachingWeekLimit(
+      calendar: calendar,
+      entries: entries,
+      fallback: fallback,
+    ).lastWeek;

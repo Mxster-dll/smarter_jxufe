@@ -9,14 +9,16 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/features/ims/schedule/data/class_reminder_prefs.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 课前提醒偏好（Hive `schedulePrefs` / key `classReminder`）。
 ///
-/// ⚠ 只读不写：**唯一写入点 = 设置页「上课提醒」节**（用户 2026-09-22 需求，
-/// 与 §3「新增用户偏好一律收拢到设置页」一致）。
+/// GUI 的写入入口为设置页「上课提醒」；CLI 通过内核读写同一个键。
 final classReminderPrefsStoreProvider =
     ChangeNotifierProvider<ClassReminderPrefsStore>((ref) {
-      final store = ClassReminderPrefsStore();
+      final store = ClassReminderPrefsStore(
+        openBox: AppKernel.instance.openSchedulePrefsBox,
+      );
       unawaited(store.ensureLoaded());
       return store;
     });

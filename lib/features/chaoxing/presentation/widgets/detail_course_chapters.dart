@@ -314,7 +314,7 @@ class ChaoxingCourseChapters extends ConsumerWidget {
     required List<Uint8List> pages,
     required String title,
   }) async {
-    final pdf = await imagesToPdf(pages, sourceName: 'chaoxing-slides');
+    final pdf = await imagesToPdf(pages);
     final safeTitle = title
         .replaceAll(RegExp(r'[<>:"/\\|?*\u0000-\u001f]'), '_')
         .trim();

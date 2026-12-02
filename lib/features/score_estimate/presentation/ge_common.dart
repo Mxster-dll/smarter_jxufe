@@ -6,17 +6,11 @@ import 'package:flutter/material.dart';
 import '../../../design/app_card.dart';
 import '../../../design/app_theme.dart';
 import '../../../design/feature_palette.dart';
+import '../domain/ge_model_guide.dart';
 import '../domain/ge_models.dart';
 import 'package:smarter_jxufe/design/section_title.dart';
 
-/// 数字展示：保留 [decimals] 位并去掉无意义尾零（100.0 → 100；0.5 → 0.5）。
-String geFmt(num v, {int decimals = 1}) {
-  var s = v.toStringAsFixed(decimals);
-  if (s.contains('.')) {
-    s = s.replaceFirst(RegExp(r'\.?0+$'), '');
-  }
-  return s;
-}
+export '../domain/ge_format.dart' show geFmt;
 
 /// 通用删除确认框；返回是否确认。
 Future<bool> geConfirmDelete(
@@ -91,51 +85,27 @@ Widget geModelHintBody(BuildContext context) {
   return Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      row(
-        Icons.percent,
-        f.scoreEstimate,
-        '构成占比',
-        '平时分与期末成绩按比例计入总评（两档合计 100%，默认为平时 30% + 期末 70%）。'
-            '总评 = 平时均分（百分制）× 平时占比 + 期末分 × 期末占比。',
-      ),
-      row(
-        Icons.hub_outlined,
-        f.campus,
-        '平时分由分项组成',
-        '每个分项设一个「分值上限」（占平时满分的分值），各分项分值之和即平时满分，'
-            '如平时 30 分 = 考勤 5 + 作业 15 + 表现 10。',
-      ),
-      row(
-        Icons.trending_up,
-        AppColors.success(context),
-        '正计数分项（从 0 累计）',
-        '适合打卡、提交等「做了才算」的事件：目标 N 次，已做 k 次 → 得分率 k/N，'
-            '如打卡 12/20 → 60%。超过目标仍按满分计。',
-      ),
-      row(
-        Icons.trending_down,
-        AppColors.critical(context),
-        '负计数分项（从目标总数向下扣）',
-        '适合考勤等「缺席才扣」的事件：目标 N 为总事件数（如全学期 16 次课），'
-            '每缺勤一次计数 −1，得分率 = 剩余次数 / N（下限 0），如剩 13/16 → 81.25%。'
-            '已扣减无法挽回，属于「已达上限即现状」的分项。',
-      ),
-      row(
-        Icons.edit_note,
-        f.netFee,
-        '直接分数分项（老师直接给分）',
-        '适合期中测验、实验报告等老师直接打分的项：填该项满分与实际得分'
-            '（如 85 / 100 → 得分率 85%），得分 = 得分率 × 分值上限；'
-            '满分与分值上限填成一样时，就是直接填「得了几分」。得分可填小数。',
-      ),
-      row(
-        Icons.flag_outlined,
-        AppColors.caution(context),
-        '目标反推与预警',
-        '反推：为达到目标总评，期末最低需要多少分；若期末满分也不够，会提示平时'
-            '剩余分项能否补足（正计数还能再刷、直接分数项未拿满的部分还能再挣；'
-            '负计数损失不回），并给出全局上限。',
-      ),
+      for (final section in GeModelSection.values)
+        row(
+          switch (section) {
+            GeModelSection.weights => Icons.percent,
+            GeModelSection.dailyParts => Icons.hub_outlined,
+            GeModelSection.up => Icons.trending_up,
+            GeModelSection.down => Icons.trending_down,
+            GeModelSection.score => Icons.edit_note,
+            GeModelSection.goal => Icons.flag_outlined,
+          },
+          switch (section) {
+            GeModelSection.weights => f.scoreEstimate,
+            GeModelSection.dailyParts => f.campus,
+            GeModelSection.up => AppColors.success(context),
+            GeModelSection.down => AppColors.critical(context),
+            GeModelSection.score => f.netFee,
+            GeModelSection.goal => AppColors.caution(context),
+          },
+          section.title,
+          section.description,
+        ),
     ],
   );
 }

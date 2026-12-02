@@ -4,7 +4,7 @@
 /// - 公共查询页（教师 5000+ / 课程 1000+ / 班级 1000+ 的单选与多选）；
 /// - 找无课时间页（班级多选）。
 ///
-/// 面板形态：标题带总数（有搜索词时再带命中数）+ 搜索框（按名字或代码，忽略空白与大小写）
+/// 面板形态：标题带总数（有搜索词时再带命中数）+ 搜索框（按名字或代码，忽略词首尾空白与大小写）
 /// + 长列表；`single` 为真时点一行直接返回，否则每行一个复选框、右上角「确定（N）」。
 library;
 
@@ -59,17 +59,8 @@ class _PublicQueryOptionSheetState extends State<PublicQueryOptionSheet> {
     super.dispose();
   }
 
-  List<PublicQueryOption> get _filtered {
-    final key = _keyword.trim().toLowerCase();
-    if (key.isEmpty) return widget.options;
-    return widget.options
-        .where(
-          (o) =>
-              o.name.toLowerCase().contains(key) ||
-              o.code.toLowerCase().contains(key),
-        )
-        .toList();
-  }
+  List<PublicQueryOption> get _filtered =>
+      filterPublicQueryOptions(widget.options, _keyword);
 
   @override
   Widget build(BuildContext context) {

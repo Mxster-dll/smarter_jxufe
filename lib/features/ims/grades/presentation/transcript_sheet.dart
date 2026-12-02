@@ -7,6 +7,7 @@ import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/ims/grades/data/providers/transcript_providers.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/transcript_report.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 打开「本科生成绩单」申请弹层（成绩页入口）。
 Future<void> showTranscriptSheet(BuildContext context) {
@@ -80,10 +81,10 @@ class _TranscriptSheetState extends ConsumerState<TranscriptSheet> {
       _status = null;
     });
     try {
-      final enc = await ref.read(transcriptEncUserIdProvider.future);
-      final message = await ref
-          .read(transcriptRemoteDataSourceProvider)
-          .sendTranscript(enc: enc, email: email, courseId: courseId);
+      final message = await AppKernel.instance.sendTranscript(
+        email: email,
+        courseId: courseId,
+      );
       if (!mounted) return;
       setState(() => _status = message);
       ScaffoldMessenger.of(context)

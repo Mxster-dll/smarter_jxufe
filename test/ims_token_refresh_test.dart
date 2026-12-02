@@ -8,7 +8,7 @@
 /// 本文件钉住三件事：
 /// 1. 判定表（纯逻辑）：只有 alive 才 keepCurrent，其余（含判不出）都要换票；
 /// 2. 探活的判据方向：宁可 `unknown`（进而照样换票）**也不能**把登录页当有效；
-/// 3. 源码守卫：卡片确实是「先 probe 再按判定表 renew」，不是无条件 renew。
+/// 3. 源码守卫：卡片只调用共用的手动刷新入口，不单独做探活或换票。
 library;
 
 import 'dart:io';
@@ -161,23 +161,15 @@ void main() {
       expect(code, contains('ImsProbeResult.unknown'));
     });
 
-    test('设置页卡片：探活在 renew 之前，且 renew 必须过判定表', () {
+    test('设置页卡片：通过共用入口发起手动刷新', () {
       final code = _code(
         'lib/features/settings/presentation/settings_screen.dart',
       );
       expect(code, contains("'刷新登录令牌'"));
       expect(code, contains("'教务登录令牌（IMS 会话）'"));
-      final probeAt = code.indexOf('await session.probe()');
-      final renewAt = code.indexOf('await session.renew()');
-      expect(probeAt, greaterThan(0), reason: '卡片必须先探活');
-      expect(renewAt, greaterThan(probeAt), reason: '换票必须发生在探活之后');
-      expect(
-        code,
-        contains(
-          'if (imsTokenRefreshActionFor(probe) == ImsTokenRefreshAction.renew)',
-        ),
-        reason: 'renew 必须被判定表守住，不能无条件换票',
-      );
+      expect(code, contains('await session.refreshIfNeeded()'));
+      expect(code, isNot(contains('session.probe()')));
+      expect(code, isNot(contains('session.renew()')));
     });
 
     test('判定表本身没有「alive 也换票」的分支', () {

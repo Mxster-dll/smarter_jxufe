@@ -153,12 +153,14 @@ class TsgxsExamSession {
 class TsgxsExamPage {
   final TsgxsExamSession? session;
   final bool passed;
+  final bool blocked;
   final String message;
   final String? nextChapterId;
 
   const TsgxsExamPage({
     this.session,
     this.passed = false,
+    this.blocked = false,
     this.message = '',
     this.nextChapterId,
   });
@@ -186,6 +188,8 @@ class TsgxsAnswerResult {
   /// 1=已评分;-1=本关已通过;其它=异常。
   final int success;
   final bool isCorrect;
+  /// A grading receipt must actually contain a boolean, not a parser fallback.
+  final bool hasGradingResult;
 
   /// 服务端判定「本章闯关失败,需重新闯关」(错题数阈值由服务端掌握)。
   final bool isRestart;
@@ -203,6 +207,7 @@ class TsgxsAnswerResult {
   const TsgxsAnswerResult({
     required this.success,
     this.isCorrect = false,
+    this.hasGradingResult = true,
     this.isRestart = false,
     this.correctRaw = '',
     this.analysis = '',
@@ -215,6 +220,16 @@ class TsgxsAnswerResult {
   bool get graded => success == 1;
   bool get chapterPassed => success == -1;
   bool get failedChapter => isRestart;
+
+  /// An explicit wrong-answer receipt is the only source of retry choices.
+  List<TsgxsExamProp> get retryProps {
+    if (!graded || !hasGradingResult || isCorrect || failedChapter) return const [];
+    final seen = <String>{};
+    return [
+      for (final prop in myProps)
+        if (prop.id.trim().isNotEmpty && prop.id != tsgxsNilGuid && seen.add(prop.id)) prop,
+    ];
+  }
 }
 
 /// 结算(`POST /web/exam/GetGameRole`)结果。

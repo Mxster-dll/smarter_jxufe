@@ -14,7 +14,7 @@
 /// - 9 节 17:30 → 10 节 18:40（70 分钟，晚饭）
 library;
 
-import 'package:flutter/foundation.dart';
+import 'package:meta/meta.dart';
 
 import 'period_time.dart';
 

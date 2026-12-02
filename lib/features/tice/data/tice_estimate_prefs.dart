@@ -18,44 +18,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive/hive.dart';
 
 import '../domain/tice_standard.dart';
+import 'tice_estimate_storage.dart';
 
-/// 估分存档的 box 名。
-const String ticeEstimateBoxName = 'ticeEstimates';
-
-const String _stateKey = 'state';
-
-/// 单个项目的估分（原始成绩 + 单项得分）。
-@immutable
-class TiceEstimate {
-  const TiceEstimate({this.raw, this.score});
-
-  /// 用户填的原始成绩（耐力跑 = 秒；BMI = 体重指数）。
-  final double? raw;
-
-  /// 对应的单项得分。
-  final double? score;
-
-  bool get isEmpty => raw == null && score == null;
-
-  Map<String, dynamic> toJson() => {'r': raw, 's': score};
-
-  static TiceEstimate? fromJson(Object? value) {
-    if (value is! Map) return null;
-    double? numOf(Object? v) => v is num ? v.toDouble() : null;
-    final e = TiceEstimate(raw: numOf(value['r']), score: numOf(value['s']));
-    return e.isEmpty ? null : e;
-  }
-
-  @override
-  bool operator ==(Object other) =>
-      other is TiceEstimate && other.raw == raw && other.score == score;
-
-  @override
-  int get hashCode => Object.hash(raw, score);
-}
+export 'tice_estimate_storage.dart';
 
 String _entryKey(String stuNum, int year, TiceItemKind kind) =>
-    '$stuNum|$year|${kind.name}';
+    ticeEstimateEntryKey(stuNum, year, kind);
 
 /// 估分存储（内存缓存 + Hive 落盘；落盘失败只影响下次打开）。
 class TiceEstimateStore extends ChangeNotifier {
@@ -76,16 +44,8 @@ class TiceEstimateStore extends ChangeNotifier {
     try {
       final box = await Hive.openBox<String>(ticeEstimateBoxName);
       _box = box;
-      final raw = box.get(_stateKey);
-      if (raw != null && raw.isNotEmpty) {
-        final decoded = jsonDecode(raw);
-        if (decoded is Map) {
-          decoded.forEach((key, value) {
-            final estimate = TiceEstimate.fromJson(value);
-            if (estimate != null) _entries['$key'] = estimate;
-          });
-        }
-      }
+      final raw = box.get(ticeEstimateStateKey);
+      _entries.addAll(ticeEstimatesFromJson(raw));
     } catch (_) {
       // 存档不可用 / 损坏 → 当成「没有任何估分」。
     } finally {
@@ -158,10 +118,8 @@ class TiceEstimateStore extends ChangeNotifier {
     if (box == null) return;
     try {
       await box.put(
-        _stateKey,
-        jsonEncode({
-          for (final entry in _entries.entries) entry.key: entry.value.toJson(),
-        }),
+        ticeEstimateStateKey,
+        ticeEstimatesToJson(_entries),
       );
     } catch (_) {
       // 落盘失败不影响本次显示（下次改动会再写一遍）。

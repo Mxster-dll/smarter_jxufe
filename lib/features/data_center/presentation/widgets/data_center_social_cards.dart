@@ -359,10 +359,10 @@ Widget dcPeerTile(
   final mergedAsync = relation.merges
       ? ref.watch(dzjPeerMergedProvider(relation))
       : null;
-  final mergedCount = mergedAsync?.valueOrNull?.count;
-  final value = relation.merges
-      ? (mergedCount ?? (mergedAsync!.hasError ? entry.count : null))
-      : entry.count;
+  final value = entry.displayCount(
+    mergedCount: mergedAsync?.valueOrNull?.count,
+    mergeFailed: mergedAsync?.hasError ?? false,
+  );
 
   final ratio = dzjPeerGradeRatio(
     entry.dimension,

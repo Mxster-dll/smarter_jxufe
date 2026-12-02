@@ -1,7 +1,11 @@
-/// 解析 STU_BaseInfoAction.do 返回的 XML，提取为 [ParsedStudentInfo]。
+import 'package:smarter_jxufe/features/ims/student_info/domain/student_info.dart';
+
+/// 将 STU_BaseInfoAction.do 的 XML 字段映射到 [StudentInfo]。
 class StudentInfoXmlParser {
-  /// 从 XML 字符串提取全部字段。
-  ParsedStudentInfo parse(String xml) => ParsedStudentInfo(
+  const StudentInfoXmlParser();
+
+  /// 缺失字段沿用教务学籍的空字符串口径。
+  StudentInfo parse(String xml) => StudentInfo(
     name: _tag(xml, 'xm'),
     namePinyin: _tag(xml, 'xmpy'),
     formerName: _tag(xml, 'cym'),
@@ -86,154 +90,4 @@ class StudentInfoXmlParser {
 
   String _tag(String xml, String tag) =>
       RegExp('<$tag>(.*?)</$tag>').firstMatch(xml)?.group(1) ?? '';
-}
-
-/// XML 解析后的中间数据结构（全字段，共 83 字段）。
-class ParsedStudentInfo {
-  final String name,
-      namePinyin,
-      formerName,
-      gender,
-      ethnicity,
-      birthDate,
-      birthPlace;
-  final String idCardNo, idCardAltCode, idPhotoPath, idPhotoFront;
-  final String politicalStatus,
-      educationLevel,
-      residenceType,
-      healthStatus,
-      examineeFeature;
-  final String userId, studentId, serialNo, enrollNo;
-  final String enrollYear,
-      studyYears,
-      enrollDate,
-      enrollSeason,
-      enrollMethod,
-      prevEducation,
-      trainLevel,
-      trainMode,
-      examineeType,
-      admittedMajor;
-  final String college, major, majorDirection, className, disciplineCategory;
-  final String dormName, dormInfo;
-  final String phone,
-      email,
-      address,
-      postalCode,
-      hometown,
-      originProvince,
-      originPlace,
-      originUnit;
-  final String contactPerson, familyContact, familyContactPhone, dormPhone;
-  final String gaokaoNo,
-      gaokaoTicketNo,
-      gaokaoScore,
-      cultureScore,
-      examineeTalent,
-      originMajor,
-      admissionType,
-      trainTarget,
-      originSource;
-  final String advisor,
-      photo,
-      photoReviewNo,
-      isPoor,
-      povertyType,
-      partyJoinDate,
-      annualIncome,
-      perCapitaIncome,
-      registryNo,
-      foreignLanguage,
-      computerLevel,
-      groupInfo,
-      graduationPhoto;
-  final String publicSecurity, cooperationPath, timestamp1, timestamp2;
-  final String idFrontScanned,
-      idBackScanned,
-      graduationPhotoScanned,
-      gaokaoTicketScanned,
-      enrollPhotoScanned;
-
-  const ParsedStudentInfo({
-    required this.name,
-    required this.namePinyin,
-    required this.formerName,
-    required this.gender,
-    required this.ethnicity,
-    required this.birthDate,
-    required this.birthPlace,
-    required this.idCardNo,
-    required this.idCardAltCode,
-    required this.idPhotoPath,
-    required this.idPhotoFront,
-    required this.politicalStatus,
-    required this.educationLevel,
-    required this.residenceType,
-    required this.healthStatus,
-    required this.examineeFeature,
-    required this.userId,
-    required this.studentId,
-    required this.serialNo,
-    required this.enrollNo,
-    required this.enrollYear,
-    required this.studyYears,
-    required this.enrollDate,
-    required this.enrollSeason,
-    required this.enrollMethod,
-    required this.prevEducation,
-    required this.trainLevel,
-    required this.trainMode,
-    required this.examineeType,
-    required this.admittedMajor,
-    required this.college,
-    required this.major,
-    required this.majorDirection,
-    required this.className,
-    required this.disciplineCategory,
-    required this.dormName,
-    required this.dormInfo,
-    required this.phone,
-    required this.email,
-    required this.address,
-    required this.postalCode,
-    required this.hometown,
-    required this.originProvince,
-    required this.originPlace,
-    required this.originUnit,
-    required this.contactPerson,
-    required this.familyContact,
-    required this.familyContactPhone,
-    required this.dormPhone,
-    required this.gaokaoNo,
-    required this.gaokaoTicketNo,
-    required this.gaokaoScore,
-    required this.cultureScore,
-    required this.examineeTalent,
-    required this.originMajor,
-    required this.admissionType,
-    required this.trainTarget,
-    required this.originSource,
-    required this.advisor,
-    required this.photo,
-    required this.photoReviewNo,
-    required this.isPoor,
-    required this.povertyType,
-    required this.partyJoinDate,
-    required this.annualIncome,
-    required this.perCapitaIncome,
-    required this.registryNo,
-    required this.foreignLanguage,
-    required this.computerLevel,
-    required this.groupInfo,
-    required this.graduationPhoto,
-    required this.publicSecurity,
-    required this.cooperationPath,
-    required this.timestamp1,
-    required this.timestamp2,
-    required this.idFrontScanned,
-    required this.idBackScanned,
-    required this.graduationPhotoScanned,
-    required this.gaokaoTicketScanned,
-    required this.enrollPhotoScanned,
-  });
 }

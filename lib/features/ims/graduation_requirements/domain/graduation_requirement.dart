@@ -18,4 +18,25 @@ class GraduationRequirement {
     required this.credit,
     this.isTotal = false,
   });
+
+  Map<String, Object> toJson() => {
+    'index': index,
+    'item': item,
+    'credit': credit,
+    'isTotal': isTotal,
+  };
+
+  static GraduationRequirement fromJson(Object? json) {
+    if (json case {
+      'index': int index,
+      'item': String item,
+      'credit': num credit,
+      'isTotal': bool isTotal,
+    } when item.trim().isNotEmpty && credit.isFinite && credit >= 0) {
+      return GraduationRequirement(
+        index: index, item: item, credit: credit.toDouble(), isTotal: isTotal,
+      );
+    }
+    throw const FormatException('无效的毕业学分要求条目');
+  }
 }

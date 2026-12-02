@@ -16,32 +16,12 @@ import 'package:hive/hive.dart';
 
 import 'package:smarter_jxufe/core/storage/box_reload_watcher.dart';
 import 'package:smarter_jxufe/features/campus_address/data/my_campus_center.dart';
+import 'package:smarter_jxufe/features/campus_address/data/my_campus_storage.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
-/// 存储 box 名（与 `electricityBinding`、`wxPlatform` 等分开）。
-const myCampusPrefsBoxName = 'myCampusPrefs';
-
-/// 单 key（值为 [MyCampus.name]；「未设置」= 该 key 不存在）。
-const _prefsKey = 'campus';
-
-/// 来源 key（值为 [MyCampusSource.name]；老存档没有这个键 → 视为手动）。
-const _sourceKey = 'campusSource';
-
-/// 「我的校区」这个值是谁给的。
-enum MyCampusSource {
-  /// 用户在设置页手选的（含「不设置」之前的最后一次选择）。
-  manual,
-
-  /// 数据中心「基本信息」的「所属校区」（自动补空写入）。
-  center;
-
-  static MyCampusSource? fromName(String? name) {
-    for (final s in MyCampusSource.values) {
-      if (s.name == name) return s;
-    }
-    return null;
-  }
-}
+export 'package:smarter_jxufe/features/campus_address/data/my_campus_storage.dart'
+    show MyCampusSource, myCampusPrefsBoxName;
 
 /// 「我的校区」存储（内存缓存 + Hive 落盘）。
 ///
@@ -50,7 +30,7 @@ enum MyCampusSource {
 class MyCampusStore extends ChangeNotifier with BoxReloadWatcher {
   MyCampus? _campus;
   MyCampusSource? _source;
-  Box<String>? _box;
+  MyCampusStorage? _storage;
   Future<void>? _loading;
 
   /// 当前校区；`null` = 未设置。
@@ -66,10 +46,10 @@ class MyCampusStore extends ChangeNotifier with BoxReloadWatcher {
 
   Future<void> _load() async {
     try {
-      final box = await Hive.openBox<String>(myCampusPrefsBoxName);
-      _box = box;
-      bindBoxReload(box, _readFromBox);
-      _readFromBox(box);
+      final storage = await AppKernel.instance.myCampusStorage();
+      _storage = storage;
+      bindBoxReload(storage.box, _readFromBox);
+      _readFromBox(storage.box);
     } catch (_) {
       // 存档不可用 / 损坏：保持「未设置」。
     }
@@ -77,14 +57,12 @@ class MyCampusStore extends ChangeNotifier with BoxReloadWatcher {
 
   /// 从 box 重读（首载与外部写入共用）；值没变就不通知。
   void _readFromBox(Box<String> box) {
-    final parsed = MyCampus.fromName(box.get(_prefsKey));
-    if (parsed == null) return; // 未设置 / 值不认识：保持现状
-    final source = MyCampusSource.fromName(box.get(_sourceKey));
+    final (:campus, :source) = MyCampusStorage(box).read();
     // 来源只是**展示用**的元信息：老存档没有这个键 → null。
     // ⚠ `box.watch()` 的事件是异步投递的，读到「值到了、来源还没落盘」的半拉状态时
     // 不许把已知来源抹掉（否则设置页的「数据中心」角标会闪成「手动设置」）。
-    if (parsed == _campus && (source == _source || source == null)) return;
-    _campus = parsed;
+    if (campus == _campus && (source == _source || source == null)) return;
+    _campus = campus;
     _source = source;
     notifyListeners();
   }
@@ -113,16 +91,12 @@ class MyCampusStore extends ChangeNotifier with BoxReloadWatcher {
     _campus = next;
     _source = next == null ? null : source;
     notifyListeners();
-    final box = _box;
-    if (box == null) return; // 存储不可用 → 仅本次会话生效
+    final storage = _storage;
+    if (storage == null) return; // 存储不可用 → 仅本次会话生效
     try {
       // 值与来源**一次写完**（`putAll` 一帧 → 一个 watch 事件）：分两次 put 会在
       // 中间投递一个「值到了、来源还没到」的事件，界面上的来源角标会闪一下。
-      if (next == null) {
-        await box.deleteAll(const [_prefsKey, _sourceKey]);
-      } else {
-        await box.putAll({_prefsKey: next.name, _sourceKey: source.name});
-      }
+      await storage.save(next, source);
     } catch (_) {
       // 落盘失败不影响本次会话内的显示。
     }

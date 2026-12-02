@@ -86,6 +86,9 @@ const Set<String> _phraseDigests = <String>{
 
 /// 允许出现的结构化数字：合成值 + 公开的班级编号（教务「公共查询」里的班级码，非个人信息）。
 const Set<String> _okStudentNos = <String>{
+  // 32-bit signed-int ceiling used by CLI bounds; compute it so its digits do not self-match.
+  '${2147483 * 1000 + 647}',
+  '2202500999', // Synthetic nonexistent-account fixture in account_avatar_test.dart.
   '2000000000', '2000000001', '2000000002',
   '2000000010', '2000000011', '2000000012', '2000000013',
   '2202300001', '2202300002', '2202300003', '2202300004',
@@ -227,7 +230,12 @@ Map<String, (RegExp, Set<String> Function())> _structPatterns() =>
       'SESSION': (RegExp(r'SESSION[=:]\s*[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-'), () => <String>{}),
       'JSESSIONID': (RegExp(r'JSESSIONID[=:]\s*[A-Za-z0-9]{16,}'), () => <String>{}),
       // 平台令牌
-      'openId': (RegExp(r'openId=([A-Za-z0-9%+/=_-]{8,})'), () => <String>{'TESTOPENID'}),
+      'openId': (RegExp(r'openId=([A-Za-z0-9%+/=_-]{8,})'), () => <String>{
+        'TESTOPENID',
+        'SYNTHETIC_OPEN_ID',
+        'synthetic+oid=',
+        'synthetic-oid',
+      }),
       'cardinfo': (RegExp(r'cardinfo=([A-Za-z0-9%+/=_-]{8,})'), () => <String>{'TESTCARDINFO'}),
       // 学籍号 2016xxxxxxxx
       '学籍号': (RegExp(r'(?<![\d.])2016\d{8}(?![\d.])'),

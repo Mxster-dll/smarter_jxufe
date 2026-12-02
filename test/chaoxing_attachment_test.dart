@@ -8,11 +8,57 @@ import 'package:smarter_jxufe/core/platform/file_share.dart';
 import 'package:smarter_jxufe/core/network/cookie_jar.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_attachment_downloader.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_http_client.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_notice_remote_datasource.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_session.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_attachment.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_attachment_screen.dart';
 
 void main() {
+  test('通知图片只接受 HTTPS 学习通受信任地址并确认响应是位图', () async {
+    expect(ChaoxingNoticeRemoteDataSource.noticeImageUri(
+      '/upload/notice.png?token=synthetic#preview',
+    )?.toString(), 'https://notice.chaoxing.com/upload/notice.png?token=synthetic');
+    for (final value in [
+      'https://outside.example.invalid/image.png',
+      'https://files.chaoxing.com.example.invalid/image.png',
+      '//files.chaoxing.com@outside.example.invalid/image.png',
+      'javascript:alert(1)',
+      'https://files.chaoxing.com:8443/image.png',
+    ]) {
+      expect(ChaoxingNoticeRemoteDataSource.noticeImageUri(value), isNull, reason: value);
+    }
+
+    final png = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/r+8AAAAASUVORK5CYII=',
+    );
+    final adapter = _AttachmentAdapter((_) => ResponseBody.fromBytes(png, 200,
+      headers: {Headers.contentTypeHeader: ['application/octet-stream']}));
+    final http = ChaoxingHttpClient(Dio()..httpClientAdapter = adapter,
+      minRequestInterval: Duration.zero);
+    final source = ChaoxingNoticeRemoteDataSource(http);
+    final session = ChaoxingSession(jar: SessionCookieJar());
+    final uri = ChaoxingNoticeRemoteDataSource.noticeImageUri('/upload/notice')!;
+    final file = await source.downloadImage(session, uri);
+    expect(file.fileName, '学习通通知图片.png');
+    expect(file.mimeType, 'image/png');
+    expect(file.bytes, png);
+    expect(adapter.calls.single.headers['Referer'], 'https://notice.chaoxing.com/pc/notice');
+
+    adapter.onRequest = (_) => ResponseBody.fromString(
+      '<html><a href="https://d0.cldisk.com/download/notice">包装页</a></html>', 200,
+      headers: {Headers.contentTypeHeader: ['image/png']});
+    adapter.calls.clear();
+    await expectLater(source.downloadImage(session, uri), throwsA(isA<ChaoxingPageException>()));
+    expect(adapter.calls, hasLength(1), reason: '不是位图，不跟随 HTML 内的链接');
+
+    adapter.onRequest = (_) => ResponseBody.fromString('', 302, headers: {
+      'location': ['https://outside.example.invalid/image.png'],
+    });
+    adapter.calls.clear();
+    await expectLater(source.downloadImage(session, uri), throwsA(isA<ChaoxingPageException>()));
+    expect(adapter.calls, hasLength(1), reason: '不向外域发送第二个请求');
+  });
+
   test('下载沿用Chaoxing Cookie；拒绝非HTTPS/非受信任主机和不安全重定向', () async {
     final jar = SessionCookieJar()
       ..absorb(Uri.parse('https://i.chaoxing.com'), const [

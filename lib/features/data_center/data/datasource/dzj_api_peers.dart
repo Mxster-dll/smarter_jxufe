@@ -22,7 +22,10 @@ extension DzjApiPeers on DzjApiRemoteDataSource {
   /// [DzjPeerDimension.filterSql] 的 `filterConfig` 谓词，不是在这里加 SQL。
   ///
   /// 返回 [DzjPeerCounts]；任一维度失败则该维度为 -1（不展示）。
-  Future<Map<String, int>?> fetchPeerCounts(DzjSession s) async {
+  Future<Map<String, int>?> fetchPeerCounts(
+    DzjSession s, {
+    Set<String>? keys,
+  }) async {
     const sqls = <String, String>{
       // index 0: 同年级
       'grade': '''
@@ -61,12 +64,15 @@ where csrq=(select csrq from t_xssj_bzks
     // `count(distinct …)` 关联子查询串成一条链 —— 它又是首屏 19 个并发里
     // 唯一的"串行长尾"，整页的完成时间被它一个人拖住（一个慢查询 × 5）。
     // 维度之间无依赖，index 就是各自的指标位，并发不影响服务端语义。
-    final entries = sqls.entries.toList();
+    final entries = sqls.entries.indexed
+        .where((entry) => keys == null || keys.contains(entry.$2.key))
+        .toList();
+    if (entries.isEmpty) return {};
     final got = await Future.wait([
-      for (final (i, entry) in entries.indexed) _peerCountOf(s, entry.value, i),
+      for (final (slot, entry) in entries) _peerCountOf(s, entry.value, slot),
     ]);
     final result = <String, int>{
-      for (final (i, entry) in entries.indexed) entry.key: got[i] ?? -1,
+      for (final (i, (_, entry)) in entries.indexed) entry.key: got[i] ?? -1,
     };
     // 全部维度均失败（会话失效等）→ 返回 null，视为整卡失败，
     // 以便上层正确触发会话刷新（否则非 null 会破坏 allFailed 判定）。
@@ -129,6 +135,12 @@ where csrq=(select csrq from t_xssj_bzks
     DzjSession s,
     DzjPeerDimension dimension, {
     int? limit,
+  }) async => (await fetchPeerPage(s, dimension, limit: limit))?.peers;
+
+  Future<DzjPeerPage?> fetchPeerPage(
+    DzjSession s,
+    DzjPeerDimension dimension, {
+    int? limit,
   }) => dzjGuard(() async {
     final size = limit ?? dimension.limit;
     final data = await dzjPostComponent(dio, '/api/app/component/data/search', {
@@ -141,7 +153,10 @@ where csrq=(select csrq from t_xssj_bzks
       'componentId': dimension.source.componentId,
       'index': dimension.slot,
     }, s);
-    return dzjPeersOf(data, size);
+    final peers = dzjPeersOf(data, size);
+    if (peers == null) return null;
+    final total = dzjTotalOf(data, -1);
+    return DzjPeerPage(dimension, peers, total < 0 ? null : total);
   });
 
   /// 某个维度（可带服务端过滤）的**行数**：`data/search` + `pageSize: 1`，只读 `total`。

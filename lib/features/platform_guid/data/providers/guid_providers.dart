@@ -16,9 +16,11 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive/hive.dart';
 
+import 'package:smarter_jxufe/features/platform_guid/data/platform_guid_store.dart';
+
 /// 平台标识存储 box（key `guid`）。
 final platformGuidBoxProvider = FutureProvider<Box<String>>(
-  (ref) => Hive.openBox<String>('wxPlatform'),
+  (ref) => openPlatformGuidBox(),
 );
 
 /// 已配置的平台 GUID；**未配置（缺失 / 空白）一律为 null**。
@@ -28,9 +30,7 @@ final platformGuidBoxProvider = FutureProvider<Box<String>>(
 /// 「已配置」，是个只在用户把输入框清空时才现形的坑。
 final platformGuidProvider = FutureProvider<String?>((ref) async {
   final box = await ref.watch(platformGuidBoxProvider.future);
-  final raw = box.get('guid');
-  final guid = raw?.trim();
-  return (guid == null || guid.isEmpty) ? null : guid;
+  return readPlatformGuid(box);
 });
 
 /// 保存 / 清除平台标识的**唯一写入动作**（各页面都调它，别再去直接 `box.put`）。
@@ -45,12 +45,7 @@ final platformGuidProvider = FutureProvider<String?>((ref) async {
 /// 就是瞎的。钩子本身由组装根（`main.dart`）接到 `HomeWidgetSync.pushAuthSnapshot`
 /// 上 —— 与本目录无关，免得 platform_guid 反向依赖 home_widget。
 Future<void> savePlatformGuid(Box<String> box, String? guid) async {
-  final value = guid?.trim() ?? '';
-  if (value.isEmpty) {
-    await box.delete('guid');
-  } else {
-    await box.put('guid', value);
-  }
+  await writePlatformGuid(box, guid);
   platformGuidMirrorHook?.call();
 }
 

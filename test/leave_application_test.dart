@@ -762,9 +762,9 @@ void main() {
       // 导出两个形态：PDF 原件与图片 PNG，图片走同一份 PDF 渲染。
       expect(proof, contains("Key('leaveProofExportPdf')"));
       expect(proof, contains("Key('leaveProofExportImage')"));
-      expect(proof, contains('renderProofPdfToPng('));
-      expect(proof, contains("'image/png'"));
-      expect(proof, contains('application/pdf'));
+      expect(proof, contains('AppKernel.instance.buildLeaveProofExport('));
+      expect(proof, contains('LeaveProofFormat.png'));
+      expect(proof, contains('LeaveProofFormat.pdf'));
       // 自制证明的痕迹必须消失：不再截图、不再拼证明卡。
       expect(proof, isNot(contains('RepaintBoundary(')));
       expect(proof, isNot(contains('ui.ImageByteFormat.png')));

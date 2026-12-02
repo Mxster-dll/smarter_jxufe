@@ -19,7 +19,7 @@ enum LibspSyncStatus { idle, running, ok, failed }
 /// 同步控制器。
 class LibspSyncController extends ChangeNotifier {
   LibspSyncController({
-    required Future<LibspSyncService> Function() service,
+    required Future<LibspSyncService> Function(String account) service,
     required LibspSyncPrefsStore prefs,
     required LibspSyncGate gate,
     required String Function() account,
@@ -32,7 +32,7 @@ class LibspSyncController extends ChangeNotifier {
        _account = account,
        _clock = clock ?? DateTime.now;
 
-  final Future<LibspSyncService> Function() _service;
+  final Future<LibspSyncService> Function(String account) _service;
   final LibspSyncPrefsStore _prefs;
   final LibspSyncGate _gate;
   final String Function() _account;
@@ -52,6 +52,7 @@ class LibspSyncController extends ChangeNotifier {
   LibspDirtyWatcher? dirtyWatcher;
 
   Timer? _debounceTimer;
+  bool _uploadPending = false;
 
   LibspSyncStatus _status = LibspSyncStatus.idle;
   String? _message;
@@ -62,7 +63,7 @@ class LibspSyncController extends ChangeNotifier {
   /// 最近一次同步的结果文案（成功/失败都有）。
   String? get message => _message;
 
-  bool get busy => _status == LibspSyncStatus.running;
+  bool get busy => _status == LibspSyncStatus.running || _uploadPending;
 
   /// 本机有改动尚未上传（防抖窗口内）。
   bool get dirty => _dirty;
@@ -90,51 +91,58 @@ class LibspSyncController extends ChangeNotifier {
 
   /// 同步（[auto] = 自动触发：未开启 / 闸门未过则直接返回）。
   Future<void> syncNow({bool auto = false}) async {
-    if (_status == LibspSyncStatus.running) return;
-    if (auto) {
-      if (!_prefs.enabled) return;
-      if (!_gate.allowsAuto(_prefs.state, _clock())) return;
+    if (busy) return;
+    final account = _account();
+    if (auto && account.isEmpty) return;
+    _uploadPending = true;
+    var showResult = false;
+    Future<LibspSyncService> begin(String selected) {
+      _status = LibspSyncStatus.running;
+      _message = null;
+      notifyListeners();
+      return _service(selected);
     }
-    _status = LibspSyncStatus.running;
-    _message = null;
-    notifyListeners();
-
     try {
-      final service = await _service();
-      final outcome = await service.upload(
-        account: _account(),
-        nowMs: _clock().millisecondsSinceEpoch,
-      );
+      final storage = await _prefs.storage;
+      final outcome = auto
+          ? (await storage.uploadAutomatically(
+              service: begin,
+              account: () async => account,
+              clock: _clock,
+              uploadGate: _gate,
+            )).outcome
+          : await storage.upload(
+              service: () => begin(account),
+              account: account,
+              clock: _clock,
+              uploadGate: _gate,
+            );
+      if (outcome == null) return;
+      showResult = true;
       if (outcome.ok) {
-        await _prefs.update(
-          _gate.afterUpload(
-            _prefs.state,
-            _clock(),
-            cloudGeneratedAt: _clock().millisecondsSinceEpoch,
-          ),
-        );
         _dirty = false;
         _status = LibspSyncStatus.ok;
         _message = outcome.up?.error == null
             ? outcome.summary
             : '${outcome.summary}（${outcome.up!.error}）';
       } else {
-        await _prefs.markError(outcome.message);
         _status = LibspSyncStatus.failed;
         _message = outcome.message ?? '同步失败';
       }
     } catch (e) {
-      await _prefs.markError('$e');
+      showResult = true;
       _status = LibspSyncStatus.failed;
       _message = '同步失败：$e';
+    } finally {
+      _uploadPending = false;
+      if (showResult) notifyListeners();
     }
-    notifyListeners();
   }
 
   /// 只读预览云端最新一版（**不改本机任何东西**）。
   Future<LibspCloudSummary?> preview() async {
     try {
-      final service = await _service();
+      final service = await _service(_account());
       return await service.latestSummary();
     } catch (e) {
       _message = '读取云端失败：$e';
@@ -144,40 +152,32 @@ class LibspSyncController extends ChangeNotifier {
   }
 
   /// 从云端恢复：**先留档本机现状**，留档失败就不动本机（Q6）。
-  Future<bool> restoreFromCloud() async {
-    if (_status == LibspSyncStatus.running) return false;
+  Future<bool> restoreFromCloud({required String expectedSnapshotId}) async {
+    if (busy) return false;
     _status = LibspSyncStatus.running;
     notifyListeners();
     try {
-      final service = await _service();
-      final snapshot = await service.latestSnapshot();
-      if (snapshot == null) {
-        _status = LibspSyncStatus.failed;
-        _message = '云端没有完整的快照可恢复';
-        notifyListeners();
-        return false;
-      }
-      final archived = await service.backupBeforeRestore(
-        account: _account(),
-        nowMs: _clock().millisecondsSinceEpoch,
-      );
-      if (!archived) {
-        _status = LibspSyncStatus.failed;
-        _message = '恢复前留档失败，已中止（本机数据未被改动）';
-        notifyListeners();
-        return false;
-      }
-      // 恢复本身要写这些 box → 期间暂停「有改动」监听，否则自己写的事件
-      // 会在 60s 后触发一次毫无意义的回传。
-      Future<void> apply() => service.restore(
-        snapshot,
-        nowMs: _clock().millisecondsSinceEpoch,
-      );
+      final account = _account();
+      final service = await _service(account);
       final watcher = dirtyWatcher;
-      if (watcher != null) {
-        await watcher.pauseWhile(apply);
-      } else {
-        await apply();
+      final result = await service.restoreLatest(
+        account: account,
+        expectedSnapshotId: expectedSnapshotId,
+        clock: _clock,
+        // 暂停本机监听，避免恢复时的自写触发回传。
+        aroundApply: watcher == null ? null : (apply) => watcher.pauseWhile(apply),
+      );
+      final failure = switch (result.blocked) {
+        LibspRestoreBlock.noSnapshot => '云端没有完整的快照可恢复',
+        LibspRestoreBlock.snapshotChanged => '云端快照已变化，请重新预览后再恢复',
+        LibspRestoreBlock.backupFailed => '恢复前留档失败，已中止（本机数据未被改动）',
+        null => null,
+      };
+      if (failure != null) {
+        _status = LibspSyncStatus.failed;
+        _message = failure;
+        notifyListeners();
+        return false;
       }
       _dirty = false;
       _status = LibspSyncStatus.ok;
@@ -206,20 +206,13 @@ class LibspSyncController extends ChangeNotifier {
 
   /// 清除云端数据（按结构全删 + 对账）。
   Future<LibspClearResult?> clearCloud() async {
-    if (_status == LibspSyncStatus.running) return null;
+    if (busy) return null;
     _status = LibspSyncStatus.running;
     notifyListeners();
     try {
-      final service = await _service();
-      final result = await service.clearCloud();
-      await _prefs.update(
-        _prefs.state.copyWith(
-          lastCloudGeneratedAt: null,
-          lastUploadedAt: null,
-          dailyCount: 0,
-        ),
-      );
-      _dirty = false;
+      final service = await _service(_account());
+      final result = await (await _prefs.storage).clearCloud(service);
+      if (result.clean) _dirty = false;
       _status = result.clean
           ? LibspSyncStatus.ok
           : LibspSyncStatus.failed;

@@ -409,6 +409,34 @@ class ZcManual {
     );
   }
 
+  /// Apply an explicit partial update; omitted fields keep their saved values.
+  /// Unlike the legacy storage decoder, invalid input must not silently default.
+  ZcManual applyPatch(Map<String, Object?> updates) {
+    if (updates.isEmpty) throw const FormatException('至少提供一个综测手动字段。');
+    final merged = toJson();
+    for (final MapEntry(:key, :value) in updates.entries) {
+      bool inRange(num max) => value is num && value.isFinite &&
+          value >= 0 && value <= max;
+      final valid = switch (key) {
+        'weight' => value == null || inRange(100),
+        'volunteerHours' => value == null || inRange(500),
+        'deyuPingyi' || 'meiyuPingyi' || 'laoyuPingyi' => inRange(20),
+        'tScore' => inRange(100),
+        'kouCf' => value is int && inRange(3),
+        'kouQk' || 'kouHd' || 'kouZhiyu' || 'tKou1' || 'tKou2' ||
+        'mKou1' || 'mKou2' || 'mKou3' || 'lKou1' => value is int && inRange(99),
+        'rankD' || 'rankZ' || 'rankT' || 'rankM' || 'rankL' =>
+          value is String && ZcRank.values.asNameMap().containsKey(value),
+        'weights' => value is Map && value.length == 5 &&
+            ZcWeights.tryFromJson(value) != null,
+        _ => merged[key] is bool && value is bool,
+      };
+      if (!valid) throw FormatException('无效的综测手动字段或取值：$key');
+      merged[key] = value;
+    }
+    return ZcManual.fromJson(merged);
+  }
+
   ZcManual copyWith({
     double? deyuPingyi,
     int? kouQk,

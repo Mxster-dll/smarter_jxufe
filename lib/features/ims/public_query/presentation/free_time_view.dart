@@ -28,6 +28,9 @@ class FreeTimeView extends StatelessWidget {
   /// 当前教学周（1 起）。
   final int week;
 
+  /// 所选对象的课表已取齐；否则只展示已知占用，不能把空白算作空闲。
+  final bool confirmAvailability;
+
   /// 一天最大节次。
   final int maxPeriod;
 
@@ -47,6 +50,7 @@ class FreeTimeView extends StatelessWidget {
     super.key,
     required this.columns,
     required this.week,
+    this.confirmAvailability = true,
     this.maxPeriod = 12,
     this.includeWeekend = false,
     this.minPeriods = 1,
@@ -64,12 +68,15 @@ class FreeTimeView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final grid = buildOccupancyGrid(
-      slots: _slots,
+    final grid = buildOccupancyOwnerGrid(
+      occupied: [
+        for (final (index, column) in columns.indexed)
+          for (final slot in column.slots) (owner: index, slot: slot),
+      ],
       week: week,
       maxPeriod: maxPeriod,
     );
-    final windows = rankFreeWindows(
+    final windows = !confirmAvailability ? const <FreeWindow>[] : rankFreeWindows(
       findFreeWindows(
         slots: _slots,
         week: week,
@@ -78,7 +85,6 @@ class FreeTimeView extends StatelessWidget {
         minPeriods: minPeriods,
       ),
     );
-    final ownersByCell = _ownersByCell();
     final longest = windows.isEmpty ? 0 : windows.first.periods;
 
     return Column(
@@ -89,41 +95,29 @@ class FreeTimeView extends StatelessWidget {
           week: week,
           windowCount: windows.length,
           longest: longest,
+          confirmAvailability: confirmAvailability,
         ),
         const SizedBox(height: 12),
         _GridCard(
           grid: grid,
-          ownersByCell: ownersByCell,
+          ownerNames: [for (final column in columns) column.owner],
           weekdays: _weekdays.toList()..sort(),
           maxPeriod: maxPeriod,
           periodStarts: periodStarts,
           onTapWindow: onTapWindow,
+          confirmAvailability: confirmAvailability,
         ),
-        const SizedBox(height: 12),
-        _WindowList(
-          windows: windows,
-          maxPeriod: maxPeriod,
-          periodStarts: periodStarts,
-          onTapWindow: onTapWindow,
-        ),
+        if (confirmAvailability) ...[
+          const SizedBox(height: 12),
+          _WindowList(
+            windows: windows,
+            maxPeriod: maxPeriod,
+            periodStarts: periodStarts,
+            onTapWindow: onTapWindow,
+          ),
+        ],
       ],
     );
-  }
-
-  Map<String, List<String>> _ownersByCell() {
-    final map = <String, List<String>>{};
-    for (final c in columns) {
-      for (final s in c.slots) {
-        if (!s.coversWeek(week)) continue;
-        for (var p = s.startPeriod; p <= s.endPeriod; p++) {
-          if (p < 1 || p > maxPeriod) continue;
-          final key = '${s.weekday}|$p';
-          final list = map.putIfAbsent(key, () => <String>[]);
-          if (!list.contains(c.owner)) list.add(c.owner);
-        }
-      }
-    }
-    return map;
   }
 }
 
@@ -132,18 +126,22 @@ class _Summary extends StatelessWidget {
   final int week;
   final int windowCount;
   final int longest;
+  final bool confirmAvailability;
 
   const _Summary({
     required this.ownerCount,
     required this.week,
     required this.windowCount,
     required this.longest,
+    required this.confirmAvailability,
   });
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final text = windowCount == 0
+    final text = !confirmAvailability
+        ? '第 $week 周仅显示已知占用，无法确认共同空闲'
+        : windowCount == 0
         ? '$ownerCount 个对照对象在第 $week 周没有共同空档'
         : '$ownerCount 个对照对象 · 第 $week 周 · $windowCount 段共同空闲（最长 $longest 节）';
     return AppCard(
@@ -154,9 +152,11 @@ class _Summary extends StatelessWidget {
         child: Row(
           children: [
             Icon(
-              windowCount == 0 ? Icons.search_off : Icons.event_available,
+              !confirmAvailability ? Icons.info_outline
+                  : windowCount == 0 ? Icons.search_off : Icons.event_available,
               size: 22,
-              color: windowCount == 0 ? scheme.error : AppColors.success(context),
+              color: !confirmAvailability ? scheme.onSurfaceVariant
+                  : windowCount == 0 ? scheme.error : AppColors.success(context),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -175,20 +175,22 @@ class _Summary extends StatelessWidget {
 }
 
 class _GridCard extends StatelessWidget {
-  final List<List<int>> grid;
-  final Map<String, List<String>> ownersByCell;
+  final List<List<Set<int>>> grid;
+  final List<String> ownerNames;
   final List<int> weekdays;
   final int maxPeriod;
   final Map<int, String> periodStarts;
   final ValueChanged<FreeWindow>? onTapWindow;
+  final bool confirmAvailability;
 
   const _GridCard({
     required this.grid,
-    required this.ownersByCell,
+    required this.ownerNames,
     required this.weekdays,
     required this.maxPeriod,
     required this.periodStarts,
     required this.onTapWindow,
+    required this.confirmAvailability,
   });
 
   static const _dayNames = ['一', '二', '三', '四', '五', '六', '日'];
@@ -210,7 +212,7 @@ class _GridCard extends StatelessWidget {
               context,
               text: '第 $maxPeriod 节占用一览',
               accent: fp(context).cardAccent,
-              trailing: const _Legend(),
+              trailing: _Legend(confirmAvailability: confirmAvailability),
             ),
             const SizedBox(height: 8),
             Row(
@@ -263,9 +265,9 @@ class _GridCard extends StatelessWidget {
 
   Widget _cell(BuildContext context, int day, int period) {
     final scheme = Theme.of(context).colorScheme;
-    final count = grid[day][period];
-    final owners = ownersByCell['$day|$period'] ?? const <String>[];
-    final free = count == 0;
+    final owners = grid[day][period];
+    final count = owners.length;
+    final free = count == 0 && confirmAvailability;
 
     final cell = Container(
       alignment: Alignment.center,
@@ -283,7 +285,7 @@ class _GridCard extends StatelessWidget {
         ),
       ),
       child: Text(
-        free ? '' : '$count',
+        count == 0 ? '' : '$count',
         style: Theme.of(context).textTheme.labelSmall?.copyWith(
           color: free ? AppColors.success(context) : scheme.primary,
           fontWeight: free ? null : FontWeight.w600,
@@ -294,7 +296,7 @@ class _GridCard extends StatelessWidget {
     return Tooltip(
       message: free
           ? '周${_dayNames[day - 1]}第 $period 节：全部空闲'
-          : '周${_dayNames[day - 1]}第 $period 节：${owners.join('、')}',
+          : '周${_dayNames[day - 1]}第 $period 节：${count == 0 ? '占用未知' : owners.map((index) => ownerNames[index]).join('、')}',
       waitDuration: const Duration(milliseconds: 400),
       child: onTapWindow == null || !free
           ? cell
@@ -314,7 +316,9 @@ class _GridCard extends StatelessWidget {
 }
 
 class _Legend extends StatelessWidget {
-  const _Legend();
+  const _Legend({required this.confirmAvailability});
+
+  final bool confirmAvailability;
 
   @override
   Widget build(BuildContext context) {
@@ -338,7 +342,7 @@ class _Legend extends StatelessWidget {
 
     return Row(
       children: [
-        dot(AppColors.successFill(context), '全空'),
+        if (confirmAvailability) dot(AppColors.successFill(context), '全空'),
         const SizedBox(width: 8),
         dot(scheme.primary.withValues(alpha: 0.16), '有课（数字=几个对象有课）'),
       ],

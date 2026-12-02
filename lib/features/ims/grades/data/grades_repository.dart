@@ -75,6 +75,16 @@ class GradesRepository {
     }
   }
 
+  /// 读取最适合当前请求的已有成绩副本；不联网。
+  ({GradesResult result, String key, bool exactMatch})? getBestCachedGrades(
+    GradesQueryParams params, {
+    bool exact = false,
+  }) => _localDataSource.getBestCachedGrades(params, exact: exact);
+
+  /// 精确读取同一组查询参数的成绩，不用其他学期的副本代替。
+  GradesResult? getCachedGrades(GradesQueryParams params) =>
+      _localDataSource.getCachedGrades(params);
+
   /// 清除所有成绩缓存。
   Future<void> clearCache() => _localDataSource.clearAll();
 

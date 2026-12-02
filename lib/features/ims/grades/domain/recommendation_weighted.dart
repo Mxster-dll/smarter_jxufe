@@ -75,6 +75,35 @@ class RecommendationWeighted {
   bool get hasData => totalCount > 0;
 }
 
+/// A missing plan must not turn an all-non-core fallback into a published score.
+class RecommendationWeightedResult {
+  final RecommendationWeighted weighted;
+  final bool importanceAvailable;
+
+  int get courseCount => weighted.totalCount;
+
+  const RecommendationWeightedResult({
+    required this.weighted,
+    required this.importanceAvailable,
+  });
+
+  static const unavailable = RecommendationWeightedResult(
+    weighted: RecommendationWeighted.zero,
+    importanceAvailable: false,
+  );
+}
+
+RecommendationWeightedResult recommendationWeightedResultOf({
+  required Iterable<RecommendationCourse> courses,
+  required Map<String, CourseImportance>? importance,
+}) => RecommendationWeightedResult(
+  weighted: recommendationWeightedOf(
+    courses: courses,
+    importance: importance ?? const {},
+  ),
+  importanceAvailable: importance != null && importance.isNotEmpty,
+);
+
 /// 主干/非主干权重（办法：推免加权 = 主干×0.7 + 非主干×0.3）。
 const double kRecommendationCoreWeight = 0.7;
 const double kRecommendationNonCoreWeight = 0.3;
@@ -93,8 +122,9 @@ RecommendationWeighted recommendationWeightedOf({
   for (final c in courses) {
     if (excluded.contains(c.courseName)) continue;
     final credit = c.credits;
-    if (credit <= 0) continue;
+    if (!credit.isFinite || credit <= 0) continue;
     final score = c.score;
+    if (!score.isFinite) continue;
     if (importance[c.courseCode] == CourseImportance.core) {
       coreCredit += credit;
       coreScoreCredit += score * credit;

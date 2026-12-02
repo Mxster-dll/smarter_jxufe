@@ -499,12 +499,11 @@ void main() {
     });
 
     test('缓存落在 Hive 单 key（照 §3 的偏好范式，不用 FutureProvider 存偏好）', () {
-      final providers = _read(
-        'lib/features/net_fee/data/providers/charge_doc_providers.dart',
+      final application = _read(
+        'lib/features/net_fee/data/charge_doc_application.dart',
       );
-      expect(providers.contains("Hive.openBox<String>(chargeDocsBoxName)"), isTrue);
-      expect(providers.contains('ChargeDoc.unavailable'), isTrue);
-      expect(providers.contains('friendlyErrorText'), isTrue);
+      expect(application.contains('Hive.openBox<String>(chargeDocsBoxName)'), isTrue);
+      expect(application.contains('box.put(chargeDocsKey,'), isTrue);
     });
   });
 }

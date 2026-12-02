@@ -9,6 +9,7 @@ import '../../../design/app_segmented_control.dart';
 import '../../../design/feature_palette.dart';
 import '../domain/ge_chaoxing_sync.dart';
 import '../domain/ge_models.dart';
+import '../domain/ge_part_presets.dart';
 import 'ge_common.dart';
 
 const _uuid = Uuid();
@@ -273,100 +274,6 @@ class GePartOutcome {
   const GePartOutcome.deleted(GePart part) : this(part, deleted: true);
 }
 
-/// 新建分项时的「类型」预设：点一下把名称 / 计分方式 / 数值一次填好（仍可手改）。
-///
-/// 用户口径（2026-09-26）：「不默认显示『作业』了，而是重新设计添加平时分项的浮窗，
-/// 并在这里添加一个作业项」→ 「作业」不再是课程里预置的卡片，而是**这个浮窗里的一个类型**；
-/// 选中它 = 名称「作业」+ 直接分数（满分 100）+ 打开学习通自动同步，于是
-/// `geHomeworkPartOf` 认得出它，进课程详情时自动同步学习通已批作业均分。
-class GePartPreset {
-  /// 芯片文字（同时也是「当前选中类型」的标识）。
-  final String label;
-
-  /// 分项名称。
-  final String name;
-
-  final GePartMode mode;
-
-  /// 目标值：直接分数 = 该项满分；计数 = 目标 / 总事件数。
-  final int target;
-
-  /// 计数起点：负计数从总次数起（还没扣过），正计数从 0 起。
-  final int current;
-
-  /// 分值上限（该项在平时满分里的份额）。
-  final double cap;
-
-  final String note;
-
-  /// 是否接学习通作业成绩自动同步（只有「作业」预设为 true）。
-  final bool chaoxing;
-
-  const GePartPreset({
-    required this.label,
-    required this.name,
-    required this.mode,
-    required this.target,
-    required this.current,
-    required this.cap,
-    this.note = '',
-    this.chaoxing = false,
-  });
-}
-
-/// 常见平时成绩类型（顺序 = 芯片顺序；最后一项是「自定义」兜底）。
-const List<GePartPreset> gePartPresets = [
-  GePartPreset(
-    label: '作业',
-    name: '作业',
-    mode: GePartMode.score,
-    target: 100,
-    current: 0,
-    cap: 10,
-    chaoxing: true,
-  ),
-  GePartPreset(
-    label: '考勤',
-    name: '考勤',
-    mode: GePartMode.down,
-    target: 16,
-    current: 16,
-    cap: 5,
-  ),
-  GePartPreset(
-    label: '课堂表现',
-    name: '课堂表现',
-    mode: GePartMode.up,
-    target: 10,
-    current: 0,
-    cap: 5,
-  ),
-  GePartPreset(
-    label: '期中测验',
-    name: '期中测验',
-    mode: GePartMode.score,
-    target: 100,
-    current: 0,
-    cap: 20,
-  ),
-  GePartPreset(
-    label: '实验报告',
-    name: '实验报告',
-    mode: GePartMode.score,
-    target: 100,
-    current: 0,
-    cap: 10,
-  ),
-  GePartPreset(
-    label: '自定义',
-    name: '',
-    mode: GePartMode.up,
-    target: 20,
-    current: 0,
-    cap: 5,
-  ),
-];
-
 /// 平时分项编辑弹窗。
 ///
 /// [part] 为 null 时新建（返回新 id）；编辑时保留原 id。
@@ -385,13 +292,13 @@ Future<GePartOutcome?> showGePartDialog(
   var source = part?.source ?? '';
 
   /// 当前选中的类型芯片（null = 还没点过预设）。
-  String? presetLabel;
+  String? presetId;
 
   final nameCtrl = TextEditingController(text: part?.name ?? '');
   final noteCtrl = TextEditingController(text: part?.note ?? '');
   final targetCtrl = TextEditingController(text: '$target');
   final currentCtrl = TextEditingController(
-    text: '${part?.current ?? (mode == GePartMode.down ? target : 0)}',
+    text: '${part?.current ?? gePartInitialCount(mode, target)}',
   );
   final scoreCtrl = TextEditingController(
     text: geFmt(part?.score ?? 0, decimals: 2),
@@ -431,7 +338,7 @@ Future<GePartOutcome?> showGePartDialog(
       return;
     }
     // 计数模式：换方向后计数语义翻转，给出新方向下最自然的起点。
-    current = m == GePartMode.down ? target : 0;
+    current = gePartInitialCount(m, target);
     currentCtrl.text = '$current';
     targetCtrl.text = '$target';
   }
@@ -440,7 +347,7 @@ Future<GePartOutcome?> showGePartDialog(
   ///
   /// 「自定义」预设的 name 为空 → 名称框留空、光标聚焦等用户自己填。
   void applyPreset(GePartPreset p) {
-    presetLabel = p.label;
+    presetId = p.id;
     nameCtrl.text = p.name;
     mode = p.mode;
     target = p.target;
@@ -451,8 +358,8 @@ Future<GePartOutcome?> showGePartDialog(
     scoreCtrl.text = geFmt(scoreValue, decimals: 2);
     cap = p.cap;
     capCtrl.text = geFmt(cap, decimals: 2);
-    noteCtrl.text = p.note;
-    source = p.chaoxing ? gePartSourceChaoxing : '';
+    noteCtrl.clear();
+    source = p.source;
     nameError = null;
     targetError = null;
     scoreError = null;
@@ -493,20 +400,20 @@ Future<GePartOutcome?> showGePartDialog(
                       segments: [
                         for (final p in gePartPresets)
                           ButtonSegment<String>(
-                            value: p.label,
+                            value: p.id,
                             label: Text(p.label),
                           ),
                       ],
                       selected: {
-                        if (presetLabel != null) presetLabel!,
+                        if (presetId != null) presetId!,
                       },
                       onSelectionChanged: (selection) {
-                        final label = selection.isEmpty
-                            ? presetLabel
+                        final id = selection.isEmpty
+                            ? presetId
                             : selection.single;
-                        if (label == null) return;
+                        if (id == null) return;
                         final preset = gePartPresets.firstWhere(
-                          (p) => p.label == label,
+                          (p) => p.id == id,
                         );
                         setState(() => applyPreset(preset));
                       },

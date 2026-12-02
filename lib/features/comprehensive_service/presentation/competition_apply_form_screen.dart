@@ -4,11 +4,11 @@
 /// - 比赛信息（必填）→ `find_game.do` 选择器 → `gameId`；
 /// - 类型（必填）= 个人 / 团队 → `type` = 0 / 1；
 /// - 获得奖项（必填）→ 选定比赛后按 `getCredit.do` 拉取，值为 `【赛别】奖项名` → `remark`；
-/// - 团队成员（团队必填，≥2 人且含本人）→ `team` = 学号分号相连；
+/// - 团队成员（团队必填，≥2 人且含本人）→ `team` = 内部成员 ID 分号相连；
 /// - 证书图片（必填，jpg/png，单张 ≤3MB）→ 逐张上传拿附件 id → `enclosure` 逗号相连。
 ///
 /// ⚠ **必须前端校验**：官网 `add.do` 不做服务端校验，字段为空也返回「申请成功」而记录
-/// 不落库（实测），所以这里比照官网 `checkSubmit` 逐项拦。
+/// 不落库（实测），由 GUI/CLI 共用的仓库校验并回读结果。
 library;
 
 import 'package:flutter/material.dart';
@@ -24,17 +24,7 @@ import 'package:smarter_jxufe/features/comprehensive_service/data/providers/comp
 import 'package:smarter_jxufe/features/comprehensive_service/data/ssp_exception.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/presentation/competition_pickers.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/presentation/competition_widgets.dart';
-import 'package:smarter_jxufe/features/ims/student_info/data/providers/student_info_repository_provider.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
-
-/// 单张证书上限（官网 `maxFileSize: 3072` KB）。
-const int competitionMaxAttachmentBytes = 3072 * 1024;
-
-/// 一次最多上传张数（官网 `maxFileCount: 10`）。
-const int competitionMaxAttachments = 10;
-
-/// 团队申请最少成员数（官网 `checkSubmit`：不能少于两个人）。
-const int competitionMinTeamMembers = 2;
 
 class CompetitionApplyFormScreen extends ConsumerStatefulWidget {
   const CompetitionApplyFormScreen({super.key});
@@ -48,7 +38,7 @@ class _CompetitionApplyFormScreenState
     extends ConsumerState<CompetitionApplyFormScreen> {
   CompetitionGame? _game;
   CompetitionType _type = CompetitionType.individual;
-  String? _awardRemark;
+  String? _awardName;
   final _members = <CompetitionStudent>[];
   final _images = <CompetitionAttachment>[];
   bool _busy = false;
@@ -61,29 +51,9 @@ class _CompetitionApplyFormScreenState
     try {
       final account = ref.read(currentAccountProvider);
       if (account.isEmpty) throw SspApiException('请先登录后再申请');
-      final infoRepository = await ref.read(
-        studentInfoRepositoryProvider.future,
-      );
-      final info = infoRepository.getCachedStudentInfo().fold(
-        (_) => null,
-        (value) => value,
-      );
-      final serialNo = info?.serialNo ?? '';
-      if (serialNo.isEmpty) throw SspApiException('读不到学籍学号，请手动搜索添加');
       final repository = await ref.read(competitionRepositoryProvider.future);
-      final page = await repository.fetchStudents(account, studentId: serialNo);
-      CompetitionStudent? me;
-      for (final student in page.items) {
-        if (student.studentId == serialNo) {
-          me = student;
-          break;
-        }
-      }
-      if (me == null) {
-        throw SspApiException('成员列表里没搜到 $serialNo，请手动搜索添加');
-      }
-      if (!mounted) return;
-      final found = me;
+      final found = await repository.fetchApplicant(account);
+      if (!mounted || ref.read(currentAccountProvider) != account) return;
       setState(() {
         if (_members.every((m) => m.rowId != found.rowId)) {
           _members.add(found);
@@ -103,7 +73,7 @@ class _CompetitionApplyFormScreenState
     setState(() {
       _game = game;
       // 换比赛必须重选奖项：奖项随比赛变化。
-      _awardRemark = null;
+      _awardName = null;
     });
   }
 
@@ -163,8 +133,8 @@ class _CompetitionApplyFormScreenState
       showCompetitionMessage(context, '请选择比赛');
       return;
     }
-    final remark = _awardRemark;
-    if (remark == null || remark.isEmpty) {
+    final awardName = _awardName;
+    if (awardName == null || awardName.isEmpty) {
       showCompetitionMessage(context, '请选择获得奖项');
       return;
     }
@@ -182,28 +152,37 @@ class _CompetitionApplyFormScreenState
     }
 
     setState(() => _busy = true);
+    final account = ref.read(currentAccountProvider);
+    final type = _type;
+    final memberStudentIds = type == CompetitionType.team
+        ? [for (final member in _members) member.studentId]
+        : <String>[];
+    final attachments = List<CompetitionAttachment>.of(_images);
     try {
-      final account = ref.read(currentAccountProvider);
       if (account.isEmpty) throw SspApiException('请先登录后再申请');
       final repository = await ref.read(competitionRepositoryProvider.future);
-      final attachmentIds = <int>[];
-      for (final image in _images) {
-        attachmentIds.add(await repository.uploadAttachment(account, image));
-      }
-      final message = await repository.submitApply(
+      await repository.submitApplyChecked(
         account,
-        gameId: game.id,
-        remark: remark,
-        type: _type,
-        // ⚠ 官网 team 字段存的是成员**内部 id**（radio value），不是学号。
-        memberIds: [for (final m in _members) m.teamValue],
-        attachmentIds: attachmentIds,
+        game: game,
+        awardName: awardName,
+        type: type,
+        memberStudentIds: memberStudentIds,
+        attachments: attachments,
+        beforeSend: () {
+          if (!mounted || ref.read(currentAccountProvider) != account) {
+            throw const CompetitionApplyPreflightException('账号或页面已切换，停止发送申请。');
+          }
+        },
       );
-      if (!mounted) return;
-      showCompetitionMessage(context, message);
+      if (!mounted || ref.read(currentAccountProvider) != account) return;
+      showCompetitionMessage(context, '已在本人申请列表确认提交成功');
+      Navigator.of(context).pop(true);
+    } on CompetitionApplyOutcomeUnknownException catch (error) {
+      if (!mounted || ref.read(currentAccountProvider) != account) return;
+      showCompetitionMessage(context, error.message);
       Navigator.of(context).pop(true);
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || ref.read(currentAccountProvider) != account) return;
       showCompetitionMessage(context, '提交失败：$error');
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -437,9 +416,9 @@ class _CompetitionApplyFormScreenState
           }
           final options = <String, String>{
             for (final award in awards)
-              award.remarkFor(game): competitionAwardLabel(award, game),
+              award.name: competitionAwardLabel(award, game),
           };
-          final value = options.containsKey(_awardRemark) ? _awardRemark : null;
+          final value = options.containsKey(_awardName) ? _awardName : null;
           return DropdownButtonFormField<String>(
             initialValue: value,
             isExpanded: true,
@@ -460,7 +439,7 @@ class _CompetitionApplyFormScreenState
             ],
             onChanged: _busy
                 ? null
-                : (picked) => setState(() => _awardRemark = picked),
+                : (picked) => setState(() => _awardName = picked),
           );
         },
       ),

@@ -16,10 +16,11 @@ import 'package:flutter/material.dart';
 
 import 'app_card.dart';
 
-/// 节标题（3px 竖条 + 13.5 w600）。
+/// 节标题（3px 竖条 + 13.5 w600），可选同色的前置 [icon]。
 Widget appSectionTitle(
   BuildContext context, {
   required String text,
+  IconData? icon,
   Widget? trailing,
   Color? accent,
 }) {
@@ -35,6 +36,10 @@ Widget appSectionTitle(
         ),
       ),
       const SizedBox(width: 7),
+      if (icon != null) ...[
+        Icon(icon, size: 15, color: a),
+        const SizedBox(width: 6),
+      ],
       Text(
         text,
         style: const TextStyle(

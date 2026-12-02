@@ -1,4 +1,21 @@
+import 'dart:convert';
+
 import 'package:smarter_jxufe/features/ims/graduation_requirements/domain/general_education_catalog.dart';
+
+const generalEducationCatalogPath = 'general_education/ge_catalog.json';
+
+Future<GeneralEducationCatalog> loadGeneralEducationCatalog(
+  Future<String> Function() read, {
+  GeneralEducationCatalogParser parser = const GeneralEducationCatalogParser(),
+}) async {
+  try {
+    final decoded = jsonDecode(await read());
+    if (decoded is Map<String, dynamic>) return parser.parse(decoded);
+  } catch (_) {
+    // 缺失或损坏的随包资产不应挡住其他学分分项。
+  }
+  return GeneralEducationCatalog.empty;
+}
 
 /// 解析 `assets/general_education/ge_catalog.json`（由 `tool/make_ge_catalog.py` 生成）。
 ///

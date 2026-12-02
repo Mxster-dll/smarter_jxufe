@@ -5,6 +5,7 @@ import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/design/breakpoints.dart';
 import 'package:smarter_jxufe/design/fluent/fluent.dart';
+import 'package:smarter_jxufe/features/campus_address/data/campus_map_assets.dart';
 import 'package:smarter_jxufe/features/campus_address/data/campus_map_prefs.dart';
 import 'package:smarter_jxufe/features/campus_address/data/my_campus_prefs.dart';
 import 'package:smarter_jxufe/features/campus_address/data/providers/campus_map_providers.dart';
@@ -90,7 +91,7 @@ class _CampusVectorMapPaneState extends ConsumerState<CampusVectorMapPane> {
   Widget build(BuildContext context) {
     final mine = ref.watch(myCampusStoreProvider).campus;
     // 默认落在「我的校区」；没设置过就用第一个（蛟桥园）。
-    final selected = _selected ?? mine ?? campusVectorEntries.first.campus;
+    final selected = _selected ?? defaultVectorMapCampus(mine);
     final store = ref.watch(campusMapStoreProvider);
     final kind = resolveCampusMapStyle(
       manual: store.style,

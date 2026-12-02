@@ -6,7 +6,7 @@ import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 毕业学分要求 Repository Provider —— **装配已上收到内核**（2026-11-04）。
 ///
-/// 装配口径见 `AppKernel.graduationRepository()`（IMS 会话的 Dio + HTML 解析）。
+/// 装配口径见 `AppKernel.graduationRepository()`（IMS 会话、HTML 解析及账号级快照）。
 /// CLI 侧同名数据走同一个内核方法，两边装配只有一处。
 final graduationRequirementsRepositoryProvider =
     FutureProvider<GraduationRequirementsRepository>((ref) {

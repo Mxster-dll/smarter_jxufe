@@ -19,6 +19,7 @@ import 'package:smarter_jxufe/features/alerts/domain/tice_alert.dart';
 import 'package:smarter_jxufe/features/auth/data/datasources/auth_remote_datasource.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/datasource/ssp_auth_remote_datasource.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/datasource/volunteer_hours_remote_datasource.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/data/ssp_dio.dart';
 import 'package:smarter_jxufe/features/home_widget/data/home_widget_bridge.dart';
 import 'package:smarter_jxufe/features/home_widget/data/home_widget_exception.dart';
 import 'package:smarter_jxufe/features/home_widget/domain/home_widget_snapshot.dart';
@@ -634,24 +635,9 @@ Dio _casDio() => createAppDio(
   userAgent: const DeviceProfileRepository().userAgent,
 );
 
-/// 综合管理平台（ssp）侧 Dio：只给「志愿时长」预警用。
-///
-/// ⚠ 与 App 侧 `sspDioProvider` **参数逐条相同**（同一个 base、同样的接受头、
-/// 不跟随重定向 —— 换证那两步要靠 `Location` 头）。后台 isolate 用不了 Riverpod，
-/// 所以在这里自己建一份；**别在这里加 Cookie 默认头**（会话由调用方显式传）。
-Dio _sspDio() => createAppDio(
-  baseUrl: 'http://ssp.jxufe.edu.cn',
-  connectTimeout: const Duration(seconds: 15),
-  receiveTimeout: const Duration(seconds: 30),
-  followRedirects: false,
+/// 后台 isolate 有独立客户端，与应用内核共用 SSP 网络配置。
+Dio _sspDio() => createSspDio(
   userAgent: const DeviceProfileRepository().userAgent,
-  headers: {
-    'Accept':
-        'text/html,application/xhtml+xml,application/xml;q=0.9,'
-        'image/avif,image/webp,image/apng,*/*;q=0.8,'
-        'application/signed-exchange;v=b3;q=0.7',
-    'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8,en-GB;q=0.7,en-US;q=0.6',
-  },
 );
 
 /// 读取已有快照：失败时若桌面已有可用数据（state=ok）则保留，

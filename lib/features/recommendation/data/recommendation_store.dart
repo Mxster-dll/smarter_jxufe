@@ -9,66 +9,32 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
-import 'package:smarter_jxufe/core/storage/account_scoped_box.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 import '../domain/recommendation_item.dart';
+import 'recommendation_data.dart';
 
-/// 账号级 box 名基底（真正打开的 box 名由 [openAccountScopedBox] 加后缀）。
-const String recommendationBoxBase = 'recommendationData';
+export 'recommendation_data.dart' show
+    recommendationBoxBase, recommendationItemsKey, recommendationExcludedKey;
 
-/// 单 key：整表 JSON。
-const String recommendationItemsKey = 'items';
-
-/// 单 key：被「忽略」的材料 id 列表（自动带入的条目里，用户不认的那些）。
-///
-/// 自动条目**不落库**（每次都从材料库现算，见 `material_award_bridge.dart`），
-/// 这里只记住「哪几条材料不要再自动计入」，这样用户既不用逐条录入、也能纠正
-/// 自动识别的错判（改材料库则自动条目跟着变）。
-const String recommendationExcludedKey = 'excludedMaterials';
+RecommendationData _data(String? account) =>
+    AppKernel.instance.recommendationData(account ?? '');
 
 /// 读取本账号已登记的加分项。
 Future<List<RecommendationBonusItem>> loadRecommendationItems({
   String? account,
-}) async {
-  try {
-    final box = await openAccountScopedBox(recommendationBoxBase, account);
-    final raw = box.get(recommendationItemsKey);
-    if (raw == null || raw.trim().isEmpty) return const [];
-    final decoded = jsonDecode(raw);
-    if (decoded is! List) return const [];
-    final out = <RecommendationBonusItem>[];
-    for (final entry in decoded) {
-      final item = RecommendationBonusItem.fromJson(entry);
-      if (item != null) out.add(item);
-    }
-    return out;
-  } catch (e) {
-    debugPrint('[recommendation] 读取加分项失败：$e');
-    return const [];
-  }
-}
+}) => _data(account).loadItems();
 
 /// 写回本账号的加分项（尽力而为，不抛）。
 Future<void> saveRecommendationItems({
   String? account,
   required List<RecommendationBonusItem> items,
-}) async {
-  try {
-    final box = await openAccountScopedBox(recommendationBoxBase, account);
-    await box.put(
-      recommendationItemsKey,
-      jsonEncode([for (final i in items) i.toJson()]),
-    );
-  } catch (e) {
-    debugPrint('[recommendation] 保存加分项失败：$e');
-  }
-}
+}) => _data(account).saveItems(items);
 
 /// 推免成绩页的加分项存储（ChangeNotifier：增删改即时反映到界面）。
 class RecommendationStore extends ChangeNotifier {
@@ -101,89 +67,52 @@ class RecommendationStore extends ChangeNotifier {
   }
 
   Future<void> add(RecommendationBonusItem item) async {
-    await ensureLoaded();
-    _items = [..._items, item];
-    notifyListeners();
-    await _persist();
+    await _saveItem(item, replace: false);
   }
 
   Future<void> update(RecommendationBonusItem item) async {
+    await _saveItem(item, replace: true);
+  }
+
+  Future<void> _saveItem(RecommendationBonusItem item, {required bool replace}) async {
     await ensureLoaded();
-    _items = [
-      for (final i in _items)
-        if (i.id == item.id) item else i,
-    ];
-    notifyListeners();
-    await _persist();
+    _items = await _data(account).manualItems.save(item, replace: replace);
+    if (hasListeners) notifyListeners();
   }
 
   Future<void> remove(String id) async {
     await ensureLoaded();
-    _items = [
-      for (final i in _items)
-        if (i.id != id) i,
-    ];
-    notifyListeners();
-    await _persist();
+    _items = (await _data(account).manualItems.remove(id)).values;
+    if (hasListeners) notifyListeners();
   }
-
-  Future<void> _persist() =>
-      saveRecommendationItems(account: account, items: _items);
 
   /// 「忽略」一条材料自动带入的条目（不改材料库本身，只在本页不再自动计入）。
-  Future<void> excludeMaterial(String materialId) async {
-    await ensureLoaded();
-    if (_excludedMaterials.contains(materialId)) return;
-    _excludedMaterials = {..._excludedMaterials, materialId};
-    notifyListeners();
-    await _persistExcluded();
-  }
+  Future<void> excludeMaterial(String materialId) =>
+      _setMaterialExcluded(materialId, excluded: true);
 
   /// 取消忽略（自动条目会重新出现）。
-  Future<void> includeMaterial(String materialId) async {
-    await ensureLoaded();
-    if (!_excludedMaterials.contains(materialId)) return;
-    _excludedMaterials = {
-      for (final id in _excludedMaterials)
-        if (id != materialId) id,
-    };
-    notifyListeners();
-    await _persistExcluded();
-  }
+  Future<void> includeMaterial(String materialId) =>
+      _setMaterialExcluded(materialId, excluded: false);
 
-  Future<void> _persistExcluded() => saveRecommendationExcluded(
-    account: account,
-    materialIds: _excludedMaterials,
-  );
+  Future<void> _setMaterialExcluded(String materialId, {required bool excluded}) async {
+    await ensureLoaded();
+    final result = await _data(account).setMaterialExcluded(
+      materialId, excluded: excluded,
+    );
+    _excludedMaterials = result.ids;
+    if (hasListeners) notifyListeners();
+  }
 }
 
 /// 读取本账号被忽略的材料 id。
-Future<Set<String>> loadRecommendationExcluded({String? account}) async {
-  try {
-    final box = await openAccountScopedBox(recommendationBoxBase, account);
-    final raw = box.get(recommendationExcludedKey);
-    if (raw == null || raw.trim().isEmpty) return const {};
-    final decoded = jsonDecode(raw);
-    if (decoded is! List) return const {};
-    return {for (final id in decoded) if (id is String) id};
-  } catch (e) {
-    debugPrint('[recommendation] 读取忽略名单失败：$e');
-    return const {};
-  }
-}
+Future<Set<String>> loadRecommendationExcluded({String? account}) =>
+    _data(account).loadExcluded();
 
 /// 写回本账号被忽略的材料 id（尽力而为，不抛）。
 Future<void> saveRecommendationExcluded({
   String? account,
   required Set<String> materialIds,
-}) async {
-  try {
-    final box = await openAccountScopedBox(recommendationBoxBase, account);
-    await box.put(recommendationExcludedKey, jsonEncode(materialIds.toList()));
-  } catch (e) {
-    debugPrint('[recommendation] 保存忽略名单失败：$e');
-  }
-}
+}) => _data(account).saveExcluded(materialIds);
 
 /// 加分项 store（切账号自动换实例）。
 final recommendationStoreProvider = ChangeNotifierProvider<RecommendationStore>(

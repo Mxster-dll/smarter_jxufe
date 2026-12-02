@@ -61,6 +61,32 @@ class RecommendationBonusItem {
     this.note,
   });
 
+  /// Build a manual item with the category and label from the selected option.
+  factory RecommendationBonusItem.forOption({
+    required String id,
+    required BonusOption option,
+    String? tierLabel,
+    int? rank,
+    bool isTeam = false,
+    int teamSize = kMinTeamSize,
+    DateTime? awardDate,
+    String? note,
+  }) {
+    final contest = option.category == BonusCategory.contest;
+    return RecommendationBonusItem(
+      id: id,
+      category: option.category,
+      optionId: option.id,
+      optionLabel: option.label,
+      tierLabel: option.hasTiers ? tierLabel ?? option.defaultTierLabel : null,
+      rank: contest ? rank : null,
+      isTeam: contest && isTeam,
+      teamSize: contest ? teamSize : kMinTeamSize,
+      awardDate: awardDate,
+      note: note,
+    );
+  }
+
   /// 生效的团队人数：**只有团体赛才看人数**（个人赛恒为 1），越界一律回落 1。
   int get effectiveTeamSize => isTeam ? clampTeamSize(teamSize) : kMinTeamSize;
 

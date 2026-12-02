@@ -26,21 +26,25 @@ class JhReadRepository {
   }) async {
     final sessionId = await _sspAuthRepository.getSessionId(account);
     try {
-      return await _remoteDataSource.fetchReadRecords(
-        sessionId: sessionId,
-        studentName: studentName,
-      );
+      return await _fetchOwn(sessionId, account, studentName);
     } on SspSessionExpiredException {
       // 会话过期 → 走统一认证重新换取后重试一次
       final freshSessionId = await _sspAuthRepository.refreshSessionId(account);
       try {
-        return await _remoteDataSource.fetchReadRecords(
-          sessionId: freshSessionId,
-          studentName: studentName,
-        );
+        return await _fetchOwn(freshSessionId, account, studentName);
       } on SspSessionExpiredException {
         throw SspApiException('综合管理平台会话刷新失败，请稍后重试');
       }
     }
+  }
+
+  Future<List<JhReadRecord>> _fetchOwn(
+    String sessionId, String account, String studentName,
+  ) async {
+    final records = await _remoteDataSource.fetchReadRecords(
+      sessionId: sessionId, studentName: studentName,
+    );
+    // SSP's name search is fuzzy and can return other students with the same name.
+    return records.where((record) => record.studentId == account).toList();
   }
 }

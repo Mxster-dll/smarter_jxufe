@@ -17,6 +17,9 @@ library;
 
 import 'dart:convert';
 
+/// 公共查询前端默认查本科；用户选择「不限」时仍传空串。
+const kPublicQueryDefaultTrainLevel = '05';
+
 /// 公共查询功能类别（对应菜单码 SB01/SB02/SB03/SB04）。
 enum PublicQueryKind {
   /// 课程课表（SB01）
@@ -105,6 +108,19 @@ class PublicQueryOption {
   String toString() => 'PublicQueryOption($code, $name)';
 }
 
+/// 按教务原始名称或代码匹配，保留候选顺序。
+List<PublicQueryOption> filterPublicQueryOptions(
+  List<PublicQueryOption> options,
+  String query,
+) {
+  final key = query.trim().toLowerCase();
+  if (key.isEmpty) return options;
+  return options.where((option) {
+    return option.name.toLowerCase().contains(key) ||
+        option.code.toLowerCase().contains(key);
+  }).toList();
+}
+
 /// 学年学期（公共查询用的是**逗号**码，如 `2026,0`）。
 class PublicQueryTerm {
   /// 学年，如 2026。
@@ -130,6 +146,18 @@ class PublicQueryTerm {
 
   @override
   String toString() => 'PublicQueryTerm($code, $name)';
+}
+
+/// 公共查询优先取当前学期；教务未列出时取它给出的第一项。
+PublicQueryTerm? selectPublicQueryTerm(
+  List<PublicQueryTerm> terms, {
+  required int year,
+  required int semester,
+}) {
+  for (final term in terms) {
+    if (term.matches(year, semester)) return term;
+  }
+  return terms.firstOrNull;
 }
 
 /// 解析学期码：逗号（`2026,0`）与连字符（`2026-0`）都吃；非法返回 null。

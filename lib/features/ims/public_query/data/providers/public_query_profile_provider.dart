@@ -8,6 +8,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/features/campus_address/data/my_campus_prefs.dart';
+import 'package:smarter_jxufe/features/ims/public_query/data/public_query_account_defaults.dart';
 import 'package:smarter_jxufe/features/ims/public_query/domain/public_query_defaults.dart';
 import 'package:smarter_jxufe/features/ims/student_info/data/providers/student_info_repository_provider.dart';
 import 'package:smarter_jxufe/features/ims/student_info/domain/student_info.dart';
@@ -33,11 +34,8 @@ final publicQueryAccountProfileProvider =
       } catch (_) {
         // 学籍取不到（未登录 / 尚未同步）→ 只保留「我的校区」能给出的部分
       }
-      return PublicQueryAccountProfile(
-        enrollYear: info?.enrollYear ?? '',
-        college: info?.college ?? '',
-        major: info?.major ?? '',
-        className: info?.className ?? '',
+      return publicQueryProfileFromCache(
+        info,
         campusName: campusStore.campus?.label ?? '',
       );
     });

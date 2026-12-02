@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/datasources/course_selection_remote_datasource.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/providers/course_selection_providers.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_models.dart';
@@ -62,7 +63,7 @@ const List<OptionalCourse> _courses = [
 
 void _noop(SelectionChannel _) {}
 
-Widget _app() => ProviderScope(
+Widget _app({VoidCallback? onLoadCourses}) => ProviderScope(
   overrides: [
     selectionSessionProvider.overrideWith((ref, channel) async => _session),
     selectionQuotaProvider.overrideWith(
@@ -84,8 +85,10 @@ Widget _app() => ProviderScope(
           : const [CourseScope(code: '2025|4405', name: '2025|计算机科学与技术')],
     ),
     optionalCoursesProvider.overrideWith(
-      (ref, query) async =>
-          (courses: _courses, total: _courses.length),
+      (ref, query) async {
+        onLoadCourses?.call();
+        return (courses: _courses, total: _courses.length);
+      },
     ),
     // 2026-10-11：本页现在还会读「毕业学分缺口」给每门课贴标签（B）。
     // 本文件只测检索栏，所以这里给一份**空**报告 —— 贴不了标签时页面走
@@ -106,11 +109,11 @@ Widget _app() => ProviderScope(
   ),
 );
 
-Future<void> _pump(WidgetTester tester) async {
+Future<void> _pump(WidgetTester tester, {VoidCallback? onLoadCourses}) async {
   tester.view.physicalSize = const Size(1100, 2600);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(_app());
+  await tester.pumpWidget(_app(onLoadCourses: onLoadCourses));
   await tester.pumpAndSettle();
 }
 
@@ -120,6 +123,28 @@ Finder _dropdownWithLabel(String label) => find.ancestor(
 );
 
 void main() {
+  testWidgets('可选课程加载出错使用共享错误态，重试后恢复列表', (tester) async {
+    var loads = 0;
+    var unavailable = true;
+    await _pump(tester, onLoadCourses: () {
+      loads++;
+      if (unavailable) throw Exception('课程列表暂时不可用');
+    });
+
+    final error = find.ancestor(
+      of: find.text('课程列表暂时不可用'),
+      matching: find.byType(AppErrorState),
+    );
+    expect(error, findsOneWidget);
+    expect(find.text('检索条件'), findsOneWidget);
+    final previousLoads = loads;
+    unavailable = false;
+    await tester.tap(find.descendant(of: error, matching: find.text('重试')));
+    await tester.pumpAndSettle();
+    expect(find.text('会计学'), findsOneWidget);
+    expect(loads, greaterThan(previousLoads));
+  });
+
   testWidgets('检索栏复刻原页面的 8 个控件', (tester) async {
     await _pump(tester);
     for (final text in [

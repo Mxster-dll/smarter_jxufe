@@ -1432,6 +1432,18 @@ void main() {
       await tmp.delete(recursive: true);
     });
 
+    test('快照清除失败不被当作成功', () async {
+      final box = await Hive.openBox<String>('chaoxing_test_clear_failure');
+      final store = ChaoxingStore(box);
+      await store.save(ChaoxingSnapshot.empty);
+      await box.close();
+
+      await expectLater(store.clear(), throwsA(isA<ChaoxingCacheClearException>()));
+
+      final reopened = await Hive.openBox<String>('chaoxing_test_clear_failure');
+      expect(await ChaoxingStore(reopened).load(), isNotNull);
+    });
+
     test('★ 零密码走完全链：4 门课 / 3 条作业 / 4 条通知，并落缓存', () async {
       final adapter = _RouteAdapter([
         _Route(
@@ -2349,6 +2361,12 @@ class _FakeRepository implements ChaoxingRepository {
   ) => throw UnimplementedError();
 
   @override
+  Future<ChaoxingAttachmentFile> downloadNoticeImage(
+    ChaoxingNotice notice,
+    ChaoxingNoticeImage image,
+  ) => throw UnimplementedError();
+
+  @override
   Future<ChaoxingAttachmentFile> downloadWorkAttachment(
     ChaoxingWorkAttachment attachment, {
     required String referer,
@@ -2409,7 +2427,9 @@ class _FakeRepository implements ChaoxingRepository {
   Future<ChaoxingWorkSubmitResult> submitWork({
     required ChaoxingWorkSubmitRequest request,
     required String referer,
+    void Function()? beforeSend,
   }) async {
+    beforeSend?.call();
     submitCalls++;
     lastSubmitRequest = request;
     return ChaoxingWorkSubmitResult(
@@ -2466,6 +2486,14 @@ class _FakeRepository implements ChaoxingRepository {
   int signDetailCalls = 0;
   int signFullCalls = 0;
   bool? signFullAllCourses;
+
+  @override
+  Future<ChaoxingSignRefreshResult> refreshSignStatistics(
+    ChaoxingSnapshot current, {
+    bool allCourses = false,
+    ChaoxingCourse? course,
+    void Function(ChaoxingProgress progress)? onProgress,
+  }) => throw UnimplementedError('控制器测试使用 refreshSignsFull');
 
   @override
   bool get hasSession => false;

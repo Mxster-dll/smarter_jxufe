@@ -49,7 +49,7 @@ class SspAuthRepository {
       entry.casLoginUrl,
     );
     final callbackUrl = redirectResult.fold(
-      (failure) => throw SspApiException('获取统一认证票据失败：${failure.message ?? failure}'),
+      (failure) => throw SspAuthenticationException('获取统一认证票据失败：${failure.message ?? failure}'),
       (url) => url,
     );
 

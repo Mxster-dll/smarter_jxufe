@@ -20,6 +20,8 @@
 /// 实测恒为 null/false，不能用来判断读完 —— 本报告才是权威）。
 library;
 
+import 'cxstar_json.dart';
+
 /// 单本书阅读报告。
 class CxstarBookReport {
   final String bookId;
@@ -71,13 +73,6 @@ class CxstarBookReport {
     this.isFinish = false,
   });
 
-  static int _int(Object? v) {
-    if (v is int) return v;
-    if (v is num) return v.toInt();
-    if (v is String) return int.tryParse(v.trim()) ?? 0;
-    return 0;
-  }
-
   static String _str(Object? v) => v == null ? '' : '$v';
 
   factory CxstarBookReport.fromJson(Map<String, dynamic> json) =>
@@ -87,13 +82,13 @@ class CxstarBookReport {
         startReadTime: _str(json['startReadTime']),
         endReadTime: _str(json['endReadTime']),
         finishReadTime: _str(json['finishReadTime']),
-        readMinutes: _int(json['readMinutes']),
-        readDays: _int(json['readDays']),
-        readNo: _int(json['readNo']),
-        finishReadNo: _int(json['finishReadNo']),
-        longestMinutes: _int(json['longestTime']),
+        readMinutes: cxstarNum(json['readMinutes']),
+        readDays: cxstarNum(json['readDays']),
+        readNo: cxstarNum(json['readNo']),
+        finishReadNo: cxstarNum(json['finishReadNo']),
+        longestMinutes: cxstarNum(json['longestTime']),
         longestDate: _str(json['longestDate']),
-        noteCount: _int(json['noteCount']),
+        noteCount: cxstarNum(json['noteCount']),
         isFinish: json['isFinish'] == true,
       );
 

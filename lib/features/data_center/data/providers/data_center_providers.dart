@@ -1,86 +1,22 @@
-import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive/hive.dart';
 
-import 'package:smarter_jxufe/core/constants/hive_box_names.dart';
-import 'package:smarter_jxufe/core/network/device_profile_repository_provider.dart';
-import 'package:smarter_jxufe/core/network/dio_factory.dart';
-import 'package:smarter_jxufe/core/network/dio_providers.dart';
-import 'package:smarter_jxufe/features/auth/data/providers/auth_repository_provider.dart';
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/features/data_center/data/data_center_repository.dart';
 import 'package:smarter_jxufe/features/data_center/data/datasource/dzj_api_remote_datasource.dart';
-import 'package:smarter_jxufe/features/data_center/data/datasource/dzj_auth_local_datasource.dart';
-import 'package:smarter_jxufe/features/data_center/data/datasource/dzj_auth_remote_datasource.dart';
-import 'package:smarter_jxufe/features/data_center/data/dzj_auth_repository.dart';
 import 'package:smarter_jxufe/features/data_center/data/models/data_center_models.dart';
 import 'package:smarter_jxufe/features/data_center/domain/dzj_extra.dart';
 import 'package:smarter_jxufe/features/data_center/domain/dzj_my_fields.dart';
 import 'package:smarter_jxufe/features/data_center/domain/dzj_page_body.dart';
 import 'package:smarter_jxufe/features/data_center/domain/dzj_page_tree.dart';
 import 'package:smarter_jxufe/features/data_center/domain/dzj_peer.dart';
-
-/// 竹简数据中台专用 Dio（https）。
-///
-/// 注意：不预设 Cookie 默认头，会话 Cookie 由各数据源显式携带。
-final dzjDioProvider = Provider<Dio>((ref) {
-  final deviceProfileRepo = ref.watch(deviceProfileRepositoryProvider);
-  return createAppDio(
-    baseUrl: 'https://dzj.jxufe.edu.cn',
-    connectTimeout: const Duration(seconds: 15),
-    receiveTimeout: const Duration(seconds: 30),
-    userAgent: deviceProfileRepo.userAgent,
-    headers: {
-      'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8,en-GB;q=0.7,en-US;q=0.6',
-    },
-  );
-});
-
-/// 竹简会话存储 Box。
-final dzjAuthBoxProvider = FutureProvider<Box<String>>(
-  (ref) => Hive.openBox<String>(dzjAuthBoxName),
-);
-
-final dzjAuthLocalDataSourceProvider = FutureProvider<DzjAuthLocalDataSource>((
-  ref,
-) async {
-  final box = await ref.watch(dzjAuthBoxProvider.future);
-  return DzjAuthLocalDataSource(box);
-});
-
-final dzjAuthRemoteDataSourceProvider = Provider<DzjAuthRemoteDataSource>(
-  (ref) => DzjAuthRemoteDataSource(ref.watch(dzjDioProvider)),
-);
-
-final dzjApiRemoteDataSourceProvider = Provider<DzjApiRemoteDataSource>(
-  (ref) => DzjApiRemoteDataSource(ref.watch(dzjDioProvider)),
-);
-
-/// 会话仓库：TGC 过期时内部自动重登（含 MFA 弹窗）。
-final dzjAuthRepositoryProvider = FutureProvider<DzjAuthRepository>((
-  ref,
-) async {
-  final localDataSource = await ref.watch(
-    dzjAuthLocalDataSourceProvider.future,
-  );
-  final remoteDataSource = ref.watch(dzjAuthRemoteDataSourceProvider);
-  final authRepository = await ref.watch(authRepositoryProvider.future);
-  return DzjAuthRepository(
-    localDataSource: localDataSource,
-    remoteDataSource: remoteDataSource,
-    authRepository: authRepository,
-  );
-});
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 个人数据中心业务仓库。
 final dataCenterRepositoryProvider = FutureProvider<DataCenterRepository>((
   ref,
-) async {
-  final dzjAuthRepository = await ref.watch(dzjAuthRepositoryProvider.future);
-  return DataCenterRepository(
-    authRepository: dzjAuthRepository,
-    remoteDataSource: ref.watch(dzjApiRemoteDataSourceProvider),
-  );
-});
+) async => AppKernel.instance.dataCenterRepository(
+  account: ref.watch(currentAccountProvider),
+));
 
 /// 当前账户的个人数据中心全量概览。
 ///

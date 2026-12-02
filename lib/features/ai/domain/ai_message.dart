@@ -126,6 +126,11 @@ class AiChatMessage {
 
   bool get isTool => role == AiRole.tool;
 
+  /// Only nonblank user and assistant text belongs in a visible transcript.
+  /// Tool-only assistant turns must still stay in the stored protocol history.
+  bool get isVisibleInTranscript =>
+      (role == AiRole.user || role == AiRole.assistant) && content.trim().isNotEmpty;
+
   /// 线上形态。
   ///
   /// ⚠ 四条容易踩的坑：

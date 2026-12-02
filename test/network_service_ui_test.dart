@@ -25,6 +25,8 @@ class _RouteAdapter implements HttpClientAdapter {
   final Map<String, String> routes;
   final List<RequestOptions> calls = <RequestOptions>[];
   final List<String> bodies = <String>[];
+  String? packageLogAfterReservation;
+  String? dashboardAfterStatusWrite;
 
   @override
   Future<ResponseBody> fetch(
@@ -43,6 +45,14 @@ class _RouteAdapter implements HttpClientAdapter {
       }
     }
     final body = routes[matched] ?? '';
+    if (matched == 'dashboard/tooffline') routes['dashboard/getOnlineList'] = '[]';
+    if (matched == 'service/unbindmac') routes['service/getMacList'] = '{"rows":[],"total":0}';
+    if (matched == 'service/stop' && dashboardAfterStatusWrite != null) {
+      routes['dashboard'] = dashboardAfterStatusWrite!;
+    }
+    if (matched == 'service/doPackage' && packageLogAfterReservation != null) {
+      routes['service/packageLog'] = packageLogAfterReservation!;
+    }
     final trimmed = body.trimLeft();
     final isJson = trimmed.startsWith('{') || trimmed.startsWith('[');
     final headers = <String, List<String>>{
@@ -90,8 +100,8 @@ const String _checkAppAuth =
 
 /// 真实账号 JSON 的裁剪版（余额 12.5 / 套餐 GPON学生12.5元/月 / 密码明文）。
 const String _dashboardHtml = '''
-<script>(function (user) { window.user = user || {}; })(
-{"useFlag":1,"leftMoney":12.5,"useFlow":31777.239,"useTime":13009,
+<script>(function (user) { window.user = user || {}; })({"accessGrant":1,
+"useFlag":1,"leftMoney":12.5,"useFlow":31777.239,"useTime":13009,
 "macAddress":"001122334455;66778899AABB","ipCount":1,"multiLogin":1,
 "userName":"2000000000","userRealName":"某同学","userPassword":"Test1234",
 "userIdNumber":"110101200001010010","stopDate":1772121600000,
@@ -130,6 +140,8 @@ Map<String, String> _routes() => <String, String>{
   'service/goReopenLog': '{"rows":[]}',
   'service/packageLog': '{"rows":[]}',
   'service/getMacList': _devicesBody,
+  'service/myMac': "<script>var AJAXCSRFTOKEN = 'tok-device';</script>",
+  'service/unbindmac': '',
   'service/getUserGroups':
       '{"rows":[{"id":2,"defaultName":"包月（学生50元）",'
       '"extend":"学生宿舍有线网络适用"}]}',
@@ -141,9 +153,9 @@ Map<String, String> _routes() => <String, String>{
       '<input type="hidden" name="csrftoken" value="csrf-pkg">'
       '<a class="pick-card" data-package="2"> 套餐： 包月（学生50元） 描述： 说明 </a>',
   'service/doPackage': '{"state":"success","message":"预约成功"}',
+  'setting/changePasswordMethod': '{"state":"success","message":"修改成功"}',
   'setting/changePassword':
       '<input type="hidden" name="csrftoken" value="csrf-pwd">',
-  'setting/changePasswordMethod': '{"state":"success","message":"修改成功"}',
   'dashboard': _dashboardHtml,
 };
 
@@ -336,6 +348,7 @@ void main() {
       await _pumpSection(
         tester,
         overrides: [
+          currentAccountProvider.overrideWith((ref) => _account.userName),
           wxcourseDioProvider.overrideWithValue(
             Dio(BaseOptions(baseUrl: 'https://wxcourse.jxufe.cn'))
               ..httpClientAdapter = adapter,
@@ -366,6 +379,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            currentAccountProvider.overrideWith((ref) => _account.userName),
             networkAccountProvider.overrideWith((ref) async => _account),
             networkPlansProvider.overrideWith(
               (ref) async => const [
@@ -405,7 +419,8 @@ void main() {
     });
 
     testWidgets('立即报停：确认后 POST service/stop（flag=1 + token）', (tester) async {
-      final adapter = _RouteAdapter(_routes());
+      final adapter = _RouteAdapter(_routes())
+        ..dashboardAfterStatusWrite = _dashboardHtml.replaceFirst('"useFlag":1', '"useFlag":0');
       await pump(tester, adapter);
 
       await tester.tap(find.text('账号报停'));
@@ -421,11 +436,14 @@ void main() {
         adapter.bodyFor('service/stop'),
         contains('ajaxCsrfToken=tok-stop'),
       );
-      expect(find.text('报停成功'), findsOneWidget);
+      expect(find.text('已确认报停生效'), findsOneWidget);
     });
 
-    testWidgets('预约套餐：弹层列出来自页面的可选项，POST doPackage(serid)', (tester) async {
-      final adapter = _RouteAdapter(_routes());
+    testWidgets('预约套餐：用当前选项提交，新日志出现后才提示确认', (tester) async {
+      final adapter = _RouteAdapter(_routes())
+        ..packageLogAfterReservation = '{"rows":[{"fldchangedate":1795946400000,'
+            '"fldexcutedate":1796032800000,"flddefaultname1":"示例旧套餐",'
+            '"flddefaultname2":"包月（学生50元）","fldstate":"预约中"}]}';
       await pump(tester, adapter);
 
       await tester.tap(find.text('预约套餐'));
@@ -440,6 +458,7 @@ void main() {
         adapter.bodyFor('service/doPackage'),
         contains('csrftoken=csrf-pkg'),
       );
+      expect(find.text('已确认套餐预约'), findsOneWidget);
     });
   });
 
@@ -549,6 +568,34 @@ void main() {
   });
 
   group('我的设备页 / 账号设置页', () {
+    testWidgets('设备页确认解绑后只提交一次，以刷新后的绑定列表对账', (tester) async {
+      tester.view.physicalSize = const Size(1000, 2000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final adapter = _RouteAdapter(_routes());
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentAccountProvider.overrideWith((ref) => _account.userName),
+            wxcourseDioProvider.overrideWithValue(Dio()..httpClientAdapter = adapter),
+            networkServiceGuidProvider.overrideWith((ref) async => 'GUID-1'),
+          ],
+          child: const MaterialApp(home: NetworkDevicesScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('66-77-88-99-AA-BB'));
+      await tester.pumpAndSettle();
+      expect(adapter.callFor('service/unbindmac'), isNull);
+      await tester.tap(find.text('解绑'));
+      await tester.pumpAndSettle();
+
+      final writes = adapter.calls.where((request) => request.path.endsWith('/service/unbindmac'));
+      expect(writes.single.queryParameters, {'mac': '66778899AABB', 'ajaxCsrfToken': 'tok-device'});
+      expect(find.text('已解绑该设备'), findsOneWidget);
+      expect(find.text('没有已绑定的设备。'), findsOneWidget);
+    });
+
     testWidgets('设备页：在线会话 + 已绑定设备（可解绑）', (tester) async {
       tester.view.physicalSize = const Size(1000, 2000);
       tester.view.devicePixelRatio = 1.0;
@@ -601,11 +648,14 @@ void main() {
       tester.view.physicalSize = const Size(1000, 2200);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
+      final adapter = _RouteAdapter(_routes());
 
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            networkAccountProvider.overrideWith((ref) async => _account),
+            currentAccountProvider.overrideWith((ref) => _account.userName),
+            wxcourseDioProvider.overrideWithValue(Dio()..httpClientAdapter = adapter),
+            networkServiceGuidProvider.overrideWith((ref) async => 'GUID-1'),
           ],
           child: const MaterialApp(home: NetworkProfileScreen()),
         ),
@@ -638,6 +688,17 @@ void main() {
       await tester.tap(find.text('确定修改'));
       await tester.pumpAndSettle();
       expect(find.text('新密码需 6–16 位'), findsOneWidget);
+      expect(adapter.callFor('setting/changePasswordMethod'), isNull);
+
+      await tester.enterText(find.byKey(const Key('netsvc_pwd_new')), 'abc123');
+      await tester.enterText(find.byKey(const Key('netsvc_pwd_confirm')), 'abc123');
+      await tester.tap(find.text('确定修改'));
+      await tester.pumpAndSettle();
+
+      final writes = adapter.calls.where((call) => call.path.endsWith('/setting/changePasswordMethod'));
+      expect(writes.single.followRedirects, isFalse);
+      expect(adapter.bodyFor('setting/changePasswordMethod'), contains('confirmPassword=abc123'));
+      expect(find.text('校园网服务已受理改密，请用新密码重新认证。'), findsOneWidget);
     });
   });
 

@@ -16,6 +16,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/features/ai/tools/ai_tool.dart';
 import 'package:smarter_jxufe/features/ai/tools/my_schedule_data.dart';
 import 'package:smarter_jxufe/features/ai/tools/tool_registry.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_prompt.dart' as shared_prompt;
+export 'package:smarter_jxufe/features/ai/domain/ai_prompt.dart' show aiSystemPrompt;
 import 'package:smarter_jxufe/features/ims/schedule/data/providers/live_class_providers.dart';
 import 'package:smarter_jxufe/features/ims/student_info/data/providers/student_info_repository_provider.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/school_term.dart';
@@ -118,74 +120,13 @@ String aiSystemPrompt({
   String dataPack = '',
   bool toolsEnabled = true,
   String extra = '',
-}) {
-  final buffer = StringBuffer()
-    ..writeln('你是「智慧er江财」App 内置的助手，服务江西财经大学的学生。')
-    ..writeln('你的数据来自这个 App 与学校教务系统，**必须用工具去查，不要凭空编造**。')
-    ..writeln();
-
-  if (toolsEnabled) {
-    buffer
-      ..writeln('## 工作方式')
-      ..writeln('1. 涉及用户个人数据（成绩、课表、学籍、分数估计、截止日期、设置）或')
-      ..writeln('   学校规定（学籍、奖惩、推免、竞赛认定、学分…）的问题，**先调用工具取真实数据再回答**。')
-      ..writeln('2. 问「某人什么时候没空/有空」「今天谁没课」→ 一律用 `find_free_time`，')
-      ..writeln('   不要用 `query_timetable` 自己算。')
-      ..writeln('3. 问「学校怎么规定的」→ 先 `search_rules`，摘要不够再 `read_rule` 读具体条文，')
-      ..writeln('   引用时把文号与条文出处一起说清楚。')
-      ..writeln('4. 时间以「现在」为基准自己推算（今天/明天/周几），不要说「我无法知道当前时间」。')
-      ..writeln('5. 工具结果是权威数据：照实转述，不要改动数字；工具报错就如实说明并给出下一步建议。')
-      ..writeln('6. 需要用户去某个页面操作时，用 `open_page` 附一个跳转按钮。')
-      // 用户 2026-09-27：「给这个模块（综测）接入 ai 助手的数据源」→ 光有工具不够，
-      // 路由规则里也要点名，模型才会把它用在综测问题上（规则要具体到可执行）。
-      ..writeln('7. 问综测（综合素质测评）的问题 —— 「我综测多少分」「哪一育拖后腿」')
-      ..writeln('   「德育为什么被扣分」「哪条加分算进去了」→ 用 `get_zongce`；')
-      ..writeln('   要逐条核对材料**计入 / 未计入**（德育按表 3~7 各板块、智育竞赛按封顶 5 分）')
-      ..writeln('   时给 `detail: true`。总评是五育**按占比加权**，不是简单平均。')
-      ..writeln('8. 要改 App 设置时用 `update_app_setting`（会弹确认框，用户可能拒绝）。')
-      // 用户 2026-09-27：「为什么app内ai提示只能查本学期课表，但是我们明明是有查各学期
-      // 课表的能力的」—— 工具加了学期参数还不够，路由规则里不写，模型照旧只答本学期。
-      ..writeln('9. 课表类问题（`get_my_schedule` / `query_timetable` / `find_free_time`）')
-      ..writeln('   **默认是当下学期**；用户提到别的学期 —— 「上学期」「上一学年」')
-      ..writeln('   「2025-2026 学年第一学期」——就传 `xn`（学年起始年，2025-2026 学年 → 2025）')
-      ..writeln('   与 `xq`（0 第一学期 / 1 第二学期），并**显式给 `week`**（别的学期没有')
-      ..writeln('   「当前教学周」）。不确定有哪些学期就看「现在的情况」里的可选学期，别回答')
-      ..writeln('   「我只能查本学期」。')
-      ..writeln();
-  } else {
-    buffer
-      ..writeln('## 工作方式（数据已预取，本次没有工具可用）')
-      ..writeln('1. 下面「已知数据」是你**全部**的信息来源；里面没有的，就如实说查不到，')
-      ..writeln('   并指引用户去 App 对应页面查看。**绝不要编造**。')
-      ..writeln('2. 时间以「现在」为基准自己推算。')
-      ..writeln();
-  }
-
-  buffer
-    ..writeln('## 回答风格')
-    ..writeln('- 用中文，简洁、口语化，先说结论再补细节。')
-    ..writeln('- 需要罗列时用短横线列表，**不要用 markdown 表格**（手机上看不清）。')
-    ..writeln('- 不要暴露工具名、参数名、JSON、字段名这些内部细节，直接给用户结论。')
-    ..writeln('- 不知道就说不知道，不要为了显得有帮助而猜。')
-    ..writeln();
-
-  if (snapshot.trim().isNotEmpty) {
-    buffer
-      ..writeln('## 现在的情况')
-      ..writeln(snapshot.trim())
-      ..writeln();
-  }
-  if (dataPack.trim().isNotEmpty) {
-    buffer
-      ..writeln('## 已知数据')
-      ..writeln(dataPack.trim())
-      ..writeln();
-  }
-  if (extra.trim().isNotEmpty) {
-    buffer
-      ..writeln('## 用户的额外要求')
-      ..writeln(extra.trim())
-      ..writeln();
-  }
-  return buffer.toString().trimRight();
-}
+  bool cliMode = false,
+  List<String> availableTools = const [],
+}) => shared_prompt.aiSystemPrompt(
+  snapshot: snapshot,
+  dataPack: dataPack,
+  toolsEnabled: toolsEnabled,
+  extra: extra,
+  cliMode: cliMode,
+  availableTools: availableTools,
+);

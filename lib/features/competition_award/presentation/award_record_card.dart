@@ -32,6 +32,7 @@ import 'package:flutter/material.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/materials/domain/material_award_bridge.dart';
+import 'package:smarter_jxufe/features/materials/presentation/material_award_reconciliation.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 
 import '../domain/award_calc.dart';
@@ -95,8 +96,6 @@ class AwardRecordCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final accent = fp(context).competitionAward;
     final excluded = outcome.excludedItems;
-    // 未计入的材料分两拨：被忽略的（要能恢复）与其它没算进来的。
-    final materials = splitIgnoredMaterials(skipped, ignoredMaterialIds);
     // 行数 = 手填 + 自动（`outcome.items` 里两者都有，顺序 = 手填在前、自动在后）。
     final rowCount = records.length + autoRecords.length;
     return KeyedSubtree(
@@ -148,141 +147,19 @@ class AwardRecordCard extends StatelessWidget {
                   ),
                 ),
               ),
-            if (loaded && materials.ignored.isNotEmpty)
-              _ignoredSection(context, materials.ignored),
-            if (loaded && materials.skipped.isNotEmpty)
-              _skippedSection(context, materials.skipped),
+            if (loaded)
+              MaterialAwardReconciliation<CompetitionAwardRecord>(
+                links: skipped,
+                ignoredMaterialIds: ignoredMaterialIds,
+                onRestore: onRestoreMaterial,
+                keyPrefix: 'award',
+                ignoredDescription:
+                    '这些材料库条目被你在页面上忽略了，不计入合计；点「恢复」就重新算进来。',
+                skippedDescription:
+                    '不是出错 —— 材料库这些条目没有对得上的奖励标准，列出来让你对得上账：',
+              ),
           ],
         ),
-      ),
-    );
-  }
-
-  /// 「材料库里没算进来」小节：逐条列材料名 + 原因。
-  ///
-  /// 口径 = **对账，不是报错**（一条都没有时整节不渲染）。被「忽略」的条目不在这一节，
-  /// 见 [_ignoredSection]。
-  Widget _skippedSection(
-    BuildContext context,
-    List<MaterialAwardLink<CompetitionAwardRecord>> skipped,
-  ) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 10),
-      child: Column(
-        key: const Key('awardSkippedMaterials'),
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '材料库里还有 ${skipped.length} 条没算进来',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textBase(context),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Text(
-              '不是出错 —— 材料库这些条目没有对得上的奖励标准，列出来让你对得上账：',
-              style: TextStyle(
-                fontSize: 11.5,
-                height: 1.5,
-                color: AppColors.textMuted(context),
-              ),
-            ),
-          ),
-          for (final link in skipped)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                '· ${link.material.displayName}：${link.reason ?? '未识别'}',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  height: 1.5,
-                  color: AppColors.textMuted(context),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  /// 「已忽略」小节：逐条给「恢复」按钮（用户 2026-09-18：「可以忽略某些项，但是
-  /// 没有恢复手段」）。
-  ///
-  /// 恢复 = 把材料 id 从忽略名单里摘掉，材料库本身一个字都不改；恢复后当帧就重新
-  /// 计入（自动条目不落库，每次由材料库现算）。
-  Widget _ignoredSection(
-    BuildContext context,
-    List<MaterialAwardLink<CompetitionAwardRecord>> ignored,
-  ) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 10),
-      child: Column(
-        key: const Key('awardIgnoredMaterials'),
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '已忽略 ${ignored.length} 条',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textBase(context),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Text(
-              '这些材料库条目被你在页面上忽略了，不计入合计；点「恢复」就重新算进来。',
-              style: TextStyle(
-                fontSize: 11.5,
-                height: 1.5,
-                color: AppColors.textMuted(context),
-              ),
-            ),
-          ),
-          for (final link in ignored) _ignoredRow(context, link),
-        ],
-      ),
-    );
-  }
-
-  Widget _ignoredRow(
-    BuildContext context,
-    MaterialAwardLink<CompetitionAwardRecord> link,
-  ) {
-    final material = link.material;
-    return Padding(
-      padding: const EdgeInsets.only(top: 2),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              '· ${material.displayName}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11.5,
-                height: 1.5,
-                color: AppColors.textMuted(context),
-              ),
-            ),
-          ),
-          TextButton.icon(
-            key: Key('awardRestoreMaterial-${material.id}'),
-            onPressed: () => onRestoreMaterial(material.id),
-            icon: const Icon(Icons.undo, size: 14),
-            label: const Text('恢复'),
-            style: TextButton.styleFrom(
-              minimumSize: const Size(0, 26),
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              visualDensity: VisualDensity.compact,
-              textStyle: const TextStyle(fontSize: 12),
-            ),
-          ),
-        ],
       ),
     );
   }

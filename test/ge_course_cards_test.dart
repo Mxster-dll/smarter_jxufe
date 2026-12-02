@@ -25,6 +25,7 @@ import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/features/score_estimate/domain/ge_chaoxing_sync.dart';
 import 'package:smarter_jxufe/features/score_estimate/domain/ge_engine.dart';
 import 'package:smarter_jxufe/features/score_estimate/domain/ge_models.dart';
+import 'package:smarter_jxufe/features/score_estimate/domain/ge_part_presets.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_course_cards.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_dialogs.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_summary_card.dart';
@@ -489,8 +490,9 @@ void main() {
         "text: '平时成绩'",
         'GePartCard(',
         'GeAddPartCard(',
-        'withoutCourseAverage: _withoutCourseAverage()',
-        'courseExcludedNote: _courseExcludedNote()',
+        'compareCourseId: _c.id',
+        'withoutCourseAverage: summaryData.courseImpact?.withoutCourseAverage',
+        'courseExcludedNote: switch (summaryData.courseImpact?.exclusion)',
       ]) {
         expect(src.contains(must), isTrue, reason: must);
       }
@@ -533,12 +535,13 @@ void main() {
     test('类型预设里有且只有一个「作业」，且它接学习通自动同步', () {
       final hw = gePartPresets.where((x) => x.label == '作业').toList();
       expect(hw, hasLength(1));
-      expect(hw.single.chaoxing, isTrue);
+      expect(hw.single.id, 'homework');
+      expect(hw.single.source, gePartSourceChaoxing);
       expect(hw.single.mode, GePartMode.score);
       expect(hw.single.name, '作业');
       // 预设列表 = 浮窗里唯一的类型来源（不许各写一份）。
       final dialogs = read('lib/features/score_estimate/presentation/ge_dialogs.dart');
-      expect(dialogs.contains('const List<GePartPreset> gePartPresets = ['), isTrue);
+      expect(dialogs, contains("import '../domain/ge_part_presets.dart';"));
       expect(dialogs.contains('for (final p in gePartPresets)'), isTrue);
     });
   });

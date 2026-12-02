@@ -22,7 +22,7 @@ library;
 
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
+import 'package:collection/collection.dart';
 
 import 'home_grid_shape.dart';
 
@@ -31,6 +31,12 @@ import 'home_grid_shape.dart';
 /// 指针落在卡片**最外侧这个比例**内才算「拖到边边上」（用户口径：必须要在某个边缘处）；
 /// 落在中间（四个方向的最短距离都大于它）→ 本次松手不触发合并。
 const double kHomeGridEdgeBand = 0.34;
+
+/// Largest grid column count rendered by the app.
+const kHomeGridMaxColumns = 6;
+
+/// Reject imports that would create huge blank scroll regions in the GUI.
+const kHomeGridMaxImportRow = 999;
 
 /// 一张宫格卡片。
 ///
@@ -144,7 +150,7 @@ class HomeGridTile {
   @override
   bool operator ==(Object other) =>
       other is HomeGridTile &&
-      listEquals(titles, other.titles) &&
+      const ListEquality<String>().equals(titles, other.titles) &&
       gridShapeKey(cells) == gridShapeKey(other.cells);
 
   @override
@@ -191,6 +197,15 @@ class HomeGridLayout {
       ],
     );
   }
+
+  /// Project the saved layout (or the default flow) onto the current columns.
+  static HomeGridLayout forDisplay({
+    required HomeGridLayout? saved,
+    required List<String> titles,
+    required int cols,
+  }) => (saved ?? HomeGridLayout.flow(titles: titles, cols: cols))
+      .reconcile(titles)
+      .fitTo(cols);
 
   static int _compareTiles(HomeGridTile a, HomeGridTile b) {
     final byRow = a.bounds.top.compareTo(b.bounds.top);
@@ -473,9 +488,36 @@ class HomeGridLayout {
     return layout.isValid ? layout : null;
   }
 
+  /// Explicit imports never repair malformed input the way saved layouts do.
+  static HomeGridLayout? parseImport(Object? raw) {
+    if (raw is! Map || raw['v'] is! int || raw['v'] != 1) return null;
+    final cols = raw['cols'];
+    final rawTiles = raw['tiles'];
+    if (cols is! int || cols < 1 || cols > kHomeGridMaxColumns ||
+        rawTiles is! List || rawTiles.isEmpty) {
+      return null;
+    }
+    final tiles = <HomeGridTile>[];
+    for (final rawTile in rawTiles) {
+      if (rawTile is! Map) return null;
+      final cells = rawTile['cells'];
+      if (cells is! List || cells.any((cell) =>
+          cell is! List || cell.length != 2 || cell[0] is! int ||
+          cell[1] is! int || (cell[1] as int) > kHomeGridMaxImportRow)) {
+        return null;
+      }
+      final tile = HomeGridTile.fromJson(rawTile);
+      if (tile == null) return null;
+      tiles.add(tile);
+    }
+    final layout = HomeGridLayout(cols: cols, tiles: tiles);
+    return layout.isValid ? layout : null;
+  }
+
   @override
   bool operator ==(Object other) =>
-      other is HomeGridLayout && cols == other.cols && listEquals(tiles, other.tiles);
+      other is HomeGridLayout && cols == other.cols &&
+      const ListEquality<HomeGridTile>().equals(tiles, other.tiles);
 
   @override
   int get hashCode => Object.hash(cols, Object.hashAll(tiles));

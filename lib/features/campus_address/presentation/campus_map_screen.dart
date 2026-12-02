@@ -4,33 +4,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
+import 'package:smarter_jxufe/features/campus_address/data/campus_map_assets.dart';
 import 'package:smarter_jxufe/features/campus_address/data/my_campus_prefs.dart';
-import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
 import 'package:smarter_jxufe/features/campus_address/presentation/campus_vector_map_screen.dart';
 import 'package:smarter_jxufe/features/campus_address/presentation/my_campus_widgets.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/design/settings_section.dart';
 
-/// 校区地图条目：内置压缩版资源(官网四校区地图,生成脚本 tools/_campus_maps_build.py)。
-class CampusMapEntry {
-  final String name;
-  final String asset;
-
-  const CampusMapEntry(this.name, this.asset);
-}
-
-const _assetBase = 'assets/images/campus_maps/';
-
-/// 官网「校区印象」四校区地图(含交通示意图),顺序与官网 footer gallery 一致。
-const campusMapEntries = <CampusMapEntry>[
-  CampusMapEntry('江西财经大学交通示意图', '${_assetBase}nt16_i1.jpg'),
-  CampusMapEntry('蛟桥园北区', '${_assetBase}jqbq.jpg'),
-  CampusMapEntry('蛟桥园南区', '${_assetBase}jqnq.jpg'),
-  CampusMapEntry('麦庐园北区', '${_assetBase}mlbq.jpg'),
-  CampusMapEntry('麦庐园南区', '${_assetBase}mlnq.jpg'),
-  CampusMapEntry('枫林园校区', '${_assetBase}fly.jpg'),
-  CampusMapEntry('青山园校区', '${_assetBase}qsxq.jpg'),
-];
+export 'package:smarter_jxufe/features/campus_address/data/campus_map_assets.dart'
+    show CampusMapEntry, campusMapEntries;
 
 /// 校区地图：两种底图可切 —— **矢量图**（Flutter 原生绘制，见
 /// [CampusVectorMapPane]）与**官网原图**（官网静态资源，点击缩略图全屏缩放）。
@@ -115,7 +97,7 @@ class _CampusMapScreenState extends ConsumerState<CampusMapScreen> {
     final mine = ref.watch(myCampusStoreProvider).campus;
     bool isMine(CampusMapEntry e) =>
         mine != null && mine.matchesMapEntry(e.name);
-    final ordered = pinMineFirst(campusMapEntries, isMine);
+    final ordered = officialMapsForCampus(mine);
     final pinnedNames = [
       for (final e in ordered)
         if (isMine(e)) e.name,

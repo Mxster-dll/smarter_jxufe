@@ -92,7 +92,11 @@ String _unescapeXml(String raw) => (html_parser.parseFragment(raw).text ?? '')
     .trim();
 
 /// 选课结果整页（`student/wsxk.zxjg.jsp`）。
-SelectionResult parseSelectionResult(String html, {bool fromCache = false}) {
+SelectionResult parseSelectionResult(
+  String html, {
+  bool fromCache = false,
+  bool requireCompleteReport = false,
+}) {
   final text = _plainText(html);
   // 「学年学期：2026-2027学年第一学期 学分上限：26 …」（本学期页）
   // 与「学年学期：2025-2026学年第一学期 学号：… 姓名：…」（入学以来页）都要吃住。
@@ -104,10 +108,12 @@ SelectionResult parseSelectionResult(String html, {bool fromCache = false}) {
   final document = html_parser.parse(html);
   final courses = <SelectedCourse>[];
   final credits = <String, double>{};
+  var hasReportTable = false;
 
   for (final table in document.querySelectorAll('table')) {
     final id = table.attributes['id'] ?? '';
     if (id == 'reportArea') {
+      hasReportTable = true;
       for (final row in table.querySelectorAll('tr')) {
         final cells = row.children
             .where((e) => e.localName == 'td')
@@ -144,6 +150,12 @@ SelectionResult parseSelectionResult(String html, {bool fromCache = false}) {
     }
   }
 
+  // A portal error or truncated report must not look like an empty course list
+  // when the caller is verifying a write.
+  if (requireCompleteReport &&
+      (!hasReportTable || termLabel.isEmpty || totalCount != courses.length)) {
+    throw const FormatException('选课结果页缺少可核对的学期或完整课程列表');
+  }
   return SelectionResult(
     termLabel: termLabel,
     creditLimit: creditLimit,

@@ -461,6 +461,7 @@ class _SessionPanel extends ConsumerWidget {
     try {
       final repository = await ref.read(cxstarAuthRepositoryProvider.future);
       final token = await repository.refreshSessionToken(account, trace: trace);
+      ref.invalidate(cxstarReaderContextProvider);
       ref.invalidate(cxstarOverviewProvider);
       messenger.showSnackBar(
         SnackBar(
@@ -526,7 +527,7 @@ class _SessionPanel extends ConsumerWidget {
     } else {
       await box.put(cxstarTokenKey, saved);
     }
-    ref.invalidate(cxstarPersonalTokenProvider);
+    ref.invalidate(cxstarReaderContextProvider);
     ref.invalidate(cxstarOverviewProvider);
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -537,7 +538,7 @@ class _SessionPanel extends ConsumerWidget {
   Future<void> _clearToken(BuildContext context, WidgetRef ref) async {
     final box = await ref.read(cxstarTokenBoxProvider.future);
     await box.delete(cxstarTokenKey);
-    ref.invalidate(cxstarPersonalTokenProvider);
+    ref.invalidate(cxstarReaderContextProvider);
     ref.invalidate(cxstarOverviewProvider);
     if (!context.mounted) return;
     ScaffoldMessenger.of(

@@ -415,6 +415,56 @@ class DzjPeerRow {
       sources.length == 1 && sources.first == DzjPeerSource.related;
 }
 
+/// 同一份名单响应中的可显示行及服务端人数。未知人数不当成零。
+class DzjPeerPage {
+  const DzjPeerPage(this.dimension, this.peers, this.total);
+
+  final DzjPeerDimension dimension;
+  final List<DzjPeer> peers;
+  final int? total;
+
+  bool? get truncated => total == null ? null : total! > peers.length;
+}
+
+/// 数据中心名单弹层的读模型：同班和舍友走两源归并，其余保留单源名单。
+class DzjPeerRoster {
+  DzjPeerRoster(DzjPeerPage primary, DzjPeerPage? twin)
+    : pages = [primary, ?twin],
+      rows = twin == null
+          ? [
+              for (final peer in primary.peers)
+                DzjPeerRow(peer: peer, sources: {primary.dimension.source}),
+            ]
+          : dzjPeerMerge(
+              primary: primary.peers,
+              primarySource: primary.dimension.source,
+              twin: twin.peers,
+              twinSource: twin.dimension.source,
+            ).rows;
+
+  final List<DzjPeerPage> pages;
+  final List<DzjPeerRow> rows;
+  int get count => rows.length;
+
+  bool? get truncated {
+    if (pages.any((page) => page.truncated == true)) return true;
+    return pages.any((page) => page.truncated == null) ? null : false;
+  }
+}
+
+/// 仅筛已取回的人，不改变名单人数、来源或服务器查询。
+List<DzjPeerRow> filterDzjPeerRows(List<DzjPeerRow> rows, String query) {
+  final q = query.trim().toLowerCase();
+  if (q.isEmpty) return rows;
+  return [
+    for (final row in rows)
+      if ('${row.peer.name} ${row.peer.userId} ${row.peer.subtitle}'
+          .toLowerCase()
+          .contains(q))
+        row,
+  ];
+}
+
 /// 两份**同义**名单合并去重后的结果（用户 2026-10-09：「做成信息归并式的」）。
 class DzjPeerMerged {
   const DzjPeerMerged({
@@ -518,6 +568,10 @@ class DzjPeerEntry {
   /// 另一份口径的人数（有就画 ⇄ 与「另一份 N 人」）。
   final int? twinCount;
 
+  /// 同义关系优先用名单合并人数；名单尚未到时留空，失败才回退到聚合人数。
+  int? displayCount({int? mergedCount, bool mergeFailed = false}) =>
+      relation.merges ? mergedCount ?? (mergeFailed ? count : null) : count;
+
   /// 同一关系的另一份口径维度（没有 → null）。
   DzjPeerDimension? get otherDimension =>
       relation.primary == dimension ? relation.twin : relation.primary;
@@ -593,6 +647,21 @@ class DzjPeerEntry {
     });
     return entries;
   }
+}
+
+/// CLI 一次读完关系卡，GUI 则逐路加载并用同一个 [DzjPeerEntry] 投影。
+class DzjRelationCardSnapshot {
+  const DzjRelationCardSnapshot({
+    required this.gradeCount,
+    required this.entries,
+    required this.rosters,
+    required this.unavailableSources,
+  });
+
+  final int? gradeCount;
+  final List<DzjPeerEntry> entries;
+  final Map<DzjPeerRelation, DzjPeerRoster> rosters;
+  final List<String> unavailableSources;
 }
 
 /// 这一维的人数占「同年级」人数的比例（0..1），用于卡片上的占比条。

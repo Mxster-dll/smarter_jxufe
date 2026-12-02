@@ -104,14 +104,17 @@ class ZcWeights {
   /// of type 'num?'`（本仓库踩过同款）。另外合计校验放这里，是为了让「旧版本
   /// 写坏的比例」不会在结果卡上算出离谱的总评；越界值**不做 clamp**（把 120
   /// 夹成 100 会静默造出一套「德育 100%」的合法比例，比回落默认档更糟）。
-  static ZcWeights fromJson(Object? json) {
-    if (json is! Map) return initial;
+  static ZcWeights fromJson(Object? json) => tryFromJson(json) ?? initial;
+
+  /// Strict conversion for explicit writes, without silently replacing values.
+  static ZcWeights? tryFromJson(Object? json) {
+    if (json is! Map) return null;
     final raw = [json['d'], json['z'], json['t'], json['m'], json['l']];
     final values = <double>[];
     for (final v in raw) {
-      if (v is! num) return initial;
+      if (v is! num) return null;
       final d = v.toDouble();
-      if (d.isNaN || d.isInfinite || d < 0 || d > 100) return initial;
+      if (!d.isFinite || d < 0 || d > 100) return null;
       values.add(d);
     }
     final out = ZcWeights(
@@ -121,7 +124,7 @@ class ZcWeights {
       m: values[3],
       l: values[4],
     );
-    return out.isValid ? out : initial;
+    return out.isValid ? out : null;
   }
 
   @override

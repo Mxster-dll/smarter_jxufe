@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
@@ -10,8 +11,61 @@ class NetworkServiceException extends AppException {
 
   /// 是否需要用户先去设置平台标识（GUID）。
   final bool needGuid;
+  final bool accountMismatch;
 
-  const NetworkServiceException(super.message, {this.needGuid = false});
+  const NetworkServiceException(super.message, {
+    this.needGuid = false,
+    this.accountMismatch = false,
+  });
+}
+
+enum NetworkPackageWriteFailure { choiceUnavailable, rejected, outcomeUnknown }
+
+class NetworkPackageWriteException extends AppException {
+  const NetworkPackageWriteException(this.failure, super.message);
+
+  final NetworkPackageWriteFailure failure;
+}
+
+enum NetworkStatusWriteFailure { alreadyEffective, rejected, outcomeUnknown }
+
+enum NetworkStatusAction { stop, reopen }
+
+enum NetworkDeviceAction { disconnect, unbind }
+
+enum NetworkDeviceWriteFailure { targetUnavailable, outcomeUnknown }
+
+enum NetworkPasswordWriteFailure { invalidInput, rejected, outcomeUnknown }
+
+enum NetworkProfileWriteFailure { rejected, outcomeUnknown }
+
+class NetworkProfileWriteException extends AppException {
+  const NetworkProfileWriteException(this.failure, super.message);
+
+  final NetworkProfileWriteFailure failure;
+}
+
+class NetworkPasswordWriteException extends AppException {
+  const NetworkPasswordWriteException(this.failure, super.message);
+
+  final NetworkPasswordWriteFailure failure;
+}
+
+class NetworkDeviceWriteException extends AppException {
+  const NetworkDeviceWriteException(this.failure, super.message);
+
+  final NetworkDeviceWriteFailure failure;
+}
+
+bool isFutureNetworkDay(DateTime date, DateTime now) =>
+    DateTime(date.year, date.month, date.day).isAfter(
+      DateTime(now.year, now.month, now.day),
+    );
+
+class NetworkStatusWriteException extends AppException {
+  const NetworkStatusWriteException(this.failure, super.message);
+
+  final NetworkStatusWriteFailure failure;
 }
 
 /// 「网络服务」（智慧江财「生活 > 网络服务」）远程数据源。
@@ -213,12 +267,16 @@ class NetworkServiceRemoteDataSource {
     String guid,
     String path,
     Map<String, dynamic> form,
+    {void Function()? beforeWrite, bool retryAfterLogin = true,}
   ) async {
     await ensureSession(guid);
+    beforeWrite?.call();
     var resp = await _rawPost(path, form);
     if (_isLoginPage(resp)) {
+      if (!retryAfterLogin) return null;
       resetSession();
       await login(guid);
+      beforeWrite?.call();
       resp = await _rawPost(path, form);
       if (_isLoginPage(resp)) {
         throw const NetworkServiceException('网络服务会话已失效，请稍后重试');
@@ -283,11 +341,30 @@ class NetworkServiceRemoteDataSource {
   /// 账号概览（`/dashboard` 页内嵌 `window.user`）+ 该页 csrftoken。
   Future<NetworkAccount> fetchAccount(String guid) async {
     final html = await _getHtml(guid, 'dashboard');
+    return _parseAccount(html);
+  }
+
+  NetworkAccount _parseAccount(String html) {
     final json = extractUserJson(html);
     if (json == null) {
       throw const NetworkServiceException('网络服务页面结构异常：未找到账号信息');
     }
     return NetworkAccount.fromUserJson(json);
+  }
+
+  /// A platform GUID is global; do not return another account's overview after a switch.
+  Future<NetworkAccount> fetchAccountFor(String guid, String account) async {
+    final overview = await fetchAccount(guid);
+    _checkAccount(overview, account);
+    return overview;
+  }
+
+  void _checkAccount(NetworkAccount overview, String account) {
+    if (account.trim().isNotEmpty && overview.userName.trim() != account.trim()) {
+      throw const NetworkServiceException(
+        '校园网账号与当前登录账号不一致。', accountMismatch: true,
+      );
+    }
   }
 
   /// 当前在线会话（可强制下线）。
@@ -417,15 +494,20 @@ class NetworkServiceRemoteDataSource {
 
   /// 预约套餐日志。
   Future<List<NetworkPackageLog>> fetchPackageLogs(String guid) async {
-    final data = networkMap(
-      await _getJson(
-        guid,
-        'service/packageLog',
-        query: <String, dynamic>{'pageSize': 50, 'pageNumber': 1},
-      ),
-    );
+    return _parsePackageLogs(await _getJson(
+      guid, 'service/packageLog', query: _packageLogPage,
+    ));
+  }
+
+  static const _packageLogPage = {'pageSize': 50, 'pageNumber': 1};
+
+  List<NetworkPackageLog> _parsePackageLogs(dynamic data, {bool strict = false}) {
+    final rows = networkMap(data)['rows'];
+    if (strict && (rows is! List || rows.any((item) => item is! Map))) {
+      throw const NetworkServiceException('无法读取套餐变更记录。');
+    }
     return [
-      for (final item in networkList(data['rows']))
+      for (final item in networkList(rows))
         if (item is Map) NetworkPackageLog.fromJson(networkMap(item)),
     ];
   }
@@ -441,30 +523,186 @@ class NetworkServiceRemoteDataSource {
 
   // ---------- 写操作 ----------
 
-  /// 强制下线某在线会话（`dashboard/tooffline?sessionid=`）。
-  Future<NetworkActionResult> forceOffline(
-    String guid,
-    String sessionId,
-  ) async {
-    final data = await _getJson(
-      guid,
-      'dashboard/tooffline',
-      query: <String, dynamic>{'sessionid': sessionId},
-    );
-    return _actionResult(data, '已强制下线');
+  static String? sessionKey(String account, String guid, NetworkOnlineSession row) {
+    if (row.sessionId.trim().isEmpty || row.loginAt == null) return null;
+    return _deviceKey('session', account, guid, [row.sessionId, row.loginAtText]);
   }
 
-  /// 账号报停：`immediate` 立即（flag=1）/ 预约（flag=2，本周期结束后停机）。
-  Future<NetworkActionResult> stopAccount(
-    String guid, {
-    required bool immediate,
+  static String? deviceKey(String account, String guid, NetworkDevice row) {
+    final mac = _macIdentity(row.mac);
+    return mac == null ? null : _deviceKey('device', account, guid, [mac]);
+  }
+
+  static String _deviceKey(String kind, String account, String guid, List<String> identity) {
+    final digest = sha256.convert(utf8.encode(jsonEncode([kind, account.trim(), guid, ...identity])));
+    return '${kind}_$digest';
+  }
+
+  static String? _macIdentity(String raw) {
+    final value = raw.trim().replaceAll(RegExp('[:-]'), '').toLowerCase();
+    return RegExp(r'^[0-9a-f]{12}$').hasMatch(value) ? value : null;
+  }
+
+  /// A selector is not an upstream parameter. Resolve it in the verified session,
+  /// send one request, then require a complete list that no longer contains it.
+  Future<void> removeDeviceTargetFor(
+    String guid, String account, NetworkDeviceAction action, String key, {
+    void Function()? beforeWrite,
   }) async {
-    final token = extractAjaxCsrfToken(await _getHtml(guid, 'service/goStop'));
-    final data = await _postForm(guid, 'service/stop', <String, dynamic>{
-      'ajaxCsrfToken': token,
-      'flag': immediate ? '1' : '2',
-    });
-    return _actionResult(data, immediate ? '已提交立即报停' : '已提交预约报停');
+    final (session, _) = await _openVerifiedWriteSession(guid, account);
+    final String path;
+    final Map<String, dynamic> query;
+    final Future<bool> Function() stillPresent;
+    if (action == NetworkDeviceAction.disconnect) {
+      final rows = await session._verifiedOnlineSessions();
+      final targets = rows.where((row) => sessionKey(account, guid, row) == key);
+      if (targets.length != 1) throw _deviceTargetUnavailable;
+      final id = targets.single.sessionId;
+      if (rows.where((row) => row.sessionId == id).length != 1) {
+        throw _deviceTargetUnavailable;
+      }
+      path = 'dashboard/tooffline';
+      query = {'sessionid': id};
+      stillPresent = () async => (await session._verifiedOnlineSessions())
+          .any((row) => row.sessionId == id);
+    } else {
+      final page = await session._verifiedWritePage('service/myMac', acceptJson: false);
+      final token = extractAjaxCsrfToken(page).trim();
+      if (token.isEmpty) {
+        throw const NetworkServiceException('无法获取解绑设备的办理凭据。');
+      }
+      final targets = (await session._verifiedBoundDevices())
+          .where((row) => deviceKey(account, guid, row) == key);
+      if (targets.length != 1) throw _deviceTargetUnavailable;
+      final mac = targets.single.mac;
+      path = 'service/unbindmac';
+      query = {'mac': mac, 'ajaxCsrfToken': token};
+      stillPresent = () async => (await session._verifiedBoundDevices())
+          .any((row) => _macIdentity(row.mac) == _macIdentity(mac));
+    }
+    beforeWrite?.call();
+    const uncertain = NetworkDeviceWriteException(
+      NetworkDeviceWriteFailure.outcomeUnknown,
+      '办理结果未确认。请先重新查看在线会话或绑定设备，不要重复提交。',
+    );
+    try {
+      await session._verifiedWritePage(path, query: query);
+      if (await stillPresent()) throw uncertain;
+    } on NetworkServiceException {
+      throw uncertain;
+    } on UnsupportedError {
+      throw uncertain;
+    }
+  }
+
+  static const _deviceTargetUnavailable = NetworkDeviceWriteException(
+    NetworkDeviceWriteFailure.targetUnavailable,
+    '目标已变化或无法唯一确认，请重新查看列表。',
+  );
+
+  Future<List<NetworkOnlineSession>> _verifiedOnlineSessions() async {
+    final data = _decodeJson(await _verifiedWritePage('dashboard/getOnlineList'));
+    const invalid = NetworkServiceException('无法核验在线会话列表。');
+    if (data is! List) throw invalid;
+    return data.map((item) {
+      if (item is! Map || (item['sessionId'] is! String && item['sessionId'] is! int) ||
+          item['loginTime'] is! String) {
+        throw invalid;
+      }
+      final row = NetworkOnlineSession.fromJson(networkMap(item));
+      if (row.sessionId.trim().isEmpty || row.loginAt == null) throw invalid;
+      return row;
+    }).toList();
+  }
+
+  Future<List<NetworkDevice>> _verifiedBoundDevices() async {
+    final data = _decodeJson(await _verifiedWritePage(
+      'service/getMacList', query: {'pageSize': 100, 'pageNumber': 1},
+    ));
+    const invalid = NetworkServiceException('无法核验完整的绑定设备列表。');
+    if (data is! Map || data['rows'] is! List) throw invalid;
+    final rows = data['rows'] as List;
+    // Never infer absence from a truncated page or a malformed response.
+    final total = int.tryParse(networkStr(data['total']));
+    if (total != rows.length) throw invalid;
+    return rows.map((item) {
+      if (item is! List || item.length < 2 || item[1] is! String) throw invalid;
+      final row = NetworkDevice.fromRow(item);
+      if (_macIdentity(row.mac) == null) throw invalid;
+      return row;
+    }).toList();
+  }
+
+  /// 同一会话核验账号并办理报停或复通。立即操作确认状态已变更，预约确认受理。
+  Future<void> changeAccountStatusFor(
+    String guid,
+    String account,
+    NetworkStatusAction action, {
+    required bool immediate,
+    DateTime? date,
+    DateTime? now,
+    void Function()? beforeWrite,
+  }) async {
+    final reopen = action == NetworkStatusAction.reopen;
+    if (reopen && !immediate
+        ? date == null || !isFutureNetworkDay(date, now ?? DateTime.now())
+        : date != null) {
+      throw const NetworkServiceException('只有预约复通需要日期，且必须为明天或以后。');
+    }
+    final (session, dashboard) = await _openVerifiedWriteSession(guid, account);
+    if (immediate && _readExplicitActive(dashboard) == reopen) {
+      throw NetworkStatusWriteException(
+        NetworkStatusWriteFailure.alreadyEffective,
+        reopen ? '该账号已处于正常状态，未重复提交。' : '该账号已停机，未重复提交。',
+      );
+    }
+    final page = await session._verifiedWritePage(
+      reopen ? 'service/goReopen' : 'service/goStop', acceptJson: false,
+    );
+    final token = extractAjaxCsrfToken(page).trim();
+    if (token.isEmpty) {
+      throw const NetworkServiceException('校园网办理页面缺少凭据，未提交。');
+    }
+
+    final state = await session._submitServiceFormOnce(
+      reopen ? 'service/reOpen' : 'service/stop', {
+        'flag': immediate ? '1' : '2',
+        if (date != null) 'date': formatDate(date),
+        'ajaxCsrfToken': token,
+      }, beforeWrite: beforeWrite,
+    );
+    final label = reopen ? '复通' : '报停';
+    if (state == 'fail' || state == 'error') {
+      throw NetworkStatusWriteException(
+        NetworkStatusWriteFailure.rejected, '校园网服务拒绝了$label。',
+      );
+    }
+    if (!immediate && state == 'success') return;
+    if (immediate) {
+      try {
+        final after = await session._verifiedWritePage('dashboard', acceptJson: false);
+        session._checkAccount(session._parseAccount(after), account);
+        if (_readExplicitActive(after) == reopen) return;
+      } on NetworkServiceException {
+        // Lost identity or inaccessible dashboard cannot confirm the change.
+      } on FormatException {
+        // Invalid dashboard values cannot confirm the change.
+      } on UnsupportedError {
+        // Invalid numeric fields cannot confirm the change.
+      }
+    }
+    throw NetworkStatusWriteException(
+      NetworkStatusWriteFailure.outcomeUnknown,
+      '$label结果未确认，请先查看账号状态和办理记录，不要重复提交。',
+    );
+  }
+
+  static bool _readExplicitActive(String dashboard) {
+    return switch (extractUserJson(dashboard)?['useFlag']) {
+      0 || '0' => false,
+      1 || '1' => true,
+      _ => throw const NetworkServiceException('校园网状态不可验证。'),
+    };
   }
 
   /// 取消预约报停。
@@ -474,23 +712,6 @@ class NetworkServiceRemoteDataSource {
       'ajaxCsrfToken': token,
     });
     return _actionResult(data, '已取消预约报停');
-  }
-
-  /// 账号复通：`immediate` 立即（flag=1）/ 预约（flag=2 + date，日期须 ≥ 明天）。
-  Future<NetworkActionResult> reopenAccount(
-    String guid, {
-    required bool immediate,
-    DateTime? date,
-  }) async {
-    final token = extractAjaxCsrfToken(
-      await _getHtml(guid, 'service/goReopen'),
-    );
-    final data = await _postForm(guid, 'service/reOpen', <String, dynamic>{
-      'flag': immediate ? '1' : '2',
-      if (!immediate && date != null) 'date': formatDate(date),
-      'ajaxCsrfToken': token,
-    });
-    return _actionResult(data, immediate ? '已提交立即复通' : '已提交预约复通');
   }
 
   /// 取消预约复通。
@@ -504,17 +725,113 @@ class NetworkServiceRemoteDataSource {
     return _actionResult(data, '已取消预约复通');
   }
 
-  /// 预约套餐（`serid` = 套餐页卡片的 `data-package`）。
-  Future<NetworkActionResult> reservePackage(
+  /// 在同一已核验的会话上发一次请求；只有新出现的匹配记录才算确认。
+  Future<NetworkPackageLog> reservePackageFor(
     String guid,
-    String serviceId,
-  ) async {
-    final token = extractCsrfToken(await _getHtml(guid, 'service/package'));
-    final data = await _postForm(guid, 'service/doPackage', <String, dynamic>{
+    String account,
+    String planName, {
+    String? expectedId,
+    void Function()? beforeWrite,
+  }) async {
+    final (session, _) = await _openVerifiedWriteSession(guid, account);
+    final before = await session._reservationLogs();
+    final packagePage = await session._verifiedWritePage('service/package', acceptJson: false);
+    final name = planName.trim();
+    final options = extractPackageOptions(packagePage);
+    final matches = options.where((plan) => name.isNotEmpty && plan.name == name).toList();
+    if (matches.length != 1 ||
+        (expectedId != null && matches.single.id != expectedId) ||
+        options.where((plan) => plan.id == matches.single.id).length != 1) {
+      throw const NetworkPackageWriteException(
+        NetworkPackageWriteFailure.choiceUnavailable, '套餐已不可选或名称不唯一，请重新查看可选套餐。',
+      );
+    }
+    final token = extractCsrfToken(packagePage).trim();
+    if (token.isEmpty) {
+      throw const NetworkServiceException('套餐页面缺少预约凭据，未发送预约。');
+    }
+    final state = await session._submitServiceFormOnce('service/doPackage', {
       'csrftoken': token,
-      'serid': serviceId,
-    });
-    return _actionResult(data, '已提交预约套餐');
+      'serid': matches.single.id,
+    }, beforeWrite: beforeWrite);
+    if (state == 'fail' || state == 'error') {
+      throw const NetworkPackageWriteException(
+        NetworkPackageWriteFailure.rejected, '校园网服务拒绝了套餐预约。',
+      );
+    }
+    try {
+      final known = before.map(_packageLogIdentity).toSet();
+      final newRecords = (await session._reservationLogs()).where((log) =>
+          log.toPlan.trim() == name && log.changedAt != null &&
+          const {'预约中', '已生效'}.contains(log.state.trim()) &&
+          !known.contains(_packageLogIdentity(log))).toList();
+      if (newRecords.length == 1) return newRecords.single;
+    } on NetworkServiceException {
+      // A failed read-back does not prove that the write failed.
+    } on FormatException {
+      // A malformed read-back is equally inconclusive.
+    } on UnsupportedError {
+      // Invalid numeric fields in a receipt must not be used as evidence.
+    }
+    throw const NetworkPackageWriteException(
+      NetworkPackageWriteFailure.outcomeUnknown, '套餐预约结果未确认，请先查看套餐变更记录，不要重复提交。',
+    );
+  }
+
+  static (DateTime?, DateTime?, String, String) _packageLogIdentity(NetworkPackageLog log) =>
+      (log.changedAt, log.effectiveAt, log.fromPlan.trim(), log.toPlan.trim());
+
+  Future<List<NetworkPackageLog>> _reservationLogs() async => _parsePackageLogs(
+    _decodeJson(await _verifiedWritePage('service/packageLog', query: _packageLogPage)),
+    strict: true,
+  );
+
+  Future<(NetworkServiceRemoteDataSource, String)> _openVerifiedWriteSession(
+    String guid, String account,
+  ) async {
+    if (account.trim().isEmpty) {
+      throw const NetworkServiceException('请先登录再办理校园网业务。');
+    }
+    // No shared session or automatic re-login between identity check and write.
+    final session = NetworkServiceRemoteDataSource(_dio);
+    await session.login(guid);
+    final dashboard = await session._verifiedWritePage('dashboard', acceptJson: false);
+    session._checkAccount(session._parseAccount(dashboard), account);
+    return (session, dashboard);
+  }
+
+  Future<String?> _submitServiceFormOnce(
+    String path,
+    Map<String, dynamic> form, {
+    void Function()? beforeWrite,
+  }) async {
+    beforeWrite?.call();
+    try {
+      final response = await _rawPost(path, form);
+      if (!_isVerifiedWriteResponseOk(response)) return null;
+      final state = networkMap(_decodeJson(response.data))['state'];
+      return state is String ? state.trim().toLowerCase() : null;
+    } on NetworkServiceException {
+      // The server may have acted before the response was lost. Never retry.
+      return null;
+    }
+  }
+
+  Future<String> _verifiedWritePage(
+    String path, {
+    Map<String, dynamic>? query,
+    bool acceptJson = true,
+  }) async {
+    final response = await _rawGet(path, query, acceptJson: acceptJson);
+    if (!_isVerifiedWriteResponseOk(response)) {
+      throw const NetworkServiceException('校园网会话或办理页面不可用。');
+    }
+    return response.data?.toString() ?? '';
+  }
+
+  bool _isVerifiedWriteResponseOk(Response<dynamic> response) {
+    final status = response.statusCode ?? 0;
+    return status >= 200 && status < 300 && !_isLoginPage(response);
   }
 
   /// 取消预约套餐。
@@ -526,34 +843,40 @@ class NetworkServiceRemoteDataSource {
     return _actionResult(data, '已取消预约套餐');
   }
 
-  /// 解绑设备（`service/unbindmac?mac=…&ajaxCsrfToken=…`）。
-  Future<NetworkActionResult> unbindDevice(String guid, String mac) async {
-    final token = extractAjaxCsrfToken(await _getHtml(guid, 'service/myMac'));
-    final data = await _getJson(
-      guid,
-      'service/unbindmac',
-      query: <String, dynamic>{'mac': mac, 'ajaxCsrfToken': token},
-    );
-    return _actionResult(data, '已解绑该设备');
-  }
-
-  /// 修改上网密码（`setting/changePasswordMethod`，6–16 位、两次输入一致）。
-  Future<NetworkActionResult> changePassword(
-    String guid, {
+  /// Only explicit server acceptance is observable; do not try a password login.
+  Future<void> changePasswordFor(
+    String guid, String account, {
     required String oldPassword,
     required String newPassword,
+    void Function()? beforeWrite,
   }) async {
-    final token = extractCsrfToken(
-      await _getHtml(guid, 'setting/changePassword'),
+    final problem = validateNetworkOldPassword(oldPassword) ??
+        validateNetworkNewPassword(newPassword);
+    if (problem != null) {
+      throw NetworkPasswordWriteException(NetworkPasswordWriteFailure.invalidInput, problem);
+    }
+    final (session, _) = await _openVerifiedWriteSession(guid, account);
+    final page = await session._verifiedWritePage('setting/changePassword', acceptJson: false);
+    final token = extractCsrfToken(page).trim();
+    if (token.isEmpty) {
+      throw const NetworkServiceException('改密页面缺少办理凭据，未发送请求。');
+    }
+    final state = await session._submitServiceFormOnce('setting/changePasswordMethod', {
+      'csrftoken': token,
+      'oldPassword': oldPassword,
+      'newPassword': newPassword,
+      'confirmPassword': newPassword,
+    }, beforeWrite: beforeWrite);
+    if (state == 'success') return;
+    if (state == 'error' || state == 'fail') {
+      throw const NetworkPasswordWriteException(
+        NetworkPasswordWriteFailure.rejected, '校园网服务拒绝了密码修改。',
+      );
+    }
+    throw const NetworkPasswordWriteException(
+      NetworkPasswordWriteFailure.outcomeUnknown,
+      '上网密码修改结果未确认，请先通过校园网认证页面核对，不要重复提交。',
     );
-    final data =
-        await _postForm(guid, 'setting/changePasswordMethod', <String, dynamic>{
-          'csrftoken': token,
-          'oldPassword': oldPassword,
-          'newPassword': newPassword,
-          'confirmPassword': newPassword,
-        });
-    return _actionResult(data, '密码修改成功');
   }
 
   /// 保存个人资料（`setting/updateUserSecurity`）。
@@ -564,18 +887,46 @@ class NetworkServiceRemoteDataSource {
     required String address,
     required String company,
     String checkCode = '',
+    void Function()? beforeWrite,
   }) async {
     final token = extractCsrfToken(await _getHtml(guid, 'setting/personList'));
-    final data =
-        await _postForm(guid, 'setting/updateUserSecurity', <String, dynamic>{
+    if (token.isEmpty) {
+      throw const NetworkServiceException('未获取到校园网资料更新校验码。');
+    }
+    final data = await _postForm(
+      guid,
+      'setting/updateUserSecurity',
+      <String, dynamic>{
           'csrftoken': token,
           'checkCode': checkCode,
           'userCompany': company,
           'userPhone': phone,
           'userEmail': email,
           'userAddress': address,
-        });
-    return _actionResult(data, '资料已保存');
+      },
+      beforeWrite: beforeWrite,
+      retryAfterLogin: false,
+    );
+    final map = data is Map ? networkMap(data) : const <String, dynamic>{};
+    final state = networkStr(map['state']).toLowerCase();
+    if (state == 'success') {
+      return NetworkActionResult(
+        success: true,
+        message: networkStr(map['message']).isEmpty
+            ? '资料已保存'
+            : networkStr(map['message']),
+      );
+    }
+    if (state == 'error' || state == 'fail') {
+      throw NetworkProfileWriteException(
+        NetworkProfileWriteFailure.rejected,
+        '校园网服务拒绝了资料更新。',
+      );
+    }
+    throw const NetworkProfileWriteException(
+      NetworkProfileWriteFailure.outcomeUnknown,
+      '校园网资料更新结果未确认，请先核对，不要重复提交。',
+    );
   }
 
   NetworkActionResult _actionResult(dynamic data, String okMessage) {

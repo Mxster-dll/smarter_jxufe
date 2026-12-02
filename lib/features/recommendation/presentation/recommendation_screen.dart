@@ -12,11 +12,13 @@ import 'package:smarter_jxufe/features/ims/grades/data/providers/curriculum_impo
 import 'package:smarter_jxufe/features/ims/grades/data/providers/failed_grades_provider.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/failed_grade.dart';
 import 'package:smarter_jxufe/features/materials/domain/material_award_bridge.dart';
+import 'package:smarter_jxufe/features/materials/presentation/material_award_reconciliation.dart';
 import 'package:smarter_jxufe/features/recommendation/data/providers/recommendation_providers.dart';
 import 'package:smarter_jxufe/features/recommendation/data/recommendation_store.dart';
 import 'package:smarter_jxufe/features/recommendation/domain/bonus_catalog.dart';
 import 'package:smarter_jxufe/features/recommendation/domain/recommendation_calc.dart';
 import 'package:smarter_jxufe/features/recommendation/domain/recommendation_item.dart';
+import 'package:smarter_jxufe/features/recommendation/domain/recommendation_report.dart';
 import 'package:smarter_jxufe/features/rules/domain/rule_doc.dart';
 import 'package:smarter_jxufe/features/rules/presentation/rules_reader_screen.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
@@ -147,21 +149,14 @@ class _RecommendationScreenState extends ConsumerState<RecommendationScreen> {
 
     final catalog = catalogAsync.valueOrNull ?? BonusCatalog.empty;
     final weightedResult = weightedAsync.valueOrNull;
-    final weighted = weightedResult?.weighted;
-    final materialLinks = materialBonusItemLinks(
-      materialsAsync.valueOrNull ?? const <ZcMaterial>[],
-      catalog,
-      excludedMaterialIds: store.excludedMaterialIds,
-      existing: store.items,
-    );
-    final autoItems = linkedValuesOf(materialLinks);
-    final outcome = recommendationOutcomeOf(
-      weightedAverage: weightedResult?.importanceAvailable == true
-          ? weighted!.score
-          : 0,
-      items: [...store.items, ...autoItems],
+    final report = RecommendationReport(
       catalog: catalog,
+      weightedResult: weightedResult,
+      manualItems: store.items,
+      materials: materialsAsync.valueOrNull ?? const <ZcMaterial>[],
+      excludedMaterialIds: store.excludedMaterialIds,
     );
+    final outcome = report.outcome;
 
     return Scaffold(
       appBar: paneAppBar(
@@ -182,10 +177,9 @@ class _RecommendationScreenState extends ConsumerState<RecommendationScreen> {
           ],
           _SummaryCard(
             key: const Key('recSummaryCard'),
-            weightedResult: weightedResult,
+            report: report,
             loading: weightedAsync.isLoading,
-            outcome: outcome,
-            catalog: catalog,
+            catalogLoading: catalogAsync.isLoading && !catalogAsync.hasValue,
             expanded: _weightedExpanded,
             onToggle: () =>
                 setState(() => _weightedExpanded = !_weightedExpanded),
@@ -201,13 +195,17 @@ class _RecommendationScreenState extends ConsumerState<RecommendationScreen> {
               key: const Key('recBonusCard'),
               outcome: outcome,
               catalog: catalog,
-              skipped: unlinkedOf(materialLinks),
+              skipped: report.unlinkedMaterials,
               ignoredMaterialIds: store.excludedMaterialIds,
               materialsLoading:
                   materialsAsync.isLoading && !materialsAsync.hasValue,
-              onIgnore: (materialId) => store.excludeMaterial(materialId),
+              onIgnore: (materialId) => saveMaterialAwardReview(
+                context, () => store.excludeMaterial(materialId),
+              ),
               // 忽略是可逆的（用户 2026-09-18：「可以忽略某些项，但是没有恢复手段」）。
-              onRestore: (materialId) => store.includeMaterial(materialId),
+              onRestore: (materialId) => saveMaterialAwardReview(
+                context, () => store.includeMaterial(materialId),
+              ),
               onAdd: () => showRecommendationItemSheet(
                 context,
                 ref,
@@ -406,20 +404,18 @@ class _CatalogMissingCard extends StatelessWidget {
 
 /// 汇总卡：综合成绩 = 推免加权平均成绩 + 附加分。
 class _SummaryCard extends StatelessWidget {
-  final RecommendationWeightedResult? weightedResult;
+  final RecommendationReport report;
   final bool loading;
-  final RecommendationOutcome outcome;
-  final BonusCatalog catalog;
+  final bool catalogLoading;
   final bool expanded;
   final VoidCallback onToggle;
   final VoidCallback onRetry;
 
   const _SummaryCard({
     super.key,
-    required this.weightedResult,
+    required this.report,
     required this.loading,
-    required this.outcome,
-    required this.catalog,
+    required this.catalogLoading,
     required this.expanded,
     required this.onToggle,
     required this.onRetry,
@@ -428,54 +424,21 @@ class _SummaryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final accent = fp(context).recommendation;
-    final result = weightedResult;
-
-    if (result == null) {
-      return _card(
-        context,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            geCardTitle(context, text: '综合成绩', accent: accent),
-            const SizedBox(height: 12),
-            if (loading)
-              const Center(
-                child: SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              )
-            else
-              _notReady(context),
-          ],
-        ),
-      );
-    }
-
-    if (!result.importanceAvailable) {
-      return _card(
-        context,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            geCardTitle(context, text: '综合成绩', accent: accent),
-            const SizedBox(height: 12),
-            _notReady(context),
-          ],
-        ),
-      );
-    }
-
-    final w = result.weighted;
-    final bonus = outcome.bonusTotal;
+    final result = report.weightedResult;
+    final w = report.weightedAvailable ? result?.weighted : null;
+    final total = report.total;
+    final bonus = report.bonusTotal;
+    final outcome = report.outcome;
+    final catalog = report.catalog;
 
     return _card(
       context,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          if (total == null)
+            geCardTitle(context, text: '综合成绩', accent: accent)
+          else Row(
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
             children: [
@@ -489,7 +452,7 @@ class _SummaryCard extends StatelessWidget {
               ),
               const Spacer(),
               Text(
-                _fmt2(outcome.total),
+                _fmt2(total),
                 style: TextStyle(
                   fontSize: 30,
                   fontWeight: FontWeight.w700,
@@ -500,26 +463,39 @@ class _SummaryCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          _KvRow(
-            '推免加权平均成绩',
-            _fmt2(outcome.weightedAverage),
-            valueColor: AppColors.textBase(context),
-          ),
-          _KvRow(
-            '附加分',
-            '+${_fmt2(bonus)}${outcome.capped ? '（已封顶 ${geFmt(catalog.cap)} 分，未封顶 ${_fmt2(outcome.uncappedBonus)}）' : ''}',
-            valueColor: bonus > 0
-                ? AppColors.success(context)
-                : AppColors.textMuted(context),
-          ),
-          _KvRow(
-            '= 综合成绩',
-            _fmt2(outcome.total),
-            valueColor: accent,
-            strong: true,
-          ),
+          if (w != null)
+            _KvRow(
+              '推免加权平均成绩',
+              _fmt2(w.score),
+              valueColor: AppColors.textBase(context),
+            )
+          else if (loading && result == null)
+            const _DetailLine('正在读取推免加权…')
+          else if (!report.importanceAvailable)
+            _notReady(context)
+          else
+            _partialNotice(context, '暂无可参与推免加权的成绩'),
+          if (bonus != null)
+            _KvRow(
+              '附加分',
+              '+${_fmt2(bonus)}${outcome.capped ? '（已封顶 ${geFmt(catalog.cap)} 分，未封顶 ${_fmt2(outcome.uncappedBonus)}）' : ''}',
+              valueColor: bonus > 0
+                  ? AppColors.success(context)
+                  : AppColors.textMuted(context),
+            )
+          else if (catalogLoading)
+            const _DetailLine('正在读取附加分规则…')
+          else
+            _partialNotice(context, '附加分规则不可用'),
+          if (total != null)
+            _KvRow(
+              '= 综合成绩',
+              _fmt2(total),
+              valueColor: accent,
+              strong: true,
+            ),
           const SizedBox(height: 6),
-          InkWell(
+          if (w != null) InkWell(
             key: const Key('recWeightedToggle'),
             onTap: onToggle,
             borderRadius: BorderRadius.circular(6),
@@ -544,7 +520,7 @@ class _SummaryCard extends StatelessWidget {
               ),
             ),
           ),
-          if (expanded) ...[
+          if (w != null && expanded) ...[
             _DetailLine(
               '主干课程 ${geFmt(w.coreCredits)} 学分 · 加权 ${_fmt2(w.coreAverage)}'
               '（${w.coreCount} 门）',
@@ -588,6 +564,14 @@ class _SummaryCard extends StatelessWidget {
       ),
     );
   }
+
+  Widget _partialNotice(BuildContext context, String text) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Text(
+      text,
+      style: TextStyle(fontSize: 12, color: AppColors.caution(context)),
+    ),
+  );
 
   Widget _notReady(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -669,8 +653,6 @@ class _BonusCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final accent = fp(context).recommendation;
-    // 未计入的材料分两拨：被忽略的（要能恢复）与其它没算进来的。
-    final materials = splitIgnoredMaterials(skipped, ignoredMaterialIds);
     return _card(
       context,
       child: Column(
@@ -714,63 +696,16 @@ class _BonusCard extends StatelessWidget {
                       onIgnore: _ignoreActionFor(o.item.id),
                     ),
               ],
-          if (!materialsLoading && materials.ignored.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Divider(height: 1, color: AppColors.hairline(context)),
-            const SizedBox(height: 8),
-            Text(
-              '已忽略 ${materials.ignored.length} 条',
-              key: const Key('recIgnoredMaterials'),
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textBase(context),
-              ),
+          if (!materialsLoading)
+            MaterialAwardReconciliation<RecommendationBonusItem>(
+              links: skipped,
+              ignoredMaterialIds: ignoredMaterialIds,
+              onRestore: onRestore,
+              keyPrefix: 'rec',
+              ignoredDescription:
+                  '这些材料库条目被你在页面上忽略了，不计入附加分；点「恢复」就重新算进来。',
+              separateWithDivider: true,
             ),
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Text(
-                '这些材料库条目被你在页面上忽略了，不计入附加分；点「恢复」就重新算进来。',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  height: 1.5,
-                  color: AppColors.textMuted(context),
-                ),
-              ),
-            ),
-            for (final link in materials.ignored)
-              _ignoredRow(context, link.material),
-          ],
-          if (!materialsLoading && materials.skipped.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Divider(height: 1, color: AppColors.hairline(context)),
-            const SizedBox(height: 8),
-            Row(
-              key: const Key('recSkippedMaterials'),
-              children: [
-                Text(
-                  '材料库里还有 ${materials.skipped.length} 条没算进来',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textBase(context),
-                  ),
-                ),
-              ],
-            ),
-            for (final link in materials.skipped)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  '· ${link.material.displayName}：${link.reason ?? '未识别'}',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    height: 1.5,
-                    color: AppColors.textMuted(context),
-                  ),
-                ),
-              ),
-          ],
           if (outcome.warnings.isNotEmpty) ...[
             const SizedBox(height: 8),
             Divider(height: 1, color: AppColors.hairline(context)),
@@ -797,42 +732,6 @@ class _BonusCard extends StatelessWidget {
   VoidCallback? _ignoreActionFor(String itemId) {
     final materialId = materialIdOfAwardId(itemId);
     return materialId == null ? null : () => onIgnore(materialId);
-  }
-
-  /// 「已忽略」里的一行：材料名 + 「恢复」。
-  Widget _ignoredRow(BuildContext context, ZcMaterial material) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 2),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              '· ${material.displayName}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11.5,
-                height: 1.5,
-                color: AppColors.textMuted(context),
-              ),
-            ),
-          ),
-          TextButton.icon(
-            key: Key('recRestoreMaterial-${material.id}'),
-            onPressed: () => onRestore(material.id),
-            icon: const Icon(Icons.undo, size: 14),
-            label: const Text('恢复'),
-            style: TextButton.styleFrom(
-              minimumSize: const Size(0, 26),
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              visualDensity: VisualDensity.compact,
-              textStyle: const TextStyle(fontSize: 12),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   Widget _groupLabel(BuildContext context, BonusCategory category) {
@@ -1275,17 +1174,8 @@ class _RecommendationItemSheetState extends State<RecommendationItemSheet> {
     return BonusCategory.contest;
   }
 
-  List<BonusOption> get _visibleOptions {
-    final q = _searchCtrl.text.trim();
-    return [
-      for (final o in widget.catalog.optionsOf(_category))
-        if (q.isEmpty ||
-            o.label.contains(q) ||
-            (o.detail ?? '').contains(q) ||
-            (o.group ?? '').contains(q))
-          o,
-    ];
-  }
+  List<BonusOption> get _visibleOptions =>
+      widget.catalog.search(_searchCtrl.text, category: _category);
 
   bool get _needsTier => _option?.hasTiers ?? false;
 
@@ -1303,7 +1193,7 @@ class _RecommendationItemSheetState extends State<RecommendationItemSheet> {
   void _selectOption(BonusOption o) {
     setState(() {
       _option = o;
-      _tier = o.tiers.length == 1 ? o.tiers.first.label : null;
+      _tier = o.defaultTierLabel;
     });
   }
 
@@ -1336,15 +1226,13 @@ class _RecommendationItemSheetState extends State<RecommendationItemSheet> {
     final option = _option;
     if (option == null) return;
     final note = _noteCtrl.text.trim();
-    final item = RecommendationBonusItem(
+    final item = RecommendationBonusItem.forOption(
       id: widget.editing?.id ?? newRecommendationItemId(),
-      category: _category,
-      optionId: option.id,
-      optionLabel: option.label,
+      option: option,
       tierLabel: _tier,
-      rank: _category == BonusCategory.contest ? _rank : null,
-      isTeam: _category == BonusCategory.contest && _isTeam,
-      teamSize: _category == BonusCategory.contest ? _teamSize : kMinTeamSize,
+      rank: _rank,
+      isTeam: _isTeam,
+      teamSize: _teamSize,
       awardDate: _awardDate,
       note: note.isEmpty ? null : note,
     );
@@ -1362,6 +1250,7 @@ class _RecommendationItemSheetState extends State<RecommendationItemSheet> {
   Widget build(BuildContext context) {
     final accent = fp(context).recommendation;
     final option = _option;
+    final visibleOptions = _visibleOptions;
 
     return Padding(
       padding: EdgeInsets.only(
@@ -1419,7 +1308,7 @@ class _RecommendationItemSheetState extends State<RecommendationItemSheet> {
             const SizedBox(height: 8),
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 260),
-              child: _visibleOptions.isEmpty
+              child: visibleOptions.isEmpty
                   ? Padding(
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       child: Text(
@@ -1432,11 +1321,11 @@ class _RecommendationItemSheetState extends State<RecommendationItemSheet> {
                     )
                   : ListView.separated(
                       shrinkWrap: true,
-                      itemCount: _visibleOptions.length,
+                      itemCount: visibleOptions.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 6),
                       itemBuilder: (_, i) => _optionTile(
                         context,
-                        _visibleOptions[i],
+                        visibleOptions[i],
                         accent,
                       ),
                     ),

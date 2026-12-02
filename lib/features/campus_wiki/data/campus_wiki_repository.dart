@@ -1,24 +1,23 @@
-import 'dart:convert';
-
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/campus_wiki_page.dart';
 import '../domain/wiki_block.dart';
+import 'campus_wiki_library.dart';
 import 'wiki_md_parser.dart';
+
+export 'campus_wiki_library.dart' show kCampusWikiAssetRoot, kCampusWikiCatalogAsset;
 
 /// 江财校园百科数据入口：资产常量 + Riverpod 提供者。
 ///
 /// 与「规章制度」（`features/rules/`）同一套范式：**内容随包进 `assets/`、运行时解析**，
 /// 学校改版只换资产、不改代码。
-const kCampusWikiAssetRoot = 'assets/campus_wiki/';
-const kCampusWikiCatalogAsset = '${kCampusWikiAssetRoot}meta/catalog.json';
+final _library = CampusWikiLibrary(rootBundle.loadString);
 
 /// 目录（整棵树 + 出处）。
-final campusWikiCatalogProvider = FutureProvider<CampusWikiCatalog>((ref) async {
-  final json = await rootBundle.loadString(kCampusWikiCatalogAsset);
-  return CampusWikiCatalog.fromJson(jsonDecode(json) as Map<String, dynamic>);
-});
+final campusWikiCatalogProvider = FutureProvider<CampusWikiCatalog>(
+  (ref) => _library.catalog(),
+);
 
 /// 单页正文：按页懒加载 + 解析（缓存由 Riverpod 的 family 负责）。
 ///
@@ -26,9 +25,8 @@ final campusWikiCatalogProvider = FutureProvider<CampusWikiCatalog>((ref) async 
 /// 会让首屏白等（≈6 万字 / 124 页）；按页懒加载后，进入某一页只解析那一页。
 final campusWikiArticleProvider =
     FutureProvider.family<List<WikiBlock>, CampusWikiPage>((ref, page) async {
-      if (!page.hasContent) return const [];
-      final md = await rootBundle.loadString('$kCampusWikiAssetRoot${page.contentAsset}');
-      return const WikiMdParser().parse(md);
+      final md = await _library.markdown(page);
+      return md == null ? const [] : const WikiMdParser().parse(md);
     });
 
 /// 全量正文（pageId → 正文原文）—— 只给「搜正文」用。
@@ -39,17 +37,7 @@ final campusWikiBodiesProvider = FutureProvider<Map<String, String>>((
   ref,
 ) async {
   final catalog = await ref.watch(campusWikiCatalogProvider.future);
-  final out = <String, String>{};
-  for (final page in catalog.pagesWithContent) {
-    try {
-      out[page.id] = await rootBundle.loadString(
-        '$kCampusWikiAssetRoot${page.contentAsset}',
-      );
-    } catch (_) {
-      // 单个文件读不到不该让整次检索失败：跳过它即可。
-    }
-  }
-  return out;
+  return _library.bodies(catalog);
 });
 
 /// 预取全量正文（幂等；已经取过就直接返回）。

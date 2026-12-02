@@ -16,6 +16,7 @@ import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_provider
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course_progress.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_links.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_paper.dart';
@@ -23,7 +24,6 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_submit.dart
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_course_detail_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_notice_detail_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_work_detail_screen.dart';
-import 'package:smarter_jxufe/features/chaoxing/presentation/widgets/detail_notice_content.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/widgets/editor_work_answers.dart';
 
 const _work = ChaoxingWork(workId: 'work-a', title: '示例作业',

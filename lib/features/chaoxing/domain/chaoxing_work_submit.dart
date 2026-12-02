@@ -28,6 +28,7 @@ class ChaoxingWorkAnswer {
     required this.questionId,
     this.type = '0',
     this.text = '',
+    this.plainText = false,
   });
 
   /// 题目 id（做题页 `div.TiMu[data]` / `#question<qid>` 的那个）。
@@ -39,13 +40,16 @@ class ChaoxingWorkAnswer {
   /// 用户输入的**纯文本**；提交时包成 `<p>…</p>`。
   final String text;
 
+  /// Treat leading angle brackets as text instead of preserving existing HTML.
+  final bool plainText;
+
   bool get isEmpty => text.trim().isEmpty;
 
   /// 提交用的 HTML（纯文本 → 段落；已含标签的（如回填的富文本）原样保留）。
   String get html {
     final t = text.trim();
     if (t.isEmpty) return '';
-    if (t.startsWith('<')) return t;
+    if (!plainText && t.startsWith('<')) return t;
     // 只转义会破坏 HTML 结构的字符，其余保留（学习通自己也是这么存的）。
     final escaped = t
         .replaceAll('&', '&amp;')
@@ -63,6 +67,7 @@ class ChaoxingWorkSubmitResult {
     this.stuStatus = 0,
     this.redirectUrl = '',
     this.draft = false,
+    this.acknowledged = false,
   });
 
   /// 学习通回 `msg == "success!"`（**唯一**成功判据）。
@@ -80,6 +85,9 @@ class ChaoxingWorkSubmitResult {
   /// 这次是「暂存」还是「正式提交」。
   final bool draft;
 
+  /// A structured reply with a business message, distinct from a missing receipt.
+  final bool acknowledged;
+
   bool get hasMessage => message.trim().isNotEmpty;
 
   /// 容错解析：不是 JSON / 没有成功字样 → 视为失败（**绝不**把「不知道」当成功）。
@@ -93,7 +101,8 @@ class ChaoxingWorkSubmitResult {
       return ChaoxingWorkSubmitResult(draft: draft, message: '学习通没有返回可解析的结果');
     }
     final map = json.map((k, v) => MapEntry('$k', v));
-    final msg = (map['msg'] ?? '').toString().trim();
+    final rawMessage = map['msg'];
+    final msg = rawMessage is String ? rawMessage.trim() : '';
     final status = map['stuStatus'];
     final isSuccess =
         msg == 'success!' ||
@@ -108,6 +117,7 @@ class ChaoxingWorkSubmitResult {
           : int.tryParse('${status ?? ''}') ?? 0,
       redirectUrl: (map['url'] ?? '').toString().trim(),
       draft: draft,
+      acknowledged: msg.isNotEmpty,
     );
   }
 

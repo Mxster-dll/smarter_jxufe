@@ -19,6 +19,7 @@ import 'package:smarter_jxufe/features/score_estimate/data/ge_memo_store.dart';
 import 'package:smarter_jxufe/features/score_estimate/domain/ge_memo.dart';
 import 'package:smarter_jxufe/features/score_estimate/domain/ge_models.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_memo_card.dart';
+import 'package:smarter_jxufe/features/score_estimate/presentation/ge_memo_picker.dart';
 
 /// 纯色 JPEG（[width]×[height]）。
 Uint8List jpegBytes(int width, int height, {int seed = 1}) {

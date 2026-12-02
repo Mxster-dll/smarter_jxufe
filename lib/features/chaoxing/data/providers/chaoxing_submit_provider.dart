@@ -10,8 +10,8 @@ import 'chaoxing_dependencies.dart';
 /// 作业**提交 / 暂存**（2026-10-17 立 · 本模块唯一的写操作）。
 ///
 /// - 只有**用户确认后**才会被调用（界面上两个按钮都挂确认框；守卫钉着）；
-/// - `draft: true` → 暂存（`saveStatus=1`，不改变作业状态）；`false` → 正式提交（**不可撤回**）；
-/// - 失败**不自动重试**（除会话失效），结果原样留在 [ChaoxingWorkSubmitResult] 里给界面显示。
+/// - `draft: true` → 暂存（`pyFlag=1`，不改变作业状态）；`false` → 正式提交（**不可撤回**）；
+/// - 失败**不自动重试**（会话失效也不重放），结果留在 [ChaoxingWorkSubmitResult] 里给界面显示。
 class ChaoxingWorkSubmitController
     extends AutoDisposeAsyncNotifier<ChaoxingWorkSubmitResult?> {
   @override

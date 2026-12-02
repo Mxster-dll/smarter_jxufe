@@ -24,13 +24,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive/hive.dart';
 
 import 'package:smarter_jxufe/core/storage/box_reload_watcher.dart';
+import 'package:smarter_jxufe/features/campus_address/domain/campus_map_preference.dart';
 import 'package:smarter_jxufe/features/campus_address/presentation/campus_map_style.dart';
 
 /// 存储 box 名（与 `myCampusPrefs`、`calendarPrefs` 等分开）。
-const campusMapPrefsBoxName = 'campusMapPrefs';
+const campusMapPrefsBoxName = campusMapPreferencesBoxName;
 
 /// 单 key（值为 [CampusMapStyleKind.name]；「跟随主题」= 该 key 不存在）。
-const _styleKey = 'style';
+const _styleKey = campusMapStylePreferenceKey;
 
 /// 校区地图风格存储（内存缓存 + Hive 落盘）。
 ///

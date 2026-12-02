@@ -7,6 +7,7 @@ import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_repository.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_store.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
@@ -241,11 +242,18 @@ class ChaoxingController extends AsyncNotifier<ChaoxingSnapshot> {
 
   /// 丢弃会话与缓存（「清除本机学习通数据」）。
   Future<void> clear() => _run<void>(null, (current) async {
-    final repository = await ref.read(chaoxingRepositoryProvider.future);
-    if (!current()) return;
-    repository.invalidateSession();
-    await repository.store.clear();
-    if (current()) _publish(ChaoxingSnapshot.empty);
+    try {
+      final repository = await ref.read(chaoxingRepositoryProvider.future);
+      if (!current()) return;
+      await repository.store.clear();
+      repository.invalidateSession();
+      if (current()) _publish(ChaoxingSnapshot.empty);
+    } catch (_, stack) {
+      if (!current()) return;
+      state = AsyncValue<ChaoxingSnapshot>.error(
+        const ChaoxingCacheClearException(), stack,
+      ).copyWithPrevious(AsyncData(_snapshot ?? ChaoxingSnapshot.empty));
+    }
   });
 }
 

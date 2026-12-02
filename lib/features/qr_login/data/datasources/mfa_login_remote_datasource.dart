@@ -4,12 +4,13 @@ import 'package:dio/dio.dart';
 
 import 'package:smarter_jxufe/features/qr_login/data/qr_login_exception.dart';
 import 'package:smarter_jxufe/features/qr_login/domain/entities/qr_code_status.dart';
-import 'package:smarter_jxufe/utils/Log.dart';
 
 /// MFA 登录远程数据源
 /// 负责 MFA 检测与 QR 码验证的 HTTP 请求
 class MfaLoginRemoteDataSource {
   static const baseUrl = 'https://ssl.jxufe.edu.cn';
+  static const qrPollingIntervalMs = 1500;
+  static const qrPollingInterval = Duration(milliseconds: qrPollingIntervalMs);
 
   final Dio _dio;
 
@@ -164,6 +165,16 @@ class MfaLoginRemoteDataSource {
     }
   }
 
+  /// The same QR presentation payload for the terminal and Flutter frontends.
+  Future<({String verifyCode, String imageUrl, Uint8List image})> requestQrImage(
+    String attestServer,
+    String gid,
+  ) async {
+    final (verifyCode, imageUrl) = await fetchQrCode(attestServer, gid);
+    final image = await downloadQrCode(imageUrl);
+    return (verifyCode: verifyCode, imageUrl: imageUrl, image: image);
+  }
+
   static const _statusCodeMap = {
     0: 'INIT',
     1: 'SENT',
@@ -195,8 +206,8 @@ class MfaLoginRemoteDataSource {
       }
 
       return _extractStatus(response.data);
-    } catch (e) {
-      logError('轮询异常: $e');
+    } catch (_) {
+      // Responses and Dio exceptions can include the active challenge.
       return QrCodeStatus.error;
     }
   }

@@ -1,0 +1,129 @@
+/// Shared GUI/CLI read and projection for the four-year fitness graduation score.
+library;
+
+import 'package:smarter_jxufe/features/tice/data/models/tice_models.dart';
+import 'package:smarter_jxufe/features/tice/data/tice_item_readings.dart';
+import 'package:smarter_jxufe/features/tice/data/tice_remote_datasource.dart';
+import 'package:smarter_jxufe/features/tice/domain/tice_overall.dart';
+import 'package:smarter_jxufe/features/tice/domain/tice_standard.dart';
+import 'package:smarter_jxufe/features/tice/domain/tice_student_profile.dart';
+
+typedef TiceEstimateScoresReader = Future<Map<TiceItemKind, double>> Function(
+  String studentNumber,
+  int year,
+);
+
+/// The four test years shown by the GUI: first three study years plus the
+/// graduation year. Missing enrolment year follows the GUI's current-year fallback.
+List<int> ticeOverallRunYears({
+  required int? enrollYear,
+  required int studyYears,
+  required int currentYear,
+}) {
+  if (enrollYear == null) {
+    return [currentYear - 3, currentYear - 2, currentYear - 1, currentYear];
+  }
+  final fourth = enrollYear + studyYears - 1;
+  return [
+    enrollYear,
+    enrollYear + 1,
+    enrollYear + 2,
+    fourth < enrollYear + 3 ? enrollYear + 3 : fourth,
+  ];
+}
+
+class TiceOverallReadResult {
+  const TiceOverallReadResult({
+    required this.years,
+    required this.results,
+    required this.overall,
+  });
+
+  final List<int> years;
+  final Map<int, TiceResult> results;
+  final TiceOverall overall;
+
+  String? get notice {
+    for (final result in results.values) {
+      if (result.isNotice) return result.message;
+    }
+    return null;
+  }
+}
+
+class TiceOverallApplicationService {
+  const TiceOverallApplicationService({
+    required TiceRemoteDataSource remote,
+    required TiceEstimateScoresReader readEstimateScores,
+  }) : _remote = remote,
+       _readEstimateScores = readEstimateScores;
+
+  final TiceRemoteDataSource _remote;
+  final TiceEstimateScoresReader _readEstimateScores;
+
+  Future<TiceOverallReadResult> read({
+    required TiceStudentProfile profile,
+    required int currentYear,
+  }) async {
+    final years = ticeOverallRunYears(
+      enrollYear: profile.enrollYear,
+      studyYears: profile.studyYears,
+      currentYear: currentYear,
+    );
+    final results = await _remote.queryYears(profile.stuNum, years);
+    for (final result in results.values) {
+      if (result.ok && result.info?.stuNum.trim() != profile.stuNum) {
+        throw TiceRequestException('无法确认体测成绩为当前账号本人。');
+      }
+    }
+    final runs = <TiceScoreRun>[];
+    for (final year in years) {
+      var result = results[year];
+      if (result == null) {
+        for (final candidate in results.values) {
+          if (candidate.ok && candidate.bestYear(year) != null) {
+            result = candidate;
+            break;
+          }
+        }
+      }
+      final actual = result?.ok == true ? result!.bestYear(year) : null;
+      final estimates = await _readEstimateScores(profile.stuNum, year);
+      runs.add(
+        ticeScoreRunFromResult(year: year, actual: actual, estimates: estimates),
+      );
+    }
+    return TiceOverallReadResult(
+      years: List.unmodifiable(years),
+      results: Map.unmodifiable(results),
+      overall: TiceOverall(runs: List.unmodifiable(runs)),
+    );
+  }
+}
+
+TiceScoreRun ticeScoreRunFromResult({
+  required int year,
+  required TiceYearResult? actual,
+  required Map<TiceItemKind, double> estimates,
+}) {
+  final actualByKind = <TiceItemKind, TiceItem>{};
+  for (final item in actual?.items ?? const <TiceItem>[]) {
+    final kind = ticeItemKindOf(code: item.code, name: item.name);
+    if (kind != null) actualByKind[kind] = item;
+  }
+  final scores = <TiceItemKind, double>{};
+  for (final kind in TiceItemKind.values) {
+    final estimated = estimates[kind];
+    final actualScore = parseTiceScore(actualByKind[kind]?.score ?? '');
+    final score = estimated ?? actualScore;
+    if (score != null && score.isFinite) scores[kind] = score;
+  }
+  return TiceScoreRun(
+    year: year,
+    actualTotal: actual?.totalScore,
+    actualGrade: actual?.totalGrade ?? '',
+    projectedTotal: ticeWeightedTotal(scores),
+    scoredItems: scores.length,
+    estimatedItems: estimates.values.where((score) => score.isFinite).length,
+  );
+}

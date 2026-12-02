@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/navigation/page_auto_refresh.dart';
+import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/design/breakpoints.dart';
 import 'package:smarter_jxufe/design/fluent/fluent.dart';
 import 'package:smarter_jxufe/features/ims/data/ims_exception.dart';
@@ -82,7 +83,7 @@ class _GraduationRequirementsScreenState
     invalidateIfLoaded(ref, graduationCreditReportProvider);
   }
 
-  /// 手动刷新：要求表**没有本地缓存**（每次进页面都走网络），必须一起失效。
+  /// 手动刷新：更新教务要求表及其账号级快照，并重新计算报告。
   void _refreshNow() {
     ref.invalidate(graduationRequirementsProvider);
     ref.invalidate(graduationCreditReportProvider);
@@ -96,9 +97,9 @@ class _GraduationRequirementsScreenState
     final body = FluentPageBackground(
       child: asyncReport.when(
         loading: () => const FluentLoading(message: '正在推算毕业学分进度…'),
-        error: (error, _) => _ErrorView(
+        error: (error, _) => AppErrorState(
           title: '推算毕业学分进度失败',
-          message: '$error',
+          error: error,
           onRetry: _refreshNow,
         ),
         data: (report) => _ReportView(
@@ -126,37 +127,6 @@ class _GraduationRequirementsScreenState
         ),
       ),
       body: body,
-    );
-  }
-}
-
-/// 取数据失败：Fluent InfoBar（错误态）+ 重试按钮。
-class _ErrorView extends StatelessWidget {
-  const _ErrorView({
-    required this.title,
-    required this.message,
-    required this.onRetry,
-  });
-
-  final String title;
-  final String message;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(FluentSpacing.xl),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
-          child: FluentInfoBar(
-            severity: FluentInfoSeverity.error,
-            title: title,
-            message: message,
-            action: FluentButton(label: '重试', onPressed: onRetry),
-          ),
-        ),
-      ),
     );
   }
 }

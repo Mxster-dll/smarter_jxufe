@@ -9,6 +9,7 @@ import 'package:hive/hive.dart';
 class CxstarAuthLocalDataSource {
   /// 会话存储 box（与手工令牌共用 box，key 前缀区分）。
   static const String boxName = 'cxstar';
+  static const String manualTokenKey = 'token';
 
   static const String keyPrefix = 'cxstar_tk_';
 

@@ -358,24 +358,10 @@ class _MonthGrid extends StatelessWidget {
   /// 该月 1 号是周几（1 = 周一）。
   int get _firstWeekday => DateTime(month.year, month.month, 1).weekday;
 
-  int get _daysInMonth => DateTime(month.year, month.month + 1, 0).day;
-
-  /// 教务给的「教学周次 + 标注」索引：`(day) -> 行`。
-  Map<int, ({String? weekNo, CalendarDayKind? kind})> get _byDay {
-    final out = <int, ({String? weekNo, CalendarDayKind? kind})>{};
-    for (final row in month.rows) {
-      for (var i = 0; i < row.days.length; i++) {
-        final d = row.days[i];
-        if (d == null) continue;
-        out[d] = (weekNo: row.weekNo, kind: row.kindAt(i));
-      }
-    }
-    return out;
-  }
-
+  int get _daysInMonth => month.daysInMonth;
   @override
   Widget build(BuildContext context) {
-    final byDay = _byDay;
+    final byDay = month.byDay;
     final rows = <Widget>[];
     final lead = _firstWeekday - 1; // 周一格为 0
 

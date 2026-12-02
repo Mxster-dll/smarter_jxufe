@@ -6,18 +6,22 @@ import 'package:smarter_jxufe/core/network/jw_page_decoding.dart';
 import 'package:smarter_jxufe/features/ims/auth/data/ims_auth_repository.dart';
 import 'package:smarter_jxufe/features/ims/grades/data/anti_corruption/weighted_grade_html_parser.dart';
 import 'package:smarter_jxufe/features/ims/grades/data/datasources/weighted_grade_remote_datasource.dart';
+import 'package:smarter_jxufe/features/ims/grades/data/weighted_grade_snapshot.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/weighted_grade.dart';
 
 class WeightedGradeRepository {
+  final String _account;
   final WeightedGradeRemoteDataSource _remoteDataSource;
   final WeightedGradeHtmlParser _htmlParser;
   final ImsAuthRepository _imsAuthRepo;
 
   WeightedGradeRepository({
+    required String account,
     required WeightedGradeRemoteDataSource remoteDataSource,
     required WeightedGradeHtmlParser htmlParser,
     required ImsAuthRepository imsAuthRepo,
-  }) : _remoteDataSource = remoteDataSource,
+  }) : _account = account,
+       _remoteDataSource = remoteDataSource,
        _htmlParser = htmlParser,
        _imsAuthRepo = imsAuthRepo;
 
@@ -42,6 +46,12 @@ class WeightedGradeRepository {
         typeId: typeId,
       );
       final result = _htmlParser.parseHtml(html);
+      if (isWeightedGradeScore(result.grade) && result.classRank >= 0 &&
+          result.majorRank >= 0 && result.gradeRank >= 0) {
+        await weightedGradeSnapshotStore.write(
+          weightedGradeSnapshotKey(_account, typeId), result, DateTime.now(),
+        );
+      }
       return Right(result);
     } catch (e) {
       if (isJwSessionExpiredError(e)) {

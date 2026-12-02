@@ -26,6 +26,15 @@ abstract class AppException implements Exception {
   String toString() => message;
 }
 
+/// The local Hive data directory is already owned by another process.
+///
+/// This is deliberately separate from a generic unavailable-data error: a CLI
+/// caller can recover by closing the GUI or selecting an isolated data dir,
+/// while retrying the same operation cannot acquire Hive's OS lock.
+class LocalDataBusyException extends AppException {
+  const LocalDataBusyException(super.message);
+}
+
 /// 「会话失效 / 需要重新登录」——**按类型分支，不许再拿文案当类型**。
 ///
 /// 判据 = **名字里的 Expired + 补救动作都是「重新换票 / 重新登录」**。本族成员

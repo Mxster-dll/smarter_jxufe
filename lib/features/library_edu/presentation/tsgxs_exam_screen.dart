@@ -1075,7 +1075,7 @@ class _TsgxsExamScreenState extends ConsumerState<TsgxsExamScreen> {
             child: const Text('返回章节(需重新学习线索)'),
           ),
         )
-      else if (!ok && result.myProps.isNotEmpty && _usedPropId == null) ...[
+      else if (result.retryProps.isNotEmpty && _usedPropId == null) ...[
         Text(
           '可用道具重获一次答题机会:',
           style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
@@ -1085,7 +1085,7 @@ class _TsgxsExamScreenState extends ConsumerState<TsgxsExamScreen> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final prop in result.myProps)
+            for (final prop in result.retryProps)
               OutlinedButton.icon(
                 onPressed: () => _useProp(prop),
                 icon: const Icon(Icons.auto_awesome_outlined, size: 16),

@@ -14,14 +14,14 @@ import 'package:smarter_jxufe/features/tice/data/models/tice_models.dart';
 /// 窗口日期约定：学年第 [year] 秋季测试窗口内任意日期即可命中该学年成绩，
 /// 统一取 `$year-11-01`。
 class TiceRemoteDataSource {
-  TiceRemoteDataSource({Dio? dio}) : _dio = dio ?? _buildDio();
+  TiceRemoteDataSource({Dio? dio}) : _dio = dio ?? createDio();
 
   final Dio _dio;
 
   static const _base = 'https://www.skjycx.com';
   static const _school = '江西财经大学';
 
-  static Dio _buildDio() {
+  static Dio createDio() {
     return createAppDio(
       connectTimeout: const Duration(seconds: 10),
       receiveTimeout: const Duration(seconds: 15),

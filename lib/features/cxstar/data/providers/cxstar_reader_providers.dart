@@ -7,66 +7,21 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:smarter_jxufe/core/network/dio_providers.dart';
+import 'package:smarter_jxufe/core/network/dio_providers.dart' show currentAccountProvider;
 import 'package:smarter_jxufe/features/cxstar/data/datasources/cxstar_reader_remote_datasource.dart';
 import 'package:smarter_jxufe/features/cxstar/data/providers/cxstar_providers.dart';
 import 'package:smarter_jxufe/features/cxstar/domain/cxstar_book_report.dart';
-import 'package:smarter_jxufe/features/cxstar/domain/cxstar_models.dart';
 import 'package:smarter_jxufe/features/cxstar/domain/cxstar_reader.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 final cxstarReaderDataSourceProvider = Provider<CxstarReaderRemoteDataSource>(
-  (ref) => CxstarReaderRemoteDataSource(ref.watch(cxstarDioProvider)),
+  (ref) => AppKernel.instance.cxstarReaderDataSource,
 );
 
 /// 阅读器上下文:个人令牌 + 机构号（`pinst`）。
-final cxstarReaderContextProvider = FutureProvider<CxstarReaderContext>((
-  ref,
-) async {
-  final dataSource = ref.watch(cxstarRemoteDataSourceProvider);
-  final account = ref.watch(currentAccountProvider);
-  final failures = <String>[];
-
-  Future<CxstarReaderContext?> tryToken(String token, String how) async {
-    try {
-      final user = await dataSource.fetchUser(token);
-      if (user.isSharedIpAccount) {
-        failures.add('$how 得到的是校园网公用账号，不能用于个人阅读');
-        return null;
-      }
-      final pinst = user.schoolId.isEmpty ? cxstarJxufePinst : user.schoolId;
-      return CxstarReaderContext(token: token, pinst: pinst);
-    } on CxstarApiException catch (e) {
-      failures.add('$how 不可用:$e');
-      return null;
-    }
-  }
-
-  // ① 统一身份认证（首选，24h，过期自动重换）。
-  if (account.isNotEmpty) {
-    try {
-      final authRepository = await ref.watch(
-        cxstarAuthRepositoryProvider.future,
-      );
-      final token = await authRepository.getSessionToken(account);
-      if (token != null) {
-        final context = await tryToken(token, '统一身份认证会话');
-        if (context != null) return context;
-      }
-    } catch (e) {
-      failures.add('统一身份认证换取失败:$e');
-    }
-  }
-
-  // ② 手工令牌（高级回退）。
-  final manual = await ref.watch(cxstarPersonalTokenProvider.future);
-  if (manual != null) {
-    final context = await tryToken(manual, '手工令牌');
-    if (context != null) return context;
-  }
-
-  throw CxstarApiException(
-    '在线阅读需要个人会话:请在「经典阅读 · 畅想之星」页点「使用统一身份认证登录」'
-    '${failures.isEmpty ? '' : '（${failures.join('；')}）'}',
+final cxstarReaderContextProvider = FutureProvider<CxstarReaderContext>((ref) {
+  return AppKernel.instance.cxstarReaderContext(
+    account: ref.watch(currentAccountProvider),
   );
 });
 
