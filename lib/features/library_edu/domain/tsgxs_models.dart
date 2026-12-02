@@ -1,6 +1,28 @@
 /// 新生入馆教育(tsgxs.jxufe.cn)领域模型。
 library;
 
+const _tsgxsImageHost = 'tsgxs.jxufe.cn';
+const _tsgxsImageOrigin = 'http://$_tsgxsImageHost';
+
+final _uploadImagePath = RegExp(
+  r'^/upload/image/(?:[a-z0-9_-]+/)*[a-z0-9_.-]+\.[a-z0-9]+$',
+  caseSensitive: false,
+);
+
+/// Resolve public upload paths, never arbitrary URLs or authenticated routes.
+Uri? tsgxsImageUri(String path) {
+  final match = _uploadImagePath.matchAsPrefix(path);
+  if (match == null || match.end != path.length) return null;
+  return Uri.http(_tsgxsImageHost, path);
+}
+
+/// Accept only a source emitted by [tsgxsImageUri]. Inspect the raw path so
+/// URI normalization cannot hide dot segments or encoded separators.
+Uri? tsgxsImageUriFromSource(String source) {
+  if (!source.startsWith('$_tsgxsImageOrigin/')) return null;
+  return tsgxsImageUri(source.substring(_tsgxsImageOrigin.length));
+}
+
 /// 入馆教育皮肤(版本)。登录页提供三种,学习进度为账号级(不分版本)。
 class TsgxsTheme {
   final String id;
@@ -39,6 +61,8 @@ class TsgxsNode {
   final String? name;
 
   const TsgxsNode({required this.id, required this.imageUrl, this.name});
+
+  Uri? get imageUri => tsgxsImageUri(imageUrl);
 }
 
 /// 章节(含地图节点与考点状态)。
@@ -104,6 +128,8 @@ class TsgxsContent {
     this.nextNodeId,
     this.chapterId,
   });
+
+  List<Uri> get imageUris => imageUrls.map(tsgxsImageUri).nonNulls.toList();
 }
 
 /// 单次考试成绩。

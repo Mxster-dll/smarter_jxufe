@@ -71,10 +71,16 @@ class LibspRemoteAdapter implements LibspRemote {
       _withSession(_subscribe.listWords);
 
   @override
-  Future<void> addWord(String name) =>
-      _withSession((cookie) => _subscribe.addWord(cookie, name));
+  Future<void> addWord(String name, {void Function()? beforeWrite}) =>
+      _withSession((cookie) {
+        beforeWrite?.call();
+        return _subscribe.addWord(cookie, name);
+      });
 
   @override
-  Future<void> deleteWord(int subId) =>
-      _withSession((cookie) => _subscribe.deleteWord(cookie, subId));
+  Future<void> deleteWord(int subId, {void Function()? beforeWrite}) =>
+      _withSession((cookie) {
+        beforeWrite?.call();
+        return _subscribe.deleteWord(cookie, subId);
+      });
 }

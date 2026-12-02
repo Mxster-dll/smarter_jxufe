@@ -21,26 +21,29 @@ import 'package:smarter_jxufe/features/zongce/data/zc_store.dart';
 
 /// Hive 实现。
 class HiveLibspLocalStore implements LibspLocalStore {
-  const HiveLibspLocalStore({required this.account});
+  const HiveLibspLocalStore({required this.account, this.migrateLegacy = true});
 
   /// 当前登录账号（学号）；空 = 未登录（此时账号级 box 用 `__none`，不会误读他人数据）。
   final String account;
+
+  /// Cached comparison must not claim unscoped data for the selected account.
+  final bool migrateLegacy;
+
+  Future<Box<String>> _readAccountBox(String base) => migrateLegacy
+      ? openAccountScopedBox(base, account)
+      : Hive.openBox<String>(accountScopedBoxName(base, account));
 
   @override
   Future<Map<String, Map<String, String>>> readPrefs() async {
     final out = <String, Map<String, String>>{};
     for (final name in kLibspSyncedPrefBoxes) {
-      try {
-        final box = await Hive.openBox<String>(name);
-        final entries = <String, String>{};
-        for (final key in box.keys) {
-          final value = box.get(key.toString());
-          if (value != null) entries[key.toString()] = value;
-        }
-        if (entries.isNotEmpty) out[name] = entries;
-      } catch (e) {
-        appLog('[libsp] 读取偏好 $name 失败：$e');
+      final box = await Hive.openBox<String>(name);
+      final entries = <String, String>{};
+      for (final key in box.keys) {
+        final value = box.get(key.toString());
+        if (value != null) entries[key.toString()] = value;
       }
+      if (entries.isNotEmpty) out[name] = entries;
     }
     return out;
   }
@@ -66,14 +69,9 @@ class HiveLibspLocalStore implements LibspLocalStore {
 
   @override
   Future<List<Map<String, dynamic>>> readCourses() async {
-    try {
-      final box = await openAccountScopedBox(geBoxName, account);
-      final courses = await GeStore(box).loadCourses();
-      return [for (final c in courses) c.toJson()];
-    } catch (e) {
-      appLog('[libsp] 读取分数估计失败：$e');
-      return const [];
-    }
+    final box = await _readAccountBox(geBoxName);
+    final courses = await GeStore(box).loadCourses(strict: true);
+    return [for (final c in courses) c.toJson()];
   }
 
   @override
@@ -92,18 +90,13 @@ class HiveLibspLocalStore implements LibspLocalStore {
 
   @override
   Future<Map<String, String>> readZongceEntries() async {
-    try {
-      final box = await openAccountScopedBox(zcBoxName, account);
-      final out = <String, String>{};
-      for (final key in box.keys) {
-        final value = box.get(key.toString());
-        if (value != null) out[key.toString()] = value;
-      }
-      return out;
-    } catch (e) {
-      appLog('[libsp] 读取综测失败：$e');
-      return const {};
+    final box = await _readAccountBox(zcBoxName);
+    final out = <String, String>{};
+    for (final key in box.keys) {
+      final value = box.get(key.toString());
+      if (value != null) out[key.toString()] = value;
     }
+    return out;
   }
 
   @override

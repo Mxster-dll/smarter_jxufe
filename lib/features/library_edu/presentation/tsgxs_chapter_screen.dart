@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/core/network/dio_providers.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
@@ -300,6 +301,11 @@ class TsgxsChapterScreen extends ConsumerWidget {
   ) {
     final scheme = Theme.of(context).colorScheme;
     final done = visited.contains(node.id);
+    final image = node.imageUri;
+    Widget missingImage() => Icon(
+      Icons.image_not_supported_outlined,
+      color: scheme.onSurfaceVariant,
+    );
     return Container(
       decoration: ShapeDecoration(
         shape: appCardShape(context),
@@ -318,14 +324,13 @@ class TsgxsChapterScreen extends ConsumerWidget {
             children: [
               Expanded(
                 child: Center(
-                  child: Image.network(
-                    'http://tsgxs.jxufe.cn${node.imageUrl}',
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, _, _) => Icon(
-                      Icons.image_not_supported_outlined,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
+                  child: image == null
+                      ? missingImage()
+                      : Image.network(
+                          image.toString(),
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, _, _) => missingImage(),
+                        ),
                 ),
               ),
               const SizedBox(height: 6),
@@ -505,16 +510,17 @@ class TsgxsChapterScreen extends ConsumerWidget {
     final messenger = ScaffoldMessenger.of(context);
     final account = ref.read(currentAccountProvider);
     try {
-      final repo = await ref.read(tsgxsAuthRepositoryProvider.future);
-      await repo.clearSessionCookie(account);
-      await repo.refreshSessionCookie(account);
+      final repo = await ref.read(tsgxsRepositoryProvider.future);
+      await repo.renewSession(account);
+      if (!context.mounted) return;
       ref.invalidate(tsgxsExamStatusProvider);
       ref.invalidate(tsgxsChapterProvider);
       ref.invalidate(tsgxsHomeProvider);
       ref.invalidate(tsgxsGradesProvider);
       messenger.showSnackBar(const SnackBar(content: Text('已重新建立会话')));
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('重建会话失败:$e')));
+      if (!context.mounted) return;
+      messenger.showSnackBar(SnackBar(content: Text(friendlyErrorText(e))));
     }
   }
 }

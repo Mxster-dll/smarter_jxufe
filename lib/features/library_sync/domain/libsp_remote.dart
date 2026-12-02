@@ -24,10 +24,11 @@ abstract class LibspRemote {
   Future<List<LibspRemoteWord>> listWords();
 
   /// 新增一条订阅词（服务端不去重，同一串可重复写入）。
-  Future<void> addWord(String name);
+  /// [beforeWrite] 在会话准备后、每次实际发送前调用，抛出时不发送。
+  Future<void> addWord(String name, {void Function()? beforeWrite});
 
-  /// 按 subId 删除。
-  Future<void> deleteWord(int subId);
+  /// 按 subId 删除；发送前同样检查 [beforeWrite]。
+  Future<void> deleteWord(int subId, {void Function()? beforeWrite});
 }
 
 /// 本机数据端口（偏好 / 分数估计 / 综测的读与写）。

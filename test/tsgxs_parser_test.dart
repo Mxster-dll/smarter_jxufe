@@ -33,6 +33,8 @@ void main() {
       expect(first.id, '4ae143eb-b16c-4ad4-bba9-0d27973fe99b');
       expect(first.name, '图书馆概况');
       expect(first.imageUrl, startsWith('/upload/image/'));
+      expect(first.imageUri?.toString(),
+          'http://tsgxs.jxufe.cn/upload/image/24D43FA0C618E44B782845C745B7F87A.png');
     });
 
     test('图书借还:7 个线索(无 data-intro 时名称为空)', () {
@@ -47,6 +49,23 @@ void main() {
   });
 
   group('内容页', () {
+    test('只向两个前端提供平台公开上传目录中的正文图片', () {
+      final content = parseTsgxsContent('''
+<div class="wenzi">
+  <img lay-src="/upload/image/readable.jpg">
+  <img src="/upload/image/../Web/Account.jpg">
+  <img src="/upload/image/%2E%2E/Account.jpg">
+  <img src="/upload/image/private.jpg?token=synthetic">
+  <img src="//example.invalid/upload/image/external.jpg">
+  <img src="/upload/image/readable.jpg">
+  <img src="/upload/image/chapter-2/second.png">
+</div>''', 'node');
+      expect(content.imageUris.map((url) => url.toString()), [
+        'http://tsgxs.jxufe.cn/upload/image/readable.jpg',
+        'http://tsgxs.jxufe.cn/upload/image/chapter-2/second.png',
+      ]);
+    });
+
     test('解析标题/正文图/前后导航/返回章节', () {
       final c = parseTsgxsContent(_fixture('tsgxs_content.html'),
           '4ae143eb-b16c-4ad4-bba9-0d27973fe99b');

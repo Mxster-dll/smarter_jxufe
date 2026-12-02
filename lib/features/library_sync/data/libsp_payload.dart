@@ -12,6 +12,8 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
+
 import 'package:smarter_jxufe/core/constants/hive_box_names.dart';
 
 /// 载荷编码版本（进载荷，供未来换编码方案时识别）。
@@ -225,6 +227,26 @@ class LibspSnapshot {
       version: ver is num ? ver.toInt() : kLibspPayloadVersion,
     );
   }
+}
+
+/// Local comparison format v1. Ignore transport metadata and map insertion
+/// order, but preserve the order of courses, parts and deadlines.
+String libspContentFingerprint({
+  required Map<String, Map<String, String>> prefs,
+  required List<Map<String, dynamic>> courses,
+  required Map<String, String> zongce,
+}) => sha256.convert(utf8.encode(jsonEncode(_orderedJson([
+  prefs, courses, zongce,
+])))).toString();
+
+Object? _orderedJson(Object? value) {
+  if (value is Map<String, dynamic>) {
+    return {
+      for (final key in value.keys.toList()..sort()) key: _orderedJson(value[key]),
+    };
+  }
+  if (value is List) return value.map(_orderedJson).toList();
+  return value;
 }
 
 // ─────────────────────────── 分数估计的剥离与认领 ───────────────────────────

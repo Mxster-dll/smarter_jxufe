@@ -41,12 +41,16 @@ class LibspSyncOutcome {
     this.up,
     this.failure,
     this.message,
+    this.fullUploadFingerprint,
   });
 
   final bool ok;
   final LibspUploadResult? up;
   final LibspSyncFailure? failure;
   final String? message;
+
+  /// Local bookkeeping only; never include this digest in a frontend result.
+  final String? fullUploadFingerprint;
 
   /// 给界面用的一句话。
   String get summary {
@@ -125,7 +129,7 @@ class LibspSyncService {
     required String account,
     required String expectedSnapshotId,
     required DateTime Function() clock,
-    void Function()? beforeBackup,
+    void Function()? beforeRemoteWrite,
     Future<void> Function(Future<void> Function())? aroundApply,
   }) async {
     final target = _restoreCandidate(await inspect());
@@ -135,10 +139,10 @@ class LibspSyncService {
     if (target.summary.snapshotId != expectedSnapshotId) {
       return (blocked: LibspRestoreBlock.snapshotChanged, summary: null);
     }
-    beforeBackup?.call();
     final archived = await backupBeforeRestore(
       account: account,
       nowMs: clock().millisecondsSinceEpoch,
+      beforeRemoteWrite: beforeRemoteWrite,
     );
     if (!archived) {
       return (blocked: LibspRestoreBlock.backupFailed, summary: null);
@@ -163,6 +167,7 @@ class LibspSyncService {
   Future<LibspSyncOutcome> upload({
     required String account,
     required int nowMs,
+    void Function()? beforeRemoteWrite,
   }) async {
     final LibspCloudState state;
     try {
@@ -216,12 +221,25 @@ class LibspSyncService {
       );
     }
     final chunkCount = words.length;
+    final expectedPayload = sha256.convert(built.bytes);
+    final fullUploadFingerprint = built.snapshot.trim.isEmpty
+        ? libspContentFingerprint(
+            prefs: built.snapshot.prefs,
+            courses: built.snapshot.courses,
+            zongce: built.snapshot.zongce,
+          )
+        : null;
+    bool matchesUpload(LibspSlotState? slot) {
+      if (slot == null || !slot.verified || slot.generatedAt != nowMs) return false;
+      final bytes = _verifiedPayload(slot);
+      return bytes != null && sha256.convert(bytes) == expectedPayload;
+    }
 
     final written = <int>[];
     var healed = 0;
     for (final slot in targets.take(2)) {
       try {
-        await _writeSlot(slot, state.slotOf(slot), envelope);
+        await _writeSlot(slot, state.slotOf(slot), envelope, beforeRemoteWrite);
       } catch (e) {
         if (written.isEmpty) {
           return LibspSyncOutcome(
@@ -235,10 +253,7 @@ class LibspSyncService {
       // 逐片读回校验：服务端对超长是**静默截断**，不校验就会静默损坏数据。
       final after = _stateFrom(await _remote.listWords());
       final slotState = after.slotOf(slot);
-      final ok = slotState != null &&
-          slotState.verified &&
-          slotState.generatedAt == nowMs;
-      if (!ok) {
+      if (!matchesUpload(slotState)) {
         if (written.isEmpty) {
           return LibspSyncOutcome(
             ok: false,
@@ -255,7 +270,7 @@ class LibspSyncService {
     // 自愈：最新版完整副本不足 2 份时，补写一份到空槽 / 最旧槽（Q13 部分缺片自愈）。
     if (written.length < 2) {
       final after = _stateFrom(await _remote.listWords());
-      final newest = after.verifiedSlots.where((s) => s.generatedAt == nowMs);
+      final newest = after.verifiedSlots.where(matchesUpload);
       if (newest.length < 2) {
         final spare = _candidateOrder(after).where(
           (s) => !newest.any((n) => n.slot == s),
@@ -263,10 +278,10 @@ class LibspSyncService {
         if (spare.isNotEmpty) {
           final slot = spare.first;
           try {
-            await _writeSlot(slot, after.slotOf(slot), envelope);
+            await _writeSlot(slot, after.slotOf(slot), envelope, beforeRemoteWrite);
             final check = _stateFrom(await _remote.listWords());
             final st = check.slotOf(slot);
-            if (st != null && st.verified && st.generatedAt == nowMs) {
+            if (matchesUpload(st)) {
               written.add(slot);
               healed++;
             }
@@ -279,6 +294,7 @@ class LibspSyncService {
 
     return LibspSyncOutcome(
       ok: written.isNotEmpty,
+      fullUploadFingerprint: written.isNotEmpty ? fullUploadFingerprint : null,
       up: LibspUploadResult(
         ok: written.isNotEmpty,
         slotsWritten: written,
@@ -297,10 +313,10 @@ class LibspSyncService {
   ///
   /// 服务端不去重（同一条可存在多份），所以必须按结构全删；对账残留不为 0
   /// 时不报成功 —— 否则「一键清除」就是句空话。
-  Future<LibspClearResult> clearCloud() async {
+  Future<LibspClearResult> clearCloud({void Function()? beforeRemoteWrite}) async {
     final before = _stateFrom(await _remote.listWords());
     for (final word in before.mine) {
-      await _remote.deleteWord(word.subId);
+      await _remote.deleteWord(word.subId, beforeWrite: beforeRemoteWrite);
     }
     final after = _stateFrom(await _remote.listWords());
     return LibspClearResult(
@@ -318,8 +334,13 @@ class LibspSyncService {
   Future<bool> backupBeforeRestore({
     required String account,
     required int nowMs,
+    void Function()? beforeRemoteWrite,
   }) async {
-    final outcome = await upload(account: account, nowMs: nowMs);
+    final outcome = await upload(
+      account: account,
+      nowMs: nowMs,
+      beforeRemoteWrite: beforeRemoteWrite,
+    );
     return outcome.ok;
   }
 
@@ -367,15 +388,16 @@ class LibspSyncService {
     int slot,
     LibspSlotState? existing,
     List<int> envelope,
+    void Function()? beforeRemoteWrite,
   ) async {
     if (existing != null) {
       for (final word in existing.words) {
-        await _remote.deleteWord(word.subId);
+        await _remote.deleteWord(word.subId, beforeWrite: beforeRemoteWrite);
       }
     }
     final words = encodeLibspWords(envelope, slot: slot);
     for (final word in words) {
-      await _remote.addWord(word);
+      await _remote.addWord(word, beforeWrite: beforeRemoteWrite);
     }
   }
 

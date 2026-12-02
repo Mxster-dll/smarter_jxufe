@@ -32,6 +32,8 @@ class LibspSyncCard extends ConsumerWidget {
     final account = ref.watch(currentAccountProvider);
     final state = prefsStore.state;
     final signedIn = account.trim().isNotEmpty;
+    final receipt = state.lastUploadResult;
+    final localChanges = ref.watch(libspLocalChangesProvider(account.trim()));
 
     return AppCard(
       elevation: 0,
@@ -73,14 +75,20 @@ class LibspSyncCard extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _StatusRow(
-                  label: '上次同步',
+                  label: '上次成功上传',
                   value: state.lastUploadedAt == null
-                      ? '还没同步过'
+                      ? '没有上传记录'
                       : _fmtTime(state.lastUploadedAt!),
                 ),
                 _StatusRow(
-                  label: '本机改动',
-                  value: controller.dirty ? '待同步（变更后约 1 分钟自动上传）' : '已是最新',
+                  label: '本机与上次完整上传相比',
+                  value: localChanges.isLoading
+                      ? '正在比对…'
+                      : switch (localChanges.valueOrNull) {
+                          LibspLocalChanges.different => '有改动',
+                          LibspLocalChanges.unchanged => '无改动（未核对当前云端）',
+                          _ => '未知（无法核对本机数据）',
+                        },
                 ),
                 if (controller.message != null)
                   _StatusRow(
@@ -89,6 +97,12 @@ class LibspSyncCard extends ConsumerWidget {
                         : '上次结果',
                     value: controller.message!,
                     emphasize: controller.status == LibspSyncStatus.failed,
+                  )
+                else if (receipt != null && !controller.busy)
+                  _StatusRow(
+                    label: '上次上传结果',
+                    value: _uploadReceiptText(receipt),
+                    emphasize: receipt.status == LibspUploadStatus.unconfirmed,
                   ),
               ],
             ),
@@ -272,6 +286,17 @@ class LibspSyncCard extends ConsumerWidget {
     String two(int n) => n.toString().padLeft(2, '0');
     return '${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
   }
+}
+
+String _uploadReceiptText(LibspUploadReceipt receipt) {
+  final method = receipt.automatic ? '自动上传' : '手动上传';
+  final time = LibspSyncCard._fmtTime(receipt.finishedAt);
+  if (receipt.status == LibspUploadStatus.unconfirmed) {
+    return '$time $method未确认成功';
+  }
+  final copies = receipt.verifiedCopies == 1 ? '；仅校验通过一份副本' : '';
+  final trim = receipt.trim?.summary ?? '';
+  return '$time $method已确认$copies${trim.isEmpty ? '' : '（$trim）'}';
 }
 
 class _StatusRow extends StatelessWidget {

@@ -12,6 +12,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smarter_jxufe/features/library_sync/data/libsp_codec.dart';
+import 'package:smarter_jxufe/features/library_sync/data/libsp_payload.dart';
 import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_service.dart';
 import 'package:smarter_jxufe/features/library_sync/domain/libsp_remote.dart';
 
@@ -42,12 +43,15 @@ class FakeRemote implements LibspRemote {
   int deleteCount = 0;
 
   List<LibspRemoteWord> get all => List.unmodifiable(_words);
+  List<LibspRemoteWord> Function(List<LibspRemoteWord>)? overrideReadback;
 
   @override
-  Future<List<LibspRemoteWord>> listWords() async => [..._words];
+  Future<List<LibspRemoteWord>> listWords() async =>
+      overrideReadback?.call(all) ?? [..._words];
 
   @override
-  Future<void> addWord(String name) async {
+  Future<void> addWord(String name, {void Function()? beforeWrite}) async {
+    beforeWrite?.call();
     if (failAfterAdds != null && addCount >= failAfterAdds!) {
       throw StateError('假的网络故障（第 $addCount 次写入后）');
     }
@@ -63,7 +67,8 @@ class FakeRemote implements LibspRemote {
   }
 
   @override
-  Future<void> deleteWord(int subId) async {
+  Future<void> deleteWord(int subId, {void Function()? beforeWrite}) async {
+    beforeWrite?.call();
     deleteCount++;
     if (refuseDelete.contains(subId)) return;
     _words.removeWhere((w) => w.subId == subId);
@@ -190,6 +195,34 @@ void main() {
   });
 
   group('稳态形状与原子性', () {
+    test('同时间戳的另一份有效载荷不能证实本次上传', () async {
+      final anotherSnapshot = buildLibspSnapshot(
+        generatedAt: 1000,
+        account: 'a',
+        prefs: store.prefs,
+        rawCourses: [courseJson('另一份账本')],
+        zongce: store.zongce,
+      );
+      final anotherEnvelope = packLibspEnvelope(anotherSnapshot.bytes);
+      remote.overrideReadback = (words) {
+        if (remote.addCount == 0) return words;
+        final slot = decodeLibspWord(words.last.subName)!.slot;
+        final replacement = encodeLibspWords(anotherEnvelope, slot: slot);
+        return [
+          ...words.where((word) => decodeLibspWord(word.subName) == null),
+          for (var i = 0; i < replacement.length; i++)
+            LibspRemoteWord(subId: 100 + i, subName: replacement[i]),
+        ];
+      };
+
+      final outcome = await service.upload(account: 'a', nowMs: 1000);
+
+      expect((await service.inspect()).verifiedSlots.single.generatedAt, 1000);
+      expect(outcome.ok, isFalse);
+      expect(outcome.failure, LibspSyncFailure.verifyFailed);
+      expect(outcome.fullUploadFingerprint, isNull);
+    });
+
     test('第二次上传后 = [最新版×2, 上一版×1]', () async {
       await service.upload(account: 'a', nowMs: 1000);
       final second = await service.upload(account: 'a', nowMs: 2000);

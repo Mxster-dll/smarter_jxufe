@@ -18,6 +18,23 @@ class TsgxsRepository {
   }) : _auth = auth,
        _api = api;
 
+  /// 丢弃指定账号的旧平台会话，再走统一认证，不改应用当前账号。
+  Future<void> renewSession(
+    String account, {
+    bool allowMfa = true,
+    bool writeFailureTrace = true,
+  }) async {
+    await _auth.clearSessionCookie(account);
+    final cookie = await _auth.refreshSessionCookie(
+      account,
+      allowMfa: allowMfa,
+      writeFailureTrace: writeFailureTrace,
+    );
+    if (!TsgxsAuthRemoteDataSource.hasUid(cookie)) {
+      throw TsgxsSessionExpiredException('未能建立入馆教育会话');
+    }
+  }
+
   Future<T> _withSession<T>(
     String account,
     Future<T> Function(String cookie) run, {
@@ -55,6 +72,20 @@ class TsgxsRepository {
     (cookie) =>
         _api.fetchChapter(cookie, chapterId: chapterId, themeId: themeId),
   );
+
+  /// Read a chapter listed by the home page; keep not-yet-unlocked chapters
+  /// visible as placeholders, but let network and authentication failures through.
+  Future<TsgxsChapter> fetchChapterOrLocked(
+    String account, {
+    required String chapterId,
+    required String themeId,
+  }) async {
+    try {
+      return await fetchChapter(account, chapterId: chapterId, themeId: themeId);
+    } on TsgxsAccessDeniedException {
+      return TsgxsChapter.locked(chapterId);
+    }
+  }
 
   /// 学习内容页。
   Future<TsgxsContent> fetchContent(

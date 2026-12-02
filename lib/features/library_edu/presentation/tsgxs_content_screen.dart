@@ -82,53 +82,56 @@ class _TsgxsContentScreenState extends ConsumerState<TsgxsContentScreen> {
             ),
           ),
         ),
-        data: (content) => Column(
-          children: [
-            Expanded(
-              child: content.imageUrls.isEmpty
-                  ? Center(
-                      child: Text(
-                        '本节点暂无图文内容',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: scheme.onSurfaceVariant,
+        data: (content) {
+          final images = content.imageUris;
+          return Column(
+            children: [
+              Expanded(
+                child: images.isEmpty
+                    ? Center(
+                        child: Text(
+                          '本节点暂无图文内容',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: scheme.onSurfaceVariant,
+                          ),
                         ),
-                      ),
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                      itemCount: content.imageUrls.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 12),
-                      itemBuilder: (context, i) => ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: InteractiveViewer(
-                          maxScale: 5,
-                          child: Image.network(
-                            'http://tsgxs.jxufe.cn${content.imageUrls[i]}',
-                            fit: BoxFit.contain,
-                            loadingBuilder: (context, child, progress) {
-                              if (progress == null) return child;
-                              final total = progress.expectedTotalBytes;
-                              return AspectRatio(
+                      )
+                    : ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                        itemCount: images.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 12),
+                        itemBuilder: (context, i) => ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: InteractiveViewer(
+                            maxScale: 5,
+                            child: Image.network(
+                              images[i].toString(),
+                              fit: BoxFit.contain,
+                              loadingBuilder: (context, child, progress) {
+                                if (progress == null) return child;
+                                final total = progress.expectedTotalBytes;
+                                return AspectRatio(
+                                  aspectRatio: 4 / 3,
+                                  child: Center(
+                                    child: CircularProgressIndicator(
+                                      value: total == null
+                                          ? null
+                                          : progress.cumulativeBytesLoaded /
+                                                total,
+                                    ),
+                                  ),
+                                );
+                              },
+                              errorBuilder: (_, _, _) => AspectRatio(
                                 aspectRatio: 4 / 3,
                                 child: Center(
-                                  child: CircularProgressIndicator(
-                                    value: total == null
-                                        ? null
-                                        : progress.cumulativeBytesLoaded /
-                                              total,
-                                  ),
-                                ),
-                              );
-                            },
-                            errorBuilder: (_, _, _) => AspectRatio(
-                              aspectRatio: 4 / 3,
-                              child: Center(
-                                child: Text(
-                                  '图片加载失败',
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: scheme.onSurfaceVariant,
+                                  child: Text(
+                                    '图片加载失败',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: scheme.onSurfaceVariant,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -136,11 +139,11 @@ class _TsgxsContentScreenState extends ConsumerState<TsgxsContentScreen> {
                           ),
                         ),
                       ),
-                    ),
-            ),
-            _navBar(context, content),
-          ],
-        ),
+              ),
+              _navBar(context, content),
+            ],
+          );
+        },
       ),
     );
   }

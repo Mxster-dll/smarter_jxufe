@@ -14,7 +14,9 @@ import 'dart:convert';
 
 import 'package:hive/hive.dart';
 
+import 'package:smarter_jxufe/features/library_sync/data/libsp_payload.dart';
 import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_service.dart';
+import 'package:smarter_jxufe/features/library_sync/domain/libsp_chunk.dart';
 import 'package:smarter_jxufe/features/library_sync/domain/libsp_remote.dart';
 
 /// 同步偏好的 box 名。
@@ -49,6 +51,59 @@ const String kLibspSyncStorageNote =
     '（约 20 条，占你订阅列表的一部分）。你能在图书馆网站看到并删除它们；'
     'App 会在下次同步时把缺的补回。你自己原来的订阅词一条都不会被改动。';
 
+enum LibspUploadStatus { confirmed, unconfirmed }
+
+enum LibspLocalChanges { unknown, different, unchanged }
+
+/// Historical upload receipt, not a comparison of current local/cloud data.
+class LibspUploadReceipt {
+  const LibspUploadReceipt({
+    required this.status,
+    required this.finishedAt,
+    required this.automatic,
+    this.verifiedCopies,
+    this.trim,
+  });
+
+  final LibspUploadStatus status;
+  final int finishedAt;
+  final bool automatic;
+  final int? verifiedCopies;
+  final LibspTrimReport? trim;
+
+  Map<String, Object?> toJson() => {
+    'status': status.name,
+    'finishedAt': finishedAt,
+    'automatic': automatic,
+    if (verifiedCopies != null) 'verifiedCopies': verifiedCopies,
+    if (trim != null) 'trim': trim!.toJson(),
+  };
+
+  static LibspUploadReceipt? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final status = switch (raw['status']) {
+      'confirmed' => LibspUploadStatus.confirmed,
+      'unconfirmed' => LibspUploadStatus.unconfirmed,
+      _ => null,
+    };
+    final finishedAt = _timeOf(raw['finishedAt']);
+    final automatic = raw['automatic'];
+    if (status == null || finishedAt == null || automatic is! bool) return null;
+    final copies = _intOf(raw['verifiedCopies']);
+    return LibspUploadReceipt(
+      status: status,
+      finishedAt: finishedAt,
+      automatic: automatic,
+      verifiedCopies: status == LibspUploadStatus.confirmed && copies != null
+          ? copies.clamp(1, kLibspSlots)
+          : null,
+      trim: status == LibspUploadStatus.confirmed && raw['trim'] is Map
+          ? LibspTrimReport.fromJson(raw['trim'])
+          : null,
+    );
+  }
+}
+
 /// 持久化的同步状态。
 class LibspSyncState {
   const LibspSyncState({
@@ -56,6 +111,7 @@ class LibspSyncState {
     this.lastUploadedAt,
     this.lastCloudGeneratedAt,
     this.lastError,
+    this.lastUploadResult,
     this.dailyCount = 0,
     this.dailyCountDay,
   });
@@ -72,6 +128,9 @@ class LibspSyncState {
   /// 上次失败原因（成功即清空）。
   final String? lastError;
 
+  /// 本安装上最近一次记录到的上传结果。旧版状态没有此字段。
+  final LibspUploadReceipt? lastUploadResult;
+
   /// 当天自动上传次数。
   final int dailyCount;
 
@@ -83,6 +142,7 @@ class LibspSyncState {
     Object? lastUploadedAt = _sentinel,
     Object? lastCloudGeneratedAt = _sentinel,
     Object? lastError = _sentinel,
+    Object? lastUploadResult = _sentinel,
     int? dailyCount,
     int? dailyCountDay,
   }) => LibspSyncState(
@@ -94,6 +154,9 @@ class LibspSyncState {
         ? this.lastCloudGeneratedAt
         : lastCloudGeneratedAt as int?,
     lastError: identical(lastError, _sentinel) ? this.lastError : lastError as String?,
+    lastUploadResult: identical(lastUploadResult, _sentinel)
+        ? this.lastUploadResult
+        : lastUploadResult as LibspUploadReceipt?,
     dailyCount: dailyCount ?? this.dailyCount,
     dailyCountDay: dailyCountDay ?? this.dailyCountDay,
   );
@@ -103,29 +166,33 @@ class LibspSyncState {
     'lastUploadedAt': lastUploadedAt,
     'lastCloudGeneratedAt': lastCloudGeneratedAt,
     'lastError': lastError,
+    'lastUploadResult': lastUploadResult?.toJson(),
     'dailyCount': dailyCount,
     'dailyCountDay': dailyCountDay,
   };
 
   static LibspSyncState fromJson(Object? raw) {
     if (raw is! Map) return const LibspSyncState();
-    int? intOf(Object? v) => v is num && v.isFinite ? v.toInt() : null;
-    int? timeOf(Object? v) {
-      final ms = intOf(v);
-      return ms != null && ms >= 0 && ms <= 8640000000000000 ? ms : null;
-    }
     return LibspSyncState(
       enabled: raw['enabled'] == true,
-      lastUploadedAt: timeOf(raw['lastUploadedAt']),
-      lastCloudGeneratedAt: timeOf(raw['lastCloudGeneratedAt']),
+      lastUploadedAt: _timeOf(raw['lastUploadedAt']),
+      lastCloudGeneratedAt: _timeOf(raw['lastCloudGeneratedAt']),
       lastError: raw['lastError'] is String ? raw['lastError'] as String : null,
-      dailyCount: (intOf(raw['dailyCount']) ?? 0).clamp(0, libspDailyUploadLimit),
-      dailyCountDay: intOf(raw['dailyCountDay']),
+      lastUploadResult: LibspUploadReceipt.fromJson(raw['lastUploadResult']),
+      dailyCount: (_intOf(raw['dailyCount']) ?? 0).clamp(0, libspDailyUploadLimit),
+      dailyCountDay: _intOf(raw['dailyCountDay']),
     );
   }
 }
 
 const Object _sentinel = Object();
+
+int? _intOf(Object? v) => v is num && v.isFinite ? v.toInt() : null;
+
+int? _timeOf(Object? v) {
+  final ms = _intOf(v);
+  return ms != null && ms >= 0 && ms <= 8640000000000000 ? ms : null;
+}
 
 enum LibspAutoUploadBlock { disabled, cooldown, dailyLimit }
 
@@ -192,6 +259,34 @@ class LibspSyncStorage {
   final Box<String> _box;
   static const gate = LibspSyncGate();
 
+  static final _validFingerprint = RegExp(r'^[0-9a-f]{64}$');
+
+  String _baselineKey(String account) => 'fullUpload.v1.$account';
+
+  /// Historical, account-scoped comparison. No cloud service or legacy claim.
+  Future<LibspLocalChanges> compareLocal(
+    String account,
+    LibspLocalStore store,
+  ) async {
+    if (account.isEmpty) return LibspLocalChanges.unknown;
+    final key = _baselineKey(account);
+    final baseline = _box.get(key);
+    if (baseline == null || !_validFingerprint.hasMatch(baseline)) {
+      return LibspLocalChanges.unknown;
+    }
+    try {
+      final local = libspContentFingerprint(
+        prefs: await store.readPrefs(),
+        courses: [for (final course in await store.readCourses()) sanitizeGeCourse(course)],
+        zongce: await store.readZongceEntries(),
+      );
+      if (_box.get(key) != baseline) return LibspLocalChanges.unknown;
+      return local == baseline ? LibspLocalChanges.unchanged : LibspLocalChanges.different;
+    } catch (_) {
+      return LibspLocalChanges.unknown;
+    }
+  }
+
   LibspSyncState read() {
     final raw = _box.get(_prefsKey);
     if (raw == null || raw.isEmpty) return const LibspSyncState();
@@ -219,12 +314,14 @@ class LibspSyncStorage {
     required String account,
     required DateTime Function() clock,
     LibspSyncGate uploadGate = gate,
+    void Function()? beforeRemoteWrite,
   }) => _upload(
     service: service,
     account: account,
     clock: clock,
     auto: false,
     uploadGate: uploadGate,
+    beforeRemoteWrite: beforeRemoteWrite,
   );
 
   /// GUI 生命周期和 CLI 单次触发共用：未通过闸门不装配远端服务。
@@ -234,6 +331,7 @@ class LibspSyncStorage {
     required Future<String> Function() account,
     required DateTime Function() clock,
     LibspSyncGate uploadGate = gate,
+    void Function()? beforeRemoteWrite,
   }) async {
     final beforeAccount = uploadGate.automaticUploadBlock(read(), clock());
     if (beforeAccount != null) return (blocked: beforeAccount, outcome: null);
@@ -246,6 +344,7 @@ class LibspSyncStorage {
       clock: clock,
       auto: true,
       uploadGate: uploadGate,
+      beforeRemoteWrite: beforeRemoteWrite,
     );
     return (blocked: null, outcome: outcome);
   }
@@ -257,49 +356,85 @@ class LibspSyncStorage {
     required DateTime Function() clock,
     required bool auto,
     LibspSyncGate uploadGate = gate,
+    void Function()? beforeRemoteWrite,
   }) async {
     final LibspSyncOutcome outcome;
     final DateTime started;
+    Future<void> recordUnconfirmed() {
+      final receipt = LibspUploadReceipt(
+        status: LibspUploadStatus.unconfirmed,
+        finishedAt: clock().millisecondsSinceEpoch,
+        automatic: auto,
+      );
+      return _bestEffort((state) => state.copyWith(
+        lastError: '同步失败',
+        lastUploadResult: receipt,
+      ), account: account);
+    }
     try {
       final sync = await service();
       started = clock();
       outcome = await sync.upload(
         account: account,
         nowMs: started.millisecondsSinceEpoch,
+        beforeRemoteWrite: beforeRemoteWrite,
       );
     } catch (_) {
-      await _bestEffort((state) => state.copyWith(lastError: '同步失败'));
+      await recordUnconfirmed();
       rethrow;
     }
     if (outcome.ok) {
       final finished = clock();
-      await _bestEffort((state) => uploadGate.afterUpload(
-        state,
-        finished,
-        cloudGeneratedAt: started.millisecondsSinceEpoch,
-        auto: auto,
-      ));
+      final receipt = LibspUploadReceipt(
+        status: LibspUploadStatus.confirmed,
+        finishedAt: finished.millisecondsSinceEpoch,
+        automatic: auto,
+        verifiedCopies: outcome.up?.slotsWritten.length,
+        trim: outcome.up?.trim,
+      );
+      await _bestEffort(
+        (state) => uploadGate.afterUpload(
+          state,
+          finished,
+          cloudGeneratedAt: started.millisecondsSinceEpoch,
+          auto: auto,
+        ).copyWith(lastUploadResult: receipt),
+        account: account,
+        fullUploadFingerprint: outcome.fullUploadFingerprint,
+      );
     } else {
-      await _bestEffort((state) => state.copyWith(lastError: '同步失败'));
+      await recordUnconfirmed();
     }
     return outcome;
   }
 
-  Future<LibspClearResult> clearCloud(LibspSyncService service) async {
-    final result = await service.clearCloud();
+  Future<LibspClearResult> clearCloud(
+    LibspSyncService service, {
+    required String account,
+    void Function()? beforeRemoteWrite,
+  }) async {
+    final result = await service.clearCloud(beforeRemoteWrite: beforeRemoteWrite);
     if (result.clean) {
       await _bestEffort((state) => state.copyWith(
         lastUploadedAt: null,
         lastCloudGeneratedAt: null,
         lastError: null,
-      ));
+        lastUploadResult: null,
+      ), account: account);
     }
     return result;
   }
 
-  Future<void> _bestEffort(LibspSyncState Function(LibspSyncState) change) async {
+  Future<void> _bestEffort(
+    LibspSyncState Function(LibspSyncState) change, {
+    required String account,
+    String? fullUploadFingerprint,
+  }) async {
     try {
-      await _update(change);
+      await _box.putAll({
+        _prefsKey: jsonEncode(change(read()).toJson()),
+        if (account.isNotEmpty) _baselineKey(account): fullUploadFingerprint ?? '',
+      });
     } catch (_) {
       // 已完成的云端操作不能因本地记账失败被误报为未执行。
     }

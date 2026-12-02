@@ -1,63 +1,12 @@
-import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive/hive.dart';
 
 import 'package:smarter_jxufe/core/network/dio_providers.dart';
-import 'package:smarter_jxufe/features/auth/data/providers/auth_repository_provider.dart';
 import 'package:smarter_jxufe/features/library_edu/data/tsgxs_api_remote_datasource.dart';
 import 'package:smarter_jxufe/features/library_edu/data/tsgxs_answer_bank.dart';
-import 'package:smarter_jxufe/features/library_edu/data/tsgxs_auth_local_datasource.dart';
-import 'package:smarter_jxufe/features/library_edu/data/tsgxs_auth_remote_datasource.dart';
-import 'package:smarter_jxufe/features/library_edu/data/tsgxs_auth_repository.dart';
 import 'package:smarter_jxufe/features/library_edu/data/tsgxs_progress_store.dart';
 import 'package:smarter_jxufe/features/library_edu/data/tsgxs_repository.dart';
 import 'package:smarter_jxufe/features/library_edu/domain/tsgxs_models.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
-
-/// 入馆教育(tsgxs.jxufe.cn)专用 Dio。
-///
-/// 平台为 http(80)，不预设 Cookie 默认头——每个请求的会话 Cookie
-/// 由会话仓库显式传入(与 SSP 相同的约定)。
-final tsgxsDioProvider = Provider<Dio>((ref) => AppKernel.instance.tsgxsDio);
-
-/// 入馆教育会话存储 Box(按账户 key)。
-final tsgxsAuthBoxProvider = FutureProvider<Box<String>>(
-  (ref) => Hive.openBox<String>('tsgxs'),
-);
-
-final tsgxsAuthLocalDataSourceProvider =
-    FutureProvider<TsgxsAuthLocalDataSource>((ref) async {
-      final box = await ref.watch(tsgxsAuthBoxProvider.future);
-      return TsgxsAuthLocalDataSource(box);
-    });
-
-final tsgxsAuthRemoteDataSourceProvider = Provider<TsgxsAuthRemoteDataSource>(
-  (ref) => TsgxsAuthRemoteDataSource(ref.watch(tsgxsDioProvider)),
-);
-
-/// 会话仓库：依赖统一认证的 [AuthRepository](keepAlive 单例)，
-/// TGC 过期时其内部会自动走重登(含 MFA 弹窗)。
-final tsgxsAuthRepositoryProvider = FutureProvider<TsgxsAuthRepository>((
-  ref,
-) async {
-  final localDataSource = await ref.watch(
-    tsgxsAuthLocalDataSourceProvider.future,
-  );
-  final remoteDataSource = ref.watch(tsgxsAuthRemoteDataSourceProvider);
-  final authRepository = await ref.watch(authRepositoryProvider.future);
-  return TsgxsAuthRepository(
-    localDataSource: localDataSource,
-    remoteDataSource: remoteDataSource,
-    authRepository: authRepository,
-  );
-});
-
-// ---------------- 业务层 ----------------
-
-/// 业务数据源(HTML 解析)。
-final tsgxsApiDataSourceProvider = Provider<TsgxsApiRemoteDataSource>(
-  (ref) => TsgxsApiRemoteDataSource(ref.watch(tsgxsDioProvider)),
-);
 
 /// 业务仓库(带会话自动续期)。
 final tsgxsRepositoryProvider = FutureProvider<TsgxsRepository>((ref) async {
@@ -95,13 +44,9 @@ final tsgxsChaptersProvider = FutureProvider<List<TsgxsChapter>>((ref) async {
   final themeId = home.themeId ?? tsgxsDefaultThemeId;
   final out = <TsgxsChapter>[];
   for (final id in home.chapterIds) {
-    try {
-      out.add(
-        await repo.fetchChapter(account, chapterId: id, themeId: themeId),
-      );
-    } on TsgxsAccessDeniedException {
-      out.add(TsgxsChapter.locked(id));
-    }
+    out.add(
+      await repo.fetchChapterOrLocked(account, chapterId: id, themeId: themeId),
+    );
   }
   return out;
 });

@@ -40,3 +40,33 @@ final libspSyncControllerProvider = ChangeNotifierProvider<LibspSyncController>(
     return controller;
   },
 );
+
+final _libspLocalRevisionProvider = StreamProvider.autoDispose.family<int, String>(
+  (ref, account) {
+    final events = StreamController<int>();
+    var revision = 0;
+    void changed() {
+      if (!events.isClosed) events.add(++revision);
+    }
+    final watcher = LibspDirtyWatcher(
+      account: account,
+      onDirty: changed,
+      comparisonOnly: true,
+    );
+    unawaited(watcher.start().then((_) => changed()));
+    ref.onDispose(() {
+      unawaited(watcher.dispose());
+      unawaited(events.close());
+    });
+    return events.stream;
+  },
+);
+
+final libspLocalChangesProvider = FutureProvider.autoDispose.family<LibspLocalChanges, String>(
+  (ref, account) {
+    if (account.isEmpty) return LibspLocalChanges.unknown;
+    ref.watch(_libspLocalRevisionProvider(account));
+    ref.watch(libspSyncPrefsProvider);
+    return AppKernel.instance.libspLocalChanges(account: account);
+  },
+);

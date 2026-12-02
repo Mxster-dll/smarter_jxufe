@@ -55,6 +55,8 @@ class TsgxsAuthRepository {
   Future<String> refreshSessionCookie(
     String account, {
     List<String>? trace,
+    bool allowMfa = true,
+    bool writeFailureTrace = true,
   }) async {
     final lines = trace ?? <String>[];
     try {
@@ -62,6 +64,7 @@ class TsgxsAuthRepository {
       for (var attempt = 0; attempt < 2; attempt++) {
         final redirectResult = await _authRepository.getServiceRedirectUrl(
           TsgxsAuthRemoteDataSource.casServiceUrl,
+          allowMfa: allowMfa,
         );
         final ticketUrl = redirectResult.fold(
           (failure) =>
@@ -78,13 +81,15 @@ class TsgxsAuthRepository {
         lines.add('第 ${attempt + 1} 次换取未取得 uid,重走整条换取链…');
       }
       final session = cookie ?? '';
-      if (!TsgxsAuthRemoteDataSource.hasUid(session)) {
+      if (writeFailureTrace && !TsgxsAuthRemoteDataSource.hasUid(session)) {
         await _dumpTrace(lines, '未取得 uid(account=$account)');
       }
       await _localDataSource.saveCookie(account, session);
       return session;
     } catch (e) {
-      await _dumpTrace(lines, '换取失败(account=$account): $e');
+      if (writeFailureTrace) {
+        await _dumpTrace(lines, '换取失败(account=$account): $e');
+      }
       rethrow;
     }
   }

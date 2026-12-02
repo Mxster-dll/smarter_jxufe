@@ -210,8 +210,9 @@ class LibspSyncController extends ChangeNotifier {
     _status = LibspSyncStatus.running;
     notifyListeners();
     try {
-      final service = await _service(_account());
-      final result = await (await _prefs.storage).clearCloud(service);
+      final account = _account();
+      final service = await _service(account);
+      final result = await (await _prefs.storage).clearCloud(service, account: account);
       if (result.clean) _dirty = false;
       _status = result.clean
           ? LibspSyncStatus.ok

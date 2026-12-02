@@ -16,6 +16,7 @@ import 'package:hive/hive.dart';
 
 import 'package:smarter_jxufe/features/library_sync/data/libsp_payload.dart';
 import 'package:smarter_jxufe/features/score_estimate/data/ge_store.dart';
+import 'package:smarter_jxufe/features/zongce/data/zc_store.dart';
 import 'package:smarter_jxufe/core/storage/account_scoped_box.dart';
 
 /// 监听白名单偏好 box + 账号级分数估计 box 的变化。
@@ -24,6 +25,7 @@ class LibspDirtyWatcher {
     required this.account,
     required this.onDirty,
     this.boxNames = kLibspSyncedPrefBoxes,
+    this.comparisonOnly = false,
   });
 
   /// 当前账号（分数估计用账号级 box）。
@@ -35,9 +37,14 @@ class LibspDirtyWatcher {
   /// 要监听的偏好 box（默认白名单）。
   final List<String> boxNames;
 
+  /// The visible comparison also reads zongce, without triggering auto-upload
+  /// or claiming any legacy account data merely by opening the settings card.
+  final bool comparisonOnly;
+
   final List<StreamSubscription<BoxEvent>> _subs = [];
   bool _paused = false;
   bool _started = false;
+  bool _disposed = false;
 
   /// 是否已开始监听（幂等）。
   bool get started => _started;
@@ -49,16 +56,22 @@ class LibspDirtyWatcher {
     for (final name in boxNames) {
       try {
         final box = await Hive.openBox<String>(name);
+        if (_disposed) return;
         _subs.add(box.watch().listen((_) => _emit()));
       } catch (e) {
         debugPrint('[libsp] 监听 $name 失败：$e');
       }
     }
-    try {
-      final box = await openAccountScopedBox(geBoxName, account);
-      _subs.add(box.watch().listen((_) => _emit()));
-    } catch (e) {
-      debugPrint('[libsp] 监听分数估计失败：$e');
+    for (final base in [geBoxName, if (comparisonOnly) zcBoxName]) {
+      try {
+        final box = comparisonOnly
+            ? await Hive.openBox<String>(accountScopedBoxName(base, account))
+            : await openAccountScopedBox(base, account);
+        if (_disposed) return;
+        _subs.add(box.watch().listen((_) => _emit()));
+      } catch (e) {
+        debugPrint('[libsp] 监听 $base 失败：$e');
+      }
     }
   }
 
@@ -78,6 +91,7 @@ class LibspDirtyWatcher {
   }
 
   Future<void> dispose() async {
+    _disposed = true;
     for (final sub in _subs) {
       await sub.cancel();
     }
