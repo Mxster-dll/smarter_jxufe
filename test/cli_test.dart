@@ -399,6 +399,7 @@ class _SignRefreshRepository implements ChaoxingRepository {
   bool throttled = false;
   bool failed = false;
   bool detailUnconfirmed = false;
+  bool detailFailed = false;
 
   @override
   Future<ChaoxingSignRefreshResult> refreshSignStatistics(
@@ -424,6 +425,7 @@ class _SignRefreshRepository implements ChaoxingRepository {
   ) async {
     detailRequests.add(sign.key);
     detailClasses.add(sign.classId);
+    if (detailFailed) throw StateError('private-synthetic-detail-diagnostic');
     return current.copyWith(signs: [
       for (final item in current.signs)
         if (item.key == sign.key && item.classId == sign.classId && !detailUnconfirmed)
@@ -4458,6 +4460,90 @@ void main() {
     expect(jsonDecode(wrongOwner.out)['error']['code'], 'auth_failed');
     expect(adapter.requests.skip(requests).map((r) => r.uri.pathSegments.last),
         ['checkAppAuth', 'account']);
+  });
+
+  group('electricity screen', () {
+    const args = ['electricity', 'screen'];
+    const account = '2202500001';
+    final binding = const RoomBindingRecord(
+      campusId: 1, campusName: '示例校区', buildingId: 2, buildingName: '示例楼栋',
+      floorId: 3, floorName: '示例楼层', roomId: 4, roomName: '示例房间',
+    );
+
+    test('uses the verified recharge room for both reads, without changing local state', () async {
+      await seedAccount();
+      await writePlatformGuid(await openPlatformGuidBox(), 'synthetic-guid');
+      await AppKernel.instance.rememberElectricityRoom(account, binding);
+      final adapter = _ElectricityTestAdapter()
+        ..chargingRecordsResponse = (200, {'code': 1, 'result': {'allCount': 0, 'data': []}});
+      final open = electricityOpener(adapter);
+
+      final cached = await run([...args, '--cached'], kernelOpener: open);
+      expect(jsonDecode(cached.out)['error']['code'], 'cache_miss');
+      expect(adapter.requests, isEmpty);
+
+      final result = await run(args, kernelOpener: open);
+      expect(result.code, 0, reason: result.out);
+      final data = jsonDecode(result.out)['data'];
+      expect(data['rememberedRoom']['roomId'], 4);
+      expect(data['roomId'], 987);
+      expect(data['roomSource'], 'recharge');
+      expect(data['balance']['value'], '18.0');
+      expect(data['recordsStatus'], 'ok');
+      expect(data['records'], isEmpty);
+      expect(data['recordsTotal'], 0);
+      expect(result.out, isNot(contains('SYNTHETIC_')));
+      expect(adapter.requests.map((r) => r.uri.pathSegments.last), [
+        'checkAppAuth', 'account', 'findUserBindedRoom', 'findRoomBalance', 'findRoomChargesRecord',
+      ]);
+      expect(adapter.requests[3].uri.queryParameters, {'username': account, 'roomId': '987'});
+      final form = adapter.requests.last.data as FormData;
+      expect(Map.fromEntries(form.fields), {
+        'username': account, 'roomId': '987', 'pageNum': '1', 'pageSize': '20',
+      });
+      expect((await rememberedElectricityRoom())?.roomId, 4);
+      expect(await AppKernel.instance.cachedElectricityBalance(account, 987), isNull);
+
+      adapter.requests.clear();
+      adapter.rechargeRoomResponse = (200, {'success': false, 'message': '未绑定'});
+      final unbound = await run(args, kernelOpener: open);
+      expect(jsonDecode(unbound.out)['error']['code'], 'unavailable');
+      expect(adapter.requests.map((r) => r.uri.pathSegments.last), [
+        'checkAppAuth', 'account', 'findUserBindedRoom',
+      ]);
+
+      adapter.requests.clear();
+      adapter.rechargeAccount = '2202500002';
+      final mismatch = await run(args, kernelOpener: open);
+      expect(jsonDecode(mismatch.out)['error']['code'], 'auth_failed');
+      expect(adapter.requests.map((r) => r.uri.pathSegments.last), ['checkAppAuth', 'account']);
+    });
+
+    test('uses the remembered room without a GUID and preserves a partial result', () async {
+      await seedAccount();
+      final adapter = _ElectricityTestAdapter()
+        ..chargingRecordsResponse = (200, {'code': 0, 'message': '记录暂不可用'});
+      final open = electricityOpener(adapter);
+
+      final unbound = await run(args, kernelOpener: open);
+      expect(jsonDecode(unbound.out)['error']['code'], 'unavailable');
+      expect(adapter.requests, isEmpty);
+
+      await AppKernel.instance.rememberElectricityRoom(account, binding);
+      final result = await run(args, kernelOpener: open);
+      expect(result.code, 0, reason: result.out);
+      final data = jsonDecode(result.out)['data'];
+      expect(data['roomId'], 4);
+      expect(data['roomSource'], 'local');
+      expect(data['balance']['value'], '18.0');
+      expect(data['recordsStatus'], 'error');
+      expect(data['records'], isNull);
+      expect(data['recordsTotal'], isNull);
+      expect(data['recordsError']['code'], 'unavailable');
+      expect(adapter.requests.map((r) => r.uri.pathSegments.last), [
+        'findRoomBalance', 'findRoomChargesRecord',
+      ]);
+    });
   });
 
   test('electricity records reconcile the verified recharge room without a balance read', () async {
@@ -8574,10 +8660,15 @@ void main() {
     addTearDown(gui.dispose);
     gui.read(currentAccountProvider.notifier).state = account;
     final store = await gui.read(chaoxingStoreProvider.future);
-    await store.save(const ChaoxingSnapshot(signs: [
+    final start = DateTime(2026, 11, 4, 9, 55);
+    final end = DateTime(2026, 11, 4, 10, 5);
+    final signed = DateTime(2026, 11, 4, 9, 58);
+    await store.save(ChaoxingSnapshot(signs: [
       ChaoxingSign(activeId: 'activity-a', courseId: 'course-a', classId: 'class-a',
-        status: ChaoxingSignStatus.late, statusLoaded: true),
-      ChaoxingSign(activeId: 'activity-a', courseId: 'course-a', classId: 'class-b'),
+        courseName: ' 示例课 ', startAt: start, endAt: end, signedAt: signed,
+        attendCount: 28, status: ChaoxingSignStatus.late, statusLoaded: true),
+      const ChaoxingSign(activeId: 'activity-a', courseId: 'course-a', classId: 'class-b',
+        typeName: '二维码签到'),
     ]));
     final repository = _SignRefreshRepository()..detailUnconfirmed = true;
     Future<({int code, String out, String err})> query(List<String> extra) => run([
@@ -8594,7 +8685,23 @@ void main() {
     expect(jsonDecode(missing.out)['error']['code'], 'cache_miss');
     final cached = await query(['--class-id', 'class-a', '--cached']);
     expect(cached.code, 0, reason: cached.out);
-    expect(jsonDecode(cached.out)['data']['sign']['status'], 'late');
+    final cachedData = jsonDecode(cached.out)['data'];
+    final cachedSign = cachedData['sign'];
+    expect(cachedData['refreshStatus'], 'not_requested');
+    expect(cachedSign['status'], 'late');
+    expect(cachedSign['key'], 'course-a/activity-a');
+    expect(cachedSign['ongoing'], isTrue);
+    expect(cachedSign['typeName'], '');
+    expect(cachedSign['startAt'], start.toIso8601String());
+    expect(cachedSign['endAt'], end.toIso8601String());
+    expect(cachedSign['signedAt'], signed.toIso8601String());
+    expect(cachedSign['attendCount'], 28);
+    expect(cachedSign['display'], {
+      'statusText': '迟到', 'methodText': '签到', 'courseName': '示例课',
+      'startAtText': '2026-11-04 09:55', 'endAtText': '2026-11-04 10:05',
+      'signedAtText': '2026-11-04 09:58', 'durationText': '10 分钟',
+      'openText': '进行中', 'attendCountText': '28 人',
+    });
     expect(repository.detailRequests, isEmpty);
 
     final live = await query(['--class-id', 'class-b']);
@@ -8604,6 +8711,12 @@ void main() {
     expect(liveEnvelope['data']['sign']['classId'], 'class-b');
     expect(liveEnvelope['data']['sign']['status'], 'unknown');
     expect(liveEnvelope['data']['refreshStatus'], 'unconfirmed');
+    expect(liveEnvelope['data']['sign']['ongoing'], isFalse);
+    expect(liveEnvelope['data']['sign']['display'], {
+      'statusText': '状态未知', 'methodText': '二维码签到', 'courseName': null,
+      'startAtText': '—', 'endAtText': '—', 'signedAtText': null,
+      'durationText': null, 'openText': '已结束', 'attendCountText': null,
+    });
     expect(repository.detailClasses, ['class-b']);
 
     repository.detailUnconfirmed = false;
@@ -8611,6 +8724,16 @@ void main() {
     expect(confirmed.code, 0, reason: confirmed.out);
     expect(jsonDecode(confirmed.out)['data']['refreshStatus'], 'ok');
     expect(jsonDecode(confirmed.out)['data']['sign']['status'], 'signed');
+    expect(jsonDecode(confirmed.out)['data']['sign']['display']['statusText'], '已签');
+
+    repository.detailFailed = true;
+    final failed = await query(['--class-id', 'class-a']);
+    expect(failed.code, 0, reason: failed.out);
+    final failedEnvelope = jsonDecode(failed.out);
+    expect(failedEnvelope['meta']['source'], 'cache');
+    expect(failedEnvelope['data']['refreshStatus'], 'failed');
+    expect(failedEnvelope['data']['sign'], cachedSign);
+    expect(failed.out + failed.err, isNot(contains('private-synthetic-detail-diagnostic')));
   });
 
   test('chaoxing notice details are cached and only platform-permitted attachments export', () async {
@@ -11421,6 +11544,12 @@ void main() {
       final adapter = _SspTestAdapter((request) {
         switch (request.uri.path) {
           case '/jw/common/getWsxkTimeRange.action':
+            if (request.uri.queryParameters['xktype'] == '88') {
+              return jsonEncode({
+                'status': '500',
+                'message': 'private-upstream-diagnostic',
+              });
+            }
             return jsonEncode({
               'status': '200',
               'result': jsonEncode({
@@ -11439,8 +11568,8 @@ void main() {
                 'nj': '2025',
                 'zydm': 'DEMO',
                 'zymc': '示例专业',
-                'kcfw': 'zxbnj,fx',
-                'kcfwmc': '本年级,辅修',
+                'kcfw': 'zxbnj,zxggrx,fx,zxknj',
+                'kcfwmc': '本年级,,辅修',
               }),
             });
           case '/jw/common/getSelectLessonScoreKcsInfo.action':
@@ -11452,7 +11581,7 @@ void main() {
                 'zdms': '10',
                 'yxxf': '12.0',
                 'yxms': '4',
-                'zxf': '25.5',
+                'zxf': '26',
                 'zms': '10',
                 'feetotal': '示例费用说明',
               }),
@@ -11490,20 +11619,51 @@ void main() {
       expect(sessionResult.code, 0, reason: sessionResult.out);
       final sessionEnvelope = jsonDecode(sessionResult.out) as Map;
       expect(sessionEnvelope['data']['round'], '示例第一轮');
-      expect(sessionEnvelope['data']['scopeOptions'], [
+      expect(sessionEnvelope['data']['window']['label'],
+          '2026-09-01 09:00 → 2026-09-03 17:00');
+      expect(sessionEnvelope['data']['window']['dailyLabel'], '09:00 → 17:00');
+      expect(sessionEnvelope['data']['scopeLabel'], '本年级,,辅修');
+      final sessionScopes = [
         {'code': 'zxbnj', 'name': '本年级'},
+        {'code': 'zxggrx', 'name': 'zxggrx'},
         {'code': 'fx', 'name': '辅修'},
-      ]);
+        {'code': 'zxknj', 'name': 'zxknj'},
+      ];
+      expect(sessionEnvelope['data']['scopeOptions'], sessionScopes);
       expect(sessionResult.out, isNot(contains(privateStudentId)));
       expect(sessionResult.out, isNot(contains('private-round-token')));
 
+      final unavailable = await runWithAdapter([
+        'course-selection', 'session', '--channel', 'cross-grade',
+      ]);
+      expect(unavailable.code, 0, reason: unavailable.out);
+      expect(jsonDecode(unavailable.out)['data']['ok'], false);
+      expect(jsonDecode(unavailable.out)['data']['unavailableReason'],
+          'session_not_available');
+      expect(unavailable.out, isNot(contains('private-upstream-diagnostic')));
+
       final quotaResult = await runWithAdapter(['course-selection', 'quota']);
       expect(quotaResult.code, 0, reason: quotaResult.out);
-      expect(jsonDecode(quotaResult.out)['data']['usedCredits'], 12.0);
+      final quota = jsonDecode(quotaResult.out)['data'];
+      expect(quota['usedCredits'], 12.0);
+      expect(quota['totalCredits'], 26.0);
+      expect(quota['creditSummary'], {
+        'selectedCredits': 12.0,
+        'requiredCredits': 25.5,
+        'progress': closeTo(12 / 25.5, 1e-9),
+      });
       expect(quotaResult.out, isNot(contains(privateStudentId)));
 
       final scopesResult = await runWithAdapter(['course-selection', 'scopes']);
-      expect(jsonDecode(scopesResult.out)['data']['options'], [
+      expect(jsonDecode(scopesResult.out)['data'], {
+        'options': sessionScopes,
+        'source': 'session',
+      });
+      final dropdownResult = await runWithAdapter([
+        'course-selection', 'scopes', '--channel', 'cross-grade',
+      ]);
+      expect(jsonDecode(dropdownResult.out)['data']['source'], 'dropdown');
+      expect(jsonDecode(dropdownResult.out)['data']['options'], [
         {'code': 'zxbnj', 'name': '本年级'},
         {'code': 'fx', 'name': '辅修'},
       ]);
@@ -17762,6 +17922,15 @@ void main() {
     expect(data['inProgressTotal'], 0);
     expect(data['electiveRequired'], isNull);
     expect(data['electiveRemaining'], isNull);
+    expect(data['electiveSummary'], isNull);
+    for (final section in ['compulsory', 'practice']) {
+      final card = data[section] as Map<String, dynamic>;
+      expect(card['available'], isFalse);
+      for (final field in ['doneCount', 'totalCount', 'remaining', 'satisfied',
+          'ratio', 'inProgressRatio']) {
+        expect(card, containsPair(field, null));
+      }
+    }
     expect(data['unmatchedCredits'], 0);
     expect(data['notCountedCredits'], 0);
     expect(
@@ -18398,10 +18567,51 @@ void main() {
   test('GUI 取过的毕业学分要求表可由同账号 CLI 离线读取', () async {
     const first = '2202500001';
     const second = '2202500002';
+    const college = '示例学院';
+    const major = '示例专业';
     await seedAccount(cardNumber: first);
     await seedAccount(cardNumber: second);
     final kernel = AppKernel.current!;
     await (await kernel.imsSessionStore()).write(first, '<REDACTED>');
+    await StudentInfoLocalDataSource(
+      await kernel.accountBox('studentInfo', account: first),
+    ).saveStudentInfo(const StudentInfoXmlParser().parse(
+      '<data><yhxh>$first</yhxh><rxnj>2025</rxnj>'
+      '<yxb>$college</yxb><zymc>$major</zymc></data>',
+    ));
+    await CollegeLocalDataSource(
+      await kernel.typedBox<College>(collegeBoxName),
+    ).saveCollege(College('demo', college, 'C-01'));
+    await MajorLocalDataSource(
+      await kernel.typedBox<Major>(majorBoxName),
+    ).saveMajor(Major(id: 'demo', name: major, code: 'M-01', year: 2025,
+        collegeName: college));
+    await CurriculumLocalDataSource(
+      await kernel.typedBox<Curriculum>(curriculumBoxName),
+    ).saveCurriculum(
+      year: 2025, collegeName: college, majorName: major,
+      curriculum: const Curriculum(
+        year: 2025, collegeName: college, majorName: major,
+        courses: [Course(
+          code: 'DEMO-CORE', name: '示例必修课', credit: 3,
+          creditHour: CreditHour(total: 48, lecture: 48, weekly: 3),
+          mainCategory: '学科基础课', subCategory: '学科基础课',
+          tertiaryCategory: '', requirement: CourseRequirement.compulsory,
+          nature: CourseNature.theory, importance: CourseImportance.core,
+          assessmentMethod: AssessmentMethod.exam, identification: '',
+        )],
+      ),
+    );
+    await PracticeCurriculumLocalDataSource(
+      await kernel.box(practiceCurriculumBoxName),
+    ).save(
+      year: 2025, collegeName: college, majorName: major,
+      curriculum: const PracticeCurriculum(
+        year: 2025, collegeName: college, majorName: major,
+        stages: [PracticeStage(index: 1, code: 'DEMO-STAGE', name: '示例实训',
+            credit: 1, category: '实训')],
+      ),
+    );
     await GradesLocalDataSource(
       await kernel.accountBox(gradesCacheBoxName, account: first),
     ).saveGrades(
@@ -18413,6 +18623,9 @@ void main() {
         'credit': '1.5',
         'earnedCredit': '0',
         'semester': '251',
+      }), Grade.fromMap({
+        'courseCode': 'DEMO-CORE', 'courseName': '示例必修课', 'score': '85',
+        'credit': '3', 'earnedCredit': '3', 'semester': '251',
       })]),
     );
     final catalog = File('${tmp.path}/general_education/ge_catalog.json');
@@ -18459,13 +18672,35 @@ void main() {
     expect(data['electives'].first['title'], '2024公共外语选修课');
     expect(data['electives'].first['required'], 2);
     expect(data['electiveRequired'], 4);
+    expect(data['compulsory'], allOf(
+      containsPair('doneCount', 1), containsPair('totalCount', 1),
+      containsPair('remaining', 0), containsPair('satisfied', true),
+      containsPair('ratio', 1), containsPair('inProgressRatio', 0),
+    ));
+    expect(data['compulsory']['courses'].single['done'], isTrue);
+    expect(data['practice'], allOf(
+      containsPair('label', '2025 · $college · $major'),
+      containsPair('doneCount', 0), containsPair('totalCount', 1),
+      containsPair('remaining', 1), containsPair('satisfied', false),
+      containsPair('ratio', 0), containsPair('inProgressRatio', 0),
+    ));
+    expect(data['practice']['stages'].single['done'], isFalse);
+    expect(data['electiveSummary'], {
+      'totalCount': 2, 'doneCount': 0, 'satisfied': false,
+      'ratio': 0, 'inProgressRatio': 0, 'inProgress': 0,
+    });
+    expect(data['electives'].last, allOf(
+      containsPair('counted', 0), containsPair('overflow', 0),
+      containsPair('satisfied', false), containsPair('ratio', 0),
+      containsPair('inProgressRatio', 0),
+    ));
     expect(data['hasFailed'], isTrue);
     expect(data['failedCredits'], 1.5);
     expect(data['failedCourses'].single, {
       'code': 'DEMO-ART', 'name': '示例美育选修课', 'credit': 1.5,
       'earned': 0, 'semester': '251', 'score': 55,
     });
-    expect(data['remaining'], isNull);
+    expect(data['remaining'], 5);
 
     final other = await run(['graduation', '--cached', '--account', second]);
     expect(other.code, 0, reason: other.out);

@@ -22,6 +22,7 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_blocks.da
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_links.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_push.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_query.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
@@ -394,8 +395,7 @@ class ChaoxingCommand extends CliCommand {
       }
       final selected = matches.single;
       if (ctx.offline) {
-        return CliCommandResult({'sign': selected.toJson(), 'refreshStatus': 'not_requested'},
-            meta: {'source': 'cache', 'scope': 'single-sign'});
+        return _signDetailResult(selected, ctx.now, refreshStatus: 'not_requested', source: 'cache');
       }
       final repository = await ctx.kernel.chaoxingRepository(account: account);
       ctx.ensureActive();
@@ -407,14 +407,12 @@ class ChaoxingCommand extends CliCommand {
           throw CliException(CliErrorCode.unavailable, '查询后无法唯一确认该签到记录。');
         }
         final sign = refreshed.single;
-        return CliCommandResult({
-          'sign': sign.toJson(),
-          'refreshStatus': sign.statusLoaded && sign.status.isKnown ? 'ok' : 'unconfirmed',
-        }, meta: {'source': 'live', 'scope': 'single-sign'});
+        return _signDetailResult(sign, ctx.now,
+          refreshStatus: sign.statusLoaded && sign.status.isKnown ? 'ok' : 'unconfirmed',
+          source: 'live');
       } catch (error) {
         if (error is CliException) rethrow;
-        return CliCommandResult({'sign': selected.toJson(), 'refreshStatus': 'failed'},
-            meta: {'source': 'cache', 'scope': 'single-sign'});
+        return _signDetailResult(selected, ctx.now, refreshStatus: 'failed', source: 'cache');
       }
     }
     if (work) {
@@ -621,6 +619,34 @@ class ChaoxingCommand extends CliCommand {
       'source': 'cache',
       'fetchedAt': snapshot.fetchedAt?.toIso8601String(),
     });
+  }
+
+  CliCommandResult _signDetailResult(
+    ChaoxingSign sign,
+    DateTime now, {
+    required String refreshStatus,
+    required String source,
+  }) {
+    final detail = chaoxingSignDetailDisplay(sign, now);
+    return CliCommandResult({
+      'sign': {
+        ...sign.toJson(),
+        'key': sign.key,
+        'ongoing': detail.ongoing,
+        'display': {
+          'statusText': detail.statusText,
+          'methodText': detail.methodText,
+          'courseName': detail.courseName,
+          'startAtText': detail.startAtText,
+          'endAtText': detail.endAtText,
+          'signedAtText': detail.signedAtText,
+          'durationText': detail.durationText,
+          'openText': detail.openText,
+          'attendCountText': detail.attendCountText,
+        },
+      },
+      'refreshStatus': refreshStatus,
+    }, meta: {'source': source, 'scope': 'single-sign'});
   }
 
   Future<String> _savedAccount(CliRunContext ctx) async {

@@ -112,22 +112,16 @@ class CourseSelectionCommand extends CliCommand {
 
       final session = await application.session(channel);
       if (mode == 'session') {
-        return CliCommandResult(_sessionJson(session), meta: {'source': 'network'});
+        return CliCommandResult(_sessionJson(session, channel), meta: {'source': 'network'});
       }
       if (mode == 'scopes') {
-        final rows = await application.scopes(channel);
-        final effective = [
-          for (var i = 0; i < session.scopeCodes.length; i++)
-            {
-              'code': session.scopeCodes[i],
-              'name': i < session.scopeNames.length ? session.scopeNames[i] : '',
-            },
-        ];
+        final sessionScopes = session.scopeOptions;
+        final rows = sessionScopes.isNotEmpty
+            ? sessionScopes
+            : await application.scopes(channel);
         return CliCommandResult({
-          'options': effective.isNotEmpty
-              ? effective
-              : [for (final row in rows) {'code': row.code, 'name': row.name}],
-          'source': effective.isNotEmpty ? 'session' : 'dropdown',
+          'options': [for (final row in rows) _scopeJson(row)],
+          'source': sessionScopes.isNotEmpty ? 'session' : 'dropdown',
         }, meta: {'source': 'network'});
       }
       if (mode == 'optional') {
@@ -461,16 +455,9 @@ Future<CliCommandResult> _readOptionalCourses(
     );
   }
 
-  final options = session.scopeCodes.isNotEmpty
-      ? [
-          for (var i = 0; i < session.scopeCodes.length; i++)
-            CourseScope(
-              code: session.scopeCodes[i],
-              name: i < session.scopeNames.length
-                  ? session.scopeNames[i]
-                  : session.scopeCodes[i],
-            ),
-        ]
+  final sessionScopes = session.scopeOptions;
+  final options = sessionScopes.isNotEmpty
+      ? sessionScopes
       : await application.scopes(channel);
   final requestedScope = context.options.opt('scope')?.trim();
   final scope = requestedScope ?? (options.isNotEmpty ? options.first.code : 'zxbnj');
@@ -723,37 +710,49 @@ Map<String, Object?> _sectionJson(CourseSection section) => {
   'teachMode': section.teachMode,
 };
 
-Map<String, Object?> _sessionJson(SelectionSession session) => {
+Map<String, Object?> _scopeJson(CourseScope scope) => {
+  'code': scope.code,
+  'name': scope.name,
+};
+
+Map<String, Object?> _sessionJson(
+  SelectionSession session,
+  SelectionChannel channel,
+) => {
   'ok': session.ok,
-  'channel': session.xktype == SelectionChannel.plan.xktype
-      ? 'plan'
-      : 'cross-grade',
+  if (!session.ok) 'unavailableReason': 'session_not_available',
+  'channel': channel == SelectionChannel.plan ? 'plan' : 'cross-grade',
   'term': {'year': session.xn, 'term': session.xqM, 'label': session.xnxqDesc},
   'round': session.lcmc,
   'window': {
     'start': session.qssj,
     'end': session.jssj,
+    'label': session.windowLabel,
     'isOpen': session.open,
     'isValidDailyWindow': session.isValidRxksj,
     'dailyStart': session.rxksjqs,
     'dailyEnd': session.rxksjjs,
+    'dailyLabel': session.dailyLabel,
   },
   'student': {'grade': session.nj, 'majorCode': session.zydm, 'majorName': session.zymc},
-  'scopeOptions': [
-    for (var i = 0; i < session.scopeCodes.length; i++)
-      {
-        'code': session.scopeCodes[i],
-        'name': i < session.scopeNames.length ? session.scopeNames[i] : '',
-      },
-  ],
+  'scopeLabel': session.kcfwmc,
+  'scopeOptions': [for (final scope in session.scopeOptions) _scopeJson(scope)],
 };
 
-Map<String, Object?> _quotaJson(SelectionQuota quota) => {
-  'specifiedCredits': quota.specifiedCredits,
-  'specifiedCount': quota.specifiedCount,
-  'usedCredits': quota.usedCredits,
-  'usedCount': quota.usedCount,
-  'totalCredits': quota.totalCredits,
-  'totalCount': quota.totalCount,
-  'feeText': quota.feeText,
-};
+Map<String, Object?> _quotaJson(SelectionQuota quota) {
+  final summary = quota.creditSummary;
+  return {
+    'specifiedCredits': quota.specifiedCredits,
+    'specifiedCount': quota.specifiedCount,
+    'usedCredits': quota.usedCredits,
+    'usedCount': quota.usedCount,
+    'totalCredits': quota.totalCredits,
+    'totalCount': quota.totalCount,
+    'feeText': quota.feeText,
+    'creditSummary': summary == null ? null : {
+      'selectedCredits': summary.selectedCredits,
+      'requiredCredits': summary.requiredCredits,
+      'progress': summary.progress,
+    },
+  };
+}
