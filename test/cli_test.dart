@@ -3292,6 +3292,24 @@ void main() {
     expect(jsonDecode(invalid.out)['error']['code'], 'usage');
   });
 
+  test('settings alerts-check reports when every alert is disabled', () async {
+    const account = '2202500001';
+    await seedAccount(cardNumber: account);
+    final ledger = AlertState(account: account, netFeeAlertedFor: '2026-11-05');
+    await AppKernel.instance.desktopAlertStateStore().write(ledger);
+
+    final preview = await run(['settings', 'alerts-check', '--account', account]);
+    expect(preview.code, 0, reason: preview.out);
+    final data = jsonDecode(preview.out)['data'];
+    expect(data['preview'], isTrue);
+    expect(data['checkStatus'], 'disabled');
+    expect(data['checkedAt'], isNull);
+    expect((data['statuses'] as Map).values, everyElement(isNull));
+    expect(data['candidates'], isEmpty);
+    await opener()();
+    expect((await const AlertStateStore().read()).toJson(), ledger.toJson());
+  });
+
   test('settings alerts-check previews desktop alerts without consuming them', () async {
     const account = '2202500001';
     const other = '2202500002';
@@ -3330,6 +3348,7 @@ void main() {
       final data = jsonDecode(preview.out)['data'];
       expect(data['account'], account);
       expect(data['preview'], isTrue);
+      expect(data['checkStatus'], 'checked');
       expect(data['checkedAt'], '2026-11-04T10:00:00.000');
       expect(data['statuses']['electricity'], contains('未绑定'));
       expect(data['statuses']['grade'], contains('没取到'));

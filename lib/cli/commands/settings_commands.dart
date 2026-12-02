@@ -56,7 +56,7 @@ class SettingsCommand extends CliCommand {
       'sjxufe settings notice-push-status [--account ID] [--cached]\n'
       'sjxufe settings ims-session [status|refresh] [--account ID]\n'
       '  alerts-status / notice-push-status 只读本机桌面账本，不执行检查或发送通知\n'
-      '  alerts-check 在线预览已开启的预警，不发送通知或更新预警账本\n'
+      '  alerts-check 在线预览已开启的预警；全关闭时跳过，不发送通知或更新预警账本\n'
       '  class-reminder-plan 离线预览课前提醒，不读取或修改系统排期\n'
       '  ims-session 默认只读本地状态；refresh 先探活，非健康才换票\n'
       '  background 显式查看本地图片路径；show 不输出路径\n'
@@ -433,24 +433,27 @@ class SettingsCommand extends CliCommand {
     }
     final account = await _desktopStatusAccount(ctx);
     final result = await ctx.kernel.previewDesktopAlerts(account, ctx.now);
-    final statuses = _alertStatuses(result.state);
+    final statuses = _alertStatuses(result?.state ?? const AlertState());
+    final candidates = result?.notifications ?? const [];
     return CliCommandResult(
       {
         'account': account,
         'preview': true,
-        'checkedAt': ctx.now.toIso8601String(),
+        'checkStatus': result == null ? 'disabled' : 'checked',
+        'checkedAt': result?.state.lastCheckAt?.toIso8601String(),
         'statuses': statuses,
         'candidates': [
-          for (final n in result.notifications)
+          for (final n in candidates)
             {'id': n.id, 'title': n.title, 'body': n.body, 'route': n.route},
         ],
       },
       meta: {'account': account, 'source': 'desktop-alert-preview'},
       human: [
-        '检查预览：${result.notifications.length} 条候选提醒（未发送、未更新预警账本）',
+        if (result == null) '所有预警均未开启，未执行检查'
+        else '检查预览：${candidates.length} 条候选提醒（未发送、未更新预警账本）',
         for (final entry in statuses.entries)
           if (entry.value != null) '${_alertLabels[entry.key]}：${entry.value}',
-        for (final n in result.notifications) '${n.title}：${n.body}',
+        for (final n in candidates) '${n.title}：${n.body}',
       ].join('\n'),
     );
   }

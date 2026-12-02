@@ -618,10 +618,13 @@ class AppKernel {
   );
 
   /// Uses the desktop ledger as input without recording a check or delivering it.
-  Future<AlertCheckResult> previewDesktopAlerts(String account, DateTime now) async {
+  /// Returns null when every alert is disabled, as in the desktop runtime.
+  Future<AlertCheckResult?> previewDesktopAlerts(String account, DateTime now) async {
+    final prefs = await _alertPrefs();
+    if (!prefs.anyEnabled) return null;
     final state = alertStateForAccount(await desktopAlertStateStore().read(), account);
     return desktopAlertReaders(account, now).check(
-      prefs: await _alertPrefs(), state: state, now: now,
+      prefs: prefs, state: state, now: now,
     );
   }
 
