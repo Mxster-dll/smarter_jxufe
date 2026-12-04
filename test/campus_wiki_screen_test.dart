@@ -30,6 +30,7 @@ Future<void> _pumpScreen(
   WidgetTester tester,
   CampusWikiCatalog catalog, {
   Future<CampusWikiCatalog> Function()? catalogLoader,
+  Map<String, String> Function()? bodiesLoader,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -38,7 +39,7 @@ Future<void> _pumpScreen(
           (ref) => catalogLoader?.call() ?? Future.value(catalog),
         ),
         campusWikiBodiesProvider.overrideWith(
-          (ref) async => _loadBodies(catalog),
+          (ref) async => bodiesLoader?.call() ?? _loadBodies(catalog),
         ),
       ],
       child: MaterialApp(theme: appLightTheme, home: const CampusWikiScreen()),
@@ -168,6 +169,27 @@ void main() {
     await tester.pump(const Duration(milliseconds: 60));
     expect(find.text('正文命中'), findsOneWidget);
     expect(find.text('吃在江财'), findsWidgets);
+  });
+
+  testWidgets('正文缺页时提醒结果不完整，不把未读取当作无命中', (tester) async {
+    tester.view.physicalSize = const Size(1500, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await _pumpScreen(
+      tester,
+      catalog,
+      bodiesLoader: () => _loadBodies(catalog)..remove(catalog.pagesWithContent.first.id),
+    );
+    await tester.enterText(find.byKey(const Key('wikiSearchField')), '这个词肯定不存在zzz');
+    await tester.pump();
+    await tester.tap(find.text('搜正文'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+
+    expect(find.text('有 1 页正文未能读取，搜索结果可能不完整。'), findsOneWidget);
+    expect(find.text('已读取的正文中没有找到匹配'), findsOneWidget);
+    expect(find.textContaining('没有匹配「'), findsNothing);
   });
 
   testWidgets('点目录进入正文，并显示页脚出处与抓取日期', (tester) async {

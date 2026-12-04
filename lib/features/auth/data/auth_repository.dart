@@ -33,6 +33,23 @@ class AuthLoginException extends AppException {
   final AuthLoginProblem problem;
 }
 
+/// Known CAS session failures, without remote URLs, responses or credentials.
+enum AuthSessionProblem {
+  missingSession('尚未授权，无法获取平台会话'),
+  missingCredentials('缺少缓存凭据，无法自动重登'),
+  mfaRequired('需要验证身份，请登录后继续更新'),
+  renewedSessionRejected('统一登录已失效，请重新登录');
+
+  const AuthSessionProblem(this.message);
+  final String message;
+}
+
+class AuthSessionFailure extends Failure {
+  AuthSessionFailure(this.problem) : super(problem.message);
+
+  final AuthSessionProblem problem;
+}
+
 class AuthRepository {
   final AuthLocalDataSource _localDataSource;
   final AuthRemoteDataSource _remoteDataSource;
@@ -413,7 +430,7 @@ class AuthRepository {
     }
     if (_cachedUsername == null || _cachedPassword == null) {
       appLog('[AuthRepo] _relogin 跳过：缺少缓存凭据');
-      return Left(UnknownFailure('缺少缓存凭据，无法自动重登'));
+      return Left(AuthSessionFailure(AuthSessionProblem.missingCredentials));
     }
 
     final completer = Completer<Either<Failure, void>>();
@@ -445,8 +462,10 @@ class AuthRepository {
 
       // 如果重登需要 MFA，通过回调启动 MFA 对话框
       if (mfa.needMfa) {
-        if (!allowMfa) {
-          final r = Left<Failure, void>(UnknownFailure('需要验证身份，请登录后继续更新'));
+        if (!allowMfa || (onMfaRequired == null && !mfaReloginService.canHandle)) {
+          final r = Left<Failure, void>(
+            AuthSessionFailure(AuthSessionProblem.mfaRequired),
+          );
           completer.complete(r);
           return r;
         }
@@ -518,8 +537,8 @@ class AuthRepository {
     bool allowMfa = true,
   }) async {
     try {
-      if (_tgc == null) {
-        return Left(UnknownFailure('尚未授权，无法获取平台会话'));
+      if (_tgc == null || _tgc!.isEmpty) {
+        return Left(AuthSessionFailure(AuthSessionProblem.missingSession));
       }
       return Right(
         await _remoteDataSource.getCasRedirectUrl(_tgc!, casLoginUrl),
@@ -539,8 +558,8 @@ class AuthRepository {
           casLoginUrl,
         );
         return Right(url);
-      } on TgcExpiredException catch (e) {
-        return Left(UnknownFailure('统一登录已失效，请重新登录：$e'));
+      } on TgcExpiredException {
+        return Left(AuthSessionFailure(AuthSessionProblem.renewedSessionRejected));
       } catch (e) {
         return Left(UnknownFailure('获取平台会话错误（重登后）：$e'));
       }
@@ -575,7 +594,7 @@ class AuthRepository {
         final tgc = _tgc;
         if (tgc == null || tgc.isEmpty) {
           return Left<Failure, String>(
-            UnknownFailure('统一认证状态不可用，请重新登录'),
+            AuthSessionFailure(AuthSessionProblem.missingSession),
           );
         }
         return Right<Failure, String>(tgc);

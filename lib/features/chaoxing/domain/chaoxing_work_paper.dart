@@ -10,12 +10,23 @@
 /// 3. 做题页 HTML 里就是题干：mooc2 前端 = `div.TiMu[data=<qid>]`（题干在 `div.Zy_TItle`，
 ///    作答/选项在 `ul.Zy_ulTk`）；mooc1 前端 = `div.questionLi`（题干在 `h3.mark_name`）。
 ///
-/// ⚠ **只读**：本模块只用上面两步 GET。做题页 HTML 里那些提交用的函数与隐藏签名
-/// 一律**不调用**（名字见接口档 §12.6；守卫 `test/chaoxing_screen_test.dart` 盯着
-/// `lib/features/chaoxing` 里不许出现它们）。
+/// 读取只用上述两步 GET；暂存和提交由单独的确认与写入流程处理。
 library;
 
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_attachment.dart';
+
+/// 当前题页无法安全构造作业写入请求的原因，不代表服务端的最终判定。
+enum ChaoxingWorkSubmissionBlock {
+  gateBlocked('gate_blocked', '章节任务点未满足'),
+  incompleteForm('incomplete_form', '作答表单不完整'),
+  identityMismatch('identity_mismatch', '无法确认作答表单属于指定作业及教学班'),
+  unverifiedQuestions('unverified_questions', '无法确认全部题号和作答类型');
+
+  const ChaoxingWorkSubmissionBlock(this.code, this.message);
+
+  final String code;
+  final String message;
+}
 
 /// `/mooc-ans/work/isExpire` 的结果：这份作业**能不能做**、以及做题页要的 `standardEnc`。
 class ChaoxingWorkGate {
@@ -94,7 +105,17 @@ class ChaoxingWorkQuestion {
   /// **我的作答**（页面上的 `textarea` 内容；空串 = 没答/学习通没回填）。
   final String myAnswer;
 
-  bool get answered => myAnswer.trim().isNotEmpty;
+  bool get answered => answerPlainText.isNotEmpty;
+
+  /// 编辑器和只读统计使用同一份初始纯文本；只含排版的 HTML 不算作答。
+  String get answerPlainText {
+    var text = myAnswer.replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n');
+    text = text.replaceAll(RegExp(r'</p>', caseSensitive: false), '\n');
+    text = text.replaceAll(RegExp(r'<[^>]+>'), '');
+    return text.replaceAll('&nbsp;', ' ').replaceAll('&amp;', '&')
+        .replaceAll('&lt;', '<').replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"').replaceAll('&#39;', "'").trim();
+  }
 
   /// 题干合并成一段（界面用）。
   String get stemText => stems.join('\n');
@@ -157,11 +178,33 @@ class ChaoxingWorkPaper {
 
   bool get hasQuestions => questions.isNotEmpty;
 
-  /// 提交表单字段够不够（不够就**不许**提交，界面要说明）。
-  bool get canBuildSubmission =>
-      formFields.isNotEmpty &&
-      formFields['workRelationId'] != null &&
-      formFields['enc_work'] != null;
+  /// GUI 与 CLI 共用的暂存/提交资格。null 只表示当前题页可构造请求。
+  ChaoxingWorkSubmissionBlock? submissionBlock({
+    required String courseId,
+    required String? classId,
+    required String workId,
+  }) {
+    if (!gate.open) return ChaoxingWorkSubmissionBlock.gateBlocked;
+    if (pageUrl.isEmpty ||
+        const ['courseId', 'classId', 'workRelationId', 'enc_work', 'totalQuestionNum']
+            .any((key) => (formFields[key] ?? '').trim().isEmpty)) {
+      return ChaoxingWorkSubmissionBlock.incompleteForm;
+    }
+    if (formFields['courseId'] != courseId || formFields['classId'] != classId ||
+        formFields['workRelationId'] != workId) {
+      return ChaoxingWorkSubmissionBlock.identityMismatch;
+    }
+    const typePrefix = 'answertype';
+    final ids = {for (final question in questions) question.id};
+    final idPattern = RegExp(r'^[a-zA-Z0-9_-]+$');
+    if (ids.isEmpty || ids.length != questions.length ||
+        ids.any((id) => !idPattern.hasMatch(id) || (formFields['$typePrefix$id'] ?? '').isEmpty) ||
+        formFields.keys.any((key) => key.startsWith(typePrefix) &&
+            !ids.contains(key.substring(typePrefix.length)))) {
+      return ChaoxingWorkSubmissionBlock.unverifiedQuestions;
+    }
+    return null;
+  }
 
   /// 门控了的空卷（`workPaper` 在 `isExpire` 判定不通过时返回它）。
   factory ChaoxingWorkPaper.blocked(ChaoxingWorkGate gate) =>

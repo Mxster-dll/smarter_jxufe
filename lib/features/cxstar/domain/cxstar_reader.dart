@@ -64,6 +64,12 @@ CxstarReaderSign cxstarReaderSign({String? nonce, int? stimeSeconds}) {
 String cxstarPdfPassword(String bookId, int pageNo) =>
     md5.convert(utf8.encode('$bookId-$pageNo')).toString();
 
+typedef CxstarReaderPaging = ({
+  int initialPage,
+  int navigationLastPage,
+  int? totalPages,
+});
+
 /// 阅读会话（`GET /api/books/{id}/read`）。
 class CxstarReadSession {
   final String title;
@@ -96,6 +102,18 @@ class CxstarReadSession {
     this.isBorrowMode = false,
   });
 
+  /// 总页数未知时仍可打开已知续读页，但不把它当成全书页数。
+  CxstarReaderPaging pagingFrom(int? progress) {
+    final resume = progress != null && progress > 0 ? progress : 1;
+    final total = totalPage > 0 ? totalPage : null;
+    final last = total ?? resume;
+    return (
+      initialPage: resume.clamp(1, last),
+      navigationLastPage: last,
+      totalPages: total,
+    );
+  }
+
   factory CxstarReadSession.fromJson(Map<String, dynamic> json) =>
       CxstarReadSession(
         title: '${json['title'] ?? ''}',
@@ -124,15 +142,24 @@ class CxstarCatalogNode {
     this.children = const [],
   });
 
-  factory CxstarCatalogNode.fromJson(Map<String, dynamic> json) =>
-      CxstarCatalogNode(
-        title: '${json['title'] ?? ''}',
-        page: cxstarNum(json['page']),
-        children: [
-          for (final c in (json['children'] as List?) ?? const [])
-            if (c is Map) CxstarCatalogNode.fromJson(c.cast<String, dynamic>()),
-        ],
-      );
+  factory CxstarCatalogNode.fromJson(Map<String, dynamic> json) {
+    final children = json['children'];
+    return CxstarCatalogNode(
+      title: '${json['title'] ?? ''}',
+      page: cxstarNum(json['page']),
+      children: children == null ? const [] : CxstarCatalogNode.parseList(children),
+    );
+  }
+
+  static List<CxstarCatalogNode> parseList(Object? value) {
+    if (value is! List || value.any((row) => row is! Map<String, dynamic>)) {
+      throw const FormatException('Invalid catalog list');
+    }
+    return [
+      for (final row in value.cast<Map<String, dynamic>>())
+        CxstarCatalogNode.fromJson(row),
+    ];
+  }
 
   /// 目录里可跳转的条目（页码 > 0 且标题非空）。
   bool get jumpable => page > 0 && title.trim().isNotEmpty;

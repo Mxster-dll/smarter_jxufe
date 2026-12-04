@@ -32,14 +32,14 @@ class ChaoxingMoocRemoteDataSource {
 
   final ChaoxingHttpClient _http;
 
-  /// 课程 id → 作业入口 query（`classId=…&courseId=…&ut=s&enc=…&cpi=…&openc=…`）。
+  /// 教学班键 → 作业入口 query（`classId=…&courseId=…&ut=s&enc=…&cpi=…&openc=…`）。
   ///
   /// **只在内存里**（进程生命周期）：做题页 URL 要 `enc`/`openc`/`cpi`，而它们来自课程详情页。
   /// 刷新时 [worksOf] 顺手把它记下来，于是「查看题目」不必再为签名多打一次课程页；
   /// ⚠ **不落 Hive**：签名值不进快照（只读纪律 + 隐私闸门口径）。
   final Map<String, String> _entryQueryByCourse = {};
 
-  /// 课程 id → 做题页要的签名（`enc` / `openc`）。
+  /// 教学班键 → 做题页要的签名（`enc` / `openc`）。
   ///
   /// ⚠ **与 [_entryQueryByCourse] 不是同一份值**：实测同一张作业列表页里，作业入口那个
   /// query 的 `enc` 与页内 `doHomeWorkNew` 模板里的 `enc` **不一样**，做题页只认后者
@@ -95,7 +95,7 @@ class ChaoxingMoocRemoteDataSource {
     ChaoxingSession session,
     ChaoxingCourse course,
   ) async {
-    final cached = _entryQueryByCourse[course.courseId];
+    final cached = _entryQueryByCourse[course.key];
     if (cached != null && cached.isNotEmpty) {
       try {
         return await _workListOf(session, course, cached);
@@ -130,7 +130,7 @@ class ChaoxingMoocRemoteDataSource {
       );
     }
     // 记下签名 query（做题页 URL 要用 + 下次刷新可直接复用），见 [_entryQueryByCourse]。
-    _entryQueryByCourse[course.courseId] = query;
+    _entryQueryByCourse[course.key] = query;
     return _workListOf(session, course, query);
   }
 
@@ -157,7 +157,7 @@ class ChaoxingMoocRemoteDataSource {
 
     // 顺手记下**做题页模板里那对签名**（见 [_paperSignsByCourse] 的警告：与入口 query 不同）。
     final signs = chaoxingWorkPaperSigns(html);
-    if (signs != null) _paperSignsByCourse[course.courseId] = signs;
+    if (signs != null) _paperSignsByCourse[course.key] = signs;
 
     if (chaoxingWorkPageIsEmpty(html)) return const [];
     final works = parseChaoxingWorks(
@@ -495,7 +495,7 @@ class ChaoxingMoocRemoteDataSource {
     );
     if (!gate.open) return ChaoxingWorkPaper.blocked(gate);
 
-    var query = _entryQueryByCourse[course.courseId] ?? '';
+    var query = _entryQueryByCourse[course.key] ?? '';
     if (query.isEmpty) {
       final middle = await _http.get(
         'https://${ChaoxingEndpoints.moocHost}${ChaoxingEndpoints.moocCourseMiddlePath}',
@@ -514,7 +514,7 @@ class ChaoxingMoocRemoteDataSource {
       final middleBody = _body(middle);
       ChaoxingHttpClient.ensureUsable(middle, middleBody);
       query = chaoxingWorkEntryQuery(middleBody) ?? '';
-      if (query.isNotEmpty) _entryQueryByCourse[course.courseId] = query;
+      if (query.isNotEmpty) _entryQueryByCourse[course.key] = query;
     }
     if (query.isEmpty) {
       throw ChaoxingPageException(
@@ -522,7 +522,7 @@ class ChaoxingMoocRemoteDataSource {
         '（无法安全请求作业内容）',
       );
     }
-    var signs = _paperSignsByCourse[course.courseId];
+    var signs = _paperSignsByCourse[course.key];
     if (signs == null) {
       // 课程入口 query 的 enc/openc 与做题页模板签名不同。冷启动时内存缓存为空，
       // 因此先请求作业列表页，从模板中提取做题页真正认可的签名。
@@ -544,7 +544,7 @@ class ChaoxingMoocRemoteDataSource {
           '——本次没有用可能错误的课程入口签名继续请求',
         );
       }
-      _paperSignsByCourse[course.courseId] = signs;
+      _paperSignsByCourse[course.key] = signs;
     }
     // 做题页认的是**列表页模板里**那对签名，不能回落到课程入口 query。
     final enc = signs.enc;

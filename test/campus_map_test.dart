@@ -9,6 +9,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 
 import 'package:smarter_jxufe/features/campus_address/data/anti_corruption/campus_map_parser.dart';
 import 'package:smarter_jxufe/features/campus_address/data/campus_map_prefs.dart';
+import 'package:smarter_jxufe/features/campus_address/data/campus_map_assets.dart';
 import 'package:smarter_jxufe/features/campus_address/data/campus_map_repository.dart';
 import 'package:smarter_jxufe/features/campus_address/data/my_campus_prefs.dart';
 import 'package:smarter_jxufe/features/campus_address/data/providers/campus_map_providers.dart';
@@ -113,7 +114,9 @@ void main() {
     });
 
     test('每个校区都解析得出几何，且裁剪依据不是 bbox 兜底', () async {
-      final repo = const CampusMapRepository();
+      final repo = CampusMapRepository(
+        assets: CampusMapAssets(rootBundle.loadString),
+      );
       for (final c in MyCampus.values) {
         final g = await repo.load(c.name);
         expect(g.name, expectedNames[c.name]);
@@ -127,7 +130,9 @@ void main() {
     });
 
     test('★ 蛟桥园 / 麦庐园 有真实内容；枫林园 / 青山园 如实标为稀疏', () async {
-      final repo = const CampusMapRepository();
+      final repo = CampusMapRepository(
+        assets: CampusMapAssets(rootBundle.loadString),
+      );
       final jq = await repo.load('jiaoqiao');
       final ml = await repo.load('mailu');
       expect(jq.buildings.length, greaterThanOrEqualTo(20),
@@ -145,7 +150,9 @@ void main() {
     });
 
     test('★ 别校的建筑不许出现在财大地图里（东华理工那次）', () async {
-      final repo = const CampusMapRepository();
+      final repo = CampusMapRepository(
+        assets: CampusMapAssets(rootBundle.loadString),
+      );
       // 2026-10 实测：枫林园的 bbox 里混着东华理工大学（广兰/枫林校区）的
       // 「核工楼 / 测绘楼 / 软件楼 / 地学楼 / 国防科技楼」。首版按 bbox 裁剪时
       // 把 95 栋外校建筑画进了财大地图 —— 这条断言就是为了别再犯。
@@ -172,7 +179,9 @@ void main() {
     });
 
     test('标签优先级只出现 1..3，且至少有一个找路锚点', () async {
-      final repo = const CampusMapRepository();
+      final repo = CampusMapRepository(
+        assets: CampusMapAssets(rootBundle.loadString),
+      );
       for (final c in MyCampus.values) {
         final g = await repo.load(c.name);
         for (final l in g.labels) {
@@ -420,11 +429,11 @@ void main() {
   group('页面渲染冒烟', () {
     // Hive 已在 `main()` 顶层 init 并预开两个 box（见那里的注释）。
 
-    Widget app({Size? size}) {
+    Widget app({Size? size, List<CampusPolygon>? buildings}) {
       final child = ProviderScope(
         overrides: [
           campusMapGeometryProvider.overrideWith(
-            (ref, id) async => fakeGeometry(id: id, name: '$id 校区'),
+            (ref, id) async => fakeGeometry(id: id, name: '$id 校区', buildings: buildings),
           ),
         ],
         child: const MaterialApp(home: CampusMapScreen()),
@@ -464,13 +473,14 @@ void main() {
     Future<void> pumpApp(
       WidgetTester tester, {
       Size size = const Size(1000, 1000),
+      List<CampusPolygon>? buildings,
     }) async {
       await resetPrefs(tester);
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      await tester.pumpWidget(app());
+      await tester.pumpWidget(app(buildings: buildings));
       // family provider 是 async 的，必须让 Future 落地再断言
       // （只 `pump()` 会停在 loading 分支，`g == null` → 脚注整段不画）。
       await tester.pumpAndSettle();
@@ -496,6 +506,27 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('青山园校区'), findsOneWidget);
       expect(find.text('蛟桥园校区'), findsNothing);
+    });
+
+    testWidgets('点击矢量建筑显示名称', (tester) async {
+      // The logical map exceeds the viewport; put the sample in its visible part.
+      await pumpApp(tester, buildings: const [CampusPolygon(
+        name: '示例建筑',
+        points: [Offset(-20, 80), Offset(20, 80), Offset(20, 120),
+          Offset(-20, 120), Offset(-20, 80)],
+      )]);
+      final map = find.byWidgetPredicate((widget) =>
+          widget is CustomPaint && widget.painter is CampusMapPainter);
+      final painter = tester.widget<CustomPaint>(map).painter! as CampusMapPainter;
+      final box = tester.renderObject<RenderBox>(map);
+      final fit = painter.fit(box.size);
+      final anchor = painter.geometry.buildings.single.anchor;
+      await tester.tapAt(box.localToGlobal(Offset(
+        fit.dx + anchor.dx * fit.scale, fit.dy - anchor.dy * fit.scale,
+      )));
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: find.byType(SnackBar), matching: find.text('示例建筑')),
+          findsOneWidget);
     });
 
     testWidgets('三个工具按钮都在（矢量/官网、风格、复位）', (tester) async {
@@ -608,6 +639,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.textContaining('不是加载失败'), findsOneWidget);
+      expect(find.text('0 栋建筑 · 1 条路 · 4 个标注 · 测试署名'), findsOneWidget);
     });
   });
 }

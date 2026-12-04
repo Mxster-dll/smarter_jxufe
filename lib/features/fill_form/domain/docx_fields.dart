@@ -108,6 +108,35 @@ class DocxField {
   String toString() => 'DocxField($id, $label, ${kind.name})';
 }
 
+/// A form section by physical location, not the semantic [DocxField.group].
+class DocxFieldSection {
+  DocxFieldSection._(this.tableIndex, List<DocxField> fields)
+      : fields = List.unmodifiable(fields);
+
+  /// Null for body paragraphs; otherwise the zero-based DOCX table index.
+  final int? tableIndex;
+  final List<DocxField> fields;
+
+  String get title => tableIndex == null ? '正文' : '表 ${tableIndex! + 1}';
+
+  int filledCount(Map<String, String> values) => fields
+      .where((field) => values[field.id]?.trim().isNotEmpty ?? false).length;
+}
+
+/// Show body fields first, then tables in document order.
+List<DocxFieldSection> docxFieldSections(Iterable<DocxField> fields) {
+  final byTable = <int, List<DocxField>>{};
+  for (final field in fields) {
+    final index = field.tableIndex < 0 ? -1 : field.tableIndex;
+    byTable.putIfAbsent(index, () => []).add(field);
+  }
+  final indices = byTable.keys.toList()..sort();
+  return [
+    for (final index in indices)
+      DocxFieldSection._(index < 0 ? null : index, byTable[index]!),
+  ];
+}
+
 /// 清单表的列语义。
 enum DocxListColumnKind {
   seq, // 序号

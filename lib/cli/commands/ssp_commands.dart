@@ -7,12 +7,20 @@ import 'package:dio/dio.dart';
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
+import 'package:smarter_jxufe/cli/commands/read_credit_commands.dart';
+import 'package:smarter_jxufe/cli/external_url_opener.dart';
 import 'package:smarter_jxufe/features/auth/domain/entities/account.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/data/anti_corruption/competition_parser.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/data/competition_repository.dart'
+    show competitionCertificateUri;
 import 'package:smarter_jxufe/features/comprehensive_service/data/datasource/ssp_auth_remote_datasource.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/models/competition.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/ssp_exception.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/domain/competition_delete_confirmation.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/domain/volunteer_hours_stats.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
+import 'package:smarter_jxufe/features/read_credit/data/datasources/read_credit_api_remote_datasource.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 abstract class _SspCommand extends CliCommand {
   @override
@@ -196,19 +204,22 @@ class SecondClassCommand extends _SspCommand {
       'totalCredit': report.totalCredit, 'validCredit': report.validCredit,
       'volunteerHours': report.volunteerHours,
       'platformCredits': report.platformCredits,
+      'recordsSummaryText': report.recordsSummaryText,
       'records': [for (final r in report.records) {
         'year': r.year, 'project': r.projectName, 'credit': r.credit,
-        'platform': r.platform,
+        'platform': r.platform, 'yearText': r.yearText, 'creditText': r.creditText,
       }],
       'board': {
         'totalRequired': overview.totalRequired, 'totalPassed': overview.totalPassed,
         'progressFraction': overview.progressFraction,
+        'progressText': overview.progressText,
         'milestones': overview.milestones,
         'rows': [for (final r in overview.boardRows) {
           'name': r.name, 'earned': r.earned, 'required': r.required,
           'standard': r.standard, 'status': r.status,
           'passed': r.hasRequirement ? r.passed : null,
           'progressFraction': r.progressFraction,
+          'requirementText': r.requirementText, 'statusText': r.statusText,
         }],
       },
     };
@@ -216,6 +227,11 @@ class SecondClassCommand extends _SspCommand {
 }
 
 class CompetitionCommand extends _SspCommand {
+  CompetitionCommand({Future<void> Function(Uri)? openExternal})
+    : _openExternal = openExternal ?? openExternalUrl;
+
+  final Future<void> Function(Uri) _openExternal;
+
   @override
   String get name => 'competition';
 
@@ -223,49 +239,82 @@ class CompetitionCommand extends _SspCommand {
   String get summary => '查询学科竞赛，或显式确认后提交、删除本人申请';
 
   @override
-  String get usage => 'sjxufe competition [applications|games] '
+  String get usage => 'sjxufe competition [applications] [--with-awards] '
+      '[--page N] [--year YEAR] [--name KEYWORD] [--account ID]\n'
+      '       sjxufe competition games '
       '[--page N] [--year YEAR] [--name KEYWORD] [--account ID]\n'
       '       sjxufe competition publicity [--page N] [--student-id ID] '
-      '[--name NAME] [--class CLASS] [--account ID]\n'
+      '[--name NAME] [--class CLASS] [--with-awards] [--account ID]\n'
       '       sjxufe competition publicity-detail ID [--type individual|team] '
       '[--account ID]\n'
       '       sjxufe competition (application-detail|application-award) ID '
       '[--page N] [--year YEAR] [--name KEYWORD] [--account ID]\n'
+      '       sjxufe competition application-detail ID --open-attachment N '
+      '[--page N] [--year YEAR] [--name KEYWORD] [--account ID]\n'
+      '       sjxufe competition publicity-detail ID --open-attachment N '
+      '[--type individual|team] [--page N] [--student-id ID] [--name NAME] '
+      '[--class CLASS] [--account ID]\n'
       '       sjxufe competition awards GAME_ID [--account ID]\n'
+      '       sjxufe competition applicant [--account ID]\n'
       '       sjxufe competition members (--name NAME | --student-id ID) '
       '[--page N] [--account ID]\n'
+      '       sjxufe competition apply-preview --values FILE [--account ID]\n'
       '       sjxufe competition apply --values FILE --force [--account ID]\n'
+      '       sjxufe competition delete-preview ID --year YEAR --name EXACT_NAME '
+      '[--account ID]\n'
       '       sjxufe competition delete ID --year YEAR --name EXACT_NAME --force '
       '[--account ID]';
 
   @override
   void validateOptions(CliOptions options) {
     final rest = options.rest;
-    if (rest.isNotEmpty && rest.first == 'apply') {
+    if (options.has('open-attachment')) {
+      final action = rest.isEmpty ? '' : rest.first;
+      final allowed = {
+        'open-attachment', 'page', 'name', 'account', 'data-dir', 'assets-dir',
+        'timeout', 'json', 'human', 'verbose',
+        if (action == 'application-detail') 'year',
+        if (action == 'publicity-detail') ...['student-id', 'class', 'type'],
+      };
+      if (!const {'application-detail', 'publicity-detail'}.contains(action) ||
+          (options.intOpt('open-attachment') ?? 0) <= 0 ||
+          (options.has('account') && (options.opt('account') ?? '').trim().isEmpty) ||
+          (options.has('type') && options.opt('type') == null) ||
+          options.flags.keys.any((key) => !allowed.contains(key))) {
+        throw CliUsageException('只可在详情命令里指定有效的证书附件序号。', hint: usage);
+      }
+    }
+    if (rest.isNotEmpty && const {'apply', 'apply-preview'}.contains(rest.first)) {
+      final preview = rest.first == 'apply-preview';
       if (rest.length != 1 || (options.opt('values') ?? '').trim().isEmpty ||
-          !options.boolOf('force') ||
+          (preview ? options.has('force') : !options.boolOf('force')) ||
           (options.has('account') && (options.opt('account') ?? '').trim().isEmpty) ||
           options.flags.keys.any((key) => !const {
             'values', 'force', 'account', 'data-dir', 'assets-dir',
             'timeout', 'json', 'human', 'verbose',
           }.contains(key))) {
-        throw CliUsageException('提交申请须指定 --values FILE，并用 --force 确认。', hint: usage);
+        throw CliUsageException(preview
+          ? '预检申请须指定 --values FILE，不接受 --force。'
+          : '提交申请须指定 --values FILE，并用 --force 确认。', hint: usage);
       }
       return;
     }
-    if (rest.isNotEmpty && rest.first == 'delete') {
+    if (rest.isNotEmpty && const {'delete', 'delete-preview'}.contains(rest.first)) {
+      final preview = rest.first == 'delete-preview';
       if (rest.length != 2 || (int.tryParse(rest[1]) ?? 0) <= 0 ||
           (options.opt('year') ?? '').trim().isEmpty ||
           (options.opt('name') ?? '').trim().isEmpty ||
           (options.has('account') &&
               (options.opt('account') ?? '').trim().isEmpty) ||
-          !options.boolOf('force') ||
+          (preview ? options.has('force') : !options.boolOf('force')) ||
           options.flags.keys.any((key) => !const {
             'year', 'name', 'force', 'account', 'data-dir', 'assets-dir',
             'timeout', 'json', 'human', 'verbose',
           }.contains(key))) {
         throw CliUsageException(
-          '删除须指定申请 ID、比赛年份和完整比赛名称，并用 --force 确认。',
+          preview
+              ? '删除预览须指定申请 ID、比赛年份和完整比赛名称，不接受 --force。'
+              : '删除须指定申请 ID、比赛年份和完整比赛名称，并用 --force 确认。',
           hint: usage,
         );
       }
@@ -273,7 +322,8 @@ class CompetitionCommand extends _SspCommand {
     }
     final validView = rest.isEmpty ||
         (rest.length == 1 &&
-            const {'applications', 'games', 'publicity', 'members'}.contains(rest.first)) ||
+            const {'applications', 'games', 'publicity', 'members', 'applicant'}
+                .contains(rest.first)) ||
         (rest.length == 2 &&
             const {
               'publicity-detail', 'application-detail', 'application-award',
@@ -282,6 +332,19 @@ class CompetitionCommand extends _SspCommand {
             int.tryParse(rest[1]) != null && int.parse(rest[1]) > 0);
     if (!validView) {
       throw CliUsageException(usage);
+    }
+    if (rest.isNotEmpty && rest.first == 'applicant' &&
+        ((options.has('account') && (options.opt('account') ?? '').trim().isEmpty) ||
+            options.flags.keys.any((key) => !const {
+              'account', 'data-dir', 'assets-dir', 'timeout', 'json', 'human', 'verbose',
+            }.contains(key)))) {
+      throw CliUsageException('查询本人只接受账号，不接受成员筛选条件。', hint: usage);
+    }
+    if (options.has('with-awards') &&
+        (!options.boolOf('with-awards') ||
+            (rest.isNotEmpty && (rest.length != 1 ||
+                !const {'applications', 'publicity'}.contains(rest.first))))) {
+      throw CliUsageException('--with-awards 只用于本人申请列表或公示列表，且不带参数。');
     }
     if (options.has('page') && (options.intOpt('page') ?? 0) < 1) {
       throw CliUsageException('--page 必须是正整数。');
@@ -321,22 +384,26 @@ class CompetitionCommand extends _SspCommand {
     final page = opts.intOpt('page') ?? 1;
     final year = opts.optOr('year', '');
     final keyword = opts.optOr('name', '');
+    final attachmentIndex = opts.intOpt('open-attachment');
     final id = account.cardNumber;
     if (view == 'apply') return _apply(ctx, id);
+    if (view == 'apply-preview') return _apply(ctx, id, preview: true);
     final repo = await ctx.kernel.competitionRepository(id);
+    if (view == 'applicant') {
+      try {
+        final student = await repo.fetchApplicant(id);
+        return {'view': view, 'member': _member(student)};
+      } on CompetitionApplyPreflightException catch (error) {
+        throw CliException(CliErrorCode.unavailable, error.message);
+      }
+    }
     if (view == 'members') {
       final members = await repo.fetchStudents(
         id, page: page, name: keyword, studentId: opts.optOr('student-id', ''),
       );
-      return _page(view, members, (student) => {
-        'memberId': student.rowId,
-        'studentId': student.studentId,
-        'name': student.name,
-        'college': student.college,
-        'className': student.className,
-      });
+      return _page(view, members, _member);
     }
-    if (view == 'delete') {
+    if (view == 'delete' || view == 'delete-preview') {
       final applyId = int.parse(opts.rest[1]);
       final unknown = CliException(
         CliErrorCode.outcomeUnknown,
@@ -344,6 +411,22 @@ class CompetitionCommand extends _SspCommand {
         hint: '先查询 competition applications 核对本人申请，不要直接重试。',
       );
       try {
+        if (view == 'delete-preview') {
+          final target = await repo.previewDeleteApply(
+            id, id: applyId, year: year, gameName: keyword,
+          );
+          return {
+            'view': view,
+            'id': target.id,
+            'year': target.year,
+            'gameName': target.gameName,
+            'deleted': false,
+            'confirmation': {
+              'title': CompetitionDeleteConfirmation.title,
+              'text': CompetitionDeleteConfirmation.text(target.gameName),
+            },
+          };
+        }
         await repo.deleteApplyChecked(
           id, id: applyId, year: year, gameName: keyword,
           beforeSend: () => ctx.beginRemoteWrite(unknown),
@@ -385,6 +468,7 @@ class CompetitionCommand extends _SspCommand {
       final type = matches.single.type;
       if (view == 'application-award') {
         final award = await repo.fetchApplyAward(id, id: detailId, type: type);
+        final display = award.detailDisplay;
         return {
           'view': view,
           'id': detailId,
@@ -397,22 +481,54 @@ class CompetitionCommand extends _SspCommand {
           'personalScore': award.personalScore,
           'score': award.score,
           'scored': award.scored,
+          'display': {
+            'score': display.score, 'status': display.status,
+            'submitted': display.submitted, 'granted': display.granted,
+            'personalScore': display.personalScore, 'explanation': display.explanation,
+          },
           'tiers': [
-            for (final tier in award.tiers)
-              {'label': tier.label, 'score': tier.score, 'selected': tier.selected},
+            for (final tier in award.tiers) {
+              'label': tier.label, 'score': tier.score, 'selected': tier.selected,
+              'highlighted': award.highlightsTier(tier),
+            },
           ],
         };
       }
       final detail = await repo.fetchApplyDetail(id, id: detailId, type: type);
+      if (attachmentIndex != null) {
+        return _openAttachment(ctx, view, detailId, type, detail, attachmentIndex);
+      }
       return _detail(view, detailId, type, detail);
     }
     if (view == 'publicity-detail') {
       final detailId = int.parse(opts.rest[1]);
-      final type = opts.optOr('type', 'individual') == 'team'
+      var type = opts.optOr('type', 'individual') == 'team'
           ? CompetitionType.team
           : CompetitionType.individual;
+      if (attachmentIndex != null) {
+        final publicity = await repo.fetchPublicityList(
+          id, page: page, studentId: opts.optOr('student-id', ''),
+          name: keyword, className: opts.optOr('class', ''),
+        );
+        final matches = publicity.items.where((row) => row.id == detailId &&
+            (!opts.has('type') || row.type == type));
+        if (matches.length != 1) {
+          throw CliException(
+            CliErrorCode.unavailable,
+            '无法在公示列表的指定页唯一确认该记录。',
+            hint: '先查询 competition publicity，再沿用同一页码和筛选条件。',
+          );
+        }
+        type = matches.single.type;
+      }
       final detail = await repo.fetchPublicityDetail(id, id: detailId, type: type);
-      return _detail(view, detailId, type, detail);
+      if (attachmentIndex != null) {
+        return _openAttachment(ctx, view, detailId, type, detail, attachmentIndex);
+      }
+      return {
+        ..._detail(view, detailId, type, detail),
+        'awardLevel': _publicityAwardLevel(competitionAwardLevelOf(detail)),
+      };
     }
     if (view == 'publicity') {
       final publicity = await repo.fetchPublicityList(
@@ -422,11 +538,16 @@ class CompetitionCommand extends _SspCommand {
         name: opts.optOr('name', ''),
         className: opts.optOr('class', ''),
       );
-      return _page(view, publicity, (row) => {
+      Map<String, Object?> encode(CompetitionPublicity row) => {
         'id': row.id, 'studentId': row.studentId, 'studentName': row.studentName,
         'college': row.college, 'className': row.className,
         'gameName': row.gameName, 'type': row.type.name, 'time': row.time,
-      });
+      };
+      if (!opts.boolOf('with-awards')) return _page(view, publicity, encode);
+
+      return _pageWithAwards(ctx, view, publicity, encode, 'awardLevel', (row) async =>
+        _publicityAwardLevel(await repo.fetchPublicityAward(id, id: row.id, type: row.type)),
+      );
     }
     if (view == 'games') {
       final games = await repo.fetchGames(id, page: page, year: year, gameName: keyword);
@@ -436,13 +557,23 @@ class CompetitionCommand extends _SspCommand {
       });
     }
     final applications = await repo.fetchApplyList(id, page: page, year: year, gameName: keyword);
-    return _page(view, applications, (row) => {
+    Map<String, Object?> encode(CompetitionApply row) => {
       'id': row.id, 'year': row.year, 'gameName': row.gameName,
       'type': row.type.name, 'applyTime': row.applyTime, 'status': row.status,
+    };
+    if (!opts.boolOf('with-awards')) return _page(view, applications, encode);
+    return _pageWithAwards(ctx, view, applications, encode, 'award', (row) async {
+      final award = await repo.fetchApplyAward(id, id: row.id, type: row.type);
+      final label = award.scoreLabel;
+      if (label == null) return null;
+      return {'score': award.score, 'scored': award.scored, 'label': label};
     });
   }
 
-  Future<Map<String, Object?>> _apply(CliRunContext ctx, String account) async {
+  Future<Map<String, Object?>> _apply(
+    CliRunContext ctx, String account, {
+    bool preview = false,
+  }) async {
     final Object? input;
     try {
       final bytes = await _readBoundedFile(File(ctx.options.opt('values')!), 64 * 1024);
@@ -511,9 +642,23 @@ class CompetitionCommand extends _SspCommand {
     }
     final unknown = CliException(CliErrorCode.outcomeUnknown, '证书上传或申请提交已开始，但无法确认最终结果。',
       hint: '先查询 competition applications 核对本人申请，不要直接重试。');
+    final game = matches.single;
+    final memberStudentIds = members.cast<String>().map((id) => id.trim()).toList(growable: false);
     try {
-      final applied = await repo.submitApplyChecked(account, game: matches.single,
-        awardName: award, type: type, memberStudentIds: members.cast<String>(),
+      if (preview) {
+        final checked = await repo.previewApply(account, game: game, awardName: award,
+          type: type, memberStudentIds: memberStudentIds, attachments: attachments,
+        );
+        return {
+          'view': 'apply-preview', 'submitted': false,
+          'gameId': game.id, 'year': game.year, 'gameName': game.name,
+          'type': type.name, 'award': checked.name, 'awardLevel': game.level,
+          'referenceScore': checked.score, 'memberStudentIds': memberStudentIds,
+          'attachmentCount': attachments.length,
+        };
+      }
+      final applied = await repo.submitApplyChecked(account, game: game,
+        awardName: award, type: type, memberStudentIds: memberStudentIds,
         attachments: attachments, beforeSend: () => ctx.beginRemoteWrite(unknown),
       );
       return {'view': 'apply', 'submitted': true, 'id': applied.id,
@@ -539,8 +684,40 @@ class CompetitionCommand extends _SspCommand {
     }
   }
 
+  Map<String, Object?> _member(CompetitionStudent student) => {
+    'memberId': student.rowId,
+    'studentId': student.studentId,
+    'name': student.name,
+    'college': student.college,
+    'className': student.className,
+  };
+
   Map<String, String>? _awardLevel(CompetitionAwardLevel level) =>
       level.isNotEmpty ? {'level': level.level, 'award': level.award} : null;
+
+  Map<String, String>? _publicityAwardLevel(CompetitionAwardLevel level) {
+    final data = _awardLevel(level);
+    return data == null ? null : {...data, 'label': level.label};
+  }
+
+  Future<Map<String, Object?>> _openAttachment(
+    CliRunContext ctx, String view, int id, CompetitionType type,
+    CompetitionDetail detail, int index,
+  ) async {
+    if (index > detail.attachments.length) {
+      throw CliUsageException('该详情没有指定序号的证书附件。');
+    }
+    final uri = competitionCertificateUri(detail.attachments[index - 1]);
+    if (uri == null) {
+      throw CliException(CliErrorCode.unavailable, '该地址不是可打开的竞赛证书链接。');
+    }
+    ctx.ensureActive();
+    await _openExternal(uri);
+    return {
+      'view': view, 'id': id, 'type': type.name,
+      'attachmentIndex': index, 'opened': true,
+    };
+  }
 
   Map<String, Object?> _detail(
     String view, int id, CompetitionType type, CompetitionDetail detail,
@@ -561,6 +738,33 @@ class CompetitionCommand extends _SspCommand {
     'totalPages': page.totalPages,
     'items': page.items.map(encode).toList(growable: false),
   };
+
+  Future<Map<String, Object?>> _pageWithAwards<T>(
+    CliRunContext ctx, String view, CompetitionPage<T> page,
+    Map<String, Object?> Function(T) encode, String awardKey,
+    Future<Map<String, Object?>?> Function(T) readAward,
+  ) async {
+    // Only enrich the requested page, serially, without dropping partial results.
+    final items = <Map<String, Object?>>[];
+    for (final row in page.items) {
+      ctx.ensureActive();
+      Map<String, Object?>? award;
+      var status = 'unavailable';
+      try {
+        award = await readAward(row);
+        status = award == null ? 'empty' : 'ok';
+      } catch (error) {
+        if (error is! SspApiException && error is! SspSessionExpiredException &&
+            error is! DioException) {
+          rethrow;
+        }
+      }
+      items.add({...encode(row), 'awardStatus': status, awardKey: award});
+    }
+    return {
+      'view': view, 'page': page.page, 'totalPages': page.totalPages, 'items': items,
+    };
+  }
 }
 
 class JhReadCommand extends _SspCommand {
@@ -568,32 +772,129 @@ class JhReadCommand extends _SspCommand {
   String get name => 'jh-read';
 
   @override
-  String get summary => '查看本人的蛟湖阅读考核记录';
+  String get summary => '查看本人的蛟湖阅读考核记录或整页概览';
 
   @override
-  String get usage => 'sjxufe jh-read [--account ID] [--show-sensitive]';
+  String get usage =>
+      'sjxufe jh-read [--account ID] [--show-sensitive --force]\n'
+      '  sjxufe jh-read screen [--account ID] [--show-sensitive --force] [--cached]';
+
+  static bool _isScreen(CliOptions options) =>
+      options.rest.length == 1 && options.rest.single == 'screen';
+
+  @override
+  CliCachedMode cachedModeFor(CliOptions options) =>
+      _isScreen(options) ? CliCachedMode.readOnly : super.cachedModeFor(options);
+
+  @override
+  Future<CliCommandResult> run(CliRunContext ctx) async {
+    final options = ctx.options;
+    if (options.has('show-sensitive') || options.has('force')) {
+      final confirmedDetail = !options.rest.contains('screen') &&
+          options.boolOf('show-sensitive') && options.boolOf('force') &&
+          options.rest.isEmpty;
+      final confirmedScreen = _isScreen(options) &&
+          options.boolOf('show-sensitive') && options.boolOf('force');
+      if (!confirmedDetail && !confirmedScreen) {
+        throw CliUsageException(
+          '蛟湖阅读身份字段须在 jh-read 或 screen 上同时指定 --show-sensitive 与 --force。',
+          hint: usage,
+        );
+      }
+    }
+    if (!_isScreen(ctx.options)) return super.run(ctx);
+
+    final rules = {'status': 'ok', 'data': readCreditRulesJson()};
+    if (ctx.offline) {
+      final offline = _screenError(CliErrorCode.cacheMiss, '离线模式仅提供学分说明。',
+          status: 'unavailable');
+      return CliCommandResult({
+        'rules': rules, 'progress': offline, 'ssp': offline,
+      }, meta: {'source': 'built-in'});
+    }
+
+    final id = await ctx.kernel.resolveAccount(explicit: ctx.options.opt('account'));
+    if (id.isEmpty || await ctx.kernel.savedAccount(id) == null) {
+      final missing = _screenError(CliErrorCode.notLoggedIn, '没有可用的本机账号。',
+          status: 'unavailable');
+      return CliCommandResult({
+        'rules': rules, 'progress': missing, 'ssp': missing,
+      }, meta: {'source': 'built-in'});
+    }
+
+    final [progress, ssp] = await Future.wait([
+      _screenSection(() async => (
+        status: 'ok',
+        data: readCreditProgressJson(await ctx.kernel.readCreditProgress(account: id)),
+      )),
+      _screenSection(() async {
+        final records = await _records(ctx, id);
+        return (status: records.isEmpty ? 'empty' : 'ok', data: {'records': records});
+      }),
+    ]);
+    return CliCommandResult({
+      'rules': rules, 'progress': progress, 'ssp': ssp,
+    }, meta: {'source': 'mixed'});
+  }
+
+  Future<Map<String, Object?>> _screenSection(
+    Future<({String status, Map<String, Object?> data})> Function() read,
+  ) async {
+    try {
+      final section = await read();
+      return {'status': section.status, 'data': section.data};
+    } on KernelDataUnavailableError {
+      return _screenError(CliErrorCode.unavailable, '本机账号资料不足，无法读取该区块。',
+          status: 'unavailable');
+    } on SspAuthenticationException {
+      return _screenError(CliErrorCode.auth, '学工平台认证失败。');
+    } on SspSessionExpiredException {
+      return _screenError(CliErrorCode.auth, '学工平台会话已失效。');
+    } on KernelAuthError {
+      return _screenError(CliErrorCode.auth, '登录态不可用。');
+    } on ReadCreditApiException {
+      return _screenError(CliErrorCode.network, '未能取得阅读学分进度。');
+    } on SspApiException {
+      return _screenError(CliErrorCode.network, '学工平台未能返回可用记录。');
+    } on DioException {
+      return _screenError(CliErrorCode.network, '无法连接数据源。');
+    } catch (_) {
+      return _screenError(CliErrorCode.internal, '读取该区块时发生内部错误。');
+    }
+  }
+
+  Map<String, Object?> _screenError(
+    CliErrorCode code, String message, {String status = 'error'}
+  ) => {
+    'status': status,
+    'error': {'code': code.wire, 'message': message},
+  };
 
   @override
   Future<Map<String, Object?>> load(CliRunContext ctx, Account account) async {
-    final name = account.displayName.trim();
-    if (name.isEmpty) {
-      throw CliException(CliErrorCode.unavailable, '本机账号记录没有学生姓名。',
+    try {
+      return {'records': await _records(ctx, account.cardNumber)};
+    } on KernelDataUnavailableError catch (e) {
+      throw CliException(CliErrorCode.unavailable, e.message,
         hint: '先在 App 打开「我的」，加载学籍信息。');
     }
-    final repo = await ctx.kernel.jhReadRepository(account.cardNumber);
-    final records = await repo.fetchReadRecords(
-      account: account.cardNumber, studentName: name,
-    );
+  }
+
+  Future<List<Map<String, Object?>>> _records(CliRunContext ctx, String id) async {
+    final records = await ctx.kernel.jhReadRecords(account: id);
     final showSensitive = ctx.options.boolOf('show-sensitive');
-    return {'records': [for (final r in records) {
+    return [for (final r in records) {
       'bonusName': r.bonusName, 'entryLearning': r.entryLearning,
       'borrowQualified': r.borrowQualified, 'credit': r.credit,
+      'bonusLabel': r.bonusLabel, 'entryLearningLabel': r.entryLearningLabel,
+      'borrowQualifiedLabel': r.borrowQualifiedLabel,
+      if (r.hasDetail) 'hasDetail': true,
       if (showSensitive) ...{
         'studentId': r.studentId,
         'name': r.name,
         'college': r.college,
         'className': r.className,
       },
-    }]};
+    }];
   }
 }

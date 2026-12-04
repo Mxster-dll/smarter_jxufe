@@ -1,4 +1,3 @@
-import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/network/dio_providers.dart';
@@ -6,17 +5,6 @@ import 'package:smarter_jxufe/features/leave/data/datasources/leave_remote_datas
 import 'package:smarter_jxufe/features/leave/domain/leave_models.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
-
-/// 请假接口专用 Dio（平台管理域 .edu.cn，与校历/网费同款来源头）。
-///
-/// 服务端按来源放行：须带 servicewechat 页面 Referer 与浏览器 UA；
-/// GUID + bn 签名的鉴权在请求体内（见 [LeaveRemoteDataSource]）。
-final leaveDioProvider = Provider<Dio>((ref) => AppKernel.instance.leaveDio);
-
-/// 请假远程数据源（复用校历签名模块内置的共享 appSecret）。
-final leaveRemoteDataSourceProvider = Provider<LeaveRemoteDataSource>(
-  (ref) => AppKernel.instance.leaveRemoteDataSource,
-);
 
 /// 请假链路的统一前置条件：用户已配置平台 GUID。
 ///
@@ -43,8 +31,7 @@ final leaveListProvider = FutureProvider<List<LeaveListRecord>>((ref) async {
   if (problem != null) {
     throw LeaveApiException(problem);
   }
-  final ds = ref.watch(leaveRemoteDataSourceProvider);
-  return ds.fetchList(guid: guid!.trim(), wxUsername: account);
+  return AppKernel.instance.leaveList(guid: guid!.trim(), account: account);
 });
 
 /// 单条请假详情（信息 + 审批历史）。
@@ -59,23 +46,11 @@ final leaveDetailBundleProvider =
       if (problem != null) {
         throw LeaveApiException(problem.replaceFirst('请假记录', '请假详情'));
       }
-      final ds = ref.watch(leaveRemoteDataSourceProvider);
-      final info = await ds.fetchDetail(
+      return AppKernel.instance.leaveDetailWithApprovals(
         guid: guid!.trim(),
-        wxUsername: account,
+        account: account,
         instanceId: instanceId,
       );
-      List<LeaveApprovalStep> approvals = const [];
-      try {
-        approvals = await ds.fetchApprovals(
-          guid: guid.trim(),
-          wxUsername: account,
-          instanceId: instanceId,
-        );
-      } catch (_) {
-        // 审批历史非关键路径：失败不阻断详情展示。
-      }
-      return LeaveDetailBundle(info: info, approvals: approvals);
     });
 
 /// 校方电子签章「学生请假证明」PDF。

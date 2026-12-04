@@ -3,20 +3,28 @@
 /// 两件事：
 /// - `sjxufe rules search <关键词> [--group 分类] [--limit N]`：在**标题/文号/分类**
 ///   与**正文全文**里找，返回命中片段；
-/// - `sjxufe rules read <文档 id>`：直接返回该文档的 Markdown 原文（agent 最省事）。
+/// - `sjxufe rules read <文档 id>`：返回 Markdown、结构化正文和相关文档。
 ///
 /// 与 GUI 的唯一差别是「字节怎么读」：GUI 走 `rootBundle`，CLI 读 `assets/` 里的文件
-/// （`AppKernel.rulesCatalog()` / `ruleMarkdown()`）。解析器 / 模型 / 目录格式完全共用，
+/// （`AppKernel.rulesLibrary()`）。解析器 / 模型 / 目录格式完全共用，
 /// 不存在第二套校规实现。
 library;
 
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
+import 'package:smarter_jxufe/cli/external_url_opener.dart';
+import 'package:smarter_jxufe/features/rules/data/rules_library.dart';
+import 'package:smarter_jxufe/features/rules/domain/doc_blocks.dart';
 import 'package:smarter_jxufe/features/rules/domain/rule_doc.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
 
 /// `sjxufe rules` —— 校规检索 / 读原文。
 class RulesCommand extends CliCommand {
+  RulesCommand({Future<void> Function(String)? openPdf})
+    : _openPdf = openPdf ?? openLocalPdf;
+
+  final Future<void> Function(String) _openPdf;
+
   @override
   CliCachedMode get cachedMode => CliCachedMode.readOnly;
 
@@ -97,7 +105,8 @@ class RulesCommand extends CliCommand {
   String get usage =>
       'sjxufe rules search <关键词> [--group 分类] [--limit 10]\n'
       'sjxufe rules read <文档 id>\n'
-      'sjxufe rules list [--group 分类]\n'
+      'sjxufe rules original <文档 id> [--open]\n'
+      'sjxufe rules list [--group 分类] [--query 目录关键词]\n'
       '  --assets-dir <路径>   assets/ 的位置（默认从当前目录/可执行文件处向上找）';
 
   @override
@@ -105,12 +114,20 @@ class RulesCommand extends CliCommand {
 
   @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
-    ctx.kernel.assetsDir = ctx.options.opt('assets-dir') ?? ctx.kernel.assetsDir;
     final sub = ctx.options.rest.isEmpty ? 'list' : ctx.options.rest.first;
+    if (ctx.options.has('open')) {
+      const allowed = {'open', 'assets-dir', 'data-dir', 'timeout', 'json', 'human',
+        'verbose', 'cached', 'no-refresh'};
+      if (sub != 'original' || !ctx.options.boolOf('open') ||
+          ctx.options.flags.keys.any((key) => !allowed.contains(key))) {
+        throw CliUsageException('--open 仅用于按文档 ID 打开校规原件。', hint: usage);
+      }
+    }
+    final library = ctx.kernel.rulesLibrary(assetsDirOverride: ctx.options.opt('assets-dir'));
 
     RulesCatalog catalog;
     try {
-      catalog = await ctx.kernel.rulesCatalog();
+      catalog = await library.catalog();
     } catch (e) {
       throw CliException(
         CliErrorCode.unavailable,
@@ -122,14 +139,16 @@ class RulesCommand extends CliCommand {
 
     switch (sub) {
       case 'read':
-        return _read(ctx, catalog);
+        return _read(ctx, catalog, library);
+      case 'original':
+        return _original(ctx, catalog);
       case 'search':
-        return _search(ctx, catalog);
+        return _search(ctx, catalog, library);
       case 'list':
         return _list(ctx, catalog);
       default:
         throw CliUsageException(
-          'rules 只认 list / search / read（收到 "$sub"）',
+          'rules 只认 list / search / read / original（收到 "$sub"）',
           hint: '例子：`sjxufe rules search 竞赛 --limit 5`、`sjxufe rules read r01`',
         );
     }
@@ -138,12 +157,25 @@ class RulesCommand extends CliCommand {
   /// `rules list` —— 目录（按分类分组，只给元信息）。
   Future<CliCommandResult> _list(CliRunContext ctx, RulesCatalog catalog) async {
     final group = ctx.options.opt('group');
-    final docs = _filterGroup(catalog, group);
+    final query = ctx.options.opt('query')?.trim() ?? '';
+    final families = [
+      for (final entry in catalog.groupFamilies(query: query).entries)
+        if (_matchesGroup(entry.key, group)) ...entry.value,
+    ];
+    final matchedIds = {
+      for (final family in families)
+        for (final member in family.members) member.doc.id,
+    };
+    final docs = [
+      for (final doc in catalog.docs)
+        if (query.isEmpty ? _matchesGroup(doc.group, group) : matchedIds.contains(doc.id)) doc,
+    ];
     return CliCommandResult(
       {
         'count': docs.length,
         'groups': catalog.groups,
         'docs': [for (final d in docs) _docJson(d)],
+        'families': [for (final family in families) _familyJson(family)],
       },
       meta: {'source': 'assets'},
       human: () {
@@ -166,17 +198,26 @@ class RulesCommand extends CliCommand {
   Future<CliCommandResult> _search(
     CliRunContext ctx,
     RulesCatalog catalog,
+    RulesLibrary library,
   ) async {
     final query = (ctx.options.rest.length > 1 ? ctx.options.rest[1] : '')
         .trim();
     if (query.isEmpty) {
       throw CliUsageException('缺关键词：`sjxufe rules search <关键词>`');
     }
-    final limit = ctx.options.intOpt('limit') ?? 10;
-    final docs = _filterGroup(catalog, ctx.options.opt('group'));
+    final parsedLimit = ctx.options.intOpt('limit');
+    if (ctx.options.has('limit') && (parsedLimit == null || parsedLimit < 1)) {
+      throw CliUsageException('--limit 必须是正整数。');
+    }
+    final limit = parsedLimit ?? 10;
+    final group = ctx.options.opt('group');
+    final docs = catalog.docs.where((d) => _matchesGroup(d.group, group)).toList();
 
     final hits = <Map<String, Object?>>[];
+    final unavailableDocIds = <String>[];
+    var scanned = 0;
     for (final doc in docs) {
+      scanned++;
       final meta = '${doc.title} ${doc.wenhao ?? ''} ${doc.group} ${doc.year}';
       String? snippet;
       var inBody = false;
@@ -185,7 +226,7 @@ class RulesCommand extends CliCommand {
       } else {
         // 正文全文找：命中位置前后各截一段（agent 读这一句就知道要不要 read 全文）。
         try {
-          final md = await ctx.kernel.ruleMarkdown(doc);
+          final md = await library.markdown(doc);
           final idx = md.indexOf(query);
           if (idx >= 0) {
             inBody = true;
@@ -197,6 +238,7 @@ class RulesCommand extends CliCommand {
                 .trim();
           }
         } catch (e) {
+          unavailableDocIds.add(doc.id);
           ctx.log('读 ${doc.id} 正文失败：$e');
         }
       }
@@ -205,63 +247,131 @@ class RulesCommand extends CliCommand {
       if (hits.length >= limit) break;
     }
 
+    if (scanned > 0 && unavailableDocIds.length == scanned) {
+      throw CliException(CliErrorCode.unavailable, '没有读到任何候选校规的正文。');
+    }
+    final unscanned = docs.length - scanned;
+    final complete = unavailableDocIds.isEmpty && unscanned == 0;
+    final lines = [
+      if (hits.isEmpty)
+        complete ? '没有命中「$query」的校规' : '已读到的校规中没有命中「$query」',
+      for (final h in hits)
+        '[${h['id']}] ${h['title']}\n'
+        '    ${h['group']}${h['wenhao'] == null ? '' : ' · ${h['wenhao']}'}'
+        '${h['inBody'] == true ? '｜正文命中' : ''}\n'
+        '    …${h['snippet']}…',
+      if (!complete) '搜索未覆盖全部候选：${unavailableDocIds.length} 篇未能读取，$unscanned 篇未扫描。',
+    ];
     return CliCommandResult(
-      {'query': query, 'count': hits.length, 'hits': hits},
-      meta: {'source': 'assets', 'scanned': docs.length},
-      human: hits.isEmpty
-          ? '没有命中「$query」的校规（扫了 ${docs.length} 篇）'
-          : hits
-                .map(
-                  (h) =>
-                      '[${h['id']}] ${h['title']}\n'
-                      '    ${h['group']}${h['wenhao'] == null ? '' : ' · ${h['wenhao']}'}'
-                      '${h['inBody'] == true ? '｜正文命中' : ''}\n'
-                      '    …${h['snippet']}…',
-                )
-                .join('\n'),
+      {
+        'query': query, 'count': hits.length, 'hits': hits,
+        'coverage': {
+          'status': complete ? 'complete' : 'partial',
+          'unavailableDocIds': unavailableDocIds,
+          'unscannedCount': unscanned,
+        },
+      },
+      meta: {'source': 'assets', 'scanned': scanned},
+      human: lines.join('\n'),
     );
   }
 
-  /// `rules read <id>` —— 返回 Markdown 原文。
+  /// `rules read <id>` —— 返回 Markdown 原文及阅读器数据。
   Future<CliCommandResult> _read(
     CliRunContext ctx,
     RulesCatalog catalog,
+    RulesLibrary library,
   ) async {
-    final id = (ctx.options.rest.length > 1 ? ctx.options.rest[1] : '').trim();
-    if (id.isEmpty) {
-      throw CliUsageException('缺文档 id：`sjxufe rules read <id>`（可用 `rules search` 找 id）');
-    }
-    RuleDoc? doc;
-    for (final d in catalog.docs) {
-      if (d.id == id) {
-        doc = d;
-        break;
-      }
-    }
-    if (doc == null) {
-      throw CliUsageException(
-        '没有 id = $id 的文档',
-        hint: '`sjxufe rules list` 看全部 id，或 `rules search <关键词>` 找。',
-      );
-    }
-    String markdown;
+    final doc = _document(ctx, catalog);
+    final id = doc.id;
+    final ({String markdown, DocArticle article}) result;
     try {
-      markdown = await ctx.kernel.ruleMarkdown(doc);
+      result = await library.article(doc);
     } catch (e) {
       throw CliException(CliErrorCode.unavailable, '读正文失败：$e');
     }
-    return CliCommandResult(
-      {..._docJson(doc), 'markdown': markdown},
-      meta: {'source': 'assets', 'chars': markdown.length},
-      human: markdown,
-    );
+    final family = catalog.familyOf(id);
+    final parentId = doc.parentId;
+    final parent = parentId == null ? null : catalog.byId(parentId);
+    return CliCommandResult({
+      ..._docJson(doc),
+      'markdown': result.markdown,
+      'originalAsset': doc.pdfAsset,
+      'blocks': [for (final block in result.article.blocks) _blockJson(block)],
+      'chapters': [
+        for (final chapter in result.article.chapters)
+          {'label': chapter.label, 'blockIndex': chapter.blockIndex},
+      ],
+      if (parent != null) 'parentNotice': _docJson(parent),
+      'attachments': [for (final child in catalog.childrenOf(id)) _docJson(child)],
+      if (family != null) 'family': _familyJson(family),
+    }, meta: {'source': 'assets', 'chars': result.markdown.length}, human: result.markdown);
   }
 
-  static List<RuleDoc> _filterGroup(RulesCatalog catalog, String? group) {
-    if (group == null || group.trim().isEmpty) return catalog.docs;
-    final g = group.trim();
-    return catalog.docs.where((d) => d.group.contains(g)).toList();
+  Future<CliCommandResult> _original(CliRunContext ctx, RulesCatalog catalog) async {
+    final doc = _document(ctx, catalog);
+    final open = ctx.options.boolOf('open');
+    final assets = ctx.options.opt('assets-dir');
+    final String path;
+    try {
+      path = open
+          ? await ctx.kernel.ruleOriginalViewerPath(doc, assetsDirOverride: assets)
+          : await ctx.kernel.ruleOriginalPath(doc, assetsDirOverride: assets);
+    } catch (_) {
+      throw CliException(CliErrorCode.unavailable, '找不到可用的随包校规 PDF 原件。');
+    }
+    if (open) {
+      ctx.ensureActive();
+      await _openPdf(path);
+    }
+    return CliCommandResult({
+      ..._docJson(doc), 'originalAsset': doc.pdfAsset, 'path': path,
+      if (open) 'launchRequested': true,
+    }, meta: {'source': 'assets'}, human: open ? '已交给系统查看器：$path' : path);
   }
+
+  RuleDoc _document(CliRunContext ctx, RulesCatalog catalog) {
+    final args = ctx.options.rest;
+    if (args.length != 2 || args[1].trim().isEmpty) {
+      throw CliUsageException('用法：sjxufe rules ${args.first} <文档 id>');
+    }
+    final id = args[1].trim();
+    final doc = catalog.byId(id);
+    if (doc == null) {
+      throw CliUsageException('没有 id = $id 的文档', hint: '可以用 rules list 或 rules search 找 id。');
+    }
+    return doc;
+  }
+
+  static Map<String, Object?> _familyJson(RuleFamily family) => {
+    'name': family.name,
+    'group': family.group,
+    'defaultId': family.defaultDoc.id,
+    'members': [
+      for (final member in family.members) {..._docJson(member.doc), 'label': member.label},
+    ],
+  };
+
+  static Map<String, Object?> _blockJson(DocBlock block) => {
+    'kind': block.kind.name,
+    if (block.kind == BlockKind.heading) 'level': block.level,
+    if (block.table case final table?) ...{
+      'headers': table.headers,
+      'rows': table.rows,
+      'spans': [
+        for (final entry in table.spans.entries)
+          {
+            'row': entry.key ~/ table.columnCount,
+            'column': entry.key % table.columnCount,
+            'rowSpan': entry.value.rowSpan,
+            'colSpan': entry.value.colSpan,
+          },
+      ],
+    } else 'text': block.text,
+  };
+
+  static bool _matchesGroup(String name, String? group) =>
+      name.contains(group?.trim() ?? '');
 
   static Map<String, Object?> _docJson(RuleDoc d) => {
     'id': d.id,

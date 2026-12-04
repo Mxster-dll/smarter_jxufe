@@ -3,11 +3,14 @@ import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/course_selection_repository.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/course_selection_application.dart';
-import 'package:smarter_jxufe/features/ims/course_selection/data/datasources/course_selection_remote_datasource.dart';
+import 'package:smarter_jxufe/features/ims/course_selection/data/datasources/course_selection_remote_datasource.dart'
+    show SelectionSessionExpired;
+import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_confirmation.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_extra_row.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_models.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_filters.dart';
-import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_parsers.dart' show CourseSection;
+import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_parsers.dart'
+    show CourseSection, SelectionReportException;
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_write_check.dart';
 import 'package:smarter_jxufe/features/ims/graduation_requirements/domain/credit_gap.dart';
 import 'package:smarter_jxufe/features/ims/graduation_requirements/domain/credit_progress.dart';
@@ -24,15 +27,20 @@ class CourseSelectionCommand extends CliCommand {
   String get usage =>
       'sjxufe course-selection [result|all|cancelled|session|quota|scopes|departments|grade-majors|optional|sections|timetable|expansion] '
       '[--channel plan|cross-grade] [--scope CODE] [--department CODE] [--njzy CODE]\n'
+      '  result|all [--with-drop-status]  附带正选窗口和各课程的退选菜单状态，不执行退选\n'
       '  credit-gap [--cached]  查看毕业学分缺口与未修必修课，不进入选课轮次\n'
       '  optional [--keyword TEXT] [--vacancy true|false] [--category-key KEY] [--attribute TEXT] [--with-credit-targets]\n'
       '    --department only for zxknj; category-key = kclb2_kclb1 from returned categoryOptions\n'
       '    category-key / attribute filter the fetched list locally\n'
-      '  sections --internal-code CODE [--course-name TEXT]\n'
+      '    --reconcile-filters 按 GUI 规则清除失效的筛选项，并返回 appliedFilters；默认拒绝无效值。\n'
+      '    alreadySelected 与 GUI「已选」同源；仅表示列表状态，不是写入许可。\n'
+      '  sections --internal-code CODE [--scope CODE] [--course-name TEXT]\n'
       '  timetable|expansion [--channel plan|cross-grade]\n'
       '    displayValues 保留 GUI 显示的学分/人数原文，无法转换的数值为 null。\n'
+      '    expansion 只读审核列表；提交须前往教务系统「申请扩容」页。\n'
       '  submit-preview --internal-code CODE --course-code CODE --course-name NAME --class-code CODE --term LABEL --buy-book true|false\n'
-      '  submit 使用同样参数，另须 --force；预览不执行教务预检或提交\n'
+      '  submit 使用同样参数，另须 --round-ref REF --force；从预览结果取得 roundRef\n'
+      '    预览不执行教务预检或提交。\n'
       '    [--channel plan|cross-grade] [--scope CODE] [--department CODE] [--njzy CODE]\n'
       '    [--retake true|false] [--recommend-selection true|false] [--allow-time-conflict true|false]\n'
       '  drop-preview --item-code CODE --course-name NAME  只核对最新结果，不退选\n'
@@ -58,6 +66,18 @@ class CourseSelectionCommand extends CliCommand {
     if (mode != 'optional' && ctx.options.has('with-credit-targets')) {
       throw CliUsageException('--with-credit-targets 仅适用于 optional。');
     }
+    if (ctx.options.has('reconcile-filters')) {
+      if (mode != 'optional') {
+        throw CliUsageException('--reconcile-filters 仅适用于 optional。');
+      }
+      if (!const {'true', 'false'}.contains(ctx.options.flags['reconcile-filters'])) {
+        throw CliUsageException('--reconcile-filters 只接受 true / false。');
+      }
+    }
+    if (mode != 'result' && mode != 'all' && ctx.options.has('with-drop-status')) {
+      throw CliUsageException('--with-drop-status 仅适用于 result 和 all。');
+    }
+    final withDropStatus = ctx.options.boolOf('with-drop-status');
     if (mode == 'credit-gap') return _readCreditGap(ctx);
     if (mode == 'drop-preview') return _dropPreview(ctx);
     if (mode == 'drop') return _drop(ctx);
@@ -74,15 +94,11 @@ class CourseSelectionCommand extends CliCommand {
     try {
       final application = await ctx.kernel.courseSelectionApplication(account: account);
       if (mode == 'all') {
-        final result = await application.history();
-        if (result == null) {
-          throw CliException(
-            CliErrorCode.unavailable,
-            '未找到本账号的教务学号，请先同步学籍信息。',
-            hint: '对同一账号运行 sjxufe student --refresh。',
-          );
-        }
-        return _selectionResult(result);
+        final planSession = withDropStatus
+            ? await application.session(SelectionChannel.plan)
+            : null;
+        final result = await application.history(planSession: planSession);
+        return _selectionResult(result, withDropStatus: withDropStatus, session: planSession);
       }
       if (mode == 'departments') {
         final rows = await application.departments();
@@ -95,6 +111,8 @@ class CourseSelectionCommand extends CliCommand {
         final courses = await application.cancelledCourses();
         return CliCommandResult({
           'count': courses.length,
+          if (courses.isEmpty)
+            'emptyMessage': SelectionExtraPage.cancelled.emptyMessage,
           'courses': [for (final course in courses) {
             'courseCode': course.courseCode,
             'name': course.name,
@@ -107,7 +125,10 @@ class CourseSelectionCommand extends CliCommand {
       }
       if (mode == 'result') {
         final result = await application.result();
-        return _selectionResult(result);
+        final planSession = withDropStatus
+            ? await _readDropWindowSession(application)
+            : null;
+        return _selectionResult(result, withDropStatus: withDropStatus, session: planSession);
       }
 
       final session = await application.session(channel);
@@ -131,26 +152,23 @@ class CourseSelectionCommand extends CliCommand {
         return await _readCourseSections(ctx, application, session, channel);
       }
       if (mode == 'timetable' || mode == 'expansion') {
-        if (!session.ok) {
-          throw CliException(CliErrorCode.unavailable, '未取得有效的选课轮次信息。');
-        }
-        final studentId = await application.studentId(session);
-        if (studentId.isEmpty) {
-          throw CliException(
-            CliErrorCode.unavailable,
-            '未找到本账号的教务学号，请先同步学籍信息。',
-            hint: '对同一账号运行 sjxufe student --refresh。',
-          );
-        }
-        final result = mode == 'timetable'
+        final isTimetable = mode == 'timetable';
+        final page = isTimetable
+            ? SelectionExtraPage.timetable
+            : SelectionExtraPage.expansion;
+        final result = isTimetable
             ? await application.timetable(session: session)
             : await application.expansion(session: session);
-        final isTimetable = mode == 'timetable';
         return CliCommandResult({
           'channel': channel == SelectionChannel.plan ? 'plan' : 'cross-grade',
           'term': session.xnxqDesc,
           'total': result.total,
           'count': result.rows.length,
+          if (result.rows.isEmpty) 'emptyMessage': page.emptyMessage,
+          if (!isTimetable) 'application': {
+            'channel': 'academic_portal',
+            'message': SelectionExtraPage.expansionApplicationMessage,
+          },
           'rows': [
             for (final row in result.rows) _extraRowJson(row, isTimetable),
           ],
@@ -193,8 +211,16 @@ class CourseSelectionCommand extends CliCommand {
         }, meta: {'source': 'network'});
       }
       throw CliUsageException(usage);
+    } on SelectionQueryUnavailable catch (error) {
+      throw CliException(
+        CliErrorCode.unavailable,
+        error.message,
+        hint: error.missingStudentId ? '对同一账号运行 sjxufe student --refresh。' : null,
+      );
     } on SelectionSessionExpired {
       throw CliException(CliErrorCode.auth, '教务选课会话已失效，请重新登录。');
+    } on SelectionReportException catch (error) {
+      throw CliException(CliErrorCode.network, error.message);
     }
   }
 
@@ -205,8 +231,8 @@ class CourseSelectionCommand extends CliCommand {
   }) async {
     final options = ctx.options;
     String value(String name) => options.opt(name)?.trim() ?? '';
-    bool explicitBool(String name, {bool required = false}) {
-      if (!required && !options.has(name)) return false;
+    bool explicitBool(String name, {required bool? fallback}) {
+      if (fallback != null && !options.has(name)) return fallback;
       return switch (options.flags[name]) {
         'true' => true,
         'false' => false,
@@ -218,26 +244,32 @@ class CourseSelectionCommand extends CliCommand {
     final name = value('course-name');
     final classCode = value('class-code');
     final term = value('term');
+    final roundRef = value('round-ref');
     if (internalCode.isEmpty || courseCode.isEmpty || name.isEmpty || term.isEmpty ||
         !RegExp(r'^[A-Za-z0-9]+-\d+$').hasMatch(classCode) ||
         (preview ? options.has('force') : !options.boolOf('force')) ||
+        (preview ? options.has('round-ref') : !RegExp(r'^[0-9a-f]{64}$').hasMatch(roundRef)) ||
         options.flags.keys.any((key) => !const {
-          'internal-code', 'course-code', 'course-name', 'class-code', 'term',
+          'internal-code', 'course-code', 'course-name', 'class-code', 'term', 'round-ref',
           'buy-book', 'force', 'channel', 'scope', 'department', 'njzy', 'retake',
           'recommend-selection', 'allow-time-conflict', 'account', 'data-dir',
           'assets-dir', 'timeout', 'json', 'human', 'verbose',
         }.contains(key))) {
       throw CliUsageException(
         preview
-            ? '选课预览须明确指定课程、教学班、学期和教材选项，不接受 --force。'
-            : '选课须明确指定课程、教学班、学期和教材选项，并用 --force 确认。',
+            ? '选课预览须明确指定课程、教学班、学期和教材选项，不接受 --force 或 --round-ref。'
+            : '选课须明确指定课程、教学班、学期和教材选项，传入预览的 --round-ref，并用 --force 确认。',
         hint: usage,
       );
     }
-    final buyBook = explicitBool('buy-book', required: true);
-    final retake = explicitBool('retake');
-    final recommend = explicitBool('recommend-selection');
-    final allowConflict = explicitBool('allow-time-conflict');
+    final buyBook = explicitBool('buy-book', fallback: selectionFormDefaults.buyBook);
+    final retake = explicitBool('retake', fallback: selectionFormDefaults.retake);
+    final recommend = explicitBool(
+      'recommend-selection', fallback: selectionFormDefaults.recommendSelection,
+    );
+    final allowConflict = explicitBool(
+      'allow-time-conflict', fallback: selectionFormDefaults.allowTimeConflict,
+    );
     final query = OptionalCourseQuery(
       channel: channel, scope: value('scope'), department: value('department'), njzy: value('njzy'),
     );
@@ -258,12 +290,17 @@ class CourseSelectionCommand extends CliCommand {
             details: const {'writeAttempted': false},
           );
         }
+        final confirmation = SelectionConfirmation.submit(
+          course: course, section: section, buyBook: buyBook,
+        );
         return CliCommandResult({
           'term': prepared.termLabel,
           'round': prepared.roundName,
+          'roundRef': prepared.roundRef,
           'scope': prepared.scope,
           'course': _optionalCourseJson(course, null),
           'section': _sectionJson(section),
+          'confirmation': confirmation.toJson(),
           'options': {
             'buyBook': buyBook,
             'retake': retake,
@@ -272,7 +309,15 @@ class CourseSelectionCommand extends CliCommand {
           },
           'writeAttempted': false,
         }, meta: {'source': 'network'},
-          human: '已核对《${course.name}》· 教学班 ${section.classCode}，购买教材：${buyBook ? '是' : '否'}。未执行教务预检，未提交。');
+          human: [
+            confirmation.courseLabel,
+            '学期：${prepared.termLabel}',
+            if (prepared.roundName case final roundName? when roundName.isNotEmpty)
+              '选课轮次：$roundName',
+            ...confirmation.details,
+            '未执行教务预检，未提交。',
+            '确认轮次引用：${prepared.roundRef}',
+          ].join('\n'));
       } on SelectionSessionExpired {
         throw CliException(CliErrorCode.auth, '教务选课会话已失效，请重新登录。');
       }
@@ -291,6 +336,7 @@ class CourseSelectionCommand extends CliCommand {
       final outcome = await application.submitChecked(
         query: query,
         expectedTerm: term,
+        expectedRoundRef: roundRef,
         internalCode: internalCode,
         courseCode: courseCode,
         courseName: name,
@@ -341,12 +387,21 @@ class CourseSelectionCommand extends CliCommand {
           'verdict': fresh.verdict.name},
       );
     }
+    final confirmation = SelectionConfirmation.drop(
+      course: course, termLabel: preparation.termLabel,
+    );
     return CliCommandResult({
       'termLabel': preparation.termLabel,
       'course': course.toJson(),
+      'confirmation': confirmation.toJson(),
       'writeAttempted': false,
     }, meta: {'source': 'network'},
-      human: '核对到《${course.name}》（${course.itemCode}），学期：${preparation.termLabel}。未退选；正式操作仍会重新核对。');
+      human: [
+        confirmation.courseLabel,
+        ...confirmation.details,
+        ...confirmation.notices,
+        '未退选；正式操作仍会重新核对。',
+      ].join('\n'));
   }
 
   Future<CliCommandResult> _drop(CliRunContext ctx) async {
@@ -437,6 +492,35 @@ double? _finiteDoubleOrNull(String? text) {
   return value != null && value.isFinite ? value : null;
 }
 
+Future<String> _readCourseScope(
+  CliRunContext context,
+  CourseSelectionApplication application,
+  SelectionSession session,
+  SelectionChannel channel,
+) async {
+  final requested = context.options.opt('scope')?.trim();
+  if (requested == '') {
+    throw CliUsageException('--scope 必须是该选课轮次提供的课程范围代码。');
+  }
+  final sessionScopes = session.scopeOptions;
+  final options = sessionScopes.isNotEmpty
+      ? sessionScopes
+      : await application.scopes(channel);
+  if (requested == null) {
+    return options.isEmpty ? kSelectionDefaultScope : options.first.code;
+  }
+  if (options.isEmpty) {
+    throw CliException(
+      CliErrorCode.unavailable,
+      '没有取到选课范围选项，不能验证 --scope。',
+    );
+  }
+  if (!options.any((item) => item.code == requested)) {
+    throw CliUsageException('--scope 必须是该选课轮次提供的课程范围代码。');
+  }
+  return requested;
+}
+
 Future<CliCommandResult> _readOptionalCourses(
   CliRunContext context,
   CourseSelectionApplication application,
@@ -455,25 +539,10 @@ Future<CliCommandResult> _readOptionalCourses(
     );
   }
 
-  final sessionScopes = session.scopeOptions;
-  final options = sessionScopes.isNotEmpty
-      ? sessionScopes
-      : await application.scopes(channel);
-  final requestedScope = context.options.opt('scope')?.trim();
-  final scope = requestedScope ?? (options.isNotEmpty ? options.first.code : 'zxbnj');
-  if (requestedScope != null && options.isEmpty) {
-    throw CliException(
-      CliErrorCode.unavailable,
-      '没有取到选课范围选项，不能验证 --scope。',
-    );
-  }
-  if (options.isNotEmpty && !options.any((item) => item.code == scope)) {
-    throw CliUsageException('--scope 必须是该选课轮次提供的课程范围代码。');
-  }
+  final scope = await _readCourseScope(context, application, session, channel);
 
-  const scopesWithoutGradeMajor = {'zxggrx', 'tspyggrx'};
-  final hidesGradeMajor = scopesWithoutGradeMajor.contains(scope);
-  final isCrossTerm = scope == 'zxknj';
+  final usesGradeMajor = selectionScopeUsesGradeMajor(scope);
+  final isCrossTerm = scope == kSelectionScopeCrossTerm;
   var department = context.options.optOr('department', '').trim();
   if (!isCrossTerm && department.isNotEmpty) {
     throw CliUsageException('--department 仅适用于 --scope zxknj。');
@@ -486,10 +555,10 @@ Future<CliCommandResult> _readOptionalCourses(
   }
 
   var njzy = context.options.optOr('njzy', '').trim();
-  if (hidesGradeMajor && njzy.isNotEmpty) {
+  if (!usesGradeMajor && njzy.isNotEmpty) {
     throw CliUsageException('该课程范围不使用 --njzy。');
   }
-  if (!hidesGradeMajor) {
+  if (usesGradeMajor) {
     final majors = await application.gradeMajors(
       session: session,
       query: GradeMajorQuery(
@@ -498,12 +567,14 @@ Future<CliCommandResult> _readOptionalCourses(
         department: department,
       ),
     );
-    if (njzy.isEmpty && majors.isNotEmpty) njzy = majors.first.code;
     if (njzy.isNotEmpty && !majors.any((item) => item.code == njzy)) {
       throw CliUsageException('--njzy 必须是当前课程范围/院系对应的年级专业代码。');
     }
+    njzy = selectionGradeMajorForQuery(
+      scope: scope, selected: njzy, options: majors,
+    );
   }
-  if (isCrossTerm && njzy.isEmpty) {
+  if (selectionSearchNeedsGradeMajor(scope, njzy)) {
     throw CliUsageException('跨学期范围 zxknj 需要 --njzy；必要时同时指定 --department。');
   }
 
@@ -529,18 +600,32 @@ Future<CliCommandResult> _readOptionalCourses(
 
   final categoryKey = context.options.optOr('category-key', '').trim();
   final attribute = context.options.optOr('attribute', '').trim();
+  final reconcile = context.options.boolOf('reconcile-filters');
   final categories = optionalCourseCategoryOptions(result.courses);
   final attributes = optionalCourseAttributeOptions(result.courses);
-  if (categoryKey.isNotEmpty && !categories.any((item) => item.key == categoryKey)) {
-    throw CliUsageException('--category-key 必须是本次结果中返回的类别键。');
+  if (!reconcile) {
+    if (categoryKey.isNotEmpty && !categories.any((item) => item.key == categoryKey)) {
+      throw CliUsageException('--category-key 必须是本次结果中返回的类别键。');
+    }
+    if (attribute.isNotEmpty && !attributes.contains(attribute)) {
+      throw CliUsageException('--attribute 必须是本次结果中返回的课程属性。');
+    }
   }
-  if (attribute.isNotEmpty && !attributes.contains(attribute)) {
-    throw CliUsageException('--attribute 必须是本次结果中返回的课程属性。');
-  }
+  final filters = reconcile
+      ? reconcileOptionalCourseFilters(
+          result.courses, categoryKey: categoryKey, attribute: attribute,
+        )
+      : (categoryKey: categoryKey, attribute: attribute);
   final filtered = filterOptionalCourses(
     result.courses,
-    categoryKey: categoryKey,
-    attribute: attribute,
+    categoryKey: filters.categoryKey,
+    attribute: filters.attribute,
+  );
+  final empty = optionalCourseEmptyState(
+    returned: result.courses,
+    filtered: filtered,
+    windowOpen: session.open,
+    onlyWithVacancy: onlyWithVacancy,
   );
   final report = context.options.boolOf('with-credit-targets')
       ? await context.kernel.graduationCreditReport(
@@ -558,6 +643,11 @@ Future<CliCommandResult> _readOptionalCourses(
       'njzy': njzy,
       'keyword': keyword,
       'onlyWithVacancy': onlyWithVacancy,
+      'windowOpen': session.open,
+      'emptyState': empty == null ? null : {
+        'reason': empty.reason.wire,
+        'suggestedAction': empty.suggestedAction?.wire,
+      },
       'total': result.total,
       'returnedCount': result.courses.length,
       'count': filtered.length,
@@ -565,6 +655,10 @@ Future<CliCommandResult> _readOptionalCourses(
         for (final item in categories) {'key': item.key, 'label': item.label},
       ],
       'attributeOptions': attributes,
+      if (reconcile) 'appliedFilters': {
+        'categoryKey': filters.categoryKey.isEmpty ? null : filters.categoryKey,
+        'attribute': filters.attribute.isEmpty ? null : filters.attribute,
+      },
       if (credit != null) ...{
         'creditGap': _selectionCreditGapJson(credit.gap),
         'creditTargetsReady': targets != null,
@@ -596,16 +690,28 @@ Future<CliCommandResult> _readCourseSections(
       hint: '对同一账号运行 sjxufe student --refresh。',
     );
   }
+  final scope = await _readCourseScope(context, application, session, channel);
   final sections = await application.sections(
     session: session,
     query: CourseSectionQuery(
       channel: channel,
       internalCode: internalCode,
       courseName: context.options.optOr('course-name', ''),
+      scope: scope,
     ),
   );
   return CliCommandResult(
     {
+      'scope': scope,
+      'term': session.xnxqDesc,
+      'round': session.lcmc,
+      'windowOpen': session.open,
+      'formDefaults': {
+        'buyBook': selectionFormDefaults.buyBook,
+        'retake': selectionFormDefaults.retake,
+        'recommendSelection': selectionFormDefaults.recommendSelection,
+        'allowTimeConflict': selectionFormDefaults.allowTimeConflict,
+      },
       'count': sections.length,
       'sections': [for (final section in sections) _sectionJson(section)],
     },
@@ -613,10 +719,41 @@ Future<CliCommandResult> _readCourseSections(
   );
 }
 
-CliCommandResult _selectionResult(SelectionResult result) => CliCommandResult({
-  ...result.toJson(),
-  'remainingCredits': result.remainingCredits,
-}, meta: {'source': 'network'});
+Future<SelectionSession?> _readDropWindowSession(
+  CourseSelectionApplication application,
+) async {
+  try {
+    return await application.session(SelectionChannel.plan);
+  } on Exception {
+    // 附加查询失败不应抹掉已经取得的本学期结果，也不代表窗口已关闭。
+    return null;
+  }
+}
+
+CliCommandResult _selectionResult(
+  SelectionResult result, {
+  required bool withDropStatus,
+  required SelectionSession? session,
+}) {
+  final dropWindow = SelectionDropWindowState.fromSession(session);
+  return CliCommandResult({
+    ...result.toJson(),
+    'remainingCredits': result.remainingCredits,
+    if (withDropStatus) ...{
+      'dropWindow': {
+        'state': dropWindow.name,
+        'notice': dropWindow.notice,
+        'label': session?.windowLabel ?? '',
+      },
+      'courses': [
+        for (final course in result.courses) {
+          ...course.toJson(),
+          'showsDropMenu': dropWindow.showsDropMenu(course),
+        },
+      ],
+    },
+  }, meta: {'source': 'network'});
+}
 
 Future<CliCommandResult> _readCreditGap(CliRunContext context) async {
   final report = await context.kernel.graduationCreditReport(
@@ -681,10 +818,12 @@ Map<String, Object?> _optionalCourseJson(
     'attribute': course.attribute,
     'selectionMethod': course.selectionMethod,
     'status': course.status,
+    'alreadySelected': course.alreadySelected,
     if (target != null)
       'creditTarget': {
         'kind': target.kind.name,
         'recognized': target.recognized,
+        'displayText': selectionCourseCreditTagText(target),
         if (target.recognized) ...{
           'itemTitle': target.itemTitle,
           'itemLabel': target.itemLabel,
@@ -703,6 +842,7 @@ Map<String, Object?> _sectionJson(CourseSection section) => {
   'teacher': section.teacher,
   'time': section.time,
   'place': section.place,
+  'timePlace': section.timePlace,
   'campus': section.campus,
   'enrolled': section.enrolled,
   'limit': section.limit,
@@ -718,26 +858,36 @@ Map<String, Object?> _scopeJson(CourseScope scope) => {
 Map<String, Object?> _sessionJson(
   SelectionSession session,
   SelectionChannel channel,
-) => {
-  'ok': session.ok,
-  if (!session.ok) 'unavailableReason': 'session_not_available',
-  'channel': channel == SelectionChannel.plan ? 'plan' : 'cross-grade',
-  'term': {'year': session.xn, 'term': session.xqM, 'label': session.xnxqDesc},
-  'round': session.lcmc,
-  'window': {
-    'start': session.qssj,
-    'end': session.jssj,
-    'label': session.windowLabel,
-    'isOpen': session.open,
-    'isValidDailyWindow': session.isValidRxksj,
-    'dailyStart': session.rxksjqs,
-    'dailyEnd': session.rxksjjs,
-    'dailyLabel': session.dailyLabel,
-  },
-  'student': {'grade': session.nj, 'majorCode': session.zydm, 'majorName': session.zymc},
-  'scopeLabel': session.kcfwmc,
-  'scopeOptions': [for (final scope in session.scopeOptions) _scopeJson(scope)],
-};
+) {
+  final notice = session.availabilityNotice;
+  return {
+    'ok': session.ok,
+    if (notice != null) ...{
+      'unavailableReason': SelectionAvailabilityNotice.unavailable.code,
+      'availabilityNotice': {'code': notice.code, 'message': notice.message},
+    },
+    'channel': channel == SelectionChannel.plan ? 'plan' : 'cross-grade',
+    'term': {'year': session.xn, 'term': session.xqM, 'label': session.xnxqDesc},
+    'round': session.lcmc,
+    'window': {
+      'start': session.qssj,
+      'end': session.jssj,
+      'label': session.windowLabel,
+      'isOpen': session.open,
+      'isValidDailyWindow': session.isValidRxksj,
+      'dailyStart': session.rxksjqs,
+      'dailyEnd': session.rxksjjs,
+      'dailyLabel': session.dailyLabel,
+    },
+    'student': {
+      'grade': session.nj,
+      'majorCode': session.zydm,
+      'majorName': session.zymc,
+    },
+    'scopeLabel': session.kcfwmc,
+    'scopeOptions': [for (final scope in session.scopeOptions) _scopeJson(scope)],
+  };
+}
 
 Map<String, Object?> _quotaJson(SelectionQuota quota) {
   final summary = quota.creditSummary;

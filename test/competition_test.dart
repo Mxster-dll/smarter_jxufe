@@ -422,8 +422,7 @@ void main() {
         'competition_providers.dart',
       );
       expect(providers, contains('competitionPublicityAwardProvider'));
-      expect(providers, contains('competitionAwardLevelOf'));
-      expect(providers, contains('fetchPublicityDetail'));
+      expect(providers, contains('repository.fetchPublicityAward'));
 
       final screen = _source(_screenPath);
       expect(screen, contains('competitionPublicityAwardProvider(('));

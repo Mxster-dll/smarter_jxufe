@@ -1,3 +1,4 @@
+import '../domain/ge_change_confirmation.dart';
 import '../domain/ge_models.dart';
 import 'ge_curriculum.dart';
 import 'ge_store.dart';
@@ -14,6 +15,16 @@ class GeCreditPreview {
       List<String> unmatched)
       : changes = List.unmodifiable(changes),
         unmatched = List.unmodifiable(unmatched);
+
+  GeChangeConfirmation? get confirmation => changes.isEmpty
+      ? null
+      : GeChangeConfirmation(
+          title: '按培养方案补齐学分',
+          summary: '培养方案：${index.majorName}。以下 ${changes.length} 门课程的学分将更新：',
+          impact: '学分只影响「总加权平均」，不影响单门课的估分与达线预警。',
+          confirmLabel: '更新 ${changes.length} 门',
+          unmatchedLabel: unmatched.isEmpty ? null : '未在培养方案中找到（保留原学分）：',
+        );
 }
 
 /// Preview the account's plan, then write only the changes still applicable.

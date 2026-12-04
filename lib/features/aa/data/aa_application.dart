@@ -5,7 +5,9 @@ import 'package:uuid/uuid.dart';
 
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/features/aa/data/aa_store.dart';
+import 'package:smarter_jxufe/features/aa/domain/aa_deletion.dart';
 import 'package:smarter_jxufe/features/aa/domain/aa_models.dart';
+import 'package:smarter_jxufe/features/aa/domain/aa_settlement.dart';
 
 enum AaApplicationError { invalid, notFound, memberIsPayer }
 
@@ -62,32 +64,36 @@ class AaApplication {
     return updated;
   }
 
-  /// Mirrors GUI behavior: a payer cannot be removed; participation is removed
-  /// from expenses and the remaining people split those expenses again.
+  Future<AaMemberDeletion> previewMemberDeletion(String id) async {
+    final members = await store.loadMembers();
+    return _planMemberDeletion(id, members);
+  }
+
+  Future<AaMemberDeletion> _planMemberDeletion(
+    String id,
+    List<AaMember> members,
+  ) async {
+    final member = members.where((member) => member.id == id).firstOrNull;
+    if (member == null) _notFound('成员不存在：$id');
+    return AaMemberDeletion.preview(
+      member: member,
+      members: members,
+      expenses: await store.loadExpenses(),
+    );
+  }
+
+  /// Rechecks the current ledger even after a frontend displayed a preview.
   Future<void> deleteMember(String id) async {
     final members = await store.loadMembers();
-    if (!members.any((member) => member.id == id)) {
-      _notFound('成员不存在：$id');
-    }
-    final expenses = [...await store.loadExpenses()];
-    if (expenses.any((expense) => expense.payerId == id)) {
+    final plan = await _planMemberDeletion(id, members);
+    if (!plan.canDelete) {
       throw const AaApplicationException(
         AaApplicationError.memberIsPayer,
         '该成员垫付了开销，请先修改对应开销的垫付人。',
       );
     }
     await store.saveMembers(members.where((member) => member.id != id).toList());
-    await store.saveExpenses([
-      for (final expense in expenses)
-        if (expense.participantIds.contains(id))
-          expense.copyWith(
-            participantIds: expense.participantIds
-                .where((memberId) => memberId != id)
-                .toList(),
-          )
-        else
-          expense,
-    ]);
+    await store.saveExpenses(plan.revisedExpenses);
   }
 
   /// Bulk import/backfill results still pass through the shared persistence seam.
@@ -100,24 +106,12 @@ class AaApplication {
     if (!expense.amount.isFinite || expense.amountCents <= 0) {
       _invalid('开销金额必须大于 0。');
     }
-    final members = await store.loadMembers();
-    final memberIds = {for (final member in members) member.id};
-    if (!memberIds.contains(expense.payerId)) {
-      _invalid('垫付人必须是账本成员。');
-    }
-    final participantIds = expense.participantIds.toSet();
-    if (participantIds.isEmpty ||
-        participantIds.any((id) => !memberIds.contains(id))) {
-      _invalid('至少选择一位账本成员参与分摊。');
-    }
+    final participantIds = await _expenseParticipants(expense.payerId, expense.participantIds);
     if (expense.id.trim().isEmpty) _invalid('开销 ID 不能为空。');
     final expenses = [...await store.loadExpenses()];
     final normalized = expense.copyWith(
       title: title,
-      participantIds: [
-        for (final member in members)
-          if (participantIds.contains(member.id)) member.id,
-      ],
+      participantIds: participantIds,
     );
     final index = expenses.indexWhere((item) => item.id == expense.id);
     if (index < 0) {
@@ -127,6 +121,32 @@ class AaApplication {
     }
     await store.saveExpenses(expenses);
     return normalized;
+  }
+
+  /// Preview the split without reading or replacing saved expenses.
+  Future<List<AaShare>> previewExpenseShares({
+    required int amountCents,
+    required String payerId,
+    required List<String> participantIds,
+  }) async {
+    if (amountCents <= 0 || aaCentsOf(aaYuanOf(amountCents)) != amountCents) {
+      _invalid('开销金额必须大于 0，且能够按分准确保存。');
+    }
+    final orderedIds = await _expenseParticipants(payerId, participantIds);
+    return aaSplitCents(amountCents, orderedIds);
+  }
+
+  Future<List<String>> _expenseParticipants(String payerId, List<String> participants) async {
+    final members = await store.loadMembers();
+    final memberIds = {for (final member in members) member.id};
+    if (!memberIds.contains(payerId)) {
+      _invalid('垫付人必须是账本成员。');
+    }
+    final participantIds = participants.toSet();
+    if (participantIds.isEmpty || !memberIds.containsAll(participantIds)) {
+      _invalid('至少选择一位账本成员参与分摊。');
+    }
+    return [for (final id in memberIds) if (participantIds.contains(id)) id];
   }
 
   Future<AaExpense> addExpense({
@@ -148,11 +168,16 @@ class AaApplication {
     ),
   );
 
+  Future<AaExpenseDeletion> previewExpenseDeletion(String id) async =>
+      AaExpenseDeletion(_expenseToDelete(id, await store.loadExpenses()));
+
+  AaExpense _expenseToDelete(String id, List<AaExpense> expenses) =>
+      expenses.where((expense) => expense.id == id).firstOrNull ??
+      _notFound('开销不存在：$id');
+
   Future<void> deleteExpense(String id) async {
     final expenses = await store.loadExpenses();
-    if (!expenses.any((expense) => expense.id == id)) {
-      _notFound('开销不存在：$id');
-    }
+    _expenseToDelete(id, expenses);
     await store.saveExpenses(expenses.where((expense) => expense.id != id).toList());
   }
 

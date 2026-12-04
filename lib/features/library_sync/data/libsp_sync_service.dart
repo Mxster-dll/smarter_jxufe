@@ -34,6 +34,9 @@ enum LibspSyncFailure {
 
 enum LibspRestoreBlock { noSnapshot, snapshotChanged, backupFailed }
 
+const kLibspRestorePreviewFailed = '读取云端失败，请稍后重试。';
+const kLibspNoRestorableSnapshot = '云端还没有可恢复的快照';
+
 /// 同步结果（成功与失败共用一个形状，界面不必分支解析）。
 class LibspSyncOutcome {
   const LibspSyncOutcome({
@@ -58,7 +61,8 @@ class LibspSyncOutcome {
       final u = up;
       if (u == null) return '同步完成';
       final trimmed = u.trim.isEmpty ? '' : '（${u.trim.summary}）';
-      return '已同步到图书馆$trimmed';
+      final warning = u.redundancyWarning;
+      return '已同步到图书馆$trimmed${warning == null ? '' : '（$warning）'}';
     }
     return message ?? '同步失败';
   }
@@ -96,7 +100,7 @@ class LibspSyncService {
     return _snapshotOf(verified.first);
   }
 
-  /// 云端最新版的摘要（给恢复弹窗显示，避免「盲盒覆盖本机数据」）。
+  /// 云端最新版的摘要；只有读取成功却没有可恢复快照才返回 null。
   Future<LibspCloudSummary?> latestSummary([LibspCloudState? state]) async {
     return _restoreCandidate(state ?? await inspect())?.summary;
   }
@@ -302,7 +306,6 @@ class LibspSyncService {
         envelopeBytes: built.envelopeBytes,
         trim: built.snapshot.trim,
         healed: healed,
-        error: written.length < 2 ? '最新版只剩一份（第二份未通过校验）' : null,
       ),
     );
   }
@@ -319,8 +322,11 @@ class LibspSyncService {
       await _remote.deleteWord(word.subId, beforeWrite: beforeRemoteWrite);
     }
     final after = _stateFrom(await _remote.listWords());
+    final remainingIds = {for (final word in after.words) word.subId};
     return LibspClearResult(
-      deleted: before.mine.length,
+      deleted: before.mine
+          .where((word) => !remainingIds.contains(word.subId))
+          .length,
       remaining: after.mine.length,
     );
   }

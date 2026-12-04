@@ -25,6 +25,7 @@ import '../data/ge_store.dart';
 import '../data/ge_summary.dart';
 import '../domain/ge_chaoxing_sync.dart';
 import '../domain/ge_deadline.dart';
+import '../domain/ge_delete_impact.dart';
 import '../domain/ge_engine.dart';
 import '../domain/ge_memo.dart';
 import '../domain/ge_models.dart';
@@ -616,21 +617,24 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
 
   /// 删除一条（确认框；已排的提醒会在重排时一并撤销）。
   Future<void> _deleteDeadline(GeDeadline d) async {
-    final ok = await geConfirmDelete(
-      context,
-      title: '删除截止日期',
-      message: '确定删除「${d.displayTitle}」吗？已排的提醒会一并撤销。',
-    );
-    if (!ok || !mounted) return;
-    _mutate(
-      _c.copyWith(
-        deadlines: [
-          for (final x in _c.deadlines)
-            if (x.id != d.id) x,
-        ],
-      ),
-    );
-    _syncDeadlineReminders();
+    final ok = await geConfirmDeleteImpact(context, GeDeleteImpact.deadline(d));
+    if (!ok || !_memoAccountActive) return;
+    final courseId = _c.id;
+    try {
+      await _queueCourseChange(() async {
+        if (!_memoAccountActive) return;
+        await AppKernel.instance.deleteScoreEstimateDeadline(
+          account: _account, courseId: courseId, deadlineId: d.id,
+        );
+        if (!_memoAccountActive) return;
+        setState(() => _c = _c.copyWith(
+          deadlines: _c.deadlines.where((item) => item.id != d.id).toList(),
+        ));
+        _syncDeadlineReminders();
+      });
+    } catch (error) {
+      if (_memoAccountActive) _memoSnack(friendlyErrorText(error));
+    }
   }
 
   /// 把系统里的通知排期对齐到当前数据（幂等；失败只打日志，不影响页面）。

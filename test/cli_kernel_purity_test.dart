@@ -19,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// 这些前缀**一旦进闭包就说明 CLI 编译不过**。
 const List<String> _forbiddenPrefixes = [
+  'dart:ui',
   'package:flutter/',
   'package:flutter_',
   'package:hive_flutter/',
@@ -35,6 +36,88 @@ const List<String> _forbiddenPrefixes = [
 
 void main() {
   final root = Directory.current;
+
+  test('course-selection CLI gets its application from the kernel', () {
+    final path = root.uri.resolve('lib/cli/commands/course_selection_commands.dart').toFilePath();
+    final source = File(path).readAsStringSync();
+    expect(source, contains('ctx.kernel.courseSelectionApplication('));
+    expect(source, isNot(contains('CourseSelectionRepository(')));
+    expect(source, isNot(contains('CourseSelectionRemoteDataSource(')));
+  });
+
+  test('ehall CLI uses the kernel contract, not portal data implementations', () {
+    final source = File(root.path + '/lib/cli/commands/ehall_commands.dart')
+        .readAsStringSync();
+    expect(source, contains('kernel.ehallRequestTarget(url)'));
+    expect(source, contains('kernel.ehallDefaultMaxBodyBytes'));
+    expect(source, contains('kernel.ehallPortalHomeUrl'));
+    expect(source, isNot(contains('features/ehall/data/')));
+    expect(source, isNot(contains('EhallHttpClient')));
+  });
+
+  test('browser CLI adapters depend on AppKernel, not feature data implementations', () {
+    final files = [
+      'lib/cli/ehall_browser_command.dart',
+      'lib/cli/chaoxing_browser_command.dart',
+    ];
+    final offenders = <String>[];
+    for (final path in files) {
+      final source = File('${root.path}/$path').readAsStringSync();
+      if (RegExp(
+        r'''^\s*import\s+['"]package:smarter_jxufe/features/.*/data/''',
+        multiLine: true,
+      ).hasMatch(source)) {
+        offenders.add(path);
+      }
+    }
+    expect(
+      offenders,
+      isEmpty,
+      reason: 'Browser session construction and lifecycle belong to AppKernel; '
+          'CLI adapters should consume its interface only.\n${offenders.join('\n')}',
+    );
+  });
+
+  test('leave GUI and CLI adapters obtain remote records through AppKernel', () {
+    final cli = File('${root.path}/lib/cli/commands/leave_commands.dart')
+        .readAsStringSync();
+    final gui = File(
+      '${root.path}/lib/features/leave/data/providers/leave_providers.dart',
+    ).readAsStringSync();
+    expect(cli, contains('ctx.kernel.leaveListPage('));
+    expect(cli, contains('ctx.kernel.leaveDetail('));
+    expect(cli, isNot(contains('leaveRemoteDataSource')));
+    expect(cli, isNot(contains('features/leave/data/')));
+    expect(gui, contains('AppKernel.instance.leaveList('));
+    expect(gui, isNot(contains('ds.fetchList(')));
+  });
+
+  test('calendar CLI uses the kernel, not calendar data implementations', () {
+    final source = File('${root.path}/lib/cli/commands/calendar_commands.dart')
+        .readAsStringSync();
+    expect(source, contains('ctx.kernel.wxcalArrangements('));
+    expect(source, contains('ctx.kernel.fetchSchoolCalendar('));
+    expect(source, isNot(contains('features/school_calendar/data/')));
+    expect(source, isNot(contains('WxcalRepository')));
+  });
+
+  test('schedule, fitness and public-query CLI share calendar access via kernel', () {
+    final paths = [
+      'lib/cli/commands/schedule_commands.dart',
+      'lib/cli/commands/tice_commands.dart',
+      'lib/cli/commands/public_query_commands.dart',
+    ];
+    for (final path in paths) {
+      final source = File('${root.path}/$path').readAsStringSync();
+      expect(source, contains('AppKernel.offlineSemesterTerms()'), reason: path);
+      expect(source, isNot(contains('features/school_calendar/data/')), reason: path);
+      expect(source, isNot(contains('wxcalOfflineToDomain')), reason: path);
+    }
+    final schedule = File('${root.path}/lib/cli/commands/schedule_commands.dart')
+        .readAsStringSync();
+    expect(schedule, contains('ctx.kernel.fetchSchoolCalendar('));
+    expect(schedule, isNot(contains('schoolCalendarRepository.fetchCalendar(')));
+  });
 
   test('bin/ 与 lib/kernel/ 的 import 闭包里没有 Flutter/插件依赖', () {
     final entries = <String>[

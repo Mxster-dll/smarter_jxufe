@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_session.dart';
 
@@ -11,8 +12,10 @@ Future<T> requestChaoxingData<T>(
     return await read();
   } on ChaoxingSessionExpiredException {
     throw CliException(CliErrorCode.auth, '学习通会话已失效，请重新登录。');
-  } on ChaoxingChallengedException {
-    throw CliException(CliErrorCode.network, '学习通暂时限制访问，请等待冷却后再试。');
+  } on ChaoxingCasSessionException catch (error) {
+    throw classifyCliError(error);
+  } on ChaoxingChallengedException catch (error) {
+    throw classifyCliError(error);
   } on ChaoxingPageException {
     throw CliException(CliErrorCode.unavailable, '学习通没有返回可用的$subject数据。');
   } on ChaoxingSessionException {

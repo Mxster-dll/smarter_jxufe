@@ -40,18 +40,6 @@ class SettingsHomeWidgetCard extends StatefulWidget {
 
 class SettingsHomeWidgetCardState extends State<SettingsHomeWidgetCard>
     with WidgetsBindingObserver {
-  /// 与原生 `WidgetSize.tag` 一一对应（宽 × 高，单位 = 桌面格子）。
-  static const _sizes = <String>[
-    '2x1',
-    '3x1',
-    '4x1',
-    '5x1',
-    '2x2',
-    '3x2',
-    '4x2',
-    '5x2',
-  ];
-
   /// 「已在桌面」的绿（与其他模块的达标绿一致）—— 现在随主题解析，
   /// 用 `AppColors.success(context)`（深色下自动提亮），不再是固定 const。
 
@@ -184,7 +172,7 @@ class SettingsHomeWidgetCardState extends State<SettingsHomeWidgetCard>
               Wrap(
                 spacing: 8,
                 runSpacing: 6,
-                children: [for (final size in _sizes) _chip(metric, size)],
+                children: [for (final size in homeWidgetSizes) _chip(metric, size)],
               ),
             ],
             const SizedBox(height: 10),

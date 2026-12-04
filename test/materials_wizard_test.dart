@@ -117,6 +117,32 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('删除材料的确认框区分独占和共享附件，取消不修改记录', (tester) async {
+    store.items.addAll(const [
+      ZcMaterial(
+        id: 'target',
+        typeId: ZcTypeId.foreign,
+        name: '示例证书',
+        files: ['own.pdf', 'shared.pdf'],
+      ),
+      ZcMaterial(id: 'other', typeId: ZcTypeId.foreign, files: ['shared.pdf']),
+    ]);
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    await tapVisible(tester, find.text('示例证书'));
+    await tapVisible(tester, find.text('删除'));
+
+    final dialog = find.widgetWithText(AlertDialog, '删除材料');
+    expect(dialog, findsOneWidget);
+    expect(find.textContaining('1 个本地附件将尝试一并删除'), findsOneWidget);
+    expect(find.textContaining('仍由其他材料引用的 1 个附件会保留'), findsOneWidget);
+    await tester.tap(find.descendant(of: dialog, matching: find.text('取消')));
+    await tester.pumpAndSettle();
+
+    expect(dialog, findsNothing);
+    expect(store.items.map((m) => m.id), ['target', 'other']);
+  });
+
   testWidgets('竞赛：名称与类别是固定项、无组织单位、级别与奖项是按钮', (tester) async {
     tester.view.physicalSize = const Size(1100, 2400);
     tester.view.devicePixelRatio = 1;

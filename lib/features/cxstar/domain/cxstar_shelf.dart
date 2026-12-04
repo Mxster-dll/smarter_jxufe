@@ -63,6 +63,14 @@ const Map<String, String> cxstarCategoryGroupLabels = {
   'college': '院系',
 };
 
+const cxstarDefaultShelfGroupKey = 'clc';
+
+/// 检索总是查全库；没有分类时也使用全库路径。
+String cxstarShelfCategoryId(String? selectedId, {String keyword = ''}) =>
+    keyword.isNotEmpty || selectedId == null || selectedId.isEmpty
+    ? '0'
+    : selectedId;
+
 /// 一套分类体系（如「中图法」的 22 个根节点）。
 class CxstarCategoryGroup {
   final String key;
@@ -76,6 +84,8 @@ class CxstarCategoryGroup {
   });
 
   bool get isEmpty => roots.isEmpty;
+
+  CxstarCategoryNode? get firstRoot => roots.isEmpty ? null : roots.first;
 
   factory CxstarCategoryGroup.fromJson(String key, List<dynamic> raw) {
     return CxstarCategoryGroup(
@@ -111,6 +121,10 @@ class CxstarShelfCategories {
     }
     return null;
   }
+
+  /// 选中指定分类体系；不可用时按平台顺序选择第一组。
+  CxstarCategoryGroup? preferredGroup([String key = cxstarDefaultShelfGroupKey]) =>
+      groupOf(key) ?? (groups.isEmpty ? null : groups.first);
 
   factory CxstarShelfCategories.fromJson(Map<String, dynamic> json) {
     return CxstarShelfCategories(
@@ -153,6 +167,9 @@ class CxstarBook {
 
   bool get hasCover => cover.isNotEmpty;
 
+  /// 书架书卡只有一行副标题，优先使用作者。
+  String get displaySubtitle => author.isEmpty ? publishDate : author;
+
   /// 副标题行：「作者 · 出版年 · 出版社」中可用部分。
   String get subtitle {
     final parts = [
@@ -176,6 +193,20 @@ class CxstarBook {
   );
 }
 
+/// 首批结果为空时，区分浏览分类与全库检索。
+enum CxstarShelfEmptyReason {
+  noBooksInCategory('no_books_in_category', '该分类下暂无图书。'),
+  noSearchMatches('no_search_matches', '没有匹配的图书，换个关键词试试。');
+
+  const CxstarShelfEmptyReason(this.code, this.text);
+
+  final String code;
+  final String text;
+
+  static CxstarShelfEmptyReason forKeyword(String keyword) =>
+      keyword.isEmpty ? noBooksInCategory : noSearchMatches;
+}
+
 /// 一页书单。
 class CxstarBookPage {
   final List<CxstarBook> books;
@@ -190,8 +221,14 @@ class CxstarBookPage {
     required this.size,
   });
 
-  /// 是否还有下一页（按「已请求条数 < 总数」判定）。
-  bool get hasMore => page * size < total;
+  /// 空页即结束，避免服务端总数未更新时继续翻页。
+  bool get hasMore => books.isNotEmpty && page * size < total;
+
+  /// 后续空页只结束分页，不代表整份结果为空。
+  CxstarShelfEmptyReason? emptyReason({required String keyword}) =>
+      page == 1 && books.isEmpty
+          ? CxstarShelfEmptyReason.forKeyword(keyword)
+          : null;
 
   static const CxstarBookPage empty = CxstarBookPage(
     books: [],

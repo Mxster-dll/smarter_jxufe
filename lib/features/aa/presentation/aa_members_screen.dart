@@ -6,7 +6,7 @@
 ///
 /// 三个入口（用户 2026-09-19 三轮原话「我们只要添加自己、添加室友、其他范围的同学
 /// 不允许批量添加」）：**添加成员**（手打名字）/ **添加我自己**（账号显示名 + 学籍，
-/// [aaSelfInfoProvider]）/ **添加全部舍友**（数据中心名单 + 我自己，四轮原话
+/// 由内核读取）/ **添加全部舍友**（数据中心名单 + 我自己，四轮原话
 /// 「点击添加全部舍友时应该一起把自己添加了」→ [aaImportRoommates]）。
 /// 同班 / 同专业 / 同学院 / 同年级**一律不给批量入口** —— 想看名单去数据中心的
 /// 「校内关系」卡，那边只看不落库。
@@ -25,6 +25,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/aa/data/aa_providers.dart';
+import 'package:smarter_jxufe/features/aa/domain/aa_deletion.dart';
 import 'package:smarter_jxufe/features/aa/domain/aa_import.dart';
 import 'package:smarter_jxufe/features/aa/domain/aa_models.dart';
 import 'package:smarter_jxufe/features/aa/domain/aa_settlement.dart';
@@ -200,7 +201,7 @@ class _AaMembersScreenState extends ConsumerState<AaMembersScreen> {
 
   /// 一键把自己加进名单（用户 2026-09-19 三轮：「允许添加自己」）。
   ///
-  /// 姓名 / 学号 / 班级取 [aaSelfInfoProvider]（账号显示名 + 学籍缓存，只读本地 Hive）；
+  /// 姓名 / 学号 / 班级由内核读取（账号显示名 + 学籍缓存，只读本地 Hive）；
   /// 姓名取不到就提示手填，**不写库、也不瞎猜一个名字** —— 账本里的名字错了比少
   /// 一个人更麻烦。已经在名单里（同名）→ 只提示、不重复加。
   ///
@@ -306,17 +307,18 @@ class _AaMembersScreenState extends ConsumerState<AaMembersScreen> {
     AaData data,
     AaMember m,
   ) async {
-    final paid = [for (final e in data.expenses) if (e.payerId == m.id) e];
-    if (paid.isNotEmpty) {
+    final plan = AaMemberDeletion.preview(
+      member: m,
+      members: data.members,
+      expenses: data.expenses,
+    );
+    if (!plan.canDelete) {
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
           icon: const Icon(Icons.error_outline),
-          title: const Text('无法删除'),
-          content: Text(
-            '「${m.name}」垫付了 ${paid.length} 笔开销，'
-            '删掉这笔钱就没人认账了。请先改掉这些开销的付款人。',
-          ),
+          title: Text(plan.title),
+          content: Text(plan.message),
           actions: [
             TextButton(
               key: const Key('aaCannotDeleteOk'),
@@ -329,22 +331,13 @@ class _AaMembersScreenState extends ConsumerState<AaMembersScreen> {
       return;
     }
 
-    final joined = [
-      for (final e in data.expenses)
-        if (e.participantIds.contains(m.id)) e,
-    ];
     if (!context.mounted) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.delete_outline),
-        title: Text('删除「${m.name}」？'),
-        content: Text(
-          joined.isEmpty
-              ? 'TA 还没有参与任何开销。'
-              : 'TA 分摊过的 ${joined.length} 笔开销会把 TA 移出，'
-                    '这些钱由其余参与人重新平分。',
-        ),
+        title: Text(plan.title),
+        content: Text(plan.message),
         actions: [
           TextButton(
             key: const Key('aaDeleteCancel'),

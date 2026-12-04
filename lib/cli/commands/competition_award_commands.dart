@@ -32,6 +32,7 @@ class CompetitionAwardCommand extends CliCommand {
       'sjxufe competition-award '
       '[--range current-term|current-year|recent-year|all | --from YYYY-MM-DD --to YYYY-MM-DD] '
       '[--team-total] [--account ID] [--cached]\n'
+      'sjxufe competition-award ranges [--cached]\n'
       'sjxufe competition-award catalog [KEYWORD] [--cached]\n'
       'sjxufe competition-award material <exclude|restore> MATERIAL_ID [--account ID]\n'
       'sjxufe competition-award coefficient set NAME FACTOR [--account ID]\n'
@@ -80,15 +81,11 @@ class CompetitionAwardCommand extends CliCommand {
       if (options.has('from') || options.has('to')) {
         throw CliUsageException('--range 不能与 --from 或 --to 同时使用。');
       }
-      final preset = switch (options.opt('range')) {
-        'current-term' => AwardRangePreset.currentTerm,
-        'current-year' => AwardRangePreset.currentYear,
-        'recent-year' => AwardRangePreset.recentYear,
-        'all' => AwardRangePreset.all,
-        _ => throw CliUsageException(
-          '--range 必须是 current-term、current-year、recent-year 或 all。',
-        ),
-      };
+      final preset = AwardRangePreset.values
+          .where((value) => value.id == options.opt('range')).firstOrNull;
+      if (preset == null) {
+        throw CliUsageException('--range 必须是 current-term、current-year、recent-year 或 all。');
+      }
       return awardRangeOfPreset(
         preset,
         now: now,
@@ -114,6 +111,7 @@ class CompetitionAwardCommand extends CliCommand {
 
   @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
+    if (ctx.options.rest.firstOrNull == 'ranges') return _ranges(ctx);
     if (ctx.options.rest.firstOrNull == 'catalog') return _catalog(ctx);
     final edit = MaterialAwardEdit.matches(ctx.options)
         ? MaterialAwardEdit.parse(ctx.options, usage)
@@ -192,6 +190,32 @@ class CompetitionAwardCommand extends CliCommand {
       range: range,
     );
     return CliCommandResult(data, meta: const {'source': 'local-assets'});
+  }
+
+  CliCommandResult _ranges(CliRunContext ctx) {
+    const allowed = {
+      'data-dir', 'assets-dir', 'timeout', 'json', 'human', 'verbose',
+      'cached', 'no-refresh',
+    };
+    if (ctx.options.rest.length != 1 ||
+        ctx.options.flags.keys.any((key) => !allowed.contains(key))) {
+      throw CliUsageException('ranges 只列出日期预设，不接受账号或筛选条件。', hint: usage);
+    }
+    final terms = AppKernel.offlineSemesterTerms();
+    final ranges = {
+      for (final preset in AwardRangePreset.values)
+        preset: awardRangeOfPreset(preset, now: ctx.now, terms: terms),
+    };
+    return CliCommandResult({
+      'ranges': [for (final entry in ranges.entries) {
+        'id': entry.key.id,
+        'label': entry.key.label,
+        'range': _dateRangeJson(entry.value),
+      }],
+    }, meta: const {'source': 'offline-calendar', 'account': null}, human: [
+      for (final entry in ranges.entries)
+        '${entry.key.label} (${entry.key.id})：${entry.value?.label ?? '不筛日期'}',
+    ].join('\n'));
   }
 
   Future<CliCommandResult> _catalog(CliRunContext ctx) async {
@@ -275,6 +299,10 @@ DateTime? _parseDate(String value) {
   return date;
 }
 
+Map<String, String>? _dateRangeJson(AwardDateRange? range) => range == null
+    ? null
+    : {'from': fmtAwardDate(range.start), 'to': fmtAwardDate(range.end)};
+
 Map<String, Object?> _reportJson(
   CompetitionAwardReport report, {
   required RuleDoc? standardDoc,
@@ -294,9 +322,7 @@ Map<String, Object?> _reportJson(
     'ready': report.calculationReady,
     'calculationReady': report.calculationReady,
     'catalogAvailable': report.catalogAvailable,
-    'range': range == null
-        ? null
-        : {'from': fmtAwardDate(range.start), 'to': fmtAwardDate(range.end)},
+    'range': _dateRangeJson(range),
     'divideTeamSize': report.outcome.divideTeamSize,
     'total': report.outcome.total,
     'teamTotal': report.outcome.teamTotalSum,

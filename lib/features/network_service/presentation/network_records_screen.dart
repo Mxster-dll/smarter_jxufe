@@ -33,7 +33,7 @@ class _NetworkRecordsScreenState extends ConsumerState<NetworkRecordsScreen>
   );
 
   /// 历史账单页选中的年份（服务端按年查询，默认今年）。
-  late int _year = DateTime.now().year;
+  late int _year = NetworkMonthBills.availableYears(DateTime.now()).first;
 
   /// 上网记录页的查询窗口（服务端**必须**带日期范围，默认近一年）。
   late NetworkUsageQuery _usageRange = NetworkUsageQuery.recentYear(
@@ -101,23 +101,10 @@ class _NetworkRecordsScreenState extends ConsumerState<NetworkRecordsScreen>
                 return networkEmptyCard(
                   context,
                   icon: Icons.history_toggle_off_outlined,
-                  text:
-                      '该时间范围内没有上网记录。\n'
-                      '（服务端要求必须指定日期范围，默认近一年）',
+                  text: networkUsageEmptyText,
                 );
               }
-              final totalMinutes = records.fold<int>(
-                0,
-                (sum, r) => sum + r.minutes,
-              );
-              final totalFlow = records.fold<double>(
-                0,
-                (sum, r) => sum + r.flowMb,
-              );
-              final totalCost = records.fold<double>(
-                0,
-                (sum, r) => sum + r.costMoney,
-              );
+              final totals = NetworkUsageTotals.fromRecords(records);
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -128,25 +115,25 @@ class _NetworkRecordsScreenState extends ConsumerState<NetworkRecordsScreen>
                         networkMetric(
                           context,
                           label: '记录数',
-                          value: '${records.length}',
+                          value: '${totals.count}',
                         ),
                         const SizedBox(width: 20),
                         networkMetric(
                           context,
                           label: '总时长',
-                          value: networkFormatMinutes(totalMinutes),
+                          value: networkFormatMinutes(totals.minutes),
                         ),
                         const SizedBox(width: 20),
                         networkMetric(
                           context,
                           label: '总流量',
-                          value: networkFormatFlow(totalFlow),
+                          value: networkFormatFlow(totals.flowMb),
                         ),
                         const Spacer(),
                         networkMetric(
                           context,
                           label: '计费合计',
-                          value: totalCost.toStringAsFixed(2),
+                          value: totals.costMoney.toStringAsFixed(2),
                           unit: '元',
                           color: networkAccent(context),
                         ),
@@ -245,8 +232,7 @@ class _NetworkRecordsScreenState extends ConsumerState<NetworkRecordsScreen>
 
   Widget _billsTab() {
     final async = ref.watch(networkMonthBillsProvider(_year));
-    final currentYear = DateTime.now().year;
-    final years = [for (var i = 0; i < 4; i++) currentYear - i];
+    final years = NetworkMonthBills.availableYears(DateTime.now());
     return RefreshIndicator(
       onRefresh: () async {
         ref.invalidate(networkMonthBillsProvider);
@@ -300,11 +286,11 @@ class _NetworkRecordsScreenState extends ConsumerState<NetworkRecordsScreen>
               onRetry: () => ref.invalidate(networkMonthBillsProvider),
             ),
             data: (bills) {
-              if (bills.items.isEmpty) {
+              if (bills.emptyText case final text?) {
                 return networkEmptyCard(
                   context,
                   icon: Icons.receipt_long_outlined,
-                  text: '$_year 年没有出账记录。',
+                  text: text,
                 );
               }
               return Column(
@@ -370,7 +356,7 @@ class _NetworkRecordsScreenState extends ConsumerState<NetworkRecordsScreen>
                                 '${networkFormatDate(bills.items[i].startAt)} ~ '
                                 '${networkFormatDate(bills.items[i].endDay)}',
                             subtitle:
-                                '${_planLabel(bills.items[i].planName)}'
+                                '${bills.items[i].planName}'
                                 '${bills.items[i].minutes > 0 || bills.items[i].flowMb > 0 ? '\n用量 ${networkFormatMinutes(bills.items[i].minutes)} · ${networkFormatFlow(bills.items[i].flowMb)}' : ''}'
                                 '${bills.items[i].billedAt != null ? '\n出账 ${networkFormatDate(bills.items[i].billedAt)}' : ''}',
                             trailing:
@@ -387,12 +373,6 @@ class _NetworkRecordsScreenState extends ConsumerState<NetworkRecordsScreen>
         ],
       ),
     );
-  }
-
-  /// 套餐名在账单里形如 `GPON学生12.5/月|fid=scholar_deny|` → 取 `|` 前一段。
-  String _planLabel(String raw) {
-    final index = raw.indexOf('|');
-    return index > 0 ? raw.substring(0, index) : raw;
   }
 
   // ---------- 充值明细 ----------
@@ -425,10 +405,7 @@ class _NetworkRecordsScreenState extends ConsumerState<NetworkRecordsScreen>
                       '（自助服务系统的交费明细；通过小程序充值后这里会出现记录）',
                 );
               }
-              final total = payments.fold<double>(
-                0,
-                (sum, p) => sum + p.amount,
-              );
+              final total = NetworkPayment.totalAmount(payments);
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [

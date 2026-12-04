@@ -307,6 +307,10 @@ class TsgxsApiRemoteDataSource {
     return parseTsgxsGrades(html);
   }
 
+  Future<bool> hasCurrentGrade(String cookie) async => tsgxsHasCurrentGrade(
+    await _getHtml('/Web/Center/MyGrades', cookie: cookie),
+  );
+
   /// 排行榜。
   Future<TsgxsRanking> fetchRanking(String cookie) async {
     final html = await _getHtml('/Web/Center/Top', cookie: cookie);

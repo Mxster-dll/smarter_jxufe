@@ -6,11 +6,16 @@ import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
 import 'package:smarter_jxufe/cli/commands/library_edu_exam_cli.dart';
+import 'package:smarter_jxufe/cli/commands/read_credit_commands.dart';
 import 'package:smarter_jxufe/features/library_edu/data/anti_corruption/tsgxs_exam_parser.dart';
 import 'package:smarter_jxufe/features/library_edu/data/tsgxs_api_remote_datasource.dart';
 import 'package:smarter_jxufe/features/library_edu/data/tsgxs_auth_remote_datasource.dart';
 import 'package:smarter_jxufe/features/library_edu/data/tsgxs_repository.dart';
+import 'package:smarter_jxufe/features/library_edu/domain/tsgxs_exam.dart';
 import 'package:smarter_jxufe/features/library_edu/domain/tsgxs_models.dart';
+import 'package:smarter_jxufe/features/read_credit/data/datasources/read_credit_api_remote_datasource.dart';
+import 'package:smarter_jxufe/features/read_credit/domain/read_credit_models.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// Library education views and explicit learning / exam operations.
 class LibraryEduCommand extends CliCommand {
@@ -24,7 +29,8 @@ class LibraryEduCommand extends CliCommand {
   String get usage =>
       'sjxufe library-edu [summary|grades|chapters|ranking|profile|bank|content NODE_ID --force|clue-sweep CHAPTER_ID --force|exam-pass CHAPTER_ID --force|exam-pass-all --force|exam-(status|start|probe|finish|forget) CHAPTER_ID --force|exam-question CHAPTER_ID [--question ID]|exam-answer CHAPTER_ID --question ID --answer VALUE [--prop KEY] --force] [--account ID] [--show-sensitive]\n'
       '  summary   独立读取本次成绩与章节进度；单项失败时保留另一项。\n'
-      '  sjxufe library-edu chapter CHAPTER_ID [--account ID]   只读指定章节地图及本机线索进度。\n'
+      '  sjxufe library-edu screen [--account ID]   分区读取首页学分卡、成绩、章节进度与批量入口状态。\n'
+      '  sjxufe library-edu chapter CHAPTER_ID [--account ID]   只读指定章节地图、本机线索进度和入口状态。\n'
       '  sjxufe library-edu relogin --force [--account ID]   重新建立指定账号的入馆教育会话。\n'
       '  sjxufe library-edu image IMAGE_SOURCE --output PATH   导出公开图片，无需登录，不重新记录阅读。\n'
       '  exam-question --question ID   查看有可用道具的前一题。\n'
@@ -47,7 +53,7 @@ class LibraryEduCommand extends CliCommand {
     }
     const exam = {'exam-status', 'exam-start', 'exam-question', 'exam-answer', 'exam-probe', 'exam-finish', 'exam-forget'};
     const valid = {
-      'summary', 'grades', 'chapters', 'chapter', 'ranking', 'profile', 'bank', 'content', 'clue-sweep',
+      'summary', 'screen', 'grades', 'chapters', 'chapter', 'ranking', 'profile', 'bank', 'content', 'clue-sweep',
       'exam-pass', 'exam-pass-all', 'relogin', ...exam,
     };
     final takesId = const {'chapter', 'content', 'clue-sweep', 'exam-pass'}.contains(view) ||
@@ -92,6 +98,8 @@ class LibraryEduCommand extends CliCommand {
     }
 
     switch (view) {
+      case 'screen':
+        return _screen(ctx, repo, account);
       case 'grades':
         return CliCommandResult(
           _grades(await repo.fetchGrades(account)),
@@ -116,10 +124,11 @@ class LibraryEduCommand extends CliCommand {
           themeId: home.themeId ?? tsgxsDefaultThemeId,
         );
         final visited = (await ctx.kernel.tsgxsVisitedStore(account: account)).load();
-        return CliCommandResult({
-          ..._chapter(chapter, index, visited),
-          'previousChapterId': index == 0 ? null : home.chapterIds[index - 1],
-        }, meta: const {'source': 'network', 'view': 'chapter'});
+        final answerMode = await ctx.kernel.libraryEducationAnswerMode();
+        return CliCommandResult(
+          _chapter(chapter, index, visited, home.chapterIds, answerMode),
+          meta: const {'source': 'network', 'view': 'chapter'},
+        );
       case 'ranking':
         final ranking = await repo.fetchRanking(account);
         return CliCommandResult({
@@ -340,10 +349,80 @@ class LibraryEduCommand extends CliCommand {
     }, meta: const {'source': 'network', 'view': 'summary'});
   }
 
+  Future<CliCommandResult> _screen(
+    CliRunContext ctx,
+    TsgxsRepository repo,
+    String account,
+  ) async {
+    final answerMode = await ctx.kernel.libraryEducationAnswerMode();
+    var chapterCount = 0;
+    // Keep same-account platform requests sequential: the session may renew.
+    final chapters = await _screenPanel(ctx, '章节进度', () async {
+      final (count, data) = await _chapterProgress(ctx, repo, account, answerMode);
+      chapterCount = count;
+      return (status: 'ok', data: data);
+    });
+    final grades = await _screenPanel(ctx, '入馆教育成绩', () async {
+      final rows = await repo.fetchGrades(account);
+      return (status: rows.isEmpty ? 'empty' : 'ok', data: _grades(rows));
+    });
+    final credit = await _screenPanel(ctx, '入馆教育学分', () async {
+      final progress = await ctx.kernel.readCreditProgress(account: account);
+      final part = progress.partOf(ReadCreditKind.libraryEdu);
+      return part == null
+          ? (status: 'empty', data: null)
+          : (status: 'ok', data: readCreditPartJson(part));
+    });
+    return CliCommandResult({
+      'readCredit': credit,
+      'grades': grades,
+      'chapters': chapters,
+      'batchPass': {
+        'visible': answerMode.showsBatchPass,
+        'enabled': answerMode.canStartBatchPass(chapterCount),
+      },
+    }, meta: const {'source': 'network', 'view': 'screen'});
+  }
+
+  Future<Map<String, Object?>> _screenPanel(
+    CliRunContext ctx,
+    String label,
+    Future<({String status, Map<String, Object?>? data})> Function() load,
+  ) async {
+    ctx.ensureActive();
+    try {
+      final panel = await load();
+      return {'status': panel.status, 'data': panel.data};
+    } on Exception catch (error) {
+      final code = switch (error) {
+        TsgxsSessionExpiredException() || KernelAuthError() => CliErrorCode.auth,
+        TsgxsAccessDeniedException() || KernelDataUnavailableError() => CliErrorCode.unavailable,
+        ReadCreditApiException() || TsgxsApiException() || DioException() => CliErrorCode.network,
+        CliException(:final code) => code,
+        _ => CliErrorCode.internal,
+      };
+      if (code == CliErrorCode.cancelled) rethrow;
+      return {
+        'status': code == CliErrorCode.unavailable ? 'unavailable' : 'error',
+        'error': {'code': code.wire, 'message': '未能读取$label。'},
+      };
+    }
+  }
+
   Future<Map<String, Object?>> _chapters(
     CliRunContext ctx,
     TsgxsRepository repo,
     String account,
+  ) async {
+    final answerMode = await ctx.kernel.libraryEducationAnswerMode();
+    return (await _chapterProgress(ctx, repo, account, answerMode)).$2;
+  }
+
+  Future<(int, Map<String, Object?>)> _chapterProgress(
+    CliRunContext ctx,
+    TsgxsRepository repo,
+    String account,
+    TsgxsAnswerMode answerMode,
   ) async {
     final home = await repo.fetchHome(account);
     final themeId = home.themeId ?? tsgxsDefaultThemeId;
@@ -360,7 +439,7 @@ class LibraryEduCommand extends CliCommand {
       (count, chapter) => count + chapter.nodes.where((node) => visited.contains(node.id)).length,
     );
     final nodeCount = chapters.fold<int>(0, (count, chapter) => count + chapter.nodes.length);
-    return {
+    return (chapters.length, {
       'localProgress': {
         'visitedNodeCount': visitedCount,
         'nodeCount': nodeCount,
@@ -368,21 +447,37 @@ class LibraryEduCommand extends CliCommand {
       },
       'chapters': [
         for (var i = 0; i < chapters.length; i++)
-          _chapter(chapters[i], i, visited),
+          _chapter(chapters[i], i, visited, home.chapterIds, answerMode),
       ],
-    };
+    });
   }
 
-  Map<String, Object?> _chapter(TsgxsChapter chapter, int index, Set<String> visited) => {
-    'id': chapter.id,
-    'title': chapter.displayTitle(index),
-    'locked': chapter.locked,
-    'visitedAll': chapter.isVisitAll,
-    'examinations': chapter.examinations,
-    'canStartExam': chapter.canStartExam,
-    'visitedNodeCount': chapter.nodes.where((node) => visited.contains(node.id)).length,
-    'nodes': [for (final node in chapter.nodes) _node(node, visited)],
-  };
+  Map<String, Object?> _chapter(
+    TsgxsChapter chapter,
+    int index,
+    Set<String> visited,
+    List<String> chapterIds,
+    TsgxsAnswerMode answerMode,
+  ) {
+    final entries = TsgxsChapterEntryPoints(chapter, answerMode);
+    return {
+      'id': chapter.id,
+      'title': chapter.displayTitle(index),
+      'statusLabel': chapter.statusLabel,
+      'previousChapterId': index == 0 ? null : chapterIds[index - 1],
+      'locked': chapter.locked,
+      'visitedAll': chapter.isVisitAll,
+      'examinations': chapter.examinations,
+      'canStartExam': chapter.canStartExam,
+      'entryPoints': {
+        'showClues': entries.showClues,
+        'showPassChapter': entries.showPassChapter,
+        'canOpenExamIfNotPassed': entries.canOpenExam(passed: false),
+      },
+      'visitedNodeCount': chapter.nodes.where((node) => visited.contains(node.id)).length,
+      'nodes': [for (final node in chapter.nodes) _node(node, visited)],
+    };
+  }
 
   Map<String, Object?> _node(TsgxsNode node, Set<String> visited) {
     final image = node.imageUri;

@@ -80,14 +80,18 @@ class _CompetitionDetailScreenState
   }
 
   Future<void> _openAttachment(String url) async {
-    final uri = Uri.tryParse(url);
-    if (uri == null) return;
-    try {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (error) {
-      if (!mounted) return;
-      showCompetitionMessage(context, '打开附件失败：$error');
+    final uri = competitionCertificateUri(url);
+    if (uri == null) {
+      showCompetitionMessage(context, '该地址不是可打开的竞赛证书链接。');
+      return;
     }
+    try {
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {
+      // Do not include the certificate URL in the error message.
+    }
+    if (!mounted) return;
+    showCompetitionMessage(context, '打开附件失败，请检查系统浏览器设置。');
   }
 
   @override

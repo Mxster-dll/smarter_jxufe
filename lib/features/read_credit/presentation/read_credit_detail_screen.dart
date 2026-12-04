@@ -36,12 +36,12 @@ class ReadCreditDetailScreen extends ConsumerWidget {
           onRetry: () => ref.invalidate(readCreditDetailProvider(kind)),
         ),
         data: (detail) {
-          if (detail.isEmpty) {
+          if (detail.emptyState case final empty?) {
             return _message(
               context,
               icon: Icons.inbox_outlined,
-              title: '平台暂无明细记录',
-              body: '该账号在「${kind.label}」下还没有可展示的明细。',
+              title: empty.title,
+              body: empty.message,
               onRetry: () => ref.invalidate(readCreditDetailProvider(kind)),
             );
           }

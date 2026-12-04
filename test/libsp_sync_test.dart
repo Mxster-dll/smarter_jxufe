@@ -262,8 +262,8 @@ void main() {
       remote.failAfterAdds = limit;
       final outcome = await service.upload(account: 'a', nowMs: 2000);
       expect(outcome.ok, isTrue, reason: '第一份写成功就算成功');
-      expect(outcome.up!.error, isNotNull);
-      expect(outcome.up!.error, contains('只剩一份'));
+      expect(outcome.up!.redundancyWarning, contains('只剩一份'));
+      expect(outcome.summary, contains(outcome.up!.redundancyWarning!));
     });
 
     test('服务端静默截断 → 读回校验失败，归类 verifyFailed 且不删旧版', () async {
@@ -357,13 +357,15 @@ void main() {
 
     test('有删不掉的 → clean=false（不谎报成功）', () async {
       await service.upload(account: 'a', nowMs: 1000);
+      final before = remote.ourWordCount;
       final one = remote.all.firstWhere(
         (w) => decodeLibspWord(w.subName) != null,
       );
       remote.refuseDelete.add(one.subId);
       final result = await service.clearCloud();
       expect(result.clean, isFalse);
-      expect(result.remaining, greaterThan(0));
+      expect(result.deleted, before - 1);
+      expect(result.remaining, 1);
     });
   });
 

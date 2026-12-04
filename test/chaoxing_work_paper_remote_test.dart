@@ -11,6 +11,9 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 
 class _Adapter implements HttpClientAdapter {
+  _Adapter({this.gateOpen = true});
+
+  final bool gateOpen;
   final requests = <RequestOptions>[];
 
   @override
@@ -21,8 +24,9 @@ class _Adapter implements HttpClientAdapter {
   ) async {
     requests.add(options);
     final body = switch (options.uri.path) {
-      ChaoxingEndpoints.moocWorkGatePath =>
-        '{"status":0,"standardEnc":"dddddddddddddddddddddddddddddddd"}',
+      ChaoxingEndpoints.moocWorkGatePath => gateOpen
+          ? '{"status":0,"standardEnc":"dddddddddddddddddddddddddddddddd"}'
+          : '{"status":1,"finishStandard":75}',
       ChaoxingEndpoints.moocCourseMiddlePath =>
         '<a data="/work/getAllWork?classId=class-1&courseId=course-1&enc=11111111111111111111111111111111&openc=22222222222222222222222222222222&cpi=cpi-1"></a>',
       ChaoxingEndpoints.moocWorkListPath => '''
@@ -54,6 +58,21 @@ class _Adapter implements HttpClientAdapter {
 }
 
 void main() {
+  const course = ChaoxingCourse(
+    courseId: 'course-1',
+    classId: 'class-1',
+    cpi: 'cpi-1',
+    name: '合成课程',
+  );
+  const work = ChaoxingWork(
+    workId: 'work-1',
+    title: '合成作业',
+    courseId: 'course-1',
+    courseName: '合成课程',
+    answerId: '0',
+    redit: '0',
+  );
+
   test('冷启动作业详情先从作业列表模板取得做题页签名', () async {
     final adapter = _Adapter();
     final dio = Dio()..httpClientAdapter = adapter;
@@ -61,20 +80,6 @@ void main() {
       ChaoxingHttpClient(dio, minRequestInterval: Duration.zero),
     );
     final session = ChaoxingSession(jar: SessionCookieJar());
-    const course = ChaoxingCourse(
-      courseId: 'course-1',
-      classId: 'class-1',
-      cpi: 'cpi-1',
-      name: '合成课程',
-    );
-    const work = ChaoxingWork(
-      workId: 'work-1',
-      title: '合成作业',
-      courseId: 'course-1',
-      courseName: '合成课程',
-      answerId: '0',
-      redit: '0',
-    );
 
     final paper = await source.workPaper(session, course: course, work: work);
 
@@ -94,5 +99,23 @@ void main() {
       ChaoxingEndpoints.moocWorkListPath,
       ChaoxingEndpoints.moocWorkPaperPath,
     ]);
+  });
+
+  test('题页未获放行时止于门控请求，不读取题目或题页附件', () async {
+    final adapter = _Adapter(gateOpen: false);
+    final dio = Dio()..httpClientAdapter = adapter;
+    final source = ChaoxingMoocRemoteDataSource(
+      ChaoxingHttpClient(dio, minRequestInterval: Duration.zero),
+    );
+    final session = ChaoxingSession(jar: SessionCookieJar());
+
+    final paper = await source.workPaper(session, course: course, work: work);
+
+    expect(paper.gate.open, isFalse);
+    expect(paper.gate.finishStandard, 75);
+    expect(paper.questions, isEmpty);
+    expect(paper.attachments, isEmpty);
+    expect(paper.attachmentFiles, isEmpty);
+    expect(adapter.requests.single.uri.path, ChaoxingEndpoints.moocWorkGatePath);
   });
 }

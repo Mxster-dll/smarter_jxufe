@@ -3,8 +3,8 @@ library;
 
 import 'dart:convert';
 
+import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/ehall_browser_cli.dart';
-import 'package:smarter_jxufe/features/ehall/data/ehall_browser_session.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 Future<int> runEhallBrowserCli(
@@ -41,41 +41,56 @@ Future<int> runEhallBrowserCli(
   }
 
   AppKernel? kernel;
-  EhallBrowserSession? session;
+  Future<void> Function()? closeSession;
   try {
     kernel = await AppKernel.open(dataDir: dataDir, account: account);
-    final browserSession = await kernel.openEhallBrowserSession(
+    final opened = await kernel.openEhallBrowserSession(
       account: account,
       allowActions: allowActions,
     );
-    session = browserSession;
+    final browserSession = opened.session;
+    closeSession = browserSession.close;
     out.writeln(
       jsonEncode({
         'ok': true,
         'event': 'ready',
-        'data': {'browser': 'headless', 'allowActions': allowActions},
+        'data': {
+          'browser': 'headless',
+          'allowActions': allowActions,
+          'url': opened.url,
+        },
       }),
     );
     await EhallBrowserJsonlProtocol(
-      navigate: browserSession.navigate,
-      source: browserSession.source,
-      dom: browserSession.dom,
-      screenshot: browserSession.screenshot,
-      back: browserSession.back,
-      forward: browserSession.forward,
-      reload: browserSession.reload,
-      evaluate: browserSession.evaluate,
-      click: browserSession.click,
-      close: browserSession.close,
+      navigate: opened.session.navigate,
+      source: opened.session.source,
+      dom: opened.session.dom,
+      portalEntries: opened.session.portalEntries,
+      snapshot: opened.session.snapshot,
+      screenshot: opened.session.screenshot,
+      back: opened.session.back,
+      forward: opened.session.forward,
+      reload: opened.session.reload,
+      evaluate: opened.session.evaluate,
+      click: opened.session.click,
+      close: opened.session.close,
       allowActions: allowActions,
     ).run(input.transform(utf8.decoder).transform(const LineSplitter()), out);
     return 0;
   } on KernelAuthError catch (error) {
+    final mapped = classifyCliError(error);
     out.writeln(
       jsonEncode({
         'ok': false,
         'op': null,
-        'error': {'code': 'auth_failed', 'message': error.message},
+        'error': {
+          'code': mapped.code.wire,
+          'message': mapped.message,
+          if (mapped.details != null) ...{
+            'hint': mapped.hint,
+            'details': mapped.details,
+          },
+        },
       }),
     );
     return 3;
@@ -104,7 +119,7 @@ Future<int> runEhallBrowserCli(
     return 6;
   } finally {
     try {
-      await session?.close();
+      await closeSession?.call();
     } catch (_) {
       // Preserve kernel shutdown even if the browser driver failed to close.
     } finally {

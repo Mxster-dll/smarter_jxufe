@@ -1,12 +1,22 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart' show rootBundle;
 
 import 'package:smarter_jxufe/features/campus_address/data/campus_map_repository.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/campus_map_geometry.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
+
+final campusMapAssetReaderProvider = Provider<Future<String> Function(String)>(
+  (ref) => rootBundle.loadString,
+);
 
 /// 取数入口（无状态，可安全重建）。
 final campusMapRepositoryProvider = Provider<CampusMapRepository>(
-  (ref) => const CampusMapRepository(),
+  (ref) => CampusMapRepository(
+    assets: AppKernel.instance.campusMapAssets(
+      readText: ref.watch(campusMapAssetReaderProvider),
+    ),
+  ),
 );
 
 /// 单个校区的矢量底图（**随包 asset，不发网络**）。

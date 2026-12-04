@@ -188,19 +188,19 @@ class GetGraduationCreditsTool extends AiTool {
     final GraduationCreditReport report;
     try {
       report = await ctx.ref.read(graduationCreditReportProvider.future);
-    } catch (e) {
-      return AiToolResult.fail(
-        '毕业学分读取失败：$e（这一项要教务会话，可以先打开一次「毕业学分」页面）。',
+    } catch (_) {
+      return const AiToolResult.fail(
+        '毕业学分读取失败，请检查教务会话，或稍后重试。',
       );
     }
     final progress = report.progress;
+    final requirementsFailure = report.requirementsStatus.failureMessage;
 
     if (!progress.hasElectives && !progress.compulsory.available) {
       return AiToolResult.fail(
-        report.requirementsError == null
+        requirementsFailure == null
             ? '教务没有返回毕业学分构成表。'
-            : '毕业学分要求读取失败：${report.requirementsError}'
-                  '（这一项要教务会话，可以先打开一次「毕业学分」页面）。',
+            : '毕业学分要求读取失败：$requirementsFailure',
       );
     }
 
@@ -231,7 +231,7 @@ class GetGraduationCreditsTool extends AiTool {
             for (final e in progress.electives)
               if (e.title.contains(item)) e,
           ];
-    if (item != null && wanted.isEmpty) {
+    if (item != null && progress.hasElectives && wanted.isEmpty) {
       buffer.writeln('没有分项名含「$item」的学分要求行。');
     } else {
       for (final e in wanted) {
@@ -244,10 +244,11 @@ class GetGraduationCreditsTool extends AiTool {
       }
     }
 
-    if (progress.electives.isEmpty && report.requirementsError != null) {
+    if (!progress.hasElectives) {
       buffer.writeln(
-        '（选修要求表没取到：${report.requirementsError}；'
-        '这一项要教务会话，可以先打开一次「毕业学分」页面）',
+        requirementsFailure == null
+            ? '· 选修课：教务没有返回毕业学分构成表。'
+            : '· 选修课：要求表未取到。$requirementsFailure',
       );
     }
 

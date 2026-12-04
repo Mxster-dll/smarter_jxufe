@@ -11,6 +11,8 @@
 /// `iscorrect` 恒 false),故题库只能靠逐题提交积累。
 library;
 
+import 'tsgxs_models.dart';
+
 /// 题型(服务端 tid GUID,取自 exam.js 的分支常量)。
 enum TsgxsQuestionKind {
   single('883881FA-6BC4-48C8-B5A8-DD84255F411D', '单选题'),
@@ -49,6 +51,10 @@ enum TsgxsAnswerMode {
   final String label;
   final String hint;
 
+  bool get showsBatchPass => this == backdoor;
+
+  bool canStartBatchPass(int chapterCount) => showsBatchPass && chapterCount > 0;
+
   /// 从持久化名字（[Enum.name]）解析；未知 / 空 → null。
   static TsgxsAnswerMode? fromName(String? raw) {
     if (raw == null) return null;
@@ -57,6 +63,21 @@ enum TsgxsAnswerMode {
     }
     return null;
   }
+}
+
+/// Chapter-map entry points. This does not check or start a platform exam.
+class TsgxsChapterEntryPoints {
+  const TsgxsChapterEntryPoints(this.chapter, this.mode);
+
+  final TsgxsChapter chapter;
+  final TsgxsAnswerMode mode;
+
+  bool get showClues => !chapter.locked && mode == TsgxsAnswerMode.normal;
+
+  bool get showPassChapter => !chapter.locked && mode == TsgxsAnswerMode.backdoor;
+
+  bool canOpenExam({required bool passed}) =>
+      !chapter.locked && (passed || chapter.canStartExam || showPassChapter);
 }
 
 /// 全零 GUID(服务端约定:未使用道具)。

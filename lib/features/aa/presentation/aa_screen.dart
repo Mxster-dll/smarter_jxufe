@@ -15,6 +15,7 @@ import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/aa/data/aa_providers.dart';
+import 'package:smarter_jxufe/features/aa/domain/aa_deletion.dart';
 import 'package:smarter_jxufe/features/aa/domain/aa_models.dart';
 import 'package:smarter_jxufe/features/aa/domain/aa_settlement.dart';
 import 'package:smarter_jxufe/features/aa/presentation/aa_expense_sheet.dart';
@@ -366,7 +367,7 @@ class AaScreen extends ConsumerWidget {
                 if (v == 'edit') {
                   _editExpense(context, ref, data, e);
                 } else if (v == 'delete') {
-                  _deleteExpense(context, ref, data, e);
+                  _deleteExpense(context, ref, e);
                 }
               },
               itemBuilder: (_) => const [
@@ -418,15 +419,15 @@ class AaScreen extends ConsumerWidget {
   Future<void> _deleteExpense(
     BuildContext context,
     WidgetRef ref,
-    AaData data,
     AaExpense e,
   ) async {
+    final plan = AaExpenseDeletion(e);
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.delete_outline),
-        title: Text('删除「${e.title}」？'),
-        content: Text('这一笔 ${aaMoney(e.amountCents)} 会从账里去掉，结算随之重算。'),
+        title: Text(plan.title),
+        content: Text(plan.message),
         actions: [
           TextButton(
             key: const Key('aaExpenseDeleteCancel'),

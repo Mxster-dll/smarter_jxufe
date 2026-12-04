@@ -206,14 +206,15 @@ void main() {
       final provider = source.substring(
         source.indexOf('final dashboardTodayCoursesProvider'),
       );
-      expect(provider.contains('scheduleCacheRepositoryProvider.future'), isTrue);
-      expect(provider.contains('refresh: true'), isTrue);
+      expect(provider.contains('AppKernel.instance.scheduleApplication('), isTrue);
+      expect(provider.contains('schedule.refresh(term: term)'), isTrue);
       expect(provider.contains('cached.entries'), isTrue);
       expect(
         provider.contains('scheduleRepositoryProvider'),
         isFalse,
         reason: '在线仓库一次失败就会把红字摊在首页，改走缓存仓库的降级路径',
       );
+      expect(provider.contains('onlineScheduleRepository'), isFalse);
     });
   });
 }

@@ -26,13 +26,9 @@ import 'package:smarter_jxufe/design/section_title.dart';
 import 'package:smarter_jxufe/features/fill_form/data/fill_form_providers.dart';
 import 'package:smarter_jxufe/features/fill_form/domain/docx_fields.dart';
 import 'package:smarter_jxufe/features/fill_form/domain/docx_form.dart';
-import 'package:smarter_jxufe/features/fill_form/domain/fill_form_data.dart';
+import 'package:smarter_jxufe/features/fill_form/domain/fill_form_years.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
-import 'package:smarter_jxufe/features/zongce/domain/zc_models.dart';
 import 'package:smarter_jxufe/shared/widgets/academic_year_picker.dart';
-
-/// 学年选择器的可回溯年数（与综测页同口径，见 `zcYearPickerRange`）。
-const int kFillFormYearWindow = 5;
 
 class FillFormScreen extends ConsumerStatefulWidget {
   const FillFormScreen({
@@ -54,7 +50,7 @@ class FillFormScreen extends ConsumerStatefulWidget {
 
 class _FillFormScreenState extends ConsumerState<FillFormScreen> {
   /// 测评学年**结束**年（2026 = 2025-2026 学年）。
-  late int _year = zcDefaultYear(DateTime.now());
+  late int _year = fillFormDefaultYearEnd(DateTime.now());
 
   DocxForm? _form;
   String _fileName = '';
@@ -145,7 +141,8 @@ class _FillFormScreenState extends ConsumerState<FillFormScreen> {
               if (_form!.scan.fields.isEmpty)
                 _noFieldCard(context)
               else ...[
-                for (final group in _groups()) ..._groupSection(context, group),
+                for (final group in docxFieldSections(_form!.scan.fields))
+                  ..._groupSection(context, group),
                 const SizedBox(height: 8),
                 _footer(context),
               ],
@@ -168,11 +165,7 @@ class _FillFormScreenState extends ConsumerState<FillFormScreen> {
   // -------------------------------------------------------------------------
 
   Widget _yearRow(BuildContext context) {
-    final range = zcYearPickerRange(
-      latestEnd: zcDefaultYear(DateTime.now()),
-      yearEnd: _year,
-      window: kFillFormYearWindow,
-    );
+    final range = fillFormYearPickerRange(DateTime.now(), selectedYearEnd: _year);
     return Row(
       children: [
         Expanded(
@@ -387,26 +380,7 @@ class _FillFormScreenState extends ConsumerState<FillFormScreen> {
     );
   }
 
-  /// 字段按「所在表格 / 正文」分组。
-  List<_FieldGroup> _groups() {
-    final form = _form!;
-    final byKey = <String, List<DocxField>>{};
-    for (final f in form.scan.fields) {
-      final key = f.tableIndex < 0 ? '正文' : '表 ${f.tableIndex + 1}';
-      byKey.putIfAbsent(key, () => []).add(f);
-    }
-    final keys = byKey.keys.toList()
-      ..sort((a, b) {
-        if (a == '正文') return -1;
-        if (b == '正文') return 1;
-        return a.compareTo(b);
-      });
-    return [
-      for (final k in keys) _FieldGroup(k, byKey[k]!),
-    ];
-  }
-
-  List<Widget> _groupSection(BuildContext context, _FieldGroup group) {
+  List<Widget> _groupSection(BuildContext context, DocxFieldSection group) {
     final scheme = Theme.of(context).colorScheme;
     return [
       Padding(
@@ -416,7 +390,7 @@ class _FillFormScreenState extends ConsumerState<FillFormScreen> {
             appSectionTitle(context, text: '${group.title} · ${group.fields.length}'),
             const Spacer(),
             Text(
-              '已填 ${group.fields.where((f) => _filledValue(f.id).isNotEmpty).length}',
+              '已填 ${group.filledCount(_values)}',
               style: TextStyle(fontSize: 10.5, color: scheme.outline),
             ),
           ],
@@ -691,10 +665,4 @@ class _FillFormScreenState extends ConsumerState<FillFormScreen> {
       if (mounted) setState(() => _busy = false);
     }
   }
-}
-
-class _FieldGroup {
-  final String title;
-  final List<DocxField> fields;
-  const _FieldGroup(this.title, this.fields);
 }

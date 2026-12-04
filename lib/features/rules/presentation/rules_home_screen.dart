@@ -91,15 +91,10 @@ class _RulesHomeScreenState extends ConsumerState<RulesHomeScreen> {
                 ),
               ),
               data: (catalog) {
-                final families = _q.isEmpty
-                    ? catalog.families
-                    : catalog.families.where((f) => _familyMatches(f)).toList();
-                if (families.isEmpty) {
+                final grouped = catalog.groupFamilies(query: _q);
+                if (grouped.isEmpty) {
                   return const Center(child: Text('未找到匹配的规则文件'));
                 }
-                final grouped = _q.isEmpty
-                    ? catalog.groupFamilies()
-                    : _groupByClass(families, catalog.groups);
                 final list = <Widget>[];
                 for (final entry in grouped.entries) {
                   if (entry.value.isEmpty) continue;
@@ -121,38 +116,6 @@ class _RulesHomeScreenState extends ConsumerState<RulesHomeScreen> {
         ],
       ),
     );
-  }
-
-  bool _familyMatches(RuleFamily f) {
-    if (f.name.contains(_q)) return true;
-    for (final m in f.members) {
-      final d = m.doc;
-      if (d.title.contains(_q) ||
-          d.file.contains(_q) ||
-          m.label.contains(_q) ||
-          (d.wenhao?.contains(_q) ?? false) ||
-          d.year.contains(_q)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  /// 搜索命中时按家族 group 现场分组（保持 catalog groups 顺序）。
-  Map<String, List<RuleFamily>> _groupByClass(
-    List<RuleFamily> families,
-    List<String> order,
-  ) {
-    final map = <String, List<RuleFamily>>{};
-    for (final f in families) {
-      map.putIfAbsent(f.group, () => []).add(f);
-    }
-    final out = <String, List<RuleFamily>>{};
-    for (final g in order) {
-      if (map.containsKey(g)) out[g] = map.remove(g)!;
-    }
-    out.addAll(map);
-    return out;
   }
 
   Widget _groupHeader(BuildContext context, String name, int count) {

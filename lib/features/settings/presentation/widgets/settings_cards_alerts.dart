@@ -25,15 +25,6 @@ import 'package:smarter_jxufe/features/alerts/domain/alert_state.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 
-/// 电费阈值的可选档（度）—— 「按你宿舍自己调」（⑦ 原文）。
-const List<double> kAlertElectricityThresholds = [5, 10, 20, 30, 50, 100];
-
-/// 电费时间阈值的可选档（天）。
-const List<double> kAlertElectricityDays = [1, 2, 3, 5, 7];
-
-/// 网费提前天数的可选档（天）。
-const List<int> kAlertNetFeeDays = [3, 5, 7, 14, 30];
-
 class SettingsAlertsCard extends ConsumerStatefulWidget {
   const SettingsAlertsCard({super.key});
 
@@ -663,12 +654,15 @@ class _SettingsAlertsCardState extends ConsumerState<SettingsAlertsCard> {
     BuildContext context,
     AlertPrefs prefs,
   ) async {
-    final now = DateTime.now();
+    final picker = netFeeManualExpiryPicker(
+      now: DateTime.now(),
+      saved: prefs.safeManualExpireOn,
+    );
     final picked = await showDatePicker(
       context: context,
-      initialDate: prefs.safeManualExpireOn ?? now.add(const Duration(days: 30)),
-      firstDate: DateTime(now.year - 1),
-      lastDate: DateTime(now.year + 5),
+      initialDate: picker.initialDate,
+      firstDate: picker.firstDate,
+      lastDate: picker.lastDate,
       helpText: '设置网费到期日（手动兜底值）',
     );
     if (picked == null) return;

@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:smarter_jxufe/core/navigation/page_auto_refresh.dart';
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/core/web/in_app_web_screen.dart';
 import 'package:smarter_jxufe/core/web/web_session.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_course_material_parser.dart';
@@ -50,7 +51,7 @@ const _guardPaper = ChaoxingWorkPaper(
     'courseId': '100000002',
     'classId': '200000002',
     'cpi': '900000001',
-    'workRelationId': '56891569',
+    'workRelationId': 'w1',
     'workAnswerId': '55614573',
     'standardEnc': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
     'enc_work': 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
@@ -977,6 +978,27 @@ void main() {
       expect(submit.lastDraft, isTrue, reason: '「暂存」走 saveStatus=1');
     });
 
+    testWidgets('表单与作业不匹配时，仍可读题但不能暂存或提交', (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1000, 3000);
+      addTearDown(tester.view.reset);
+      final snapshot = _snapshot();
+      final anotherWork = snapshot.works[1];
+      final submit = _FakeSubmit();
+      await tester.pumpWidget(_app(
+        ChaoxingWorkDetailScreen(work: anotherWork, now: DateTime(2026, 9, 19, 10)),
+        _FakeController(snapshot), submit: submit,
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('题干第一段'), findsOneWidget);
+      expect(find.textContaining('无法确认作答表单属于指定作业及教学班'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('chaoxingSaveDraftButton')));
+      await tester.tap(find.byKey(const Key('chaoxingSubmitWorkButton')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('chaoxingSubmitConfirm')), findsNothing);
+      expect(submit.calls, 0);
+    });
+
     testWidgets('★ 提交失败：把学习通原话显示出来（不装作成功）', (tester) async {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(1000, 3000);
@@ -1045,6 +1067,38 @@ void main() {
       await tester.tap(find.byTooltip('刷新'));
       await tester.pumpAndSettle();
       expect(controller.refreshes, before + 1);
+    });
+
+    testWidgets('切换账号后旧清除确认不生效，再次确认才清除', (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1000, 1200);
+      addTearDown(tester.view.reset);
+      final controller = _FakeController(_snapshot());
+      await tester.pumpWidget(_app(const ChaoxingScreen(), controller,
+        extraOverrides: [currentAccountProvider.overrideWith((ref) => '2202500001')],
+      ));
+      await tester.pumpAndSettle();
+
+      Future<void> openConfirmation() async {
+        await tester.tap(find.byTooltip('更多操作'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('清除本机数据'));
+        await tester.pumpAndSettle();
+        expect(find.text('清除本机学习通数据'), findsOneWidget);
+      }
+
+      await openConfirmation();
+      final scope = ProviderScope.containerOf(tester.element(find.byType(ChaoxingScreen)));
+      scope.read(currentAccountProvider.notifier).state = '2202500002';
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('清除'));
+      await tester.pumpAndSettle();
+      expect(controller.clears, 0);
+
+      await openConfirmation();
+      await tester.tap(find.text('清除'));
+      await tester.pumpAndSettle();
+      expect(controller.clears, 1);
     });
 
     testWidgets('★ 手动刷新带 force（才越得过风控冷却），自动刷新不带', (tester) async {
@@ -1640,6 +1694,8 @@ void main() {
       await tester.tap(find.byKey(const Key('chaoxingSignFillStatus')));
       await tester.pumpAndSettle();
       expect(find.text('补全全部签到状态？'), findsOneWidget);
+      expect(find.textContaining('当下学期和学期未知的课程'), findsOneWidget);
+      expect(controller.signFullCalls, 0);
       await tester.tap(find.byKey(const Key('chaoxingSignFullUpdateConfirm')));
       await tester.pumpAndSettle();
       expect(controller.signFullCalls, 1);
@@ -1649,6 +1705,8 @@ void main() {
       await tester.tap(find.byKey(const Key('chaoxingSignFullUpdate')));
       await tester.pumpAndSettle();
       expect(find.text('含往期课程更新？'), findsOneWidget);
+      expect(find.textContaining('全部课程（含往期学期）'), findsOneWidget);
+      expect(controller.signFullCalls, 1);
       await tester.tap(find.byKey(const Key('chaoxingSignFullUpdateConfirm')));
       await tester.pumpAndSettle();
       expect(controller.signFullCalls, 2);

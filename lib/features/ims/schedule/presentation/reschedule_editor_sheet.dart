@@ -308,14 +308,18 @@ class _RescheduleEditorSheetState extends State<_RescheduleEditorSheet> {
   }
 
   Future<void> _delete() async {
-    final id = widget.existing?.id;
-    if (id == null) return;
+    final record = widget.existing;
+    if (record == null) return;
+    final store = widget.store;
+    final account = store.account;
+    final term = widget.term;
+    final preview = RescheduleRemovalPreview.single(record);
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.delete_outline),
-        title: const Text('删除这条调课记录？'),
-        content: Text('「${widget.existing!.courseName}」将恢复成教务课表的原始时间地点。'),
+        title: Text(preview.title),
+        content: Text(preview.message),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -328,8 +332,10 @@ class _RescheduleEditorSheetState extends State<_RescheduleEditorSheet> {
         ],
       ),
     );
-    if (ok != true || !mounted) return;
-    await widget.store.remove(widget.term, id);
+    if (ok != true || !mounted || store.account != account || widget.term != term) {
+      return;
+    }
+    await store.remove(term, record.id);
     if (!mounted) return;
     Navigator.of(context).pop(true);
   }

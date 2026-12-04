@@ -102,16 +102,15 @@ class FailedWarningBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = fluent(context);
-    final credits = courses.fold<double>(0, (s, c) => s + c.credit);
+    final warning = graduationFailedWarning(courses);
+    if (warning == null) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         FluentInfoBar(
           severity: FluentInfoSeverity.error,
-          title: '有 ${courses.length} 门挂科，未获得学分',
-          message:
-              '挂科课程即使已经上过也不算「已修」，必须重修通过才计入毕业学分 —— '
-              '所以它们仍然留在「还差」里。合计 ${creditText(credits)} 学分。',
+          title: warning.title,
+          message: warning.message,
         ),
         const SizedBox(height: FluentSpacing.md),
         FluentCard(
@@ -507,9 +506,7 @@ class _CompulsoryProgressCardState extends State<CompulsoryProgressCard> {
                     onPressed: () => setState(() => _expanded = !_expanded),
                   ),
                   Text(
-                    creditGapText(
-                      pending.fold<double>(0, (s, e) => s + e.credit),
-                    ),
+                    creditGapText(c.pendingCredits),
                     style: FluentType.caption.copyWith(color: p.textTertiary),
                   ),
                 ],
@@ -522,13 +519,7 @@ class _CompulsoryProgressCardState extends State<CompulsoryProgressCard> {
                   description: course.category,
                   trailing: _CreditPair(
                     top: '${creditText(course.credit)} 学分',
-                    bottom: course.failed
-                        ? (course.score == null
-                              ? '挂科'
-                              : '挂科 ${course.scoreText}')
-                        : course.inProgress
-                        ? '在修'
-                        : '未修',
+                    bottom: course.statusText,
                     bottomColor: course.failed
                         ? p.critical
                         : course.inProgress

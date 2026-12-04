@@ -2,6 +2,21 @@ import 'package:smarter_jxufe/features/ims/course_selection/domain/data_table_pa
 
 typedef SelectionExtraRows = ({List<SelectionExtraRow> rows, int? total});
 
+/// Empty copy applies only after a report has been read successfully.
+enum SelectionExtraPage {
+  timetable('没有检索到课程'),
+  expansion('没有可申请扩容的教学班'),
+  cancelled('没有被取消的选课');
+
+  const SelectionExtraPage(this.emptyMessage);
+
+  final String emptyMessage;
+
+  static const expansionApplicationMessage =
+      '这里列出可申请扩容的教学班；结果栏显示教务的审核状态与意见。'
+      '提交申请请在教务系统「申请扩容」页操作。';
+}
+
 /// The visible fields shared by the timetable and expansion review views.
 /// Keep the portal text even when it cannot be represented as a number.
 class SelectionExtraRow {

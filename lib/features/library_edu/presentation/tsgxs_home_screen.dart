@@ -6,6 +6,7 @@ import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/section_title.dart';
 import 'package:smarter_jxufe/features/library_edu/data/providers/tsgxs_providers.dart';
 import 'package:smarter_jxufe/features/library_edu/data/tsgxs_prefs.dart';
+import 'package:smarter_jxufe/features/library_edu/domain/tsgxs_exam.dart';
 import 'package:smarter_jxufe/features/library_edu/domain/tsgxs_models.dart';
 import 'package:smarter_jxufe/features/library_edu/presentation/tsgxs_batch_pass_screen.dart';
 import 'package:smarter_jxufe/features/library_edu/presentation/tsgxs_chapter_screen.dart';
@@ -30,6 +31,7 @@ class TsgxsHomeScreen extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
     final gradesAsync = ref.watch(tsgxsGradesProvider);
     final chaptersAsync = ref.watch(tsgxsChaptersProvider);
+    final answerMode = ref.watch(tsgxsExamPrefsProvider).mode;
 
     return Scaffold(
       appBar: AppBar(
@@ -62,9 +64,9 @@ class TsgxsHomeScreen extends ConsumerWidget {
             const SizedBox(height: 12),
             _buildGradeCard(context, ref, scheme, gradesAsync),
             // 一键通过全部章节:后门模式专属(模式切换只在设置页,见 tsgxs_prefs.dart)。
-            if (ref.watch(tsgxsExamPrefsProvider).isBackdoor) ...[
+            if (answerMode.showsBatchPass) ...[
               const SizedBox(height: 12),
-              _buildBatchPassCard(context, scheme, chaptersAsync),
+              _buildBatchPassCard(context, scheme, chaptersAsync, answerMode),
             ],
             const SizedBox(height: 20),
             appSectionTitle(context, text: '学习进度', icon: Icons.map_outlined),
@@ -218,6 +220,7 @@ class TsgxsHomeScreen extends ConsumerWidget {
     BuildContext context,
     ColorScheme scheme,
     AsyncValue<List<TsgxsChapter>> chaptersAsync,
+    TsgxsAnswerMode answerMode,
   ) {
     final total = chaptersAsync.valueOrNull?.length ?? 0;
     return _whiteCard(
@@ -279,7 +282,7 @@ class TsgxsHomeScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
           FilledButton.icon(
-            onPressed: total == 0
+            onPressed: !answerMode.canStartBatchPass(total)
                 ? null
                 : () => Navigator.of(context).push(
                     MaterialPageRoute(
@@ -303,9 +306,7 @@ class TsgxsHomeScreen extends ConsumerWidget {
     List<TsgxsChapter> chapters,
   ) {
     final locked = c.locked;
-    final status = locked
-        ? '未解锁'
-        : (c.canStartExam ? '可闯关' : (c.isVisitAll ? '学习中' : '待学习'));
+    final status = c.statusLabel;
     final accent = locked ? scheme.onSurfaceVariant : scheme.primary;
     final statusColor = locked
         ? scheme.onSurfaceVariant

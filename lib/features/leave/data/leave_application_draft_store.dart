@@ -28,6 +28,14 @@ class LeaveApplicationDraftStore {
   Future<void> save(String account, LeaveSavedDraft draft) =>
       _box.put(account, jsonEncode(draft.toJson()));
 
+  /// Remove only the local reference. This never deletes the uploaded file.
+  Future<bool> detachMaterial(String account) async {
+    final draft = read(account);
+    if (draft == null || draft.material == null) return false;
+    await save(account, draft.withMaterial(null));
+    return true;
+  }
+
   Future<void> clear(String account) => _box.delete(account);
 }
 

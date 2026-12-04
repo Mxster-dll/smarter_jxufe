@@ -55,11 +55,12 @@ class StudentCommand extends CliCommand {
   @override
   String get usage =>
       'sjxufe student [--refresh] [--cached] [--full] [--with-data-center] [--show-sensitive --force]\n'
+      '  标识：cardNumber（一卡通号）、serialNo（教务序号）、registeredStudentId（学号，缺失为 null）\n'
       '  --refresh  联网重取并覆盖本地缓存\n'
       '  --cached   只读本地缓存（等价 --no-refresh）\n'
       '  --full     额外带上联系方式/生源地等非敏感字段\n'
       '  --with-data-center  联网读取「我的」补充字段与冲突，不覆盖学籍（不能离线）\n'
-      '  --show-sensitive --force  核实学籍账号并明确确认后输出敏感字段（银行账号、班主任电话另需联网且来源账号匹配）';
+      '  --show-sensitive --force  核实学籍账号并明确确认后输出敏感字段（证件照片字段也仅在此确认后返回；银行账号、班主任电话另需联网且来源账号匹配）';
 
   @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
@@ -131,9 +132,16 @@ class StudentCommand extends CliCommand {
       if (profile?.myFieldsAvailable == false) 'myFields',
     ];
     final full = ctx.options.boolOf('full');
+    final cardNumber = studentProfileCardNumber(info: info, account: account);
+    final registeredStudentId = info.studentId.isEmpty ? null : info.studentId;
+    final hasIdPhoto = showSensitive && info.idPhotoPath.trim().isNotEmpty;
+    final hasIdPhotoFront = showSensitive && info.idPhotoFront.trim().isNotEmpty;
     final data = <String, Object?>{
       'name': info.name,
-      'studentId': info.studentId.isEmpty ? info.serialNo : info.studentId,
+      'cardNumber': cardNumber,
+      // 保留历史回填；只需要真实学号的调用方应读取 registeredStudentId。
+      'studentId': registeredStudentId ?? info.serialNo,
+      'registeredStudentId': registeredStudentId,
       'serialNo': info.serialNo,
       'gender': info.gender,
       'college': info.college,
@@ -213,6 +221,16 @@ class StudentCommand extends CliCommand {
           'admissionType': info.admissionType,
           'originSource': info.originSource,
         },
+      if (showSensitive)
+        'documentPhotoStatus': {
+          'hasIdPhoto': hasIdPhoto,
+          'hasIdPhotoFront': hasIdPhotoFront,
+        },
+      if (showSensitive)
+        'documentPhotos': {
+          'idPhotoPath': info.idPhotoPath,
+          'idPhotoFront': info.idPhotoFront,
+        },
       if (profile != null)
         'dataCenter': {
           'fields': {
@@ -223,6 +241,7 @@ class StudentCommand extends CliCommand {
                 'remote': row.remoteValue,
                 'source': row.source,
                 'state': row.state.name,
+                'valueSource': row.usesCenterValue ? 'dataCenter' : 'local',
               },
           },
           'unavailableSources': unavailable,
@@ -238,31 +257,139 @@ class StudentCommand extends CliCommand {
         ],
         if (withDataCenter && !showSensitive)
           '银行账号 / 班主任电话（敏感补充字段）',
-        if (full || showSensitive)
+        if (full && !showSensitive)
           'idPhotoPath / idPhotoFront / photo / graduationPhoto（照片与路径）',
       ],
     };
 
+    final human = <String>[
+      info.name,
+      if (info.gender.trim().isNotEmpty) '性别：${info.gender.trim()}',
+      if (cardNumber.isNotEmpty) '一卡通号：$cardNumber',
+      if (info.serialNo.isNotEmpty) '序号：${info.serialNo}',
+      if (registeredStudentId != null) '学号：$registeredStudentId',
+      '${info.college} · ${info.major}${info.majorDirection.isEmpty ? '' : '（${info.majorDirection}）'} · ${info.className}',
+      '年级 ${info.enrollYear}｜培养层次 ${info.trainLevel}｜学制 ${info.studyYears} 年',
+      '辅导员 ${info.advisor}｜宿舍 ${info.dormName}',
+      if (!full && info.dormInfo.trim().isNotEmpty) '宿舍信息：${info.dormInfo}',
+      if (full) ...[
+        ..._studentHumanSection('宿舍信息', data['dorm'], _dormLabels),
+        ..._studentHumanSection('联系方式', data['contact'], _contactLabels),
+        ..._studentHumanSection('生源信息', data['origin'], _originLabels),
+        ..._studentHumanSection('补充学籍', data['additional'], _additionalLabels),
+      ],
+      if (showSensitive) ...[
+        ..._studentHumanSection('敏感学籍', data['sensitive'], _sensitiveLabels),
+        '身份证照片：${info.idPhotoPath}',
+        '身份证正面：${info.idPhotoFront}',
+      ],
+    ];
+    if (profile != null) {
+      final supplement = [
+        if (unavailable.isNotEmpty)
+          '未取得：${unavailable.map((s) => s == 'basicInfo' ? '学工系统' : '个人首页／住宿信息').join('、')}',
+        for (final row in profileRows)
+          if (row.remoteValue.isNotEmpty) _studentProfileHumanRow(row),
+      ].where((line) => !human.contains(line)).toList();
+      if (supplement.isNotEmpty) {
+        human.addAll(['── 数据中心补充信息 ──', ...supplement]);
+      }
+    }
     return CliCommandResult(
       data,
       meta: {'source': source},
-      human: [
-        '${info.name}（${data['studentId']}）',
-        '${info.college} · ${info.major}${info.majorDirection.isEmpty ? '' : '（${info.majorDirection}）'} · ${info.className}',
-        '年级 ${info.enrollYear}｜培养层次 ${info.trainLevel}｜学制 ${info.studyYears} 年',
-        '辅导员 ${info.advisor}｜宿舍 ${info.dormName}',
-        if (profile != null) ...[
-          '── 数据中心补充信息 ──',
-          if (unavailable.isNotEmpty)
-            '未取得：${unavailable.map((s) => s == 'basicInfo' ? '学工系统' : '个人首页／住宿信息').join('、')}',
-          for (final row in profileRows)
-            if (row.remoteValue.isNotEmpty)
-              '${row.label}：${row.value}${row.isConflict ? '（冲突：${row.source}为 ${row.remoteValue}）' : '（${row.source}）'}',
-        ],
-      ].join('\n'),
+      human: human.join('\n'),
     );
   }
 }
+
+String _studentProfileHumanRow(DzjFieldMerge row) {
+  final shown = '${row.label}：${row.value}';
+  return switch (row.state) {
+    DzjFieldState.conflict =>
+      '$shown（冲突：${row.source}为 ${row.remoteValue}）',
+    DzjFieldState.fromCenter => '$shown（${row.source}）',
+    _ => shown,
+  };
+}
+
+Iterable<String> _studentHumanSection(
+  String title,
+  Object? fields,
+  Map<String, String> labels,
+) sync* {
+  if (fields is! Map<String, String>) return;
+  var hasHeading = false;
+  for (final entry in labels.entries) {
+    final value = fields[entry.key];
+    if (value == null || value.trim().isEmpty) continue;
+    if (!hasHeading) {
+      yield '── $title ──';
+      hasHeading = true;
+    }
+    yield '${entry.value}：$value';
+  }
+}
+
+const _dormLabels = {'info': '宿舍信息', 'phone': '宿舍电话'};
+
+const _contactLabels = {'phone': '电话', 'email': '邮箱', 'address': '通讯地址'};
+
+const _originLabels = {
+  'hometown': '籍贯',
+  'province': '生源省份',
+  'place': '生源地',
+  'politicalStatus': '政治面貌',
+};
+
+const _additionalLabels = {
+  'namePinyin': '拼音',
+  'formerName': '曾用名',
+  'birthPlace': '出生地',
+  'educationLevel': '文化程度',
+  'residenceType': '户口性质',
+  'healthStatus': '健康状况',
+  'examineeFeature': '考生特征',
+  'enrollDate': '报到时间',
+  'enrollSeason': '招生季节',
+  'enrollMethod': '入学方式',
+  'previousEducation': '入学前学历',
+  'trainingMode': '培养方式',
+  'admittedMajor': '录取专业',
+  'trainTarget': '培养对象',
+  'disciplineCategory': '学科门类',
+  'originUnit': '生源地单位',
+  'postalCode': '邮编',
+  'foreignLanguage': '外语语种',
+  'computerLevel': '计算机等级',
+  'groupInfo': '所属集团',
+};
+
+const _sensitiveLabels = {
+  'ethnicity': '民族',
+  'birthDate': '出生日期',
+  'idCardNo': '身份证号',
+  'idCardAltCode': '身份证别码',
+  'enrollNo': '入学号',
+  'registryNo': '学籍卡编号',
+  'partyJoinDate': '入党团时间',
+  'contactPerson': '联系人',
+  'familyContact': '家庭联系人',
+  'familyContactPhone': '家庭联系人方式',
+  'annualIncome': '年总收入',
+  'perCapitaIncome': '人均收入',
+  'isPoor': '是否贫困',
+  'povertyType': '贫困类型',
+  'gaokaoNo': '考生号',
+  'gaokaoTicketNo': '准考证号',
+  'gaokaoScore': '高考总分',
+  'cultureScore': '文化成绩',
+  'examineeTalent': '考生特长',
+  'examineeType': '考生类别',
+  'originMajor': '生源专业',
+  'admissionType': '招生省市类型',
+  'originSource': '生源来源',
+};
 
 CliException _accountMismatch() => CliException(
   CliErrorCode.unavailable,

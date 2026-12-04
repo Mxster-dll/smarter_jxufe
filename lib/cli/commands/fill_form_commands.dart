@@ -7,15 +7,19 @@ import 'dart:io';
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/features/fill_form/domain/docx_fields.dart';
+import 'package:smarter_jxufe/features/fill_form/domain/fill_form_years.dart';
+import 'package:smarter_jxufe/features/zongce/domain/zc_models.dart' show zcYearLabel;
 
 class FillFormCommand extends CliCommand {
   @override
   String get name => 'fill-form';
   @override
-  String get summary => '扫描、自动填充并导出 DOCX 表单';
+  String get summary => '扫描、预览并导出 DOCX 表单';
   @override
   String get usage =>
+      'sjxufe fill-form years [--cached]\n'
       'sjxufe fill-form inspect --file PATH [--year YYYY [--refresh-volunteer]] [--account ID]\n'
+      'sjxufe fill-form preview --file PATH [--values JSON_PATH | --values-stdin] [--year YYYY [--refresh-volunteer]] [--account ID]\n'
       'sjxufe fill-form export --file PATH --output PATH [--values JSON_PATH | --values-stdin] [--year YYYY [--refresh-volunteer]] [--account ID]';
   @override
   bool get needsLogin => false;
@@ -26,8 +30,12 @@ class FillFormCommand extends CliCommand {
   Future<CliCommandResult> run(CliRunContext ctx) async {
     final options = ctx.options;
     final subcommand = options.rest.firstOrNull;
-    if (options.rest.length != 1 || (subcommand != 'inspect' && subcommand != 'export')) {
+    if (subcommand == 'years') return _years(ctx);
+    if (options.rest.length != 1 || !const {'inspect', 'preview', 'export'}.contains(subcommand)) {
       throw CliUsageException(usage);
+    }
+    if (subcommand == 'preview' && options.has('output')) {
+      throw CliUsageException('preview 只显示填写结果，不接受 --output。');
     }
     final sourcePath = options.opt('file');
     if (sourcePath == null || sourcePath.trim().isEmpty) {
@@ -103,19 +111,25 @@ class FillFormCommand extends CliCommand {
         'yearEnd': year,
         'account': account.isEmpty ? null : account,
         'fields': [for (final field in form.scan.fields) _fieldJson(field, values)],
+        'sections': _sectionsJson(form.scan.fields, values),
       }, meta: meta);
     }
 
     final outputPath = options.opt('output');
-    if (outputPath == null || outputPath.trim().isEmpty) {
-      throw CliUsageException('export 必须指定 --output，且不会覆盖已有文件。');
-    }
-    if (_normalizePath(sourcePath) == _normalizePath(outputPath)) {
-      throw CliUsageException('输出路径不能与源模板相同。');
-    }
-    final output = File(outputPath);
-    if (await output.exists()) {
-      throw CliUsageException('输出文件已存在，为保护数据不会覆盖：$outputPath');
+    final File? output;
+    if (subcommand == 'export') {
+      if (outputPath == null || outputPath.trim().isEmpty) {
+        throw CliUsageException('export 必须指定 --output，且不会覆盖已有文件。');
+      }
+      if (_normalizePath(sourcePath) == _normalizePath(outputPath)) {
+        throw CliUsageException('输出路径不能与源模板相同。');
+      }
+      output = File(outputPath);
+      if (await output.exists()) {
+        throw CliUsageException('输出文件已存在，为保护数据不会覆盖：$outputPath');
+      }
+    } else {
+      output = null;
     }
     if (options.has('values') && options.boolOf('values-stdin')) {
       throw CliUsageException('--values 与 --values-stdin 不能同时使用。');
@@ -150,9 +164,31 @@ class FillFormCommand extends CliCommand {
     if (overrides.keys.any((id) => !fieldIds.contains(id))) {
       throw CliUsageException('输入含未知字段 id。');
     }
-    final values = {...(await autoValues()), ...overrides};
+    final suggestions = await autoValues();
+    final values = {...suggestions, ...overrides};
+    final filledFieldIds = [
+      for (final field in form.scan.fields)
+        if ((values[field.id] ?? '').trim().isNotEmpty) field.id,
+    ];
+    if (output == null) {
+      return CliCommandResult({
+        'previewOnly': true,
+        'title': form.title,
+        'paragraphCount': form.paragraphCount,
+        'yearEnd': year,
+        'account': account.isEmpty ? null : account,
+        'fields': [for (final field in form.scan.fields) {
+          ..._fieldJson(field, suggestions),
+          'effectiveValue': values[field.id],
+          'overridden': overrides.containsKey(field.id),
+        }],
+        'sections': _sectionsJson(form.scan.fields, values),
+        'filledFieldIds': filledFieldIds,
+      }, meta: meta);
+    }
     final bytes = ctx.kernel.exportFillForm(form, values);
     if (bytes == null) throw CliException(CliErrorCode.internal, 'DOCX 写回失败。');
+    ctx.ensureActive();
     try {
       await output.parent.create(recursive: true);
       await output.create(exclusive: true);
@@ -164,10 +200,6 @@ class FillFormCommand extends CliCommand {
     } on FileSystemException catch (error) {
       throw CliException(CliErrorCode.internal, 'DOCX 写入失败：$error');
     }
-    final filledFieldIds = [
-      for (final field in form.scan.fields)
-        if ((values[field.id] ?? '').trim().isNotEmpty) field.id,
-    ];
     return CliCommandResult({
       'path': output.absolute.path,
       'title': form.title,
@@ -175,7 +207,41 @@ class FillFormCommand extends CliCommand {
       'filledFieldIds': filledFieldIds,
     }, meta: meta);
   }
+
+  CliCommandResult _years(CliRunContext ctx) {
+    const allowed = {'cached', 'no-refresh', 'data-dir', 'assets-dir', 'timeout',
+      'json', 'human', 'verbose'};
+    if (ctx.options.rest.length != 1 ||
+        ctx.options.flags.keys.any((flag) => !allowed.contains(flag))) {
+      throw CliUsageException('years 只列出学年候选，不接受模板、学年或账号参数。');
+    }
+    final range = fillFormYearPickerRange(ctx.now);
+    final defaultEnd = range.initialYear + 1;
+    return CliCommandResult({
+      'defaultYearEnd': defaultEnd,
+      'years': [for (var start = range.startYear; start < range.endYear; start++) {
+        'yearStart': start,
+        'yearEnd': start + 1,
+        'label': zcYearLabel(start + 1),
+      }],
+    }, meta: const {'source': 'local-calendar-rule', 'account': null}, human: [
+      '默认：${zcYearLabel(defaultEnd)}',
+      for (var start = range.startYear; start < range.endYear; start++)
+        '${start + 1}  ${zcYearLabel(start + 1)}',
+    ].join('\n'));
+  }
 }
+
+List<Map<String, Object?>> _sectionsJson(
+  Iterable<DocxField> fields,
+  Map<String, String> values,
+) => [for (final section in docxFieldSections(fields)) {
+  'title': section.title,
+  'tableIndex': section.tableIndex,
+  'fieldCount': section.fields.length,
+  'filledCount': section.filledCount(values),
+  'fieldIds': [for (final field in section.fields) field.id],
+}];
 
 Map<String, String> _readValuesJson(
   String source, {

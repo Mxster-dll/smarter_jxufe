@@ -15,6 +15,7 @@ import 'package:smarter_jxufe/features/auth/domain/entities/account.dart';
 import 'package:smarter_jxufe/features/ims/auth/data/ims_session.dart';
 import 'package:smarter_jxufe/features/qr_login/data/datasources/mfa_login_remote_datasource.dart';
 import 'package:smarter_jxufe/features/qr_login/domain/entities/qr_code_status.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// `sjxufe status` —— 一眼看清「现在能不能用」。
 ///
@@ -153,12 +154,13 @@ class AccountsCommand extends CliCommand {
   String get name => 'accounts';
 
   @override
-  String get summary => '列出本地已保存的账号，或切换当前账号';
+  String get summary => '列出、切换本地账号，或从教务同步显示名';
 
   @override
   String get usage =>
       'sjxufe accounts                 列出账号\n'
       'sjxufe accounts use <学号>       只改本地当前账号，不验证会话\n'
+      'sjxufe accounts sync-name [--account <学号>]  从本人教务学籍同步显示名，不切换账号\n'
       '需要验证会话后再切换，请用 sjxufe login --saved --user <学号>';
 
   @override
@@ -168,6 +170,40 @@ class AccountsCommand extends CliCommand {
   Future<CliCommandResult> run(CliRunContext ctx) async {
     final sub = ctx.options.rest.isEmpty ? 'list' : ctx.options.rest.first;
     final kernel = ctx.kernel;
+
+    if (sub == 'sync-name') {
+      if (ctx.offline || ctx.options.rest.length != 1) {
+        throw CliUsageException('用法：sjxufe accounts sync-name [--account <学号>]（需要联网）');
+      }
+      final target = await ctx.ensureAccount();
+      final status = await kernel.syncAccountDisplayName(
+        target,
+        shouldApply: () => !ctx.timedOut,
+      );
+      ctx.ensureActive();
+      return switch (status) {
+        AccountNameSyncResult.updated => CliCommandResult(
+          {'updated': true, 'account': target},
+          meta: {'source': 'network'},
+          human: '已同步账号显示名。',
+        ),
+        AccountNameSyncResult.accountNotFound => throw CliException(
+          CliErrorCode.notLoggedIn, '指定账号未保存在本机。',
+        ),
+        AccountNameSyncResult.unavailable => throw CliException(
+          CliErrorCode.unavailable, '未取得可核实的本人姓名，未更改显示名。',
+        ),
+        AccountNameSyncResult.fetchFailed => throw CliException(
+          CliErrorCode.network, '未能读取教务学籍，未更改显示名。',
+        ),
+        AccountNameSyncResult.saveFailed => throw CliException(
+          CliErrorCode.internal, '未能保存账号显示名。',
+        ),
+        AccountNameSyncResult.cancelled => throw CliException(
+          CliErrorCode.cancelled, '已取消同步显示名。',
+        ),
+      };
+    }
 
     if (ctx.offline && (sub == 'use' || sub == 'rm')) {
       throw CliUsageException('账号切换或删除会修改本地数据，不能与 --cached 一起使用。');

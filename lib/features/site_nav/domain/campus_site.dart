@@ -110,6 +110,82 @@ class CampusSiteSection {
   final bool favorites;
 }
 
+enum CampusSiteEmptyReason {
+  noFavorites('no_favorites', '还没有收藏 · 点行尾的星标即可收藏'),
+  noMatch('no_match', '未找到匹配的站点');
+
+  const CampusSiteEmptyReason(this.code, this.message);
+
+  final String code;
+  final String message;
+}
+
+/// GUI 和 CLI 共用的目录查询。收藏段可以重复呈现，命中数只数站点。
+class CampusSiteBrowse {
+  CampusSiteBrowse._({
+    required this.sections,
+    required this.favorites,
+    required this.categoryCounts,
+    required this.totalCount,
+    required this.hotCount,
+    required this.matchCount,
+    required this.filtering,
+    required this.emptyReason,
+  });
+
+  factory CampusSiteBrowse({
+    required Iterable<CampusSite> all,
+    Set<String> favorites = const <String>{},
+    String query = '',
+    CampusSiteCategory? category,
+    bool hotOnly = false,
+    bool favoritesOnly = false,
+  }) {
+    final catalog = all.toList(growable: false);
+    final visible = filterCampusSites(
+      catalog,
+      query: query,
+      category: category,
+      hotOnly: hotOnly,
+      favoritesOnly: favoritesOnly,
+      favorites: favorites,
+    );
+    final categoryCounts = <CampusSiteCategory, int>{
+      for (final c in CampusSiteCategory.values) c: 0,
+    };
+    var hotCount = 0;
+    for (final site in catalog) {
+      categoryCounts.update(site.category, (count) => count + 1);
+      if (site.hot) hotCount++;
+    }
+    return CampusSiteBrowse._(
+      sections: List.unmodifiable(_groupCampusSites(visible, favorites, favoritesOnly)),
+      favorites: Set.unmodifiable(favorites),
+      categoryCounts: Map.unmodifiable(categoryCounts),
+      totalCount: catalog.length,
+      hotCount: hotCount,
+      matchCount: visible.length,
+      filtering: query.trim().isNotEmpty || category != null || hotOnly || favoritesOnly,
+      emptyReason: visible.isNotEmpty
+          ? null
+          : favoritesOnly && favorites.isEmpty
+              ? CampusSiteEmptyReason.noFavorites
+              : CampusSiteEmptyReason.noMatch,
+    );
+  }
+
+  final List<CampusSiteSection> sections;
+  final Set<String> favorites;
+  final Map<CampusSiteCategory, int> categoryCounts;
+  final int totalCount;
+  final int hotCount;
+  final int matchCount;
+  final bool filtering;
+  final CampusSiteEmptyReason? emptyReason;
+
+  int get favoriteCount => favorites.length;
+}
+
 /// 分节：**收藏段恒在最前**（无收藏时不出现），其后按 [CampusSiteCategory] 枚举顺序。
 ///
 /// 空节不占位。四个筛选条件对**收藏段同样生效** —— 否则按分类筛过之后，
@@ -135,6 +211,14 @@ List<CampusSiteSection> campusSiteSections({
     favoritesOnly: favoritesOnly,
     favorites: favorites,
   );
+  return _groupCampusSites(visible, favorites, favoritesOnly);
+}
+
+List<CampusSiteSection> _groupCampusSites(
+  List<CampusSite> visible,
+  Set<String> favorites,
+  bool favoritesOnly,
+) {
   final faves = [
     for (final s in visible)
       if (favorites.contains(s.key)) s,

@@ -72,10 +72,14 @@ class _AcademicYearPickerState extends State<AcademicYearPicker> {
 
   bool get _expanded => _hovered || _dragging;
 
+  // endYear is the right half of the last selectable pair.
+  int get _lastStartYear => widget.endYear > widget.startYear
+      ? widget.endYear - 1 : widget.startYear;
+
   @override
   void initState() {
     super.initState();
-    _selected = widget.initialYear.clamp(widget.startYear, widget.endYear);
+    _selected = widget.initialYear.clamp(widget.startYear, _lastStartYear);
     _offset = _offsetOf(_selected);
   }
 
@@ -92,7 +96,7 @@ class _AcademicYearPickerState extends State<AcademicYearPicker> {
     _animToken++; // 作废在途补间，避免它把 _offset 拉回旧年份
     _selected = (yearChanged ? widget.initialYear : _selected).clamp(
       widget.startYear,
-      widget.endYear,
+      _lastStartYear,
     );
     _offset = _offsetOf(_selected);
   }
@@ -101,11 +105,10 @@ class _AcademicYearPickerState extends State<AcademicYearPicker> {
 
   int _yearAt(double offset) {
     final i = (offset / _step).round();
-    return (widget.startYear + i).clamp(widget.startYear, widget.endYear);
+    return (widget.startYear + i).clamp(widget.startYear, _lastStartYear);
   }
 
-  double get _maxOffset =>
-      _offsetOf(widget.endYear - 1).clamp(0.0, double.infinity);
+  double get _maxOffset => _offsetOf(_lastStartYear);
 
   void _updateSelected() {
     final y = _yearAt(_offset);
@@ -149,7 +152,7 @@ class _AcademicYearPickerState extends State<AcademicYearPicker> {
                 final dir = e.scrollDelta.dy > 0 ? 1 : -1;
                 final targetYear = (_selected + dir).clamp(
                   widget.startYear,
-                  widget.endYear,
+                  _lastStartYear,
                 );
                 if (targetYear != _selected) {
                   _selected = targetYear;

@@ -23,13 +23,12 @@ import 'package:smarter_jxufe/features/campus_address/presentation/my_campus_wid
 class CampusVectorEntry {
   const CampusVectorEntry({
     required this.campus,
-    required this.rasterAsset,
   });
 
   final MyCampus campus;
 
   /// 官网原图 asset。
-  final String rasterAsset;
+  String get rasterAsset => officialMapsOfCampus(campus).first.asset;
 
   /// 矢量数据 asset key。
   String get asset => 'assets/campus_map/${campus.name}.json';
@@ -44,19 +43,15 @@ class CampusVectorEntry {
 const campusVectorEntries = <CampusVectorEntry>[
   CampusVectorEntry(
     campus: MyCampus.jiaoqiao,
-    rasterAsset: 'assets/images/campus_maps/jqbq.jpg',
   ),
   CampusVectorEntry(
     campus: MyCampus.qingshan,
-    rasterAsset: 'assets/images/campus_maps/qsxq.jpg',
   ),
   CampusVectorEntry(
     campus: MyCampus.mailu,
-    rasterAsset: 'assets/images/campus_maps/mlbq.jpg',
   ),
   CampusVectorEntry(
     campus: MyCampus.fenglin,
-    rasterAsset: 'assets/images/campus_maps/fly.jpg',
   ),
 ];
 
@@ -208,6 +203,15 @@ class _CampusVectorMapPaneState extends ConsumerState<CampusVectorMapPane> {
                           geometry: g,
                           style: kind.resolve(),
                           resetToken: _resetToken,
+                          onBuildingTap: (building) {
+                            if (building == null) return;
+                            final name = building.name.trim();
+                            ScaffoldMessenger.maybeOf(context)
+                              ?..hideCurrentSnackBar()
+                              ..showSnackBar(SnackBar(content: Text(
+                                name.isEmpty ? '未命名建筑' : name,
+                              )));
+                          },
                         ),
                         loading: () => const AppLoadingState(compact: true),
                         error: (e, _) => AppErrorState(
@@ -340,27 +344,26 @@ class _CampusVectorMapPaneState extends ConsumerState<CampusVectorMapPane> {
     CampusMapStyleKind kind,
     bool followsTheme,
   ) {
-    final g = ref.watch(campusMapGeometryProvider(campus.name)).valueOrNull;
+    final coverage = ref
+        .watch(campusMapGeometryProvider(campus.name)).valueOrNull?.coverage;
+    final warning = coverage?.statusText;
     final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (g != null && g.isSparse) ...[
+          if (warning != null) ...[
             // 如实说明，而不是给一张看着像出错的空图（§30 的教训）。
-            const FluentInfoBar(
+            FluentInfoBar(
               severity: FluentInfoSeverity.warning,
-              message: 'OSM（开放街图）在这个校区只测了很少的楼，所以矢量图比较空 —— '
-                  '不是加载失败。点右上角图片图标可看官网原图的完整布局。',
+              message: warning,
             ),
             const SizedBox(height: 8),
           ],
-          if (g != null)
+          if (coverage != null)
             Text(
-              '${g.buildingCount} 栋建筑 · ${g.roads.length} 条路'
-              '${g.labels.isEmpty ? '' : ' · ${g.labels.length} 个标注'}'
-              '${g.attribution.isEmpty ? '' : ' · ${g.attribution}'}',
+              coverage.summaryText,
               style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
             ),
           const SizedBox(height: 3),

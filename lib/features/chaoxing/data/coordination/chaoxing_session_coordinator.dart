@@ -1,5 +1,7 @@
 import 'package:dartz/dartz.dart';
 import 'package:smarter_jxufe/core/errors/failures.dart';
+import 'package:smarter_jxufe/features/auth/data/auth_repository.dart'
+    show AuthSessionFailure;
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_endpoints.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_session.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_auth_remote_datasource.dart';
@@ -24,7 +26,10 @@ class ChaoxingSessionCoordinator {
 
   bool get hasSession => _current?.isAlive ?? false;
 
-  void invalidate() => _current = null;
+  void invalidate() {
+    _current = null;
+    _creating = null;
+  }
 
   Future<ChaoxingSession> getSession({
     bool force = false,
@@ -44,7 +49,11 @@ class ChaoxingSessionCoordinator {
     final future = _createSession();
     _creating = future;
     try {
-      return await future;
+      final session = await future;
+      // A cleared exchange may still finish for its original callers, but
+      // must not publish into the new session or be shared by new callers.
+      if (identical(_creating, future)) _current = session;
+      return session;
     } finally {
       if (identical(_creating, future)) _creating = null;
     }
@@ -80,13 +89,16 @@ class ChaoxingSessionCoordinator {
   Future<ChaoxingSession> _createSession() async {
     final result = await _fetchTicket(ChaoxingEndpoints.casServiceUrl);
     final ticketUrl = result.fold(
-      (failure) => throw ChaoxingSessionException(
-        '统一认证换票失败：${failure.message}（请确认已在 App 里登录过）',
-      ),
+      (failure) {
+        if (failure is AuthSessionFailure) {
+          throw ChaoxingCasSessionException(failure.problem);
+        }
+        throw ChaoxingSessionException(
+          '统一认证换票失败：${failure.message}（请确认已在 App 里登录过）',
+        );
+      },
       (url) => url,
     );
-    final session = await _auth.establishSession(ticketUrl, trace: _trace);
-    _current = session;
-    return session;
+    return _auth.establishSession(ticketUrl, trace: _trace);
   }
 }

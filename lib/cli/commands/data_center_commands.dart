@@ -102,7 +102,7 @@ class DataCenterCommand extends CliCommand {
             meta: {'source': 'network'},
           );
         }
-        final peers = await repository.fetchPeers(account, dim);
+        final peers = await ctx.kernel.dataCenterPeers(account, dim);
         return CliCommandResult(
           {
             'dimension': dim.key,

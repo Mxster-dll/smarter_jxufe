@@ -21,6 +21,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/features/data_center/data/providers/data_center_providers.dart';
 import 'package:smarter_jxufe/features/data_center/domain/dzj_peer.dart';
@@ -132,6 +133,8 @@ class _DzjPeerSheetState extends ConsumerState<_DzjPeerSheet> {
     if (_merges) {
       ref.invalidate(dzjPeerMergedProvider(_relation!));
     } else {
+      final account = ref.read(currentAccountProvider);
+      ref.invalidate(dzjAccountPeersProvider((account, _dim)));
       ref.invalidate(dzjPeersProvider(_dim));
     }
   }

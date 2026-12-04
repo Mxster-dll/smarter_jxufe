@@ -14,7 +14,9 @@ import 'package:smarter_jxufe/features/campus_address/data/my_campus_prefs.dart'
 import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
 import 'package:smarter_jxufe/features/ims/public_query/data/providers/public_query_providers.dart';
 import 'package:smarter_jxufe/features/ims/public_query/data/public_query_prefs.dart';
-import 'package:smarter_jxufe/features/ims/public_query/domain/public_query_defaults.dart';
+import 'package:smarter_jxufe/features/ims/public_query/data/public_query_prefs_storage.dart'
+    show defaultBuildingPickerOptions, defaultBuildingPickerCampus,
+        defaultBuildingPickerSelection, publicQueryBuildingPickerOption;
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 
@@ -54,8 +56,9 @@ class SettingsMyCampusTile extends StatelessWidget {
       return hint == null ? '未设置 · 点击选择' : '正在采用数据中心的值…';
     }
     final head = '${mine.label} · $_sourceBadge';
-    if (hint != null && hint != mine) {
-      return '$head（数据中心显示：${hint.label}）';
+    final conflict = conflictingCenterCampus(saved: mine, center: hint);
+    if (conflict != null) {
+      return '$head（数据中心显示：${conflict.label}）';
     }
     return head;
   }
@@ -143,35 +146,50 @@ class SettingsBuildingPickerSheetState extends ConsumerState<SettingsBuildingPic
 
   /// 是否已做过一次预选 —— `build` 每帧都会跑，重复预选会冲掉用户刚做的选择。
   bool _defaultsApplied = false;
+  bool _buildingPrefsReady = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadBuildingPrefs());
+  }
+
+  Future<void> _loadBuildingPrefs() async {
+    await ref.read(publicQueryPrefsStoreProvider).ensureLoaded();
+    if (mounted) setState(() => _buildingPrefsReady = true);
+  }
 
   @override
   Widget build(BuildContext context) {
     final muted = AppColors.textMuted(context);
     final store = ref.watch(publicQueryPrefsStoreProvider);
-    final campuses = ref.watch(publicQueryCampusesProvider).valueOrNull ?? [];
-    if (!_defaultsApplied && _campus.isEmpty && campuses.isNotEmpty) {
+    final myCampus = ref.watch(myCampusStoreProvider).campus;
+    final campuses = defaultBuildingPickerOptions(
+      ref.watch(publicQueryCampusesProvider).valueOrNull ?? [],
+    );
+    if (_buildingPrefsReady && !_defaultsApplied) {
       final saved = store.defaultBuilding;
-      if (saved != null &&
-          saved.campusCode.isNotEmpty &&
-          campuses.any((c) => c.code == saved.campusCode)) {
+      final selected = defaultBuildingPickerCampus(
+        campuses: campuses,
+        saved: saved,
+        myCampusLabel: myCampus?.label ?? '',
+      );
+      if (selected != null) {
         _defaultsApplied = true;
-        _campus = saved.campusCode;
-        _building = saved.buildingCode;
-      } else {
-        final myCampus = ref.read(myCampusStoreProvider).campus?.label ?? '';
-        if (myCampus.isNotEmpty) {
-          _defaultsApplied = true;
-          final matched = matchPublicQueryOption(campuses, myCampus);
-          if (matched != null) _campus = matched.code;
-        }
+        _campus = selected.code;
+        _building = saved?.campusCode == selected.code ? saved!.buildingCode : '';
       }
     }
-    final buildingsAsync = _campus.isEmpty
+    final campus = publicQueryBuildingPickerOption(campuses, _campus);
+    final buildingsAsync = campus == null
         ? null
-        : ref.watch(publicQueryBuildingsProvider(_campus));
-    final buildings = buildingsAsync?.valueOrNull ?? [];
-    // 只认列表里真有的码 —— `DropdownButton.value` 必须是某个 item，否则直接断言。
-    final selected = buildings.any((b) => b.code == _building) ? _building : '';
+        : ref.watch(publicQueryBuildingsProvider(campus.code));
+    final buildings = defaultBuildingPickerOptions(buildingsAsync?.valueOrNull ?? []);
+    final selected = defaultBuildingPickerSelection(
+      campus: campus,
+      buildings: buildings,
+      buildingCode: _building,
+    );
     final buildingHint = buildingsAsync == null
         ? '请先选择校区'
         : (buildingsAsync.hasError ? '楼房列表加载失败' : '请选择楼房');
@@ -195,7 +213,7 @@ class SettingsBuildingPickerSheetState extends ConsumerState<SettingsBuildingPic
                 child: DropdownButton<String>(
                   key: const Key('settingsBuildingCampusPicker'),
                   isExpanded: true,
-                  value: _campus.isEmpty ? null : _campus,
+                  value: campus?.code,
                   hint: Text(
                     '请选择校区',
                     style: TextStyle(fontSize: 13.5, color: muted),
@@ -208,6 +226,7 @@ class SettingsBuildingPickerSheetState extends ConsumerState<SettingsBuildingPic
                       ),
                   ],
                   onChanged: (v) => setState(() {
+                    _defaultsApplied = true;
                     _campus = v ?? '';
                     _building = '';
                   }),
@@ -223,7 +242,7 @@ class SettingsBuildingPickerSheetState extends ConsumerState<SettingsBuildingPic
                 child: DropdownButton<String>(
                   key: const Key('settingsBuildingPicker'),
                   isExpanded: true,
-                  value: selected.isEmpty ? null : selected,
+                  value: selected?.buildingCode,
                   hint: Text(
                     buildingHint,
                     style: TextStyle(fontSize: 13.5, color: muted),
@@ -257,7 +276,7 @@ class SettingsBuildingPickerSheetState extends ConsumerState<SettingsBuildingPic
                 const Spacer(),
                 FilledButton(
                   key: const Key('settingsBuildingSave'),
-                  onPressed: selected.isEmpty ? null : _saveSelection,
+                  onPressed: selected == null ? null : () => _saveSelection(selected),
                   child: const Text('保存'),
                 ),
               ],
@@ -291,26 +310,8 @@ class SettingsBuildingPickerSheetState extends ConsumerState<SettingsBuildingPic
   );
 
   /// 保存默认教学楼（校区名 / 楼房名一并落库 —— 找空闲教室只认 code，名字是给人看的）。
-  Future<void> _saveSelection() async {
-    final campuses = ref.read(publicQueryCampusesProvider).valueOrNull ?? [];
-    final buildings =
-        ref.read(publicQueryBuildingsProvider(_campus)).valueOrNull ?? [];
-    var campusName = '';
-    for (final c in campuses) {
-      if (c.code == _campus) campusName = c.displayName;
-    }
-    var buildingName = '';
-    for (final b in buildings) {
-      if (b.code == _building) buildingName = b.displayName;
-    }
-    await ref.read(publicQueryPrefsStoreProvider).saveBuilding(
-      PublicQueryBuilding(
-        campusCode: _campus,
-        campusName: campusName,
-        buildingCode: _building,
-        buildingName: buildingName,
-      ),
-    );
+  Future<void> _saveSelection(PublicQueryBuilding building) async {
+    await ref.read(publicQueryPrefsStoreProvider).saveBuilding(building);
     if (!mounted) return;
     Navigator.of(context).pop();
   }

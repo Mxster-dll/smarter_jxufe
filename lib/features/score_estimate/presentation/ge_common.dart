@@ -6,11 +6,15 @@ import 'package:flutter/material.dart';
 import '../../../design/app_card.dart';
 import '../../../design/app_theme.dart';
 import '../../../design/feature_palette.dart';
+import '../domain/ge_delete_impact.dart';
 import '../domain/ge_model_guide.dart';
 import '../domain/ge_models.dart';
 import 'package:smarter_jxufe/design/section_title.dart';
 
 export '../domain/ge_format.dart' show geFmt;
+
+Future<bool> geConfirmDeleteImpact(BuildContext context, GeDeleteImpact impact) =>
+    geConfirmDelete(context, title: impact.title, message: impact.message);
 
 /// 通用删除确认框；返回是否确认。
 Future<bool> geConfirmDelete(

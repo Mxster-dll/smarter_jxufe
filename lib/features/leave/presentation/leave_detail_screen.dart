@@ -97,9 +97,14 @@ class LeaveDetailScreen extends ConsumerWidget {
                   _buildReasonCard(context, scheme, bundle.info),
                 ],
                 const SizedBox(height: 22),
-                _sectionTitle(context, '审批进度 · ${bundle.approvals.length} 条记录'),
+                _sectionTitle(
+                  context,
+                  bundle.timeline.status == LeaveApprovalStatus.unavailable
+                      ? '审批进度'
+                      : '审批进度 · ${bundle.timeline.records.length} 条记录',
+                ),
                 const SizedBox(height: 10),
-                LeaveProcessLineage(approvals: bundle.approvals),
+                LeaveProcessLineage(timeline: bundle.timeline),
               ],
             ),
           ],
@@ -220,7 +225,7 @@ class LeaveDetailScreen extends ConsumerWidget {
                     '家长电话',
                     info.parentPhone,
                   ),
-                if (info.leaveFile.isNotEmpty)
+                if (info.hasMaterial)
                   _kvRow(scheme, Icons.attachment_outlined, '请假材料', '已上传'),
               ],
             ),

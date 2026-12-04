@@ -142,6 +142,15 @@ class RuleFamily {
               m.doc.parentId == noticeId)
             m,
       ];
+
+  /// 目录搜索口径：家族名称及任一版本的文件信息或标签。
+  bool matchesDirectoryQuery(String query) =>
+      name.contains(query) || members.any((member) {
+        final doc = member.doc;
+        return doc.title.contains(query) || doc.file.contains(query) ||
+            member.label.contains(query) || (doc.wenhao?.contains(query) ?? false) ||
+            doc.year.contains(query);
+      });
 }
 
 class RulesCatalog {
@@ -205,9 +214,10 @@ class RulesCatalog {
   }
 
   /// 同名家族按分类分组（分组键取家族 group 字段）。
-  Map<String, List<RuleFamily>> groupFamilies() {
+  Map<String, List<RuleFamily>> groupFamilies({String query = ''}) {
     final map = <String, List<RuleFamily>>{};
     for (final f in families) {
+      if (query.isNotEmpty && !f.matchesDirectoryQuery(query)) continue;
       map.putIfAbsent(f.group, () => []).add(f);
     }
     final out = <String, List<RuleFamily>>{};

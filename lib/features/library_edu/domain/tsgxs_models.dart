@@ -103,10 +103,15 @@ class TsgxsChapter {
   String displayTitle(int index) =>
       title.isNotEmpty ? title : '第 ${index + 1} 章';
 
-  /// 考试已通过(服务端在 `/Web/Exam?cid=` 返回通过提示;此处为闯关可用性的
-  /// 近似:examinations==1 且线索已看完)。
+  /// 章节地图是否满足闯关条件；不代表考试已通过。
   bool get canStartExam =>
       !locked && isVisitAll && (examinations == 1 || examinations == 4);
+
+  String get statusLabel {
+    if (locked) return '未解锁';
+    if (canStartExam) return '可闯关';
+    return isVisitAll ? '学习中' : '待学习';
+  }
 }
 
 /// 学习内容页(正文以图片形式下发)。

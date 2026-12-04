@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -8,23 +7,26 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../domain/doc_blocks.dart';
 import '../domain/rule_doc.dart';
-import 'md_parser.dart';
+import 'rules_library.dart';
+import '../../../kernel/app_kernel.dart';
 
-/// 规章制度模块数据入口：资产常量 + Riverpod 提供者。
-const kRulesMetaAsset = 'assets/rules/meta/rules_catalog.json';
+final rulesAssetReaderProvider = Provider<Future<String> Function(String)>(
+  (ref) => rootBundle.loadString,
+);
 
-final rulesCatalogProvider = FutureProvider<RulesCatalog>((ref) async {
-  final json = await rootBundle.loadString(kRulesMetaAsset);
-  return RulesCatalog.fromJson(
-    jsonDecode(json) as Map<String, dynamic>,
-  );
-});
+final rulesLibraryProvider = Provider<RulesLibrary>((ref) =>
+    AppKernel.instance.rulesLibrary(
+      assetReader: ref.watch(rulesAssetReaderProvider),
+    ));
+
+final rulesCatalogProvider = FutureProvider<RulesCatalog>(
+  (ref) => ref.watch(rulesLibraryProvider).catalog(),
+);
 
 /// 按文档懒加载 md 文本并解析（带缓存）。
 final rulesArticleProvider =
     FutureProvider.family<DocArticle, RuleDoc>((ref, doc) async {
-  final md = await rootBundle.loadString(doc.mdAsset);
-  return MdParser().parse(md);
+  return (await ref.watch(rulesLibraryProvider).article(doc)).article;
 });
 
 /// 打开原件 PDF：复制到临时目录后交给系统默认程序。

@@ -1,8 +1,8 @@
-import 'package:flutter/services.dart' show rootBundle;
-
 import 'package:smarter_jxufe/features/campus_address/data/anti_corruption/campus_map_parser.dart';
 import 'package:smarter_jxufe/features/campus_address/data/campus_map_assets.dart';
+import 'package:smarter_jxufe/features/campus_address/domain/campus_map_coverage.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/campus_map_geometry.dart';
+import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
 
 /// 校区矢量地图的取数入口。
 ///
@@ -12,9 +12,11 @@ import 'package:smarter_jxufe/features/campus_address/domain/campus_map_geometry
 class CampusMapRepository {
   const CampusMapRepository({
     this.parser = const CampusMapParser(),
+    required this.assets,
   });
 
   final CampusMapParser parser;
+  final CampusMapAssets assets;
 
   /// asset 目录前缀。与 `pubspec.yaml` 的 `assets/campus_map/` 声明一一对应。
   static const String assetDir = CampusMapAssets.vectorDir;
@@ -28,9 +30,13 @@ class CampusMapRepository {
   /// 这里刻意不返回空图：空图会被用户当成「这个校区就是这样」，
   /// 而真实原因是资源没打包进去，必须让人看见（§30 的教训）。
   Future<CampusMapGeometry> load(String id) async {
-    final decoded = await CampusMapAssets(rootBundle.loadString).vector(id);
+    final decoded = await assets.vector(id);
     return parser.parse(decoded, fallbackId: id);
   }
+
+  /// Shared non-rendering summary used by CLI; preserves the source map data.
+  Future<({Map<String, dynamic> raw, CampusMapCoverage coverage})>
+  loadWithCoverage(MyCampus campus) => assets.vectorWithCoverage(campus);
 
   /// 一次性读多个校区（并行）。任一失败即整体失败，避免半截状态。
   Future<Map<String, CampusMapGeometry>> loadAll(List<String> ids) async {

@@ -14,6 +14,7 @@ import 'package:smarter_jxufe/features/score_estimate/domain/ge_memo.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_tool_result.dart';
 import 'package:smarter_jxufe/features/score_estimate/domain/ge_deadline.dart';
+import 'package:smarter_jxufe/features/score_estimate/domain/ge_delete_impact.dart';
 import 'package:smarter_jxufe/features/score_estimate/domain/ge_chaoxing_sync.dart';
 
 class ScoreEstimateCommand extends CliCommand {
@@ -100,10 +101,13 @@ class ScoreEstimateCommand extends CliCommand {
       'sjxufe score-estimate memo show|clear-text COURSE_ID\n'
       'sjxufe score-estimate memo set-text COURSE_ID TEXT\n'
       'sjxufe score-estimate memo add-images COURSE_ID FILE...\n'
-      'sjxufe score-estimate memo image-path|remove-image COURSE_ID FILE_NAME\n'
+      'sjxufe score-estimate memo image-path COURSE_ID FILE_NAME\n'
+      'sjxufe score-estimate memo remove-image-preview COURSE_ID FILE_NAME [--cached]\n'
+      'sjxufe score-estimate memo remove-image COURSE_ID FILE_NAME --force\n'
       'sjxufe score-estimate course add --name NAME [课程选项]\n'
       'sjxufe score-estimate course update COURSE_ID [--name NAME] [课程选项] [--clear-final-score]\n'
-      'sjxufe score-estimate course delete COURSE_ID\n'
+      'sjxufe score-estimate course delete-preview COURSE_ID [--cached]\n'
+      'sjxufe score-estimate course delete COURSE_ID --force\n'
       '  课程选项: --code CODE --daily-percent PCT --credits N --final-score N --note TEXT\n'
       'sjxufe score-estimate part presets [--cached]\n'
       'sjxufe score-estimate part add COURSE_ID [--preset ID] [分项选项]\n'
@@ -115,7 +119,9 @@ class ScoreEstimateCommand extends CliCommand {
       'sjxufe score-estimate deadline reminders [--course-id ID] [--cached]\n'
       'sjxufe score-estimate deadline add COURSE_ID --title TITLE --due-at ISO-8601 [截止选项]\n'
       'sjxufe score-estimate deadline update COURSE_ID DEADLINE_ID [截止选项]\n'
-      'sjxufe score-estimate deadline delete|done|undone COURSE_ID DEADLINE_ID\n'
+      'sjxufe score-estimate deadline done|undone COURSE_ID DEADLINE_ID\n'
+      'sjxufe score-estimate deadline delete-preview COURSE_ID DEADLINE_ID [--cached]\n'
+      'sjxufe score-estimate deadline delete COURSE_ID DEADLINE_ID --force\n'
       '  截止选项: --title TITLE --due-at ISO-8601 --kind onlineCourse|homework|exam|other --repeat none|weekly|biweekly --note TEXT --remind true|false';
 
   @override
@@ -127,6 +133,7 @@ class ScoreEstimateCommand extends CliCommand {
           _isPreview(options.rest, 'sync-credits') ||
           _isPreview(options.rest, 'sync-chaoxing') || _isPartPresets(options.rest) ||
           _isDeadlineReminders(options.rest) || _isModel(options.rest) ||
+          _deletion(options.rest)?.preview == true ||
           (options.rest.length > 1 && options.rest.first == 'memo' &&
               const {'show', 'image-path'}.contains(options.rest[1]))
           ? cachedMode
@@ -144,9 +151,22 @@ class ScoreEstimateCommand extends CliCommand {
   static bool _isModel(List<String> args) =>
       args.length == 1 && args.single == 'model';
 
+  static ({GeDeleteKind kind, bool preview})? _deletion(List<String> args) =>
+      args.length < 2 ? null : switch ((args[0], args[1])) {
+        ('course', 'delete' || 'delete-preview') =>
+          (kind: GeDeleteKind.course, preview: args[1] == 'delete-preview'),
+        ('deadline', 'delete' || 'delete-preview') =>
+          (kind: GeDeleteKind.deadline, preview: args[1] == 'delete-preview'),
+        ('memo', 'remove-image' || 'remove-image-preview') =>
+          (kind: GeDeleteKind.memoImage, preview: args[1] == 'remove-image-preview'),
+        _ => null,
+      };
+
   @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
     final opts = ctx.options;
+    final deletion = _deletion(opts.rest);
+    if (deletion != null) return _delete(ctx, deletion.kind, preview: deletion.preview);
     if (_isDeadlineReminders(opts.rest)) return _deadlineReminders(ctx);
     if (_isModel(opts.rest)) {
       _validateFlags(opts, const {});
@@ -279,7 +299,7 @@ class ScoreEstimateCommand extends CliCommand {
     final action = args[1];
     final valid = switch (action) {
       'show' || 'clear-text' => args.length == 3,
-      'set-text' || 'image-path' || 'remove-image' => args.length == 4,
+      'set-text' || 'image-path' => args.length == 4,
       'add-images' => args.length >= 4,
       _ => false,
     };
@@ -314,7 +334,7 @@ class ScoreEstimateCommand extends CliCommand {
           if (path == null) throw CliException(CliErrorCode.cacheMiss, '本地图片文件缺失。');
           data = {'fileName': args[3], 'path': path};
         default:
-          data = _memoJson(await app.removeImage(id, args[3]));
+          throw CliUsageException(usage);
       }
       return CliCommandResult({'courseId': id, ...data}, meta: const {'source': 'local'});
     } on StateError catch (error) {
@@ -327,6 +347,66 @@ class ScoreEstimateCommand extends CliCommand {
     'imageCount': memo.imageCount,
     'images': [for (final image in memo.images) image.toJson()],
   };
+
+  Future<CliCommandResult> _delete(
+    CliRunContext ctx, GeDeleteKind kind, {required bool preview,
+  }) async {
+    final opts = ctx.options;
+    final args = opts.rest;
+    if (args.length != (kind == GeDeleteKind.course ? 3 : 4) ||
+        args.skip(2).any((id) => id.trim().isEmpty)) {
+      throw CliUsageException(usage);
+    }
+    _validateFlags(opts, preview ? const {} : const {'force'});
+    if (!preview && !opts.boolOf('force')) {
+      throw CliUsageException('删除需要显式传入 --force；可先运行 ${args[0]} ${args[1]}-preview 查看影响。');
+    }
+    final account = await _savedAccount(ctx);
+    final courseId = args[2];
+    final itemId = args.length == 4 ? args[3] : null;
+    const meta = {'source': 'local'};
+    final target = {
+      'courseId': courseId,
+      if (kind == GeDeleteKind.course) 'id': courseId,
+      if (kind == GeDeleteKind.deadline) 'id': itemId,
+      if (kind == GeDeleteKind.memoImage) 'fileName': itemId,
+      if (kind != GeDeleteKind.memoImage) 'systemRemindersUpdated': false,
+    };
+    try {
+      if (preview) {
+        final impact = await ctx.kernel.previewScoreEstimateDeletion(
+          account: account, kind: kind, courseId: courseId, itemId: itemId,
+        );
+        return CliCommandResult({
+          ...target,
+          'title': impact.title,
+          'message': impact.message,
+          'deleted': false,
+          'requiresForce': true,
+        }, meta: meta, human: [
+          impact.title,
+          impact.message,
+          if (kind != GeDeleteKind.memoImage) 'CLI 不修改系统提醒排期。',
+          '确认删除时，使用对应的删除命令并加上 --force。',
+        ].join('\n'));
+      }
+      Map<String, Object?> details = const {};
+      switch (kind) {
+        case GeDeleteKind.course:
+          await ctx.kernel.deleteScoreEstimateCourse(account: account, id: courseId);
+        case GeDeleteKind.deadline:
+          await ctx.kernel.deleteScoreEstimateDeadline(
+            account: account, courseId: courseId, deadlineId: itemId!,
+          );
+        case GeDeleteKind.memoImage:
+          details = _memoJson(await ctx.kernel.scoreEstimateMemo(account)
+              .removeImage(courseId, itemId!));
+      }
+      return CliCommandResult({...target, ...details, 'deleted': true}, meta: meta);
+    } on StateError catch (error) {
+      throw CliException(CliErrorCode.unavailable, error.message);
+    }
+  }
 
   Future<CliCommandResult> _importSchedule(CliRunContext ctx) async {
     final opts = ctx.options;
@@ -352,6 +432,7 @@ class ScoreEstimateCommand extends CliCommand {
       'applied': !previewOnly,
       'skipped': preview.skipped + (previewOnly ? 0 : preview.candidates.length - added.length),
       'count': previewOnly ? preview.candidates.length : added.length,
+      if (previewOnly) 'confirmation': preview.confirmation?.toJson(),
       'courses': previewOnly
           ? [
               for (final item in preview.candidates)
@@ -385,6 +466,7 @@ class ScoreEstimateCommand extends CliCommand {
       'count': changes.length,
       'skipped': preview.changes.length - changes.length,
       'unmatched': preview.unmatched,
+      if (previewOnly) 'confirmation': preview.confirmation?.toJson(),
       'changes': [
         for (final change in changes)
           {
@@ -505,14 +587,13 @@ class ScoreEstimateCommand extends CliCommand {
     final (idCount, fields) = switch ((entity, action)) {
       ('course', 'add') => (0, _courseFields),
       ('course', 'update') => (1, {..._courseFields, 'clear-final-score'}),
-      ('course', 'delete') => (1, const <String>{}),
       ('part', 'add') => (1, {..._partFields, 'preset'}),
       ('part', 'update') => (2, _partFields),
       ('part', 'bump') => (2, const {'delta'}),
       ('part', 'delete') => (2, const <String>{}),
       ('deadline', 'add') => (1, _deadlineFields),
       ('deadline', 'update') => (2, _deadlineFields),
-      ('deadline', 'delete' || 'done' || 'undone') => (2, const <String>{}),
+      ('deadline', 'done' || 'undone') => (2, const <String>{}),
       _ => throw CliUsageException(usage),
     };
     if (args.length != 2 + idCount ||
@@ -542,10 +623,6 @@ class ScoreEstimateCommand extends CliCommand {
     CliRunContext ctx, String account, String action, String id,
   ) async {
     final kernel = ctx.kernel;
-    if (action == 'delete') {
-      await kernel.deleteScoreEstimateCourse(account: account, id: id);
-      return {'id': id, 'deleted': true};
-    }
     final opts = ctx.options;
     final name = _text(opts, 'name', nonEmpty: true);
     final code = _text(opts, 'code');
@@ -647,10 +724,6 @@ class ScoreEstimateCommand extends CliCommand {
     CliRunContext ctx, String account, String action, String courseId, String id,
   ) async {
     final kernel = ctx.kernel;
-    if (action == 'delete') {
-      await kernel.deleteScoreEstimateDeadline(account: account, courseId: courseId, deadlineId: id);
-      return {'courseId': courseId, 'id': id, 'deleted': true};
-    }
     if (action == 'done' || action == 'undone') {
       final updated = await kernel.setScoreEstimateDeadlineDone(
         account: account, courseId: courseId, deadlineId: id,
@@ -830,6 +903,7 @@ class ScoreEstimateCommand extends CliCommand {
     final days = daysValue is int ? daysValue : 30;
     final courseFilter = arguments['course'];
     final includeDone = arguments['include_done'] == true;
+    final includeNotes = arguments['include_notes'] != false;
     final courses = result.data['courses'];
     final entries = <({String course, GeDeadline deadline, DateTime due})>[];
     if (courses is List) {
@@ -854,7 +928,7 @@ class ScoreEstimateCommand extends CliCommand {
                 '· ${entry.course}：${geDeadlineDueText(entry.due, now)} · '
                     '${entry.deadline.displayTitle}（${entry.deadline.kind.label}）'
                     '${entry.deadline.isRepeating ? ' · ${entry.deadline.repeat.label}' : ''}'
-                    '${entry.deadline.note.trim().isEmpty ? '' : ' · ${entry.deadline.note.trim()}'}',
+                    '${!includeNotes || entry.deadline.note.trim().isEmpty ? '' : ' · ${entry.deadline.note.trim()}'}',
             ].join('\n')}',
     );
   }

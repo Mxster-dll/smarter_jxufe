@@ -360,6 +360,8 @@ void main() {
       await tester.tap(find.byKey(const Key('netsvc_offline_36035')));
       await tester.pumpAndSettle();
       expect(find.text('强制下线'), findsWidgets);
+      expect(find.textContaining('该设备会立刻掉线，需要重新认证才能上网。'), findsOneWidget);
+      expect(adapter.callFor('dashboard/tooffline'), isNull);
 
       await tester.tap(find.text('强制下线').last);
       await tester.pumpAndSettle();
@@ -426,6 +428,7 @@ void main() {
       await tester.tap(find.text('账号报停'));
       await tester.pumpAndSettle();
       expect(find.textContaining('停机后将无法继续使用网络'), findsOneWidget);
+      expect(find.textContaining('本计费周期结束后自动停机'), findsOneWidget);
 
       await tester.tap(find.text('立即报停'));
       await tester.pumpAndSettle();
@@ -439,6 +442,22 @@ void main() {
       expect(find.text('已确认报停生效'), findsOneWidget);
     });
 
+    testWidgets('复通确认框说明余额不足及预约方式，取消不提交', (tester) async {
+      final adapter = _RouteAdapter(_routes());
+      await pump(tester, adapter);
+
+      await tester.tap(find.text('账号复通'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('余额不足时复通会失败'), findsOneWidget);
+      expect(find.textContaining('选择未来某一天自动复通'), findsOneWidget);
+      expect(find.text('立即复通'), findsOneWidget);
+      expect(find.text('预约复通'), findsOneWidget);
+
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(adapter.callFor('service/reOpen'), isNull);
+    });
+
     testWidgets('预约套餐：用当前选项提交，新日志出现后才提示确认', (tester) async {
       final adapter = _RouteAdapter(_routes())
         ..packageLogAfterReservation = '{"rows":[{"fldchangedate":1795946400000,'
@@ -448,9 +467,11 @@ void main() {
 
       await tester.tap(find.text('预约套餐'));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('netsvc_package_2')), findsOneWidget);
+      final option = find.descendant(of: find.byType(AlertDialog),
+        matching: find.text('包月（学生50元）'));
+      expect(option, findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('netsvc_package_2')));
+      await tester.tap(option);
       await tester.pumpAndSettle();
 
       expect(adapter.bodyFor('service/doPackage'), contains('serid=2'));
@@ -459,6 +480,24 @@ void main() {
         contains('csrftoken=csrf-pkg'),
       );
       expect(find.text('已确认套餐预约'), findsOneWidget);
+    });
+
+    testWidgets('预约套餐：同名候选被替换时不提交', (tester) async {
+      final adapter = _RouteAdapter(_routes());
+      await pump(tester, adapter);
+
+      await tester.tap(find.text('预约套餐'));
+      await tester.pumpAndSettle();
+      final option = find.descendant(of: find.byType(AlertDialog),
+        matching: find.text('包月（学生50元）'));
+      adapter.routes['service/package'] = adapter.routes['service/package']!
+          .replaceFirst('data-package="2"', 'data-package="3"');
+
+      await tester.tap(option);
+      await tester.pumpAndSettle();
+
+      expect(adapter.callFor('service/doPackage'), isNull);
+      expect(find.textContaining('请重新查看可选套餐'), findsOneWidget);
     });
   });
 
@@ -510,6 +549,65 @@ void main() {
       expect(find.text('总流量'), findsOneWidget);
       expect(find.text('6.08 GB'), findsWidgets);
       expect(find.textContaining('10.16.26.160'), findsOneWidget);
+    });
+
+    testWidgets('上网记录：有效空列表和异常响应显示不同状态', (tester) async {
+      final routes = _routes();
+      final dio = Dio()..httpClientAdapter = _RouteAdapter(routes);
+      addTearDown(() => dio.close(force: true));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentAccountProvider.overrideWith((ref) => _account.userName),
+            wxcourseDioProvider.overrideWithValue(dio),
+            networkServiceGuidProvider.overrideWith((ref) async => 'GUID-1'),
+            networkMonthBillsProvider.overrideWith(
+              (ref, year) async => NetworkMonthBills(
+                year: year, items: const [], summary: NetworkMonthBillSummary.empty,
+              ),
+            ),
+            networkPaymentsProvider.overrideWith((ref) async => const []),
+            networkOperatorLogsProvider.overrideWith((ref) async => const []),
+          ],
+          child: const MaterialApp(home: NetworkRecordsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(networkUsageEmptyText), findsOneWidget);
+
+      routes['bill/getUserOnlineLog'] = '<html>upstream-response</html>';
+      await tester.tap(find.text('今年'));
+      await tester.pumpAndSettle();
+      expect(find.text(networkUsageEmptyText), findsNothing);
+      expect(find.textContaining('校园网上网记录响应格式异常'), findsOneWidget);
+      expect(find.textContaining('upstream-response'), findsNothing);
+    });
+
+    testWidgets('充值明细分页：显示返回明细的充值合计', (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            networkUsageRecordsProvider.overrideWith((ref, query) async => const []),
+            networkMonthBillsProvider.overrideWith(
+              (ref, year) async => NetworkMonthBills(
+                year: year, items: const [], summary: NetworkMonthBillSummary.empty,
+              ),
+            ),
+            networkPaymentsProvider.overrideWith((ref) async => [
+              NetworkPayment.fromRow(['2026-09-01 10:00:00', '在线充值', 20]),
+              NetworkPayment.fromRow(['2026-09-02 10:00:00', '在线充值', 2.5]),
+            ]),
+            networkOperatorLogsProvider.overrideWith((ref) async => const []),
+          ],
+          child: const MaterialApp(
+            home: NetworkRecordsScreen(initialTab: NetworkRecordsTab.payments),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('充值合计'), findsOneWidget);
+      expect(find.text('22.50'), findsOneWidget);
     });
 
     testWidgets('历史账单分页：按年查询并给年度合计', (tester) async {
@@ -586,6 +684,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('66-77-88-99-AA-BB'));
       await tester.pumpAndSettle();
+      expect(find.textContaining('解绑后该设备需要重新认证才能上网。'), findsOneWidget);
       expect(adapter.callFor('service/unbindmac'), isNull);
       await tester.tap(find.text('解绑'));
       await tester.pumpAndSettle();
@@ -642,6 +741,34 @@ void main() {
         find.byKey(const Key('netsvc_devices_offline_36035')),
         findsOneWidget,
       );
+    });
+
+    testWidgets('保存校园网资料前核验远端账号，不写入其他账号', (tester) async {
+      tester.view.physicalSize = const Size(1000, 2200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final adapter = _RouteAdapter(_routes()
+        ..['dashboard'] = _dashboardHtml.replaceFirst('2000000000', '2202500002')
+        ..['setting/personList'] = '<input name="csrftoken" value="csrf-profile">'
+        ..['setting/updateUserSecurity'] = '{"state":"success"}');
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentAccountProvider.overrideWith((ref) => '2000000000'),
+            wxcourseDioProvider.overrideWithValue(Dio()..httpClientAdapter = adapter),
+            networkServiceGuidProvider.overrideWith((ref) async => 'GUID-1'),
+          ],
+          child: const MaterialApp(home: NetworkProfileScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, '示例单位');
+      await tester.tap(find.byKey(const Key('netsvc_profile_save')));
+      await tester.pumpAndSettle();
+
+      expect(adapter.callFor('setting/updateUserSecurity'), isNull);
+      // 一处在页面资料读取错误，一处在此次保存的结果提示。
+      expect(find.text('校园网账号与当前登录账号不一致。'), findsNWidgets(2));
     });
 
     testWidgets('账号设置页：账号信息只读 + 修改密码校验两次一致', (tester) async {

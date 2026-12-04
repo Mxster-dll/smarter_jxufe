@@ -182,6 +182,7 @@ class _FakeRescheduleRepository implements RescheduleRepository {
   Future<List<Reschedule>> load({
     required String year,
     required String semester,
+    bool previewOnly = false,
   }) async => const <Reschedule>[];
 
   @override

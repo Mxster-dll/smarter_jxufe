@@ -310,7 +310,7 @@ void main() {
       );
     });
 
-    test('写操作门面：不许在写入失败时早退（那会跳过刷新）', () {
+    test('退选界面门面在共享用例返回或抛错后都刷新列表', () {
       final code = _code(
         'lib/features/ims/course_selection/data/providers/course_selection_providers.dart',
       );
@@ -321,7 +321,11 @@ void main() {
       );
       expect(code, contains('prepareCancel'));
       expect(code, contains('cancelChecked'));
-      expect(code, contains('writeAttempted: true'));
+      final cancel = code.split(
+        'Future<SelectionCancelOutcome> cancelChecked(',
+      ).last;
+      expect(cancel, contains('return await application.cancelChecked('));
+      expect(cancel, matches(r'finally\s*\{\s*_invalidateAfterWrite\(\);'));
     });
 
     test('界面：确认弹窗先重读核对再提交，且用新鲜数据渲染', () {
@@ -330,6 +334,8 @@ void main() {
       );
       expect(code, contains('prepareCancel'));
       expect(code, contains('final target = prep.course ?? course;'));
+      expect(code, contains('course: target, termLabel: prep.termLabel'));
+      expect(code, contains('for (final line in confirmation.notices) Text(line)'));
       expect(code, contains('cancelChecked'));
       expect(
         RegExp(r'cancelAndVerify').hasMatch(code),
@@ -337,7 +343,7 @@ void main() {
         reason: '旧方法在 !write.ok 时早退，已被 cancelChecked 取代',
       );
       expect(
-        code,
+        _code('lib/features/ims/course_selection/domain/selection_confirmation.dart'),
         contains('以上信息取自刚刚重新读取的选课结果。'),
         reason: '要让用户知道弹窗里这门课是刚核对过的，不是过期列表里那份',
       );
@@ -347,16 +353,13 @@ void main() {
       final code = _code(
         'lib/features/ims/course_selection/presentation/course_section_sheet.dart',
       );
-      expect(code, contains('check.message'));
-      expect(
-        code,
-        contains('但没能重读选课结果核对'),
-        reason: '「教务说成功」不等于选上，必须如实说明无法核对',
-      );
+      expect(code, contains('await actions.submitAndVerify('));
+      expect(code, contains('_toast(outcome.message);'),
+          reason: '界面必须显示共享用例的对账结果，不可把写操作回执当成功');
       expect(
         RegExp(r"if\s*\(write\.ok\s*&&\s*mounted\)").hasMatch(code),
         isFalse,
-        reason: '只有对账确认后才允许关弹窗',
+        reason: '教务受理回执不能被当作选课成功',
       );
     });
   });

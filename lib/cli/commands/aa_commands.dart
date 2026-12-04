@@ -3,6 +3,7 @@ import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/features/aa/data/aa_application.dart';
 import 'package:smarter_jxufe/features/aa/domain/aa_import.dart';
 import 'package:smarter_jxufe/features/aa/domain/aa_models.dart';
+import 'package:smarter_jxufe/features/aa/domain/aa_settlement.dart';
 
 class AaCommand extends CliCommand {
   @override
@@ -16,7 +17,9 @@ class AaCommand extends CliCommand {
       'sjxufe aa [--account ID] [--cached]\n'
       'sjxufe aa members list|add|edit ID|delete ID|self|import-roommates|backfill [--name NAME] [--student-no NO] [--class CLASS]\n'
       'sjxufe aa expenses list|add|edit ID|delete ID [--title TEXT] [--cents N] '
-      '[--payer MEMBER_ID] [--participants ID,ID] [--date YYYY-MM-DD]';
+      '[--payer MEMBER_ID] [--participants ID,ID] [--date YYYY-MM-DD]\n'
+      'sjxufe aa expenses preview --cents N --payer MEMBER_ID --participants ID,ID [--cached]\n'
+      'sjxufe aa members|expenses delete-preview ID [--cached] [--human]';
 
   @override
   CliCachedMode get cachedMode => CliCachedMode.readOnly;
@@ -38,10 +41,21 @@ class AaCommand extends CliCommand {
         if (action == 'list' && args.length == 2) {
           return _list(application, members: domain == 'members');
         }
-        if (ctx.offline) {
-          throw CliUsageException('AA 写操作不能与 --cached 一起使用。');
-        }
         try {
+          if (domain == 'expenses' && action == 'preview') {
+            return await _previewShares(ctx, application);
+          }
+          if (action == 'delete-preview') {
+            if (args.length != 3) throw CliUsageException(usage);
+            return await _previewDeletion(
+              application,
+              args[2],
+              members: domain == 'members',
+            );
+          }
+          if (ctx.offline) {
+            throw CliUsageException('AA 写操作不能与 --cached 一起使用。');
+          }
           if (domain == 'members') {
             if (args.length == 2 && action == 'self') {
               final directory = await ctx.kernel.aaDirectoryApplication(account);
@@ -111,6 +125,71 @@ class AaCommand extends CliCommand {
       throw CliUsageException(usage);
     }
     return _list(application);
+  }
+
+  Future<CliCommandResult> _previewShares(CliRunContext ctx, AaApplication application) async {
+    const flags = {'account', 'data-dir', 'assets-dir', 'timeout', 'json', 'human',
+      'verbose', 'cached', 'no-refresh', 'cents', 'payer', 'participants'};
+    if (ctx.options.rest.length != 2 || ctx.options.flags.keys.any((flag) => !flags.contains(flag))) {
+      throw CliUsageException(usage);
+    }
+    final cents = _requiredCents(ctx);
+    final payer = _required(ctx, 'payer');
+    final shares = await application.previewExpenseShares(
+      amountCents: cents, payerId: payer, participantIds: _requiredIds(ctx, 'participants'),
+    );
+    final message = aaExpenseShareText(cents, shares.length);
+    return CliCommandResult({
+      'previewOnly': true,
+      'amountCents': cents,
+      'payerId': payer,
+      'message': message,
+      'shares': [for (final share in shares) {'memberId': share.memberId, 'cents': share.cents}],
+    }, meta: const {'source': 'local'}, human: [
+      message,
+      for (final share in shares) '${share.memberId}  ${aaMoney(share.cents)}',
+    ].join('\n'));
+  }
+
+  Future<CliCommandResult> _previewDeletion(
+    AaApplication application,
+    String id, {
+    required bool members,
+  }) async {
+    if (members) {
+      final plan = await application.previewMemberDeletion(id);
+      final data = {
+        'previewOnly': true,
+        'memberId': plan.member.id,
+        'name': plan.member.name,
+        'canDelete': plan.canDelete,
+        'payerExpenseIds': plan.payerExpenseIds,
+        'resplitExpenseIds': plan.resplitExpenseIds,
+        'unsettledExpenseIds': plan.unsettledExpenseIds,
+        'title': plan.title,
+        'message': plan.message,
+      };
+      return CliCommandResult(
+        data,
+        meta: const {'source': 'local'},
+        human: [plan.title, plan.message].join('\n'),
+      );
+    }
+    final plan = await application.previewExpenseDeletion(id);
+    final data = {
+      'previewOnly': true,
+      'expenseId': plan.expense.id,
+      'expenseTitle': plan.expense.title,
+      'amountCents': plan.expense.amountCents,
+      'canDelete': true,
+      'title': plan.title,
+      'message': plan.message,
+    };
+    return CliCommandResult(
+      data,
+      meta: const {'source': 'local'},
+      human: [plan.title, plan.message].join('\n'),
+    );
   }
 
   Future<CliCommandResult> _list(

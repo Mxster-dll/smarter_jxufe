@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:smarter_jxufe/design/feature_palette.dart';
+import 'package:smarter_jxufe/features/home_widget/domain/home_widget_dashboard.dart';
 import 'package:smarter_jxufe/features/home_widget/domain/home_widget_snapshot.dart';
 
 String hex(Color color) =>
@@ -166,6 +167,44 @@ void main() {
       ]);
       expect(decoded.cells.first.value, '120.9');
       expect(decoded.cells.last.value, '3 节');
+    });
+
+    test('尺寸投影只裁剪可见格，不改原始快照', () {
+      final cells = [
+        for (var i = 1; i <= 5; i++) HomeWidgetCell(label: '格$i', value: '$i'),
+      ];
+      final snapshot = dashboard(cells);
+      expect(homeWidgetDashboardCellLimits, {
+        for (final entry in _dashGrid.entries) entry.key: entry.value.cells,
+      });
+      for (final entry in _dashGrid.entries) {
+        final view = HomeWidgetDashboardProjection.forSize(snapshot, entry.key)!;
+        final visibleCount = entry.value.cells.clamp(0, cells.length);
+        expect(view.visibleCells, cells.take(visibleCount));
+        expect(view.hiddenCellCount, cells.length - visibleCount);
+      }
+      expect(snapshot.cells, cells);
+      expect(HomeWidgetDashboardProjection.forSize(snapshot, '1x1'), isNull);
+    });
+
+    test('非成功状态展示整卡消息而不暴露隐藏格', () {
+      final snapshot = dashboard(const [HomeWidgetCell(label: '电费', value: '—')]);
+      final failed = HomeWidgetSnapshot(
+        metric: snapshot.metric,
+        label: snapshot.label,
+        value: snapshot.value,
+        unit: snapshot.unit,
+        sub1: snapshot.sub1,
+        sub2: snapshot.sub2,
+        state: HomeWidgetState.error,
+        message: '读取失败',
+        updatedAt: snapshot.updatedAt,
+        accent: snapshot.accent,
+        cells: snapshot.cells,
+      );
+      final view = HomeWidgetDashboardProjection.forSize(failed, '2x1')!;
+      expect(view.visibleCells, isEmpty);
+      expect(view.hiddenCellCount, 0);
     });
 
     test('cells 容错：非列表 → 空；空格 / 非 Map 格被丢弃', () {
@@ -577,9 +616,7 @@ void main() {
 
     test('数据一览的口径与首页面板同源（电费 / 校园网 / 加权 / 志愿 / 今日）', () {
       final sync = read('lib/features/home_widget/data/home_widget_sync.dart');
-      for (final label in ["'电费'", "'校园网'", "'加权'", "'志愿'", "'今日'"]) {
-        expect(sync.contains('add($label'), isTrue, reason: '仪表盘缺少 $label 格');
-      }
+      expect(sync.contains('await homeWidgetDashboard('), isTrue);
       for (final provider in [
         'dashboardElectricityProvider',
         'netFeeSummaryProvider',
@@ -593,6 +630,25 @@ void main() {
           reason: '仪表盘应复用首页面板的 $provider（避免两处口径打架）',
         );
       }
+    });
+
+    test('仪表盘保留五格顺序、真实零值和单格失败占位', () async {
+      final snapshot = await homeWidgetDashboard(
+        electricity: () async => '12.51',
+        netBalance: () async => throw StateError('unavailable'),
+        weightedGrade: () async => '91.85965',
+        volunteerHours: () async => 0,
+        todayCount: () async => 0,
+        clock: () => DateTime(2026, 11, 4, 10),
+      );
+      expect(snapshot.state, HomeWidgetState.ok);
+      expect(snapshot.cells.map((cell) => cell.toJson()), [
+        {'label': '电费', 'value': '12.5'},
+        {'label': '校园网', 'value': '—'},
+        {'label': '加权', 'value': '91.86'},
+        {'label': '志愿', 'value': '0h'},
+        {'label': '今日', 'value': '无课'},
+      ]);
     });
   });
 

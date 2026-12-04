@@ -11,9 +11,6 @@ import 'package:smarter_jxufe/features/ims/grades/data/datasources/transcript_re
 import 'package:smarter_jxufe/features/ims/grades/data/providers/transcript_providers.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/transcript_report.dart';
 import 'package:smarter_jxufe/features/ims/grades/presentation/transcript_sheet.dart';
-import 'package:smarter_jxufe/features/my_mail/data/datasources/my_mail_remote_datasource.dart';
-import 'package:smarter_jxufe/features/my_mail/data/providers/my_mail_providers.dart';
-import 'package:smarter_jxufe/features/my_mail/domain/student_mailbox.dart';
 
 /// 记录请求（含 form 原文）并按脚本作答的 Dio 适配器。
 class _FakeAdapter implements HttpClientAdapter {
@@ -54,21 +51,17 @@ Dio _dioWith(_FakeAdapter adapter) =>
     Dio(BaseOptions(baseUrl: 'https://wxcourse.jxufe.cn'))
       ..httpClientAdapter = adapter;
 
-/// 只覆写业务方法的假数据源（不打网络）。
-class _FakeTranscriptDs extends TranscriptRemoteDataSource {
-  _FakeTranscriptDs() : super(Dio());
-
-  final List<({String enc, String email, String courseId})> sent = [];
+/// 弹层只提交用户输入；认证和请求由内核负责。
+class _FakeTranscriptSender {
+  final List<({String email, String courseId})> sent = [];
   Object? failWith;
 
-  @override
-  Future<String> sendTranscript({
-    required String enc,
+  Future<String> send({
     required String email,
     required String courseId,
   }) async {
     if (failWith != null) throw failWith!;
-    sent.add((enc: enc, email: email, courseId: courseId));
+    sent.add((email: email, courseId: courseId));
     return '成绩单已发送至 $email，请查收。';
   }
 }
@@ -219,31 +212,9 @@ void main() {
   });
 
   group('transcriptDefaultEmailProvider · 预填口径', () {
-    test('优先用邮箱接口给的权威地址', () async {
+    test('按当前登录学号预填，切号和退出后重新计算', () async {
       final container = ProviderContainer(
         overrides: [
-          myMailboxProvider.overrideWith(
-            (ref) async => const StudentMailbox(
-              email: '2000000000@stu.jxufe.edu.cn',
-              password: 'x',
-            ),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      expect(
-        await container.read(transcriptDefaultEmailProvider.future),
-        '2000000000@stu.jxufe.edu.cn',
-      );
-    });
-
-    test('邮箱接口不可用 → 回退登录账号（= 学号）+ 同一域，不用学籍 serialNo', () async {
-      final container = ProviderContainer(
-        overrides: [
-          myMailboxProvider.overrideWith(
-            (ref) async => throw const MyMailApiException('未配置 GUID'),
-          ),
           currentAccountProvider.overrideWith((ref) => '2000000000'),
         ],
       );
@@ -253,24 +224,18 @@ void main() {
         await container.read(transcriptDefaultEmailProvider.future),
         '2000000000@stu.jxufe.edu.cn',
       );
-    });
-
-    test('账号也取不到 → null（不预填）', () async {
-      final container = ProviderContainer(
-        overrides: [
-          myMailboxProvider.overrideWith(
-            (ref) async => throw const MyMailApiException('请先登录'),
-          ),
-        ],
+      container.read(currentAccountProvider.notifier).state = '2202500001';
+      expect(
+        await container.read(transcriptDefaultEmailProvider.future),
+        '2202500001@stu.jxufe.edu.cn',
       );
-      addTearDown(container.dispose);
-
+      container.read(currentAccountProvider.notifier).state = '';
       expect(await container.read(transcriptDefaultEmailProvider.future), isNull);
     });
   });
 
   group('TranscriptSheet · 弹层', () {
-    Future<_FakeTranscriptDs> pump(
+    Future<_FakeTranscriptSender> pump(
       WidgetTester tester, {
       String? defaultEmail = '2000000000@stu.jxufe.edu.cn',
       Object? typesError,
@@ -279,15 +244,14 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
-      final ds = _FakeTranscriptDs();
+      final ds = _FakeTranscriptSender();
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            transcriptEncUserIdProvider.overrideWith((ref) async => 'enc=='),
             transcriptDefaultEmailProvider.overrideWith(
               (ref) async => defaultEmail,
             ),
-            transcriptRemoteDataSourceProvider.overrideWithValue(ds),
+            transcriptSenderProvider.overrideWithValue(ds.send),
             if (typesError != null)
               transcriptReportTypesProvider.overrideWith(
                 (ref) async => throw typesError,
@@ -317,13 +281,12 @@ void main() {
       expect(find.text('主修成绩单（中）'), findsOneWidget);
     });
 
-    testWidgets('发送 → 带上 enc / 邮箱 / courseId，并显示服务端提示', (tester) async {
+    testWidgets('发送 → 带上邮箱与 courseId，并显示服务端提示', (tester) async {
       final ds = await pump(tester);
 
       await tester.tap(find.byKey(const Key('transcript_send')));
       await tester.pumpAndSettle();
 
-      expect(ds.sent.single.enc, 'enc==');
       expect(ds.sent.single.email, '2000000000@stu.jxufe.edu.cn');
       expect(ds.sent.single.courseId, '1');
       // 弹层内状态行与 SnackBar 都会显示服务端提示（两处同文案）。
@@ -381,6 +344,8 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('重试'), findsOneWidget);
+      expect(find.text(kTranscriptDescription), findsOneWidget);
+      expect(find.text('学信网成绩单验证'), findsOneWidget);
       expect(find.byKey(const Key('transcript_send')), findsOneWidget);
     });
   });

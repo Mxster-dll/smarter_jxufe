@@ -3,6 +3,9 @@ library;
 
 import 'dart:convert';
 
+import 'package:smarter_jxufe/features/ims/public_query/domain/public_query.dart';
+import 'package:smarter_jxufe/features/ims/public_query/domain/public_query_defaults.dart';
+
 /// 存储 box 名（与 `myCampusPrefs`、`tsgxsPrefs` 等分开）。
 const publicQueryPrefsBoxName = 'publicQueryPrefs';
 
@@ -130,6 +133,59 @@ PublicQueryPrefs decodePublicQueryPrefs(String? raw) {
 
 String? encodePublicQueryPrefs(PublicQueryPrefs prefs) =>
     prefs.building == null ? null : jsonEncode(prefs.toJson());
+
+List<PublicQueryOption> defaultBuildingPickerOptions(
+  List<PublicQueryOption> options,
+) {
+  final counts = <String, int>{};
+  for (final option in options) {
+    counts.update(option.code, (count) => count + 1, ifAbsent: () => 1);
+  }
+  return options.where((o) => o.code.isNotEmpty && counts[o.code] == 1).toList();
+}
+
+/// Match a selectable code without guessing when the directory is ambiguous.
+PublicQueryOption? publicQueryBuildingPickerOption(
+  Iterable<PublicQueryOption> options,
+  String? code,
+) {
+  if (code == null || code.isEmpty) return null;
+  PublicQueryOption? match;
+  for (final option in options) {
+    if (option.code != code) continue;
+    if (match != null) return null;
+    match = option;
+  }
+  return match;
+}
+
+/// A saved campus still in the directory takes priority over 「我的校区」.
+PublicQueryOption? defaultBuildingPickerCampus({
+  required List<PublicQueryOption> campuses,
+  required PublicQueryBuilding? saved,
+  required String myCampusLabel,
+}) {
+  final savedCampus = publicQueryBuildingPickerOption(campuses, saved?.campusCode);
+  if (savedCampus != null) return savedCampus;
+  final fallback = matchPublicQueryOption(campuses, myCampusLabel);
+  return publicQueryBuildingPickerOption(campuses, fallback?.code);
+}
+
+/// Resolve the same names the picker displays; [buildings] belongs to [campus].
+PublicQueryBuilding? defaultBuildingPickerSelection({
+  required PublicQueryOption? campus,
+  required List<PublicQueryOption> buildings,
+  required String? buildingCode,
+}) {
+  final building = publicQueryBuildingPickerOption(buildings, buildingCode);
+  if (campus == null || building == null) return null;
+  return PublicQueryBuilding(
+    campusCode: campus.code,
+    campusName: campus.displayName,
+    buildingCode: building.code,
+    buildingName: building.displayName,
+  );
+}
 
 /// New settings require explicit, nonempty codes. Legacy reads stay tolerant.
 PublicQueryBuilding? parsePublicQueryBuildingInput(String raw) {

@@ -99,9 +99,13 @@ class ReadCreditProgressSection extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
     final parts = bundle.creditParts;
     final granted = bundle.creditGranted;
-    final creditLabel = bundle.creditText.isEmpty
-        ? (granted ? '获得学分' : '未获得学分')
-        : bundle.creditText;
+    final statusKnown = bundle.creditStatusKnown;
+    final statusBackground = !statusKnown
+        ? scheme.surfaceContainerHighest
+        : (granted ? AppColors.successFill(context) : AppColors.cautionFill(context));
+    final statusForeground = !statusKnown
+        ? scheme.onSurfaceVariant
+        : (granted ? AppColors.success(context) : AppColors.caution(context));
     final culture = bundle.partOf(ReadCreditKind.culture);
     return readCreditCard(
       context,
@@ -138,19 +142,15 @@ class ReadCreditProgressSection extends ConsumerWidget {
                             vertical: 4,
                           ),
                           decoration: BoxDecoration(
-                            color: granted
-                                ? AppColors.successFill(context)
-                                : AppColors.cautionFill(context),
+                            color: statusBackground,
                             borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
-                            creditLabel,
+                            bundle.creditStatusLabel,
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
-                              color: granted
-                                  ? AppColors.success(context)
-                                  : AppColors.caution(context),
+                              color: statusForeground,
                             ),
                           ),
                         ),
@@ -195,9 +195,7 @@ class ReadCreditProgressSection extends ConsumerWidget {
                   ),
                 ),
                 readCreditChip(
-                  culture.remoteMet == true
-                      ? '通过'
-                      : (culture.remoteMet == false ? '未通过' : '未提供'),
+                  culture.remoteOutcomeLabel,
                   readCreditMetColors(
                     context,
                     culture.remoteMet,
@@ -611,10 +609,9 @@ class ReadCreditPartCard extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final actualColor = readCreditActualBarColor(context);
     final serverColor = readCreditServerBarColor(context);
-    final serverRatio = serverPassed == true ? 1.0 : bar.remoteRatio;
-    final serverText = serverPassed == true
-        ? '服务端 已完成'
-        : (bar.remoteText == null ? null : '服务端 ${bar.remoteText}');
+    final serverRatio = bar.effectiveRemoteRatio(remoteMet: serverPassed);
+    final serverProgress = bar.effectiveRemoteText(remoteMet: serverPassed);
+    final serverText = serverProgress == null ? null : '服务端 $serverProgress';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

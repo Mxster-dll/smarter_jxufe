@@ -87,6 +87,36 @@ class TsgxsRepository {
     }
   }
 
+  /// Reads only chapter maps and the current grade. The exam page is not a
+  /// probe: even a GET there can create an attempt.
+  Future<({int passed, int total})?> fetchPassProgress(String account) async {
+    final home = await fetchHome(account);
+    final theme = home.themeId ?? tsgxsDefaultThemeId;
+    var unlocked = 0;
+    var foundLocked = false;
+    for (final id in home.chapterIds) {
+      final chapter = await fetchChapterOrLocked(account, chapterId: id, themeId: theme);
+      if (chapter.locked) {
+        foundLocked = true;
+      } else {
+        // Only infer passes for the known per-chapter exam types. A chained
+        // lesson can advance without an exam, and unknown types prove nothing.
+        if (foundLocked || (chapter.examinations != 1 && chapter.examinations != 4)) {
+          return null;
+        }
+        unlocked++;
+      }
+    }
+    if (unlocked == 0) return null;
+    final total = home.chapterIds.length;
+    // Opening each successive chapter requires passing its predecessor.
+    if (foundLocked) return (passed: unlocked - 1, total: total);
+    // With no successor to check, only the current final grade confirms the
+    // last chapter. No grade (including a changed page layout) is not a fail.
+    final complete = await _withSession(account, _api.hasCurrentGrade);
+    return complete ? (passed: total, total: total) : null;
+  }
+
   /// 学习内容页。
   Future<TsgxsContent> fetchContent(
     String account, {

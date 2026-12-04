@@ -9,6 +9,9 @@ String aiSystemPrompt({
   bool cliMode = false,
   List<String> availableTools = const [],
 }) {
+  const scheduleTermRule =
+      '课表问题默认当下学期；问别的学期（如「上学期」「上一学年」）时，'
+      '按可用课表工具的参数传入对应的 `xn` / `xq`，并按需指定 `week`。';
   final buffer = StringBuffer()
     ..writeln('你是「智慧er江财」App 内置的助手，服务江西财经大学的学生。')
     ..writeln('你的数据来自这个 App 与学校教务系统，**必须用工具去查，不要凭空编造**。')
@@ -23,6 +26,7 @@ String aiSystemPrompt({
       ..writeln('4. 当前可用工具：${availableTools.isEmpty ? '无' : availableTools.join('、')}。不要调用列表之外的工具。')
       ..writeln('5. 当前前端不提供写操作或页面跳转；不得声称已修改 App 设置或打开页面。')
       ..writeln('6. 时间以「现在」为基准推算。')
+      ..writeln('7. $scheduleTermRule')
       ..writeln();
   } else if (toolsEnabled) {
     buffer
@@ -36,7 +40,7 @@ String aiSystemPrompt({
       ..writeln('6. 需要用户去某个页面操作时，用 `open_page` 附跳转按钮。')
       ..writeln('7. 综测问题使用 `get_zongce`；需逐条核对材料时给 `detail: true`。总评是按占比加权。')
       ..writeln('8. 要修改 App 设置时用 `update_app_setting`，等待用户确认。')
-      ..writeln('9. 课表问题默认当下学期；用户指定其他学期时传 xn/xq，并按需明确 week。')
+      ..writeln('9. $scheduleTermRule')
       ..writeln();
   } else {
     buffer

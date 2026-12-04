@@ -1,6 +1,10 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:smarter_jxufe/features/leave/domain/leave_flowchart.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
+
+const _graph = AppKernel.leaveFlowchart;
 
 class LeaveFlowchartScreen extends StatelessWidget {
   const LeaveFlowchartScreen({super.key});
@@ -10,7 +14,7 @@ class LeaveFlowchartScreen extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('请假流程图'),
+        title: Text(_graph.title),
         centerTitle: false,
         backgroundColor: Theme.of(context).cardTheme.color,
         surfaceTintColor: Colors.transparent,
@@ -23,7 +27,7 @@ class LeaveFlowchartScreen extends StatelessWidget {
               children: [
                 _LegendDot(color: scheme.primary, label: '审批节点'),
                 const SizedBox(width: 16),
-                _LegendDiamond(color: scheme.tertiary, label: '条件分流'),
+                _LegendDiamond(color: scheme.tertiary, label: _graph.gatewayLabel),
                 const Spacer(),
                 Text(
                   '可拖动、缩放',
@@ -66,29 +70,48 @@ class _FlowCanvas extends StatelessWidget {
             painter: _FlowEdgePainter(Theme.of(context).colorScheme),
           ),
         ),
-        const _StartEndNode(left: 30, top: 185, label: '开始', end: false),
-        const _TaskNode(left: 85, top: 170, label: '学生申请请假'),
-        const _TaskNode(left: 215, top: 170, label: '班主任审核'),
-        const _TaskNode(
-          left: 215,
-          top: 350,
-          label: '申请人修改',
-          tone: _NodeTone.returned,
-        ),
-        const _TaskNode(left: 445, top: 170, label: '学院分团委审核'),
-        const _GatewayNode(left: 575, top: 187),
-        const _TaskNode(left: 655, top: 55, label: '学院副书记审核'),
-        const _TaskNode(left: 620, top: 320, label: '学院党委书记审核'),
-        const _GatewayNode(left: 790, top: 187),
-        const _GatewayNode(left: 820, top: 342),
-        const _TaskNode(left: 895, top: 405, label: '学工部（处）审核'),
-        const _StartEndNode(left: 960, top: 190, label: '结束', end: true),
-        const _EdgeLabel(left: 220, top: 276, text: '退回修改'),
-        const _EdgeLabel(left: 612, top: 130, text: '条件分流'),
-        const _EdgeLabel(left: 630, top: 275, text: '条件分流'),
+        for (final node in _graph.nodes) _drawNode(node),
+        for (final edge in _graph.edges)
+          if (_edgeLabelPosition(edge) case final position?)
+            _EdgeLabel(left: position.dx, top: position.dy, text: edge.label!),
       ],
     );
   }
+
+  Widget _drawNode(LeaveFlowNode node) {
+    final position = switch (node) {
+      LeaveFlowNode.start => const Offset(30, 185),
+      LeaveFlowNode.apply => const Offset(85, 170),
+      LeaveFlowNode.classTeacher => const Offset(215, 170),
+      LeaveFlowNode.revise => const Offset(215, 350),
+      LeaveFlowNode.youthLeague => const Offset(445, 170),
+      LeaveFlowNode.facultyRoute => const Offset(575, 187),
+      LeaveFlowNode.deputySecretary => const Offset(655, 55),
+      LeaveFlowNode.partySecretary => const Offset(620, 320),
+      LeaveFlowNode.directRoute => const Offset(790, 187),
+      LeaveFlowNode.studentAffairsRoute => const Offset(820, 342),
+      LeaveFlowNode.studentAffairs => const Offset(895, 405),
+      LeaveFlowNode.end => const Offset(960, 190),
+    };
+    final Offset(:dx, :dy) = position;
+    return switch (node.kind) {
+      LeaveFlowNodeKind.start || LeaveFlowNodeKind.end => _StartEndNode(
+        left: dx, top: dy, label: node.label!, end: node.kind == LeaveFlowNodeKind.end,
+      ),
+      LeaveFlowNodeKind.task || LeaveFlowNodeKind.revision => _TaskNode(
+        left: dx, top: dy, label: node.label!,
+        tone: node.kind == LeaveFlowNodeKind.revision ? _NodeTone.returned : _NodeTone.normal,
+      ),
+      LeaveFlowNodeKind.gateway => _GatewayNode(left: dx, top: dy),
+    };
+  }
+
+  Offset? _edgeLabelPosition(LeaveFlowEdge edge) => switch (edge) {
+    LeaveFlowEdge.returnForRevision => const Offset(220, 276),
+    LeaveFlowEdge.sendToDeputySecretary => const Offset(612, 130),
+    LeaveFlowEdge.sendToPartySecretary => const Offset(630, 275),
+    _ => null,
+  };
 }
 
 enum _NodeTone { normal, returned }
@@ -250,34 +273,8 @@ class _FlowEdgePainter extends CustomPainter {
       ..color = scheme.outline
       ..strokeWidth = 1.5
       ..style = PaintingStyle.stroke;
-    final edges = <List<Offset>>[
-      [const Offset(58, 199), const Offset(85, 208)],
-      [const Offset(195, 208), const Offset(215, 208)],
-      [const Offset(325, 208), const Offset(445, 208)],
-      [const Offset(555, 208), const Offset(575, 206)],
-      [const Offset(613, 206), const Offset(790, 206)],
-      [const Offset(828, 206), const Offset(960, 204)],
-      [const Offset(594, 187), const Offset(594, 95), const Offset(655, 95)],
-      [const Offset(765, 95), const Offset(982, 95), const Offset(982, 190)],
-      [const Offset(594, 225), const Offset(594, 358), const Offset(620, 358)],
-      [const Offset(730, 358), const Offset(820, 361)],
-      [const Offset(858, 361), const Offset(982, 361), const Offset(982, 218)],
-      [const Offset(839, 380), const Offset(839, 443), const Offset(895, 443)],
-      [
-        const Offset(1005, 443),
-        const Offset(1020, 443),
-        const Offset(1020, 204),
-        const Offset(1006, 204),
-      ],
-      [const Offset(270, 246), const Offset(270, 350)],
-      [
-        const Offset(215, 388),
-        const Offset(180, 388),
-        const Offset(180, 208),
-        const Offset(215, 208),
-      ],
-    ];
-    for (final points in edges) {
+    for (final edge in _graph.edges) {
+      final points = _edgePoints(edge);
       final path = Path()..moveTo(points.first.dx, points.first.dy);
       for (final point in points.skip(1)) {
         path.lineTo(point.dx, point.dy);
@@ -286,6 +283,38 @@ class _FlowEdgePainter extends CustomPainter {
       _arrow(canvas, points[points.length - 2], points.last, paint);
     }
   }
+
+  List<Offset> _edgePoints(LeaveFlowEdge edge) => switch (edge) {
+    LeaveFlowEdge.startApplication => const [Offset(58, 199), Offset(85, 208)],
+    LeaveFlowEdge.sendToClassTeacher => const [Offset(195, 208), Offset(215, 208)],
+    LeaveFlowEdge.sendToYouthLeague => const [Offset(325, 208), Offset(445, 208)],
+    LeaveFlowEdge.afterYouthLeague => const [Offset(555, 208), Offset(575, 206)],
+    LeaveFlowEdge.takeDirectRoute => const [Offset(613, 206), Offset(790, 206)],
+    LeaveFlowEdge.finishDirect => const [Offset(828, 206), Offset(960, 204)],
+    LeaveFlowEdge.sendToDeputySecretary => const [
+      Offset(594, 187), Offset(594, 95), Offset(655, 95),
+    ],
+    LeaveFlowEdge.finishAfterDeputySecretary => const [
+      Offset(765, 95), Offset(982, 95), Offset(982, 190),
+    ],
+    LeaveFlowEdge.sendToPartySecretary => const [
+      Offset(594, 225), Offset(594, 358), Offset(620, 358),
+    ],
+    LeaveFlowEdge.afterPartySecretary => const [Offset(730, 358), Offset(820, 361)],
+    LeaveFlowEdge.finishAfterFaculty => const [
+      Offset(858, 361), Offset(982, 361), Offset(982, 218),
+    ],
+    LeaveFlowEdge.sendToStudentAffairs => const [
+      Offset(839, 380), Offset(839, 443), Offset(895, 443),
+    ],
+    LeaveFlowEdge.finishAfterStudentAffairs => const [
+      Offset(1005, 443), Offset(1020, 443), Offset(1020, 204), Offset(1006, 204),
+    ],
+    LeaveFlowEdge.returnForRevision => const [Offset(270, 246), Offset(270, 350)],
+    LeaveFlowEdge.resubmit => const [
+      Offset(215, 388), Offset(180, 388), Offset(180, 208), Offset(215, 208),
+    ],
+  };
 
   void _arrow(Canvas canvas, Offset from, Offset to, Paint paint) {
     final angle = math.atan2(to.dy - from.dy, to.dx - from.dx);

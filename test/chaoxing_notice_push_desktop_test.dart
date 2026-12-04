@@ -111,6 +111,25 @@ void main() {
     expect(state.lastResult, contains('首次检查只记账'));
   });
 
+  test('设置页切换账号不会显示前一个账号的桌面推送结果', () async {
+    notices = [_notice('n1', '通知一')];
+    final c = container();
+    addTearDown(c.dispose);
+    final runtime = c.read(chaoxingNoticePushRuntimeProvider);
+    await runtime.checkNow();
+    final statuses = c.listen(chaoxingNoticePushStateProvider, (_, next) {});
+    addTearDown(statuses.close);
+    expect((await c.read(chaoxingNoticePushStateProvider.future)).lastResult,
+        contains('首次检查只记账'));
+
+    c.read(currentAccountProvider.notifier).state = '2202500002';
+    final other = await c.read(chaoxingNoticePushStateProvider.future);
+    expect(other.lastCheckAt, isNull);
+    expect(other.lastResult, isEmpty);
+    expect((await runtime.readState()).seeded, isTrue);
+    expect(notifyCalls(), isEmpty);
+  });
+
   test('★ 第二轮只弹账本里没有的那条，且同一批不会再弹第二次', () async {
     notices = [_notice('n1', '通知一')];
     final c = container();

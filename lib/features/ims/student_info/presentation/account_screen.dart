@@ -13,7 +13,6 @@ import 'package:smarter_jxufe/features/auth/data/providers/auth_repository_for_a
 import 'package:smarter_jxufe/features/auth/domain/entities/account.dart';
 import 'package:smarter_jxufe/features/auth/presentation/login_screen.dart';
 import 'package:smarter_jxufe/features/ims/data/ims_exception.dart';
-import 'package:smarter_jxufe/features/ims/student_info/data/providers/student_info_repository_provider.dart';
 import 'package:smarter_jxufe/features/qr_login/presentation/qr_login_viewmodel.dart';
 import 'package:smarter_jxufe/core/network/dio_providers.dart';
 import 'package:smarter_jxufe/core/navigation/navigator_key.dart';
@@ -292,17 +291,10 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   Future<void> _completeSwitch(WidgetRef ref, Account account) async {
     ref.read(currentAccountProvider.notifier).state = account.cardNumber;
 
-    // ⚠️ 必须在设置账号**之后**重新取仓库：切号前拿到的实例绑的是旧账号的 box。
-    final freshStudentInfoRepo = await ref.read(
-      studentInfoRepositoryProvider.future,
-    );
-    final accountRepo = await ref.read(accountRepositoryProvider.future);
-    final infoResult = await freshStudentInfoRepo.getStudentInfo(
-      forceRefresh: true,
-    );
-    infoResult.fold(
-      (_) => null,
-      (info) => accountRepo.updateDisplayName(account.cardNumber, info.name),
+    await AppKernel.instance.syncAccountDisplayName(
+      account.cardNumber,
+      shouldApply: () => mounted &&
+          ref.read(currentAccountProvider) == account.cardNumber,
     );
     // 跳转到主页宫格（2026-09-20 架构审查 ⑦：走「跳转缝」而不是直接 import 首页 ——
     // 那条 `ims → home/presentation` 的边曾与 `home → ims` 的数据依赖构成双向环）。

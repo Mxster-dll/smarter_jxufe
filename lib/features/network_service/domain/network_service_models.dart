@@ -8,6 +8,21 @@
 /// 以及账单行的毫秒数组；解析统一走 [networkMillis] / [networkDateTime] / [networkNum]。
 library;
 
+/// Confirmation semantics shared by the desktop dialog and the CLI preview.
+enum NetworkDeviceAction {
+  disconnect('强制下线', '强制下线', '该设备会立刻掉线，需要重新认证才能上网。'),
+  unbind('解绑设备', '解绑', '解绑后该设备需要重新认证才能上网。');
+
+  const NetworkDeviceAction(this.title, this.confirmText, this.effect);
+
+  final String title;
+  final String confirmText;
+  final String effect;
+}
+
+/// Safe description of a verified target; raw addresses and IDs stay in the source.
+typedef NetworkDeviceActionPreview = ({String terminalType, String loginAtText});
+
 String? validateNetworkOldPassword(String value) =>
     value.isEmpty ? '请输入原密码' : null;
 
@@ -180,6 +195,12 @@ class NetworkAccount {
     );
   }
 }
+
+const networkNoOnlineDevicesText = '当前没有设备在线。';
+const networkNoBoundDevicesText = '没有已绑定的设备。';
+const networkNoStopLogsText = '暂无报停记录。';
+const networkNoReopenLogsText = '暂无复通记录。';
+const networkNoPackageLogsText = '暂无套餐变更记录。';
 
 /// 在线会话（`dashboard/getOnlineList`），可强制下线。
 class NetworkOnlineSession {
@@ -358,6 +379,41 @@ class NetworkUsageRecord {
   }
 }
 
+/// 仅在成功取得明细且列表为空时使用，不用于请求错误。
+const networkUsageEmptyText = '该时间范围内没有上网记录。\n'
+    '（服务端要求必须指定日期范围，默认近一年）';
+
+/// 上网记录汇总，只统计本次查询返回的记录。
+class NetworkUsageTotals {
+  const NetworkUsageTotals({
+    required this.count,
+    required this.minutes,
+    required this.flowMb,
+    required this.costMoney,
+  });
+
+  final int count;
+  final int minutes;
+  final double flowMb;
+  final double costMoney;
+
+  factory NetworkUsageTotals.fromRecords(Iterable<NetworkUsageRecord> records) {
+    var count = 0;
+    var minutes = 0;
+    var flowMb = 0.0;
+    var costMoney = 0.0;
+    for (final record in records) {
+      count++;
+      minutes += record.minutes;
+      flowMb += record.flowMb;
+      costMoney += record.costMoney;
+    }
+    return NetworkUsageTotals(
+      count: count, minutes: minutes, flowMb: flowMb, costMoney: costMoney,
+    );
+  }
+}
+
 /// 历史账单（`bill/getMonthPay?year=`）：明细 + 年度汇总。
 class NetworkMonthBills {
   const NetworkMonthBills({
@@ -369,6 +425,12 @@ class NetworkMonthBills {
   final int year;
   final List<NetworkMonthBill> items;
   final NetworkMonthBillSummary summary;
+
+  /// GUI 的快捷年份；不限制 CLI 的显式年份查询。
+  static List<int> availableYears(DateTime now) =>
+      [for (var i = 0; i < 4; i++) now.year - i];
+
+  String? get emptyText => items.isEmpty ? '$year 年没有出账记录。' : null;
 }
 
 /// 一条账单（`rows` 数组：`[开始ms, 结束ms, 套餐, 基本月租, 时长/流量计费, 时长, 流量, 出账ms]`）。
@@ -386,6 +448,8 @@ class NetworkMonthBill {
 
   final DateTime? startAt;
   final DateTime? endAt;
+
+  /// 对用户显示的套餐名，不含账单接口附带的内部参数。
   final String planName;
 
   /// 基本月租（元）。
@@ -407,10 +471,14 @@ class NetworkMonthBill {
 
   factory NetworkMonthBill.fromRow(List<dynamic> row) {
     dynamic at(int i) => i < row.length ? row[i] : null;
+    final rawPlanName = networkStr(at(2));
+    final metadataStart = rawPlanName.indexOf('|');
     return NetworkMonthBill(
       startAt: networkMillis(at(0)),
       endAt: networkMillis(at(1)),
-      planName: networkStr(at(2)),
+      planName: metadataStart < 0
+          ? rawPlanName
+          : rawPlanName.substring(0, metadataStart),
       baseMoney: networkNum(at(3)),
       usageMoney: networkNum(at(4)),
       minutes: networkNum(at(5)).round(),
@@ -476,6 +544,9 @@ class NetworkPayment {
 
   /// 充值前剩余（仅在线充值记录有）。
   final double? balanceBefore;
+
+  static double totalAmount(Iterable<NetworkPayment> payments) =>
+      payments.fold<double>(0, (sum, payment) => sum + payment.amount);
 
   factory NetworkPayment.fromRow(List<dynamic> row) {
     dynamic at(int i) => i < row.length ? row[i] : null;
@@ -551,11 +622,17 @@ class NetworkOperationLog {
         subjectId: networkStr(json['fldoperateobject']),
       );
 
+  /// 已知复通原因的固定文案；不包含原始状态或备注。
+  String? get reopenReasonLabel {
+    final reason = oldValue.contains('/') ? oldValue.split('/').last : oldValue;
+    return reason.contains('余额不足') ? '余额不足停机后复通' : null;
+  }
+
   /// 记录描述（复通记录里 `fldoperateid` 是业务码，服务端旧/新值含原因）。
   String get description {
     if (oldValue.isEmpty && newValue.isEmpty) return memo;
-    final reason = oldValue.contains('/') ? oldValue.split('/').last : oldValue;
-    if (reason.contains('余额不足')) return '余额不足停机后复通';
+    final reopenReason = reopenReasonLabel;
+    if (reopenReason != null) return reopenReason;
     if (newValue.isNotEmpty && newValue != oldValue) {
       return '状态变更 $oldValue → $newValue';
     }
@@ -676,6 +753,10 @@ class NetworkActionResult {
 class NetworkPackageOptions {
   const NetworkPackageOptions({required this.options, required this.csrfToken});
 
+  /// School-defined activation timing for a successfully reserved package.
+  static const effectiveTiming = 'end_of_billing_cycle';
+  static const effectText = '本计费周期结束后自动更换为新套餐';
+
   final List<NetworkPlan> options;
 
   /// 页面上隐藏域 `csrftoken`（`doPackage` / `undoPackage` 需要）。
@@ -685,6 +766,21 @@ class NetworkPackageOptions {
     options: [],
     csrfToken: '',
   );
+}
+
+/// 套餐确认入口共用的候选项，不携带上游 ID 或凭据。
+class NetworkPackageChoice {
+  const NetworkPackageChoice({
+    required this.name,
+    required this.description,
+    required this.planRef,
+  });
+
+  final String name;
+  final String description;
+
+  /// 名称或 ID 不唯一时不可确认。
+  final String? planRef;
 }
 
 /// 上网记录查询窗口（`bill/getUserOnlineLog` 必须带日期范围）。
@@ -701,7 +797,7 @@ class NetworkUsageQuery {
       NetworkUsageQuery(from: DateTime(year, 1, 1), to: DateTime(year, 12, 31));
   static NetworkUsageQuery recentYear(DateTime now) => NetworkUsageQuery(
     from: DateTime(now.year - 1, now.month, now.day),
-    to: now,
+    to: DateTime(now.year, now.month, now.day),
   );
 
   @override

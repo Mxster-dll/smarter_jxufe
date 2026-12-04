@@ -1,3 +1,11 @@
+const myMailWebHost = 'mail.jxufe.edu.cn';
+const myMailCampusNetworkOnly = true;
+const myMailPasswordKind = 'initial';
+const myMailGuidanceText =
+    '邮箱账号 = 学号 @ stu.jxufe.edu.cn，初始密码由学校邮件系统下发；'
+    '若你已自行改过邮箱密码，这里显示的仍是初始密码。\n'
+    '邮箱 Web 入口（$myMailWebHost）目前仅校园网可达，本页只做账号信息展示。';
+
 /// 学校学生邮箱（智慧江财「我的邮箱」）。
 ///
 /// 门户接口 `GET /platForm/api/wx/email/getPwd?username=<GUID>` 返回

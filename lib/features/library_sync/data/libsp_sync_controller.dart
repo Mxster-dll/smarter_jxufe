@@ -122,9 +122,7 @@ class LibspSyncController extends ChangeNotifier {
       if (outcome.ok) {
         _dirty = false;
         _status = LibspSyncStatus.ok;
-        _message = outcome.up?.error == null
-            ? outcome.summary
-            : '${outcome.summary}（${outcome.up!.error}）';
+        _message = outcome.summary;
       } else {
         _status = LibspSyncStatus.failed;
         _message = outcome.message ?? '同步失败';
@@ -139,15 +137,18 @@ class LibspSyncController extends ChangeNotifier {
     }
   }
 
-  /// 只读预览云端最新一版（**不改本机任何东西**）。
+  /// 只读预览云端最新一版。读取失败抛出，不与没有快照混淆。
   Future<LibspCloudSummary?> preview() async {
     try {
       final service = await _service(_account());
       return await service.latestSummary();
-    } catch (e) {
-      _message = '读取云端失败：$e';
-      notifyListeners();
-      return null;
+    } catch (_) {
+      if (!busy) {
+        _status = LibspSyncStatus.failed;
+        _message = kLibspRestorePreviewFailed;
+        notifyListeners();
+      }
+      rethrow;
     }
   }
 

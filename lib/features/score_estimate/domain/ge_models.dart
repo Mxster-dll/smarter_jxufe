@@ -207,7 +207,7 @@ class GeCourse {
     required this.id,
     required this.name,
     this.courseCode = '',
-    this.dailyPercent = 30,
+    this.dailyPercent = defaultDailyPercent,
     this.credits = 1,
     this.parts = const [],
     this.finalScore,
@@ -216,6 +216,8 @@ class GeCourse {
     this.deadlines = const [],
     this.createdAt = 0,
   });
+
+  static const double defaultDailyPercent = 30;
 
   /// 期末占比（%）。
   double get finalPercent => 100 - dailyPercent;
@@ -241,7 +243,7 @@ class GeCourse {
       id: json['id'] as String? ?? '',
       name: json['name'] as String? ?? '',
       courseCode: json['courseCode'] as String? ?? '',
-      dailyPercent: (dp == null ? 30 : dp.clamp(0.0, 100.0)),
+      dailyPercent: (dp == null ? defaultDailyPercent : dp.clamp(0.0, 100.0)),
       // 旧数据无 credits 字段 → 默认 1 学分。
       credits: (cr == null ? 1 : cr.clamp(0.0, 100.0)),
       parts: [

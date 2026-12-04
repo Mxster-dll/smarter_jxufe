@@ -82,6 +82,15 @@ const _discoveryCommands = <String, Map<String, Object?>>{
     'protocol': 'jsonl',
     'supportsCached': false,
   },
+  'chaoxing-browser': {
+    'name': 'chaoxing-browser',
+    'summary': '启动学习通学习空间浏览会话（JSONL）',
+    'usage':
+        'sjxufe chaoxing-browser [--account ID] [--data-dir PATH] [--allow-actions]',
+    'needsLogin': true,
+    'protocol': 'jsonl',
+    'supportsCached': false,
+  },
 };
 
 Map<String, Object?> _commandInfo(CliCommand c) => {
@@ -182,6 +191,7 @@ Future<int> runCli(
   Future<String?> Function()? readSecretLine,
   Stream<String>? inputLines,
   bool inputIsTerminal = false,
+  Stream<void> Function()? watchInterrupt,
 }) async {
   final table = commands ?? defaultCliCommands();
   final byName = {for (final c in table) c.name: c};
@@ -278,7 +288,7 @@ Future<int> runCli(
   }
 
   if (commandName == 'capabilities') {
-    final available = {...byName.keys, 'ehall-browser'};
+    final available = {...byName.keys, ..._discoveryCommands.keys};
     final features = [
       for (final f in cliFeatureCoverage)
         if (f.commands.every(available.contains)) f,
@@ -356,6 +366,7 @@ Future<int> runCli(
       readSecretLine: readSecretLine,
       inputLines: inputLines,
       inputIsTerminal: inputIsTerminal,
+      watchInterrupt: watchInterrupt,
     );
     final timeout = Duration(seconds: options.intOpt('timeout') ?? 90);
     final result = await executeCliCommand(command, ctx, timeout: timeout);

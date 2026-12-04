@@ -3,10 +3,127 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smarter_jxufe/cli/chaoxing_browser_command.dart';
 import 'package:smarter_jxufe/cli/ehall_browser_cli.dart';
+import 'package:smarter_jxufe/cli/ehall_browser_command.dart';
 
 void main() {
+  test('chaoxing browser reports a missing CAS session before ready', () async {
+    final directory = await Directory.systemTemp.createTemp('chaoxing_no_auth');
+    addTearDown(() => directory.delete(recursive: true));
+    final output = StringBuffer();
+    final diagnostics = StringBuffer();
+
+    final exitCode = await HttpOverrides.runZoned(
+      () => runChaoxingBrowserCli(
+        ['--data-dir', directory.path, '--account', '2202500001'],
+        input: const Stream<List<int>>.empty(), out: output, err: diagnostics,
+      ),
+      createHttpClient: (_) => fail('missing session must not request the network'),
+    );
+
+    expect(exitCode, 3);
+    final response = jsonDecode(output.toString());
+    expect(response['ok'], isFalse);
+    expect(response['event'], isNull);
+    expect(response['error']['code'], 'auth_failed');
+    expect(response['error']['details'], {'reason': 'missing_session'});
+    expect(response['error']['hint'], contains('login --saved'));
+    expect(diagnostics.isEmpty, isTrue);
+  });
+
+  test('ehall browser reports a missing CAS session before ready', () async {
+    final directory = await Directory.systemTemp.createTemp('ehall_no_auth');
+    addTearDown(() => directory.delete(recursive: true));
+    final output = StringBuffer();
+    final diagnostics = StringBuffer();
+
+    final exitCode = await runEhallBrowserCli(
+      ['--data-dir', directory.path, '--account', '2202500001'],
+      input: const Stream<List<int>>.empty(), out: output, err: diagnostics,
+    );
+
+    expect(exitCode, 3);
+    final response = jsonDecode(output.toString());
+    expect(response['ok'], isFalse);
+    expect(response['event'], isNull);
+    expect(response['error']['code'], 'auth_failed');
+    expect(response['error']['details'], {'reason': 'missing_session'});
+    expect(response['error']['hint'], contains('login --saved'));
+    expect(diagnostics.isEmpty, isTrue);
+  });
+
+  group('BrowserJsonlProtocol', () {
+    test('supports the generic protocol name with the stable JSONL envelope', () async {
+      final output = StringBuffer();
+      final protocol = BrowserJsonlProtocol(
+        navigate: (url) async => url,
+        source: () async => '<html></html>',
+        dom: () async => const {'title': 'fixture'},
+        screenshot: () async => <int>[1, 2, 3],
+        back: () async => false,
+        forward: () async => false,
+        reload: () async => true,
+        evaluate: (_) async => null,
+        click: (_) async => null,
+        close: () async {},
+        allowActions: false,
+      );
+
+      await protocol.run(Stream<String>.value('{"op":"dom"}'), output);
+
+      expect(output.toString(), '{"ok":true,"op":"dom","data":{"title":"fixture"}}\n');
+    });
+  });
+
   group('EhallBrowserJsonlProtocol', () {
+    test('portal-entries is read-only and requires an explicitly supplied adapter', () async {
+      final out = StringBuffer();
+      var calls = 0;
+      await _protocol(allowActions: false, portalEntries: () async {
+        calls++;
+        return {'entries': [], 'truncated': false};
+      }).run(Stream.fromIterable([
+        '{"op":"portal-entries","script":"synthetic"}',
+        '{"op":"portal-entries"}',
+      ]), out);
+      final results = _decodedLines(out);
+      expect(results.first['error'], containsPair('code', 'invalid_request'));
+      expect(results.last, {'ok': true, 'op': 'portal-entries',
+        'data': {'entries': [], 'truncated': false}});
+      expect(calls, 1);
+
+      final unsupported = StringBuffer();
+      await _protocol().run(Stream.value('{"op":"portal-entries"}'), unsupported);
+      expect(_decodedLines(unsupported).single['error'],
+          containsPair('code', 'unknown_operation'));
+    });
+
+    test('snapshot dispatches read-only semantic data and rejects extra arguments', () async {
+      final out = StringBuffer();
+      var calls = 0;
+      await _protocol(snapshot: () async {
+        calls++;
+        return {'title': '办事大厅', 'text': '服务目录'};
+      }).run(Stream.fromIterable([
+        '{"op":"snapshot","selector":"input"}',
+        '{"op":"snapshot"}',
+      ]), out);
+      final results = _decodedLines(out);
+      expect(results.first['error'], containsPair('code', 'invalid_request'));
+      expect(results.last, {
+        'ok': true,
+        'op': 'snapshot',
+        'data': {'title': '办事大厅', 'text': '服务目录'},
+      });
+      expect(calls, 1);
+
+      final unsupported = StringBuffer();
+      await _protocol().run(Stream.value('{"op":"snapshot"}'), unsupported);
+      expect(_decodedLines(unsupported).single['error'],
+          containsPair('code', 'unknown_operation'));
+    });
+
     test('saves screenshots without overwriting existing files', () async {
       final directory = await Directory.systemTemp.createTemp(
         'sjxufe-ehall-screenshot-test-',
@@ -379,6 +496,8 @@ EhallBrowserJsonlProtocol _protocol({
   Future<String> Function(String url)? navigate,
   Future<String> Function()? source,
   Future<Map<String, Object?>> Function()? dom,
+  Future<Map<String, Object?>> Function()? portalEntries,
+  Future<Map<String, Object?>> Function()? snapshot,
   Future<List<int>> Function()? screenshot,
   Future<bool> Function()? back,
   Future<bool> Function()? forward,
@@ -390,6 +509,8 @@ EhallBrowserJsonlProtocol _protocol({
   navigate: navigate ?? (url) async => url,
   source: source ?? () async => 'source',
   dom: dom ?? () async => <String, Object?>{},
+  portalEntries: portalEntries,
+  snapshot: snapshot,
   screenshot: screenshot ?? () async => [1],
   back: back ?? () async => false,
   forward: forward ?? () async => false,

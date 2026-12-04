@@ -104,6 +104,46 @@ enum MyCampus {
   }
 }
 
+/// The center value is advisory when a different preference is already saved.
+MyCampus? conflictingCenterCampus({
+  required MyCampus? saved,
+  required MyCampus? center,
+}) => saved != null && saved != center ? center : null;
+
+enum CampusElectricityDefaultStatus { unset, unsupported, available }
+
+/// Describes what the saved campus changes, not the current room selection.
+class CampusPreferenceEffects {
+  const CampusPreferenceEffects(this._campus);
+
+  final MyCampus? _campus;
+
+  bool get configured => _campus != null;
+  String? get campusLabel => _campus?.label;
+  int? get electricityDefaultCampusId =>
+      resolveElectricityCampusId(mine: _campus);
+  String? get electricityDefaultCampusLabel =>
+      electricityDefaultCampusId == null ? null : _campus?.shortLabel;
+  CampusElectricityDefaultStatus get electricityStatus {
+    if (!configured) return CampusElectricityDefaultStatus.unset;
+    return electricityDefaultCampusId == null
+        ? CampusElectricityDefaultStatus.unsupported
+        : CampusElectricityDefaultStatus.available;
+  }
+  String? get pinnedAddress => _campus?.addressInfo?.name;
+  List<String> get pinnedMapEntries => _campus?.mapEntryNames ?? const [];
+
+  Map<String, Object?> toJson() => {
+    'electricityBinding': {
+      'status': electricityStatus.name,
+      'defaultCampusId': electricityDefaultCampusId,
+      'defaultCampusLabel': electricityDefaultCampusLabel,
+    },
+    'pinnedAddress': pinnedAddress,
+    'pinnedMapEntries': pinnedMapEntries,
+  };
+}
+
 /// 把「属于我的校区」的条目稳定地提到列表最前，其余保持原有相对顺序。
 ///
 /// 无匹配（未设置 / 名字对不上）或全部匹配时**原样返回入参**（即无需置顶），

@@ -125,6 +125,25 @@ class ElectricityApiException extends AppException {
   final int code;
 
   const ElectricityApiException(this.code, super.message);
+
+  bool get needsRoomBinding => message.contains('未绑定');
+}
+
+/// 查询没成功，不等同于服务端确认这页没有记录。
+class ElectricityChargingRecordsException extends AppException {
+  const ElectricityChargingRecordsException.unavailable()
+    : isUnavailable = true,
+      super('校方未返回可用的电费充值记录。');
+
+  const ElectricityChargingRecordsException.connection()
+    : isUnavailable = false,
+      super('无法连接电费充值记录服务。');
+
+  const ElectricityChargingRecordsException.invalidResponse()
+    : isUnavailable = false,
+      super('无法解析电费充值记录。');
+
+  final bool isUnavailable;
 }
 
 class ElectricityRoomNotFoundException extends AppException {
@@ -152,6 +171,10 @@ class ElectricityBoundRechargeRoom {
   final int id;
   final String displayName;
   final double minAmount;
+
+  /// Directory names are not proof of which room the payment will credit.
+  String get paymentTargetLabel =>
+      displayName.isEmpty ? '校方绑定房间 #$id' : displayName;
 }
 
 /// `checkAppAuth` 返回的电费小程序身份。
@@ -187,4 +210,15 @@ class ChargingRecord {
     required this.remark,
     this.paidAt,
   });
+
+  String get title => remark.isEmpty ? '电费充值' : remark;
+
+  /// 电费记录显示到分钟；缺失时间不补造。
+  String? get paidAtText {
+    final time = paidAt;
+    if (time == null) return null;
+    String pad(int part) => part.toString().padLeft(2, '0');
+    return '${time.year}-${pad(time.month)}-${pad(time.day)} '
+        '${pad(time.hour)}:${pad(time.minute)}';
+  }
 }

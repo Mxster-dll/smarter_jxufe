@@ -25,6 +25,15 @@ class WeightedGradeRepository {
        _htmlParser = htmlParser,
        _imsAuthRepo = imsAuthRepo;
 
+  /// Presentation read: only a confirmed absence is empty, not a failed query.
+  Future<WeightedGrade?> readRanking({required int typeId}) async {
+    final result = await getWeightedGrade(typeId: typeId);
+    return result.fold((failure) {
+      if (failure is NotFoundFailure) return null;
+      throw failure;
+    }, (grade) => grade);
+  }
+
   /// [typeId] 加权类型：1=课程加权所有学年, 2=上学年, 3=上学期, 5=毕业加权, 6=辅修加权, 7=推免加权。
   Future<Either<Failure, WeightedGrade>> getWeightedGrade({
     required int typeId,

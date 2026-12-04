@@ -29,6 +29,14 @@ enum HomeWidgetMetric {
 String homeWidgetPinKey(HomeWidgetMetric metric, String size) =>
     '${metric.key}:$size';
 
+/// Offered by the settings card; tags match Android WidgetSize.tag.
+const homeWidgetSizes = <String>[
+  '2x1', '3x1', '4x1', '5x1', '2x2', '3x2', '4x2', '5x2',
+];
+
+String homeWidgetShortValue(String raw, {int decimals = 2}) =>
+    double.tryParse(raw.trim())?.toStringAsFixed(decimals) ?? raw;
+
 /// 仪表盘里的一格：短标题 + 短数值（如「电费 120.9」「今日 3 节」）。
 ///
 /// 标签一律取两字短名：最窄的 2×1 档每格只有约 55dp，四字标签放不下。
@@ -198,4 +206,54 @@ class HomeWidgetSnapshot {
     String two(int v) => v.toString().padLeft(2, '0');
     return '更新于 ${two(now.month)}-${two(now.day)} ${two(now.hour)}:${two(now.minute)}';
   }
+}
+
+/// Android launcher grids render only the first N dashboard cells. Keep this
+/// projection in the shared domain so CLI previews use the same visibility rule.
+const homeWidgetDashboardCellLimits = <String, int>{
+  '2x1': 2,
+  '3x1': 3,
+  '4x1': 4,
+  '5x1': 5,
+  '2x2': 4,
+  '3x2': 6,
+  '4x2': 6,
+  '5x2': 5,
+};
+
+/// A read-only view of the dashboard as it appears at a specific widget size.
+class HomeWidgetDashboardProjection {
+  final String size;
+  final List<HomeWidgetCell> visibleCells;
+  final int hiddenCellCount;
+
+  const HomeWidgetDashboardProjection({
+    required this.size,
+    required this.visibleCells,
+    required this.hiddenCellCount,
+  });
+
+  static HomeWidgetDashboardProjection? forSize(
+    HomeWidgetSnapshot snapshot,
+    String size,
+  ) {
+    final limit = homeWidgetDashboardCellLimits[size];
+    if (snapshot.metric != HomeWidgetMetric.dashboard || limit == null) {
+      return null;
+    }
+    final cells = snapshot.state == HomeWidgetState.ok
+        ? snapshot.cells
+        : const <HomeWidgetCell>[];
+    return HomeWidgetDashboardProjection(
+      size: size,
+      visibleCells: List.unmodifiable(cells.take(limit)),
+      hiddenCellCount: (cells.length - limit).clamp(0, cells.length),
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'size': size,
+    'visibleCells': [for (final cell in visibleCells) cell.toJson()],
+    'hiddenCellCount': hiddenCellCount,
+  };
 }

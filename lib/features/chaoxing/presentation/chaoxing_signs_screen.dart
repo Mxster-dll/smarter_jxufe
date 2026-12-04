@@ -16,9 +16,9 @@ import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_repository.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_query.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_scan.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
-import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_common.dart';
 import 'widgets/sign_filters.dart';
 
@@ -124,30 +124,28 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
   Future<void> _fullUpdate({required bool allCourses}) async {
     if (_fullUpdateRunning) return;
     final course = widget.course;
+    final scope = ChaoxingSignRefreshScope.fromAllCourses(allCourses);
     final ok = course != null ? true : await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         icon: const Icon(Icons.sync_problem_outlined),
-        title: Text(course != null ? '更新本课签到状态？'
-            : allCourses ? '含往期课程更新？' : '补全全部签到状态？'),
+        title: Text(scope.title),
         content: SizedBox(
           width: 380,
           child: Text(
-            allCourses
-                ? '会按课程读取全部课程（含往期学期）的签到记录与个人状态，每门课1个请求。\n\n遇到学习通安全验证会停止，保留已获取和上次结果。'
-                : '会读取当下学期各门课程的签到记录与个人状态，每门课1个请求。\n\n遇到学习通安全验证会停止，保留已获取和上次结果。',
+            scope.message,
             style: const TextStyle(fontSize: 13, height: 1.5),
           ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
+            child: Text(scope.cancelLabel),
           ),
           TextButton(
             key: const Key('chaoxingSignFullUpdateConfirm'),
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('开始更新'),
+            child: Text(scope.confirmLabel),
           ),
         ],
       ),
@@ -174,20 +172,13 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
     final progress = ref.watch(chaoxingProgressProvider);
     final busy = _fullUpdateRunning || async.isLoading || progress != null;
     final course = widget.course;
-    final (:totalCount, :unknownCount, signs: visible, :failedKeys, :courseNames) =
-        chaoxingSignList(snapshot, course: course, query: _query,
-          filter: _filter, now: _now);
+    final result = chaoxingSignList(snapshot, course: course, query: _query,
+      filter: _filter, now: _now);
+    final visible = result.signs;
+    final empty = result.empty;
+    final coverageWarning = result.coverageWarning;
 
-    final failedCourseNames = failedKeys
-        .map((key) => courseNames[key.split('/').first] ?? '')
-        .where((name) => name.isNotEmpty).toSet();
-    final failedCourseNote = failedCourseNames.isEmpty
-        ? '' : '受影响课程：${failedCourseNames.join('、')}。';
-    final active = visible.where((sign) => sign.isOpenAt(_now)).toList();
-    final byCourse = <String, List<ChaoxingSign>>{};
-    for (final sign in visible.where((item) => !item.isOpenAt(_now))) {
-      byCourse.putIfAbsent(sign.courseId, () => []).add(sign);
-    }
+    final active = result.ongoingSigns;
     final list = ListView(
         key: PageStorageKey('chaoxingSignsList:${course?.key ?? "all"}'),
         shrinkWrap: course != null,
@@ -216,7 +207,7 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
           ],
           ChaoxingSignFilters(
             hint: course == null ? '搜索课程、签到方式或状态' : '搜索本课签到方式或状态',
-            summary: '显示 ${visible.length} / $totalCount 条 · 当前活动优先',
+            summary: '显示 ${visible.length} / ${result.totalCount} 条 · 当前活动优先',
             query: _query,
             filter: _filter,
             onQueryChanged: (value) => setState(() => _query = value),
@@ -230,29 +221,15 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
             }),
           ),
           const SizedBox(height: FluentSpacing.md),
-          if (failedKeys.isNotEmpty)
+          if (coverageWarning != null)
             Padding(
               padding: const EdgeInsets.only(bottom: FluentSpacing.md),
               child: FluentInfoBar(
                 severity: FluentInfoSeverity.warning,
-                title: course == null ? '部分签到记录未更新' : '本课签到记录未更新',
-                message: course != null ? '本课签到清单本轮没取到，已有记录沿用上次数据。'
-                    : '${failedKeys.length} 门课的签到清单本轮没取到，'
-                    '已有记录沿用上次数据。$failedCourseNote',
+                title: coverageWarning.title,
+                message: coverageWarning.message,
               ),
             ),
-          if (course != null && failedKeys.isEmpty &&
-              (snapshot.pendingCourseKeys.contains(course.key) ||
-               snapshot.skippedCourseKeys.contains(course.key))) ...[
-            FluentInfoBar(
-              severity: FluentInfoSeverity.warning,
-              title: '本课签到覆盖范围',
-              message: snapshot.skippedCourseKeys.contains(course.key)
-                  ? '本课属于往期课程，本轮未扫描签到；可手动更新本课记录。'
-                  : '本课本轮尚未扫描到，已有记录可能不完整；可手动更新本课记录。',
-            ),
-            const SizedBox(height: FluentSpacing.md),
-          ],
           if (busy && progress != null && (course == null || _fullUpdateRunning)) ...[
             FluentProgressBar(value: progress.fraction, height: 4,
               semanticLabel: '签到更新进度'),
@@ -265,38 +242,22 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
             _buildActiveCard(active),
             const SizedBox(height: FluentSpacing.md),
           ],
-          if (visible.isEmpty)
+          if (empty != null)
             ChaoxingSectionCard(
               title: '签到记录',
               children: [
                 ChaoxingEmptyHint(
-                  text: totalCount > 0
-                      ? '没有符合搜索或筛选条件的签到记录。'
-                      : course != null
-                           ? failedKeys.isNotEmpty
-                               ? '本课签到清单暂不可用，保留上次数据供查看。'
-                               : snapshot.pendingCourseKeys.contains(course.key) ||
-                                   snapshot.skippedCourseKeys.contains(course.key) ||
-                                   snapshot.fetchedAt == null
-                                   ? '本课签到尚未确认，暂未获取到记录。'
-                                   : '本课没有签到记录。'
-                           : failedKeys.isEmpty
-                               ? '还没有签到记录；部分课程可能尚未扫描到。'
-                               : '签到清单暂不可用：${failedKeys.length} 门课失败，'
-                                   '保留上次数据供查看。',
+                  text: empty.text,
                   icon: Icons.how_to_reg_outlined,
                 ),
               ],
             )
           else
-            for (final entry in byCourse.entries) ...[
-              _buildCourseCard(
-                courseNames[entry.key] ?? entry.value.first.courseName,
-                entry.value,
-              ),
+            for (final group in result.historyGroups) ...[
+              _buildCourseCard(group),
               const SizedBox(height: FluentSpacing.md),
             ],
-          if (course == null) _buildActionsCard(snapshot, busy, progress, unknownCount),
+          if (course == null) _buildActionsCard(snapshot, busy, progress, result.unknownCount),
         ],
       );
     // The parent course page already owns a ListView and its background.
@@ -398,18 +359,14 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
     ],
   );
 
-  Widget _buildCourseCard(
-    String courseName,
-    List<ChaoxingSign> signs,
-  ) {
+  Widget _buildCourseCard(ChaoxingSignHistoryGroup group) {
     return ChaoxingSectionCard(
-      title: widget.course != null ? '历史签到'
-          : courseName.isEmpty ? '（未知课程）' : courseName,
-      trailing: widget.course == null ? _countChip(chaoxingSignCourseSummary(signs)) : null,
+      title: group.courseTitle,
+      trailing: widget.course == null ? _countChip(group.summary) : null,
       children: [
-        if (widget.course != null) Text(chaoxingSignCourseSummary(signs),
+        if (widget.course != null) Text(group.summary,
           style: FluentType.caption.copyWith(color: fluent(context).textSecondary)),
-        for (final sign in signs)
+        for (final sign in group.signs)
           ChaoxingSignRow(
             sign: sign,
             now: _now,

@@ -11,6 +11,7 @@ import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_store.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 import 'package:smarter_jxufe/features/chaoxing/data/coordination/chaoxing_operation_queue.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/coordination/chaoxing_progress.dart';
@@ -241,20 +242,22 @@ class ChaoxingController extends AsyncNotifier<ChaoxingSnapshot> {
       });
 
   /// 丢弃会话与缓存（「清除本机学习通数据」）。
-  Future<void> clear() => _run<void>(null, (current) async {
-    try {
-      final repository = await ref.read(chaoxingRepositoryProvider.future);
-      if (!current()) return;
-      await repository.store.clear();
-      repository.invalidateSession();
-      if (current()) _publish(ChaoxingSnapshot.empty);
-    } catch (_, stack) {
-      if (!current()) return;
-      state = AsyncValue<ChaoxingSnapshot>.error(
-        const ChaoxingCacheClearException(), stack,
-      ).copyWithPrevious(AsyncData(_snapshot ?? ChaoxingSnapshot.empty));
-    }
-  });
+  Future<void> clear() {
+    final account = _account;
+    return _run<void>(null, (current) async {
+      try {
+        await AppKernel.instance.clearChaoxingCache(account, beforeWrite: () {
+          if (!current()) throw const ChaoxingCacheClearException();
+        });
+        if (current()) _publish(ChaoxingSnapshot.empty);
+      } catch (_, stack) {
+        if (!current()) return;
+        state = AsyncValue<ChaoxingSnapshot>.error(
+          const ChaoxingCacheClearException(), stack,
+        ).copyWithPrevious(AsyncData(_snapshot ?? ChaoxingSnapshot.empty));
+      }
+    });
+  }
 }
 
 final chaoxingControllerProvider =

@@ -5,12 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/section_title.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/guid_capture_capability.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/guid_capture_session.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/platform_guid_store.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
+import 'package:smarter_jxufe/features/platform_guid/domain/platform_guid_guide.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 
 /// 从任意文本中提取平台 GUID（UUID v4 形态）。
@@ -108,7 +110,15 @@ class _GuidGuideScreenState extends ConsumerState<GuidGuideScreen> {
     try {
       final box = await ref.read(platformGuidBoxProvider.future);
       if (!mounted) return false;
-      await savePlatformGuid(box, guid);
+      final saved = await savePlatformGuid(box, guid);
+      if (!saved) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text(platformGuidInvalidText)),
+          );
+        }
+        return false;
+      }
       if (!mounted) return true;
       ref.invalidate(platformGuidProvider);
       if (announce && mounted) {
@@ -128,7 +138,7 @@ class _GuidGuideScreenState extends ConsumerState<GuidGuideScreen> {
           ..clearSnackBars()
           ..showSnackBar(
             SnackBar(
-              content: Text('保存平台标识失败：$e'),
+              content: Text(friendlyErrorText(e)),
               duration: const Duration(seconds: 3),
             ),
           );
@@ -642,8 +652,8 @@ class _GuidGuideScreenState extends ConsumerState<GuidGuideScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('清除平台标识？'),
-        content: const Text('清除后校园网 / 请假将不可用，校历回到内置快照。'),
+        title: Text(platformGuidGuide.clearConfirmation.title),
+        content: Text(platformGuidGuide.clearConfirmation.message),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -651,7 +661,7 @@ class _GuidGuideScreenState extends ConsumerState<GuidGuideScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('清除'),
+            child: Text(platformGuidGuide.clearConfirmation.confirmLabel),
           ),
         ],
       ),
@@ -687,19 +697,15 @@ class _GuidGuideScreenState extends ConsumerState<GuidGuideScreen> {
               children: [
                 Icon(Icons.info_outline, size: 17, color: scheme.primary),
                 const SizedBox(width: 8),
-                const Text(
-                  '平台标识（GUID）是什么？',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                Text(
+                  platformGuidGuide.title,
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                 ),
               ],
             ),
             const SizedBox(height: 8),
             Text(
-              'GUID 是智慧江财平台在微信授权后下发的「账号级」用户标识（形如 '
-              '00000000-0000-4000-8000-000000000000）。它只随你的账号，不随设备'
-              '变化，因此获取一次即可长期使用。\n\n'
-              'App 无微信授权能力，无法自行申请；该值仅存于微信内部且不落盘明文，'
-              '唯一可靠的获取方式是「让微信走一次本地抓包观测」，由下方一键脚本完成。',
+              platformGuidGuide.description,
               style: TextStyle(
                 fontSize: 12.5,
                 height: 1.6,
@@ -785,8 +791,7 @@ class _GuidGuideScreenState extends ConsumerState<GuidGuideScreen> {
 
   Widget _noteText(BuildContext context, ColorScheme scheme) {
     return Text(
-      '提示：GUID 等同账号身份凭证，请勿截图分享给他人。'
-      '更换账号后需重新获取一次。',
+      platformGuidGuide.privacyNotice,
       style: TextStyle(fontSize: 11.5, height: 1.5, color: scheme.outline),
     );
   }

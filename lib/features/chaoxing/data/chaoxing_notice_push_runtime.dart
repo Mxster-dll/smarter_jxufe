@@ -95,8 +95,8 @@ class ChaoxingNoticePushAndroidRuntime implements ChaoxingNoticePushRuntime {
   @override
   Future<bool> presentTest() => ChaoxingNoticePushBridge.postNotice(
     id: chaoxingNoticePushOverflowNotifyId,
-    title: '学习通推送测试',
-    body: '看到这条说明系统通知这条路是通的。',
+    title: chaoxingNoticePushTestTitle,
+    body: chaoxingNoticePushAndroidTestBody,
   );
 
   @override
@@ -167,8 +167,8 @@ class ChaoxingNoticePushDesktopRuntime implements ChaoxingNoticePushRuntime {
 
   @override
   Future<bool> presentTest() => DesktopTrayBridge.notify(
-    title: '学习通推送测试',
-    body: '看到这条说明桌面通知这条路是通的。',
+    title: chaoxingNoticePushTestTitle,
+    body: chaoxingNoticePushWindowsTestBody,
   );
 
   /// 跑一趟：取通知（1 请求）→ 比对账本 → 投递 → 写回状态。

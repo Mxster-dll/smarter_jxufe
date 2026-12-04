@@ -1,9 +1,7 @@
 /// 取「我自己的课表」—— AI 工具与本地课表之间的唯一适配层。
 ///
-/// 口径与首页仪表盘的 `dashboardTodayCoursesProvider`
-/// （`lib/features/home/presentation/dashboard_panel.dart:92`）**完全一致**：
 /// 账号 = `currentAccountProvider`；学年学期 = `currentSchoolTerm`
-/// （校历区间优先、假期取下一学期）；请求 = `scheduleRepositoryProvider` 的
+/// （校历区间优先、假期取下一学期）；在线回退用 `scheduleRepositoryProvider` 的
 /// `getSchedule(year:, semester:, studentId:)`，其中 `semester` 传 `'${term.xq}'`
 /// = `'0'/'1'`（**照抄调用方，别自己 +1**，否则与既有缓存键不命中）。
 ///
@@ -16,8 +14,8 @@
 /// 参数口径统一走 [aiTermArg]（`xn` = 学年起始年，`xq` = 0 第一 / 1 第二 / 2 第二阶段）。
 ///
 /// ⚠ **两条取数路的差别很大，本文件两条都用**：
-/// - `scheduleCachedEntriesProvider`（走 `ScheduleCacheRepository.readCacheAnyStudent`）
-///   是 **cache-first、不联网**，读不到返回 `const []`；
+/// - `scheduleCachedEntriesProvider` 与 CLI 共用 `AppKernel.readAccountScheduleCache`，
+///   **不联网、只读本人**：优先用经核验的教务序号，再查登录号；
 /// - `ScheduleRepository.getSchedule(...)` 是 **纯在线、无缓存**，会话不在时直接抛
 ///   （`Exception('获取 JSESSIONID 失败')` / `Exception('JSESSIONID 为空')`）。
 ///
@@ -30,6 +28,7 @@
 library;
 
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_calendar_snapshot.dart';
 import 'package:smarter_jxufe/features/ai/tools/ai_tool.dart';
 import 'package:smarter_jxufe/features/ims/public_query/domain/free_time.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/providers/live_class_providers.dart';
@@ -39,7 +38,8 @@ import 'package:smarter_jxufe/features/ims/schedule/domain/period_time.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_entry.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/wxcal_providers.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/school_term.dart';
-import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_semester.dart';
+
+export 'package:smarter_jxufe/features/ai/domain/ai_calendar_snapshot.dart' show myTermLabel;
 
 /// 本人课表 + 学期信息。
 class MyScheduleData {
@@ -96,35 +96,6 @@ class MyScheduleData {
   return (xn: xn, xq: xq);
 }
 
-/// 可选学期清单（离线校历快照 + 当下学期；从新到旧，最多 [limit] 个）。
-///
-/// 用途：模型不知道「上一学年」该填什么 `xn` 时，把清单塞进提示词 / 错误文案，
-/// 省掉一轮「瞎猜 → 报错 → 重试」。**纯离线**，不发请求。
-///
-/// [terms] 传校历学期列表（`offlineSemesterTermsProvider` 或实时校历）；
-/// 只有 [Ref] 没有 [AiToolContext] 的地方（如 `ai_snapshot.dart`）用这个纯函数。
-List<({int xn, int xq})> availableSchoolTermsFrom(
-  List<WxSemesterArrangement> terms, {
-  required ({int xn, int xq}) current,
-  int limit = 6,
-}) {
-  final seen = <String>{};
-  final out = <({int xn, int xq})>[];
-  void add(({int xn, int xq}) t) {
-    if (t.xn < 2000 || t.xn > 2100 || t.xq < 0 || t.xq > 2) return;
-    if (seen.add('${t.xn}-${t.xq}')) out.add(t);
-  }
-
-  for (final t in terms) {
-    add((xn: t.xn, xq: t.xq));
-  }
-  add(current);
-  out.sort(
-    (a, b) => a.xn != b.xn ? b.xn.compareTo(a.xn) : b.xq.compareTo(a.xq),
-  );
-  return out.take(limit).toList();
-}
-
 /// [availableSchoolTermsFrom] 的 `AiToolContext` 版。
 List<({int xn, int xq})> availableSchoolTerms(
   AiToolContext ctx, {
@@ -134,17 +105,6 @@ List<({int xn, int xq})> availableSchoolTerms(
   current: aiCurrentTerm(ctx),
   limit: limit,
 );
-
-/// 「可选学期」一行文本（提示词与「那个学期查不到」的错误文案共用）。
-String availableTermsHintFrom(
-  List<({int xn, int xq})> terms, {
-  required ({int xn, int xq}) current,
-}) => terms
-    .map(
-      (t) => '${myTermLabel(t)}（xn=${t.xn}，xq=${t.xq}'
-          '${t.xn == current.xn && t.xq == current.xq ? '，本学期' : ''}）',
-    )
-    .join(' / ');
 
 /// [availableTermsHintFrom] 的 `AiToolContext` 版。
 String availableTermsHint(AiToolContext ctx, {int limit = 6}) =>
@@ -165,7 +125,8 @@ Future<MyScheduleData> loadMySchedule(
   int? xn,
   int? xq,
 }) async {
-  final account = ctx.ref.read(currentAccountProvider);
+  String currentAccount() => ctx.ref.read(currentAccountProvider).trim();
+  final account = currentAccount();
   if (account.isEmpty) {
     return const MyScheduleData(error: '当前没有登录账号，读不到课表。请先完成统一身份认证登录。');
   }
@@ -173,12 +134,18 @@ Future<MyScheduleData> loadMySchedule(
   final term = (xn == null && xq == null)
       ? cur
       : (xn: xn ?? cur.xn, xq: xq ?? cur.xq);
+  final accountChanged = MyScheduleData(
+    term: term,
+    error: '账号已切换，请重新查询课表。',
+  );
 
-  // ① 本地缓存（不联网；失败/为空都返回空列表，不抛）
+  // ① 本地缓存（不联网；失败或为空都回退在线读取）
   try {
-    final cached = await ctx.ref.read(
-      scheduleCachedEntriesProvider((xn: term.xn, xq: term.xq)).future,
+    // 每次工具调用都重读 Hive；用户可能刚在课表页写入或更新了该学期缓存。
+    final cached = await ctx.ref.refresh(
+      scheduleCachedEntriesProvider((account: account, term: term)).future,
     );
+    if (currentAccount() != account) return accountChanged;
     if (cached.isNotEmpty) {
       return MyScheduleData(entries: cached, term: term, fromCache: true);
     }
@@ -187,15 +154,19 @@ Future<MyScheduleData> loadMySchedule(
   }
 
   // ② 教务（纯在线、无缓存；会话不在会抛）
+  if (currentAccount() != account) return accountChanged;
   try {
     final repository = await ctx.ref.read(scheduleRepositoryProvider.future);
+    if (currentAccount() != account) return accountChanged;
     final entries = await repository.getSchedule(
       year: '${term.xn}',
       semester: '${term.xq}',
       studentId: account,
     );
+    if (currentAccount() != account) return accountChanged;
     return MyScheduleData(entries: entries, term: term);
   } catch (e) {
+    if (currentAccount() != account) return accountChanged;
     return MyScheduleData(
       term: term,
       error: '课表读取失败：$e（也可以先打开一次「课表」页面把数据缓存下来）',
@@ -230,13 +201,6 @@ Future<MyScheduleSlots> myScheduleSlots(
     );
   }
   return MyScheduleSlots(slots: slots);
-}
-
-/// 学期显示名（`2026-2027学年第一学期` 这种；拿不到时给 `2026-0`）。
-String myTermLabel(({int xn, int xq}) term) {
-  if (term.xn == 0) return '未知学期';
-  final name = term.xq == 0 ? '第一学期' : (term.xq == 1 ? '第二学期' : '第 $term.xq 学段');
-  return '${term.xn}-${term.xn + 1}学年$name';
 }
 
 const List<String> _cnWeekdays = ['一', '二', '三', '四', '五', '六', '日'];

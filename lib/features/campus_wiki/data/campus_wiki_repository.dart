@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../domain/campus_wiki_page.dart';
 import '../domain/wiki_block.dart';
 import 'campus_wiki_library.dart';
-import 'wiki_md_parser.dart';
 
 export 'campus_wiki_library.dart' show kCampusWikiAssetRoot, kCampusWikiCatalogAsset;
 
@@ -24,10 +23,9 @@ final campusWikiCatalogProvider = FutureProvider<CampusWikiCatalog>(
 /// 为什么按页而不是整本一次性解析：正文里 **图片引用 397 处**，整本一次解析出来
 /// 会让首屏白等（≈6 万字 / 124 页）；按页懒加载后，进入某一页只解析那一页。
 final campusWikiArticleProvider =
-    FutureProvider.family<List<WikiBlock>, CampusWikiPage>((ref, page) async {
-      final md = await _library.markdown(page);
-      return md == null ? const [] : const WikiMdParser().parse(md);
-    });
+    FutureProvider.family<List<WikiBlock>, CampusWikiPage>(
+      (ref, page) async => (await _library.article(page)).blocks,
+    );
 
 /// 全量正文（pageId → 正文原文）—— 只给「搜正文」用。
 ///

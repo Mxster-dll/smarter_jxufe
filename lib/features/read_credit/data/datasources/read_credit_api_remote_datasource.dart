@@ -24,14 +24,32 @@ class ReadCreditApiRemoteDataSource {
   static const String scorePath = '/Web/ReadMain/Score';
 
   /// 学分查询页。
-  Future<ReadCreditScore> fetchScore(String cookie) async =>
-      parseReadCreditScore(await _html(scorePath, cookie));
+  Future<ReadCreditScore> fetchScore(String cookie) async {
+    final score = parseReadCreditScore(await _html(scorePath, cookie));
+    if (score.creditText.isEmpty && score.items.isEmpty) {
+      throw const ReadCreditApiException('阅读学分平台未返回可识别的学分总览');
+    }
+    return score;
+  }
 
   /// 某一项的明细表。
   Future<ReadCreditDetail> fetchDetail(
     String cookie,
     ReadCreditKind kind,
-  ) async => parseReadCreditDetail(await _html(kind.detailPath, cookie), kind);
+  ) async {
+    final detail = parseReadCreditDetail(await _html(kind.detailPath, cookie), kind);
+    // 合法空表仍有业务列。错误页即使返回 200 或带无关表格，也不算零条记录。
+    final expectedColumn = switch (kind) {
+      ReadCreditKind.ordinary || ReadCreditKind.classic => '书名',
+      ReadCreditKind.libraryEdu => '是否通过',
+      ReadCreditKind.infoLiteracy => '视频数量',
+      ReadCreditKind.culture => null,
+    };
+    if (expectedColumn == null || detail.indexOfHeader(expectedColumn) < 0) {
+      throw const ReadCreditApiException('阅读学分平台未返回可识别的明细表');
+    }
+    return detail;
+  }
 
   Future<String> _html(String path, String cookie) async {
     final response = await _dio.get<dynamic>(

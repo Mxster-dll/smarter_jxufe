@@ -21,6 +21,7 @@ import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
 import 'package:smarter_jxufe/features/data_center/data/providers/data_center_providers.dart';
 import 'package:smarter_jxufe/design/settings_section.dart';
 import 'package:smarter_jxufe/features/settings/presentation/settings_screen.dart';
+import 'package:smarter_jxufe/features/settings/presentation/widgets/settings_cards_display.dart';
 
 void main() {
   setUpAll(() async {
@@ -104,6 +105,20 @@ void main() {
       center: MyCampus.jiaoqiao,
     );
     expect(find.text('蛟桥园校区 · 手动设置'), findsOneWidget);
+  });
+
+  testWidgets('生效范围区分无电费服务和未设置校区', (tester) async {
+    Future<void> pumpEffects(MyCampus? mine) => tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: SettingsEffectCard(mine: mine))),
+    );
+
+    await pumpEffects(null);
+    expect(find.text('设置后将在三处生效：'), findsOneWidget);
+    await pumpEffects(MyCampus.qingshan);
+    expect(find.text('当前已生效：'), findsOneWidget);
+    expect(find.text('电费绑定：青山园校区无宿舍电费服务，不作为默认校区'), findsOneWidget);
+    expect(find.text('学校地址：「青山园校区」已置顶'), findsOneWidget);
+    expect(find.text('校区地图：「青山园校区」已置顶'), findsOneWidget);
   });
 
   testWidgets('手选与数据中心不一致 → 附注一句，不偷偷改掉手选值', (tester) async {

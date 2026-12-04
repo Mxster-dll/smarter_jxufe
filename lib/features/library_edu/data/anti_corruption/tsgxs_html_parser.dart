@@ -140,6 +140,20 @@ List<TsgxsGrade> parseTsgxsGrades(String html) {
   return out;
 }
 
+/// A populated 「本次成绩」 table is issued after completing the final chapter.
+/// The separate 「考试记录」 table is not evidence of this run's completion.
+bool tsgxsHasCurrentGrade(String html) {
+  final current = RegExp(
+    r'''<div\b[^>]*\bclass=["'][^"']*\bbiaoge11\b[^"']*["'][^>]*>\s*(<table\b[^>]*>.*?</table>)''',
+    caseSensitive: false,
+    dotAll: true,
+  ).firstMatch(html)?.group(1);
+  if (current == null) return false;
+  return parseTsgxsGrades(current).any((grade) =>
+      grade.examTime.isNotEmpty && grade.elapsed.isNotEmpty &&
+      (double.tryParse(grade.score)?.isFinite ?? false));
+}
+
 /// 解析排行榜页:榜单行 + 注释。
 TsgxsRanking parseTsgxsRanking(String html) {
   final rows = <TsgxsRankRow>[];

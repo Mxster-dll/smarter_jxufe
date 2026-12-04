@@ -51,6 +51,22 @@ const String kLibspSyncStorageNote =
     '（约 20 条，占你订阅列表的一部分）。你能在图书馆网站看到并删除它们；'
     'App 会在下次同步时把缺的补回。你自己原来的订阅词一条都不会被改动。';
 
+const String kLibspSyncClearTitle = '清除云端的同步数据？';
+
+const String kLibspSyncClearExplanation =
+    '会把 App 写在图书馆「我的订阅」里的全部同步词删掉，并当场读回对账。\n'
+    '你自己原来的订阅词不受影响；参与同步的本机数据也不受影响。\n'
+    '清理不会关闭自动同步；如果仍开启，之后的本机改动可能再次上传。';
+
+const String kLibspSyncRestoreTitle = '从云端恢复？';
+
+const String kLibspSyncRestoreScope = '恢复会覆盖本机的分数估计与这几项偏好。';
+
+const String kLibspSyncRestoreGuard = '本机当前数据会先上传留档；留档失败则不会恢复';
+
+const String kLibspSyncRestoreBackup =
+    '$kLibspSyncRestoreGuard。万一恢复错了，可以从留档找回恢复前的数据。';
+
 enum LibspUploadStatus { confirmed, unconfirmed }
 
 enum LibspLocalChanges { unknown, different, unchanged }

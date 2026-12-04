@@ -498,27 +498,6 @@ class CourseCreditTagLine extends StatelessWidget {
   }
 }
 
-/// B 标签的**唯一文案出处**（三态：顶哪一项 / 该项已修满 / 认不出）。
-///
-/// 判据 = [CreditCourseTarget]（由 `credit_progress.dart` 的分类算法产出，与毕业
-/// 学分页的缺口同源）。⚠ 「认不出」**不许猜** —— 教务可选课程池里有跨年级 / 外专业
-/// 的课，它们既不在本专业培养方案、也不在通识课程库，只如实标「认不出」。
-String selectionCourseCreditTagText(CreditCourseTarget t) {
-  switch (t.kind) {
-    case CreditTargetKind.unknown:
-      return '认不出（既不在本专业培养方案、也不在通识课程库）';
-    case CreditTargetKind.noRequirementItem:
-      return '认不出顶哪一项要求（${t.reason}）';
-    case CreditTargetKind.compulsory:
-    case CreditTargetKind.practice:
-    case CreditTargetKind.requirementItem:
-      if (t.itemSatisfied) {
-        return '「${t.itemLabel}」已修满，选了不抵扣别项';
-      }
-      return '顶「${t.itemLabel}」· 该项${creditGapText(t.itemRemaining)}';
-  }
-}
-
 class _CourseCreditTag extends StatelessWidget {
   const _CourseCreditTag({required this.text, required this.target});
 

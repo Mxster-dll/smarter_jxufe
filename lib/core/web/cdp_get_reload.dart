@@ -1,6 +1,6 @@
 /// Avoids native reload when the current document could replay a submission.
-class EhallBrowserReload {
-  EhallBrowserReload({required bool Function(String) isAllowedTarget})
+class CdpGetReload {
+  CdpGetReload({required bool Function(String) isAllowedTarget})
     : _isAllowedTarget = isAllowedTarget;
 
   final bool Function(String) _isAllowedTarget;
@@ -24,15 +24,17 @@ class EhallBrowserReload {
   }
 
   Future<bool> run(
-    Future<Map<String, Object?>> Function(String, Map<String, Object?>) send,
-  ) async {
+    Future<Map<String, Object?>> Function(String, Map<String, Object?>) send, {
+    String? expectedLoaderId,
+  }) async {
     final root = await send('Page.getFrameTree', const {});
     final tree = root['frameTree'];
     final frame = tree is Map ? tree['frame'] : null;
     if (frame is! Map) return false;
     final url = frame['url'];
     final loaderId = frame['loaderId'];
-    if (url is! String || !_isAllowedTarget(url) || loaderId is! String) {
+    if (url is! String || !_isAllowedTarget(url) || loaderId is! String ||
+        (expectedLoaderId != null && loaderId != expectedLoaderId)) {
       return false;
     }
     if (frame['unreachableUrl'] case final String failedUrl

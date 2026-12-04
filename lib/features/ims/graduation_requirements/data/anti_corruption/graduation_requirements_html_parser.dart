@@ -12,6 +12,7 @@ class GraduationRequirementsHtmlParser {
     if (tbody == null) throw ImsApiException('未找到数据表格');
 
     final rows = tbody.querySelectorAll('tr');
+    if (rows.isEmpty) return const [];
     final requirements = <GraduationRequirement>[];
 
     for (final row in rows) {

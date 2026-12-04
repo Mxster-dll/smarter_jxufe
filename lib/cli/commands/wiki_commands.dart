@@ -1,6 +1,7 @@
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/features/campus_wiki/domain/campus_wiki_page.dart';
+import 'package:smarter_jxufe/features/campus_wiki/domain/wiki_block.dart';
 import 'package:smarter_jxufe/features/campus_wiki/domain/wiki_search.dart';
 
 class WikiCommand extends CliCommand {
@@ -14,7 +15,8 @@ class WikiCommand extends CliCommand {
   String get usage =>
       'sjxufe wiki [list] [--assets-dir PATH]\n'
       'sjxufe wiki search QUERY [--titles-only] [--limit N]\n'
-      'sjxufe wiki read PAGE_ID';
+      'sjxufe wiki read PAGE_ID\n'
+      'sjxufe wiki image PAGE_ID INDEX';
 
   @override
   bool get needsLogin => false;
@@ -26,9 +28,15 @@ class WikiCommand extends CliCommand {
   Future<CliCommandResult> run(CliRunContext ctx) async {
     final args = ctx.options.rest;
     final sub = args.isEmpty ? 'list' : args.first;
-    final value = args.length == 2 ? args.last.trim() : '';
-    if (sub == 'list' ? args.length > 1 :
-        (sub != 'search' && sub != 'read') || value.isEmpty) {
+    final value = args.length > 1 ? args[1].trim() : '';
+    final imageIndex = args.length == 3 ? int.tryParse(args[2]) : null;
+    final valid = switch (sub) {
+      'list' => args.length <= 1,
+      'search' || 'read' => args.length == 2 && value.isNotEmpty,
+      'image' => value.isNotEmpty && imageIndex != null && imageIndex > 0,
+      _ => false,
+    };
+    if (!valid) {
       throw CliUsageException(usage);
     }
     final limit = ctx.options.intOpt('limit');
@@ -49,40 +57,89 @@ class WikiCommand extends CliCommand {
     switch (sub) {
       case 'list':
         return CliCommandResult({
-          'source': {
-            'title': catalog.source.title, 'platform': catalog.source.platform,
-            'capturedAt': catalog.source.capturedAt, 'note': catalog.source.note,
-          },
+          'source': _source(catalog.source),
           'root': _tree(catalog.root),
         }, meta: meta);
       case 'read':
+      case 'image':
         final page = catalog.byId(value);
         if (page == null) throw CliUsageException('没有这个百科页面 ID。');
-        final String? markdown;
+        final ({String? markdown, List<WikiBlock> blocks}) article;
         try {
-          markdown = await library.markdown(page);
+          article = await library.article(page);
         } catch (_) {
           throw CliException(CliErrorCode.unavailable, '读不到该页的正文资产。');
         }
+        if (sub == 'image') {
+          final images = article.blocks.where((b) => b.kind == WikiBlockKind.image).toList();
+          final index = imageIndex!;
+          if (index > images.length) throw CliUsageException('该页没有这个图片序号。');
+          final image = images[index - 1];
+          final String path;
+          try {
+            path = await ctx.kernel.campusWikiImagePath(
+              image.imageAsset,
+              assetsDirOverride: ctx.options.opt('assets-dir'),
+            );
+          } catch (_) {
+            throw CliException(CliErrorCode.unavailable, '找不到随包收录的图片。');
+          }
+          return CliCommandResult({
+            'pageId': page.id, 'imageIndex': index,
+            'asset': image.imageAsset, 'caption': image.caption, 'path': path,
+          }, meta: meta, human: path);
+        }
+        var nextImageIndex = 0;
         return CliCommandResult({
-          ..._tree(page), 'markdown': markdown,
+          ..._tree(page),
+          'markdown': article.markdown,
+          'blocks': [
+            for (final block in article.blocks)
+              _block(block, block.kind == WikiBlockKind.image ? ++nextImageIndex : null),
+          ],
           'path': [for (final part in catalog.pathTo(value)) _page(part)],
-        }, meta: meta, human: markdown);
+          'source': _source(catalog.source),
+        }, meta: meta, human: article.markdown);
       default:
         final titles = searchTitles(catalog, value, limit: limit ?? 60);
         final bodies = ctx.options.boolOf('titles-only')
-            ? const <CampusWikiHit>[]
-            : searchBodies(catalog, value, await library.bodies(catalog), limit: limit ?? 60);
+            ? null
+            : searchBodyIndex(catalog, value, await library.bodies(catalog), limit: limit ?? 60);
         List<Map<String, Object?>> hits(List<CampusWikiHit> items) => [
           for (final hit in items) {
             ..._page(hit.page), 'snippet': hitSnippet(hit.snippet, value),
           },
         ];
         return CliCommandResult({
-          'query': value, 'titleHits': hits(titles), 'bodyHits': hits(bodies),
+          'query': value,
+          'titleHits': hits(titles),
+          'bodyHits': hits(bodies?.hits ?? const []),
+          'bodySearch': {
+            'status': bodies?.status.name ?? 'not_requested',
+            'unavailablePageIds': bodies?.unavailablePageIds ?? const [],
+          },
         }, meta: meta);
     }
   }
+
+  static Map<String, Object?> _source(CampusWikiSource source) => {
+    'title': source.title, 'platform': source.platform,
+    'capturedAt': source.capturedAt, 'note': source.note,
+  };
+
+  static Map<String, Object?> _block(WikiBlock block, int? imageIndex) => {
+    'kind': block.kind.name,
+    ...switch (block.kind) {
+      WikiBlockKind.heading => {'text': block.text, 'level': block.level},
+      WikiBlockKind.para || WikiBlockKind.bullet => {'text': block.text},
+      WikiBlockKind.table => {
+        'headers': block.table!.headers, 'rows': block.table!.rows,
+      },
+      WikiBlockKind.image => {
+        'asset': block.imageAsset, 'caption': block.caption, 'imageIndex': imageIndex,
+      },
+    },
+  };
 
   static Map<String, Object?> _page(CampusWikiPage page) => {
     'id': page.id, 'title': page.title, 'hasContent': page.hasContent,

@@ -30,6 +30,9 @@ enum CliErrorCode {
   /// 远端写请求可能已生效，必须核对而非重试（退出码 7）。
   outcomeUnknown('outcome_unknown', 7),
 
+  /// A foreground operation was stopped by the caller (exit 130).
+  cancelled('cancelled', 130),
+
   /// 其他内部错误（退出码 1）。
   internal('internal', 1);
 

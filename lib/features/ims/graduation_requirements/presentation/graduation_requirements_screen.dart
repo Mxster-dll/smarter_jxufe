@@ -5,7 +5,6 @@ import 'package:smarter_jxufe/core/navigation/page_auto_refresh.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/design/breakpoints.dart';
 import 'package:smarter_jxufe/design/fluent/fluent.dart';
-import 'package:smarter_jxufe/features/ims/data/ims_exception.dart';
 import 'package:smarter_jxufe/features/ims/graduation_requirements/data/providers/credit_progress_provider.dart';
 import 'package:smarter_jxufe/features/ims/graduation_requirements/data/providers/graduation_requirements_repository_provider.dart';
 import 'package:smarter_jxufe/features/ims/graduation_requirements/domain/graduation_requirement.dart';
@@ -22,11 +21,7 @@ final graduationRequirementsProvider =
       final repo = await ref.watch(
         graduationRequirementsRepositoryProvider.future,
       );
-      final result = await repo.getGraduationRequirements();
-      return result.fold(
-        (failure) => throw ImsApiException(failure.message ?? '获取毕业学分要求失败'),
-        (requirements) => requirements,
-      );
+      return repo.getGraduationRequirements();
     });
 
 /// 毕业学分页（Fluent / WinUI 3 视觉）。
@@ -256,22 +251,18 @@ class _ElectiveSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final error = report.requirementsError;
-    if (error != null) {
+    final notice = report.requirementsStatus.notice;
+    if (notice != null) {
       return FluentCard(
         padding: const EdgeInsets.all(FluentSpacing.lg),
         child: FluentInfoBar(
-          severity: FluentInfoSeverity.error,
-          title: '教务「毕业学分要求」表读取失败',
-          message: error,
-          action: FluentButton(label: '重试', onPressed: onRetry),
+          severity: notice.isError
+              ? FluentInfoSeverity.error
+              : FluentInfoSeverity.informational,
+          title: notice.title,
+          message: notice.message,
+          action: notice.isError ? FluentButton(label: '重试', onPressed: onRetry) : null,
         ),
-      );
-    }
-    if (!report.progress.hasElectives) {
-      return const FluentCard(
-        padding: EdgeInsets.all(FluentSpacing.lg),
-        child: FluentInfoBar(message: '教务未返回毕业学分要求数据，可稍后重试。'),
       );
     }
 

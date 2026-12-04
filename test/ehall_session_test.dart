@@ -48,6 +48,8 @@ class _FakeAuthRemote extends AuthRemoteDataSource {
 
   /// 重登时服务端下发的新票。
   String freshTgc = 'tgc-fresh';
+  bool requireMfa = false;
+  int loginCalls = 0;
 
   @override
   Future<String> getCasRedirectUrl(String tgc, String casLoginUrl) async {
@@ -55,7 +57,7 @@ class _FakeAuthRemote extends AuthRemoteDataSource {
     casUrls.add(casLoginUrl);
     if (expireCalls > 0) {
       expireCalls--;
-      throw TgcExpiredException('expired');
+      throw TgcExpiredException('synthetic-remote-page');
     }
     return 'https://ehall.example/amp-auth-adapter/loginSuccess?ticket=ST-$tgc';
   }
@@ -79,7 +81,7 @@ class _FakeAuthRemote extends AuthRemoteDataSource {
     statusCode: 200,
     data: {
       'code': 0,
-      'data': {'need': false, 'state': 'mfa-state-1'},
+      'data': {'need': requireMfa, 'state': 'mfa-state-1'},
     },
   );
 
@@ -93,13 +95,16 @@ class _FakeAuthRemote extends AuthRemoteDataSource {
     required String loginUrl,
     required String sessionCookie,
     String trustAgent = '',
-  }) async => Response<dynamic>(
-    requestOptions: RequestOptions(path: '/cas/login'),
-    statusCode: 302,
-    headers: Headers.fromMap({
-      'set-cookie': ['TGC=$freshTgc; Path=/cas/; Secure; HttpOnly'],
-    }),
-  );
+  }) async {
+    loginCalls++;
+    return Response<dynamic>(
+      requestOptions: RequestOptions(path: '/cas/login'),
+      statusCode: 302,
+      headers: Headers.fromMap({
+        'set-cookie': ['TGC=$freshTgc; Path=/cas/; Secure; HttpOnly'],
+      }),
+    );
+  }
 }
 
 void main() {
@@ -255,7 +260,51 @@ void main() {
       final result = await repo.ensureTgcFor(ehallCasLoginUrl);
 
       expect(result.isLeft(), isTrue);
-      expect(result.fold((f) => f.message, (_) => ''), contains('统一登录已失效'));
+      final failure = result.fold((f) => f, (_) => fail('不能使用已拒绝的会话'));
+      expect(failure, isA<AuthSessionFailure>().having(
+        (f) => f.problem, 'problem', AuthSessionProblem.renewedSessionRejected,
+      ));
+      expect(failure.message, isNot(contains('synthetic-remote-page')));
+    });
+
+    test('TGC 过期且没有保存口令 → 不启动重登', () async {
+      await local.saveTgc('A', 'tgc-dead');
+      remote.expireCalls = 1;
+
+      final result = await buildRepo().ensureTgcFor(ehallCasLoginUrl);
+
+      expect(result.fold((f) => f, (_) => fail('预期缺少缓存凭据')),
+          isA<AuthSessionFailure>().having(
+            (f) => f.problem, 'problem', AuthSessionProblem.missingCredentials,
+          ));
+      expect(remote.loginCalls, 0);
+    });
+
+    test('需要 MFA 时无交互取票只报告原因，交互取票仍可继续', () async {
+      await local.saveTgc('A', 'tgc-dead');
+      await local.saveCachedCredentials('A', 'pw-A');
+      remote.expireCalls = 2;
+      remote.requireMfa = true;
+      var prompts = 0;
+      final repo = buildRepo()..onMfaRequired = (_) async {
+        prompts++;
+        return false;
+      };
+
+      final unattended = await repo.ensureTgcFor(ehallCasLoginUrl, allowMfa: false);
+
+      final failure = unattended.fold((f) => f, (_) => fail('预期需要 MFA'));
+      expect(failure, isA<AuthSessionFailure>().having(
+        (f) => f.problem, 'problem', AuthSessionProblem.mfaRequired,
+      ));
+      expect(failure.message, isNot(contains('mfa-state-1')));
+      expect(prompts, 0);
+      expect(remote.loginCalls, 0);
+
+      final interactive = await repo.ensureTgcFor(ehallCasLoginUrl);
+      expect(interactive.getOrElse(() => ''), 'tgc-fresh');
+      expect(prompts, 1);
+      expect(remote.loginCalls, 1);
     });
 
     test('返回的是 TGC 本身，不是换回来的回调地址', () async {

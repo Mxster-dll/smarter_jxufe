@@ -24,6 +24,24 @@ enum WxArrangementStyle {
   paragraph,
 }
 
+/// Why the official arrangement card has no written content.
+enum WxArrangementEmptyReason {
+  summerNotProvided('暑期段小程序校历无对应数据'),
+  termNotFound('所选学段暂无官方安排数据'),
+  noText('该学期无文字安排');
+
+  const WxArrangementEmptyReason(this.message);
+  final String message;
+
+  static WxArrangementEmptyReason? forTerm(
+    WxSemesterArrangement? arrangement, {
+    required int xq,
+  }) {
+    if (arrangement == null) return xq == 2 ? summerNotProvided : termNotFound;
+    return arrangement.style == WxArrangementStyle.empty ? noText : null;
+  }
+}
+
 /// 一条官方安排：日期区间 + 说明文字。
 class WxCalEvent {
   final DateTime from;
@@ -80,6 +98,14 @@ class WxSemesterArrangement {
   int get xq => term.endsWith('1') ? 0 : 1;
 
   bool matches({required int xn, required int xq}) => this.xn == xn && this.xq == xq;
+
+  /// A term with only prose or no arrangement is not a daily event source.
+  bool coversDailyEvents(DateTime day) =>
+      (style == WxArrangementStyle.lines || style == WxArrangementStyle.table) &&
+      events.isNotEmpty && !day.isBefore(start) && !day.isAfter(end);
+
+  List<WxCalEvent> get eventsByDate =>
+      [...events]..sort((a, b) => a.from.compareTo(b.from));
 }
 
 /// 由 (xn, xq) 求小程序 term 编码（与小程序数据源匹配用）。

@@ -8,16 +8,15 @@ import 'package:smarter_jxufe/features/leave/domain/leave_models.dart';
 /// 每个实心节点是一条已发生的审批记录；末条记录的“操作”通常描述下一步，故再追加
 /// 一个空心当前节点。这样审批流程与审批记录是一份信息，不再重复展示两套 UI。
 class LeaveProcessLineage extends StatelessWidget {
-  const LeaveProcessLineage({super.key, required this.approvals});
+  const LeaveProcessLineage({super.key, required this.timeline});
 
-  final List<LeaveApprovalStep> approvals;
+  final LeaveApprovalTimeline timeline;
 
   @override
   Widget build(BuildContext context) {
-    final nextOperation = approvals.isEmpty
-        ? ''
-        : approvals.last.sequenceName.trim();
-    final hasNext = nextOperation.isNotEmpty;
+    final approvals = timeline.records;
+    final trailingNode = timeline.trailingNode;
+    final emptyText = timeline.emptyText;
     return Material(
       color: Theme.of(context).cardTheme.color,
       borderOnForeground: false,
@@ -27,20 +26,19 @@ class LeaveProcessLineage extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
         child: Column(
           children: [
-            if (approvals.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
-                child: Text('暂未返回审批记录'),
+            if (emptyText != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text(emptyText),
               )
             else ...[
               for (var index = 0; index < approvals.length; index++)
                 _ApprovalNode(
                   step: approvals[index],
                   isFirst: index == 0,
-                  isLast: !hasNext && index == approvals.length - 1,
+                  isLast: trailingNode == null && index == approvals.length - 1,
                 ),
-              if (hasNext)
-                _NextNode(operation: nextOperation, isFirst: approvals.isEmpty),
+              if (trailingNode != null) _NextNode(transition: trailingNode),
             ],
           ],
         ),
@@ -125,16 +123,15 @@ class _ApprovalNode extends StatelessWidget {
 }
 
 class _NextNode extends StatelessWidget {
-  const _NextNode({required this.operation, required this.isFirst});
+  const _NextNode({required this.transition});
 
-  final String operation;
-  final bool isFirst;
+  final LeaveApprovalTransition transition;
 
   @override
   Widget build(BuildContext context) {
-    final ended = operation.contains('结束');
+    final ended = transition.kind == LeaveApprovalTransitionKind.ended;
     return _LineageRow(
-      isFirst: isFirst,
+      isFirst: false,
       isLast: true,
       completed: ended,
       current: !ended,
@@ -142,12 +139,12 @@ class _NextNode extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            ended ? '流程已结束' : '下一步',
+            transition.kind.title,
             style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 3),
           Text(
-            operation,
+            transition.operation,
             style: TextStyle(
               fontSize: 12,
               color: ended

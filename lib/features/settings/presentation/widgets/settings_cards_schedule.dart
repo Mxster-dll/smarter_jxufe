@@ -7,20 +7,18 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/providers/schedule_display_providers.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/schedule_display_prefs.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_display_days.dart';
-import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_entry.dart';
 import 'package:smarter_jxufe/features/ims/schedule/presentation/live_class_screen.dart';
 import 'package:smarter_jxufe/features/library_edu/data/tsgxs_prefs.dart';
 import 'package:smarter_jxufe/features/library_edu/domain/tsgxs_exam.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/calendar_prefs_providers.dart';
-import 'package:smarter_jxufe/features/school_calendar/data/providers/wxcal_providers.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_mark.dart';
-import 'package:smarter_jxufe/features/school_calendar/domain/school_term.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'settings_cards.dart';
@@ -107,6 +105,7 @@ class SettingsCalendarDisplayCard extends ConsumerWidget {
     final store = ref.read(calendarPrefsStoreProvider);
     final viewer =
         ref.watch(calendarViewerProvider).valueOrNull ?? CalendarViewer.unknown;
+    final markOptions = prefs.markOptions(viewer);
     final scheme = Theme.of(context).colorScheme;
 
     return AppCard(
@@ -155,10 +154,7 @@ class SettingsCalendarDisplayCard extends ConsumerWidget {
               onChanged: (v) => store.save(prefs.copyWith(filterByCategory: v)),
               title: const Text('按我的培养层次过滤', style: TextStyle(fontSize: 13.5)),
               subtitle: Text(
-                viewer.hasInfo
-                    ? '官方安排按「教职员工 / 本科生 / 研究生」分节，只显示本人相关的'
-                          '运动会 / 考试等事件；放假与补课不受影响'
-                    : '未获取到学籍，官方事件将全部显示',
+                '${markOptions.categoryFilterLabel}；放假与补课不受影响',
                 style: const TextStyle(fontSize: 11.5),
               ),
             ),
@@ -211,16 +207,9 @@ class SettingsScheduleDisplayCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final prefs = ref.watch(scheduleDisplayPrefsStoreProvider).prefs;
-    // 读的是**该学期**的课表缓存（不联网）：设置页拿不到课表页的学籍号，
-    // 故用 `readCacheAnyStudent` 的「任一学生」口径。
-    // 传了内置学期快照 → 一定命中当前学期（假期取下一学期），返回值非空。
-    final term = currentSchoolTerm(
-      DateTime.now(),
-      terms: ref.watch(offlineSemesterTermsProvider),
-    );
-    final entries =
-        ref.watch(scheduleCachedEntriesProvider(term)).valueOrNull ??
-        const <ScheduleEntry>[];
+    final account = ref.watch(currentAccountProvider);
+    final summary = ref.watch(scheduleWeekendCountsProvider(account));
+    final counts = summary.valueOrNull;
     final scheme = Theme.of(context).colorScheme;
 
     return AppCard(
@@ -244,7 +233,8 @@ class SettingsScheduleDisplayCard extends ConsumerWidget {
               label: '显示周六',
               dayIndex: scheduleSaturdayIndex,
               value: prefs.showSaturday,
-              entries: entries,
+              count: counts?.saturday,
+              loading: summary.isLoading,
             ),
             _daySwitch(
               ref,
@@ -252,7 +242,8 @@ class SettingsScheduleDisplayCard extends ConsumerWidget {
               label: '显示周日',
               dayIndex: scheduleSundayIndex,
               value: prefs.showSunday,
-              entries: entries,
+              count: counts?.sunday,
+              loading: summary.isLoading,
             ),
             const SizedBox(height: 4),
             Row(
@@ -313,17 +304,19 @@ class SettingsScheduleDisplayCard extends ConsumerWidget {
     required String label,
     required int dayIndex,
     required bool value,
-    required List<ScheduleEntry> entries,
+    required int? count,
+    required bool loading,
   }) {
     final store = ref.read(scheduleDisplayPrefsStoreProvider);
-    final count = scheduleDayCourseCount(entries, dayIndex);
     return SwitchListTile(
       contentPadding: EdgeInsets.zero,
       dense: true,
       value: value,
       title: Text(label, style: const TextStyle(fontSize: 13.5)),
       subtitle: Text(
-        count > 0
+        count == null
+            ? (loading ? '正在读取本学期课表…' : '未取得本学期课表，无法统计')
+            : count > 0
             // 「有课的那一周仍会显示」是这张卡最容易被误解的地方（用户 2026-10-08
             // 专门要求改掉旧的「隐藏就看不见了」），文案必须说清。
             ? '本学期有 $count 门课安排在这一天（有课的那一周仍会显示）'

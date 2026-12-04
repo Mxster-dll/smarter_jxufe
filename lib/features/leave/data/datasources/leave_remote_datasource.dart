@@ -54,7 +54,16 @@ class LeaveRemoteDataSource {
     required String guid,
     required String wxUsername,
     int pageNo = 1,
-    int pageSize = 10,
+    int pageSize = leaveListPageSize,
+  }) async => (await fetchListPage(
+    guid: guid, wxUsername: wxUsername, pageNo: pageNo, pageSize: pageSize,
+  )).records;
+
+  Future<LeaveListPage> fetchListPage({
+    required String guid,
+    required String wxUsername,
+    int pageNo = 1,
+    int pageSize = leaveListPageSize,
   }) async {
     final body = bnSignedBody(
       guid: guid,
@@ -84,16 +93,31 @@ class LeaveRemoteDataSource {
       data: body,
     );
     final root = _unwrap(resp);
-    final page = root['page'];
-    final rows = (page is Map ? page['result'] : null);
-    if (rows is! List) return const [];
+    final page = _mapOrNull(root['page']);
+    final rows = page?['result'];
+    final totalCount = _pageInt(page?['totalCount']);
+    if (rows is! List || _pageInt(page?['pageNo']) != pageNo ||
+        _pageInt(page?['pageSize']) != pageSize || totalCount == null || totalCount < 0 ||
+        rows.length > pageSize || rows.length > totalCount) {
+      throw const LeaveApiException('请假列表分页响应不完整或与请求不符。');
+    }
+    final totalPages = totalCount == 0 ? 0 : 1 + (totalCount - 1) ~/ pageSize;
+    if (pageNo > (totalPages == 0 ? 1 : totalPages)) {
+      throw const LeaveApiException('请假列表请求页码超出服务端报告的范围。');
+    }
+    if (rows.isEmpty == (pageNo <= totalPages)) {
+      throw const LeaveApiException('请假列表条数与分页响应不符。');
+    }
     final out = <LeaveListRecord>[];
+    final ids = <String>{};
     for (final r in rows) {
-      if (r is Map) {
-        out.add(
-          LeaveListRecord.fromJson(r.map((k, v) => MapEntry(k.toString(), v))),
-        );
+      final row = _mapOrNull(r);
+      if (row == null) throw const LeaveApiException('请假列表记录格式无效。');
+      final record = LeaveListRecord.fromJson(row);
+      if (record.instanceId.trim().isEmpty || !ids.add(record.instanceId)) {
+        throw const LeaveApiException('请假列表记录标识缺失或重复。');
       }
+      out.add(record);
     }
     // 进行中的流程优先，其次按开始时间倒序。
     out.sort((a, b) {
@@ -103,8 +127,15 @@ class LeaveRemoteDataSource {
       if (at == null || bt == null) return 0;
       return bt.compareTo(at);
     });
-    return out;
+    return LeaveListPage(page: pageNo, pageSize: pageSize,
+      totalCount: totalCount, records: out);
   }
+
+  static int? _pageInt(Object? value) => switch (value) {
+    int number => number,
+    String text => int.tryParse(text, radix: 10),
+    _ => null,
+  };
 
   /// 单条请假详情。
   Future<LeaveDetailInfo> fetchDetail({
@@ -170,7 +201,9 @@ class LeaveRemoteDataSource {
     );
     final root = _unwrap(resp, operation: '审批记录查询');
     final list = root['hiList'];
-    if (list is! List) return const [];
+    if (list is! List || list.any((row) => row is! Map)) {
+      throw const LeaveApiException('审批记录响应格式异常');
+    }
     final out = <LeaveApprovalStep>[];
     for (final r in list) {
       if (r is Map) {

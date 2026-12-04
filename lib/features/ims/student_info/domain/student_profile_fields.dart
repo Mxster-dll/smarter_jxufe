@@ -2,6 +2,12 @@ import 'package:smarter_jxufe/features/data_center/domain/dzj_basic_info.dart';
 import 'package:smarter_jxufe/features/data_center/domain/dzj_my_fields.dart';
 import 'package:smarter_jxufe/features/ims/student_info/domain/student_info.dart';
 
+/// The profile card number is the selected account, falling back to IMS.
+String studentProfileCardNumber({required StudentInfo info, required String account}) {
+  final selected = account.trim();
+  return selected.isNotEmpty ? selected : info.userId.trim();
+}
+
 /// The data-center portion of the student profile, independent of presentation.
 StudentProfileFields mergeStudentProfileFields({
   required StudentInfo info,
@@ -22,7 +28,7 @@ StudentProfileFields mergeStudentProfileFields({
 
   final local = <String, String>{
     '姓名': info.name,
-    '一卡通号': selected.isNotEmpty ? selected : imsAccount,
+    '一卡通号': studentProfileCardNumber(info: info, account: account),
     '学号': info.studentId,
     '性别': info.gender,
     '出生日期': info.birthDate,

@@ -24,6 +24,8 @@ import '../data/ge_providers.dart';
 import '../data/ge_schedule_import.dart';
 import '../data/ge_store.dart';
 import '../data/ge_summary.dart';
+import '../domain/ge_change_confirmation.dart';
+import '../domain/ge_delete_impact.dart';
 import '../domain/ge_models.dart';
 import 'ge_common.dart';
 import 'ge_dialogs.dart';
@@ -167,11 +169,7 @@ class _ScoreEstimateScreenState extends ConsumerState<ScoreEstimateScreen> {
 
   Future<void> _deleteCourse(GeCourse c) async {
     final account = ref.read(currentAccountProvider);
-    final ok = await geConfirmDelete(
-      context,
-      title: '删除课程',
-      message: '「${c.name}」及其全部平时分项与进度将被删除，无法恢复。',
-    );
+    final ok = await geConfirmDeleteImpact(context, GeDeleteImpact.course(c));
     if (!ok || !mounted || ref.read(currentAccountProvider) != account) return;
     final kernel = AppKernel.instance;
     try {
@@ -227,7 +225,8 @@ class _ScoreEstimateScreenState extends ConsumerState<ScoreEstimateScreen> {
       setState(() => _curriculum = preview.index);
       final changes = preview.changes;
       final unmatched = preview.unmatched;
-      if (changes.isEmpty) {
+      final confirmation = preview.confirmation;
+      if (confirmation == null) {
         _snack(
           '全部课程的学分已与培养方案一致'
           '${unmatched.isEmpty ? '。' : '（另有 ${unmatched.length} 门未在方案中匹配到，保留原学分）。'}',
@@ -238,7 +237,7 @@ class _ScoreEstimateScreenState extends ConsumerState<ScoreEstimateScreen> {
       final ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => _CreditSyncDialog(
-          majorName: preview.index.majorName,
+          confirmation: confirmation,
           changes: changes,
           unmatched: unmatched,
         ),
@@ -270,19 +269,17 @@ class _ScoreEstimateScreenState extends ConsumerState<ScoreEstimateScreen> {
       final importer = AppKernel.instance.scoreEstimateScheduleImport(account);
       final preview = await importer.preview(now: DateTime.now());
       if (!mounted || ref.read(currentAccountProvider) != account) return;
-      if (preview == null || preview.candidates.isEmpty) {
+      final confirmation = preview?.confirmation;
+      if (preview == null || confirmation == null) {
         _snack('本学期课表中的课程已全部添加过了。');
         return;
       }
 
-      final term = preview.term;
-      final termLabel = '${term.xn}-${term.xn + 1} 学年 · 第${term.xq + 1}学期';
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (ctx) => _ImportPreviewDialog(
-          term: termLabel,
+          confirmation: confirmation,
           fresh: preview.candidates,
-          skipped: preview.skipped,
         ),
       );
       if (confirmed != true || !mounted ||
@@ -666,14 +663,12 @@ class _EmptyHint extends StatelessWidget {
 
 /// 导入预览确认弹窗。
 class _ImportPreviewDialog extends StatelessWidget {
-  final String term;
+  final GeChangeConfirmation confirmation;
   final List<GeScheduleImportCandidate> fresh;
-  final int skipped;
 
   const _ImportPreviewDialog({
-    required this.term,
+    required this.confirmation,
     required this.fresh,
-    required this.skipped,
   });
 
   @override
@@ -683,14 +678,13 @@ class _ImportPreviewDialog extends StatelessWidget {
     return AlertDialog(
       scrollable: true,
       icon: const Icon(Icons.playlist_add, size: 26),
-      title: const Text('从课表导入'),
+      title: Text(confirmation.title),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '将添加 $term 课表中的 ${fresh.length} 门课程'
-            '${skipped > 0 ? '（已跳过 $skipped 门已存在）' : ''}：',
+            confirmation.summary,
             style: style,
           ),
           const SizedBox(height: 2),
@@ -728,7 +722,7 @@ class _ImportPreviewDialog extends StatelessWidget {
                   : null,
             ),
           const SizedBox(height: 6),
-          Text('导入后默认平时 30% / 期末 70%，点入课程即可设置分项开始计分。', style: style),
+          Text(confirmation.impact, style: style),
         ],
       ),
       actions: [
@@ -738,7 +732,7 @@ class _ImportPreviewDialog extends StatelessWidget {
         ),
         FilledButton(
           onPressed: () => Navigator.pop(context, true),
-          child: Text('导入 ${fresh.length} 门'),
+          child: Text(confirmation.confirmLabel),
         ),
       ],
     );
@@ -747,12 +741,12 @@ class _ImportPreviewDialog extends StatelessWidget {
 
 /// 按培养方案补齐学分的确认弹窗：列出「课程 旧学分 → 新学分」与未匹配课程。
 class _CreditSyncDialog extends StatelessWidget {
-  final String majorName;
+  final GeChangeConfirmation confirmation;
   final List<({GeCourse course, double next})> changes;
   final List<String> unmatched;
 
   const _CreditSyncDialog({
-    required this.majorName,
+    required this.confirmation,
     required this.changes,
     required this.unmatched,
   });
@@ -764,12 +758,12 @@ class _CreditSyncDialog extends StatelessWidget {
     return AlertDialog(
       scrollable: true,
       icon: const Icon(Icons.school_outlined, size: 26),
-      title: const Text('按培养方案补齐学分'),
+      title: Text(confirmation.title),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('培养方案：$majorName。以下 ${changes.length} 门课程的学分将更新：', style: style),
+          Text(confirmation.summary, style: style),
           const SizedBox(height: 2),
           // 注意：AlertDialog 内容不能用 ListView（IntrinsicWidth 约束），
           // 行直接展开，超出部分由 scrollable: true 的外层滚动兜底。
@@ -796,9 +790,9 @@ class _CreditSyncDialog extends StatelessWidget {
                 ),
               ),
             ),
-          if (unmatched.isNotEmpty) ...[
+          if (confirmation.unmatchedLabel case final label?) ...[
             const SizedBox(height: 6),
-            Text('未在培养方案中找到（保留原学分）：', style: style),
+            Text(label, style: style),
             const SizedBox(height: 2),
             Text(
               unmatched.join('、'),
@@ -810,7 +804,7 @@ class _CreditSyncDialog extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 6),
-          Text('学分只影响「总加权平均」，不影响单门课的估分与达线预警。', style: style),
+          Text(confirmation.impact, style: style),
         ],
       ),
       actions: [
@@ -820,7 +814,7 @@ class _CreditSyncDialog extends StatelessWidget {
         ),
         FilledButton(
           onPressed: () => Navigator.pop(context, true),
-          child: Text('更新 ${changes.length} 门'),
+          child: Text(confirmation.confirmLabel),
         ),
       ],
     );

@@ -20,6 +20,10 @@ library;
 /// 打开是用户显式选择的观感（对比度从此依赖背景图）。
 const bool kCardGlassDefault = false;
 
+/// 是否可以调节两个区域共用的模糊强度，仅取决于已保存的开关。
+bool canAdjustHomeCardGlassBlur({required bool sidebar, required bool content}) =>
+    sidebar || content;
+
 /// 毛玻璃开关作用在哪张区域卡上。
 ///
 /// 这两个都是「各自独立」的：与阴影那两个开关一样，两块互不影响。

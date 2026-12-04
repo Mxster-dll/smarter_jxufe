@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:smarter_jxufe/design/app_states.dart';
+import 'package:smarter_jxufe/features/ims/course_selection/data/course_selection_repository.dart' show OptionalCourseQuery;
 import 'package:smarter_jxufe/features/ims/course_selection/data/datasources/course_selection_remote_datasource.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/providers/course_selection_providers.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_models.dart';
@@ -42,6 +43,7 @@ const List<OptionalCourse> _courses = [
     kclb1: '04',
     kclb2: '2302',
     credits: 3,
+    status: '已选',
   ),
   OptionalCourse(
     name: '体育3',
@@ -50,6 +52,7 @@ const List<OptionalCourse> _courses = [
     kclb1: '01',
     kclb2: '2105',
     credits: 1,
+    status: '未选中',
   ),
   OptionalCourse(
     name: '计算机网络',
@@ -63,9 +66,15 @@ const List<OptionalCourse> _courses = [
 
 void _noop(SelectionChannel _) {}
 
-Widget _app({VoidCallback? onLoadCourses}) => ProviderScope(
+Widget _app({
+  VoidCallback? onLoadCourses,
+  ValueChanged<OptionalCourseQuery>? onCourseQuery,
+  List<CourseScope> crossTermMajors = const [],
+  SelectionSession session = _session,
+  List<OptionalCourse> courses = _courses,
+}) => ProviderScope(
   overrides: [
-    selectionSessionProvider.overrideWith((ref, channel) async => _session),
+    selectionSessionProvider.overrideWith((ref, channel) async => session),
     selectionQuotaProvider.overrideWith(
       (ref, channel) async => SelectionQuota.empty,
     ),
@@ -81,13 +90,14 @@ Widget _app({VoidCallback? onLoadCourses}) => ProviderScope(
     // 与教务实测一致：非跨学期给「本专业」一项，跨学期为空。
     selectionGradeMajorOptionsProvider.overrideWith(
       (ref, query) async => query.scope == 'zxknj'
-          ? const <CourseScope>[]
+          ? crossTermMajors
           : const [CourseScope(code: '2025|4405', name: '2025|计算机科学与技术')],
     ),
     optionalCoursesProvider.overrideWith(
       (ref, query) async {
         onLoadCourses?.call();
-        return (courses: _courses, total: _courses.length);
+        onCourseQuery?.call(query);
+        return (courses: courses, total: courses.length);
       },
     ),
     // 2026-10-11：本页现在还会读「毕业学分缺口」给每门课贴标签（B）。
@@ -109,11 +119,21 @@ Widget _app({VoidCallback? onLoadCourses}) => ProviderScope(
   ),
 );
 
-Future<void> _pump(WidgetTester tester, {VoidCallback? onLoadCourses}) async {
+Future<void> _pump(
+  WidgetTester tester, {
+  VoidCallback? onLoadCourses,
+  ValueChanged<OptionalCourseQuery>? onCourseQuery,
+  List<CourseScope> crossTermMajors = const [],
+  SelectionSession session = _session,
+  List<OptionalCourse> courses = _courses,
+}) async {
   tester.view.physicalSize = const Size(1100, 2600);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(_app(onLoadCourses: onLoadCourses));
+  await tester.pumpWidget(_app(
+    onLoadCourses: onLoadCourses, session: session, courses: courses,
+    onCourseQuery: onCourseQuery, crossTermMajors: crossTermMajors,
+  ));
   await tester.pumpAndSettle();
 }
 
@@ -123,6 +143,24 @@ Finder _dropdownWithLabel(String label) => find.ancestor(
 );
 
 void main() {
+  for (final (upstream, notice) in [
+    ('不在选课时间内。', '不在选课时间内'),
+    ('不在选课时间内：private-upstream-diagnostic', '未取得有效的选课轮次信息。'),
+  ]) {
+    testWidgets('选课状态卡显示公开提示：$notice', (tester) async {
+      await _pump(
+        tester,
+        session: SelectionSession.fromEnvelope({
+          'status': '500',
+          'message': upstream,
+        }, xktype: 2),
+      );
+
+      expect(find.text(notice), findsOneWidget);
+      expect(find.text(upstream), findsNothing);
+    });
+  }
+
   testWidgets('可选课程加载出错使用共享错误态，重试后恢复列表', (tester) async {
     var loads = 0;
     var unavailable = true;
@@ -143,6 +181,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('会计学'), findsOneWidget);
     expect(loads, greaterThan(previousLoads));
+  });
+
+  testWidgets('仅已选课程显示已选，未选中课程保留选择入口', (tester) async {
+    await _pump(tester);
+    Finder row(String name) => find.ancestor(
+      of: find.text(name), matching: find.byType(ListTile),
+    );
+    expect(find.descendant(of: row('会计学'), matching: find.text('已选')),
+        findsOneWidget);
+    expect(find.descendant(of: row('体育3'), matching: find.text('选择')),
+        findsOneWidget);
   });
 
   testWidgets('检索栏复刻原页面的 8 个控件', (tester) async {
@@ -197,8 +246,48 @@ void main() {
     expect(find.text('体育3'), findsNothing);
   });
 
-  testWidgets('跨学期范围：显示院(系)/部，未选年级专业点检索要提示', (tester) async {
+  testWidgets('筛选后为空时可一键清除类别和属性', (tester) async {
     await _pump(tester);
+    await tester.tap(_dropdownWithLabel('课程类别'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('2302_04').last);
+    await tester.pumpAndSettle();
+    await tester.tap(_dropdownWithLabel('课程属性'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('理论课/体育课').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('当前「课程类别 / 课程属性」筛选下没有课程'), findsOneWidget);
+    await tester.tap(find.text('清除类别/属性筛选'));
+    await tester.pumpAndSettle();
+    expect(find.text('会计学'), findsOneWidget);
+    expect(find.text('体育3'), findsOneWidget);
+  });
+
+  testWidgets('窗口开放且列表为空，只有勾选余量时才提示解除限制', (tester) async {
+    await _pump(tester, courses: const []);
+    const suggestion = '已勾选「限未选满的课程」，取消勾选可看到已选满的课程';
+    expect(find.text('没有检索到记录！'), findsOneWidget);
+    expect(find.text(suggestion), findsOneWidget);
+
+    await tester.tap(find.byType(CheckboxListTile));
+    await tester.pumpAndSettle();
+    expect(find.text('没有检索到记录！'), findsOneWidget);
+    expect(find.text(suggestion), findsNothing);
+  });
+
+  testWidgets('窗口关闭且列表为空时不给解除余量限制的建议', (tester) async {
+    await _pump(tester, courses: const [], session: const SelectionSession(
+      xktype: 2, xn: '2026', xqM: '0', xqName: '第一学期',
+      xnxqDesc: '2026-2027学年第一学期', status: '200', message: '',
+    ));
+    expect(find.text('不在选课时间，暂无可选课程'), findsOneWidget);
+    expect(find.textContaining('取消勾选可看到'), findsNothing);
+  });
+
+  testWidgets('跨学期范围：显示院(系)/部，未选年级专业点检索要提示', (tester) async {
+    final queries = <OptionalCourseQuery>[];
+    await _pump(tester, onCourseQuery: queries.add);
     await tester.tap(find.text('主修(本专业跨学期)'));
     await tester.pumpAndSettle();
 
@@ -213,6 +302,40 @@ void main() {
     await tester.tap(find.text('检索'));
     await tester.pumpAndSettle();
     expect(find.text(kSelectionNeedGradeMajorText), findsOneWidget);
+    expect(queries.where((query) => query.scope == 'zxknj'), isEmpty);
+  });
+
+  testWidgets('跨学期范围：直接使用下拉默认年级专业检索关键词', (tester) async {
+    final queries = <OptionalCourseQuery>[];
+    await _pump(
+      tester,
+      onCourseQuery: queries.add,
+      crossTermMajors: const [
+        CourseScope(code: '2025|DEMO', name: '2025|示例专业'),
+        CourseScope(code: '2024|DEMO', name: '2024|示例专业'),
+      ],
+    );
+    await tester.tap(find.text('主修(本专业跨学期)'));
+    await tester.pumpAndSettle();
+    expect(find.text('2025|示例专业'), findsOneWidget);
+
+    final keyword = find.byType(TextField);
+    await tester.enterText(keyword, '会计学');
+    await tester.tap(find.text('检索'));
+    await tester.pumpAndSettle();
+    expect(find.text(kSelectionNeedGradeMajorText), findsNothing);
+    expect(queries.last.scope, 'zxknj');
+    expect(queries.last.njzy, '2025|DEMO');
+    expect(queries.last.keyword, '会计学');
+    expect(queries.where((query) => query.scope == 'zxknj'),
+        everyElement(isA<OptionalCourseQuery>().having(
+          (query) => query.njzy, 'grade/major', '2025|DEMO',
+        )));
+
+    await tester.enterText(keyword, '体育3');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(queries.last.keyword, '体育3');
   });
 
   testWidgets('限未选满开关默认勾选，且取消勾选会重新检索', (tester) async {

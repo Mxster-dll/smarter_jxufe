@@ -5,6 +5,7 @@
 /// tool-call rounds, cancellation checkpoints, and completion assembly.
 library;
 
+import 'package:dio/dio.dart';
 import 'package:smarter_jxufe/features/ai/data/ai_client.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_config.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_message.dart';
@@ -16,6 +17,15 @@ typedef AiSystemMessageBuilder = Future<AiChatMessage> Function({
   required String dataPack,
 });
 typedef AiToolExecutor = Future<AiToolResult> Function(AiToolCall call);
+
+/// A single conversation turn, shared by the GUI stop button and CLI interrupt.
+class AiTurnCancellation {
+  final _requestToken = CancelToken();
+
+  bool get isCancelled => _requestToken.isCancelled;
+
+  void cancel() => _requestToken.cancel();
+}
 
 class AiConversationOutcome {
   const AiConversationOutcome({
@@ -48,7 +58,7 @@ class AiConversationRunner {
     required AiConfig config,
     required List<AiChatMessage> history,
     required int maxToolRounds,
-    required bool Function() isCancelled,
+    required AiTurnCancellation cancellation,
     required List<AiToolSpec> Function() availableTools,
     required AiSystemMessageBuilder buildSystemMessage,
     required Future<String> Function() buildDataPack,
@@ -62,50 +72,52 @@ class AiConversationRunner {
     required void Function(String text) onNotice,
     required String Function() newId,
     void Function(AiUsage usage)? onUsage,
+    bool rebuildSystemOnToolRejection = false,
   }) async {
     var dataPack = '';
     var usage = AiUsage.none;
 
-    for (var round = 0; round <= maxToolRounds; round++) {
-      if (isCancelled()) {
-        onNotice('（已停止）');
-        return AiConversationOutcome(cancelled: true, usage: usage);
-      }
-
-      final degraded = !config.useTools || _toolsDisabled;
-      if (degraded && dataPack.isEmpty) {
+    Future<AiChatMessage> degradedSystem() async {
+      if (dataPack.isEmpty) {
         dataPack = await buildDataPack();
         if (dataPack.isEmpty) dataPack = '（没有取到任何本地数据）';
       }
+      return buildSystemMessage(toolsEnabled: false, dataPack: dataPack);
+    }
+
+    AiConversationOutcome stopped() {
+      onNotice('（已停止）');
+      return AiConversationOutcome(cancelled: true, usage: usage);
+    }
+
+    for (var round = 0; round <= maxToolRounds; round++) {
+      if (cancellation.isCancelled) return stopped();
+
+      final degraded = !config.useTools || _toolsDisabled;
       final toolsEnabled = !degraded && round < maxToolRounds;
-      final system = await buildSystemMessage(
-        toolsEnabled: toolsEnabled,
-        dataPack: dataPack,
-      );
+      final system = degraded
+          ? await degradedSystem()
+          : await buildSystemMessage(toolsEnabled: toolsEnabled, dataPack: dataPack);
+      if (cancellation.isCancelled) return stopped();
       final tools = toolsEnabled ? availableTools() : const <AiToolSpec>[];
       final result = await _request(
         config: config,
         history: history,
         system: system,
         tools: tools,
-        isCancelled: isCancelled,
+        cancellation: cancellation,
         onText: onText,
         onReasoning: onReasoning,
+        onToolsRejected: rebuildSystemOnToolRejection ? degradedSystem : null,
       );
-      if (result.cancelled) {
-        onNotice('（已停止）');
-        return AiConversationOutcome(cancelled: true, usage: usage);
-      }
+      if (result.cancelled || cancellation.isCancelled) return stopped();
       if (result.error != null) {
         return AiConversationOutcome(error: result.error, usage: usage);
       }
       final completion = result.completion!;
       usage = completion.usage;
       onUsage?.call(usage);
-      if (isCancelled()) {
-        onNotice('（已停止）');
-        return AiConversationOutcome(cancelled: true, usage: usage);
-      }
+      if (cancellation.isCancelled) return stopped();
 
       if (!completion.hasToolCalls) {
         onAssistantMessage(
@@ -136,6 +148,7 @@ class AiConversationRunner {
       final toolNames = {for (final spec in tools) spec.name};
       var unavailableToolRequested = false;
       for (final call in completion.toolCalls) {
+        if (cancellation.isCancelled) return stopped();
         onToolStarted(call);
         late final AiToolResult toolResult;
         if (!toolNames.contains(call.name)) {
@@ -161,10 +174,7 @@ class AiConversationRunner {
             createdAt: _clock(),
           ),
         );
-        if (isCancelled()) {
-          onNotice('（已停止）');
-          return AiConversationOutcome(cancelled: true, usage: usage);
-        }
+        if (cancellation.isCancelled) return stopped();
       }
 
       if (round == maxToolRounds) {
@@ -184,41 +194,51 @@ class AiConversationRunner {
     required List<AiChatMessage> history,
     required AiChatMessage system,
     required List<AiToolSpec> tools,
-    required bool Function() isCancelled,
+    required AiTurnCancellation cancellation,
     required void Function(String text) onText,
     required void Function(String text) onReasoning,
+    Future<AiChatMessage> Function()? onToolsRejected,
   }) async {
     var includeStreamOptions = true;
     var stream = config.stream && !_streamDisabled;
     var droppedTools = false;
+    var requestSystem = system;
+    const stopped = (completion: null, error: null, cancelled: true);
 
     for (var attempt = 0; attempt < 4; attempt++) {
+      if (cancellation.isCancelled) return stopped;
       onText('');
       onReasoning('');
       AiCompletion? done;
       AiErrorEvent? failure;
-      final requestMessages = _trimHistory(system, history);
-      await for (final event in client.chat(
-        config: config,
-        messages: requestMessages,
-        tools: droppedTools ? const <AiToolSpec>[] : tools,
-        stream: stream,
-        includeStreamOptions: includeStreamOptions,
-      )) {
-        switch (event) {
-          case AiTextEvent(:final text):
-            onText(text);
-          case AiReasoningEvent(:final text):
-            onReasoning(text);
-          case AiDoneEvent(:final completion):
-            done = completion;
-          case AiErrorEvent():
-            failure = event;
+      final requestMessages = _trimHistory(requestSystem, history);
+      try {
+        await for (final event in client.chat(
+          config: config,
+          messages: requestMessages,
+          tools: droppedTools ? const <AiToolSpec>[] : tools,
+          stream: stream,
+          includeStreamOptions: includeStreamOptions,
+          cancelToken: cancellation._requestToken,
+        )) {
+          if (cancellation.isCancelled) return stopped;
+          switch (event) {
+            case AiTextEvent(:final text):
+              onText(text);
+            case AiReasoningEvent(:final text):
+              onReasoning(text);
+            case AiDoneEvent(:final completion):
+              done = completion;
+            case AiErrorEvent():
+              failure = event;
+          }
         }
-        if (isCancelled()) break;
+      } on DioException {
+        if (cancellation.isCancelled) return stopped;
+        rethrow;
       }
+      if (cancellation.isCancelled) return stopped;
       if (done != null) return (completion: done, error: null, cancelled: false);
-      if (isCancelled()) return (completion: null, error: null, cancelled: true);
       if (failure == null) {
         return (completion: null, error: '请求中断了，请重试。', cancelled: false);
       }
@@ -234,6 +254,7 @@ class AiConversationRunner {
       if (failure.toolsUnsupported && !droppedTools) {
         droppedTools = true;
         _toolsDisabled = true;
+        if (onToolsRejected != null) requestSystem = await onToolsRejected();
         continue;
       }
       return (completion: null, error: failure.message, cancelled: false);

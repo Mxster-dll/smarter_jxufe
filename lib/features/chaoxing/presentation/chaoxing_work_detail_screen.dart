@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/design/fluent/fluent.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_paper.dart';
@@ -48,6 +49,22 @@ class _ChaoxingWorkDetailScreenState extends ConsumerState<ChaoxingWorkDetailScr
     answerId: widget.work.answerId, redit: widget.work.redit,
   );
   String get _course => (widget.courseName ?? widget.work.courseName).trim();
+
+  String? _workClassId(AsyncValue<ChaoxingSnapshot> state) => state.valueOrNull
+      ?.courses.where((course) => course.courseId == widget.work.courseId)
+      .singleOrNull?.classId;
+
+  ChaoxingWorkSubmissionBlock? _submissionBlock(
+    ChaoxingWorkPaper paper, String? classId,
+  ) => paper.submissionBlock(
+    courseId: widget.work.courseId, classId: classId, workId: widget.work.workId,
+  );
+
+  bool _canWriteCurrentPaper(ChaoxingWorkPaper paper) {
+    final current = ref.read(chaoxingWorkPaperProvider(_paperKey));
+    return !current.isLoading && !current.hasError && identical(current.valueOrNull, paper) &&
+        _submissionBlock(paper, _workClassId(ref.read(chaoxingControllerProvider))) == null;
+  }
 
   @override
   void didUpdateWidget(covariant ChaoxingWorkDetailScreen oldWidget) {
@@ -222,8 +239,10 @@ class _ChaoxingWorkDetailScreenState extends ConsumerState<ChaoxingWorkDetailScr
       AsyncValue<ChaoxingWorkPaper> paperState) {
     final p = fluent(context);
     final paper = paperState.valueOrNull;
-    final canWrite = paper?.canBuildSubmission == true &&
-        paper!.gate.open && paper.hasQuestions && !_busy;
+    final classId = ref.watch(chaoxingControllerProvider.select(_workClassId));
+    final block = paper == null ? null : _submissionBlock(paper, classId);
+    final canWrite = paper != null && block == null &&
+        !paperState.isLoading && !paperState.hasError && !_busy;
     final questionCount = paper?.questionCount ?? _lastQuestionCount;
     final answered = paper == null ? 0 : _editor.answeredCount(paper);
     final result = _result;
@@ -264,18 +283,23 @@ class _ChaoxingWorkDetailScreenState extends ConsumerState<ChaoxingWorkDetailScr
             ],
             Wrap(spacing: FluentSpacing.sm, runSpacing: FluentSpacing.xs,
               crossAxisAlignment: WrapCrossAlignment.center, children: [
-              if (paper != null && paper.hasQuestions) ...[
+              if (paper != null && paper.gate.open && paper.hasQuestions) ...[
                 Text('已答 $answered / $questionCount',
                   style: FluentType.bodyStrong.copyWith(color: p.textPrimary)),
                 Text('未答 ${questionCount - answered}',
                   style: FluentType.body.copyWith(color: p.textSecondary)),
               ] else
-                Text(_paperStatusText(paperState),
+                Text(paperState.isLoading ? '正在读取题目'
+                    : paperState.hasError ? '题目未读取，暂不可保存'
+                    : '没有可提交的题目',
                   style: FluentType.body.copyWith(color: p.textSecondary)),
               FluentTag(text: _editor.dirty ? '有未暂存的修改' : '修改已保存',
                 tone: _editor.dirty ? p.cautionDeep : p.textSecondary,
                 background: _editor.dirty ? p.cautionBg : p.controlSecondary),
             ]),
+            if (block != null && !paperState.isLoading && !paperState.hasError)
+              Text('${block.message}，暂不可保存或提交。',
+                style: FluentType.caption.copyWith(color: p.textSecondary)),
             const SizedBox(height: FluentSpacing.sm),
             Wrap(spacing: FluentSpacing.sm, runSpacing: FluentSpacing.sm,
               alignment: WrapAlignment.end, children: [
@@ -295,14 +319,6 @@ class _ChaoxingWorkDetailScreenState extends ConsumerState<ChaoxingWorkDetailScr
       ),
     ));
   }
-
-  String _paperStatusText(AsyncValue<ChaoxingWorkPaper> paper) => paper.when(
-    loading: () => '正在读取题目',
-    error: (_, _) => '题目未读取，暂不可保存',
-    data: (value) => !value.gate.open ? '章节任务点未满足，暂不可保存'
-      : !value.canBuildSubmission ? '作答表单不完整，暂不可保存'
-      : '没有可提交的题目',
-  );
 
   Future<void> _refreshPaper() async {
     if (_busy) return;
@@ -331,8 +347,7 @@ class _ChaoxingWorkDetailScreenState extends ConsumerState<ChaoxingWorkDetailScr
     if (_busy || _leavingPrompt || !mounted) return;
     _leavingPrompt = true;
     final paper = ref.read(chaoxingWorkPaperProvider(_paperKey)).valueOrNull;
-    final canDraft = paper?.canBuildSubmission == true &&
-        paper!.gate.open && paper.hasQuestions;
+    final canDraft = paper != null && _canWriteCurrentPaper(paper);
     final choice = await showDialog<String>(context: context, builder: (ctx) =>
       AlertDialog(scrollable: true, title: const Text('还有未暂存的修改'),
         content: Text(canDraft
@@ -372,12 +387,12 @@ class _ChaoxingWorkDetailScreenState extends ConsumerState<ChaoxingWorkDetailScr
   Future<bool> _doSubmit(BuildContext context, ChaoxingWorkPaper paper, {
     required bool draft,
   }) async {
-    if (_busy || !paper.canBuildSubmission) return false;
+    if (_busy || !_canWriteCurrentPaper(paper)) return false;
     setState(() => _busy = true);
     var succeeded = false;
     try {
       final ok = await _confirmSubmit(context, paper: paper, draft: draft);
-      if (!mounted || ok != true) return false;
+      if (!mounted || ok != true || !_canWriteCurrentPaper(paper)) return false;
       final request = buildChaoxingWorkSubmitRequest(formFields: paper.formFields,
         answers: _editor.answers(paper), draft: draft);
       final result = await ref.read(chaoxingWorkSubmitProvider.notifier)
@@ -404,30 +419,34 @@ class _ChaoxingWorkDetailScreenState extends ConsumerState<ChaoxingWorkDetailScr
   Future<bool?> _confirmSubmit(BuildContext context, {
     required ChaoxingWorkPaper paper, required bool draft,
   }) {
-    final answered = _editor.answeredCount(paper);
+    final confirmation = ChaoxingWorkConfirmation(
+      draft: draft,
+      workTitle: widget.work.title,
+      courseName: _course,
+      questionCount: paper.questionCount,
+      answeredCount: _editor.answeredCount(paper),
+    );
     return showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       scrollable: true,
-      title: Text(draft ? '暂存到学习通？' : '确认提交这份作业？'),
+      title: Text(confirmation.title),
       content: Column(mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('作业：${widget.work.title.isEmpty ? '（无标题）' : widget.work.title}'),
-          if (_course.isNotEmpty) ...[
+          Text('作业：${confirmation.workLabel}'),
+          if (confirmation.courseName.isNotEmpty) ...[
             const SizedBox(height: FluentSpacing.sm),
-            Text('课程：$_course'),
+            Text('课程：${confirmation.courseName}'),
           ],
           const SizedBox(height: FluentSpacing.sm),
-          Text('已答 $answered / ${paper.questionCount} 题'
-            ' · 未答 ${paper.questionCount - answered} 题'),
+          Text(confirmation.progressText),
           const SizedBox(height: FluentSpacing.lg),
-          Text(draft ? '答案会保存到学习通，但这一步不会正式提交；之后仍可继续修改。'
-              : '这份作业会正式提交给学习通，提交后不可撤回。请确认答案都填好了再继续。'),
+          Text(confirmation.consequence),
         ]),
       actions: [
         TextButton(key: const Key('chaoxingSubmitCancel'),
-          onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
+          onPressed: () => Navigator.of(ctx).pop(false), child: Text(confirmation.cancelLabel)),
         FilledButton(key: const Key('chaoxingSubmitConfirm'),
           onPressed: () => Navigator.of(ctx).pop(true),
-          child: Text(draft ? '确认暂存' : '确认提交')),
+          child: Text(confirmation.confirmLabel)),
       ],
     ));
   }

@@ -4,6 +4,7 @@
 library;
 
 import 'package:html/parser.dart' as html_parser;
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
 
 import 'data_table_page.dart';
 import 'selection_models.dart';
@@ -91,7 +92,18 @@ String _unescapeXml(String raw) => (html_parser.parseFragment(raw).text ?? '')
     .replaceAll('\u2002', ' ')
     .trim();
 
-/// 选课结果整页（`student/wsxk.zxjg.jsp`）。
+/// 无法识别教务选课报表，不等于没有记录。
+class SelectionReportException extends AppException {
+  const SelectionReportException() : super('未能识别完整的教务选课结果，请稍后重试。');
+
+  const SelectionReportException.cancelled()
+    : super('未能读取被取消课程的教务报表，请稍后重试。');
+
+  const SelectionReportException.extraTable()
+    : super('未能读取教务课程列表，请稍后重试。');
+}
+
+/// 选课结果整页（本学期或入学以来）。
 SelectionResult parseSelectionResult(
   String html, {
   bool fromCache = false,
@@ -109,6 +121,8 @@ SelectionResult parseSelectionResult(
   final courses = <SelectedCourse>[];
   final credits = <String, double>{};
   var hasReportTable = false;
+  var hasEmptyReportMarker = false;
+  final emptyReportMarker = RegExp(r'^没有相关数据[！!]?$');
 
   for (final table in document.querySelectorAll('table')) {
     final id = table.attributes['id'] ?? '';
@@ -120,6 +134,9 @@ SelectionResult parseSelectionResult(
             .map((e) => normalizeTableCell(e.text))
             .toList();
         if (cells.isEmpty) continue;
+        if (cells.length == 1 && emptyReportMarker.hasMatch(cells.single)) {
+          hasEmptyReportMarker = true;
+        }
         final course = selectedCourseFromCells(cells);
         // 表头行 / 次级表头行都不是课程行。
         if (course == null) continue;
@@ -150,11 +167,16 @@ SelectionResult parseSelectionResult(
     }
   }
 
-  // A portal error or truncated report must not look like an empty course list
-  // when the caller is verifying a write.
-  if (requireCompleteReport &&
-      (!hasReportTable || termLabel.isEmpty || totalCount != courses.length)) {
-    throw const FormatException('选课结果页缺少可核对的学期或完整课程列表');
+  // 历史报表可没有门数；只有确认是报表或教务明确返回空列表才接受。
+  // 写后对账始终要求学期和可核对的门数，不能靠单独的空列表提示。
+  final hasReport = hasReportTable && termLabel.isNotEmpty;
+  final countedReport = hasReport && totalCount == courses.length;
+  final uncountedReport = hasReport && totalCount == null &&
+      (courses.isNotEmpty || hasEmptyReportMarker);
+  final recognized = countedReport || (!requireCompleteReport &&
+      (uncountedReport || emptyReportMarker.hasMatch(text.trim())));
+  if (!recognized) {
+    throw const SelectionReportException();
   }
   return SelectionResult(
     termLabel: termLabel,
@@ -301,30 +323,50 @@ List<CourseSection> parseSections(String html) {
       .toList(growable: false);
 }
 
-/// 通用数据列表（查询课表 5327042 / 申请扩容 5929098 等，界面按列名取用）。
-DataTablePage parseDataTableRows(String html) => parseDataTablePage(html);
+enum SelectionExtraTable {
+  timetable(5327042),
+  expansion(5929098);
+
+  const SelectionExtraTable(this.id);
+
+  final int id;
+}
+
+/// 查询课表 / 申请扩容。总数可以大于本页条数（教务会分页）。
+DataTablePage parseSelectionExtraTable(String html, SelectionExtraTable table) {
+  final page = parseDataTablePage(html, expectedTableId: table.id);
+  final total = page.total;
+  if (total == null ||
+      page.length > total ||
+      (total > 0 && page.isEmpty) ||
+      page.rows.any((row) => splitCodedName(row['kc'] ?? '').name.isEmpty)) {
+    throw const SelectionReportException.extraTable();
+  }
+  return page;
+}
 
 /// 被取消的选课（`student/wsxk.qxbxkc.jsp`）。
 ({List<CancelledCourse> courses, bool empty}) parseCancelledCourses(
   String html,
 ) {
-  final text = _plainText(html);
-  if (text.contains('没有相关数据')) {
-    return (courses: const <CancelledCourse>[], empty: true);
-  }
   final document = html_parser.parse(html);
+  final report = document.querySelector('#theRptArea');
+  final empty = RegExp(r'^没有相关数据[！!]?$')
+      .hasMatch(normalizeTableCell(report?.text));
   final out = <CancelledCourse>[];
-  for (final row in document.querySelectorAll('tr')) {
+  for (final row in (report ?? document).querySelectorAll('tr')) {
     final cells = row.children
         .where((e) => e.localName == 'td')
         .map((e) => normalizeTableCell(e.text))
         .toList();
     if (cells.isEmpty) continue;
-    if (cells.any((e) => RegExp(r'^\[[^\]]+\]\s*\S').hasMatch(e))) {
+    final course = splitCodedName(cells.first);
+    if (course.code.isNotEmpty && course.name.isNotEmpty) {
       out.add(CancelledCourse.fromCells(cells));
     }
   }
-  return (courses: out, empty: out.isEmpty);
+  if (out.isEmpty && !empty) throw const SelectionReportException.cancelled();
+  return (courses: out, empty: empty);
 }
 
 /// 教学班（`taglib/DataTable.jsp?tableId=6142`，字段名带 `electiveCourseForm.` 前缀）：

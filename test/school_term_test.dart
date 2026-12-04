@@ -165,6 +165,21 @@ void main() {
       expect(tw!.term.matches(xn: 2026, xq: 0), isFalse);
       expect(tw.term.matches(xn: 2025, xq: 1), isTrue);
     });
+
+    test('实况窗用所查课表学期算周次，假期不借上一学期的周次', () {
+      final day = DateTime(2026, 8, 20);
+      final selected = currentSchoolTerm(day, terms: real);
+      final week = resolveTeachingWeek(day, terms: real, forTerm: selected)!;
+      expect(week.term.term, '261');
+      expect(week.firstMonday, DateTime(2026, 9, 7));
+      expect(week.week, 0);
+      expect(week.label, '开学前');
+      final withoutSelected = real.where((t) => t.term != '261').toList();
+      expect(
+        resolveTeachingWeek(day, terms: withoutSelected, forTerm: selected),
+        isNull,
+      );
+    });
   });
 
   // ── 漂移守卫：直接用**教务校历原文**（fixture）核对「周次 ↔ 教学周推算」 ──

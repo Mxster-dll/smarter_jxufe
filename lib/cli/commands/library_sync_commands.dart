@@ -29,6 +29,7 @@ class LibrarySyncCommand extends CliCommand {
   String get usage =>
       'sjxufe library-sync [status|local-status|enable|disable|upload|auto-upload|restore|clear] '
       '[--force] [--confirm-disclosure] [--account ID]\n'
+      'sjxufe library-sync (enable|clear) --cached  只读确认说明，不查询云端\n'
       'sjxufe library-sync restore --force --snapshot-id ID [--account ID]';
 
   @override
@@ -40,7 +41,11 @@ class LibrarySyncCommand extends CliCommand {
     ['auto-upload'] => options.boolOf('force')
         ? CliCachedMode.writes
         : CliCachedMode.readOnly,
-    ['enable'] || ['disable'] => CliCachedMode.writes,
+    ['enable'] => options.boolOf('confirm-disclosure')
+        ? CliCachedMode.writes
+        : CliCachedMode.readOnly,
+    ['disable'] => CliCachedMode.writes,
+    ['clear'] when !options.boolOf('force') => CliCachedMode.readOnly,
     _ => CliCachedMode.unavailable,
   };
 
@@ -78,7 +83,12 @@ class LibrarySyncCommand extends CliCommand {
     } on TimeoutException {
       rethrow;
     } catch (_) {
-      throw CliException(CliErrorCode.network, '图书馆云同步操作失败，请查询状态后再试。');
+      throw CliException(
+        CliErrorCode.network,
+        action == 'restore' && !restoring
+            ? kLibspRestorePreviewFailed
+            : '图书馆云同步操作失败，请查询状态后再试。',
+      );
     }
   }
 
@@ -150,7 +160,7 @@ class LibrarySyncCommand extends CliCommand {
       'uploaded': outcome != null,
       'skippedReason': _autoUploadReason(result.blocked),
       if (outcome != null) ..._uploadResult(outcome),
-    });
+    }, human: outcome?.summary);
   }
 
   String? _autoUploadReason(LibspAutoUploadBlock? block) => switch (block) {
@@ -183,7 +193,7 @@ class LibrarySyncCommand extends CliCommand {
           beforeRemoteWrite: _remoteWriteGuard(ctx, '上传'),
         );
         ctx.endRemoteWrite();
-        return CliCommandResult(_uploadResult(outcome));
+        return CliCommandResult(_uploadResult(outcome), human: outcome.summary);
       case 'restore':
         return _restore(ctx, service, account, snapshotId!);
       case 'clear':
@@ -195,26 +205,37 @@ class LibrarySyncCommand extends CliCommand {
           beforeRemoteWrite: _remoteWriteGuard(ctx, '清除'),
         );
         ctx.endRemoteWrite();
-        if (result.remaining != 0) {
+        final counts = {'deleted': result.deleted, 'remaining': result.remaining};
+        if (!result.clean) {
           throw CliException(
             CliErrorCode.network,
             '清理后仍有 ${result.remaining} 条本应用同步词，请重新查询状态。',
+            details: counts,
           );
         }
-        return CliCommandResult({
-          'deleted': result.deleted,
-          'remaining': result.remaining,
-        });
+        return CliCommandResult(counts);
     }
     throw CliUsageException(usage);
   }
 
   Map<String, Object?> _uploadResult(LibspSyncOutcome outcome) {
     if (!outcome.ok) {
-      throw CliException(
-        CliErrorCode.network,
-        '图书馆云同步上传未完成；本机数据未被覆盖，请检查网络后查询状态。',
-      );
+      throw switch (outcome.failure) {
+        LibspSyncFailure.tooLarge => CliException(
+          CliErrorCode.network,
+          '本机快照超出云同步容量，未写入云端。',
+          details: const {'reason': 'snapshot_too_large'},
+        ),
+        LibspSyncFailure.verifyFailed => CliException(
+          CliErrorCode.network,
+          '上传后读回校验失败，未确认新快照；请先核对云端状态。',
+          details: const {'reason': 'verification_failed'},
+        ),
+        LibspSyncFailure.network || null => CliException(
+          CliErrorCode.network,
+          '图书馆云同步上传未完成；本机数据未被覆盖，请检查网络后查询状态。',
+        ),
+      };
     }
     return {
       'ok': true,
@@ -222,21 +243,21 @@ class LibrarySyncCommand extends CliCommand {
       'chunkCount': outcome.up?.chunkCount ?? 0,
       'envelopeBytes': outcome.up?.envelopeBytes ?? 0,
       'trim': outcome.up?.trim.toJson(),
+      if (outcome.up?.redundancyWarning case final message?)
+        'warning': {'code': 'single_verified_copy', 'message': message},
     };
   }
 
   Future<CliCommandResult> _preview(CliRunContext ctx, String action) async {
     final account = await ctx.ensureAccount();
+    if (action == 'clear' && ctx.offline) return _clearPreview(ctx);
     final service = await _service(ctx.kernel, account);
     final state = await service.inspect();
     if (action == 'clear') {
-      return CliCommandResult({
-        'preview': true,
-        'action': action,
-        'ownedWords': state.mine.length,
-        'unrelatedWordsUntouched': state.foreign.length,
-        'confirmation': '--force',
-      });
+      return _clearPreview(ctx,
+        ownedWords: state.mine.length,
+        unrelatedWords: state.foreign.length,
+      );
     }
     if (action == 'upload') {
       return CliCommandResult({
@@ -254,8 +275,33 @@ class LibrarySyncCommand extends CliCommand {
       'snapshot': _summaryJson(summary),
       'confirmation': '--force',
       'requiresSnapshotId': true,
-      'restoreGuard': '本机当前数据会先上传留档；留档失败则不会恢复',
-    });
+      'restoreGuard': kLibspSyncRestoreGuard,
+      if (summary != null) ...{
+        'confirmationTitle': kLibspSyncRestoreTitle,
+        'confirmationText': '$kLibspSyncRestoreScope\n$kLibspSyncRestoreBackup',
+      },
+    }, human: summary == null
+        ? kLibspNoRestorableSnapshot
+        : '$kLibspSyncRestoreTitle\n${summary.label}\n'
+          '$kLibspSyncRestoreScope\n$kLibspSyncRestoreBackup\n'
+          '确认本次预览：--force --snapshot-id ${summary.snapshotId}');
+  }
+
+  Future<CliCommandResult> _clearPreview(CliRunContext ctx, {
+    int? ownedWords,
+    int? unrelatedWords,
+  }) async {
+    final automaticSyncEnabled = (await ctx.kernel.libspSyncStorage()).read().enabled;
+    return CliCommandResult({
+      'preview': true,
+      'action': 'clear',
+      'ownedWords': ownedWords,
+      'unrelatedWordsUntouched': unrelatedWords,
+      'confirmation': '--force',
+      'confirmationTitle': kLibspSyncClearTitle,
+      'confirmationText': kLibspSyncClearExplanation,
+      'automaticSyncEnabled': automaticSyncEnabled,
+    }, human: '$kLibspSyncClearTitle\n$kLibspSyncClearExplanation');
   }
 
   Future<LibspSyncService> _service(AppKernel kernel, String account) =>
@@ -343,6 +389,7 @@ class LibrarySyncCommand extends CliCommand {
     if (summary == null) return null;
     return {
       'snapshotId': summary.snapshotId,
+      'label': summary.label,
       'generatedAt': summary.generatedAt,
       'courseCount': summary.courseCount,
       'preferenceCount': summary.prefEntryCount,

@@ -1,4 +1,4 @@
-/// JSON Lines protocol for the headless ehall browser session.
+/// JSON Lines protocol for an isolated authenticated browser session.
 ///
 /// The session is supplied as method tear-offs so this transport layer stays
 /// independent of browser startup and lifecycle policy. Its callbacks match
@@ -16,11 +16,13 @@ import 'package:smarter_jxufe/core/errors/app_exception.dart';
 /// The caller owns session startup and must explicitly provide the startup
 /// allowActions setting. When false, eval and click are rejected before
 /// their callbacks are invoked.
-class EhallBrowserJsonlProtocol {
-  EhallBrowserJsonlProtocol({
+class BrowserJsonlProtocol {
+  BrowserJsonlProtocol({
     required Future<String> Function(String url) navigate,
     required Future<String> Function() source,
     required Future<Map<String, Object?>> Function() dom,
+    Future<Map<String, Object?>> Function()? portalEntries,
+    Future<Map<String, Object?>> Function()? snapshot,
     required Future<List<int>> Function() screenshot,
     required Future<bool> Function() back,
     required Future<bool> Function() forward,
@@ -32,6 +34,8 @@ class EhallBrowserJsonlProtocol {
   }) : _navigate = navigate,
        _source = source,
        _dom = dom,
+       _portalEntries = portalEntries,
+       _snapshot = snapshot,
        _screenshot = screenshot,
        _back = back,
        _forward = forward,
@@ -43,6 +47,8 @@ class EhallBrowserJsonlProtocol {
   final Future<String> Function(String url) _navigate;
   final Future<String> Function() _source;
   final Future<Map<String, Object?>> Function() _dom;
+  final Future<Map<String, Object?>> Function()? _portalEntries;
+  final Future<Map<String, Object?>> Function()? _snapshot;
   final Future<List<int>> Function() _screenshot;
   final Future<bool> Function() _back;
   final Future<bool> Function() _forward;
@@ -128,6 +134,19 @@ class EhallBrowserJsonlProtocol {
         return _sessionCall(_source);
       case 'dom':
         return _sessionCall(_dom);
+      case 'portal-entries' when _portalEntries != null:
+        if (request.length != 1) {
+          throw const _ProtocolError('invalid_request', 'Operation "portal-entries" takes no arguments.');
+        }
+        return _sessionCall(_portalEntries);
+      case 'snapshot' when _snapshot != null:
+        if (request.length != 1) {
+          throw const _ProtocolError(
+            'invalid_request',
+            'Operation "snapshot" takes no arguments.',
+          );
+        }
+        return _sessionCall(_snapshot);
       case 'back':
         return _sessionCall(_back);
       case 'forward':
@@ -271,6 +290,9 @@ class EhallBrowserJsonlProtocol {
     'error': {'code': code, 'message': message},
   };
 }
+
+/// Compatibility name retained for the original ehall browser command.
+typedef EhallBrowserJsonlProtocol = BrowserJsonlProtocol;
 
 class _ProtocolError extends AppException {
   const _ProtocolError(this.code, super.message);

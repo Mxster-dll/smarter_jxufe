@@ -7,9 +7,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/features/ai/data/ai_chat_controller.dart';
+import 'package:smarter_jxufe/features/ai/data/ai_chat_store.dart';
 import 'package:smarter_jxufe/features/ai/data/ai_settings_store.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_config.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_message.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_starter_questions.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
 import 'package:smarter_jxufe/features/ai/presentation/ai_chat_screen.dart';
 import 'package:smarter_jxufe/features/ai/presentation/ai_floating_ball.dart';
 import 'package:smarter_jxufe/features/ai/presentation/widgets/ai_settings_section.dart';
@@ -59,6 +64,38 @@ void main() {
     } catch (_) {}
   });
 
+  test('changing accounts restores only the new transcript and invalidates stale actions', () async {
+    const account = '2202500001';
+    AiChatMessage message(String content) => AiChatMessage(
+      id: content, role: AiRole.user, content: content, createdAt: DateTime.utc(2026, 11, 4),
+    );
+    await saveAiChat('', [message('游客对话')]);
+    await saveAiChat(account, [message('账号对话')]);
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final current = container.read(currentAccountProvider.notifier);
+
+    final guest = container.read(aiChatControllerProvider);
+    await guest.restore();
+    expect(guest.messages.single.content, '游客对话');
+    current.state = account;
+    // Even before the new controller is built, an old confirmation must do nothing.
+    await guest.clear();
+    final signedIn = container.read(aiChatControllerProvider);
+    await signedIn.restore();
+    expect(signedIn.messages.single.content, '账号对话');
+
+    current.state = '';
+    final backToGuest = container.read(aiChatControllerProvider);
+    await backToGuest.restore();
+    expect(backToGuest.messages.single.content, '游客对话');
+    await signedIn.clear();
+    expect((await loadAiChat(account)).single.content, '账号对话');
+    await backToGuest.clear();
+    expect(await loadAiChat(''), isEmpty);
+    await clearAiChat(account);
+  });
+
   group('对话页（未配置）', () {
     testWidgets('显示引导与「去配置」按钮，不崩', (tester) async {
       final store = await _store(AiSettings.empty);
@@ -92,12 +129,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('可以这样问'), findsOneWidget);
-      expect(find.text('今天蒋明华老师什么时候没课？'), findsOneWidget);
+      for (final question in kAiStarterQuestions) {
+        expect(find.text(question), findsOneWidget);
+      }
 
-      await tester.tap(find.text('今天蒋明华老师什么时候没课？'));
+      await tester.tap(find.text(kAiStarterQuestions.first));
       await tester.pumpAndSettle();
       final field = tester.widget<TextField>(find.byType(TextField).first);
-      expect(field.controller?.text, '今天蒋明华老师什么时候没课？');
+      expect(field.controller?.text, kAiStarterQuestions.first);
     });
 
     testWidgets('空对话时没有清空按钮（没东西可清）', (tester) async {

@@ -105,7 +105,7 @@ class CxstarRemoteDataSource {
   /// 逐书阅读报告：累计时长（分钟）/ 阅读天数 / 阅读次数 / **读完时间**。
   ///
   /// `filetype` 参数对结果无影响（0/1/2/3/4 与不传完全同构），故不传。
-  /// 取不到报告（非 200 或 `data` 为空）返回 null，由界面静默省略该行。
+  /// 平台明确返回 `data: null` 时没有报告；请求或格式异常交给调用方降级。
   Future<CxstarBookReport?> fetchBookReport(
     String token,
     String bookId,
@@ -113,8 +113,11 @@ class CxstarRemoteDataSource {
     if (bookId.isEmpty) return null;
     final json = await _request(bookReportPath(bookId), token: token);
     final data = json['data'];
-    if (data is! Map) return null;
-    return CxstarBookReport.fromJson(data.cast<String, dynamic>());
+    if (data == null && json.containsKey('data')) return null;
+    if (data is! Map<String, dynamic>) {
+      throw const CxstarApiException('畅想之星阅读报告返回格式异常');
+    }
+    return CxstarBookReport.fromJson(data);
   }
 
   /// 分类字典（中图法 / 学科 / 院系三套体系）。
@@ -159,11 +162,14 @@ class CxstarRemoteDataSource {
         'Aggs': false,
       },
     );
-    final rows = (json['data'] as List?) ?? const [];
+    final rows = json['data'];
+    if (rows is! List || rows.any((row) => row is! Map<String, dynamic>)) {
+      throw const CxstarApiException('畅想之星书单返回格式异常');
+    }
     return CxstarBookPage(
       books: [
-        for (final r in rows)
-          if (r is Map) CxstarBook.fromJson(r.cast<String, dynamic>()),
+        for (final row in rows.cast<Map<String, dynamic>>())
+          CxstarBook.fromJson(row),
       ],
       total: cxstarNum(json['total']),
       page: page,
@@ -174,11 +180,12 @@ class CxstarRemoteDataSource {
   /// 热门检索词。
   Future<List<String>> fetchHotSearch({required String pinst}) async {
     final json = await _request(hotSearchPath, query: {'pinst': pinst});
-    final rows = (json['data'] as List?) ?? const [];
-    return [
-      for (final w in rows)
-        if (cxstarPlainText('$w').isNotEmpty) cxstarPlainText('$w'),
-    ];
+    final rows = json['data'];
+    if (rows is! List || rows.any((row) => row is! String)) {
+      throw const CxstarApiException('畅想之星热搜返回格式异常');
+    }
+    return rows.cast<String>().map(cxstarPlainText)
+        .where((w) => w.isNotEmpty).toList();
   }
 
   Future<Map<String, dynamic>> _request(

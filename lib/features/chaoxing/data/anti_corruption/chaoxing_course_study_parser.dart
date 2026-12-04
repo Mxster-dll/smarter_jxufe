@@ -106,6 +106,9 @@ class ChaoxingStudyCard {
   /// 序列对应的日期标签（`10-17` 这种）。
   final List<String> seriesLabels;
 
+  String seriesDisplayLabel(int index) =>
+      index < seriesLabels.length ? seriesLabels[index] : '第 ${index + 1} 天';
+
   bool get hasData =>
       title.isNotEmpty ||
       metrics.any((m) => m.hasData) ||
@@ -123,6 +126,10 @@ class ChaoxingUnavailableStudyCard {
 
 /// 一门课的**学习记录**视图。
 class ChaoxingCourseStudy {
+  static const unavailableTitle = '部分统计没取到';
+  static const coverageNote = '统计已从学习通读取，页面上的空占位不作为数据。'
+      '没有活动的指标可能为 0；未读取到的数据会单独说明。';
+
   const ChaoxingCourseStudy({
     this.courseId = '',
     this.headerText = '',

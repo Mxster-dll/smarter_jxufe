@@ -53,7 +53,7 @@ enum BottomNavDestination {
 
   /// 默认落在哪颗圆钮上（null = 默认在中心导航条里）。
   ///
-  /// 只影响**默认值**：用户改过之后以 `bottomNavPrefs` 里落盘的为准。
+  /// 也区分中心选择器与专供两侧选择的项；不限制已有配置的落盘位置。
   final BottomNavSide? defaultSide;
 }
 
@@ -63,6 +63,10 @@ enum BottomNavDestination {
 /// 一张表**：那张表是「首页能进的所有服务」，这里是「够格放到底栏的少数几个」。
 /// 判据 = 高频 + 能独立成页（底栏最多 6 项，塞满反而难用）。
 const kBottomNavDestinations = BottomNavDestination.values;
+
+/// 中心导航条选择器的候选项；两侧圆钮各使用完整目录。
+Iterable<BottomNavDestination> get bottomNavCenterOptions =>
+    kBottomNavDestinations.where((d) => d.defaultSide == null);
 
 /// 中心导航条最多几项（用户：「加起来至多 6 项」）。
 const int kBottomNavMaxItems = 6;

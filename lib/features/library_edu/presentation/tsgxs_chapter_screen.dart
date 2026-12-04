@@ -8,6 +8,7 @@ import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/features/library_edu/data/providers/tsgxs_providers.dart';
 import 'package:smarter_jxufe/features/library_edu/data/tsgxs_api_remote_datasource.dart';
 import 'package:smarter_jxufe/features/library_edu/data/tsgxs_prefs.dart';
+import 'package:smarter_jxufe/features/library_edu/domain/tsgxs_exam.dart';
 import 'package:smarter_jxufe/features/library_edu/domain/tsgxs_models.dart';
 import 'package:smarter_jxufe/features/library_edu/presentation/tsgxs_content_screen.dart';
 import 'package:smarter_jxufe/features/library_edu/presentation/tsgxs_exam_screen.dart';
@@ -64,32 +65,37 @@ class TsgxsChapterScreen extends ConsumerWidget {
                   ),
                 ),
               ),
-        data: (chapter) => ListView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-          children: [
-            // 后门模式:不显示线索卡片(用户裁定),只留一条「自动补全并答题」入口。
-            if (ref.watch(tsgxsExamPrefsProvider).isBackdoor)
-              _backdoorHeader(context, chapter)
-            else ...[
-              _progressHeader(context, chapter, visited),
-              const SizedBox(height: 14),
-              GridView.count(
-                crossAxisCount: 2,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 12,
-                crossAxisSpacing: 12,
-                childAspectRatio: 1.5,
-                children: [
-                  for (var i = 0; i < chapter.nodes.length; i++)
-                    _nodeCard(context, ref, chapter.nodes[i], i, visited),
-                ],
-              ),
+        data: (chapter) {
+          if (chapter.locked) return _lockedView(context, ref, chapters, index);
+          final entries = TsgxsChapterEntryPoints(
+            chapter,
+            ref.watch(tsgxsExamPrefsProvider).mode,
+          );
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+            children: [
+              if (entries.showPassChapter) _backdoorHeader(context, chapter),
+              if (entries.showClues) ...[
+                _progressHeader(context, chapter, visited),
+                const SizedBox(height: 14),
+                GridView.count(
+                  crossAxisCount: 2,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  mainAxisSpacing: 12,
+                  crossAxisSpacing: 12,
+                  childAspectRatio: 1.5,
+                  children: [
+                    for (var i = 0; i < chapter.nodes.length; i++)
+                      _nodeCard(context, ref, chapter.nodes[i], i, visited),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 18),
+              _examRow(context, ref, chapter),
             ],
-            const SizedBox(height: 18),
-            _examRow(context, ref, chapter),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -465,30 +471,32 @@ class TsgxsChapterScreen extends ConsumerWidget {
     bool passed,
     TsgxsChapter chapter,
   ) async {
-    if (!passed && !chapter.canStartExam) {
-      if (!ref.read(tsgxsExamPrefsProvider).isBackdoor) {
-        await showDialog<void>(
-          context: context,
-          builder: (context) => AlertDialog(
-            icon: const Icon(Icons.menu_book_outlined),
-            title: const Text('还不能开始答题'),
-            content: const Text(
-              '本章线索尚未全部学完。请先回到章节地图,逐个点开线索完成学习,'
-              '全部学完后「开始闯关」按钮才会生效。\n\n'
-              '若想由 App 代劳(自动补全线索 + 题库/探底),请到「设置 → 入馆教育」'
-              '把答题模式切到后门模式。',
-              style: TextStyle(fontSize: 13, height: 1.6),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('知道了'),
-              ),
-            ],
+    final entries = TsgxsChapterEntryPoints(
+      chapter,
+      ref.read(tsgxsExamPrefsProvider).mode,
+    );
+    if (!entries.canOpenExam(passed: passed)) {
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          icon: const Icon(Icons.menu_book_outlined),
+          title: const Text('还不能开始答题'),
+          content: const Text(
+            '本章线索尚未全部学完。请先回到章节地图,逐个点开线索完成学习,'
+            '全部学完后「开始闯关」按钮才会生效。\n\n'
+            '若想由 App 代劳(自动补全线索 + 题库/探底),请到「设置 → 入馆教育」'
+            '把答题模式切到后门模式。',
+            style: TextStyle(fontSize: 13, height: 1.6),
           ),
-        );
-        return;
-      }
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('知道了'),
+            ),
+          ],
+        ),
+      );
+      return;
     }
     Navigator.of(context).push(
       MaterialPageRoute(

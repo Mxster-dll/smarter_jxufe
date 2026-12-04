@@ -43,7 +43,7 @@ final netFeeDioProvider = Provider<Dio>(
 
 /// 网费远程数据源。
 final netFeeRemoteDataSourceProvider = Provider<NetFeeRemoteDataSource>(
-  (ref) => NetFeeRemoteDataSource(ref.watch(netFeeDioProvider)),
+  (ref) => AppKernel.instance.netFeeRemoteDataSource,
 );
 
 /// 网费双源汇总（用户拍板：双源兜底）。

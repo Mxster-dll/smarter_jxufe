@@ -1,8 +1,13 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
 import 'package:smarter_jxufe/domain/entities/teacher.dart';
 
 import 'package:smarter_jxufe/core/network/dio_providers.dart';
+import 'package:smarter_jxufe/core/network/schedule_repository.dart';
 import 'package:smarter_jxufe/features/ai/data/ai_rule_index.dart';
 import 'package:smarter_jxufe/features/ai/tools/ai_tool.dart';
 import 'package:smarter_jxufe/features/ai/tools/my_schedule_data.dart';
@@ -12,9 +17,25 @@ import 'package:smarter_jxufe/features/ai/tools/tool_registry.dart';
 import 'package:smarter_jxufe/features/ims/public_query/domain/public_query.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/providers/schedule_display_providers.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/providers/schedule_repository_provider.dart';
+import 'package:smarter_jxufe/features/ims/schedule/data/schedule_cache_repository.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_time.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_entry.dart';
 import 'package:smarter_jxufe/features/rules/domain/rule_doc.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
+
+class _OfflineScheduleRepository implements ScheduleRepository {
+  final requestedAccounts = <String>[];
+
+  @override
+  Future<List<ScheduleEntry>> getSchedule({
+    required String year,
+    required String semester,
+    required String studentId,
+  }) async {
+    requestedAccounts.add(studentId);
+    throw StateError('测试中教务离线');
+  }
+}
 
 const _md = '''
 # 江西财经大学普通本科生学籍管理规定
@@ -323,6 +344,56 @@ void main() {
       expect(data.fromCache, isTrue);
       expect(data.entries.length, 1);
       expect(data.entries.first.courseName, '大学英语II');
+    });
+
+    test('真实课表缓存只返回当前账号的条目，切换账号后重新读取', () async {
+      const first = '2202500001';
+      const second = '2202500002';
+      final directory = await Directory.systemTemp.createTemp('ai_schedule_');
+      addTearDown(() async {
+        await AppKernel.current?.close();
+        await directory.delete(recursive: true);
+      });
+      await AppKernel.open(dataDir: directory.path);
+      final box = await Hive.openBox<String>(scheduleCacheBoxName);
+      Future<void> cache(String account, String courseName) => box.put(
+        'schedule|2026|0|$account',
+        jsonEncode({
+          'entries': [entry().toJson()..['courseName'] = courseName],
+        }),
+      );
+      await cache(second, '课程乙');
+      final online = _OfflineScheduleRepository();
+      final container = ProviderContainer(
+        overrides: [
+          currentAccountProvider.overrideWith((ref) => first),
+          scheduleRepositoryProvider.overrideWith((ref) async => online),
+        ],
+      );
+      addTearDown(container.dispose);
+      final ctx = contextWith(container);
+      Future<MyScheduleData> load() => loadMySchedule(ctx, xn: 2026, xq: 0);
+
+      final missing = await load();
+      expect(missing.entries, isEmpty);
+      expect(missing.error, contains('课表读取失败'));
+      expect(online.requestedAccounts, [first]);
+
+      final account = container.read(currentAccountProvider.notifier);
+      account.state = second;
+      final secondCached = await load();
+      expect(secondCached.fromCache, isTrue);
+      expect(secondCached.entries.single.courseName, '课程乙');
+
+      await cache(first, '课程甲');
+      account.state = first;
+      final firstCached = await load();
+      expect(firstCached.fromCache, isTrue);
+      expect(firstCached.entries.single.courseName, '课程甲');
+
+      await cache(first, '课程甲更新');
+      expect((await load()).entries.single.courseName, '课程甲更新');
+      expect(online.requestedAccounts, [first]);
     });
 
     test('缓存为空 → 回落教务；教务也拿不到时给的是 error 而不是「你没课」', () async {

@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/network/dio_providers.dart';
@@ -36,8 +37,15 @@ Future<String> requireNetworkServiceGuid(Ref ref) async {
   return guid;
 }
 
-NetworkServiceRemoteDataSource _source(Ref ref) =>
-    ref.watch(networkServiceDataSourceProvider);
+Future<T> _readNetworkService<T>(
+  Ref ref,
+  Future<T> Function(String account, String guid, {Dio? dio}) read,
+) async {
+  final account = ref.watch(currentAccountProvider);
+  final dio = ref.watch(wxcourseDioProvider);
+  final guid = await requireNetworkServiceGuid(ref);
+  return read(account, guid, dio: dio);
+}
 
 /// 账号概览（余额 / 套餐 / 状态 / 本周期用量 / 有效期）。
 final networkAccountProvider = FutureProvider<NetworkAccount>((ref) async {
@@ -58,12 +66,9 @@ final networkOnlineSessionsProvider =
     });
 
 /// 近期上网记录（首页表，5 条）。
-final networkLoginHistoryProvider = FutureProvider<List<NetworkLoginRecord>>((
-  ref,
-) async {
-  final guid = await requireNetworkServiceGuid(ref);
-  return _source(ref).fetchLoginHistory(guid);
-});
+final networkLoginHistoryProvider = FutureProvider<List<NetworkLoginRecord>>(
+  (ref) => _readNetworkService(ref, AppKernel.instance.networkLoginHistory),
+);
 
 /// 上网记录明细（按日期窗口）。
 final networkUsageRecordsProvider =
@@ -71,10 +76,12 @@ final networkUsageRecordsProvider =
       ref,
       query,
     ) async {
+      final account = ref.watch(currentAccountProvider);
+      final dio = ref.watch(wxcourseDioProvider);
       final guid = await requireNetworkServiceGuid(ref);
-      return _source(
-        ref,
-      ).fetchUsageRecords(guid, from: query.from, to: query.to);
+      return AppKernel.instance.networkUsageRecords(
+        account, guid, from: query.from, to: query.to, dio: dio,
+      );
     });
 
 /// 历史账单（按年）。
@@ -98,12 +105,9 @@ final networkPaymentsProvider = FutureProvider<List<NetworkPayment>>((
 });
 
 /// 业务办理记录。
-final networkOperatorLogsProvider = FutureProvider<List<NetworkOperatorLog>>((
-  ref,
-) async {
-  final guid = await requireNetworkServiceGuid(ref);
-  return _source(ref).fetchOperatorLogs(guid);
-});
+final networkOperatorLogsProvider = FutureProvider<List<NetworkOperatorLog>>(
+  (ref) => _readNetworkService(ref, AppKernel.instance.networkOperatorLogs),
+);
 
 /// 我的设备（含在线状态，可解绑）。
 final networkDevicesProvider = FutureProvider<List<NetworkDevice>>((ref) async {
@@ -114,42 +118,29 @@ final networkDevicesProvider = FutureProvider<List<NetworkDevice>>((ref) async {
 });
 
 /// 资费介绍（可选套餐与价格）。
-final networkPlansProvider = FutureProvider<List<NetworkPlan>>((ref) async {
-  final guid = await requireNetworkServiceGuid(ref);
-  return _source(ref).fetchPlans(guid);
-});
+final networkPlansProvider = FutureProvider<List<NetworkPlan>>(
+  (ref) => _readNetworkService(ref, AppKernel.instance.networkPlans),
+);
 
 /// 报停记录。
-final networkStopLogsProvider = FutureProvider<List<NetworkOperationLog>>((
-  ref,
-) async {
-  final guid = await requireNetworkServiceGuid(ref);
-  return _source(ref).fetchStopLogs(guid);
-});
+final networkStopLogsProvider = FutureProvider<List<NetworkOperationLog>>(
+  (ref) => _readNetworkService(ref, AppKernel.instance.networkStopLogs),
+);
 
 /// 复通记录。
-final networkReopenLogsProvider = FutureProvider<List<NetworkOperationLog>>((
-  ref,
-) async {
-  final guid = await requireNetworkServiceGuid(ref);
-  return _source(ref).fetchReopenLogs(guid);
-});
+final networkReopenLogsProvider = FutureProvider<List<NetworkOperationLog>>(
+  (ref) => _readNetworkService(ref, AppKernel.instance.networkReopenLogs),
+);
 
 /// 预约套餐日志。
-final networkPackageLogsProvider = FutureProvider<List<NetworkPackageLog>>((
-  ref,
-) async {
-  final guid = await requireNetworkServiceGuid(ref);
-  return _source(ref).fetchPackageLogs(guid);
-});
+final networkPackageLogsProvider = FutureProvider<List<NetworkPackageLog>>(
+  (ref) => _readNetworkService(ref, AppKernel.instance.networkPackageLogs),
+);
 
-/// 预约套餐页可选套餐 + 下单 csrftoken。
-final networkPackageOptionsProvider = FutureProvider<NetworkPackageOptions>((
-  ref,
-) async {
-  final guid = await requireNetworkServiceGuid(ref);
-  return _source(ref).fetchPackageOptions(guid);
-});
+/// 预约套餐页候选项及提交时需要核对的引用。
+final networkPackageOptionsProvider = FutureProvider<List<NetworkPackageChoice>>(
+  (ref) => _readNetworkService(ref, AppKernel.instance.networkPackageOptions),
+);
 
 /// 网络服务整组 provider（失效用；family 也按「provider 本身」失效整族）。
 final List<ProviderOrFamily> networkServiceProviders = <ProviderOrFamily>[

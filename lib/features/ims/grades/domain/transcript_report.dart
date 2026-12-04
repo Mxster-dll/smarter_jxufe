@@ -73,3 +73,14 @@ bool transcriptEmailValid(String email) =>
 
 /// 学信网成绩单验证入口（H5/通知里给的官方验证地址）。
 const String kTranscriptVerifyUrl = 'https://www.chsi.com.cn/cjdyz/index';
+
+const String kTranscriptFormat = 'PDF';
+const int kTranscriptMakeupScore = 60;
+const String kTranscriptMakeupLabel = '补考';
+const String kTranscriptRetakeLabel = '重修';
+
+/// 即使无法查询当前账号可申请的类型，也适用的投递与计分说明。
+const String kTranscriptDescription =
+    '教务处出具的电子成绩单（加盖电子签章）会以 $kTranscriptFormat 发送到指定邮箱；'
+    '收到后可在学信网验证。补考按 $kTranscriptMakeupScore 分计并标注「$kTranscriptMakeupLabel」，'
+    '重修取最高分并标注「$kTranscriptRetakeLabel」。';

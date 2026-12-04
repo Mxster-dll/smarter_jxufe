@@ -31,6 +31,9 @@ class MfaReloginService {
   AuthMfaHandler? _handler;
   AuthMfaFallback? _fallback;
 
+  /// Whether the front end installed a way to handle interactive renewal.
+  bool get canHandle => _handler != null || _fallback != null;
+
   /// 设置 MFA 验证处理器（由登录入口调用）。
   void setHandler(AuthMfaHandler handler) {
     _handler = handler;

@@ -16,6 +16,9 @@ import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_tool_result.dart';
+import 'package:smarter_jxufe/features/auth/data/auth_repository.dart'
+    show AuthSessionProblem;
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_session.dart';
 
 /// 一次命令执行的上下文。
 class CliRunContext {
@@ -29,6 +32,7 @@ class CliRunContext {
     this.readSecretLine,
     this.inputLines,
     this.inputIsTerminal = false,
+    this.watchInterrupt,
     DateTime? now,
   }) : now = now ?? DateTime.now();
 
@@ -53,6 +57,9 @@ class CliRunContext {
   final Stream<String>? inputLines;
   final bool inputIsTerminal;
 
+  /// Opt-in process interrupts for foreground commands with graceful shutdown.
+  final Stream<void> Function()? watchInterrupt;
+
   /// Resolved command table for shared AI tool discovery; omitted by unit callers.
   final List<CliCommand> commandRegistry;
 
@@ -66,6 +73,7 @@ class CliRunContext {
   bool get timedOut => _timedOut;
   Completer<void>? _timeoutSignal;
   CliException? _remoteWriteTimeout;
+  CliCommandResult? _confirmedWriteTimeoutResult;
 
   Future<void> get whenTimedOut => _timedOut
       ? Future<void>.value()
@@ -75,11 +83,16 @@ class CliRunContext {
   /// Future.timeout does not cancel an in-progress asynchronous command.
   void beginRemoteWrite(CliException uncertainOutcome) {
     ensureActive();
+    _confirmedWriteTimeoutResult = null;
     _remoteWriteTimeout = uncertainOutcome;
   }
 
   /// The remote receipt and any durable local checkpoint have been recorded.
-  void endRemoteWrite() => _remoteWriteTimeout = null;
+  /// Preserve [timeoutResult] if only a follow-up read runs out of time.
+  void endRemoteWrite({CliCommandResult? timeoutResult}) {
+    _remoteWriteTimeout = null;
+    _confirmedWriteTimeoutResult = timeoutResult;
+  }
 
   /// Check again after asynchronous preparation, immediately before a write.
   void ensureActive() {
@@ -225,6 +238,8 @@ Future<CliCommandResult> executeCliCommand(
     return await command.run(context).timeout(limit, onTimeout: () {
       context._timedOut = true;
       context._timeoutSignal?.complete();
+      final confirmed = context._confirmedWriteTimeoutResult;
+      if (confirmed != null) return confirmed;
       throw TimeoutException('Command timed out', limit);
     });
   } on TimeoutException {
@@ -254,8 +269,38 @@ CliException classifyCliError(Object error, {bool verbose = false}) {
     return CliException(CliErrorCode.network, error.message,
         hint: '检查网络连接后重试。');
   }
-  if (error is KernelAuthError) {
-    return CliException(CliErrorCode.auth, error.message,
+  if (error is KernelChallengeError) {
+    return CliException(CliErrorCode.network, error.message);
+  }
+  if (error is ChaoxingChallengedException) {
+    return CliException(CliErrorCode.network, '学习通暂时限制访问，请等待冷却后再试。');
+  }
+  if (error case KernelAuthError(:final message, sessionProblem: final AuthSessionProblem? problem) ||
+      ChaoxingCasSessionException(:final message, sessionProblem: final AuthSessionProblem? problem)) {
+    if (problem != null) {
+      final (reason, hint) = switch (problem) {
+        AuthSessionProblem.missingSession => (
+          'missing_session',
+          '已有保存口令时，用 `sjxufe login --saved --user <学号>`；否则用 `--password-stdin` 登录。',
+        ),
+        AuthSessionProblem.missingCredentials => (
+          'missing_credentials',
+          '用 `sjxufe login --user <学号> --password-stdin` 重新登录。',
+        ),
+        AuthSessionProblem.mfaRequired => (
+          'mfa_required',
+          '在 App 完成二次验证，或用 '
+              '`sjxufe login --user <学号> --password-stdin --mfa sms` 重新登录。',
+        ),
+        AuthSessionProblem.renewedSessionRejected => (
+          'renewed_session_rejected',
+          '重新登录后仍出现此错误时，请检查门户或稍后再试。',
+        ),
+      };
+      return CliException(CliErrorCode.auth, message,
+          hint: hint, details: {'reason': reason});
+    }
+    return CliException(CliErrorCode.auth, message,
         hint: '登录态已失效：跑一次 `sjxufe login --user <学号>`。');
   }
   final text = '$error';

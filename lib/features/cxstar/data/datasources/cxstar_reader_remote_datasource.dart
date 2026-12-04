@@ -25,6 +25,18 @@ class CxstarReaderRemoteDataSource {
 
   const CxstarReaderRemoteDataSource(this._dio);
 
+  /// 打开阅读会话并确定起始页，不写续读位。两端的前台阅读器共用此流程。
+  Future<({CxstarReadSession session, CxstarReaderPaging paging})> openReading({
+    required CxstarReaderContext context,
+    required String bookId,
+  }) async {
+    final session = await fetchSession(
+      token: context.token, bookId: bookId, pinst: context.pinst,
+    );
+    final resume = await fetchProgress(token: context.token, bookId: bookId);
+    return (session: session, paging: session.pagingFrom(resume));
+  }
+
   Map<String, String> _headers({
     required String token,
     required String bookId,
@@ -113,11 +125,11 @@ class CxstarReaderRemoteDataSource {
       bookId: bookId,
       query: {'filetype': 0},
     );
-    final rows = (json['data'] as List?) ?? const [];
-    return [
-      for (final r in rows)
-        if (r is Map) CxstarCatalogNode.fromJson(r.cast<String, dynamic>()),
-    ];
+    try {
+      return CxstarCatalogNode.parseList(json['data']);
+    } on FormatException {
+      throw const CxstarApiException('畅想之星目录返回格式异常');
+    }
   }
 
   /// 续读位（上次读到第几页）；取不到返回 null。

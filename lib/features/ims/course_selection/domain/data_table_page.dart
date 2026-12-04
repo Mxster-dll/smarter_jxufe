@@ -51,10 +51,15 @@ String normalizeTableCell(String? raw) {
 }
 
 /// 解析 DataTable.jsp 响应。
-DataTablePage parseDataTablePage(String html) {
-  if (html.trim().isEmpty) return DataTablePage.empty;
+DataTablePage parseDataTablePage(String html, {int? expectedTableId}) {
+  if (expectedTableId == null && html.trim().isEmpty) return DataTablePage.empty;
   final document = html_parser.parse(html);
-  final total = parseDataTableTotal(html);
+  final total = expectedTableId == null
+      ? parseDataTableTotal(html)
+      : _matchingTableTotal(
+          document.querySelectorAll('script').map((script) => script.text),
+          expectedTableId,
+        );
   final rows = <Map<String, String>>[];
 
   for (final row in document.querySelectorAll('tr')) {
@@ -87,6 +92,19 @@ int? parseDataTableTotal(String html) {
   ).firstMatch(html);
   if (match == null) return null;
   return int.tryParse(match.group(1)!);
+}
+
+/// 附加查询只信任对应表的脚本回调，不从提示正文推断记录数。
+int? _matchingTableTotal(Iterable<String> scripts, int tableId) {
+  final callback = RegExp(
+    r'''\bparent\.showTotalRecord\(\s*(['"]?)(\d+)\1\s*,\s*(['"]?)(\d+)\3\s*\)''',
+  );
+  final totals = {
+    for (final script in scripts)
+      for (final match in callback.allMatches(script))
+        if (match.group(2) == '$tableId') int.tryParse(match.group(4)!),
+  };
+  return totals.length == 1 ? totals.single : null;
 }
 
 /// 教务「没有检索到记录」类空结果的判定（GS1/GS4 两种文案）。

@@ -1,4 +1,5 @@
 import 'package:smarter_jxufe/cli/cli_command.dart';
+import 'package:smarter_jxufe/features/ims/graduation_requirements/domain/credit_gap.dart';
 import 'package:smarter_jxufe/features/ims/graduation_requirements/domain/credit_progress.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
 
@@ -7,7 +8,7 @@ class GraduationCommand extends CliCommand {
   CliAiToolDescriptor? get aiToolDescriptor => const CliAiToolDescriptor(
     spec: AiToolSpec(
       name: 'get_graduation_credits',
-      description: '读取 GUI 毕业学分页同口径的本人已修进度、差额与未归类课程；缺少资料会明确返回 missing。',
+      description: '读取本人已修进度、差额与未归类课程；missing 列出缺项，requirementsStatus 区分要求表未返回、读取失败与离线快照状态。',
     ),
     invocation: emptyCliAiToolInvocation,
   );
@@ -33,11 +34,19 @@ class GraduationCommand extends CliCommand {
     );
     final progress = report.progress;
     final gap = report.gap;
+    final requirementsStatus = report.requirementsStatus;
+    final requirementsNotice = requirementsStatus.notice;
+    final failedCourses = progress.failedCourses;
+    final failedWarning = graduationFailedWarning(failedCourses);
     final compulsory = progress.compulsory;
+    final pending = compulsory.pendingCourses;
+    final pendingCredits = compulsory.pendingCredits;
     final practice = progress.practice;
     return CliCommandResult(
       {
         'ready': gap.ready,
+        'requirementsStatus': requirementsStatus.code,
+        'requirementsNotice': requirementsNotice?.toJson(),
         'missing': [
           if (!gap.curriculumReady) 'curriculum',
           if (!gap.requirementsReady) 'requirements',
@@ -60,9 +69,13 @@ class GraduationCommand extends CliCommand {
         } : null,
         'unmatchedCredits': progress.unmatchedCredits,
         'notCountedCredits': progress.notCountedCredits,
-        'hasFailed': progress.hasFailed,
-        'failedCredits': progress.failedCredits,
-        'failedCourses': progress.failedCourses.map(_taken).toList(),
+        'hasFailed': failedCourses.isNotEmpty,
+        'failedCredits': failedWarning?.credits ?? 0.0,
+        'failedWarning': failedWarning != null ? {
+          'title': failedWarning.title,
+          'message': failedWarning.message,
+        } : null,
+        'failedCourses': failedCourses.map(_taken).toList(),
         'curriculumLabel': progress.curriculumLabel,
         'catalogSheets': progress.catalogScope?.sheetTitles ?? const <String>[],
         'compulsory': {
@@ -76,12 +89,15 @@ class GraduationCommand extends CliCommand {
           'satisfied': compulsory.available ? compulsory.satisfied : null,
           'ratio': compulsory.available ? compulsory.ratio : null,
           'inProgressRatio': compulsory.available ? compulsory.inProgressRatio : null,
-          'courses': [for (final c in compulsory.courses) {
-            'code': c.code, 'name': c.name, 'credit': c.credit,
-            'earned': c.earned, 'inProgress': c.inProgress, 'attempted': c.attempted,
-            'done': c.done, 'failed': c.failed, 'score': c.score, 'category': c.category,
-            'semester': c.semester,
-          }],
+          'courses': compulsory.courses.map(_compulsoryCourse).toList(),
+          'pending': compulsory.available ? {
+            'count': pending.length,
+            'credits': pendingCredits,
+            'message': pending.isEmpty ? null : creditGapText(pendingCredits),
+            'courses': [for (final course in pending) {
+              ..._compulsoryCourse(course), 'statusText': course.statusText,
+            }],
+          } : null,
         },
         'practice': {
           'available': practice.available,
@@ -123,9 +139,27 @@ class GraduationCommand extends CliCommand {
         'notes': progress.notes,
       },
       meta: {'source': ctx.offline ? 'cache' : 'cache-or-network'},
-      human: gap.totalText,
+      human: [
+        if (failedWarning != null) ...[failedWarning.title, failedWarning.message],
+        gap.totalText,
+        if (pending.isNotEmpty) ...[
+          '待修必修课 ${pending.length} 门 · ${creditGapText(pendingCredits)}',
+          for (final course in pending) '  ${course.name} · ${course.statusText}',
+        ],
+        if (requirementsNotice != null) ...[
+          if (requirementsNotice.title != null) requirementsNotice.title!,
+          requirementsNotice.message,
+        ],
+      ].join('\n'),
     );
   }
+
+  static Map<String, Object?> _compulsoryCourse(CompulsoryCourseState c) => {
+    'code': c.code, 'name': c.name, 'credit': c.credit,
+    'earned': c.earned, 'inProgress': c.inProgress, 'attempted': c.attempted,
+    'done': c.done, 'failed': c.failed, 'score': c.score, 'category': c.category,
+    'semester': c.semester,
+  };
 
   static Map<String, Object?> _taken(TakenCourse course) => {
     'code': course.code,

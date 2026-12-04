@@ -14,6 +14,7 @@ import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
 import 'package:smarter_jxufe/features/electricity/data/electricity_balance_application_service.dart';
 import 'package:smarter_jxufe/features/electricity/data/electricity_recharge_application.dart';
 import 'package:smarter_jxufe/features/electricity/data/models/electricity_models.dart';
+import 'package:smarter_jxufe/features/electricity/domain/electricity_building_directory.dart';
 import 'package:smarter_jxufe/features/electricity/domain/electricity_recharge.dart';
 
 /// `sjxufe electricity` —— 宿舍剩余电量（可带充值记录）。
@@ -27,6 +28,7 @@ class ElectricityCommand extends CliCommand {
   @override
   CliCachedMode cachedModeFor(CliOptions options) => switch (options.rest.firstOrNull) {
     null || 'binding' => CliCachedMode.readOnly,
+    'bind-preview' when options.has('remembered-room') => CliCachedMode.readOnly,
     'select' || 'bind' || 'campus-card' => CliCachedMode.writes,
     _ => CliCachedMode.unavailable,
   };
@@ -45,20 +47,37 @@ class ElectricityCommand extends CliCommand {
       '  --cached           只读首页共用的 24 小时余额快照\n'
       'sjxufe electricity campuses | buildings [CAMPUS_ID] | floors BUILDING_ID | rooms FLOOR_ID\n'
       '  buildings 省略校区时，优先本账号记住房间的校区，其次「我的校区」\n'
+      '  buildings 的 JSON 同时返回原始目录和 GUI 同源的楼栋分组、简称\n'
       'sjxufe electricity building-rooms BUILDING_ID  # 按楼层列出整栋楼房间\n'
       'sjxufe electricity binding [--cached]  # 查看本地记忆\n'
       'sjxufe electricity screen  # 按电费详情页规则读取实际房间的电量和最近充值记录\n'
       'sjxufe electricity records [--recharge-room] [--page N] [--record-count 20]  # 独立查充值记录\n'
       'sjxufe electricity recharge-options  # 查看线上绑定房间及充值条件，不扣款\n'
       'sjxufe electricity recharge-preview ROOM_ID --amount YUAN  # 核对扣款目标和金额，不扣款\n'
-      'sjxufe electricity campus-card ROOM_ID --amount YUAN --force  # 校园卡直接扣款\n'
+      'sjxufe electricity campus-card ROOM_ID --amount YUAN --force [--with-room-reading]\n'
+      '  校园卡直接扣款；--with-room-reading 在校方受理后尝试读取同一房间电量与最近充值记录\n'
       'sjxufe electricity check (ROOM_ID | --recharge-room)  # 查询指定或校方充值房间电量，不修改绑定\n'
-      'sjxufe electricity select CAMPUS_ID BUILDING_ID FLOOR_ID ROOM_ID  # 仅记在本机\n'
-      'sjxufe electricity bind CAMPUS_ID BUILDING_ID FLOOR_ID ROOM_ID --force  # 修改线上绑定';
+      'sjxufe electricity select CAMPUS_ID BUILDING_ID FLOOR_ID ROOM_ID [--with-room-reading]\n'
+      '  只在本机记住房间；--with-room-reading 同时查所选房的电量与最近充值记录，不修改线上绑定\n'
+      'sjxufe electricity bind CAMPUS_ID BUILDING_ID FLOOR_ID ROOM_ID --force [--with-room-reading]\n'
+      'sjxufe electricity bind --remembered-room ROOM_ID --force [--with-room-reading]\n'
+      'sjxufe electricity bind-preview CAMPUS_ID BUILDING_ID FLOOR_ID ROOM_ID\n'
+      'sjxufe electricity bind-preview --remembered-room ROOM_ID [--cached]\n'
+      '  --remembered-room 直接绑定本账号记住的房间，须确认其 ID，不重查目录或改写本机记忆\n'
+      '  修改线上绑定；--with-room-reading 在确认后按电费详情页的规则查询电量与最近充值记录';
 
   @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
     final args = ctx.options.rest;
+    if (ctx.options.has('remembered-room') &&
+        !const {'bind', 'bind-preview'}.contains(args.firstOrNull)) {
+      throw CliUsageException('--remembered-room 仅适用于 electricity bind 或 bind-preview。');
+    }
+    final query = ctx.options.flags['with-room-reading'];
+    if (query != null && (!const {'select', 'bind', 'campus-card'}.contains(args.firstOrNull) ||
+        (query != 'true' && query != 'false'))) {
+      throw CliUsageException('--with-room-reading 仅适用于 electricity select、bind 或 campus-card，布尔值须为 true 或 false。');
+    }
     if (args.isNotEmpty) {
       switch (args.first) {
         case 'campuses':
@@ -93,6 +112,7 @@ class ElectricityCommand extends CliCommand {
           return _campusCard(ctx);
         case 'select':
         case 'bind':
+        case 'bind-preview':
           return _chooseRoom(ctx, args);
         default:
           throw CliUsageException(usage);
@@ -133,7 +153,7 @@ class ElectricityCommand extends CliCommand {
           refreshError = CliException(
             CliErrorCode.unavailable,
             '查电量失败：${error.message}（服务端 code=${error.code}）',
-            hint: '确认账号与宿舍后，可用 electricity bind --force 或在 App 里重新绑定。',
+            hint: '确认账号与宿舍后，可用 electricity bind --remembered-room ROOM_ID --force 或在 App 里重新绑定。',
           );
         } else if (allowCacheFallback && (error is DioException || error is FormatException)) {
           refreshError = CliException(CliErrorCode.network, '电费服务未能返回可用余额。');
@@ -199,26 +219,52 @@ class ElectricityCommand extends CliCommand {
     final room = await _readRechargeLookup(() async {
       final recharge = guid == null ? null : await ctx.kernel
           .electricityRechargeApplication().openAccount(guid, expectedAccount: account);
-      return ctx.kernel.electricityScreenRoom(account, recharge: recharge);
+      try {
+        return await ctx.kernel.electricityScreenRoom(account, recharge: recharge);
+      } on ElectricityApiException catch (error) {
+        if (!error.needsRoomBinding) rethrow;
+        throw _screenBindingRequired('recharge_room');
+      }
     });
     if (room == null) throw _noRememberedRoom();
-    final balance = await _readRemote(() => ctx.kernel.electricityDataSource.fetchBalance(
-      username: account, roomId: room.roomId,
-    ));
+    final balance = await _readRemote(() async {
+      try {
+        return await ctx.kernel.electricityDataSource.fetchBalance(
+          username: account, roomId: room.roomId,
+        );
+      } on ElectricityApiException catch (error) {
+        if (!error.needsRoomBinding) rethrow;
+        throw _screenBindingRequired('balance', roomId: room.roomId);
+      }
+    });
     final history = await _recentChargingRecords(ctx, account: account, roomId: room.roomId);
     final rechargeRoom = room.rechargeRoom;
-    final label = rechargeRoom?.displayName ?? room.remembered.display;
+    final displayedRoomLabel = room.remembered.display;
+    final queryTarget = rechargeRoom == null
+        ? '（房间 ${room.roomId}）'
+        : '（实际查询：${rechargeRoom.displayName}，房间 ${room.roomId}）';
     return CliCommandResult({
       'rememberedRoom': _roomData(room.remembered),
+      'displayedRoomLabel': displayedRoomLabel,
       'roomId': room.roomId,
       'roomSource': rechargeRoom == null ? 'local' : 'recharge',
       if (rechargeRoom != null) 'roomDisplayName': rechargeRoom.displayName,
       'balance': _balanceData(balance),
       ...history.data,
     }, meta: {'source': 'network'},
-      human: '$label（${room.roomId}）：${balance.balance} ${balance.unit}\n${history.human}',
+      human: '$displayedRoomLabel$queryTarget：${balance.balance} ${balance.unit}\n${history.human}',
     );
   }
+
+  CliException _screenBindingRequired(String stage, {int? roomId}) => CliException(
+    CliErrorCode.unavailable,
+    '校方尚未绑定宿舍。',
+    hint: '先用 electricity binding 核对本机记住的宿舍；确认正确后用 electricity bind --remembered-room ROOM_ID --force。',
+    details: {
+      'reason': 'binding_required', 'stage': stage,
+      if (roomId != null) 'roomId': roomId,
+    },
+  );
 
   Future<CliCommandResult> _checkRoom(CliRunContext ctx) async {
     final options = ctx.options;
@@ -342,21 +388,22 @@ class ElectricityCommand extends CliCommand {
     required int pageSize,
   }) async {
     try {
-      final (list, total) = await ctx.kernel.electricityDataSource.fetchChargingRecords(
-        username: account, roomId: roomId, pageNum: page, pageSize: pageSize,
+      final history = await ctx.kernel.readElectricityChargingRecords(
+        account: account, roomId: roomId, page: page, pageSize: pageSize,
       );
-      return ([for (final record in list.take(pageSize)) {
+      return ([for (final record in history.records) {
         'amountYuan': record.amountYuan,
         'payType': record.payTypeName,
         'remark': record.remark,
         'paidAt': record.paidAt?.toIso8601String(),
-      }], total);
-    } on ElectricityApiException {
-      throw CliException(CliErrorCode.unavailable, '校方未返回可用的电费充值记录。');
-    } on DioException {
-      throw CliException(CliErrorCode.network, '无法连接电费充值记录服务。');
-    } on FormatException {
-      throw CliException(CliErrorCode.network, '无法解析电费充值记录。');
+        'title': record.title,
+        'paidAtText': record.paidAtText,
+      }], history.total);
+    } on ElectricityChargingRecordsException catch (error) {
+      throw CliException(
+        error.isUnavailable ? CliErrorCode.unavailable : CliErrorCode.network,
+        error.message,
+      );
     }
   }
 
@@ -390,29 +437,31 @@ class ElectricityCommand extends CliCommand {
       }
       final amountError = electricityRechargeAmountError(amountInput, minAmount: room.minAmount);
       if (amountError != null) throw CliUsageException(amountError);
-      final methods = await application.availablePayTypes();
-      if (methods.length != 1 || !methods.single.isCampusCardDebit) {
+      final method = (await application.rechargeChannels()).campusCard;
+      if (method == null) {
         throw CliException(CliErrorCode.unavailable, '校方未提供唯一可用的校园卡充值渠道。');
       }
-      final method = methods.single;
       if (preview) {
+        final confirmation = ElectricityCampusCardConfirmation(
+          room: room.paymentTargetLabel, amount: amount,
+        );
         return CliCommandResult({
-          'room': {'roomId': room.id, 'displayName': room.displayName},
+          'room': {'roomId': room.id, 'displayName': room.paymentTargetLabel},
           'amountYuan': amount,
           'method': {'key': method.key, 'label': method.name},
           'paymentSubmitted': false,
+          'confirmation': {
+            'title': confirmation.title,
+            'message': confirmation.message,
+            'confirmLabel': confirmation.confirmLabel,
+          },
         }, meta: {'source': 'school'},
-          human: '房间 ${room.displayName}（${room.id}）：拟从校园卡扣 ${electricityAmountText(amount)} 元；未提交扣款。');
+          human: '${confirmation.title}\n${confirmation.message}\n'
+              '房间编号：${room.id}；未提交扣款。');
       }
       await recharge.payByCampusCard(room, ElectricityRechargeRequest(
         amount: amount, payType: method,
       ), beforeSubmit: () => ctx.beginRemoteWrite(uncertain));
-      ctx.endRemoteWrite();
-      return CliCommandResult({
-        'roomId': room.id,
-        'amountYuan': amount,
-        'paymentStatus': 'accepted',
-      }, meta: {'source': 'school'}, human: '校方已确认受理校园卡充值，电费到账可能延迟。');
     } on ElectricityRechargeOutcomeUnknownException {
       throw uncertain;
     } on ElectricityRechargeAccountMismatchException catch (error) {
@@ -425,6 +474,34 @@ class ElectricityCommand extends CliCommand {
       throw CliException(CliErrorCode.network, '无法解析电费充值预检响应，未提交扣款。');
     } on ArgumentError {
       throw CliException(CliErrorCode.network, '无法解析电费充值预检响应，未提交扣款。');
+    }
+
+    CliCommandResult accepted([({Map<String, Object?> data, String human})? query]) =>
+        CliCommandResult({
+          'roomId': roomId,
+          'amountYuan': amount,
+          'paymentStatus': 'accepted',
+          if (query != null) 'query': query.data,
+        }, meta: {'source': 'school'}, human: '校方已确认受理校园卡充值，电费到账可能延迟。'
+            '${query == null ? '' : '\n${query.human}'}');
+
+    if (!opts.boolOf('with-room-reading')) {
+      ctx.endRemoteWrite();
+      return accepted();
+    }
+    ctx.endRemoteWrite(timeoutResult: accepted((
+      data: {'status': 'timed_out', 'balance': null, 'recordsStatus': 'unconfirmed'},
+      human: '房间数据未在时限内取回；可以单独查询电量和记录，无需重新充值。',
+    )));
+    try {
+      return accepted(await _querySelectedRoom(ctx, account: account, roomId: roomId,
+          readRecordsOnBalanceFailure: true));
+    } catch (_) {
+      ctx.log('校方已确认受理，但未能完成充值后的房间查询。');
+      return accepted((
+        data: {'status': 'unavailable', 'balance': null, 'recordsStatus': 'unconfirmed'},
+        human: '未能完成房间查询；可以单独查询电量和记录，无需重新充值。',
+      ));
     }
   }
 
@@ -447,17 +524,39 @@ class ElectricityCommand extends CliCommand {
     try {
       final recharge = await application.openAccount(guid, expectedAccount: account);
       final room = await recharge.boundRoom();
-      final methods = await application.availablePayTypes();
+      final channels = await application.rechargeChannels();
+      final method = channels.campusCard;
       final minAmount = room.minAmount < kElectricityRechargeMinAmount
           ? kElectricityRechargeMinAmount : room.minAmount;
-      final labels = methods.isEmpty ? '暂无可用方式' : methods.map((m) => m.name).join('、');
+      final validQuickAmounts = electricityValidQuickAmounts(minAmount);
+      final defaultQuickAmount = electricityDefaultQuickAmount(minAmount);
+      final defaultAmountText = defaultQuickAmount == null
+          ? '未预选金额'
+          : '预选 ${electricityAmountText(defaultQuickAmount)} 元';
+      final quickAmountsText = validQuickAmounts.isEmpty
+          ? '无符合房间金额限制的快选档位'
+          : '符合金额限制的快选档位：${validQuickAmounts.map(electricityAmountText).join('、')} 元';
+      final amountRange = minAmount > kElectricityRechargeMaxAmount
+          ? '房间最低金额高于本应用充值上限'
+          : '${electricityAmountText(minAmount)}–${electricityAmountText(kElectricityRechargeMaxAmount)} 元';
+      final labels = channels.displayed.isEmpty ? '暂无充值渠道' : channels.displayed
+          .map((type) => channels.isAvailable(type) ? type.name : '${type.name}（暂不可用）')
+          .join('、');
       return CliCommandResult({
-        'room': {'roomId': room.id, 'displayName': room.displayName},
+        'room': {'roomId': room.id, 'displayName': room.paymentTargetLabel},
         'minAmountYuan': minAmount,
         'maxAmountYuan': kElectricityRechargeMaxAmount,
         'quickAmountsYuan': kElectricityRechargeQuickAmounts,
-        'methods': [for (final method in methods) {'key': method.key, 'label': method.name}],
-      }, meta: {'source': 'network'}, human: '校方绑定房间：${room.displayName}（${room.id}）：${electricityAmountText(minAmount)}–${electricityAmountText(kElectricityRechargeMaxAmount)} 元；$labels');
+        'validQuickAmountsYuan': validQuickAmounts,
+        'defaultQuickAmountYuan': defaultQuickAmount,
+        'methods': [if (method != null) {'key': method.key, 'label': method.name}],
+        'channels': [for (final type in channels.displayed) {
+          'key': type.key,
+          'label': type.name,
+          'available': channels.isAvailable(type),
+        }],
+      }, meta: {'source': 'network'},
+        human: '充值目标：${room.paymentTargetLabel}（${room.id}）；$amountRange；$quickAmountsText；$defaultAmountText；$labels');
     } on ElectricityRechargeAccountMismatchException {
       throw CliException(CliErrorCode.unavailable, '当前微信平台标识与所选账号不一致。',
         hint: '在 App 中核对账号与平台标识。');
@@ -484,6 +583,7 @@ class ElectricityCommand extends CliCommand {
     CliErrorCode.unavailable,
     '本机没有这个账号的电费房间绑定。',
     hint: '用 electricity select 记住房间，或在 App 的「电费」页选房。',
+    details: {'reason': 'no_remembered_room'},
   );
 
   Future<CliCommandResult> _directory(CliRunContext ctx, List<String> args) async {
@@ -509,6 +609,20 @@ class ElectricityCommand extends CliCommand {
     return CliCommandResult({
       if (action == 'buildings') 'campusId': id,
       action: [for (final node in nodes) _directoryNode(node)],
+      if (action == 'buildings')
+        'buildingGroups': [
+          for (final group in electricityBuildingGroups(nodes))
+            {
+              'label': group.label,
+              'buildings': [
+                for (final building in group.buildings)
+                  {
+                    ..._directoryNode(building.node),
+                    'displayName': building.displayName,
+                  },
+              ],
+            },
+        ],
     }, meta: {'source': 'network'}, human: nodes.isEmpty
         ? '没有目录条目'
         : nodes.map((node) => '${node.id}\t${node.label}').join('\n'));
@@ -564,7 +678,26 @@ class ElectricityCommand extends CliCommand {
 
   Future<CliCommandResult> _chooseRoom(CliRunContext ctx, List<String> args) async {
     final bind = args.first == 'bind';
-    if (args.length != 5) throw CliUsageException(usage);
+    final preview = args.first == 'bind-preview';
+    final useRemembered = ctx.options.has('remembered-room');
+    if (preview) {
+      const allowed = {'account', 'data-dir', 'assets-dir', 'timeout', 'json',
+        'human', 'verbose', 'cached', 'no-refresh', 'remembered-room'};
+      if (ctx.options.flags.keys.any((flag) => !allowed.contains(flag)) ||
+          (ctx.options.has('account') &&
+              (ctx.options.opt('account')?.trim().isEmpty ?? true))) {
+        throw CliUsageException('bind-preview 只核对绑定目标，不接受确认或写入选项。', hint: usage);
+      }
+      if (ctx.offline && !useRemembered) {
+        throw CliException(CliErrorCode.cacheMiss, '目录核验需要联网；离线可核对本机记住房间。');
+      }
+    }
+    if (args.length != (useRemembered ? 1 : 5)) throw CliUsageException(usage);
+    final rememberedId = ctx.options.opt('remembered-room');
+    if (useRemembered && (rememberedId == null || rememberedId.isEmpty)) {
+      throw CliUsageException('--remembered-room 须传入 electricity binding 显示的房间 ID。');
+    }
+    final expectedRoomId = rememberedId == null ? null : _id(rememberedId);
     final ids = args.skip(1).map(_id).toList();
     if (bind && !ctx.options.boolOf('force')) {
       throw CliUsageException('线上绑定会更改校方记录；确认本人的账号与目标房间后加 --force。');
@@ -574,15 +707,55 @@ class ElectricityCommand extends CliCommand {
       throw CliException(CliErrorCode.notLoggedIn, '本机没有保存这个账号。');
     }
     ctx.ensureActive();
-    final source = ctx.kernel.electricityDataSource;
     final RoomBindingRecord room;
-    try {
-      room = await _readRemote(() => source.resolveRoom(
-        campusId: ids[0], buildingId: ids[1], floorId: ids[2], roomId: ids[3],
-      ));
-    } on ElectricityRoomNotFoundException catch (error) {
-      throw CliUsageException(error.message);
+    if (expectedRoomId != null) {
+      room = await _rememberedRoom(ctx, account);
+      if (room.roomId != expectedRoomId) {
+        throw CliException(
+          CliErrorCode.unavailable,
+          '确认的房间与本账号当前记住的宿舍不一致，未发起绑定。',
+          hint: '重新用 electricity binding 核对房间后再确认。',
+          details: {'reason': 'remembered_room_changed'},
+        );
+      }
+    } else {
+      try {
+        room = await _readRemote(() => ctx.kernel.electricityDataSource.resolveRoom(
+          campusId: ids[0], buildingId: ids[1], floorId: ids[2], roomId: ids[3],
+        ));
+      } on ElectricityRoomNotFoundException catch (error) {
+        throw CliUsageException(error.message);
+      }
     }
+    if (preview) {
+      return CliCommandResult({
+        'previewOnly': true,
+        'account': account,
+        'room': _roomData(room),
+        'roomSource': useRemembered ? 'remembered' : 'directory',
+        'remoteBindingChanged': false,
+        'localBindingChanged': false,
+      }, meta: {'source': useRemembered ? 'local' : 'network'},
+        human: '绑定预览：$account → ${room.display}（未发起绑定、未修改本机记忆）');
+    }
+    final withReading = ctx.options.boolOf('with-room-reading');
+    var remembered = useRemembered;
+    CliCommandResult result([({Map<String, Object?> data, String human})? query]) {
+      final message = bind
+          ? '已绑定：${room.display}${remembered ? '' : '（未确认更新本机宿舍记忆）'}'
+          : '已在本机记住：${room.display}（未修改线上绑定）';
+      return CliCommandResult({
+        'room': _roomData(room),
+        'remembered': remembered,
+        'remoteBindingChanged': bind,
+        if (query != null) 'query': query.data,
+      }, meta: {'source': 'network'}, human: '$message${query == null ? '' : '\n${query.human}'}');
+    }
+
+    const timedOut = (
+      data: <String, Object?>{'status': 'timed_out', 'balance': null, 'recordsStatus': 'unconfirmed'},
+      human: '房间数据未在时限内取回；可单独查询，无需再次绑定。',
+    );
     if (bind) {
       final uncertain = CliException(
         CliErrorCode.outcomeUnknown,
@@ -591,7 +764,7 @@ class ElectricityCommand extends CliCommand {
       );
       try {
         await ctx.kernel.bindElectricityRoom(
-          account, room.roomId, source: source,
+          account, room.roomId, source: ctx.kernel.electricityDataSource,
           beforeSend: () => ctx.beginRemoteWrite(uncertain),
         );
       } on ElectricityBindingUnconfirmedException {
@@ -599,24 +772,97 @@ class ElectricityCommand extends CliCommand {
       } on ElectricityApiException catch (error) {
         throw CliException(CliErrorCode.unavailable, error.message);
       }
+      ctx.endRemoteWrite(timeoutResult: result(withReading ? timedOut : null));
     }
 
-    var remembered = false;
-    try {
-      await ctx.kernel.rememberElectricityRoom(account, room, beforeSave: ctx.ensureActive);
-      remembered = true;
-    } catch (_) {
-      if (!bind) rethrow;
-      // A failed local shortcut does not invalidate a confirmed remote write.
-      ctx.log('服务端绑定已确认，但未能更新本机宿舍记忆。');
+    if (!useRemembered) {
+      try {
+        await ctx.kernel.rememberElectricityRoom(account, room, beforeSave: ctx.ensureActive);
+        remembered = true;
+      } catch (_) {
+        if (!bind) rethrow;
+        // A failed local shortcut does not invalidate a confirmed remote write.
+        ctx.log('服务端绑定已确认，但未能更新本机宿舍记忆。');
+      }
     }
-    return CliCommandResult({
-      'room': _roomData(room),
-      'remembered': remembered,
-      'remoteBindingChanged': bind,
-    }, meta: {'source': 'network'}, human: bind
-        ? '已绑定：${room.display}${remembered ? '' : '（未更新本机宿舍记忆）'}'
-        : '已在本机记住：${room.display}（未修改线上绑定）');
+    if (!withReading) return result();
+    if (!bind) {
+      return result(await _querySelectedRoom(ctx, account: account, roomId: room.roomId));
+    }
+    ctx.endRemoteWrite(timeoutResult: result(timedOut));
+    return result(await _readAfterBinding(ctx, account: account, directoryRoomId: room.roomId));
+  }
+
+  Future<({Map<String, Object?> data, String human})> _readAfterBinding(
+    CliRunContext ctx, {
+    required String account,
+    required int directoryRoomId,
+  }) async {
+    try {
+      final target = await _readRechargeLookup(() async {
+        ctx.ensureActive();
+        final guid = (await ctx.kernel.platformGuid())?.trim();
+        ctx.ensureActive();
+        final recharge = guid == null || guid.isEmpty ? null : await ctx.kernel
+            .electricityRechargeApplication().openAccount(guid, expectedAccount: account);
+        ctx.ensureActive();
+        return ctx.kernel.electricityReadbackRoom(directoryRoomId, recharge: recharge);
+      });
+      final reading = await _querySelectedRoom(ctx, account: account, roomId: target.roomId);
+      return (data: {
+        'roomId': target.roomId,
+        'roomSource': target.rechargeRoom == null ? 'directory' : 'recharge',
+        ...reading.data,
+      }, human: '查询房间 ${target.roomId}：${reading.human}');
+    } on CliException catch (error) {
+      return (data: {
+        'status': error.code.wire, 'balance': null, 'recordsStatus': 'not_requested',
+      }, human: '${error.message}绑定已确认，无需再次绑定。');
+    } catch (_) {
+      ctx.log('校方已确认绑定，但未能完成绑定后的房间查询。');
+      return (data: {
+        'status': 'unavailable', 'balance': null, 'recordsStatus': 'unconfirmed',
+      }, human: '未能完成房间查询；可单独查询，无需再次绑定。');
+    }
+  }
+
+  Future<({Map<String, Object?> data, String human})> _querySelectedRoom(
+    CliRunContext ctx, {
+    required String account,
+    required int roomId,
+    bool readRecordsOnBalanceFailure = false,
+  }) async {
+    Future<({Map<String, Object?> data, String human})> failed(String status, String message) async {
+      if (!readRecordsOnBalanceFailure) {
+        return (data: {'status': status, 'balance': null, 'recordsStatus': 'not_requested'},
+          human: status == 'binding_required' ? '$message，未查询充值记录。' : message);
+      }
+      ctx.ensureActive();
+      final history = await _recentChargingRecords(ctx, account: account, roomId: roomId);
+      return (data: {'status': status, 'balance': null, ...history.data},
+        human: '$message\n${history.human}');
+    }
+    final ElectricityBalance balance;
+    ctx.ensureActive();
+    try {
+      balance = await ctx.kernel.electricityDataSource.fetchBalance(
+        username: account, roomId: roomId,
+      );
+    } on ElectricityApiException catch (error) {
+      return error.needsRoomBinding
+          ? failed('binding_required', '校方尚未绑定所选房间')
+          : failed('unavailable', '校方未返回所选房间的可用电量。');
+    } on DioException {
+      return failed('network_failed', '无法连接电费查询服务。');
+    } on FormatException {
+      return failed('network_failed', '无法解析电量查询结果。');
+    }
+    ctx.ensureActive();
+    final history = await _recentChargingRecords(ctx, account: account, roomId: roomId);
+    return (
+      data: {'status': 'ok', 'balance': _balanceData(balance), ...history.data},
+      human: '${balance.balance} ${balance.unit}\n${history.human}',
+    );
   }
 
   Future<T> _readRemote<T>(Future<T> Function() read) async {

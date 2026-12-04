@@ -178,21 +178,26 @@ void main() {
   });
 
   group('CxstarBookPage', () {
-    test('hasMore 按「已请求条数 < 总数」判定', () {
+    test('书单非空时按总数翻页，空页结束', () {
+      const books = [CxstarBook(id: 'x', title: '示例书名')];
       expect(
-        const CxstarBookPage(books: [], total: 219, page: 1, size: 20).hasMore,
+        const CxstarBookPage(books: books, total: 219, page: 1, size: 20).hasMore,
         isTrue,
       );
       expect(
-        const CxstarBookPage(books: [], total: 219, page: 10, size: 20).hasMore,
+        const CxstarBookPage(books: books, total: 219, page: 10, size: 20).hasMore,
         isTrue, // 200 < 219，还有第 11 页
       );
       expect(
-        const CxstarBookPage(books: [], total: 219, page: 11, size: 20).hasMore,
+        const CxstarBookPage(books: books, total: 219, page: 11, size: 20).hasMore,
         isFalse,
       );
       expect(
         const CxstarBookPage(books: [], total: 0, page: 1, size: 20).hasMore,
+        isFalse,
+      );
+      expect(
+        const CxstarBookPage(books: [], total: 219, page: 2, size: 20).hasMore,
         isFalse,
       );
     });

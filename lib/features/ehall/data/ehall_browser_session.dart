@@ -6,17 +6,21 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
+import 'package:smarter_jxufe/core/web/cdp_page_document.dart';
+import 'package:smarter_jxufe/core/web/cdp_page_traversal.dart';
+import 'package:smarter_jxufe/core/web/web_session.dart';
 import 'package:smarter_jxufe/features/ehall/data/ehall_browser_navigation.dart';
-import 'package:smarter_jxufe/features/ehall/data/ehall_browser_reload.dart';
-import 'package:smarter_jxufe/features/ehall/data/ehall_endpoints.dart';
+import 'package:smarter_jxufe/features/ehall/data/ehall_portal_entries.dart';
+import 'package:smarter_jxufe/features/ehall/data/ehall_page_snapshot.dart';
 
 const _portalHost = 'ehall.jxufe.edu.cn';
-const _casCookieUrl = 'https://ssl.jxufe.edu.cn/';
 
 abstract interface class EhallBrowserDriver {
   Future<String> navigate(String url);
   Future<String> source();
   Future<Map<String, Object?>> dom();
+  Future<Map<String, Object?>> portalEntries();
+  Future<Map<String, Object?>> snapshot();
   Future<Uint8List> screenshot();
   Future<bool> back();
   Future<bool> forward();
@@ -51,13 +55,21 @@ class EhallBrowserSession implements EhallBrowserDriver {
         uri.port == (uri.scheme.toLowerCase() == 'https' ? 443 : 80);
   }
 
-  static Future<EhallBrowserSession> launch({
-    required String tgc,
+  static Future<({EhallBrowserSession session, String url})> launch({
+    required EmbeddedWebRequest request,
     bool allowActions = false,
   }) async {
-    if (tgc.isEmpty) throw ArgumentError.value(tgc, 'tgc', 'must not be empty');
-    final driver = await _CdpEhallBrowserDriver.launch(tgc: tgc);
-    return EhallBrowserSession(driver: driver, allowActions: allowActions);
+    final opened = await _CdpEhallBrowserDriver.launch(
+      entryUrl: request.url,
+      cookies: request.cookies,
+    );
+    return (
+      session: EhallBrowserSession(
+        driver: opened.driver,
+        allowActions: allowActions,
+      ),
+      url: opened.url,
+    );
   }
 
   @override
@@ -78,6 +90,18 @@ class EhallBrowserSession implements EhallBrowserDriver {
   Future<Map<String, Object?>> dom() {
     _ensureOpen();
     return _driver.dom();
+  }
+
+  @override
+  Future<Map<String, Object?>> portalEntries() {
+    _ensureOpen();
+    return _driver.portalEntries();
+  }
+
+  @override
+  Future<Map<String, Object?>> snapshot() {
+    _ensureOpen();
+    return _driver.snapshot();
   }
 
   @override
@@ -139,15 +163,23 @@ class _CdpEhallBrowserDriver implements EhallBrowserDriver {
   final Directory _profile;
   final WebSocket _socket;
   final Map<int, Completer<Map<String, Object?>>> _pending = {};
-  final _reload = EhallBrowserReload(
-    isAllowedTarget: EhallBrowserSession.isAllowedTarget,
-  );
   final _navigation = EhallBrowserNavigation(
     isAllowedTarget: EhallBrowserSession.isAllowedTarget,
   );
+  late final _traversal = CdpPageTraversal(
+    send: _command,
+    currentDocument: _currentDocument,
+    isAllowedTarget: _navigation.isPortalDocument,
+  );
   int _nextId = 0;
   bool _closed = false;
-  static Future<_CdpEhallBrowserDriver> launch({required String tgc}) async {
+  static Future<({_CdpEhallBrowserDriver driver, String url})> launch({
+    required String entryUrl,
+    required List<WebSessionCookie> cookies,
+  }) async {
+    if (cookies.any((cookie) => cookie.value.isEmpty)) {
+      throw ArgumentError('浏览器会话凭据不能为空。');
+    }
     final executable = _findBrowser();
     final profile = await Directory.systemTemp.createTemp('sjxufe-ehall-');
     Process? process;
@@ -177,17 +209,23 @@ class _CdpEhallBrowserDriver implements EhallBrowserDriver {
       await driver._command('Page.setLifecycleEventsEnabled', {'enabled': true});
       await driver._command('Runtime.enable');
       await driver._command('Network.enable');
-      final cookie = await driver._command('Network.setCookie', {
-        'url': _casCookieUrl,
-        'name': 'TGC',
-        'value': tgc,
-        'path': '/',
-        'secure': true,
-        'httpOnly': true,
-      });
-      if (cookie['success'] != true) throw StateError('无法向隔离浏览器写入 CAS 会话。');
-      await driver.navigate(ehallLoginEntryUrl);
-      return driver;
+      for (final cookie in cookies) {
+        final result = await driver._command('Network.setCookie', {
+          'url': cookie.seedUrl,
+          'name': cookie.name,
+          'value': cookie.value,
+          // Omitting domain preserves host-only scope in Chromium.
+          if (cookie.includeSubdomains) 'domain': cookie.browserDomain,
+          'path': cookie.path,
+          'secure': cookie.isSecure,
+          'httpOnly': cookie.isHttpOnly,
+        });
+        if (result['success'] != true) {
+          throw StateError('无法向隔离浏览器写入 CAS 会话。');
+        }
+      }
+      final url = await driver.navigate(entryUrl);
+      return (driver: driver, url: url);
     } catch (_) {
       process?.kill(ProcessSignal.sigkill);
       if (process != null) {
@@ -281,22 +319,44 @@ class _CdpEhallBrowserDriver implements EhallBrowserDriver {
     return _navigation.run(url, _command);
   }
 
+  Future<CdpPageDocument> _currentDocument() async {
+    final document = await currentCdpPageDocument(_command);
+    if (document == null) throw StateError('无法确认智慧江财门户主文档。');
+    _navigation.requirePortalDocument(document.url);
+    return document;
+  }
+
+  Future<T> _readDocument<T>(Future<T> Function() read) =>
+      readFromCdpPageDocument(_currentDocument, read);
+
   @override
-  Future<String> source() async =>
-      (await _evaluate('document.documentElement?.outerHTML ?? ""'))
-          as String? ??
-      '';
+  Future<String> source() => _readDocument(() async {
+    final value = await _evaluate('document.documentElement?.outerHTML ?? ""');
+    return value as String? ?? '';
+  });
   @override
-  Future<Map<String, Object?>> dom() async {
+  Future<Map<String, Object?>> dom() => _readDocument(() async {
     const script =
         '''(() => {const max=5000,depth=32;let count=0;const walk=(n,d)=>{if(++count>max)return {truncated:true};if(n.nodeType===Node.TEXT_NODE){const t=n.textContent.trim();return t?{text:t.slice(0,1000)}:null;}if(n.nodeType!==Node.ELEMENT_NODE)return null;const r={tag:n.tagName.toLowerCase(),id:n.id||null,classes:[...n.classList].slice(0,20),attributes:Object.fromEntries([...n.attributes].slice(0,30).map(a=>[a.name,a.value.slice(0,500)])),children:[]};if(d>=depth){r.truncated=true;return r;}for(const c of n.childNodes){const x=walk(c,d+1);if(x)r.children.push(x);if(count>max){r.truncated=true;break;}}return r;};return {url:location.href,title:document.title,tree:walk(document.documentElement,0),truncated:count>max};})()''';
     final value = await _evaluate(script);
     if (value is Map) return value.cast<String, Object?>();
     throw StateError('浏览器未返回有效 DOM 树。');
-  }
+  });
 
   @override
-  Future<Uint8List> screenshot() async {
+  Future<Map<String, Object?>> portalEntries() => readEhallPortalEntries(
+    currentDocument: _currentDocument,
+    send: _command,
+  );
+
+  @override
+  Future<Map<String, Object?>> snapshot() => readEhallPageSnapshot(
+    currentDocument: _currentDocument,
+    send: _command,
+  );
+
+  @override
+  Future<Uint8List> screenshot() => _readDocument(() async {
     final result = await _command('Page.captureScreenshot', {
       'format': 'png',
       'fromSurface': true,
@@ -307,33 +367,16 @@ class _CdpEhallBrowserDriver implements EhallBrowserDriver {
       throw StateError('浏览器未返回有效截图。');
     }
     return Uint8List.fromList(base64Decode(data));
-  }
+  });
 
   @override
-  Future<bool> back() => _moveInHistory(-1);
+  Future<bool> back() => _traversal.back();
 
   @override
-  Future<bool> forward() => _moveInHistory(1);
+  Future<bool> forward() => _traversal.forward();
 
   @override
-  Future<bool> reload() => _reload.run(_command);
-
-  Future<bool> _moveInHistory(int delta) async {
-    final history = await _command('Page.getNavigationHistory');
-    final currentIndex = history['currentIndex'];
-    final entries = history['entries'];
-    if (currentIndex is! int || entries is! List) {
-      throw StateError('浏览器未返回有效导航历史。');
-    }
-    final targetIndex = currentIndex + delta;
-    if (targetIndex < 0 || targetIndex >= entries.length) return false;
-    final target = entries[targetIndex];
-    if (target is! Map || target['id'] is! int) {
-      throw StateError('浏览器未返回有效导航历史条目。');
-    }
-    await _command('Page.navigateToHistoryEntry', {'entryId': target['id']});
-    return true;
-  }
+  Future<bool> reload() => _traversal.reload();
 
   @override
   Future<Object?> evaluate(String expression) => _evaluate(expression);
@@ -376,12 +419,9 @@ class _CdpEhallBrowserDriver implements EhallBrowserDriver {
   void _onMessage(dynamic raw) {
     final m = jsonDecode(raw as String);
     if (m is! Map) return;
-    if (m['method'] == 'Network.requestWillBeSent') {
-      if (m['params'] case final Map params) _reload.onRequest(params);
-      return;
-    }
-    if (m['method'] == 'Page.lifecycleEvent') {
-      if (m['params'] case final Map params) _navigation.onLifecycleEvent(params);
+    if (m case {'method': final String method, 'params': final Map params}) {
+      if (method == 'Page.lifecycleEvent') _navigation.onLifecycleEvent(params);
+      _traversal.onEvent(method, params);
       return;
     }
     if (m['id'] is! int) return;
@@ -399,6 +439,7 @@ class _CdpEhallBrowserDriver implements EhallBrowserDriver {
   void _onSocketError(Object error) => _failPending(error);
   void _failPending(Object e) {
     _navigation.onDisconnect();
+    _traversal.onDisconnect();
     for (final c in _pending.values) {
       if (!c.isCompleted) c.completeError(e);
     }
@@ -410,6 +451,7 @@ class _CdpEhallBrowserDriver implements EhallBrowserDriver {
     if (_closed) return;
     _closed = true;
     _navigation.onDisconnect();
+    _traversal.onDisconnect();
     try {
       await _socket.close();
     } catch (_) {}

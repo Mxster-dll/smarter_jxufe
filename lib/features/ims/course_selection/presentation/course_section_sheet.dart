@@ -10,6 +10,7 @@ import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/course_selection_repository.dart';
 import 'package:smarter_jxufe/features/ims/auth/data/providers/ims_session_provider.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/providers/course_selection_providers.dart';
+import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_confirmation.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_models.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_parsers.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
@@ -52,10 +53,10 @@ class _CourseSectionSheet extends ConsumerStatefulWidget {
 
 class _CourseSectionSheetState extends ConsumerState<_CourseSectionSheet> {
   CourseSection? _section;
-  bool? _buyBook;
-  bool _isCx = false;
-  bool _isYxtj = false;
-  bool _allowTimeConflict = false;
+  bool? _buyBook = selectionFormDefaults.buyBook;
+  bool _isCx = selectionFormDefaults.retake;
+  bool _isYxtj = selectionFormDefaults.recommendSelection;
+  bool _allowTimeConflict = selectionFormDefaults.allowTimeConflict;
   bool _submitting = false;
 
   @override
@@ -268,25 +269,24 @@ class _CourseSectionSheetState extends ConsumerState<_CourseSectionSheet> {
       _toast('当前不在选课时间区段');
       return;
     }
+    final confirmation = SelectionConfirmation.submit(
+      course: widget.course, section: section, buyBook: buyBook,
+    );
     var acknowledged = false;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(
           icon: const Icon(Icons.school_outlined),
-          title: const Text('确认选课'),
+          title: Text(confirmation.title),
           scrollable: true,
           content: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('${widget.course.name}（${widget.course.courseCode}）'),
+              Text(confirmation.courseLabel),
               const SizedBox(height: 6),
-              Text('教学班：${section.classCode}'),
-              if (section.teacher.isNotEmpty) Text('任课教师：${section.teacher}'),
-              if (section.timePlace.isNotEmpty)
-                Text('上课时间地点：${section.timePlace}'),
-              Text('购买教材：${buyBook ? '是' : '否'}'),
+              for (final line in confirmation.details) Text(line),
               const Divider(height: 20),
               // ⚠ 强制核对（2026-09-15 退选事故后统一口径）：破坏/写入类操作必须让用户
               // **看着课程名与教学班号**确认一次，不能顺手点确认。
@@ -301,7 +301,7 @@ class _CourseSectionSheetState extends ConsumerState<_CourseSectionSheet> {
                     ),
                     Expanded(
                       child: Text(
-                        '我已核对：要选的是《${widget.course.name}》· 教学班 ${section.classCode}',
+                        confirmation.acknowledgement,
                         style: const TextStyle(fontSize: 13),
                       ),
                     ),

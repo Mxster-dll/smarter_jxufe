@@ -402,6 +402,14 @@ class CompetitionApplyAward {
     return grantedScore ?? submittedScore;
   }
 
+  /// 申请列表加分胶囊的文案；没有可展示的分值时不显示。
+  String? get scoreLabel {
+    final value = score;
+    if (!hasData || value == null || !value.isFinite) return null;
+    final text = competitionScoreText(value);
+    return scored ? text : '预计 $text';
+  }
+
   /// 分值表里的真档位（滤掉「无」/「请设置奖项」，保持官网顺序）。
   List<CompetitionAwardOption> get tiers =>
       options.where((o) => o.selectable).toList(growable: false);
@@ -410,10 +418,46 @@ class CompetitionApplyAward {
   CompetitionAwardLevel get displayAward =>
       granted.isNotEmpty ? granted : submitted;
 
+  /// GUI 加分详情使用的文案；不把预计分或待评定的 0 当作实得分。
+  ({
+    String score,
+    String status,
+    String submitted,
+    String granted,
+    String personalScore,
+    String explanation,
+  }) get detailDisplay {
+    final value = score;
+    final personal = personalScore;
+    final award = displayAward;
+    return (
+      score: value == null ? '—' : competitionScoreText(value),
+      status: award.isEmpty ? (scored ? '已评定' : '未评定')
+          : '${award.label}${scored ? '' : ' · 未评定'}',
+      submitted: submitted.isEmpty ? '—' : submitted.label,
+      granted: granted.isEmpty ? '待评定' : granted.label,
+      personalScore: personal == null ? '—'
+          : '${competitionScoreText(personal)}${scored ? '' : '（待评定）'}',
+      explanation: '分值取自官网「最终获得奖项」下拉（该赛别标准）；评定后以「个人得分」为准。',
+    );
+  }
+
+  bool highlightsTier(CompetitionAwardOption tier) =>
+      tier.label == competitionAwardKey(displayAward.award);
+
   @override
   String toString() =>
       'CompetitionApplyAward(${displayAward.label} score=$score '
       'tiers=${tiers.length}${scored ? ' 已评定' : ''})';
+}
+
+/// 分值文案：整数不带小数（3 分、1.5 分、0.1 分）。
+String competitionScoreText(double score) {
+  final rounded = score.roundToDouble();
+  if (score == rounded) return '${rounded.toInt()} 分';
+  var text = score.toStringAsFixed(2);
+  if (text.endsWith('0')) text = text.substring(0, text.length - 1);
+  return '$text 分';
 }
 
 /// 待上传的证书图片（取自相册 / 文件选择器）。

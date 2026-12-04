@@ -35,7 +35,6 @@ class CxstarShelfScreen extends ConsumerStatefulWidget {
 }
 
 class _CxstarShelfScreenState extends ConsumerState<CxstarShelfScreen> {
-  static const int _pageSize = 20;
   static const double _pad = 14;
   static const double _gap = 12;
 
@@ -45,7 +44,7 @@ class _CxstarShelfScreenState extends ConsumerState<CxstarShelfScreen> {
   CxstarReaderContext? _context;
   CxstarShelfCategories? _categories;
 
-  String _groupKey = 'clc';
+  String _groupKey = cxstarDefaultShelfGroupKey;
   CxstarCategoryNode? _root;
   CxstarCategoryNode? _child;
 
@@ -98,14 +97,10 @@ class _CxstarShelfScreenState extends ConsumerState<CxstarShelfScreen> {
       if (!mounted) return;
       _context = context;
       _categories = categories;
-      final group =
-          categories.groupOf(_groupKey) ??
-          (categories.groups.isNotEmpty ? categories.groups.first : null);
-      if (group != null) {
-        _groupKey = group.key;
-        _root = group.roots.isNotEmpty ? group.roots.first : null;
-        _child = null;
-      }
+      final group = categories.preferredGroup(_groupKey);
+      _groupKey = group?.key ?? cxstarDefaultShelfGroupKey;
+      _root = group?.firstRoot;
+      _child = null;
       await _load(reset: true);
     } catch (e) {
       if (!mounted) return;
@@ -133,9 +128,10 @@ class _CxstarShelfScreenState extends ConsumerState<CxstarShelfScreen> {
       setState(() => _loadingMore = true);
     }
     final nextPage = _page + 1;
-    final categoryId = _keyword.isNotEmpty
-        ? '0'
-        : (_child?.id ?? _root?.id ?? '0');
+    final categoryId = cxstarShelfCategoryId(
+      _child?.id ?? _root?.id,
+      keyword: _keyword,
+    );
     try {
       final result = await ref
           .read(cxstarRemoteDataSourceProvider)
@@ -144,7 +140,6 @@ class _CxstarShelfScreenState extends ConsumerState<CxstarShelfScreen> {
             categoryId: categoryId,
             pinst: context.pinst,
             page: nextPage,
-            size: _pageSize,
             keyword: _keyword,
           );
       if (!mounted) return;
@@ -152,7 +147,7 @@ class _CxstarShelfScreenState extends ConsumerState<CxstarShelfScreen> {
         _page = nextPage;
         _total = result.total;
         _books.addAll(result.books);
-        _exhausted = result.books.isEmpty || !result.hasMore;
+        _exhausted = !result.hasMore;
         _loading = false;
         _loadingMore = false;
       });
@@ -169,7 +164,7 @@ class _CxstarShelfScreenState extends ConsumerState<CxstarShelfScreen> {
   void _selectGroup(CxstarCategoryGroup group) {
     setState(() {
       _groupKey = group.key;
-      _root = group.roots.isNotEmpty ? group.roots.first : null;
+      _root = group.firstRoot;
       _child = null;
       _keyword = '';
       _searchCtrl.clear();
@@ -419,7 +414,7 @@ class _CxstarShelfScreenState extends ConsumerState<CxstarShelfScreen> {
       return _hintView(
         scheme,
         icon: Icons.search_off,
-        text: _keyword.isEmpty ? '该分类下暂无图书。' : '没有匹配的图书，换个关键词试试。',
+        text: CxstarShelfEmptyReason.forKeyword(_keyword).text,
       );
     }
     return LayoutBuilder(
@@ -507,7 +502,7 @@ class _CxstarShelfScreenState extends ConsumerState<CxstarShelfScreen> {
           ),
           const SizedBox(height: 2),
           Text(
-            book.author.isEmpty ? book.publishDate : book.author,
+            book.displaySubtitle,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant),

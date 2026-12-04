@@ -169,4 +169,17 @@ class ChaoxingCourseProgress {
   ];
 
   bool get hasData => chapters.isNotEmpty;
+
+  /// The upstream chapter page does not attest to full-course coverage.
+  String get coverageNotice => hasData
+      ? '学习通一次只返回一章，进度仅统计本次读取到的章节；'
+          '「待完成任务点」与作业能否打开直接相关 —— 任务点没做完，学习通会拦住对应作业。'
+      : '学习通这一页没有给出可解析的章节（可能是空的目录）。';
+
+  String? get progressLabel {
+    if (!hasData) return null;
+    final pending = pendingSections.length;
+    return '已完成 $donePoints / $totalPoints'
+        '${pending == 0 ? ' · 都做完了' : ' · $pending 节有未完成任务点'}';
+  }
 }

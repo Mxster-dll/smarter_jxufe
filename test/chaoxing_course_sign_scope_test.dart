@@ -192,6 +192,8 @@ class _Signs extends ChaoxingSignRemoteDataSource {
 class _Store implements ChaoxingStore {
   ChaoxingSnapshot? saved;
   @override
+  bool get hasSnapshot => saved != null;
+  @override
   Future<void> save(ChaoxingSnapshot snapshot) async { saved = snapshot; }
   @override
   Future<ChaoxingSnapshot?> load() async => saved;

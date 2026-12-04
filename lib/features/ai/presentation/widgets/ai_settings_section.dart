@@ -439,12 +439,18 @@ class _ProfileEditorState extends ConsumerState<_ProfileEditor> {
   }
 
   Future<void> _delete() async {
+    final store = ref.read(aiSettingsStoreProvider);
+    final preview = store.settings.previewProfileDeletion(_draft.id);
+    if (preview == null) {
+      _toast('没有这个 AI 配置档。');
+      return;
+    }
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.delete_outline),
         title: const Text('删除这套配置'),
-        content: Text('「${_current.name}」的接口地址与 API Key 会从本机删除。'),
+        content: Text(preview.confirmation),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -457,8 +463,14 @@ class _ProfileEditorState extends ConsumerState<_ProfileEditor> {
         ],
       ),
     );
-    if (ok != true) return;
-    await ref.read(aiSettingsStoreProvider).removeProfile(_draft.id);
+    if (!mounted || ok != true) return;
+    final current = store.settings.previewProfileDeletion(preview.profileId);
+    if (current?.confirmation != preview.confirmation ||
+        current?.nextActiveProfileId != preview.nextActiveProfileId) {
+      _toast('AI 配置档已变化，请重新确认删除。');
+      return;
+    }
+    await store.removeProfile(preview.profileId);
     if (!mounted) return;
     Navigator.of(context).pop();
   }

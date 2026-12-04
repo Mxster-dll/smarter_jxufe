@@ -35,6 +35,24 @@ String creditGapText(double remaining) => '还差 ${creditTextOf(remaining)} 学
 /// 某一项已修满时的统一说法（缺口明细行与 B 标签共用）。
 const String kCreditGapSatisfiedText = '已修满';
 
+/// GUI 和 CLI 共用的逐门课归类说明；认不出的课程不猜测抵扣项。
+String selectionCourseCreditTagText(CreditCourseTarget target) {
+  switch (target.kind) {
+    case CreditTargetKind.unknown:
+      return '认不出（既不在本专业培养方案、也不在通识课程库）';
+    case CreditTargetKind.noRequirementItem:
+      return '认不出顶哪一项要求（${target.reason}）';
+    case CreditTargetKind.compulsory:
+    case CreditTargetKind.practice:
+    case CreditTargetKind.requirementItem:
+      final item = '「${target.itemLabel}」';
+      if (target.itemSatisfied) {
+        return '$item$kCreditGapSatisfiedText，选了不抵扣别项';
+      }
+      return '顶$item· 该项${creditGapText(target.itemRemaining)}';
+  }
+}
+
 /// 缺口明细里的一行：必修课 / 教务要求表的某一项选修 / 实践环节。
 ///
 /// ⚠ **刻意不装课程清单**：选修只报「方向 + 缺口分值」（用户 2026-10-11 红线）。
@@ -178,7 +196,7 @@ class CreditGap {
 /// 把推算结果折成「缺口」（**唯一实现**：毕业学分页与选课页都调它）。
 ///
 /// [requirementsError] = 教务「毕业学分要求」表这次有没有读失败
-/// （来自 `GraduationCreditReport.requirementsError`）。
+/// （来自共享报告的要求表读取状态）。
 CreditGap buildCreditGap(
   GraduationCreditProgress progress, {
   bool requirementsError = false,

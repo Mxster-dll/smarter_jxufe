@@ -11,8 +11,9 @@ class CampusCommand extends CliCommand {
   String get summary => '查看学校地址与邮编，管理本地「我的校区」';
 
   @override
-  String get usage => 'sjxufe campus [list|set ID|clear|sync]\n'
-      '  sync 在线查看当前账号的学工校区，只补齐空设置。';
+  String get usage => 'sjxufe campus [list|set ID|clear|hint|sync]\n'
+      '  hint 在线查看当前账号的学工校区及其与本地设置的差异，不修改偏好。\n'
+      '  sync 使用同一学工校区，只补齐空设置。';
 
   @override
   bool get needsLogin => false;
@@ -21,22 +22,24 @@ class CampusCommand extends CliCommand {
   CliCachedMode get cachedMode => CliCachedMode.readOnly;
 
   @override
-  CliCachedMode cachedModeFor(CliOptions options) => options.rest.isNotEmpty &&
-      const {'set', 'clear', 'sync'}.contains(options.rest.first)
-      ? CliCachedMode.writes
-      : cachedMode;
+  CliCachedMode cachedModeFor(CliOptions options) =>
+      switch (options.rest.isEmpty ? 'list' : options.rest.first) {
+        'set' || 'clear' || 'sync' => CliCachedMode.writes,
+        'hint' => CliCachedMode.unavailable,
+        _ => cachedMode,
+      };
 
   @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
     final args = ctx.options.rest;
     final action = args.isEmpty ? 'list' : args.first;
     final valid = switch (action) {
-      'list' || 'clear' || 'sync' => args.length <= 1,
+      'list' || 'clear' || 'hint' || 'sync' => args.length <= 1,
       'set' => args.length == 2,
       _ => false,
     };
     if (!valid) throw CliUsageException(usage);
-    if (ctx.offline && action != 'list') {
+    if (ctx.offline && cachedModeFor(ctx.options) == CliCachedMode.writes) {
       throw CliUsageException('修改校区不能与 --cached 一起使用。');
     }
     MyCampus? next;
@@ -50,24 +53,45 @@ class CampusCommand extends CliCommand {
 
     MyCampus? centerCampus;
     var filled = false;
-    if (action == 'sync') {
+    if (action == 'hint' || action == 'sync') {
       final account = await ctx.ensureAccount();
       if ((await ctx.kernel.currentAccountRecord())?.cardNumber != account) {
-        throw CliUsageException('同步校区只使用本机当前账号；切换账号请用 accounts use。');
+        throw CliUsageException('学工校区只使用本机当前账号；切换账号请用 accounts use。');
       }
       centerCampus = await ctx.kernel.fetchMyCampusHint(account: account);
-      filled = await ctx.kernel.fillMyCampusPreference(
-        centerCampus, checkActive: ctx.ensureActive,
-      );
+      if (action == 'sync') {
+        filled = await ctx.kernel.fillMyCampusPreference(
+          centerCampus, checkActive: ctx.ensureActive,
+        );
+      }
     } else if (action != 'list') {
       await ctx.kernel.setMyCampusPreference(next);
     }
     final (:campus, :source) = await ctx.kernel.myCampusPreference();
+    final sourceId = campus == null ? null : (source?.name ?? 'manual');
+    final conflict = conflictingCenterCampus(
+      saved: campus, center: centerCampus,
+    );
+    if (action == 'hint') {
+      return CliCommandResult(
+        {
+          'myCampus': campus?.name,
+          'source': sourceId,
+          'centerCampus': centerCampus?.name,
+          'conflict': conflict != null,
+        },
+        meta: const {'source': 'data-center'},
+        human: '我的校区：${campus?.label ?? '未设置'}；'
+            '数据中心：${centerCampus?.label ?? '未取得可识别的校区'}'
+            '${conflict == null ? '' : '（与本地设置不一致，仍以本地设置为准）'}',
+      );
+    }
     return CliCommandResult({
       'myCampus': campus?.name,
-      'source': campus == null ? null : (source?.name ?? 'manual'),
+      'source': sourceId,
       if (action == 'sync') ...{
         'centerCampus': centerCampus?.name,
+        'conflict': conflict != null,
         'filledFromCenter': filled,
       },
       'campuses': [

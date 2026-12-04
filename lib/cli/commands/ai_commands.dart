@@ -12,8 +12,12 @@ import 'package:smarter_jxufe/features/ai/data/ai_client.dart';
 import 'package:smarter_jxufe/features/ai/data/ai_conversation_runner.dart';
 import 'package:smarter_jxufe/features/ai/data/ai_settings_storage.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_config.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_history_clear_confirmation.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_message.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_prompt.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_starter_questions.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 import 'package:uuid/uuid.dart';
 
 class AiCommand extends CliCommand {
@@ -25,20 +29,30 @@ class AiCommand extends CliCommand {
 
   @override
   String get usage =>
-      'sjxufe ai [status|profiles|use PROFILE_ID|chat [--live] PROMPT...]\n'
+      'sjxufe ai [status|profiles|presets|starters|use PROFILE_ID|chat [--live|--live-tools] [--live-reasoning] PROMPT...]\n'
       'sjxufe ai create --stdin\n'
       'sjxufe ai edit PROFILE_ID --stdin [--force]\n'
+      'sjxufe ai delete-preview PROFILE_ID [--cached]\n'
       'sjxufe ai delete PROFILE_ID --force\n'
-      'sjxufe ai models [PROFILE_ID] [--cached]\n'
-      'sjxufe ai test [PROFILE_ID]\n'
-      'sjxufe ai history --account ID [--cached]\n'
-      'sjxufe ai clear-history --account ID --force\n'
-      'sjxufe ai chat --account ID --continue PROMPT...\n'
-      '  --continue 将该账号可见的本机对话文字发给当前模型，并保存完整的新一轮。\n'
+      'sjxufe ai models [PROFILE_ID|--stdin] [--cached]\n'
+      'sjxufe ai test [PROFILE_ID|--stdin]\n'
+      'sjxufe ai history (--account ID | --guest) [--cached]\n'
+      'sjxufe ai clear-history-preview (--account ID | --guest) [--cached]\n'
+      'sjxufe ai clear-history (--account ID | --guest) --force\n'
+      'sjxufe ai chat (--account ID | --guest) --continue PROMPT...\n'
+      '  --guest 选择游客，不使用已保存账号或个人工具；不加 --continue 时不读写历史。\n'
+      '  --continue 将所选范围可见的本机对话文字发给当前模型，并保存完整的新一轮。\n'
+      '  --with-fallback-context 须显式指定 --account；仅在工具不可用时，把本机本周课表、近期截止事项和综测摘要也发给当前模型。\n'
       '  --live 将临时正文片段写为 stderr JSON 行；最终结果仍走 stdout。\n'
+      '  --live-tools 同时输出已开放工具的开始、结束与成功状态，不输出工具参数或结果。\n'
+      '  最终 JSON 的 toolTraces 包含本轮已开放工具的名称、动作说明和成败。\n'
+      '  --live-reasoning 仅在 stderr 输出供应商返回的临时推理片段，默认关闭；不保存。\n'
+      '  生成中按 Ctrl+C 停止；退出码 130，不写入未完成的续聊。\n'
       '  --stdin 从管道或重定向读取一行 UTF-8 JSON，敏感字段不回显。\n'
+      '  models/test --stdin 探测未保存的配置，不读取已保存的密钥。\n'
       '  字段：name, presetId, baseUrl, model, apiKey, visionModel, temperature,\n'
       '        useTools, stream, includeSnapshot, extraSystemPrompt。\n'
+      '  includeSnapshot 启用时，CLI 对话附带离线时间和校历上下文，不附带本机学籍身份。\n'
       '  edit 未传的字段保持不变；清除已保存的 API Key 需 --force。';
 
   @override
@@ -64,30 +78,55 @@ class AiCommand extends CliCommand {
       'timeout', 'cached', 'no-refresh',
     };
     final inputAction = action == 'create' || action == 'edit';
+    final probeAction = action == 'models' || action == 'test';
+    final draft = probeAction && ctx.options.has('stdin');
     final forceAction = action == 'edit' || action == 'delete' || action == 'clear-history';
+    final historyAction = const {
+      'chat', 'history', 'clear-history', 'clear-history-preview',
+    }.contains(action);
     if (ctx.options.flags.keys.any((key) =>
         !allowedFlags.contains(key) &&
-        !(key == 'stdin' && inputAction) && !(key == 'force' && forceAction) &&
-        !(const {'continue', 'live'}.contains(key) && action == 'chat' &&
+        !(key == 'stdin' && (inputAction || probeAction)) &&
+        !(key == 'force' && forceAction) &&
+        !(key == 'guest' && historyAction && ctx.options.boolOf('guest')) &&
+        !(const {'continue', 'live', 'live-tools', 'live-reasoning', 'with-fallback-context'}.contains(key) && action == 'chat' &&
             const {'true', 'false'}.contains(ctx.options.flags[key])))) {
       throw CliUsageException(usage);
     }
 
     final valid = switch (action) {
-      'use' || 'edit' || 'delete' => rest.length == 2 && rest[1].trim().isNotEmpty,
+      'use' || 'edit' || 'delete' || 'delete-preview' =>
+          rest.length == 2 && rest[1].trim().isNotEmpty,
       'models' || 'test' => rest.length == 1 ||
-          (rest.length == 2 && rest[1].trim().isNotEmpty),
+          (!draft && rest.length == 2 && rest[1].trim().isNotEmpty),
       'chat' => rest.length >= 2 && rest.length <= 64 &&
           rest.skip(1).join(' ').trim().isNotEmpty,
-      'status' || 'profiles' || 'create' || 'history' || 'clear-history' => rest.length <= 1,
+      'status' || 'profiles' || 'presets' || 'starters' || 'create' || 'history' ||
+      'clear-history' || 'clear-history-preview' => rest.length <= 1,
       _ => false,
     };
     if (!valid) throw CliUsageException(usage);
-    if (ctx.options.has('account') && !const {'chat', 'history', 'clear-history'}.contains(action)) {
-      throw CliUsageException('--account 仅可用于 ai chat、ai history 和 ai clear-history；AI 配置档不分账号。\n$usage');
+    if (ctx.options.has('account') && !historyAction) {
+      throw CliUsageException('--account 仅可用于 AI 对话、历史及清除相关命令；AI 配置档不分账号。\n$usage');
+    }
+    if (ctx.options.boolOf('guest') && ctx.options.has('account')) {
+      throw CliUsageException('--guest 与 --account 不能同时使用。\n$usage');
+    }
+    if (ctx.options.boolOf('with-fallback-context') &&
+        ctx.options.opt('account')?.trim().isNotEmpty != true) {
+      throw CliUsageException('--with-fallback-context 必须显式指定 --account ID。');
     }
     if (action == 'history') return _history(ctx);
+    if (action == 'clear-history-preview') return _previewClearHistory(ctx);
     if (action == 'clear-history') return _clearHistory(ctx);
+    if (action == 'presets') return _presets();
+    if (action == 'starters') {
+      return CliCommandResult(
+        const {'questions': kAiStarterQuestions},
+        meta: const {'source': 'preset'},
+        human: kAiStarterQuestions.join('\n'),
+      );
+    }
 
     if (action == 'use') {
       final changed = await ctx.kernel.activateAiProfile(rest[1]);
@@ -102,9 +141,23 @@ class AiCommand extends CliCommand {
     if (action == 'chat') {
       return _chat(ctx, rest.skip(1).join(' ').trim());
     }
-    if (action == 'models' || action == 'test') {
+    if (probeAction) {
       return _probeModels(ctx, rest.length == 2 ? rest[1] : null,
-          testOnly: action == 'test');
+          testOnly: action == 'test', draft: draft);
+    }
+    if (action == 'delete-preview') {
+      final settings = await ctx.kernel.aiSettings();
+      final preview = settings.previewProfileDeletion(rest[1]);
+      if (preview == null) {
+        throw CliException(CliErrorCode.unavailable, '没有这个 AI 配置档。');
+      }
+      return CliCommandResult({
+        'profileId': preview.profileId,
+        'profileName': preview.profileName,
+        'isActive': preview.isActive,
+        'nextActiveProfileId': preview.nextActiveProfileId,
+        'confirmation': preview.confirmation,
+      }, meta: const {'source': 'local-settings'}, human: preview.confirmation);
     }
 
     final settings = inputAction || action == 'delete'
@@ -128,9 +181,27 @@ class AiCommand extends CliCommand {
     );
   }
 
+  CliCommandResult _presets() => CliCommandResult({
+    'defaultPresetId': aiPresets.first.id,
+    'presets': [
+      for (final preset in aiPresets) {
+        'id': preset.id,
+        'name': preset.name,
+        'baseUrl': preset.baseUrl,
+        'defaultModel': preset.defaultModel,
+        'models': preset.models,
+        'supportsTools': preset.supportsTools,
+        'note': preset.note,
+      },
+    ],
+  }, meta: const {'source': 'preset'}, human: aiPresets
+      .map((preset) => [preset.id, preset.name].join('  ')).join('\n'));
+
   Future<String> _historyAccount(CliRunContext ctx) async {
+    // The shared GUI store uses an empty account for the guest transcript.
+    if (ctx.options.boolOf('guest')) return '';
     if (ctx.options.opt('account')?.trim().isNotEmpty != true) {
-      throw CliUsageException('请用 --account ID 显式指定对话记录所属的账号。');
+      throw CliUsageException('请用 --account ID 或 --guest 显式选择本机对话记录。');
     }
     final account = await ctx.ensureAccount();
     if (await ctx.kernel.savedAccount(account) == null) {
@@ -141,25 +212,47 @@ class AiCommand extends CliCommand {
 
   Future<CliCommandResult> _clearHistory(CliRunContext ctx) async {
     if (ctx.offline || !ctx.options.boolOf('force')) {
-      throw CliUsageException('清除对话会删除本机记录；请用 --account ID --force 确认，不接受 --cached。');
+      throw CliUsageException('清除对话会删除本机记录；请用 --account ID 或 --guest 选择范围并加 --force 确认，不接受 --cached。');
     }
     final account = await _historyAccount(ctx);
     ctx.ensureActive();
     try {
       await ctx.kernel.clearAiChatHistory(account);
     } catch (_) {
-      throw CliException(CliErrorCode.unavailable, '未能清除指定账号的本机 AI 对话。');
+      throw CliException(CliErrorCode.unavailable, '未能清除所选范围的本机 AI 对话。');
     }
-    return CliCommandResult({'account': account, 'cleared': true},
-      meta: const {'source': 'local'}, human: '已清除 $account 的本机 AI 对话。');
+    final label = account.isEmpty ? '游客' : ' $account ';
+    return CliCommandResult({..._historyScope(account), 'cleared': true},
+      meta: const {'source': 'local'}, human: '已清除${label}的本机 AI 对话。');
   }
+
+  Future<CliCommandResult> _previewClearHistory(CliRunContext ctx) async {
+    final account = await _historyAccount(ctx);
+    final label = account.isEmpty ? '游客' : account;
+    return CliCommandResult({
+      ..._historyScope(account),
+      'cleared': false,
+      'confirmation': const {
+        'title': AiHistoryClearConfirmation.title,
+        'text': AiHistoryClearConfirmation.text,
+        'confirmLabel': AiHistoryClearConfirmation.confirmLabel,
+      },
+    }, meta: const {'source': 'local'}, human: [
+      AiHistoryClearConfirmation.title,
+      '范围：$label',
+      AiHistoryClearConfirmation.text,
+    ].join('\n'));
+  }
+
+  Map<String, String> _historyScope(String account) =>
+      account.isEmpty ? const {'scope': 'guest'} : {'account': account};
 
   Future<CliCommandResult> _history(CliRunContext ctx) async {
     final account = await _historyAccount(ctx);
     final history = await ctx.kernel.aiChatHistory(account);
     final messages = history.where((message) => message.isVisibleInTranscript).toList();
     return CliCommandResult({
-      'account': account,
+      ..._historyScope(account),
       'messages': [for (final message in messages) {
         'role': message.role.wire,
         'content': message.content,
@@ -173,17 +266,25 @@ class AiCommand extends CliCommand {
     CliRunContext ctx,
     String? id, {
     required bool testOnly,
+    required bool draft,
   }) async {
-    final settings = await ctx.kernel.aiSettings();
-    final profile = id == null ? settings.active : settings.profiles
-        .where((profile) => profile.id == id).firstOrNull;
+    final AiConfig? profile;
+    if (draft) {
+      profile = _profileFromPatch(await _readProfilePatch(ctx), newId: '');
+    } else {
+      final settings = await ctx.kernel.aiSettings();
+      profile = id == null ? settings.active : settings.profiles
+          .where((profile) => profile.id == id).firstOrNull;
+    }
     if (profile == null) {
       throw CliException(CliErrorCode.unavailable, '没有可用的 AI 配置档。');
     }
+    final identity = draft ? {'draft': true} : {'profileId': profile.id};
     final configured = profile.modelsUrl.isNotEmpty && profile.apiKey.trim().isNotEmpty;
     if (testOnly && !configured) {
       throw CliException(CliErrorCode.unavailable, '连接测试需要接口地址与 API Key。');
     }
+    ctx.ensureActive();
     final check = ctx.offline || !configured
         ? null : await ctx.kernel.aiClient.testConnection(profile);
     final live = _safeLiveModelIds(profile, check);
@@ -196,7 +297,7 @@ class AiCommand extends CliCommand {
         );
       }
       return CliCommandResult(
-        {'profileId': profile.id, 'connected': true, 'models': live},
+        {...identity, 'connected': true, 'models': live},
         meta: const {'source': 'ai-network'},
         human: 'AI 连接成功。',
       );
@@ -204,7 +305,7 @@ class AiCommand extends CliCommand {
     final preset = aiPresetOf(profile.presetId);
     final models = aiModelOptions(live: live, suggested: preset.models);
     return CliCommandResult(
-      {'profileId': profile.id, 'presetId': preset.id,
+      {...identity, 'presetId': preset.id,
         'connected': check?.ok, 'models': models},
       meta: {'source': check?.ok == true ? 'ai-network' : 'preset'},
       human: models.isEmpty ? '没有可用的模型候选。' : models.join('\n'),
@@ -239,30 +340,13 @@ class AiCommand extends CliCommand {
         }
         if (action == 'delete') return settings.removeProfile(id!);
 
-        final input = patch!;
-        final presetId = input['presetId'] as String?;
-        final preset = aiPresetOf(presetId ?? aiPresets.first.id);
-        final source = current ?? AiConfig.fromPreset(preset, id: newAiConfigId());
-        final name = (input['name'] as String?)?.trim();
-        final base = aiNormalizeBaseUrl(input['baseUrl'] as String? ?? source.baseUrl);
-        final key = (input['apiKey'] as String?)?.trim();
-        if (base.isEmpty) throw CliUsageException('请填接口地址（baseUrl）。');
-        if (key == '' && source.apiKey.isNotEmpty && !force) {
+        final next = _profileFromPatch(patch!, current: current,
+          newId: current?.id ?? newAiConfigId());
+        if (next.baseUrl.isEmpty) throw CliUsageException('请填接口地址（baseUrl）。');
+        if (next.apiKey.isEmpty && current?.apiKey.isNotEmpty == true && !force) {
           throw CliUsageException('清除已保存的 API Key 需要 --force。');
         }
-        return settings.upsertProfile(source.copyWith(
-          name: name == '' ? '未命名' : name,
-          presetId: presetId,
-          baseUrl: base,
-          model: (input['model'] as String?)?.trim(),
-          apiKey: key,
-          visionModel: (input['visionModel'] as String?)?.trim(),
-          temperature: (input['temperature'] as num?)?.toDouble(),
-          useTools: input['useTools'] as bool?,
-          stream: input['stream'] as bool?,
-          includeSnapshot: input['includeSnapshot'] as bool?,
-          extraSystemPrompt: input['extraSystemPrompt'] as String?,
-        ));
+        return settings.upsertProfile(next);
       });
     } on CliException {
       rethrow;
@@ -271,6 +355,29 @@ class AiCommand extends CliCommand {
     } catch (_) {
       throw CliException(CliErrorCode.internal, '无法保存本地 AI 配置档。');
     }
+  }
+
+  AiConfig _profileFromPatch(Map<String, Object?> input, {
+    AiConfig? current,
+    required String newId,
+  }) {
+    final presetId = input['presetId'] as String?;
+    final preset = aiPresetOf(presetId ?? aiPresets.first.id);
+    final source = current ?? AiConfig.fromPreset(preset, id: newId);
+    final name = (input['name'] as String?)?.trim();
+    return source.copyWith(
+      name: name == '' ? '未命名' : name,
+      presetId: presetId,
+      baseUrl: aiNormalizeBaseUrl(input['baseUrl'] as String? ?? source.baseUrl),
+      model: (input['model'] as String?)?.trim(),
+      apiKey: (input['apiKey'] as String?)?.trim(),
+      visionModel: (input['visionModel'] as String?)?.trim(),
+      temperature: (input['temperature'] as num?)?.toDouble(),
+      useTools: input['useTools'] as bool?,
+      stream: input['stream'] as bool?,
+      includeSnapshot: input['includeSnapshot'] as bool?,
+      extraSystemPrompt: input['extraSystemPrompt'] as String?,
+    );
   }
 
   Future<Map<String, Object?>> _readProfilePatch(CliRunContext ctx) async {
@@ -317,8 +424,9 @@ class AiCommand extends CliCommand {
     }
 
     final now = ctx.now;
-    var selectedAccount = historyAccount;
-    if (selectedAccount == null) {
+    final guest = ctx.options.boolOf('guest');
+    String? selectedAccount = guest ? null : historyAccount;
+    if (!guest && selectedAccount == null) {
       try {
         final explicit = ctx.options.opt('account');
         final candidate = await ctx.kernel.resolveAccount(explicit: explicit);
@@ -334,6 +442,7 @@ class AiCommand extends CliCommand {
       }
     }
     final toolSet = AiCliToolSet(parent: ctx, account: selectedAccount);
+    final withFallbackContext = ctx.options.boolOf('with-fallback-context');
     final transcript = historyAccount == null
         ? const <AiChatMessage>[]
         : await ctx.kernel.aiChatHistory(historyAccount);
@@ -350,16 +459,50 @@ class AiCommand extends CliCommand {
 
     final initialLength = messages.length;
     final conversation = AiConversationRunner(ctx.kernel.aiClient);
-    final live = ctx.options.boolOf('live');
-    var hasPreview = false;
+    final snapshot = config.includeSnapshot
+        ? AppKernel.offlineAiCalendarSnapshot(now)
+        : '';
+    final liveTools = ctx.options.boolOf('live-tools');
+    final liveText = ctx.options.boolOf('live') || liveTools;
+    final liveReasoning = ctx.options.boolOf('live-reasoning');
+    final publicToolNames = {for (final spec in toolSet.specs) spec.name};
+    final toolTraces = <Map<String, Object?>>[];
+    var hasTextPreview = false;
+    var hasReasoningPreview = false;
+    void emitLive(Map<String, Object?> payload) {
+      if (ctx.timedOut) return;
+      final event = jsonEncode(payload);
+      // JSON escapes C0; also escape DEL/C1 before writing to a terminal.
+      ctx.diagnostics.writeln(event.replaceAllMapped(
+        RegExp(r'[\x7f-\x9f]'),
+        (match) => '\\u' + match[0]!.codeUnitAt(0).toRadixString(16).padLeft(4, '0'),
+      ));
+    }
+
+    void updateReasoningPreview(String delta) {
+      if (!liveReasoning || (delta.isEmpty && !hasReasoningPreview)) return;
+      hasReasoningPreview = delta.isNotEmpty;
+      emitLive({
+        'event': hasReasoningPreview ? 'ai.reasoning' : 'ai.reasoning.reset',
+        if (hasReasoningPreview) 'delta': delta,
+      });
+    }
+
     ctx.ensureActive();
+    final cancellation = AiTurnCancellation();
+    final interrupt = ctx.watchInterrupt?.call().listen((_) => cancellation.cancel());
+    unawaited(ctx.whenTimedOut.then((_) => cancellation.cancel()));
     final outcome = await conversation.runTurn(
       config: config,
       history: messages,
       maxToolRounds: settings.maxToolRounds,
-      isCancelled: () => ctx.timedOut,
+      cancellation: cancellation,
       availableTools: () => toolSet.specs,
-      buildDataPack: () async => (await toolSet.buildDataPack()).content,
+      buildDataPack: () => toolSet.buildDataPack(
+        expanded: withFallbackContext,
+        isCancelled: () => cancellation.isCancelled,
+      ),
+      rebuildSystemOnToolRejection: withFallbackContext,
       buildSystemMessage: ({required toolsEnabled, required dataPack}) async {
         final toolList = toolSet.specs;
         return AiChatMessage(
@@ -368,6 +511,7 @@ class AiCommand extends CliCommand {
             createdAt: now,
             content: aiSystemPrompt(
               cliMode: true,
+              snapshot: snapshot,
               toolsEnabled: toolsEnabled,
               availableTools: [for (final tool in toolList) tool.name],
               dataPack: dataPack,
@@ -377,29 +521,43 @@ class AiCommand extends CliCommand {
       },
       executeTool: toolSet.execute,
       onText: (delta) {
-        if (!live || ctx.timedOut) return;
-        if (delta.isEmpty && !hasPreview) return;
-        hasPreview = delta.isNotEmpty;
-        final event = jsonEncode({
-          'event': hasPreview ? 'ai.text' : 'ai.reset',
-          if (hasPreview) 'delta': delta,
+        if (!liveText || (delta.isEmpty && !hasTextPreview)) return;
+        hasTextPreview = delta.isNotEmpty;
+        emitLive({
+          'event': hasTextPreview ? 'ai.text' : 'ai.reset',
+          if (hasTextPreview) 'delta': delta,
         });
-        // JSON escapes C0; also escape DEL/C1 before writing to a terminal.
-        ctx.diagnostics.writeln(event.replaceAllMapped(
-          RegExp(r'[\x7f-\x9f]'),
-          (match) => '\\u' + match[0]!.codeUnitAt(0).toRadixString(16).padLeft(4, '0'),
-        ));
       },
-      onReasoning: (_) {},
-      onToolStarted: (_) {},
-      onToolFinished: (_, _) {},
+      onReasoning: updateReasoningPreview,
+      onToolStarted: (call) {
+        if (liveTools && publicToolNames.contains(call.name)) {
+          emitLive({'event': 'ai.tool.started', 'tool': call.name});
+        }
+      },
+      onToolFinished: (call, result) {
+        if (!publicToolNames.contains(call.name)) return;
+        toolTraces.add({
+          'tool': call.name,
+          'label': aiToolLabel(call.name),
+          'ok': result.ok,
+        });
+        if (liveTools) {
+          emitLive({'event': 'ai.tool.finished', 'tool': call.name, 'ok': result.ok});
+        }
+      },
       onAssistantMessage: messages.add,
       onToolMessage: messages.add,
       onNotice: (_) {},
       newId: () => const Uuid().v4(),
-    );
+    ).whenComplete(() async {
+      updateReasoningPreview('');
+      await interrupt?.cancel();
+    });
     ctx.ensureActive();
 
+    if (outcome.cancelled || cancellation.isCancelled) {
+      throw CliException(CliErrorCode.cancelled, '已停止生成；本轮未写入本机对话记录。');
+    }
     if (outcome.error != null) {
       ctx.log('AI 请求失败；端点与认证错误细节已隐藏。');
       throw CliException(
@@ -453,6 +611,7 @@ class AiCommand extends CliCommand {
             if (message.role == AiRole.tool && message.toolName != null)
               message.toolName,
         ],
+        'toolTraces': toolTraces,
         'partial': outcome.toolRoundLimitReached,
       },
       meta: const {'source': 'ai-network'},

@@ -13,6 +13,7 @@ import '../../../design/app_theme.dart';
 import '../../../design/feature_palette.dart';
 import 'ge_memo_picker.dart';
 import '../domain/ge_memo.dart';
+import '../domain/ge_delete_impact.dart';
 import 'ge_common.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 
@@ -180,11 +181,7 @@ class _GeMemoCardState extends State<GeMemoCard> {
   }
 
   Future<void> _confirmRemove(GeMemoImage image) async {
-    final ok = await geConfirmDelete(
-      context,
-      title: '删除这张图片？',
-      message: '图片文件会从应用私有目录里删除，无法恢复。',
-    );
+    final ok = await geConfirmDeleteImpact(context, GeDeleteImpact.memoImage(image));
     if (!ok || !mounted) return;
     try {
       await widget.onRemoveImage(image);
@@ -446,11 +443,7 @@ class _GeMemoViewerScreenState extends State<_GeMemoViewerScreen> {
     final onDelete = widget.onDelete;
     if (onDelete == null || _images.isEmpty) return;
     final image = _images[_index];
-    final ok = await geConfirmDelete(
-      context,
-      title: '删除这张图片？',
-      message: '图片文件会从应用私有目录里删除，无法恢复。',
-    );
+    final ok = await geConfirmDeleteImpact(context, GeDeleteImpact.memoImage(image));
     if (!ok || !mounted) return;
     try {
       await onDelete(image);

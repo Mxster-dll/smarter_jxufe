@@ -170,8 +170,9 @@ void main() {
 
   group('申请扩容（tableId=5929098）', () {
     test('按列名取到限选/已选与审核状态', () {
-      final page = parseDataTableRows(
+      final page = parseSelectionExtraTable(
         fixture('course_selection_expand.html'),
+        SelectionExtraTable.expansion,
       );
       expect(page.total, 2);
       expect(page.rows.length, 2);

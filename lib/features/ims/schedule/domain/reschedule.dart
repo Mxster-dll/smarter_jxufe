@@ -66,6 +66,64 @@ enum RescheduleScope {
   }
 }
 
+String rescheduleTermLabel(String year, String semester) {
+  final name = switch (semester) {
+    '0' => '第一学期',
+    '1' => '第二学期',
+    '2' => '第二阶段',
+    _ => '第 $semester 学期',
+  };
+  return '$year · $name';
+}
+
+/// 本地调课记录删除确认，由界面和命令行共同展示。
+class RescheduleRemovalPreview {
+  const RescheduleRemovalPreview._(this.title, this.message);
+
+  factory RescheduleRemovalPreview.single(Reschedule record) {
+    final effect = record.kind == RescheduleKind.extra
+        ? '额外补课将从本地课表移除。'
+        : '将移除这条本地覆盖，教务课表不受影响。';
+    return RescheduleRemovalPreview._(
+      '删除这条调课记录？',
+      '「${record.courseName}」（${record.scopeText}）：$effect',
+    );
+  }
+
+  factory RescheduleRemovalPreview.clear(String year, String semester, int count) =>
+      RescheduleRemovalPreview._(
+        '清空本学期调课记录？',
+        '${rescheduleTermLabel(year, semester)} 的 $count 条记录将被删除。',
+      );
+
+  final String title;
+  final String message;
+}
+
+const rescheduleActiveOrUpcomingLabel = '生效中 / 将来';
+const rescheduleExpiredLabel = '已过期';
+
+/// GUI 与 CLI 共用的调课管理分组；没有教学周依据时不判过期。
+({List<Reschedule> activeOrUpcoming, List<Reschedule> expired})
+groupReschedules(Iterable<Reschedule> records, {required int? currentWeek}) {
+  final active = <Reschedule>[];
+  final expired = <Reschedule>[];
+  for (final record in records) {
+    if (currentWeek != null && record.isOnce && record.week < currentWeek) {
+      expired.add(record);
+    } else {
+      active.add(record);
+    }
+  }
+  active.sort((a, b) {
+    if (a.week != b.week) return a.week.compareTo(b.week);
+    if (a.kind != b.kind) return a.kind.index.compareTo(b.kind.index);
+    return a.courseName.compareTo(b.courseName);
+  });
+  expired.sort((a, b) => b.week.compareTo(a.week));
+  return (activeOrUpcoming: active, expired: expired);
+}
+
 /// 一条调课记录（immutable）。
 class Reschedule {
   /// 稳定标识（uuid），编辑/删除按它定位。

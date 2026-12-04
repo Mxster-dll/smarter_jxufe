@@ -10,6 +10,7 @@ import 'package:uuid/uuid.dart';
 
 import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/features/aa/domain/aa_models.dart';
+import 'package:smarter_jxufe/features/aa/domain/aa_settlement.dart';
 
 /// 打开开销编辑弹层；保存返回新开销，取消 / 点背景返回 null。
 Future<AaExpense?> showAaExpenseEditor(
@@ -136,9 +137,6 @@ class _AaExpenseSheetState extends State<AaExpenseSheet> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final cents = _amountCents;
-    final n = _participants.length;
-    final share = (n == 0 || cents == 0) ? null : aaMoney((cents / n).round());
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -270,9 +268,7 @@ class _AaExpenseSheetState extends State<AaExpenseSheet> {
             ),
             const SizedBox(height: 6),
             Text(
-              share == null
-                  ? '选好金额与参与人后，这里会显示每人分摊多少'
-                  : '$n 人平分 · 每人约 $share',
+              aaExpenseShareText(_amountCents, _participants.length),
               key: const Key('aaShareText'),
               style: TextStyle(fontSize: 11.5, color: scheme.outline),
             ),

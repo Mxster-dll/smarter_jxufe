@@ -33,6 +33,10 @@ class GraduationRequirementsRemoteDataSource {
     if (jwSessionExpired(html)) {
       throw const JwSessionExpiredException('凭证已失效，请重新登录!');
     }
+    final status = response.statusCode;
+    if (status == null || status < 200 || status >= 300) {
+      throw const ImsApiException('教务未成功返回毕业学分要求表');
+    }
 
     return html;
   }

@@ -54,6 +54,29 @@ const double alertElectricityDefaultDays = 2;
 /// 留得出一趟充值的时间，又不会天天响）。
 const int alertNetFeeDefaultDays = 7;
 
+/// 设置页的电费余量候选（度）。
+const List<double> kAlertElectricityThresholds = [5, 10, 20, 30, 50, 100];
+
+/// 设置页的电费时间候选（天）。
+const List<double> kAlertElectricityDays = [1, 2, 3, 5, 7];
+
+/// 设置页的网费提前提醒候选（天）。
+const List<int> kAlertNetFeeDays = [3, 5, 7, 14, 30];
+
+/// Date picker limits do not change the effective, potentially older saved date.
+({DateTime firstDate, DateTime lastDate, DateTime initialDate})
+netFeeManualExpiryPicker({required DateTime now, required DateTime? saved}) {
+  final first = DateTime(now.year - 1);
+  final last = DateTime(now.year + 5);
+  final preferred = alertDateOnly(saved ?? now.add(const Duration(days: 30)))!;
+  final initial = preferred.isBefore(first)
+      ? first
+      : preferred.isAfter(last)
+      ? last
+      : preferred;
+  return (firstDate: first, lastDate: last, initialDate: initial);
+}
+
 /// 日均消耗的取数窗口 = **最近 7 天**（用户 2026-10-11 拍板）。
 const Duration alertElectricityWindow = Duration(days: 7);
 
@@ -102,6 +125,8 @@ const int alertNetFeeNotifyId = alertNotifyIdBase + 1;
 
 /// 「发送测试通知」用的固定 id（不碰账本）。
 const int alertTestNotifyId = alertNotifyIdBase + 2;
+const String alertTestNotificationTitle = '通知与预警测试';
+const String alertTestNotificationBody = '看到这条说明系统通知这条路是通的。';
 
 // ---------- 2026-11-09 追加的四条（成绩分数 / 排名 / 体测 / 志愿） ----------
 

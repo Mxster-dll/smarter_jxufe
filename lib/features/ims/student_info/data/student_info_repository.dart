@@ -54,11 +54,15 @@ class StudentInfoRepository {
 
   /// 从教务系统远程获取学生信息并缓存到本地。
   /// 最多尝试 2 次（首次 + 1 次重试）。
-  Future<Either<Failure, StudentInfo>> _fetchAndSaveStudentInfo() async {
+  Future<Either<Failure, StudentInfo>> _fetchAndSaveStudentInfo({
+    bool requireVerifiedOwner = false,
+    bool Function()? shouldApply,
+  }) async {
     const maxAttempts = 2;
     Object? lastError;
 
     for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+      if (shouldApply?.call() == false) return const Left(UnknownFailure());
       try {
         final jsessionResult = await _imsAuthRepo.getJsessionId();
         if (jsessionResult.isLeft()) {
@@ -75,9 +79,11 @@ class StudentInfoRepository {
           jsessionId: jsessionId,
         );
         final info = _xmlParser.parse(xml);
-        if (_belongsToAnotherAccount(info)) {
+        if (_belongsToAnotherAccount(info) ||
+            (requireVerifiedOwner && info.userId.trim().isEmpty)) {
           return const Left(StudentInfoAccountMismatch());
         }
+        if (shouldApply?.call() == false) return const Left(UnknownFailure());
         await _localDataSource.saveStudentInfo(info);
         return Right(info);
       } catch (e) {
@@ -91,6 +97,14 @@ class StudentInfoRepository {
 
     return Left(SyncFailure('获取学生信息失败: $lastError'));
   }
+
+  /// For account writes, require positive ownership; never cache an unverified response.
+  Future<Either<Failure, StudentInfo>> refreshVerifiedStudentInfo({
+    bool Function()? shouldApply,
+  }) => _fetchAndSaveStudentInfo(
+    requireVerifiedOwner: true,
+    shouldApply: shouldApply,
+  );
 
   /// 获取学生信息：优先返回缓存，若 [forceRefresh] 为 true 或缓存为空则从远程拉取。
   Future<Either<Failure, StudentInfo>> getStudentInfo({

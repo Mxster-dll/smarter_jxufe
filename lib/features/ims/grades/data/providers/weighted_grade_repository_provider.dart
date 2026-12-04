@@ -17,7 +17,6 @@ final weightedGradeRepositoryProvider = FutureProvider<WeightedGradeRepository>(
 final weightedGradeRankingProvider = FutureProvider.family<WeightedGrade?, int>(
   (ref, typeId) async {
     final repo = await ref.watch(weightedGradeRepositoryProvider.future);
-    final result = await repo.getWeightedGrade(typeId: typeId);
-    return result.fold((_) => null, (wg) => wg);
+    return repo.readRanking(typeId: typeId);
   },
 );

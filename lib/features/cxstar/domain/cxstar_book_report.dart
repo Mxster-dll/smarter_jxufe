@@ -20,10 +20,16 @@
 /// 实测恒为 null/false，不能用来判断读完 —— 本报告才是权威）。
 library;
 
+import 'cxstar_duration.dart';
 import 'cxstar_json.dart';
 
 /// 单本书阅读报告。
 class CxstarBookReport {
+  static const durationPrecision = 'minute';
+  static const durationNote =
+      '时长由畅想之星服务端累计，精度为分钟（平台不提供秒级数据）；'
+      '仅在 App 内在线阅读或网页端阅读才会计入。';
+
   final String bookId;
   final String title;
 
@@ -106,5 +112,32 @@ class CxstarBookReport {
       if (readNo > 0) '$readNo 次',
     ];
     return parts.join(' · ');
+  }
+
+  String get readDurationText => cxstarDurationText(readMinutes);
+  String get readDaysText => readDays > 0 ? '$readDays 天' : '—';
+  String get readCountText => readNo > 0 ? '$readNo 次' : '—';
+  String get firstReadText => startReadTime.isEmpty ? '—' : startReadTime;
+  String get lastReadText => endReadTime.isEmpty ? '—' : endReadTime;
+
+  String get completionText => !finished
+      ? '未读完'
+      : (finishReadTime.isEmpty ? '已读完' : finishReadTime);
+
+  String? get longestReadText {
+    if (longestMinutes <= 0) return null;
+    return '${cxstarDurationText(longestMinutes)}'
+        '${longestDate.isEmpty ? '' : '（$longestDate）'}';
+  }
+
+  String? get noteCountText => noteCount > 0 ? '$noteCount' : null;
+
+  String get recordSummaryText {
+    final activity = activityText;
+    return [
+      '累计 $readDurationText',
+      if (activity.isNotEmpty) activity,
+      finishText ?? completionText,
+    ].join(' · ');
   }
 }

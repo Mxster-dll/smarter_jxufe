@@ -86,7 +86,7 @@ class _OnlineSection extends ConsumerWidget {
               return networkEmptyCard(
                 context,
                 icon: Icons.devices_other_outlined,
-                text: '当前没有设备在线。',
+                text: networkNoOnlineDevicesText,
               );
             }
             return networkCard(
@@ -240,7 +240,7 @@ class _BoundDevicesSection extends ConsumerWidget {
               return networkEmptyCard(
                 context,
                 icon: Icons.phonelink_lock_outlined,
-                text: '没有已绑定的设备。',
+                text: networkNoBoundDevicesText,
               );
             }
             return Column(

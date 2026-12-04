@@ -637,6 +637,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('删除这张图片？'), findsOneWidget);
+      expect(find.textContaining('「a.png」会从备忘录移除'), findsOneWidget);
 
       // 先取消 → 不回调
       await tester.tap(find.text('取消'));
@@ -684,6 +685,7 @@ void main() {
       await tester.tap(find.byIcon(Icons.delete_outline));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
+      expect(find.textContaining('「a.png」会从备忘录移除'), findsOneWidget);
       await tester.tap(find.text('删除'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));

@@ -16,9 +16,9 @@ import 'package:smarter_jxufe/core/network/dio_providers.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/domain/volunteer_hours_stats.dart';
 import 'package:smarter_jxufe/features/electricity/data/models/electricity_models.dart';
 import 'package:smarter_jxufe/features/electricity/data/providers/electricity_providers.dart';
+import 'package:smarter_jxufe/features/home/domain/dashboard_today_courses.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/providers/reschedule_providers.dart';
-import 'package:smarter_jxufe/features/ims/schedule/domain/reschedule_engine.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_board.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/calendar_effect_providers.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/wxcal_providers.dart';
@@ -26,28 +26,8 @@ import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_effec
 import 'package:smarter_jxufe/features/school_calendar/domain/school_term.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/teaching_week.dart';
 
-/// 今日课程条目（从课表按「今天」过滤后抽出）。
-class TodayCourse {
-  final String courseName;
-  final int startPeriod;
-  final int endPeriod;
-  final String classroom;
-  final String? campus;
-
-  /// 调课标记（调 / 停 / 补）；原课表原样 = [EffectiveMark.normal]。
-  final EffectiveMark mark;
-
-  const TodayCourse({
-    required this.courseName,
-    required this.startPeriod,
-    required this.endPeriod,
-    required this.classroom,
-    this.campus,
-    this.mark = EffectiveMark.normal,
-  });
-
-  String get periodLabel => '$startPeriod-$endPeriod节';
-}
+export 'package:smarter_jxufe/features/home/domain/dashboard_today_courses.dart'
+    show TodayCourse;
 
 /// 今日的校历信息：官方事件 + 「今天为什么没课」。
 ///
@@ -167,57 +147,14 @@ final dashboardTodayCoursesProvider = FutureProvider<List<TodayCourse>>((
   await rStore.ensureLoaded(rTerm);
   final reschedules = rStore.recordsOf(rTerm);
 
-  // 教学周：能查到就按校历查（认任意日期），否则退回「按今天推」。
-  final week =
-      calendar.effects?.weekOf(now) ??
-      resolveTeachingWeek(now, terms: terms)?.week;
-  // 校历与教学周都拿不到（离线快照过旧等）→ 退回旧口径：只按星期过滤。
-  if (week == null || week < 1) {
-    final weekday = now.weekday; // 1=周一 … 7=周日
-    final legacy = <TodayCourse>[];
-    for (final entry in entries) {
-      for (final ct in entry.classTimes) {
-        if (ct.dayOfWeek.dayIndex == weekday) {
-          legacy.add(
-            TodayCourse(
-              courseName: entry.courseName,
-              startPeriod: ct.startPeriod,
-              endPeriod: ct.endPeriod,
-              classroom: ct.classroom,
-              campus: ct.campus,
-            ),
-          );
-        }
-      }
-    }
-    legacy.sort((a, b) => a.startPeriod.compareTo(b.startPeriod));
-    return legacy;
-  }
-
-  final classes = effectiveClassesOfDate(
+  return dashboardTodayCourses(
     entries: entries,
     reschedules: reschedules,
-    week: week,
     date: now,
+    week: calendar.effects?.weekOf(now) ??
+        resolveTeachingWeek(now, terms: terms)?.week,
     calendar: calendar,
   );
-  final result = <TodayCourse>[];
-  for (final c in classes) {
-    // 「已调走」占位不属于今天 —— 课已经挪到别的时段了（与实况窗同口径）。
-    if (c.isMovedAway) continue;
-    result.add(
-      TodayCourse(
-        courseName: c.courseName,
-        startPeriod: c.startPeriod,
-        endPeriod: c.endPeriod,
-        classroom: c.classroom,
-        campus: c.campus,
-        mark: c.mark,
-      ),
-    );
-  }
-  result.sort((a, b) => a.startPeriod.compareTo(b.startPeriod));
-  return result;
 });
 
 /// 今日校历信息（事件 + 无课原因）。

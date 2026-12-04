@@ -31,6 +31,11 @@ class LibspWriteRejectedException extends AppException {
   LibspWriteRejectedException(super.message);
 }
 
+/// 订阅词列表未能验证，不等同于空列表。
+class LibspInvalidListException extends AppException {
+  LibspInvalidListException() : super('未能读取图书馆订阅词列表');
+}
+
 /// 订阅词远端数据源。
 class LibspSubscribeRemoteDataSource {
   LibspSubscribeRemoteDataSource(this._dio);
@@ -74,18 +79,23 @@ class LibspSubscribeRemoteDataSource {
 
   /// 解析列表回执；兼容 `data` 直接是数组或包在 `list/records/rows` 里。
   static List<LibspRemoteWord> _parseList(Object? data) {
+    if (data is Map && data['success'] == false) {
+      throw LibspInvalidListException();
+    }
     Object? payload = data is Map ? data['data'] : data;
     if (payload is Map) {
       payload =
           payload['list'] ?? payload['records'] ?? payload['rows'] ?? payload;
     }
-    if (payload is! List) return const [];
+    if (payload is! List) throw LibspInvalidListException();
     final out = <LibspRemoteWord>[];
     for (final item in payload) {
-      if (item is! Map) continue;
+      if (item is! Map) throw LibspInvalidListException();
       final id = item['subId'];
       final name = item['subName'];
-      if (id is! num || name is! String) continue;
+      if (id is! num || !id.isFinite || id != id.toInt() || name is! String) {
+        throw LibspInvalidListException();
+      }
       out.add(LibspRemoteWord(subId: id.toInt(), subName: name));
     }
     return out;
@@ -126,6 +136,9 @@ class LibspSubscribeRemoteDataSource {
     if (status >= 300 && status < 400) {
       // 被重定向到登录页 = 会话失效（实测未认证时也可能直接给 401 JSON）。
       throw LibspSessionExpiredException('图书馆会话已失效（被重定向到 $status）');
+    }
+    if (path == listPath && (status < 200 || status >= 300)) {
+      throw LibspInvalidListException();
     }
     final raw = response.data;
     if (raw is Map) return raw;

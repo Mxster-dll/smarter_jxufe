@@ -57,14 +57,13 @@ class SettingsBottomNavCard extends ConsumerWidget {
               spacing: 8,
               runSpacing: 2,
               children: [
-                for (final d in kBottomNavDestinations)
-                  if (d.defaultSide == null)
-                    _PickerChip(
-                      key: Key('bottomNavPick-${d.id}'),
-                      destination: d,
-                      selected: config.items.contains(d.id),
-                      onTap: () => _toggleItem(store, config, d),
-                    ),
+                for (final d in bottomNavCenterOptions)
+                  _PickerChip(
+                    key: Key('bottomNavPick-${d.id}'),
+                    destination: d,
+                    selected: config.items.contains(d.id),
+                    onTap: () => _toggleItem(store, config, d),
+                  ),
               ],
             ),
           ),

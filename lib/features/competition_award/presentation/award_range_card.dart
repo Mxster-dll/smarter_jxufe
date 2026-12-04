@@ -17,13 +17,6 @@ import '../domain/award_calc.dart';
 import '../domain/award_range.dart';
 import 'award_common.dart';
 
-String _presetLabel(AwardRangePreset preset) => switch (preset) {
-  AwardRangePreset.currentTerm => '本学期',
-  AwardRangePreset.currentYear => '本学年',
-  AwardRangePreset.recentYear => '近一年',
-  AwardRangePreset.all => '全部',
-};
-
 class AwardRangeCard extends StatelessWidget {
   const AwardRangeCard({
     super.key,
@@ -152,7 +145,7 @@ class AwardRangeCard extends StatelessWidget {
                     ButtonSegment(
                       value: preset,
                       label: Text(
-                        _presetLabel(preset),
+                        preset.label,
                         key: Key('awardRangePreset-${preset.name}'),
                       ),
                     ),

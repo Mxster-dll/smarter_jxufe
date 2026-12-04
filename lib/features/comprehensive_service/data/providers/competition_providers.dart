@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
-import 'package:smarter_jxufe/features/comprehensive_service/data/anti_corruption/competition_parser.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/competition_repository.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/models/competition.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
@@ -217,8 +216,8 @@ final competitionStudentListProvider = FutureProvider.autoDispose
 
 /// 公示记录的获奖等级。
 ///
-/// 公示列表（`gs_list.html`）**没有等级列** → 等级只能逐行拉详情取（
-/// `competitionAwardLevelOf`）。做成 `autoDispose.family` 是刻意的：
+/// 公示列表（`gs_list.html`）**没有等级列** → 等级只能逐行拉详情取。
+/// 做成 `autoDispose.family` 是刻意的：
 /// 卡片是 `ListView.builder` 懒构建的，只有真正进入视口的行才会发起请求
 /// （一屏约 8 行），滚走的行随 autoDispose 释放，不必为一个列表页灌 20 个请求。
 final competitionPublicityAwardProvider = FutureProvider.autoDispose
@@ -229,12 +228,11 @@ final competitionPublicityAwardProvider = FutureProvider.autoDispose
       final account = ref.watch(currentAccountProvider);
       if (account.isEmpty) throw _notLoggedIn();
       final repository = await ref.watch(competitionRepositoryProvider.future);
-      final detail = await repository.fetchPublicityDetail(
+      return repository.fetchPublicityAward(
         account,
         id: key.id,
         type: key.type,
       );
-      return competitionAwardLevelOf(detail);
     });
 
 /// 一条申请记录的**加分**（申报奖项 / 最终奖项 / 个人得分 / 该赛别分值表）。

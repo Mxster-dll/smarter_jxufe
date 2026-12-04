@@ -301,8 +301,15 @@ class _CampusWikiScreenState extends ConsumerState<CampusWikiScreen> {
         compact: true,
         onRetry: () => ref.invalidate(campusWikiBodiesProvider),
       ),
-      data: (bodies) =>
-          _hitList(context, catalog, titleHits, bodyHits: searchBodies(catalog, _q, bodies)),
+      data: (bodies) {
+        final result = searchBodyIndex(catalog, _q, bodies);
+        return _hitList(
+          context, catalog, titleHits,
+          bodyHits: result.hits,
+          unavailableBodies: result.unavailablePageIds.length,
+          bodySearchStatus: result.status,
+        );
+      },
     );
   }
 
@@ -311,9 +318,11 @@ class _CampusWikiScreenState extends ConsumerState<CampusWikiScreen> {
     CampusWikiCatalog catalog,
     List<CampusWikiHit> titleHits, {
     required List<CampusWikiHit> bodyHits,
+    int unavailableBodies = 0,
+    WikiBodySearchStatus bodySearchStatus = WikiBodySearchStatus.complete,
   }) {
     final scheme = Theme.of(context).colorScheme;
-    if (titleHits.isEmpty && bodyHits.isEmpty) {
+    if (titleHits.isEmpty && bodyHits.isEmpty && unavailableBodies == 0) {
       return AppEmptyState(
         compact: true,
         icon: Icons.search_off_outlined,
@@ -327,18 +336,26 @@ class _CampusWikiScreenState extends ConsumerState<CampusWikiScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
       children: [
+        if (unavailableBodies > 0)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+            child: Text(
+              '有 $unavailableBodies 页正文未能读取，搜索结果可能不完整。',
+              style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
+            ),
+          ),
         if (titleHits.isNotEmpty) ...[
           _hitHeader(context, '标题命中', titleHits.length),
           for (final h in titleHits) _hitTile(context, catalog, h),
           const SizedBox(height: 10),
         ],
-        if (_bodyMode) ...[
+        if (_bodyMode && bodySearchStatus != WikiBodySearchStatus.unavailable) ...[
           _hitHeader(context, '正文命中', bodyHits.length),
           if (bodyHits.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
               child: Text(
-                '正文里没有找到这个关键词',
+                unavailableBodies == 0 ? '正文里没有找到这个关键词' : '已读取的正文中没有找到匹配',
                 style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
               ),
             ),

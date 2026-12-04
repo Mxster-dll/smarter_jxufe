@@ -8,7 +8,10 @@ import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/network_service/data/datasources/network_service_remote_datasource.dart';
 import 'package:smarter_jxufe/features/network_service/data/providers/network_service_providers.dart';
+import 'package:smarter_jxufe/features/network_service/domain/network_account_services.dart';
+import 'package:smarter_jxufe/features/network_service/domain/network_reopen_date_window.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
+import 'package:smarter_jxufe/features/network_service/domain/network_status_options.dart';
 import 'package:smarter_jxufe/features/network_service/presentation/network_actions.dart';
 import 'package:smarter_jxufe/features/network_service/presentation/network_common.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
@@ -110,6 +113,7 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
               onRetry: () => ref.invalidate(networkAccountProvider),
             ),
             data: (account) {
+              final cycle = account.serviceBillingCycle;
               final statusColor = account.active
                   ? fp(context).networkServiceOk
                   : fp(context).networkServiceStop;
@@ -154,17 +158,14 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
                       label: '计费方式',
                       value: account.payStyleLabel,
                     ),
-                    if (account.expireAt != null || account.startAt != null)
+                    if (cycle != null)
                       networkInfoRow(
                         context,
                         // ⚠ 术语与小程序 / 学校 `/dashboard` 对齐：「计费周期」，
                         // 并且**起 ~ 止一起显示**（用户 2026-10-11 拍板，见 ⑦ 的 7.2）。
                         // 唯一出处 = `kNetFeeCycleLabel`。
                         label: kNetFeeCycleLabel,
-                        value: netFeeCycleText(
-                          startAt: account.startAt,
-                          expireAt: account.expireAt,
-                        ),
+                        value: cycle,
                       ),
                   ],
                 ),
@@ -180,10 +181,10 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
                 networkRecordTile(
                   context,
                   icon: Icons.pause_circle_outline,
-                  title: '账号报停',
-                  subtitle: '报停后状态变为「停机」，无法上网且系统停止计费',
+                  title: NetworkAccountServiceEntry.stop.title,
+                  subtitle: NetworkAccountServiceEntry.stop.description,
                   trailing: '办理',
-                  onTap: () => _stopDialog(),
+                  onTap: () => _statusDialog(NetworkStatusOptions.stop),
                 ),
                 Divider(
                   height: 1,
@@ -193,10 +194,10 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
                 networkRecordTile(
                   context,
                   icon: Icons.play_circle_outline,
-                  title: '账号复通',
-                  subtitle: '停机状态下可复通；余额不足会失败',
+                  title: NetworkAccountServiceEntry.reopen.title,
+                  subtitle: NetworkAccountServiceEntry.reopen.description,
                   trailing: '办理',
-                  onTap: () => _reopenDialog(),
+                  onTap: () => _statusDialog(NetworkStatusOptions.reopen),
                 ),
                 Divider(
                   height: 1,
@@ -206,8 +207,8 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
                 networkRecordTile(
                   context,
                   icon: Icons.swap_horiz_outlined,
-                  title: '预约套餐',
-                  subtitle: '本计费周期结束后自动更换为新套餐',
+                  title: NetworkAccountServiceEntry.reservePackage.title,
+                  subtitle: NetworkAccountServiceEntry.reservePackage.description,
                   trailing: '办理',
                   onTap: () => _packageDialog(),
                 ),
@@ -221,8 +222,8 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
             child: networkRecordTile(
               context,
               icon: Icons.hub_outlined,
-              title: '绑定运营商账号',
-              subtitle: '学校未启用运营商对接功能，暂不可用',
+              title: NetworkAccountServiceEntry.bindOperator.title,
+              subtitle: NetworkAccountServiceEntry.bindOperator.description,
               accent: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
           ),
@@ -335,7 +336,7 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
               onRetry: () => ref.invalidate(networkStopLogsProvider),
             ),
             data: (logs) => logs.isEmpty
-                ? networkEmptyCard(context, text: '暂无报停记录。')
+                ? networkEmptyCard(context, text: networkNoStopLogsText)
                 : networkCard(
                     context,
                     padding: EdgeInsets.zero,
@@ -371,7 +372,7 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
               onRetry: () => ref.invalidate(networkReopenLogsProvider),
             ),
             data: (logs) => logs.isEmpty
-                ? networkEmptyCard(context, text: '暂无复通记录。')
+                ? networkEmptyCard(context, text: networkNoReopenLogsText)
                 : networkCard(
                     context,
                     padding: EdgeInsets.zero,
@@ -407,7 +408,7 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
               onRetry: () => ref.invalidate(networkPackageLogsProvider),
             ),
             data: (logs) => logs.isEmpty
-                ? networkEmptyCard(context, text: '暂无套餐变更记录。')
+                ? networkEmptyCard(context, text: networkNoPackageLogsText)
                 : networkCard(
                     context,
                     padding: EdgeInsets.zero,
@@ -445,18 +446,23 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
 
   // ---------- 写操作 ----------
 
-  Future<void> _stopDialog() async {
+  Future<void> _statusDialog(NetworkStatusOptions options) async {
     final account = ref.read(currentAccountProvider);
-    final choice = await showDialog<_StopChoice>(
+    final stopping = options == NetworkStatusOptions.stop;
+    const now = NetworkStatusTiming.now;
+    const scheduled = NetworkStatusTiming.scheduled;
+    final choice = await showDialog<NetworkStatusTiming>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        icon: const Icon(Icons.pause_circle_outline),
-        title: const Text('账号报停'),
-        content: const Text(
-          '停机后将无法继续使用网络，且系统停止计费。\n\n'
-          '· 立即报停：提交后马上停机；\n'
-          '· 预约报停：本计费周期结束后自动停机。',
-          style: TextStyle(fontSize: 13, height: 1.6),
+        icon: stopping
+            ? const Icon(Icons.pause_circle_outline)
+            : const Icon(Icons.play_circle_outline),
+        title: Text(options.title),
+        content: Text(
+          '${options.effect}\n\n'
+          '· ${options.labelFor(now)}：${options.effectFor(now)}；\n'
+          '· ${options.labelFor(scheduled)}：${options.effectFor(scheduled)}。',
+          style: const TextStyle(fontSize: 13, height: 1.6),
         ),
         actions: [
           TextButton(
@@ -464,76 +470,42 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
             child: const Text('取消'),
           ),
           TextButton(
-            onPressed: () =>
-                Navigator.of(dialogContext).pop(_StopChoice.scheduled),
-            child: const Text('预约报停'),
+            onPressed: () => Navigator.of(dialogContext).pop(scheduled),
+            child: Text(options.labelFor(scheduled)),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(_StopChoice.now),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.errorFill(context),
-              foregroundColor: AppColors.onErrorFill(context),
-            ),
-            child: const Text('立即报停'),
-          ),
-        ],
-      ),
-    );
-    if (choice == null) return;
-    await _submitAccountStatus(
-      account, NetworkStatusAction.stop, immediate: choice == _StopChoice.now,
-    );
-  }
-
-  Future<void> _reopenDialog() async {
-    final account = ref.read(currentAccountProvider);
-    final choice = await showDialog<_ReopenChoice>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        icon: const Icon(Icons.play_circle_outline),
-        title: const Text('账号复通'),
-        content: const Text(
-          '复通成功后即可继续使用网络并继续计费；余额不足时复通会失败。\n\n'
-          '· 立即复通：提交后马上恢复；\n'
-          '· 预约复通：选择未来某一天自动复通。',
-          style: TextStyle(fontSize: 13, height: 1.6),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () =>
-                Navigator.of(dialogContext).pop(_ReopenChoice.scheduled),
-            child: const Text('预约复通'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(_ReopenChoice.now),
-            child: const Text('立即复通'),
+            onPressed: () => Navigator.of(dialogContext).pop(now),
+            style: stopping
+                ? FilledButton.styleFrom(
+                    backgroundColor: AppColors.errorFill(context),
+                    foregroundColor: AppColors.onErrorFill(context),
+                  )
+                : null,
+            child: Text(options.labelFor(now)),
           ),
         ],
       ),
     );
     if (choice == null || !mounted || ref.read(currentAccountProvider) != account) return;
 
-    // 预约复通必须带日期（服务端要求，且只能是明天及以后）。
     DateTime? date;
-    if (choice == _ReopenChoice.scheduled) {
-      final now = DateTime.now();
-      final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    if (options.requiresDate(choice)) {
+      final window = NetworkReopenDateWindow(DateTime.now());
       date = await showDatePicker(
         context: context,
-        initialDate: tomorrow,
-        firstDate: tomorrow,
-        lastDate: DateTime(now.year, now.month, now.day + 90),
+        initialDate: window.earliest,
+        firstDate: window.earliest,
+        lastDate: window.latest,
         helpText: '选择预约复通日期',
       );
       if (date == null || !mounted) return;
     }
 
     await _submitAccountStatus(
-      account, NetworkStatusAction.reopen, immediate: choice == _ReopenChoice.now, date: date,
+      account,
+      stopping ? NetworkStatusAction.stop : NetworkStatusAction.reopen,
+      immediate: choice == now,
+      date: date,
     );
   }
 
@@ -580,7 +552,7 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
 
   Future<void> _packageDialog() async {
     final account = ref.read(currentAccountProvider);
-    final NetworkPackageOptions options;
+    final List<NetworkPackageChoice> options;
     try {
       options = await ref.read(networkPackageOptionsProvider.future);
     } catch (error) {
@@ -595,11 +567,11 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
       return;
     }
     if (!mounted || ref.read(currentAccountProvider) != account ||
-        options.options.isEmpty) {
+        options.isEmpty) {
       return;
     }
 
-    final picked = await showDialog<NetworkPlan>(
+    final picked = await showDialog<NetworkPackageChoice>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         icon: const Icon(Icons.swap_horiz_outlined),
@@ -609,14 +581,14 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              '办理预约套餐后，系统将在本计费周期结束后自动为您更换为新套餐。',
+              '${NetworkPackageOptions.effectText}。',
               style: TextStyle(fontSize: 13, height: 1.6),
             ),
             const SizedBox(height: 12),
-            for (final plan in options.options)
+            for (final plan in options)
               ListTile(
-                key: Key('netsvc_package_${plan.id}'),
                 dense: true,
+                enabled: plan.planRef != null,
                 contentPadding: EdgeInsets.zero,
                 title: Text(plan.name, style: const TextStyle(fontSize: 13.5)),
                 subtitle: plan.description.isEmpty
@@ -626,8 +598,12 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
                         style: const TextStyle(fontSize: 11.5, height: 1.4),
                       ),
                 trailing: const Icon(Icons.chevron_right, size: 18),
-                onTap: () => Navigator.of(dialogContext).pop(plan),
+                onTap: plan.planRef == null
+                    ? null
+                    : () => Navigator.of(dialogContext).pop(plan),
               ),
+            if (options.any((plan) => plan.planRef == null))
+              const Text('无法唯一核对的套餐暂不可预约。'),
           ],
         ),
         actions: [
@@ -638,7 +614,9 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
         ],
       ),
     );
-    if (picked == null || !mounted || ref.read(currentAccountProvider) != account) return;
+    final planRef = picked?.planRef;
+    if (picked == null || planRef == null || !mounted ||
+        ref.read(currentAccountProvider) != account) return;
     final dio = ref.read(wxcourseDioProvider);
     void refreshCurrentAccount() {
       if (mounted && ref.read(currentAccountProvider) == account) _refreshAll();
@@ -649,7 +627,7 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
       action: (guid) async {
         try {
           await AppKernel.instance.reserveNetworkPackage(
-            account, guid, picked.name, expectedId: picked.id, dio: dio,
+            account, guid, picked.name, planRef: planRef, dio: dio,
             beforeWrite: () {
               if (!mounted || ref.read(currentAccountProvider) != account) {
                 throw const NetworkServiceException('账号已切换，未提交预约。');
@@ -668,7 +646,3 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
     );
   }
 }
-
-enum _StopChoice { now, scheduled }
-
-enum _ReopenChoice { now, scheduled }

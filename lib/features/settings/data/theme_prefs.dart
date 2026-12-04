@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hive/hive.dart';
 
 import 'package:smarter_jxufe/core/storage/hive_prefs_store.dart';
 import 'package:smarter_jxufe/design/theme_accent.dart';
 import 'package:smarter_jxufe/features/settings/data/theme_storage.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 export 'package:smarter_jxufe/features/settings/data/theme_storage.dart'
     show themeAccentPrefsKey, themeModePrefsKey, themePrefsBoxName;
@@ -29,7 +31,12 @@ const String _prefsKey = themeModePrefsKey;
 /// - 混入 [HivePrefsStore]：**外部写入**（云同步「从云端恢复」）也要反映到界面 ——
 ///   否则恢复只改了盘、内存不动（用户 2026-09-17 报的「设置不会变」）。
 class ThemeModeStore extends HivePrefsStore {
-  ThemeModeStore() : super(themePrefsBoxName);
+  ThemeModeStore() : super(themePrefsBoxName, openBox: _openPrefsBox);
+
+  // Standalone widgets and tests may initialize Hive without an app kernel.
+  static Future<Box<String>> _openPrefsBox() =>
+      AppKernel.current?.openThemePrefsBox() ??
+      Hive.openBox<String>(themePrefsBoxName);
 
   ThemeMode _mode = ThemeMode.system;
   ThemeAccent _accent = kThemeAccentDefault;
@@ -47,11 +54,10 @@ class ThemeModeStore extends HivePrefsStore {
   /// 的用例挂到超时（§44.1.10 实测）。改默认值**只改常量**，不做迁移。
   @override
   void readPrefs(String? Function(String key) get) {
-    final parsed = themeModeFromName(get(_prefsKey));
-    // 认不出（null）→ 保持当前值（首载时就是默认档）。
-    final parsedAccent = themeAccentFromName(get(themeAccentPrefsKey));
-    final nextMode = parsed ?? _mode;
-    final nextAccent = parsedAccent ?? _accent;
+    final nextMode = ThemeMode.values.byName(storedThemeModeName(get(_prefsKey)));
+    final nextAccent = ThemeAccent.values.byName(
+      storedThemeAccentName(get(themeAccentPrefsKey)),
+    );
     if (nextMode == _mode && nextAccent == _accent) return;
     _mode = nextMode;
     _accent = nextAccent;

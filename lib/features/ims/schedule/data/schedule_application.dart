@@ -30,6 +30,11 @@ class ScheduleApplication {
     return null;
   }
 
+  /// Reuse this account's timetable when present; only fetch on a cache miss.
+  Future<CachedSchedule> cacheFirst({
+    required ({int xn, int xq}) term,
+  }) async => (await cached(term: term)) ?? await refresh(term: term);
+
   /// Refreshes the preferred school-serial cache; on failure, falls back to
   /// any cache that can be proven to belong to this account.
   Future<CachedSchedule> refresh({

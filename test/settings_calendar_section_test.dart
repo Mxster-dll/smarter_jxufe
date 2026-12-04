@@ -77,6 +77,7 @@ void main() {
     expect(find.text('按我的培养层次过滤'), findsOneWidget);
     // 学籍条件已带出（军训说明里显示「2026 级 · 本科」）
     expect(find.textContaining('2026 级 · 本科'), findsOneWidget);
+    expect(find.textContaining('按本科过滤官方事件，排除教职工专属事件'), findsOneWidget);
   });
 
   testWidgets('切换角标风格写入偏好 store', (tester) async {
@@ -104,6 +105,7 @@ void main() {
     await tester.tap(find.text('按我的培养层次过滤'));
     await tester.pumpAndSettle();
     expect(prefsStore.prefs.filterByCategory, isFalse);
+    expect(find.textContaining('未按人群过滤官方事件'), findsOneWidget);
   });
 
   testWidgets('「平台标识」节渲染（GUID 入口已从首页宫格迁到设置页）', (tester) async {

@@ -104,8 +104,8 @@ class AlertsAndroidRuntime implements AlertsRuntime {
   @override
   Future<bool> presentTest() => AlertsBridge.postNotice(
     id: alertTestNotifyId,
-    title: '通知与预警测试',
-    body: '看到这条说明系统通知这条路是通的。',
+    title: alertTestNotificationTitle,
+    body: alertTestNotificationBody,
   );
 
   @override
@@ -179,8 +179,8 @@ class AlertsDesktopRuntime implements AlertsRuntime {
 
   @override
   Future<bool> presentTest() => DesktopTrayBridge.notify(
-    title: '通知与预警测试',
-    body: '看到这条说明桌面通知这条路是通的。',
+    title: alertTestNotificationTitle,
+    body: alertTestNotificationBody,
   );
 
   /// 跑一趟：取数 → 比对账本 → 投递 → 写回状态。

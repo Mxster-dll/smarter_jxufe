@@ -8,6 +8,9 @@ import 'package:smarter_jxufe/features/school_calendar/data/datasources/wxcal_re
 import 'package:smarter_jxufe/features/school_calendar/data/wxcal_offline_data.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_semester.dart';
 
+/// The resolved dataset and its actual provenance, not live-source eligibility.
+typedef WxArrangementSnapshot = ({List<WxSemesterArrangement> terms, bool isLive});
+
 /// 把内置离线快照（const 双层模型）转成运行时域模型。
 List<WxSemesterArrangement> wxcalOfflineToDomain() => [
       for (final t in wxcalOfflineTerms)
@@ -54,14 +57,14 @@ class WxcalRepository {
   bool get hasGuid => guid != null && guid!.trim().isNotEmpty;
 
   /// 实时源是否可用：需要用户 GUID 与构建密钥（或显式注入的测试密钥）。
-  /// 界面也复用 [canUseLiveSource] 显示「实时 / 内置」角标。
+  /// 只表示能尝试请求；实际来源以 [fetchWithSource] 的结果为准。
   bool get hasLive => canUseLiveSource(guid, secret: secret);
 
   /// 拉取全部学期安排；实时失败自动回退离线（调用方可在 UI 提示源）。
   Future<List<WxSemesterArrangement>> fetchAll() async =>
       (await fetchWithSource()).terms;
 
-  Future<({List<WxSemesterArrangement> terms, bool isLive})> fetchWithSource() async {
+  Future<WxArrangementSnapshot> fetchWithSource() async {
     if (hasLive) {
       try {
         // 测试可显式覆盖；生产的 null 会回落到构建参数密钥。

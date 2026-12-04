@@ -1,5 +1,6 @@
 import 'dart:ui' show Offset, Rect;
 
+import 'package:smarter_jxufe/features/campus_address/data/anti_corruption/campus_map_features.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/campus_map_geometry.dart';
 
 /// 解析 `assets/campus_map/<id>.json`（由 `tool/jxufe_map/build_geometry.py` 生成）。
@@ -9,34 +10,6 @@ import 'package:smarter_jxufe/features/campus_address/domain/campus_map_geometry
 /// 但「整份文档不可解析」是另一回事，由调用方（repository）处理成错误态。
 class CampusMapParser {
   const CampusMapParser();
-
-  /// 坐标精度：生成脚本已量化到 6 位小数，这里只做类型收敛。
-  static double _num(Object? v) => v is num ? v.toDouble() : 0.0;
-
-  static String _str(Object? v) => v is String ? v : '';
-
-  /// 解析一个 `[lon, lat]` 点；非法返回 null。
-  static ({double lon, double lat})? _point(Object? raw) {
-    if (raw is! List || raw.length < 2) return null;
-    final lon = raw[0];
-    final lat = raw[1];
-    if (lon is! num || lat is! num) return null;
-    return (lon: lon.toDouble(), lat: lat.toDouble());
-  }
-
-  /// 把 `[{lon,lat},...]` 的经纬度环投成米制环。
-  static List<Offset> _ring(Object? raw, CampusProjection proj) {
-    if (raw is! List) return const <Offset>[];
-    final out = <Offset>[];
-    for (final p in raw) {
-      final ll = _point(p);
-      if (ll == null) continue;
-      out.add(proj.project(ll.lon, ll.lat));
-    }
-    return out;
-  }
-
-  static List<Offset> _line(Object? raw, CampusProjection proj) => _ring(raw, proj);
 
   /// 解析整份文档。`id` 缺失时用 [fallbackId]。
   CampusMapGeometry parse(Map<String, dynamic> json, {String fallbackId = ''}) {
@@ -56,92 +29,80 @@ class CampusMapParser {
 
     // 投影原点：优先用 asset 的 origin（生成脚本写的校区中心），
     // 缺失时退回 bounds 中心 —— 两者都拿不到才用 (0,0)，此时图会退化但不会崩。
-    final originRaw = json['origin'];
-    var originLon = hasBounds ? (west + east) / 2 : 0.0;
-    var originLat = hasBounds ? (south + north) / 2 : 0.0;
-    if (originRaw is List && originRaw.length >= 2) {
-      final lon = originRaw[0], lat = originRaw[1];
-      if (lon is num && lat is num) {
-        originLon = lon.toDouble();
-        originLat = lat.toDouble();
-      }
-    }
-    final proj = CampusProjection(originLon: originLon, originLat: originLat);
+    final origin = CampusMapFeatures.projectionOrigin(json);
+    final proj = CampusProjection(originLon: origin.lon, originLat: origin.lat);
+    final features = CampusMapFeatures.parse(json);
+    Offset project(MapCoordinate point) => proj.project(point.lon, point.lat);
+    List<Offset> ring(Object? raw) =>
+        CampusMapFeatures.points(raw).map(project).toList();
+    final str = CampusMapFeatures.string;
 
     final buildings = <CampusPolygon>[];
-    for (final raw in _list(json['building'])) {
-      final pts = _ring(raw['p'], proj);
-      if (pts.length < 3) continue;
-      final cRaw = _point(raw['c']);
+    for (final building in features.buildings) {
+      final centroid = building.centroid;
       buildings.add(CampusPolygon(
-        points: pts,
-        name: _str(raw['n']),
-        kind: CampusBuildingKind.parse(raw['k'] as String?),
-        centroid: cRaw == null ? null : proj.project(cRaw.lon, cRaw.lat),
-        areaM2: _num(raw['a']),
+        points: building.points.map(project).toList(),
+        name: building.name,
+        kind: CampusBuildingKind.parse(building.kind),
+        centroid: centroid == null ? null : project(centroid),
+        areaM2: building.areaM2,
       ));
     }
 
     final roads = <CampusPolyline>[];
-    for (final raw in _list(json['road'])) {
-      final pts = _line(raw['p'], proj);
-      if (pts.length < 2) continue;
+    for (final road in features.roads) {
       roads.add(CampusPolyline(
-        points: pts,
-        name: _str(raw['n']),
-        kind: _str(raw['k']),
-        width: _num(raw['w']).round().clamp(1, 5),
+        points: road.points.map(project).toList(),
+        name: road.name,
+        kind: road.kind,
+        width: road.width,
       ));
     }
 
     final waterAreas = <CampusPolygon>[];
     final waterLines = <CampusPolyline>[];
-    for (final raw in _list(json['water'])) {
-      final pts = _ring(raw['p'], proj);
+    for (final raw in CampusMapFeatures.layers(json['water'])) {
+      final pts = ring(raw['p']);
       if (pts.length < 2) continue;
       // 生成脚本把闭合水体（natural=water）与河道（waterway）都放进 water 层，
       // 用「是否闭合」区分：闭合成面、不闭合成线。
       if (pts.length >= 4 && (pts.first - pts.last).distance < 0.5) {
-        waterAreas.add(CampusPolygon(points: pts, name: _str(raw['n'])));
+        waterAreas.add(CampusPolygon(points: pts, name: str(raw['n'])));
       } else {
-        waterLines.add(CampusPolyline(points: pts, name: _str(raw['n'])));
+        waterLines.add(CampusPolyline(points: pts, name: str(raw['n'])));
       }
     }
 
     final greens = <CampusPolygon>[];
-    for (final raw in _list(json['green'])) {
-      final pts = _ring(raw['p'], proj);
+    for (final raw in CampusMapFeatures.layers(json['green'])) {
+      final pts = ring(raw['p']);
       if (pts.length < 3) continue;
-      greens.add(CampusPolygon(points: pts, name: _str(raw['n'])));
+      greens.add(CampusPolygon(points: pts, name: str(raw['n'])));
     }
 
     final sports = <CampusPolygon>[];
-    for (final raw in _list(json['sport'])) {
-      final pts = _ring(raw['p'], proj);
+    for (final raw in CampusMapFeatures.layers(json['sport'])) {
+      final pts = ring(raw['p']);
       if (pts.length < 3) continue;
       sports.add(CampusPolygon(
         points: pts,
-        name: _str(raw['n']),
+        name: str(raw['n']),
         kind: null,
       ));
     }
 
     final labels = <CampusLabel>[];
-    for (final raw in _list(json['label'])) {
-      final name = _str(raw['n']).trim();
-      if (name.isEmpty) continue;
-      final lon = raw['x'], lat = raw['y'];
-      if (lon is! num || lat is! num) continue;
+    for (final label in features.labels) {
       labels.add(CampusLabel(
-        name: name,
-        position: proj.project(lon.toDouble(), lat.toDouble()),
-        priority: _num(raw['pri']).round().clamp(1, 3),
+        name: label.name,
+        position: project(label.position),
+        priority: label.priority,
       ));
     }
 
     return CampusMapGeometry(
-      id: _str(json['id']).isEmpty ? fallbackId : _str(json['id']),
-      name: _str(json['name']),
+      id: str(json['id']).isEmpty ? fallbackId : str(json['id']),
+      name: str(json['name']),
       projection: proj,
       bounds: hasBounds
           ? _projectedBounds(proj, west, south, east, north)
@@ -153,8 +114,8 @@ class CampusMapParser {
       greens: greens,
       sports: sports,
       labels: labels,
-      attribution: _str(json['attribution']),
-      clip: _str(json['clip']),
+      attribution: features.attribution,
+      clip: str(json['clip']),
     );
   }
 
@@ -216,13 +177,5 @@ class CampusMapParser {
     }
     if (minX > maxX || minY > maxY) return Rect.zero;
     return Rect.fromLTRB(minX, minY, maxX, maxY);
-  }
-
-  /// 取出 `List<Map>` 视图；非列表或元素不是 Map 一律跳过。
-  static Iterable<Map<String, dynamic>> _list(Object? raw) sync* {
-    if (raw is! List) return;
-    for (final e in raw) {
-      if (e is Map) yield Map<String, dynamic>.from(e);
-    }
   }
 }

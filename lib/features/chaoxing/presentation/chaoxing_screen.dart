@@ -25,6 +25,7 @@ import 'package:smarter_jxufe/features/chaoxing/presentation/widgets/chaoxing_ov
 import 'package:smarter_jxufe/design/fluent/fluent.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_repository.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_store.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_endpoints.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_query.dart';
@@ -106,15 +107,14 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
   }
 
   Future<void> _confirmClear() async {
+    final account = ref.read(currentAccountProvider);
+    if (account.isEmpty) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         icon: const Icon(Icons.delete_outline),
         title: const Text('清除本机学习通数据'),
-        content: const Text(
-          '只会删掉本机缓存的课程 / 作业 / 通知与当前会话，'
-          '不会影响学习通上的任何内容。下次进入会重新取数。',
-        ),
+        content: const Text(chaoxingCacheClearImpact),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -127,7 +127,7 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !mounted || ref.read(currentAccountProvider) != account) return;
     await ref.read(chaoxingControllerProvider.notifier).clear();
     if (mounted) { setState(() {}); }
   }
@@ -364,30 +364,20 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
             ),
           ],
           const SizedBox(height: FluentSpacing.md),
-          _buildCoverageSummary(snapshot),
+          _buildCoverageSummary(today.workScanCoverage),
         ],
       ),
     );
   }
 
-  Widget _buildCoverageSummary(ChaoxingSnapshot snapshot) {
-    final scannedCurrent = (snapshot.courses.length - snapshot.skippedCourseKeys.length).clamp(0, snapshot.courses.length);
-    final failed = snapshot.failedCourseKeys.length;
-    final pending = snapshot.pendingCourseKeys.length;
-    final skipped = snapshot.skippedCourseKeys.length;
-    final parts = [
-      '当下学期扫描范围 $scannedCurrent 门',
-      if (pending > 0) '本轮尚未扫描 $pending 门',
-      if (failed > 0) '作业清单读取失败 $failed 门',
-      if (skipped > 0) '往期课程未扫描 $skipped 门',
-    ];
+  Widget _buildCoverageSummary(ChaoxingWorkScanCoverage coverage) {
     return ExpansionTile(
       tilePadding: const EdgeInsets.symmetric(horizontal: FluentSpacing.md),
       title: const Text('扫描范围与数据完整性'),
-      subtitle: Text(parts.join(' · ')),
+      subtitle: Text(coverage.summary),
       children: [
         Padding(padding: const EdgeInsets.fromLTRB(FluentSpacing.md, 0, FluentSpacing.md, FluentSpacing.md),
-          child: Text('作业数据只在本轮覆盖范围内确认；往期课程不会自动扫描。未扫描、失败和可信空结果相互区分，不会把未知覆盖说成没有作业。',
+          child: Text(coverage.description,
             style: FluentType.caption.copyWith(color: fluent(context).textSecondary))),
       ],
     );

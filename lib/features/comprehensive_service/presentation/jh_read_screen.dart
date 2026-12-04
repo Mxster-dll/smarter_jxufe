@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/core/navigation/page_auto_refresh.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
@@ -112,7 +113,7 @@ class _JhReadScreenState extends ConsumerState<JhReadScreen> {
             const SizedBox(height: 10),
             ...recordsAsync.when(
               loading: () => [_infoCard(context, '正在加载学工平台蛟湖阅读记录…')],
-              error: (error, _) => [_errorCard(context, ref, '$error')],
+              error: (error, _) => [_errorCard(context, ref, friendlyErrorText(error))],
               data: (records) => records.isEmpty
                   ? [_emptyRecordsCard(context, ref)]
                   : [
@@ -192,7 +193,7 @@ class _JhReadScreenState extends ConsumerState<JhReadScreen> {
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
-                  record.bonusName.isNotEmpty ? record.bonusName : '蛟湖阅读',
+                  record.bonusLabel,
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
@@ -236,18 +237,18 @@ class _JhReadScreenState extends ConsumerState<JhReadScreen> {
                 context,
                 Icons.assignment_turned_in_outlined,
                 '入馆学习',
-                record.entryLearning,
+                record.entryLearningLabel,
               ),
               const SizedBox(width: 8),
               _statusPill(
                 context,
                 Icons.library_books_outlined,
                 '借阅合格',
-                record.borrowQualified,
+                record.borrowQualifiedLabel,
               ),
             ],
           ),
-          if (record.detailId.isNotEmpty) ...[
+          if (record.hasDetail) ...[
             const SizedBox(height: 6),
             Divider(height: 1, color: scheme.outlineVariant),
             const SizedBox(height: 6),
@@ -345,7 +346,7 @@ class _JhReadScreenState extends ConsumerState<JhReadScreen> {
             Text(label, style: TextStyle(fontSize: 11, color: fg)),
             const SizedBox(width: 4),
             Text(
-              value.isEmpty ? '未录入' : value,
+              value,
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w700,

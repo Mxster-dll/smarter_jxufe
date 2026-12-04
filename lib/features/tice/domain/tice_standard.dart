@@ -370,6 +370,21 @@ double ticeBmiValueForScore(TiceSex sex, double score) {
   return 28.0;
 }
 
+/// Bounds an explicitly entered estimate score, not an official test result.
+double clampTiceEstimateScore(double score) => score.clamp(0.0, 100.0);
+
+double? ticeEstimateScoreForRaw(
+  TiceItemKind kind, TiceSex sex, TiceYearLevel level, double raw,
+) => kind == TiceItemKind.bmi
+    ? ticeBmiScore(sex, raw)
+    : ticeItemStandardOf(kind, sex, level)?.scoreForValue(raw);
+
+double? ticeEstimateRawForScore(
+  TiceItemKind kind, TiceSex sex, TiceYearLevel level, double score,
+) => kind == TiceItemKind.bmi
+    ? ticeBmiValueForScore(sex, score)
+    : ticeItemStandardOf(kind, sex, level)?.rawForScore(score);
+
 /// BMI 轴分段（位置按 BMI 数值等距，颜色按各自得分档）。
 List<TiceAxisSegment> ticeBmiSegments(TiceSex sex) {
   final bands = ticeBmiBands(sex);

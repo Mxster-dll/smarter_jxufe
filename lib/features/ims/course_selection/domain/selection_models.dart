@@ -6,7 +6,23 @@ library;
 
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
+
 import 'data_table_page.dart';
+
+/// 教务选课的业务入口及教务端点使用的 xktype。
+enum SelectionChannel {
+  /// 正选（按开课计划）。
+  plan(2, '网上选课'),
+
+  /// 外年级 / 外专业选课。
+  crossGrade(88, '外年级/专业选课');
+
+  const SelectionChannel(this.xktype, this.label);
+
+  final int xktype;
+  final String label;
+}
 
 /// 是否为「有效」的教务布尔值（`"1"` / `"true"`）。
 bool _flag(String? value) {
@@ -19,6 +35,30 @@ double? _num(String? value) {
   if (v.isEmpty) return null;
   return double.tryParse(v);
 }
+
+/// 两端可公开展示的轮次提示；教务诊断原文不属于输出契约。
+enum SelectionAvailabilityNotice {
+  outsideSelectionTime('outside_selection_time', '不在选课时间内'),
+  unavailable('session_not_available', '未取得有效的选课轮次信息。');
+
+  const SelectionAvailabilityNotice(this.code, this.message);
+
+  final String code;
+  final String message;
+}
+
+/// 教材没有默认选择，必须明确回答；其他选项初始均不启用。
+const ({
+  bool? buyBook,
+  bool retake,
+  bool recommendSelection,
+  bool allowTimeConflict,
+}) selectionFormDefaults = (
+  buyBook: null,
+  retake: false,
+  recommendSelection: false,
+  allowTimeConflict: false,
+);
 
 /// 选课会话元信息 —— `GET jw/common/getWsxkTimeRange.action?xktype=<2|88>`。
 ///
@@ -112,8 +152,25 @@ class SelectionSession {
 
   bool get ok => status == '200';
 
+  SelectionAvailabilityNotice? get availabilityNotice {
+    if (ok) return null;
+    // 只识别完整的已知文案，不能把相同前缀后的个人信息或诊断带出。
+    return switch (message.trim()) {
+      '不在选课时间内' || '不在选课时间内。' =>
+        SelectionAvailabilityNotice.outsideSelectionTime,
+      _ => SelectionAvailabilityNotice.unavailable,
+    };
+  }
+
   /// 当前是否处于有效的选课时间区段（教务页面同款判据）。
   bool get open => ok && isValidTimerange;
+
+  /// 前端用来核对轮次的引用，不直接输出教务轮次 ID，也不是授权凭据。
+  String? get roundRef {
+    if (!ok || xn.isEmpty || xqM.isEmpty || lcid.isEmpty) return null;
+    final identity = jsonEncode([xktype, xn, xqM, lcid]);
+    return sha256.convert(utf8.encode(identity)).toString();
+  }
 
   List<String> get scopeCodes => kcfw
       .split(',')
@@ -415,7 +472,12 @@ class OptionalCourse {
   /// 是否可选（`isSelectableSkbjdm.action` 结果，默认按可选展示）。
   final bool selectable;
 
-  bool get alreadySelected => status.contains('已选') || status.contains('选中');
+  bool get alreadySelected {
+    final label = status.trim();
+    // 「未选中」包含「选中」，但仍应显示选择入口。
+    if (label.startsWith('未选')) return false;
+    return label.contains('已选') || label.contains('选中');
+  }
 
   OptionalCourse copyWith({bool? selectable}) => OptionalCourse(
     name: name,
@@ -549,6 +611,29 @@ class SelectedCourse {
     timePlace: '${json['timePlace'] ?? ''}',
     itemCode: '${json['itemCode'] ?? ''}',
   );
+}
+
+/// 菜单展示口径，不代表教务允许退选，也不替代写入前的核验。
+enum SelectionDropWindowState {
+  open(null),
+  closed('当前不在选课时间，退选不可用'),
+  unknown('未能确认当前选课时间，退选不可用');
+
+  const SelectionDropWindowState(this.notice);
+
+  final String? notice;
+
+  static SelectionDropWindowState fromSession(SelectionSession? session) {
+    if (session == null) return unknown;
+    if (session.open) return open;
+    final notice = session.availabilityNotice;
+    return session.ok || notice == SelectionAvailabilityNotice.outsideSelectionTime
+        ? closed
+        : unknown;
+  }
+
+  bool showsDropMenu(SelectedCourse course) =>
+      this == open && course.itemCode.isNotEmpty;
 }
 
 /// 「选课结果」整页数据（含统计与课程列表）。

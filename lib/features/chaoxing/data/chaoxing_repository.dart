@@ -35,6 +35,7 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_attachment.dart'
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_blocks.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_query.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_scan.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_space.dart';
@@ -189,9 +190,94 @@ class ChaoxingRepository {
         return (notices: notices, hasNew: hasNew);
       });
 
+  /// The inbox response already contains the detail. Do not visit a page
+  /// that can mark the notice read, or query the unrelated badge endpoint.
+  Future<ChaoxingNotice> learningSpaceNotice(String id) =>
+      _readWithChallengeAccounting((session) async {
+        final notices = await _notice.list(session);
+        final matches = notices.where((notice) => notice.id == id).take(2).toList();
+        if (matches.length != 1) {
+          throw ChaoxingPageException('当前收件箱列表中没有唯一匹配的通知');
+        }
+        return matches.single;
+      });
+
   /// Read the current course list without scanning homework or updating the snapshot.
   Future<List<ChaoxingCourse>> learningSpaceCourses() =>
       _readWithChallengeAccounting(_mooc.courses);
+
+  /// Resolve a teaching class only from the current account's live course list.
+  Future<ChaoxingCourse> learningSpaceCourse(String key) async {
+    final courses = await learningSpaceCourses();
+    final matches = courses.where((course) => course.key == key).take(2).toList();
+    if (matches.length != 1) {
+      throw ChaoxingPageException('当前课程清单没有唯一匹配的教学班');
+    }
+    return matches.single;
+  }
+
+  /// Filter the current inbox page after resolving a course for this account.
+  /// This does not visit a notice page or read/update badges or snapshots.
+  Future<({ChaoxingCourse course, List<ChaoxingNotice> notices, int pageNoticeCount})>
+  learningSpaceCourseNotices(String key) async {
+    final course = await learningSpaceCourse(key);
+    final page = await _readWithChallengeAccounting(_notice.list);
+    return (
+      course: course,
+      notices: chaoxingNoticesOfCourse(page, course),
+      pageNoticeCount: page.length,
+    );
+  }
+
+  /// Read sign statistics without merging them into the local snapshot.
+  Future<({ChaoxingCourse course, List<ChaoxingSign> signs})>
+  learningSpaceCourseSigns(String key) async {
+    if (challengeCooldownLeft != null) {
+      throw ChaoxingChallengedException('学习通仍在安全验证冷却期');
+    }
+    final course = await learningSpaceCourse(key);
+    final signs = await _signsOfCourse(course);
+    return (course: course, signs: signs);
+  }
+
+  /// Resolve the activity in the selected live class before reading its detail.
+  Future<ChaoxingSign> learningSpaceSign(String courseKey, String signKey) async {
+    final result = await learningSpaceCourseSigns(courseKey);
+    final matches = result.signs.where((sign) =>
+      sign.classId == result.course.classId && sign.key == signKey,
+    ).take(2).toList();
+    if (matches.length != 1) {
+      throw ChaoxingPageException('指定教学班中没有唯一匹配的签到活动');
+    }
+    return _signDetail(matches.single);
+  }
+
+  /// Read just the requested teaching class's work list, without saving a snapshot.
+  Future<({ChaoxingCourse course, List<ChaoxingWork> works})>
+  learningSpaceCourseWorks(String key) async {
+    if (challengeCooldownLeft != null) {
+      throw ChaoxingChallengedException('学习通仍在安全验证冷却期');
+    }
+    final course = await learningSpaceCourse(key);
+    final works = await _readWithChallengeAccounting(
+      (session) => _mooc.worksOf(session, course),
+    );
+    return (course: course, works: works);
+  }
+
+  /// Resolve the assignment inside the explicitly chosen live teaching class.
+  Future<({ChaoxingCourse course, ChaoxingWork work})> learningSpaceWork(
+    String courseKey, String workKey,
+  ) async {
+    final result = await learningSpaceCourseWorks(courseKey);
+    final matches = result.works.where((work) =>
+      work.courseId == result.course.courseId && work.key == workKey,
+    ).take(2).toList();
+    if (matches.length != 1) {
+      throw ChaoxingPageException('指定教学班中没有唯一匹配的作业');
+    }
+    return (course: result.course, work: matches.single);
+  }
 
   /// 丢弃内存会话（退出登录 / 手动「重新登录」时调）。
   void invalidateSession() => _sessions.invalidate();
@@ -290,12 +376,16 @@ class ChaoxingRepository {
       _sessions.run((session) => _mooc.worksOf(session, course));
 
   /// 一门课的签到记录与个人状态（统计接口1个请求）；失效重换口径同作业读取。
-  Future<List<ChaoxingSign>> _signsOfCourse(ChaoxingCourse course) =>
-      _sessions.run((session) => _sign.signsOf(session, course));
+  Future<List<ChaoxingSign>> _signsOfCourse(ChaoxingCourse course) async {
+    final signs = await _readWithChallengeAccounting(
+      (session) => _sign.signsOf(session, course),
+    );
+    return [for (final sign in signs) if (sign.belongsToCourse(course)) sign];
+  }
 
   /// 一条签到活动的**我的状态**（1 个请求，按需调用）。
   Future<ChaoxingSign> _signDetail(ChaoxingSign sign) =>
-      _sessions.run((session) => _sign.detailOf(session, sign));
+      _readWithChallengeAccounting((session) => _sign.detailOf(session, sign));
 
   /// **提交 / 暂存作业**（2026-10-17 起本模块**唯一**的写操作）。
   ///
@@ -445,15 +535,10 @@ class ChaoxingRepository {
     ChaoxingSnapshot current,
     ChaoxingSign sign,
   ) async {
-    try {
-      final updated = await _signDetail(sign);
-      final next = current.copyWith(signs: _replaceSign(current.signs, updated));
-      await store.save(next);
-      return next;
-    } on ChaoxingChallengedException {
-      _challengedAt = _now();
-      rethrow;
-    }
+    final updated = await _signDetail(sign);
+    final next = current.copyWith(signs: _replaceSign(current.signs, updated));
+    await store.save(next);
+    return next;
   }
 
   /// 按课程批量读取签到记录与个人状态，每门课一个统计接口请求。
@@ -477,9 +562,10 @@ class ChaoxingRepository {
   }) async {
     // A course page always wins over the legacy allCourses flag. Never widen a
     // targeted request to another class of the same course.
-    final pool = course != null ? [course] : allCourses
-        ? current.courses
-        : chaoxingScanTargets(current.courses, currentTermCode: currentTermCode);
+    final pool = course != null ? [course] :
+        ChaoxingSignRefreshScope.fromAllCourses(allCourses).targets(
+          current.courses, currentTermCode: currentTermCode,
+        );
     if (pool.isEmpty || challengeCooldownLeft != null) {
       final cooling = pool.isNotEmpty;
       return (
@@ -510,7 +596,7 @@ class ChaoxingRepository {
         merged = [
           for (final s in merged)
             if (!s.belongsToCourse(course)) s,
-          ...list.where((sign) => sign.belongsToCourse(course)),
+          ...list,
         ];
       } on ChaoxingChallengedException catch (e) {
         challenged = true;

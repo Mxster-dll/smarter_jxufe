@@ -12,13 +12,13 @@ import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_mark.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/school_calendar.dart';
-import 'package:smarter_jxufe/features/school_calendar/data/wxcal_repository.dart' show wxcalOfflineToDomain;
 import 'package:smarter_jxufe/features/school_calendar/domain/school_term.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/school_time.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/school_time_timeline.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/teaching_week.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_semester.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// `sjxufe calendar` —— 当前学期 / 教学周 / 校历月历 / 假期。
 class CalendarCommand extends CliCommand {
@@ -71,6 +71,7 @@ class CalendarCommand extends CliCommand {
   @override
   String get usage =>
       'sjxufe calendar [--year 2026] [--term 0|1|2] [--no-fetch] [--cached]\n'
+      'sjxufe calendar day YYYY-MM-DD [--no-fetch | --cached]\n'
       '  --year/--term  指定学期（默认「当下学期」）\n'
       '  --no-fetch     只用内置快照（不联网读取教务月历和学年时间线）\n'
       '  --cached       等价 --no-fetch';
@@ -81,23 +82,20 @@ class CalendarCommand extends CliCommand {
   @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
     final noFetch = ctx.offline || ctx.options.boolOf('no-fetch');
-    final terms = noFetch
-        ? wxcalOfflineToDomain()
-        : await ctx.kernel.wxcalArrangements();
-    final current = currentSchoolTerm(ctx.now, terms: terms);
-    final teaching = resolveTeachingWeek(ctx.now, terms: terms);
+    if (ctx.options.rest.firstOrNull == 'day') return _day(ctx, noFetch: noFetch);
+    // Match the GUI: live arrangements supply events, not the teaching anchor.
+    final offlineTerms = AppKernel.offlineSemesterTerms();
+    final current = currentSchoolTerm(ctx.now, terms: offlineTerms);
+    final teaching = resolveTeachingWeek(ctx.now, terms: offlineTerms);
 
     final xn = ctx.options.intOpt('year') ?? current.xn;
     final xq = ctx.options.intOpt('term') ?? current.xq;
 
-    // 内置快照里这一学期的官方安排（起止 + 事件）。
-    WxSemesterArrangement? arrangement;
-    for (final t in terms) {
-      if (t.xn == xn && t.xq == xq) {
-        arrangement = t;
-        break;
-      }
-    }
+    final official = await ctx.kernel.wxcalArrangements(cachedOnly: noFetch);
+    final terms = official.terms;
+    final arrangement = terms.where((term) => term.matches(xn: xn, xq: xq))
+        .firstOrNull;
+    final emptyReason = WxArrangementEmptyReason.forTerm(arrangement, xq: xq);
 
     SchoolCalendar? calendar;
     Object? fetchError;
@@ -154,6 +152,7 @@ class CalendarCommand extends CliCommand {
           : {
               'start': _date(arrangement.start),
               'end': _date(arrangement.end),
+              'style': arrangement.style.name,
               'notes': arrangement.notes,
               'events': [
                 for (final e in arrangement.events)
@@ -165,6 +164,7 @@ class CalendarCommand extends CliCommand {
                   },
               ],
             },
+      'arrangementEmptyReason': emptyReason?.name,
       if (calendar != null) 'calendar': _calendarJson(calendar, marks: marks),
       if (includeSchoolYear) 'schoolYear': schoolYear,
       if (fetchError != null) 'fetchError': fetchError,
@@ -174,13 +174,82 @@ class CalendarCommand extends CliCommand {
       data,
       meta: {
         'source': calendar == null ? 'snapshot' : 'network',
+        'arrangementSource': official.isLive ? 'network' : 'snapshot',
         'months': calendar?.months.length ?? 0,
       },
-      human: _human(data),
+      human: _human(
+        data,
+        arrangementIsLive: official.isLive,
+        arrangement: arrangement,
+        emptyReason: emptyReason,
+      ),
     );
   }
 
-  static String? _human(Map<String, Object?> data) {
+  Future<CliCommandResult> _day(CliRunContext ctx, {required bool noFetch}) async {
+    final args = ctx.options.rest;
+    const allowed = {'cached', 'no-refresh', 'no-fetch', 'data-dir', 'assets-dir',
+      'timeout', 'json', 'human', 'verbose'};
+    if (args.length != 2 || ctx.options.flags.keys.any((key) => !allowed.contains(key))) {
+      throw CliUsageException(usage);
+    }
+    final raw = args[1];
+    final date = RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(raw)
+        ? DateTime.tryParse(raw) : null;
+    if (date == null || date.year < 1 || _date(date) != raw) {
+      throw CliUsageException('日期必须为有效的 YYYY-MM-DD。');
+    }
+
+    final selected = currentSchoolTerm(date, terms: AppKernel.offlineSemesterTerms());
+    final official = await ctx.kernel.wxcalArrangements(cachedOnly: noFetch);
+    final viewer = await ctx.kernel.calendarViewer();
+    final prefs = await ctx.kernel.calendarDisplayPrefs();
+    CalendarMonth? month;
+    var calendarCoverage = 'not_requested';
+    if (!noFetch) {
+      ctx.ensureActive();
+      try {
+        final calendar = await ctx.kernel.fetchSchoolCalendar(
+          xn: selected.xn, xq: selected.xq,
+        );
+        month = calendar.months.where((m) => m.year == date.year &&
+            m.month == date.month).firstOrNull;
+        calendarCoverage = month == null ? 'month_missing' : 'month_available';
+      } catch (_) {
+        calendarCoverage = 'unavailable';
+      }
+    }
+    final row = month?.byDay[date.day];
+    final mark = CalendarMarkIndex.build(
+      terms: official.terms, options: prefs.markOptions(viewer),
+    ).markOf(date, calendarKind: row?.kind);
+    final hasDateEvidence = mark.events.isNotEmpty || row != null ||
+        official.terms.any((term) => term.coversDailyEvents(date));
+    return CliCommandResult({
+      'date': raw,
+      'weekday': date.weekday,
+      'calendarCoverage': calendarCoverage,
+      'weekNo': row?.weekNo,
+      'dayMark': hasDateEvidence ? _dayMarkJson(mark) : null,
+    }, meta: {
+      'arrangementSource': official.isLive ? 'network' : 'snapshot',
+      'source': noFetch ? 'snapshot' : 'mixed',
+    }, human: [
+      raw,
+      if (!hasDateEvidence) '没有覆盖该日的校历资料' else ...[
+        if (mark.hasBadge) '${mark.badge} · ${mark.reason}' else mark.reason,
+        for (final event in mark.events) '${event.rangeText} ${event.text}',
+      ],
+      if (row == null) '未取得该日的教务月历标注',
+    ].join('\n'));
+  }
+
+  static String _human(
+    Map<String, Object?> data, {
+    required bool arrangementIsLive,
+    required WxSemesterArrangement? arrangement,
+    required WxArrangementEmptyReason? emptyReason,
+  }) {
     final lines = <String>[];
     final cur = data['currentTerm'] as Map;
     lines.add('当下学期：${cur['label']}（${cur['code']}）');
@@ -196,15 +265,20 @@ class CalendarCommand extends CliCommand {
         lines.add('  ${slot['name']}：${slot['rangeText']}');
       }
     }
-    final arr = data['arrangement'] as Map?;
-    if (arr != null) {
-      lines.add('学期起止：${arr['start']} ~ ${arr['end']}');
-      final events = arr['events'] as List;
-      if (events.isNotEmpty) {
+    lines.add('官方安排来源：${arrangementIsLive ? '实时' : '内置快照'}');
+    if (arrangement != null) {
+      lines.add('学期起止：${_date(arrangement.start)} ~ ${_date(arrangement.end)}');
+    }
+    if (emptyReason != null) {
+      lines.add(emptyReason.message);
+    } else if (arrangement != null) {
+      if (arrangement.style == WxArrangementStyle.paragraph) {
+        lines.addAll(['官方安排原文：', ...arrangement.notes]);
+      } else if (arrangement.events.isNotEmpty) {
         lines.add('校历事件：');
-        for (final e in events.take(20)) {
-          final m = e as Map;
-          lines.add('  ${m['from']}~${m['to']} ${m['text']}');
+        for (final event in arrangement.eventsByDate) {
+          final category = event.category == null ? '' : '（${event.category}）';
+          lines.add('  ${_date(event.from)}~${_date(event.to)} ${event.text}$category');
         }
       }
     }

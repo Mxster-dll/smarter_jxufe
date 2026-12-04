@@ -443,6 +443,31 @@ List<String> aiModelOptions({
   return out;
 }
 
+/// 供设置页和命令行确认的删除影响；不持有端点、密钥或完整配置档。
+class AiProfileDeletionPreview {
+  final String profileId;
+  final String profileName;
+  final bool isActive;
+  final String? nextActiveProfileId;
+  final String? _nextActiveProfileName;
+
+  const AiProfileDeletionPreview._({
+    required this.profileId,
+    required this.profileName,
+    required this.isActive,
+    required this.nextActiveProfileId,
+    required String? nextActiveProfileName,
+  }) : _nextActiveProfileName = nextActiveProfileName;
+
+  String get confirmation {
+    final deletion = '「$profileName」的接口地址与 API Key 会从本机删除。';
+    if (!isActive) return deletion;
+    return nextActiveProfileId == null
+        ? '$deletion删除后将没有可用的 AI 配置档。'
+        : '$deletion删除后将切换到「$_nextActiveProfileName」。';
+  }
+}
+
 /// AI 助手的全部持久化设置（单 key JSON 进 Hive）。
 class AiSettings {
   /// 保存的配置档（可多套）。
@@ -519,6 +544,20 @@ class AiSettings {
     if (next.length == profiles.length) return this;
     final active = activeId == id ? (next.isEmpty ? '' : next.first.id) : activeId;
     return copyWith(profiles: next, activeId: active);
+  }
+
+  /// 按正式删除规则推演实际生效档，不修改当前设置。
+  AiProfileDeletionPreview? previewProfileDeletion(String id) {
+    final target = profiles.where((profile) => profile.id == id).firstOrNull;
+    if (target == null) return null;
+    final after = removeProfile(id).active;
+    return AiProfileDeletionPreview._(
+      profileId: target.id,
+      profileName: target.name,
+      isActive: active?.id == id,
+      nextActiveProfileId: after?.id,
+      nextActiveProfileName: after?.name,
+    );
   }
 
   /// 切换生效配置（id 不在列表里则忽略）。

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:smarter_jxufe/design/app_theme.dart';
@@ -472,6 +473,27 @@ void main() {
       await tester.pumpWidget(host(2021, 2026, 2026));
       await tester.pumpAndSettle();
       expect(find.text('2027'), findsNothing);
+    });
+
+    testWidgets('滚轮不能选择只用于显示的末尾年份', (tester) async {
+      final selected = <int>[];
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: AcademicYearPicker(
+        startYear: 2024, endYear: 2027, initialYear: 2025,
+        onChanged: selected.add,
+      ))));
+      final position = tester.getCenter(find.byType(AcademicYearPicker));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: position);
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 2; i++) {
+        await tester.sendEventToBinding(PointerScrollEvent(
+          kind: PointerDeviceKind.mouse, position: position,
+          scrollDelta: const Offset(0, 20),
+        ));
+        await tester.pumpAndSettle();
+      }
+      expect(selected, [2026]);
+      await mouse.removePointer();
     });
 
     test('顶部只剩一个**居中**的学年选择器，左侧提示文本已撤（用户 2026-09-27 四轮）', () {

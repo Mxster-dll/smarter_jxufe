@@ -24,6 +24,14 @@ const List<int> chaoxingNoticePushIntervals = [15, 30, 60];
 /// 默认间隔 = 用户选定的「最快」档（15 分钟）。
 const int chaoxingNoticePushDefaultInterval = 15;
 
+/// The platform-specific text used by the settings page's notification test.
+///
+/// Keep these literals in the domain so GUI, CLI, and native runtimes describe
+/// the same action without making the CLI depend on Flutter presentation code.
+const String chaoxingNoticePushTestTitle = '学习通推送测试';
+const String chaoxingNoticePushAndroidTestBody = '看到这条说明系统通知这条路是通的。';
+const String chaoxingNoticePushWindowsTestBody = '看到这条说明桌面通知这条路是通的。';
+
 /// 一次最多单独发几条通知。
 ///
 /// 超过部分**并成一条汇总**（「另有 N 条新通知」）：长时间没打开 App 后
@@ -253,6 +261,52 @@ String chaoxingNoticePushIntervalLabel(int minutes) => switch (minutes) {
   60 => '每 1 小时',
   _ => '每 $minutes 分钟',
 };
+
+/// 设置页和 CLI 共用的状态投影；只报告当前生效的状态，不改账本。
+({String code, String text}) chaoxingNoticePushStatus({
+  required ChaoxingNoticePushConfig config,
+  required ChaoxingNoticePushState state,
+  required DateTime now,
+  required bool background,
+}) {
+  if (!config.enabled) {
+    return (
+      code: 'disabled',
+      text: '未开启 —— 打开后会在后台定时检查，不会动学习通上的任何数据。',
+    );
+  }
+  final challenge = state.challengeUntil;
+  if (challenge != null && challenge.isAfter(now)) {
+    return (
+      code: 'challenge_cooldown',
+      text: '撞上学习通安全验证，已暂停到 ${chaoxingMomentText(challenge)}。',
+    );
+  }
+  final blocked = state.sessionBlockedUntil;
+  final result = state.lastResult.trim();
+  if (blocked != null && blocked.isAfter(now)) {
+    return (
+      code: 'session_blocked',
+      text: '${result.isEmpty ? '登录态需要刷新' : result}'
+          '（${chaoxingMomentText(blocked)} 之后重试）',
+    );
+  }
+  final last = state.lastCheckAt;
+  if (last == null) {
+    return (
+      code: 'not_checked',
+      text: background
+          ? '还没检查过：首次检查会在后台建立会话，之后每 '
+                '${config.safeIntervalMinutes} 分钟一次。'
+          : '还没检查过：本应用运行期间每 ${config.safeIntervalMinutes} 分钟检查一次，'
+                '首次只记账不补推。',
+    );
+  }
+  return (
+    code: 'checked',
+    text: '上次检查 ${chaoxingMomentText(last)} · ${result.isEmpty ? '检查完成' : result}',
+  );
+}
 
 /// 通知的稳定键（[ChaoxingNotice.id] = `uuid`，缺失时是 `idCode`）。
 ///

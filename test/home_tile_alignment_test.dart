@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +7,15 @@ import 'package:smarter_jxufe/cli/cli_app.dart';
 import 'package:smarter_jxufe/cli/cli_capabilities.dart';
 import 'package:smarter_jxufe/features/home/domain/home_service_ids.dart';
 import 'package:smarter_jxufe/features/home/presentation/home_service_catalog.dart';
+
+Future<Set<String>> _discoverableCommands() async {
+  final out = StringBuffer();
+  final err = StringBuffer();
+  final code = await runCli(['help', '--json'], out: out, err: err);
+  expect(code, 0, reason: err.toString());
+  final data = (jsonDecode(out.toString()) as Map)['data'] as Map;
+  return {for (final command in data['commands'] as List) command['name'] as String};
+}
 
 /// 首页服务目录守卫。
 ///
@@ -24,29 +34,44 @@ void main() {
     expect(home.map((f) => f.title), unorderedEquals(titles));
     final ids = cliFeatureCoverage.map((f) => f.id).toList();
     expect(ids.toSet(), hasLength(ids.length));
+    for (final feature in home) {
+      expect(
+        feature.commands,
+        isNotEmpty,
+        reason: '${feature.title} 有 GUI 首页入口，但没有对应 CLI 命令；不得用空台账宣称已覆盖',
+      );
+    }
   });
 
-  test('能力台账引用的命令都已注册，覆盖状态均明确', () {
-    final commandNames = defaultCliCommands().map((command) => command.name).toSet();
-    commandNames.add('ehall-browser');
+  test('能力台账引用的命令都已注册，覆盖状态均明确', () async {
+    final commandNames = await _discoverableCommands();
     const statuses = {'supported', 'partial', 'gui-only', 'missing'};
 
     for (final feature in cliFeatureCoverage) {
       expect(statuses, contains(feature.status), reason: feature.id);
       expect(
+        feature.status,
+        isNot('missing'),
+        reason: '${feature.id} 有 GUI 能力域，但 CLI 尚无覆盖；不得静默留缺口',
+      );
+      if (feature.status == 'partial' || feature.status == 'gui-only') {
+        expect(
+          feature.note.trim(),
+          isNotEmpty,
+          reason: '${feature.id} 必须说明未覆盖或仅 GUI 的具体范围',
+        );
+      }
+      expect(
         commandNames,
         containsAll(feature.commands),
         reason: feature.id,
       );
-      if (feature.surface == 'home-catalog') {
-        expect(feature.status, isNot('missing'), reason: feature.id);
-      }
     }
   });
 
-  test('每个已注册 CLI 命令都归属到 GUI 能力台账', () {
-    final commandNames = defaultCliCommands().map((command) => command.name).toSet();
-    commandNames.add('ehall-browser');
+  test('每个已注册 CLI 业务命令都归属到 GUI 能力台账', () async {
+    final commandNames = await _discoverableCommands();
+    commandNames.remove('capabilities'); // CLI 自省命令不是 GUI 业务。
     final coveredCommands = cliFeatureCoverage
         .expand((feature) => feature.commands)
         .toSet();

@@ -284,7 +284,7 @@ class CourseSelectionRepository {
         gradeMajor: gradeMajor,
       ),
     );
-    final page = parseDataTableRows(html);
+    final page = parseSelectionExtraTable(html, SelectionExtraTable.timetable);
     return (rows: page.rows, total: page.total);
   }
 
@@ -300,7 +300,7 @@ class CourseSelectionRepository {
         gradeMajor: gradeMajor,
       ),
     );
-    final page = parseDataTableRows(html);
+    final page = parseSelectionExtraTable(html, SelectionExtraTable.expansion);
     return (rows: page.rows, total: page.total);
   }
 

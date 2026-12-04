@@ -499,7 +499,11 @@ class LibraryEduExamCli {
 
   String _payload(TsgxsQuestion question, String input) {
     if (question.kind.isText) return input;
-    if (question.kind == TsgxsQuestionKind.unknown) {
+    // The GUI renders any non-text question as selectable options; when the
+    // upstream adds a new tid, preserve that single-choice fallback rather
+    // than blocking an otherwise usable question. Never guess when it has no
+    // options to select.
+    if (question.kind == TsgxsQuestionKind.unknown && question.options.isEmpty) {
       throw CliException(CliErrorCode.unavailable, '暂不支持提交此题型。');
     }
     final codes = input.split(',').map((code) => code.trim().toUpperCase()).toList();

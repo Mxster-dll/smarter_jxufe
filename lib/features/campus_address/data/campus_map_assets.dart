@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import 'package:smarter_jxufe/features/campus_address/data/anti_corruption/campus_map_features.dart';
+import 'package:smarter_jxufe/features/campus_address/domain/campus_map_coverage.dart';
+import 'package:smarter_jxufe/features/campus_address/domain/campus_building_hit.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
 
 /// The bundled official maps, in the order used in the campus gallery.
@@ -29,6 +32,12 @@ MyCampus defaultVectorMapCampus(MyCampus? mine) => mine ?? MyCampus.values.first
 List<CampusMapEntry> officialMapsForCampus(MyCampus? mine) =>
     pinMineFirst(campusMapEntries, (entry) => mine?.matchesMapEntry(entry.name) ?? false);
 
+/// The first matching original is the one shown inside the vector map card.
+List<CampusMapEntry> officialMapsOfCampus(MyCampus campus) => [
+  for (final entry in campusMapEntries)
+    if (campus.matchesMapEntry(entry.name)) entry,
+];
+
 /// Shared map data as bundled; projection into pixels/metres is a GUI concern.
 class CampusMapAssets {
   const CampusMapAssets(this.readText);
@@ -44,5 +53,22 @@ class CampusMapAssets {
       throw FormatException('校区地图 asset 格式不对：$id');
     }
     return raw;
+  }
+
+  Future<({Map<String, dynamic> raw, CampusMapCoverage coverage})>
+      vectorWithCoverage(MyCampus campus) async {
+    final raw = await vector(campus.name);
+    return (raw: raw, coverage: CampusMapFeatures.parse(raw).coverage);
+  }
+
+  Future<({String attribution, ({String name, CampusBuildingKind kind})? building})>
+      buildingAt(MyCampus campus, {required double lon, required double lat}) async {
+    final raw = await vector(campus.name);
+    final features = CampusMapFeatures.parse(raw);
+    final hit = features.buildingAt((lon: lon, lat: lat), CampusMapFeatures.projectionOrigin(raw));
+    return (
+      attribution: features.attribution,
+      building: hit == null ? null : (name: hit.name, kind: CampusBuildingKind.parse(hit.kind)),
+    );
   }
 }

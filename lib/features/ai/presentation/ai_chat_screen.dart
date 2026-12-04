@@ -21,22 +21,15 @@ import 'package:smarter_jxufe/design/bottom_nav_bar.dart' show bottomNavReserved
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/ai/data/ai_chat_controller.dart';
 import 'package:smarter_jxufe/features/ai/data/ai_settings_store.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_history_clear_confirmation.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_message.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_starter_questions.dart';
 import 'package:smarter_jxufe/features/ai/presentation/ai_floating_ball.dart';
 import 'package:smarter_jxufe/features/ai/presentation/ai_page_launcher.dart';
 import 'package:smarter_jxufe/features/ai/presentation/widgets/ai_markdown_view.dart';
 import 'package:smarter_jxufe/features/ai/presentation/widgets/ai_write_confirm.dart';
 import 'package:smarter_jxufe/design/settings_entry.dart';
 import 'package:smarter_jxufe/design/settings_section.dart';
-
-/// 首次进入时的建议问题（点一下直接发）。
-const List<String> kAiStarterQuestions = [
-  '今天蒋明华老师什么时候没课？',
-  '我这学期有哪些课？',
-  '我目前的加权平均分是多少？',
-  '转专业需要什么条件？',
-  '最近有什么作业要交？',
-];
 
 /// 一条历史消息是否要出现在对话流里。
 ///
@@ -131,9 +124,6 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _chatOpen?.state++;
-      // 写操作确认闸门：控制器不碰 UI，这里把回调挂上去
-      ref.read(aiChatControllerProvider).onConfirmWrite = (request) =>
-          showAiWriteConfirm(context, request);
     });
   }
 
@@ -194,12 +184,13 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   }
 
   Future<void> _clear() async {
+    final controller = ref.read(aiChatControllerProvider);
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.delete_outline),
-        title: const Text('清空对话'),
-        content: const Text('会删除这台设备上与当前账号的全部对话记录，无法恢复。'),
+        title: const Text(AiHistoryClearConfirmation.title),
+        content: const Text(AiHistoryClearConfirmation.text),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -207,13 +198,13 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('清空'),
+            child: const Text(AiHistoryClearConfirmation.confirmLabel),
           ),
         ],
       ),
     );
-    if (ok == true) {
-      await ref.read(aiChatControllerProvider).clear();
+    if (ok == true && mounted) {
+      await controller.clear();
     }
   }
 
@@ -238,6 +229,9 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   @override
   Widget build(BuildContext context) {
     final controller = ref.watch(aiChatControllerProvider);
+    // 切换账号会替换控制器，确认闸门要挂到当前这一个。
+    controller.onConfirmWrite = (request) async =>
+        mounted && await showAiWriteConfirm(context, request);
     final ready = ref.watch(aiReadyProvider);
     final scheme = Theme.of(context).colorScheme;
 

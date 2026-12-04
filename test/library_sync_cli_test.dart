@@ -4,6 +4,8 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:dartz/dartz.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smarter_jxufe/cli/cli_app.dart';
@@ -12,11 +14,13 @@ import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
 import 'package:smarter_jxufe/cli/commands/library_sync_commands.dart';
 import 'package:smarter_jxufe/core/errors/failures.dart';
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/core/storage/account_scoped_box.dart';
 import 'package:smarter_jxufe/features/auth/data/auth_repository.dart';
 import 'package:smarter_jxufe/features/auth/domain/entities/account.dart';
 import 'package:smarter_jxufe/features/library_sync/data/datasources/libsp_auth_remote_datasource.dart';
 import 'package:smarter_jxufe/features/library_sync/data/datasources/libsp_subscribe_remote_datasource.dart';
+import 'package:smarter_jxufe/features/library_sync/data/libsp_codec.dart';
 import 'package:smarter_jxufe/features/library_sync/data/libsp_remote_adapter.dart';
 import 'package:smarter_jxufe/features/library_sync/data/libsp_local_store.dart';
 import 'package:smarter_jxufe/features/library_sync/data/libsp_payload.dart';
@@ -25,6 +29,7 @@ import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_prefs.dart';
 import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_service.dart';
 import 'package:smarter_jxufe/features/library_sync/data/providers/libsp_providers.dart';
 import 'package:smarter_jxufe/features/library_sync/domain/libsp_remote.dart';
+import 'package:smarter_jxufe/features/library_sync/presentation/libsp_sync_card.dart';
 import 'package:smarter_jxufe/features/score_estimate/data/ge_store.dart';
 import 'package:smarter_jxufe/features/zongce/data/zc_store.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
@@ -288,6 +293,8 @@ void main() {
     final storage = await kernel.libspSyncStorage();
     final upload = await command().run(context(['upload', '--force', '--account', account]));
     expect(upload.data, containsPair('ok', true));
+    expect(upload.data, containsPair('slotsWritten', 2));
+    expect(upload.data['warning'], isNull);
     expect(storage.read().dailyCount, libspDailyUploadLimit);
     expect(storage.read().lastUploadedAt, DateTime.utc(2026, 12, 1).millisecondsSinceEpoch);
     expect(storage.read().lastCloudGeneratedAt, storage.read().lastUploadedAt);
@@ -305,6 +312,138 @@ void main() {
     expect(storage.read().enabled, true);
     expect(storage.read().dailyCount, libspDailyUploadLimit);
     expect(remote.words.single.subName, _FakeRemote.privateWord);
+  });
+
+  test('oversized upload reports a local limit and leaves cloud words unchanged', () async {
+    service = LibspSyncService(
+      remote: remote,
+      store: store,
+      newId: () => 'generated-id',
+      maxEnvelopeBytes: 1,
+    );
+    final originalWords = remote.words.toList();
+    await expectLater(
+      command().run(context(['upload', '--force', '--account', '2202500001'])),
+      throwsA(isA<CliException>()
+          .having((e) => e.code, 'code', CliErrorCode.network)
+          .having((e) => e.details, 'details', {'reason': 'snapshot_too_large'})
+          .having((e) => e.message, 'message', contains('未写入云端'))),
+    );
+    expect(remote.words, originalWords);
+  });
+
+  test('automatic upload reports failed verification without claiming no cloud write', () async {
+    const account = '2202500001';
+    await (await kernel.accountRepository()).saveAccount(
+      const Account(cardNumber: account, password: 'Test123456'),
+    );
+    await kernel.setCurrentAccount(account);
+    await (await kernel.libspSyncStorage()).setEnabled(true);
+    remote.truncateAdds = true;
+    await expectLater(
+      command().run(context(['auto-upload', '--force', '--account', account])),
+      throwsA(isA<CliException>()
+          .having((e) => e.code, 'code', CliErrorCode.network)
+          .having((e) => e.details, 'details', {'reason': 'verification_failed'})
+          .having((e) => e.message, 'message', contains('读回校验'))),
+    );
+    expect(remote.words.length, greaterThan(1));
+    final local = await command().run(context(['local-status', '--cached']));
+    expect(local.data['lastUploadResult'], containsPair('status', 'unconfirmed'));
+    expect(local.data['dailyAutomaticUploads'], 0);
+  });
+
+  for (final action in ['upload', 'auto-upload']) {
+    test('$action reports when only one cloud copy could be verified', () async {
+      const account = '2202500001';
+      final automatic = action == 'auto-upload';
+      final storage = await kernel.libspSyncStorage();
+      if (automatic) {
+        await (await kernel.accountRepository()).saveAccount(
+          const Account(cardNumber: account, password: 'Test123456'),
+        );
+        await kernel.setCurrentAccount(account);
+        await storage.setEnabled(true);
+      }
+      remote.allowOnlyFirstSlot = true;
+      final result = await command().run(context([action, '--force', '--account', account]));
+      expect(result.data, containsPair('ok', true));
+      expect(result.data, containsPair('slotsWritten', 1));
+      final warning = result.data['warning'];
+      expect(warning, isA<Map<String, String>>());
+      expect(warning, containsPair('code', 'single_verified_copy'));
+      expect(warning, containsPair('message', contains('只剩一份')));
+      expect(result.human, contains('只剩一份'));
+      expect(storage.read().lastUploadResult?.verifiedCopies, 1);
+      expect(jsonEncode(result.data), isNot(contains(_FakeRemote.privateWord)));
+      expect(result.human, isNot(contains(_FakeRemote.privateWord)));
+    });
+  }
+
+  for (final failReadback in [false, true]) {
+    test('clear JSON reports counts only after readback (failure: $failReadback)', () async {
+      const account = '2202500001';
+      final cmd = command();
+      await cmd.run(context(['upload', '--force', '--account', account]));
+      final targets = remote.words.skip(1).toList();
+      expect(targets.length, greaterThan(1));
+      remote.refuseDelete.add(targets.first.subId);
+      if (failReadback) {
+        remote.beforeList = () async {
+          if (remote.deleteCount != 0) throw StateError(_FakeRemote.privateWord);
+        };
+      }
+      await kernel.close();
+
+      final out = StringBuffer();
+      final err = StringBuffer();
+      expect(await runCli([
+        '--data-dir', temp.path, 'library-sync', 'clear', '--force',
+        '--account', account, '--json',
+      ], commands: [cmd], now: now, out: out, err: err),
+          CliErrorCode.network.exitCode);
+      final response = jsonDecode(out.toString()) as Map<String, dynamic>;
+      expect(response['ok'], false);
+      expect(response['error']['code'], 'network_failed');
+      expect(remote.deleteCount, targets.length);
+      expect(remote.words.map((word) => word.subId), [1, targets.first.subId]);
+      expect(out.toString(), isNot(contains(_FakeRemote.privateWord)));
+      expect(err.toString(), isNot(contains(_FakeRemote.privateWord)));
+      expect(response['error']['details'], failReadback ? isNull : {
+        'deleted': targets.length - 1,
+        'remaining': 1,
+      });
+    });
+  }
+
+  test('subscription list distinguishes an empty readback from an invalid one', () async {
+    final dio = Dio();
+    addTearDown(dio.close);
+    Object? payload;
+    var status = 200;
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+      handler.resolve(Response(requestOptions: options, data: payload, statusCode: status));
+    }));
+    final subscribe = LibspSubscribeRemoteDataSource(dio);
+    Future<List<LibspRemoteWord>> read() => subscribe.listWords('synthetic-cookie');
+
+    for (final empty in [[], {'success': true, 'data': []}, {'data': {'rows': []}}]) {
+      payload = empty;
+      expect(await read(), isEmpty);
+    }
+    payload = {'data': [{'subId': 1, 'subName': _FakeRemote.privateWord}]};
+    expect((await read()).single.subId, 1);
+    for (final invalid in [
+      {'success': false, 'data': []},
+      {'success': true, 'data': null},
+      {'data': [{'subId': 1}, {'subId': 2, 'subName': _FakeRemote.privateWord}]},
+    ]) {
+      payload = invalid;
+      await expectLater(read(), throwsA(isA<LibspInvalidListException>()));
+    }
+    payload = {'data': []};
+    status = 500;
+    await expectLater(read(), throwsA(isA<LibspInvalidListException>()));
   });
 
   test('automatic upload skips disabled, cooldown and daily limit without a session', () async {
@@ -426,16 +565,192 @@ void main() {
     },
   );
 
-  test('clear without --force only previews the operation', () async {
+  test('clear preview explains what it preserves without changing sync or cloud data', () async {
+    final storage = await kernel.libspSyncStorage();
+    await storage.setEnabled(true);
     final result = await command().run(
       context(['clear', '--account', '2202500001']),
     );
 
     expect(result.data['preview'], isTrue);
     expect(result.data['ownedWords'], 0);
+    expect(result.data['confirmation'], '--force');
+    expect(result.data['confirmationTitle'], '清除云端的同步数据？');
+    expect(result.data['confirmationText'], contains('本机数据也不受影响'));
+    expect(result.data['confirmationText'], contains('不会关闭自动同步'));
+    expect(result.data['automaticSyncEnabled'], isTrue);
+    expect(result.human, contains('不会关闭自动同步'));
+    expect(storage.read().enabled, isTrue);
+    expect(remote.addCount, 0);
     expect(remote.deleteCount, 0);
     expect(jsonEncode(result.data), isNot(contains(_FakeRemote.privateWord)));
   });
+
+  test('cached disclosure and clear confirmation never open a library session', () async {
+    final storage = await kernel.libspSyncStorage();
+    await storage.setEnabled(true);
+    await kernel.close();
+    final cmd = LibrarySyncCommand(serviceFactory: (_, _) async {
+      fail('cached confirmation must not open a library session');
+    });
+
+    Future<Map<String, dynamic>> invoke(List<String> args, {int code = 0}) async {
+      final out = StringBuffer();
+      final exitCode = await runCli([
+        '--data-dir', temp.path, 'library-sync', ...args, '--cached', '--json',
+      ], commands: [cmd], now: now, out: out, err: StringBuffer());
+      expect(exitCode, code, reason: out.toString());
+      return jsonDecode(out.toString()) as Map<String, dynamic>;
+    }
+
+    final disclosure = (await invoke(['enable']))['data'];
+    expect(disclosure, containsPair('includes', kLibspSyncDisclosureItems));
+    expect(disclosure, containsPair('excludes', kLibspSyncExcludedItems));
+    expect(disclosure, containsPair('confirmation', '--confirm-disclosure'));
+    expect(disclosure, containsPair('remoteUpload', false));
+    await invoke(['enable', '--confirm-disclosure'], code: CliErrorCode.usage.exitCode);
+    await invoke(['disable'], code: CliErrorCode.usage.exitCode);
+
+    final clear = (await invoke(['clear', '--account', '2202500001']))['data'];
+    expect(clear, containsPair('automaticSyncEnabled', true));
+    expect(clear, containsPair('confirmationTitle', kLibspSyncClearTitle));
+    expect(clear, containsPair('confirmationText', kLibspSyncClearExplanation));
+    expect(clear, containsPair('ownedWords', null));
+    expect(clear, containsPair('unrelatedWordsUntouched', null));
+    await invoke(['clear', '--force'], code: CliErrorCode.cacheMiss.exitCode);
+  });
+
+  testWidgets('clear preview matches the GUI confirmation and cancel stays read-only', (tester) async {
+    const account = '2202500001';
+    final result = (await tester.runAsync(
+      () => command().run(context(['clear', '--account', account])),
+    ))!;
+    final prefs = LibspSyncPrefsStore(open: kernel.libspSyncStorage);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        currentAccountProvider.overrideWith((ref) => account),
+        libspSyncPrefsProvider.overrideWith((ref) => prefs),
+        libspLocalChangesProvider(account).overrideWith((ref) async => LibspLocalChanges.unknown),
+        libspSyncControllerProvider.overrideWith((ref) => LibspSyncController(
+          service: (_) async => service,
+          prefs: prefs,
+          gate: LibspSyncStorage.gate,
+          account: () => ref.read(currentAccountProvider),
+        )),
+      ],
+      child: const MaterialApp(home: Scaffold(body: LibspSyncCard())),
+    ));
+
+    await tester.tap(find.text('清除云端数据'));
+    await tester.pumpAndSettle();
+    final dialog = tester.widget<AlertDialog>(find.byType(AlertDialog));
+    expect(result.data['confirmationTitle'], (dialog.title as Text).data);
+    expect(result.data['confirmationText'], (dialog.content as Text).data);
+    expect(result.data['automaticSyncEnabled'], isFalse);
+
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect((remote.addCount, remote.deleteCount, store.localWrites), (0, 0, 0));
+  });
+
+  testWidgets('restore preview matches the GUI confirmation and stays read-only', (tester) async {
+    const account = '2202500001';
+    final result = (await tester.runAsync(() async {
+      expect((await service.upload(account: account, nowMs: 1000)).ok, isTrue);
+      final before = (remote.addCount, remote.deleteCount, store.localWrites);
+      final out = StringBuffer();
+      final args = ['--data-dir', temp.path, 'library-sync', 'restore', '--account', account];
+      final cmd = command();
+      expect(await runCli([...args, '--human'], commands: [cmd], now: now,
+          out: out, err: StringBuffer()), 0);
+      final preview = await cmd.run(context(['restore', '--account', account]));
+      final snapshot = preview.data['snapshot'] as Map<String, Object?>;
+      return (before: before, human: out.toString(), data: preview.data, snapshot: snapshot);
+    }))!;
+    final prefs = LibspSyncPrefsStore(open: kernel.libspSyncStorage);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        currentAccountProvider.overrideWith((ref) => account),
+        libspSyncPrefsProvider.overrideWith((ref) => prefs),
+        libspLocalChangesProvider(account).overrideWith((ref) async => LibspLocalChanges.unknown),
+        libspSyncControllerProvider.overrideWith((ref) => LibspSyncController(
+          service: (_) async => service,
+          prefs: prefs,
+          gate: LibspSyncStorage.gate,
+          account: () => ref.read(currentAccountProvider),
+        )),
+      ],
+      child: const MaterialApp(home: Scaffold(body: LibspSyncCard())),
+    ));
+
+    await tester.tap(find.text('从云端恢复'));
+    await tester.pumpAndSettle();
+    final dialog = tester.widget<AlertDialog>(find.byType(AlertDialog));
+    final title = (dialog.title as Text).data!;
+    final body = (dialog.content as Column).children.whereType<Text>().map((text) => text.data!).toList();
+    expect(result.data['confirmationTitle'], title);
+    expect(result.data['confirmationText'], body.skip(1).join('\n'));
+    expect(result.human, contains(title));
+    for (final line in body) {
+      expect(result.human, contains(line));
+    }
+    expect(result.human, contains(result.snapshot['label'] as String));
+    expect(result.human, contains('留档失败则不会恢复'));
+    final snapshotId = result.snapshot['snapshotId'];
+    expect(result.human, contains('--force --snapshot-id $snapshotId'));
+    expect(result.human, isNot(contains(_FakeRemote.privateWord)));
+
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect((remote.addCount, remote.deleteCount, store.localWrites), result.before);
+  });
+
+  for (final readFails in [false, true]) {
+    testWidgets('GUI and CLI distinguish an absent cloud snapshot from a read failure: $readFails', (tester) async {
+      const account = '2202500001';
+      const empty = '云端还没有可恢复的快照，先点「立即同步」';
+      const failed = '读取云端失败，请稍后重试。';
+      if (readFails) {
+        remote.beforeList = () async => throw StateError(_FakeRemote.privateWord);
+      }
+      final prefs = LibspSyncPrefsStore(open: kernel.libspSyncStorage);
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          currentAccountProvider.overrideWith((ref) => account),
+          libspSyncPrefsProvider.overrideWith((ref) => prefs),
+          libspLocalChangesProvider(account).overrideWith((ref) async => LibspLocalChanges.unknown),
+          libspSyncControllerProvider.overrideWith((ref) => LibspSyncController(
+            service: (_) async => service,
+            prefs: prefs,
+            gate: LibspSyncStorage.gate,
+            account: () => ref.read(currentAccountProvider),
+          )),
+        ],
+        child: const MaterialApp(home: Scaffold(body: LibspSyncCard())),
+      ));
+
+      await tester.tap(find.text('从云端恢复'));
+      await tester.pumpAndSettle();
+      final snack = find.descendant(of: find.byType(SnackBar), matching: find.byType(Text));
+      expect(tester.widget<Text>(snack).data, readFails ? failed : empty);
+      expect(find.textContaining(_FakeRemote.privateWord), findsNothing);
+      expect(find.byType(AlertDialog), findsNothing);
+
+      final result = command().run(context(['restore', '--account', account]));
+      if (readFails) {
+        await expectLater(result, throwsA(isA<CliException>()
+            .having((error) => error.code, 'code', CliErrorCode.network)
+            .having((error) => error.message, 'message', failed)));
+      } else {
+        final preview = await result;
+        expect(preview.data, containsPair('snapshot', null));
+        expect(preview.human, contains('没有可恢复的快照'));
+      }
+      expect((remote.addCount, remote.deleteCount, store.localWrites), (0, 0, 0));
+    });
+  }
 
   test('restore refuses an unseen newer version before uploading a backup', () async {
     const account = '2202500001';
@@ -468,6 +783,12 @@ void main() {
     final preview = await cmd.run(context(['restore', '--account', account]));
     final snapshot = preview.data['snapshot'] as Map<String, Object?>;
     final before = (remote.addCount, remote.deleteCount);
+
+    expect(snapshot['label'], allOf(
+      contains('的快照 · 仅偏好'),
+      contains('另有你自己的 1 条订阅词，不会被改动'),
+    ));
+    expect(jsonEncode(preview.data), isNot(contains(_FakeRemote.privateWord)));
 
     await expectLater(
       cmd.run(context(['restore', '--force', '--account', account])),
@@ -661,7 +982,11 @@ class _FakeRemote implements LibspRemote {
     const LibspRemoteWord(subId: 1, subName: privateWord),
   ];
   bool failAdds = false;
+  bool truncateAdds = false;
+  bool allowOnlyFirstSlot = false;
+  int? _firstSlot;
   bool keepDeletedWords = false;
+  final refuseDelete = <int>{};
   void Function()? onAdd;
   Future<void> Function()? beforeList;
   Future<void> Function()? beforeMutation;
@@ -681,7 +1006,15 @@ class _FakeRemote implements LibspRemote {
     await beforeMutation?.call();
     onAdd?.call();
     if (failAdds) throw StateError(privateWord);
-    words.add(LibspRemoteWord(subId: addCount + 1, subName: name));
+    if (allowOnlyFirstSlot) {
+      final slot = decodeLibspWord(name)!.slot;
+      _firstSlot ??= slot;
+      if (slot != _firstSlot) throw StateError(privateWord);
+    }
+    words.add(LibspRemoteWord(
+      subId: addCount + 1,
+      subName: truncateAdds ? name.substring(0, 8) : name,
+    ));
   }
 
   @override
@@ -689,7 +1022,9 @@ class _FakeRemote implements LibspRemote {
     beforeWrite?.call();
     deleteCount++;
     await beforeMutation?.call();
-    if (!keepDeletedWords) words.removeWhere((word) => word.subId == subId);
+    if (!keepDeletedWords && !refuseDelete.contains(subId)) {
+      words.removeWhere((word) => word.subId == subId);
+    }
   }
 }
 

@@ -4,6 +4,7 @@ import 'package:html/parser.dart' as html_parser;
 import 'package:smarter_jxufe/features/comprehensive_service/data/datasource/ssp_auth_remote_datasource.dart' show SspSessionExpiredException;
 import 'package:smarter_jxufe/features/comprehensive_service/data/datasource/ssp_html_page.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/models/jh_read_record.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/data/ssp_exception.dart';
 
 /// 蛟湖阅读详单远程数据源（SSP 学工平台）。
 ///
@@ -44,11 +45,10 @@ class JhReadRemoteDataSource {
 
   List<JhReadRecord> _parseHtml(String html) {
     final document = html_parser.parse(html);
-    final table = document.querySelector('#listTable');
-    if (table == null) return [];
-
-    final tbody = table.querySelector('tbody');
-    if (tbody == null) return [];
+    final tbody = document.querySelector('table#listTable')?.querySelector('tbody');
+    if (tbody == null) {
+      throw const SspApiException('未能识别蛟湖阅读考核列表，请稍后重试。');
+    }
 
     final rows = tbody.querySelectorAll('tr');
     final List<JhReadRecord> records = [];

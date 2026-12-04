@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import '../domain/campus_wiki_page.dart';
+import '../domain/wiki_block.dart';
+import 'wiki_md_parser.dart';
 
 const kCampusWikiAssetRoot = 'assets/campus_wiki/';
 const kCampusWikiCatalogAsset = '${kCampusWikiAssetRoot}meta/catalog.json';
@@ -25,6 +27,16 @@ class CampusWikiLibrary {
       throw FormatException('无效的百科正文资产路径', asset);
     }
     return _readText('$kCampusWikiAssetRoot$asset');
+  }
+
+  Future<({String? markdown, List<WikiBlock> blocks})> article(
+    CampusWikiPage page,
+  ) async {
+    final raw = await markdown(page);
+    return (
+      markdown: raw,
+      blocks: raw == null ? const <WikiBlock>[] : const WikiMdParser().parse(raw),
+    );
   }
 
   Future<Map<String, String>> bodies(CampusWikiCatalog catalog) async {

@@ -47,6 +47,7 @@ class MaterialsCommand extends CliCommand {
       '       materials edit MATERIAL_ID --record-json JSON [--account ID]\n'
       '       materials attach MATERIAL_ID PATH... [--account ID]\n'
       '       materials detach MATERIAL_ID INDEX [--account ID]\n'
+      '       materials delete-preview MATERIAL_ID [--account ID] [--cached] [--human]\n'
       '       materials delete MATERIAL_ID [--account ID]';
 
   @override
@@ -70,7 +71,8 @@ class MaterialsCommand extends CliCommand {
       null => true,
       'types' || 'add' => args.length == 1,
       'activities' => args.length == 2 || args.length == 3,
-      'attachments' || 'edit' || 'delete' || 'scan' => args.length == 2,
+      'attachments' || 'edit' || 'delete' || 'delete-preview' || 'scan' =>
+        args.length == 2,
       'detach' => args.length == 3,
       'attach' => args.length >= 3,
       'images-to-pdf' => args.length >= 2,
@@ -117,6 +119,7 @@ class MaterialsCommand extends CliCommand {
       }, meta: const {'source': 'catalog'});
     }
     final account = await _savedAccount(ctx);
+    if (action == 'delete-preview') return _previewDeletion(ctx, account, args[1]);
     final store = await ctx.kernel.zcStore(account);
     if (cachedModeFor(ctx.options) == CliCachedMode.writes) {
       return _write(store, action!, args, patch);
@@ -271,6 +274,28 @@ class MaterialsCommand extends CliCommand {
       'pageCount': paths.length,
       'bytes': pdf.length,
     }, meta: const {'source': 'local-files', 'write': true});
+  }
+
+  Future<CliCommandResult> _previewDeletion(CliRunContext ctx, String account, String id) async {
+    try {
+      final plan = await ctx.kernel.previewZcMaterialDeletion(account, id);
+      return CliCommandResult(
+        {
+          'previewOnly': true,
+          'materialId': plan.material.id,
+          'displayName': plan.material.displayName,
+          'attachmentCount': plan.attachmentCount,
+          'cleanupCandidateCount': plan.cleanupCandidateCount,
+          'retainedAttachmentCount': plan.retainedAttachmentCount,
+          'title': plan.title,
+          'message': plan.message,
+        },
+        meta: const {'source': 'local'},
+        human: [plan.title, plan.message].join('\n'),
+      );
+    } on ZcMaterialNotFoundException catch (error) {
+      throw CliException(CliErrorCode.unavailable, error.message);
+    }
   }
 
   Future<CliCommandResult> _write(

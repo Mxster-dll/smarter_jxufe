@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
-import 'package:smarter_jxufe/features/ai/data/ai_chat_controller.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
 import 'package:smarter_jxufe/features/ai/tools/ai_tool.dart';
 import 'package:smarter_jxufe/features/ai/tools/life_tools.dart';
 import 'package:smarter_jxufe/features/ai/tools/plan_tools.dart';
@@ -371,6 +371,7 @@ void main() {
       );
       expect(r.ok, isFalse);
       expect(r.content, contains('教务会话'));
+      expect(r.content, isNot(contains('JSESSIONID')));
     });
   });
 

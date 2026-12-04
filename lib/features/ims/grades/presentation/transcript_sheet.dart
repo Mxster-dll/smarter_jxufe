@@ -7,7 +7,6 @@ import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/ims/grades/data/providers/transcript_providers.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/transcript_report.dart';
-import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 打开「本科生成绩单」申请弹层（成绩页入口）。
 Future<void> showTranscriptSheet(BuildContext context) {
@@ -81,7 +80,7 @@ class _TranscriptSheetState extends ConsumerState<TranscriptSheet> {
       _status = null;
     });
     try {
-      final message = await AppKernel.instance.sendTranscript(
+      final message = await ref.read(transcriptSenderProvider)(
         email: email,
         courseId: courseId,
       );
@@ -142,8 +141,7 @@ class _TranscriptSheetState extends ConsumerState<TranscriptSheet> {
             ),
             const SizedBox(height: 10),
             Text(
-              '教务处出具的电子成绩单（加盖电子签章）会以 PDF 发送到下面这个邮箱；'
-              '收到后可在学信网验证。补考按 60 分计并标注「补考」，重修取最高分并标注「重修」。',
+              kTranscriptDescription,
               style: TextStyle(
                 fontSize: 12.5,
                 height: 1.6,

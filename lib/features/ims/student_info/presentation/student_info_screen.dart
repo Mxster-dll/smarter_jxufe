@@ -85,7 +85,7 @@ class StudentInfoScreen extends ConsumerWidget {
     // 现在：本地（学籍缓存）值 + 数据中心值**按表单列名对位合并**，数据中心那一份走
     // `fp(context).dzjSource` 上色，冲突则出「冲突」胶囊（用户七轮裁定）。
     final account = ref.watch(currentAccountProvider);
-    final localCardNo = account.isNotEmpty ? account : i.userId;
+    final localCardNo = studentProfileCardNumber(info: i, account: account);
 
     // 数据中心两份来源：① 基本信息表单 39 项；② 个人首页/住宿信息那一小撮
     // （姓名/一卡通号/院系/班主任/班主任电话/宿舍评分）。两份都取不到 → 空表，

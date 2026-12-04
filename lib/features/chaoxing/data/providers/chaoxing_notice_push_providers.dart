@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_prefs.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_runtime.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_push.dart';
@@ -29,5 +30,8 @@ final chaoxingNoticePushPrefsStoreProvider =
 /// 用 `ref.invalidate` 重取即可。
 final chaoxingNoticePushStateProvider =
     FutureProvider.autoDispose<ChaoxingNoticePushState>((ref) async {
-      return ref.watch(chaoxingNoticePushRuntimeProvider).readState();
+      final account = ref.watch(currentAccountProvider);
+      if (account.isEmpty) return const ChaoxingNoticePushState();
+      final state = await ref.watch(chaoxingNoticePushRuntimeProvider).readState();
+      return chaoxingNoticePushStateForAccount(state, account);
     });

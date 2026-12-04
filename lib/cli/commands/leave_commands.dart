@@ -5,18 +5,22 @@ import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
 import 'package:smarter_jxufe/cli/cli_pdfium.dart';
 import 'package:smarter_jxufe/cli/commands/leave_draft_cli.dart';
-import 'package:smarter_jxufe/features/leave/data/datasources/leave_remote_datasource.dart';
+import 'package:smarter_jxufe/features/leave/domain/leave_flowchart.dart';
 import 'package:smarter_jxufe/features/leave/domain/leave_models.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// Read applications and manage or submit the local application draft.
 class LeaveCommand extends CliCommand {
   @override
   String get name => 'leave';
   @override
-  String get summary => '查询本人请假、下载签章证明、管理草稿及提交申请';
+  String get summary => '查看请假流程图、查询本人请假、下载签章证明、管理草稿及提交申请';
   @override
   String get usage =>
-      'sjxufe leave <list|detail INSTANCE_ID|approvals INSTANCE_ID>\n'
+      'sjxufe leave list [--page N]\n'
+      'sjxufe leave approvals INSTANCE_ID\n'
+      'sjxufe leave detail INSTANCE_ID [--with-approvals] [--show-sensitive --force]\n'
+      'sjxufe leave flowchart [--cached]\n'
       'sjxufe leave proof INSTANCE_ID --output PATH [--format pdf|png]\n'
       '$leaveSubmitUsage\n'
       '$leaveDraftUsage';
@@ -26,11 +30,12 @@ class LeaveCommand extends CliCommand {
 
   @override
   CliCachedMode cachedModeFor(CliOptions options) {
+    if (options.rest.firstOrNull == 'flowchart') return CliCachedMode.readOnly;
     if (options.rest.firstOrNull == 'submit') return CliCachedMode.writes;
     if (options.rest.firstOrNull != 'draft') return CliCachedMode.unavailable;
     return switch (options.rest.elementAtOrNull(1)) {
       'show' => CliCachedMode.readOnly,
-      'save' || 'clear' || 'upload' => CliCachedMode.writes,
+      'save' || 'clear' || 'upload' || 'detach' => CliCachedMode.writes,
       _ => CliCachedMode.unavailable,
     };
   }
@@ -40,7 +45,26 @@ class LeaveCommand extends CliCommand {
     final args = ctx.options.rest;
     if (args.isEmpty) throw CliUsageException('缺少请假子命令。', hint: usage);
     final subcommand = args.first;
+    final page = ctx.options.has('page') ? ctx.options.intOpt('page') : 1;
+    if ((ctx.options.has('page') && subcommand != 'list') ||
+        page == null || page < 1 || (subcommand == 'list' && args.length != 1)) {
+      throw CliUsageException('--page 仅用于 leave list，页码须为正整数。', hint: usage);
+    }
+    final withApprovals = ctx.options.boolOf('with-approvals');
+    if (ctx.options.has('with-approvals') &&
+        (subcommand != 'detail' || !withApprovals)) {
+      throw CliUsageException('只有 detail 可用 --with-approvals 开关。', hint: usage);
+    }
     if (subcommand == 'draft' || subcommand == 'submit') return runLeaveDraft(ctx);
+    final showSensitive = ctx.options.boolOf('show-sensitive');
+    final forceSensitive = ctx.options.boolOf('force');
+    if ((ctx.options.has('show-sensitive') || ctx.options.has('force')) &&
+        (subcommand != 'detail' || !showSensitive || !forceSensitive)) {
+      throw CliUsageException(
+        '请假详情的个人字段须同时指定 --show-sensitive --force。',
+        hint: usage,
+      );
+    }
     final outputPath = ctx.options.opt('output')?.trim();
     var format = LeaveProofFormat.pdf;
     if (subcommand == 'proof') {
@@ -62,6 +86,12 @@ class LeaveCommand extends CliCommand {
     } else if (ctx.options.has('format')) {
       throw CliUsageException('只有 proof 可用 --format。', hint: usage);
     }
+    if (subcommand == 'flowchart') {
+      if (args.length != 1) {
+        throw CliUsageException('flowchart 不接受位置参数。', hint: usage);
+      }
+      return _flowchart();
+    }
     final account = await ctx.ensureAccount();
     final guid = (await ctx.kernel.platformGuid())?.trim();
     if (guid == null || guid.isEmpty) {
@@ -71,14 +101,19 @@ class LeaveCommand extends CliCommand {
         hint: '先在 App 中完成平台标识配置。',
       );
     }
-    final ds = ctx.kernel.leaveRemoteDataSource;
     switch (subcommand) {
       case 'list':
-        if (args.length != 1) throw CliUsageException('参数数量不正确。', hint: usage);
-        final records = await ds.fetchList(guid: guid, wxUsername: account);
+        ctx.ensureActive();
+        final result = await ctx.kernel.leaveListPage(guid: guid, account: account, page: page);
         return CliCommandResult(
           {
-            'items': records
+            'pagination': {
+              'page': result.page,
+              'pageSize': result.pageSize,
+              'totalCount': result.totalCount,
+              'hasNext': result.hasNext,
+            },
+            'items': result.records
                 .map(
                   (r) => {
                     'instanceId': r.instanceId,
@@ -93,6 +128,11 @@ class LeaveCommand extends CliCommand {
                     'startedByGroup': r.startedByGroup,
                     'startedAt': r.startedAt?.toIso8601String(),
                     'endedAt': r.endedAt?.toIso8601String(),
+                    'display': {
+                      'title': r.displayTitle,
+                      'status': r.displayStatus,
+                      'subtitle': r.displaySubtitle,
+                    },
                   },
                 )
                 .toList(),
@@ -105,12 +145,22 @@ class LeaveCommand extends CliCommand {
           throw CliUsageException('需要提供 instance-id。', hint: usage);
         }
         final id = args[1].trim();
-        if (args[0] == 'detail') {
-          final v = await ds.fetchDetail(
-            guid: guid,
-            wxUsername: account,
-            instanceId: id,
-          );
+        if (subcommand == 'detail') {
+          final bundle = withApprovals
+              ? await ctx.kernel.leaveDetailWithApprovals(
+                  guid: guid,
+                  account: account,
+                  instanceId: id,
+                  requireOwnRecord: showSensitive,
+                )
+              : null;
+          final v = bundle?.info ??
+              await ctx.kernel.leaveDetail(
+                guid: guid,
+                account: account,
+                instanceId: id,
+                requireOwnRecord: showSensitive,
+              );
           return CliCommandResult(
             {
               'detail': {
@@ -127,32 +177,28 @@ class LeaveCommand extends CliCommand {
                 'leaveNanchang': v.leaveNanchang,
                 'classHours': v.classHours,
                 'applyDate': v.applyDate,
-                'sex': v.sex,
+                'hasMaterial': v.hasMaterial,
+                'hasOfficialProof': v.hasOfficialProof,
+                if (showSensitive) 'appliedByUsername': v.appliedByUsername,
+                if (showSensitive) 'buildingDormitory': v.buildingDormitory,
+                if (showSensitive) 'myPhone': v.myPhone,
+                if (showSensitive) 'parentPhone': v.parentPhone,
+                if (showSensitive) 'sex': v.sex,
               },
+              if (bundle != null) 'approvals': _approvalData(bundle.timeline),
             },
             meta: {'source': 'network'},
           );
         }
-        final steps = await ds.fetchApprovals(
+        final timeline = await ctx.kernel.leaveApprovals(
           guid: guid,
-          wxUsername: account,
+          account: account,
           instanceId: id,
         );
         return CliCommandResult(
           {
             'instanceId': id,
-            'items': steps
-                .map(
-                  (s) => {
-                    'actName': s.actName,
-                    'sequenceName': s.sequenceName,
-                    'comment': s.comment,
-                    'assignName': s.assignName,
-                    'assignDept': s.assignDept,
-                    'operTime': s.operTime?.toIso8601String(),
-                  },
-                )
-                .toList(),
+            ..._approvalData(timeline),
           },
           meta: {'source': 'network'},
         );
@@ -163,20 +209,12 @@ class LeaveCommand extends CliCommand {
           throw CliUsageException('输出文件已存在，为保护数据不会覆盖：$outputPath');
         }
         if (format == LeaveProofFormat.png) await configureCliPdfium();
-        final LeaveOfficialProof proof;
-        try {
-          final info = await ds.fetchDetail(
-            guid: guid,
-            wxUsername: account,
-            instanceId: args[1].trim(),
-          );
-          proof = await ctx.kernel.leaveOfficialProof(
-            account: account,
-            info: info,
-          );
-        } on LeaveApiException catch (error) {
-          throw CliException(CliErrorCode.network, error.message);
-        }
+        final info = await ctx.kernel.leaveDetail(
+          guid: guid,
+          account: account,
+          instanceId: args[1].trim(),
+        );
+        final proof = await ctx.kernel.leaveOfficialProof(account: account, info: info);
         final export = await ctx.kernel.buildLeaveProofExport(proof, format);
         try {
           await output.parent.create(recursive: true);
@@ -209,5 +247,56 @@ class LeaveCommand extends CliCommand {
       default:
         throw CliUsageException('未知请假子命令：${args[0]}', hint: usage);
     }
+  }
+
+  Map<String, Object?> _approvalData(LeaveApprovalTimeline timeline) => {
+    'status': timeline.status.name,
+    'emptyText': timeline.emptyText,
+    'items': [
+      for (final step in timeline.records)
+        {
+          'actName': step.actName,
+          'sequenceName': step.sequenceName,
+          'comment': step.comment,
+          'assignName': step.assignName,
+          'assignDept': step.assignDept,
+          'operTime': step.operTime?.toIso8601String(),
+        },
+    ],
+    'trailingNode': switch (timeline.trailingNode) {
+      final node? => {
+        'kind': node.kind.name,
+        'title': node.kind.title,
+        'operation': node.operation,
+      },
+      null => null,
+    },
+  };
+
+  CliCommandResult _flowchart() {
+    const graph = AppKernel.leaveFlowchart;
+    String nodeText(LeaveFlowNode node) =>
+        node.label ?? '${graph.gatewayLabel} [${node.name}]';
+
+    return CliCommandResult(
+      {
+        'title': graph.title,
+        'nodes': [
+          for (final node in graph.nodes)
+            {'id': node.name, 'kind': node.kind.name, 'label': node.label},
+        ],
+        'edges': [
+          for (final edge in graph.edges)
+            {'from': edge.from.name, 'to': edge.to.name, 'label': edge.label},
+        ],
+      },
+      meta: {'source': 'bundled'},
+      human: [
+        graph.title,
+        for (final edge in graph.edges)
+          '${nodeText(edge.from)} → ${nodeText(edge.to)}'
+          '${edge.label == null ? '' : '（${edge.label}）'}',
+      ].join('\n'),
+    );
   }
 }

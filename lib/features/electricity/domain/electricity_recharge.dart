@@ -14,6 +14,29 @@ class ElectricityPayType {
   bool get isCampusCardDebit => key == 'card' && path == '/pay/cardPay';
 }
 
+/// 校方给出的已知渠道，以及当前客户端唯一允许提交的渠道。
+class ElectricityRechargeChannels {
+  ElectricityRechargeChannels._(this.displayed, this.campusCard);
+
+  factory ElectricityRechargeChannels.fromPayTypes(List<ElectricityPayType> types) {
+    final cards = types.where((type) => type.key == 'card').toList();
+    final seen = <String>{};
+    return ElectricityRechargeChannels._(
+      List.unmodifiable([
+        for (final type in types)
+          if ((type.key == 'card' || type.key == 'weixin') && seen.add(type.key))
+            type,
+      ]),
+      cards.length == 1 && cards.single.isCampusCardDebit ? cards.single : null,
+    );
+  }
+
+  final List<ElectricityPayType> displayed;
+  final ElectricityPayType? campusCard;
+
+  bool isAvailable(ElectricityPayType type) => identical(type, campusCard);
+}
+
 /// 小程序 dfcz_new 充值页的金额档。
 const List<double> kElectricityRechargeQuickAmounts = <double>[
   10,
@@ -26,6 +49,23 @@ const List<double> kElectricityRechargeQuickAmounts = <double>[
 
 const double kElectricityRechargeMinAmount = 0.01;
 const double kElectricityRechargeMaxAmount = 500;
+
+/// Quick amounts that satisfy this room's limits, independently of payment channels.
+List<double> electricityValidQuickAmounts(double minAmount) => [
+  for (final amount in kElectricityRechargeQuickAmounts)
+    if (electricityRechargeAmountError(
+          amount.toString(), minAmount: minAmount,
+        ) == null)
+      amount,
+];
+
+/// Prefill the first preset only if valid; otherwise leave the amount empty.
+double? electricityDefaultQuickAmount(double minAmount) {
+  final amount = kElectricityRechargeQuickAmounts.first;
+  return electricityRechargeAmountError(
+    amount.toString(), minAmount: minAmount,
+  ) == null ? amount : null;
+}
 
 /// 规整到分。
 double electricityNormalizeAmount(double value) =>
@@ -40,6 +80,20 @@ class ElectricityRechargeRequest {
 
   final double amount;
   final ElectricityPayType payType;
+}
+
+/// 确认校园卡直接扣款时，GUI 与 CLI 共用的核对内容。
+class ElectricityCampusCardConfirmation {
+  ElectricityCampusCardConfirmation({required this.room, required double amount})
+    : amountText = electricityAmountText(amount);
+
+  final String room;
+  final String amountText;
+
+  String get title => '确认校园卡充值？';
+  String get message => '将从校园卡余额扣除 $amountText 元，\n'
+      '为 $room 充值电费。提交后由校方直接处理，请确认金额无误。';
+  String get confirmLabel => '确认扣款 $amountText 元';
 }
 
 /// 金额校验，`null` 表示通过。
@@ -63,7 +117,7 @@ String electricityAmountText(double amount) {
   final fixed = amount.toStringAsFixed(2);
   return fixed
       .replaceFirst(RegExp(r'\.00$'), '')
-      .replaceFirst(RegExp(r'(\.\d)0$'), r'$1');
+      .replaceFirstMapped(RegExp(r'(\.\d)0$'), (match) => match[1]!);
 }
 
 double? electricityParseAmount(String raw) {

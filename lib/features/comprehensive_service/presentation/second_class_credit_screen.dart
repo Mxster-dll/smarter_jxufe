@@ -206,11 +206,7 @@ class SecondClassCreditScreen extends ConsumerWidget {
     SecondClassOverview overview,
   ) {
     if (overview.milestones.isEmpty) return const SizedBox.shrink();
-    final report = overview.report;
     final progress = overview.progressFraction;
-    final progressLabel = progress == null
-        ? ''
-        : '（${(progress * 100).toStringAsFixed(0)}%）';
     return AppCard(
       shape: appCardShape(context),
       child: Padding(
@@ -281,7 +277,7 @@ class SecondClassCreditScreen extends ConsumerWidget {
               const SizedBox(height: 8),
             ],
             Text(
-              '累计 ${_fmt(report.totalCredit)} / ${_fmt(overview.totalRequired)} 学分$progressLabel',
+              overview.progressText,
               style: TextStyle(
                 fontSize: 11,
                 color: AppColors.textMuted(context),
@@ -407,12 +403,7 @@ class SecondClassCreditScreen extends ConsumerWidget {
                         const SizedBox(height: 3),
                       ],
                       Text(
-                        [
-                          '已获 ${_fmt(row.earned)}',
-                          '应获 ${_fmt(row.required ?? 0)}',
-                          if (row.standard != null && row.standard!.isNotEmpty)
-                            row.standard!,
-                        ].join(' · '),
+                        row.requirementText,
                         style: TextStyle(
                           fontSize: 10.5,
                           color: met
@@ -423,7 +414,7 @@ class SecondClassCreditScreen extends ConsumerWidget {
                     ],
                   )
                 : Text(
-                    '已获 ${_fmt(row.earned)} 学分',
+                    row.requirementText,
                     style: TextStyle(
                       fontSize: 11,
                       color: AppColors.textMuted(context),
@@ -432,7 +423,7 @@ class SecondClassCreditScreen extends ConsumerWidget {
           ),
           if (hasReq) ...[
             const SizedBox(width: 6),
-            _chip(context, met ? '达标' : '未达标', met),
+            _chip(context, row.statusText!, met),
           ],
         ],
       ),
@@ -587,9 +578,7 @@ class SecondClassCreditScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              report.volunteerHours > 0
-                  ? '含志愿服务累计 ${_fmt(report.volunteerHours)} 小时'
-                  : '按获奖年份排序',
+              report.recordsSummaryText!,
               style: TextStyle(
                 fontSize: 11,
                 color: AppColors.textMuted(context),
@@ -604,7 +593,7 @@ class SecondClassCreditScreen extends ConsumerWidget {
   }
 
   Widget _buildRecordTile(BuildContext context, SecondClassRecord record) {
-    final isVolunteerSummary = record.year.isEmpty;
+    final isVolunteerSummary = record.isVolunteerSummary;
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -619,7 +608,7 @@ class SecondClassCreditScreen extends ConsumerWidget {
           SizedBox(
             width: 40,
             child: Text(
-              isVolunteerSummary ? '累计' : record.year,
+              record.yearText,
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
@@ -651,7 +640,7 @@ class SecondClassCreditScreen extends ConsumerWidget {
           ),
           const SizedBox(width: 8),
           Text(
-            '+${_fmt(record.credit)}',
+            record.creditText,
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.bold,
@@ -665,8 +654,5 @@ class SecondClassCreditScreen extends ConsumerWidget {
     );
   }
 
-  static String _fmt(double v) {
-    if (v == v.roundToDouble()) return v.toStringAsFixed(0);
-    return v.toStringAsFixed(1);
-  }
+  static String _fmt(double v) => secondClassNumberText(v);
 }

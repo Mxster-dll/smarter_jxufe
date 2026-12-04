@@ -876,11 +876,26 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
       ),
     );
 
-    if (action == null || action is _GuidActionCancel) return;
-    if (action is _GuidActionClear) {
-      await savePlatformGuid(box, null);
-    } else if (action is _GuidActionSave) {
-      await savePlatformGuid(box, action.guid);
+    if (!mounted || action == null || action is _GuidActionCancel) return;
+    try {
+      final saved = await savePlatformGuid(
+        box,
+        action is _GuidActionSave ? action.guid : null,
+      );
+      if (!mounted) return;
+      if (!saved) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text(platformGuidInvalidText)),
+        );
+        return;
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(friendlyErrorText(e))),
+        );
+      }
+      return;
     }
     ref.invalidate(platformGuidProvider);
     if (mounted) {

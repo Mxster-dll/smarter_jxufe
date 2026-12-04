@@ -20,7 +20,6 @@ import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_sync.d
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_runtime.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_notice_push_providers.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_push.dart';
-import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 
@@ -44,7 +43,7 @@ class _SettingsChaoxingNoticeCardState
     final config = store.config;
     final accent = fp(context).cardAccent;
     final state =
-        ref.watch(chaoxingNoticePushStateProvider).valueOrNull ??
+        ref.watch(chaoxingNoticePushStateProvider).asData?.value ??
         const ChaoxingNoticePushState();
     // 「是不是系统排程的后台任务」由运行期实现回答 —— **卡片自己不判平台**
     // （Android = 系统任务，关掉 App 也能收到；桌面 = 本应用运行期间轮询）。
@@ -153,7 +152,12 @@ class _SettingsChaoxingNoticeCardState
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
             child: Text(
-              _statusText(config, state, background),
+              chaoxingNoticePushStatus(
+                config: config,
+                state: state,
+                now: DateTime.now(),
+                background: background,
+              ).text,
               key: const Key('chaoxingNoticeStatus'),
               style: TextStyle(
                 fontSize: 12,
@@ -182,35 +186,6 @@ class _SettingsChaoxingNoticeCardState
         ],
       ),
     );
-  }
-
-  /// 状态行：开关 / 上次检查 / 冷却，**如实说**（不许把「没检查」写成「没有新消息」）。
-  String _statusText(
-    ChaoxingNoticePushConfig config,
-    ChaoxingNoticePushState state,
-    bool background,
-  ) {
-    if (!config.enabled) return '未开启 —— 打开后会在后台定时检查，不会动学习通上的任何数据。';
-    final challenge = state.challengeUntil;
-    final now = DateTime.now();
-    if (challenge != null && challenge.isAfter(now)) {
-      return '撞上学习通安全验证，已暂停到 ${chaoxingMomentText(challenge)}。';
-    }
-    final blocked = state.sessionBlockedUntil;
-    if (blocked != null && blocked.isAfter(now)) {
-      return '${state.lastResult.isEmpty ? '登录态需要刷新' : state.lastResult}'
-          '（${chaoxingMomentText(blocked)} 之后重试）';
-    }
-    final last = state.lastCheckAt;
-    if (last == null) {
-      return background
-          ? '还没检查过：首次检查会在后台建立会话，之后每 '
-                '${config.safeIntervalMinutes} 分钟一次。'
-          : '还没检查过：本应用运行期间每 ${config.safeIntervalMinutes} 分钟检查一次，'
-                '首次只记账不补推。';
-    }
-    final result = state.lastResult.isEmpty ? '检查完成' : state.lastResult;
-    return '上次检查 ${chaoxingMomentText(last)} · $result';
   }
 
   /// 开关：写偏好 → 立刻重排（关掉时取消排程）→ 开启时顺手跑一次播种。

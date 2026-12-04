@@ -10,7 +10,7 @@ Future<ElectricityRechargeRequest?> showElectricityRechargeSheet(
   required String account,
   required String room,
   required double minAmount,
-  required List<ElectricityPayType> payTypes,
+  required ElectricityRechargeChannels channels,
 }) {
   return showModalBottomSheet<ElectricityRechargeRequest>(
     context: context,
@@ -20,7 +20,7 @@ Future<ElectricityRechargeRequest?> showElectricityRechargeSheet(
       account: account,
       room: room,
       minAmount: minAmount,
-      payTypes: payTypes,
+      channels: channels,
     ),
   );
 }
@@ -31,13 +31,13 @@ class ElectricityRechargeSheet extends StatefulWidget {
     required this.account,
     required this.room,
     required this.minAmount,
-    required this.payTypes,
+    required this.channels,
   });
 
   final String account;
   final String room;
   final double minAmount;
-  final List<ElectricityPayType> payTypes;
+  final ElectricityRechargeChannels channels;
 
   @override
   State<ElectricityRechargeSheet> createState() =>
@@ -46,28 +46,21 @@ class ElectricityRechargeSheet extends StatefulWidget {
 
 class _ElectricityRechargeSheetState extends State<ElectricityRechargeSheet> {
   final TextEditingController _customController = TextEditingController();
-  double? _quickAmount = kElectricityRechargeQuickAmounts.first;
-  ElectricityPayType? _selectedType;
+  double? _quickAmount;
   String? _error;
 
-  List<ElectricityPayType> get _supportedTypes =>
-      widget.payTypes.where((type) => type.key == 'card').toList();
+  @override
+  void initState() {
+    super.initState();
+    _quickAmount = electricityDefaultQuickAmount(widget.minAmount);
+  }
+
+  ElectricityPayType? get _selectedType => widget.channels.campusCard;
 
   double? get _amount {
     final quick = _quickAmount;
     if (quick != null) return quick;
     return double.tryParse(_customController.text.trim());
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    for (final type in _supportedTypes) {
-      if (type.key == 'card') {
-        _selectedType = type;
-        break;
-      }
-    }
   }
 
   @override
@@ -113,6 +106,7 @@ class _ElectricityRechargeSheetState extends State<ElectricityRechargeSheet> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final validQuickAmounts = electricityValidQuickAmounts(widget.minAmount);
     final amount = _amount;
     final canSubmit =
         amount != null &&
@@ -179,6 +173,7 @@ class _ElectricityRechargeSheetState extends State<ElectricityRechargeSheet> {
                 for (final value in kElectricityRechargeQuickAmounts)
                   ButtonSegment(
                     value: value,
+                    enabled: validQuickAmounts.contains(value),
                     label: Text(
                       '${electricityAmountText(value)} 元',
                       key: Key(
@@ -214,7 +209,7 @@ class _ElectricityRechargeSheetState extends State<ElectricityRechargeSheet> {
             const SizedBox(height: 6),
             AppSegmentedControl<String>(
               segments: [
-                for (final type in widget.payTypes)
+                for (final type in widget.channels.displayed)
                   ButtonSegment(
                     value: type.key,
                     icon: Icon(
@@ -223,28 +218,22 @@ class _ElectricityRechargeSheetState extends State<ElectricityRechargeSheet> {
                           : Icons.credit_card_outlined,
                     ),
                     label: Text(
-                      type.key == 'weixin' && !_supported(type)
-                          ? '${type.name}（暂不可用）'
-                          : type.name,
+                      widget.channels.isAvailable(type)
+                          ? type.name
+                          : '${type.name}（暂不可用）',
                       key: Key('electricityPayType-${type.key}'),
                     ),
-                    enabled: _supported(type),
+                    enabled: widget.channels.isAvailable(type),
                   ),
               ],
               selected: {if (_selectedType != null) _selectedType!.key},
-              onSelectionChanged: (selection) => setState(() {
-                _selectedType = widget.payTypes.firstWhere(
-                  (type) => type.key == selection.single,
-                );
-                _error = null;
-              }),
-              axis: widget.payTypes.length > 6 ? Axis.vertical : Axis.horizontal,
+              onSelectionChanged: (_) {}, // 只有校园卡可能可用，已默认选中。
             ),
             const SizedBox(height: 8),
             Text(
-              _selectedType?.key == 'card'
+              _selectedType != null
                   ? '校园卡支付会直接提交扣款；下一步将再次确认，确认后才会发起请求。'
-                  : '微信支付需要微信原生支付 SDK，当前版本暂不能在 App 内发起。',
+                  : '校方当前未提供唯一可用的校园卡充值渠道。',
               style: TextStyle(
                 fontSize: 11.5,
                 height: 1.5,
@@ -288,8 +277,6 @@ class _ElectricityRechargeSheetState extends State<ElectricityRechargeSheet> {
       ),
     );
   }
-
-  bool _supported(ElectricityPayType type) => type.key == 'card';
 
   Widget _label(BuildContext context, String text) => Text(
     text,

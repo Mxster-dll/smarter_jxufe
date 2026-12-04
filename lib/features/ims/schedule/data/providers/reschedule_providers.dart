@@ -22,15 +22,7 @@ class RescheduleTerm {
   String get key => '$year|$semester';
 
   /// 展示文本，如 `2025 · 第一学期`。
-  String get label {
-    final name = switch (semester) {
-      '0' => '第一学期',
-      '1' => '第二学期',
-      '2' => '第二阶段',
-      _ => '第 $semester 学期',
-    };
-    return '$year · $name';
-  }
+  String get label => rescheduleTermLabel(year, semester);
 
   @override
   bool operator ==(Object other) =>

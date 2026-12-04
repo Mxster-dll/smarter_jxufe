@@ -3,23 +3,22 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/ims/data/ims_exception.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/providers/live_class_providers.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/providers/reschedule_providers.dart';
+import 'package:smarter_jxufe/features/ims/schedule/data/providers/schedule_repository_provider.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/live_session.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/period_time.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/reschedule.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_board.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_entry.dart';
 import 'package:smarter_jxufe/features/ims/schedule/presentation/reschedule_marks.dart';
-import 'package:smarter_jxufe/features/ims/student_info/data/providers/student_info_repository_provider.dart';
-import 'package:smarter_jxufe/features/ims/student_info/domain/student_info.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/calendar_effect_providers.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/school_calendar_providers.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/wxcal_providers.dart';
-import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_effect.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/teaching_week.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 import 'package:smarter_jxufe/shared/services/notification_service.dart';
@@ -47,7 +46,6 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
   List<ScheduleEntry>? _entries;
   PeriodTable _table = PeriodTable.builtin;
   TeachingWeek? _teachingWeek;
-  String _serialNo = '';
   int _year = 0;
   String _semester = '0';
 
@@ -120,21 +118,15 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
     });
 
     try {
-      final studentInfoRepo = await ref.read(
-        studentInfoRepositoryProvider.future,
-      );
-      StudentInfo? info;
-      studentInfoRepo.getCachedStudentInfo().fold((_) {}, (i) => info = i);
-      if (info == null) throw ImsApiException('未获取到学籍信息，请先登录教务系统');
-
-      final si = info!;
-      _serialNo = si.serialNo;
+      final account = ref.read(currentAccountProvider);
+      if (account.isEmpty) throw ImsApiException('未登录，请先登录教务系统');
+      final schedule = await ref.read(scheduleApplicationProvider.future);
+      if (!mounted || ref.read(currentAccountProvider) != account) return;
 
       // 学年学期口径与校历一致（校历区间优先，月份兜底）
-      final term = currentSchoolTerm(
-        DateTime.now(),
-        terms: ref.read(offlineSemesterTermsProvider),
-      );
+      final now = DateTime.now();
+      final terms = ref.read(offlineSemesterTermsProvider);
+      final term = currentSchoolTerm(now, terms: terms);
       _year = term.xn;
       _semester = '${term.xq}';
 
@@ -143,7 +135,7 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
       final store = _rescheduleStore;
       if (store != null) {
         await store.ensureLoaded(rescheduleTerm);
-        if (!mounted) return;
+        if (!mounted || ref.read(currentAccountProvider) != account) return;
         setState(() {
           _rescheduleTerm = rescheduleTerm;
           _reschedules = store.recordsOf(rescheduleTerm);
@@ -151,29 +143,22 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
       }
 
       // 教学周：纯离线，立即可得
-      final tw = resolveTeachingWeek(
-        DateTime.now(),
-        terms: ref.read(offlineSemesterTermsProvider),
-      );
+      final tw = resolveTeachingWeek(now, terms: terms, forTerm: term);
 
       // 作息表：先用缓存/内置兜底渲染，再后台刷新
       final periodRepo = ref.read(periodTableRepositoryProvider);
       final cachedTable = await periodRepo.cachedOrBuiltin();
-      if (!mounted) return;
+      if (!mounted || ref.read(currentAccountProvider) != account) return;
       setState(() {
         _teachingWeek = tw;
         _table = cachedTable;
       });
 
-      // 课表：cache-first，离线可用
-      final cacheRepo = await ref.read(scheduleCacheRepositoryProvider.future);
-      final result = await cacheRepo.load(
-        year: '$_year',
-        semester: _semester,
-        studentId: _serialNo,
-        refresh: refresh,
-      );
-      if (!mounted) return;
+      // 与 CLI 共用账号级缓存策略；显式刷新才跳过已有课表。
+      final result = refresh
+          ? await schedule.refresh(term: term)
+          : await schedule.cacheFirst(term: term);
+      if (!mounted || ref.read(currentAccountProvider) != account) return;
       setState(() {
         _entries = result.entries;
         _fromCache = result.fromCache;
@@ -364,6 +349,10 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
   ) {
     final scheme = Theme.of(context).colorScheme;
     final inClass = state is LiveInClass;
+    final preview = liveClassPreview(
+      content, _now, teachingWeekKnown: _teachingWeek != null,
+    );
+    final countdownLabel = preview.countdownLabel;
     final accent = content == null ? scheme.outline : fp(context).cardAccent;
 
     return Container(
@@ -388,7 +377,7 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  content?.title ?? '今日无课',
+                  preview.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -398,7 +387,7 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  content?.body ?? '实况窗已收起，有新课时会自动出现',
+                  preview.body,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -409,10 +398,10 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
               ],
             ),
           ),
-          if (content != null) ...[
+          if (countdownLabel != null) ...[
             const SizedBox(width: 10),
             Text(
-              formatCountdown(content.countdownTo.difference(_now)),
+              countdownLabel,
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -546,9 +535,13 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
 
   Widget _buildTodayCard(BuildContext context) {
     final tw = _teachingWeek;
-    final sessions = tw == null
-        ? const <ScheduledSession>[]
-        : _sessionsOfToday(tw.week);
+    final sessions = tw == null ? null : _sessionsOfToday(tw.week);
+    final empty = liveClassTodayEmpty(
+      sessions: sessions,
+      day: _now,
+      effect: _calendar.effects?.effectOf(_now),
+      beforeTermStart: tw?.isBeforeTerm ?? false,
+    );
     final scheme = Theme.of(context).colorScheme;
 
     return AppCard(
@@ -565,18 +558,17 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
               text: '今日课程',
               accent: fp(context).cardAccent,
               trailing: Text(
-                '${sessions.length} 节',
+                sessions == null ? '未知' : '${sessions.length} 节',
                 style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
               ),
             ),
             const SizedBox(height: 8),
-            if (sessions.isEmpty)
+            if (empty != null)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 18),
                 child: Center(
                   child: Text(
-                    // 没课时给出原因（假期 / 周末 / 尚未开学），用户 2026-10-07 口径。
-                    _noClassReason() ?? '今天没有课',
+                    empty.text,
                     style: TextStyle(
                       fontSize: 13,
                       color: scheme.onSurfaceVariant,
@@ -585,7 +577,7 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
                 ),
               )
             else
-              for (final s in sessions) _sessionTile(context, s),
+              for (final s in sessions!) _sessionTile(context, s),
           ],
         ),
       ),
@@ -605,20 +597,12 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
     );
   }
 
-  /// 今天一节都没有时的原因（假期 / 周末 / 尚未开学），没有特别原因返回 null。
-  String? _noClassReason() {
-    final tw = _teachingWeek;
-    return noClassReasonText(
-      effect: _calendar.effects?.effectOf(_now),
-      isWeekend: _now.weekday >= DateTime.saturday,
-      beforeTermStart: tw?.isBeforeTerm ?? false,
-    );
-  }
-
   Widget _sessionTile(BuildContext context, ScheduledSession s) {
     final scheme = Theme.of(context).colorScheme;
-    final ongoing = s.isInClassAt(_now);
-    final done = !ongoing && !s.startAt.isAfter(_now);
+    final display = s.displayAt(_now);
+    final statusLabel = display.statusLabel;
+    final ongoing = statusLabel != null;
+    final done = s.statusAt(_now) == ScheduledSessionStatus.ended;
     final markBadge = rescheduleBadge(context, s.mark);
 
     return Padding(
@@ -629,7 +613,7 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
           SizedBox(
             width: 46,
             child: Text(
-              formatHhmm(s.startAt),
+              display.startLabel,
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: ongoing ? FontWeight.w700 : FontWeight.w500,
@@ -666,7 +650,7 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
                       const SizedBox(width: 6),
                       markBadge,
                     ],
-                    if (ongoing) ...[
+                    if (statusLabel != null) ...[
                       const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(
@@ -682,7 +666,7 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
-                          '上课中',
+                          statusLabel,
                           style: TextStyle(
                             fontSize: 11,
                             color: fp(context).cardAccent,
@@ -695,11 +679,7 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  s.isCancelled
-                      ? '${s.periodLabel} ${s.clockLabel} · 本次停课'
-                      : '${s.periodLabel} ${s.clockLabel} · ${s.classroom}'
-                            '${s.campus == null ? '' : ' · ${s.campus}'}'
-                            '${(s.teacherOverride ?? '').isEmpty ? '' : ' · ${s.teacherOverride}'}',
+                  display.detailText,
                   style: TextStyle(
                     fontSize: 12,
                     color: scheme.onSurfaceVariant,

@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
+import 'package:smarter_jxufe/features/platform_guid/data/platform_guid_store.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/calendar_prefs.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/calendar_prefs_providers.dart';
@@ -54,6 +56,8 @@ void main() {
     CalendarViewer who = viewer,
     CalendarDisplayPrefs? prefs,
     Future<SchoolCalendar> Function()? calendarLoader,
+    Future<WxArrangementSnapshot> Function()? arrangementsLoader,
+    String? guid,
   }) =>
       ProviderScope(
         overrides: [
@@ -73,8 +77,10 @@ void main() {
               realCal('test/fixtures/_cal_261_xq2.html', 2026, 2),
             ]),
           ),
-          wxArrangementsProvider.overrideWith((ref) async => terms),
-          platformGuidProvider.overrideWith((ref) async => null),
+          wxArrangementsProvider.overrideWith(
+            (ref) async => arrangementsLoader?.call() ?? (terms: terms, isLive: false),
+          ),
+          platformGuidProvider.overrideWith((ref) async => guid),
           calendarViewerProvider.overrideWith((ref) async => who),
           // initial 给定的 store 不读也不写 Hive，测试无需初始化存储。
           calendarPrefsStoreProvider.overrideWith(
@@ -92,6 +98,59 @@ void main() {
     await tester.pumpWidget(widget);
     await tester.pumpAndSettle();
   }
+
+  for (final live in [false, true]) {
+    testWidgets('官方安排只在取得数据后标明实际来源（isLive=$live）', (tester) async {
+      final pending = Completer<WxArrangementSnapshot>();
+      tester.view.physicalSize = const Size(1100, 4200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(app(
+        arrangementsLoader: () => pending.future,
+        guid: '00000000-0000-4000-8000-000000000001',
+      ));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('官方安排'), findsOneWidget);
+      expect(find.text('加载学期安排…'), findsOneWidget);
+      expect(find.text('内置'), findsNothing);
+      expect(find.text('实时'), findsNothing);
+      expect(find.byTooltip('数据源设置'), findsOneWidget);
+
+      pending.complete((terms: terms, isLive: live));
+      await tester.pumpAndSettle();
+      expect(find.text(live ? '实时' : '内置'), findsOneWidget);
+      expect(find.text(live ? '内置' : '实时'), findsNothing);
+    });
+  }
+
+  testWidgets('校历数据源拒绝无效平台 GUID，且保留现有配置', (tester) async {
+    const guid = '00000000-0000-4000-8000-000000000001';
+    final dir = Directory.systemTemp.createTempSync('calendar-guid-test-');
+    addTearDown(() async {
+      await Hive.close();
+      dir.deleteSync(recursive: true);
+    });
+    final box = (await tester.runAsync(() async {
+      Hive.init(dir.path);
+      final box = await openPlatformGuidBox();
+      await writePlatformGuid(box, guid);
+      return box;
+    }))!;
+
+    await pumpTall(tester, app());
+    await tester.tap(find.byTooltip('数据源设置'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'not-a-guid');
+    await tester.runAsync(() async {
+      await tester.tap(find.text('保存'));
+    });
+    await tester.pumpAndSettle();
+
+    expect(find.text('无法识别有效的平台 GUID'), findsOneWidget);
+    expect(find.text('校历数据源'), findsOneWidget);
+    expect(find.text('已保存平台标识，正在刷新校历'), findsNothing);
+    expect(readPlatformGuid(box), guid);
+  });
 
   int count(String text) => find.text(text).evaluate().length;
 

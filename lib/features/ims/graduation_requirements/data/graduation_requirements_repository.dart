@@ -1,10 +1,7 @@
 import 'dart:convert';
 
-import 'package:dartz/dartz.dart';
 import 'package:hive/hive.dart';
 
-import 'package:smarter_jxufe/core/errors/failures.dart';
-import 'package:smarter_jxufe/core/exception/sync_failure.dart';
 import 'package:smarter_jxufe/core/logging/app_log.dart';
 import 'package:smarter_jxufe/features/ims/auth/data/ims_auth_repository.dart';
 import 'package:smarter_jxufe/features/ims/graduation_requirements/data/anti_corruption/graduation_requirements_html_parser.dart';
@@ -29,19 +26,15 @@ class GraduationRequirementsRepository {
        _openCache = openCache;
 
   /// 在线取教务要求表并刷新快照；严格离线时只读上次成功快照。
-  Future<Either<Failure, List<GraduationRequirement>>>
-  getGraduationRequirements({bool cacheOnly = false}) async {
-    if (cacheOnly) return Right(await _readSnapshot());
+  Future<List<GraduationRequirement>> getGraduationRequirements({
+    bool cacheOnly = false,
+  }) async {
+    if (cacheOnly) return _readSnapshot();
     try {
       final jsessionResult = await _imsAuthRepo.getJsessionId();
-      if (jsessionResult.isLeft()) {
-        return Left(
-          jsessionResult.swap().getOrElse(() => UnknownFailure('??')),
-        );
-      }
       final jsessionId = jsessionResult.getOrElse(() => '');
       if (jsessionId == null || jsessionId.isEmpty) {
-        return Left(UnknownFailure('JSESSIONID 为空'));
+        throw const GraduationRequirementsReadException.fetchFailed();
       }
 
       final html = await _remoteDataSource.fetchGraduationRequirementsHtml(
@@ -50,20 +43,24 @@ class GraduationRequirementsRepository {
 
       final requirements = _htmlParser.parseHtml(html);
       await _saveSnapshot(requirements);
-      return Right(requirements);
-    } catch (e) {
-      return Left(SyncFailure('获取毕业学分要求失败: $e'));
+      return requirements;
+    } catch (_) {
+      throw const GraduationRequirementsReadException.fetchFailed();
     }
   }
 
   Future<List<GraduationRequirement>> _readSnapshot() async {
+    final String? raw;
     try {
-      final raw = (await _openCache()).get(_snapshotKey);
-      if (raw == null) return const [];
+      raw = (await _openCache()).get(_snapshotKey);
+    } catch (_) {
+      throw const GraduationRequirementsReadException.cacheUnreadable();
+    }
+    if (raw == null) throw const GraduationRequirementsReadException.cacheMiss();
+    try {
       return (jsonDecode(raw) as List).map(GraduationRequirement.fromJson).toList();
     } catch (_) {
-      appLog('[graduation_credits] 本地要求表快照不可读');
-      return const [];
+      throw const GraduationRequirementsReadException.cacheUnreadable();
     }
   }
 

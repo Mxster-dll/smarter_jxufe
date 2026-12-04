@@ -255,9 +255,7 @@ class _MyMailScreenState extends ConsumerState<MyMailScreen> {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              '邮箱账号 = 学号 @ stu.jxufe.edu.cn，初始密码由学校邮件系统下发；'
-              '若你已自行改过邮箱密码，这里显示的仍是初始密码。\n'
-              '邮箱 Web 入口（mail.jxufe.edu.cn）目前仅校园网可达，本页只做账号信息展示。',
+              myMailGuidanceText,
               style: TextStyle(
                 fontSize: 12.5,
                 height: 1.6,

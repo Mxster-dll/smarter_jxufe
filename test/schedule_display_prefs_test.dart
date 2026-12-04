@@ -6,6 +6,7 @@
 /// 渲染、设置页渲染与确认框文案，以及「视图不得再硬编码 7 天」的源码守卫。
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -15,6 +16,8 @@ import 'package:smarter_jxufe/domain/entities/teacher.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
 import 'package:smarter_jxufe/design/app_theme.dart';
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
+import 'package:smarter_jxufe/features/ims/schedule/data/providers/schedule_display_providers.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/schedule_display_prefs.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_time.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/reschedule.dart';
@@ -24,6 +27,7 @@ import 'package:smarter_jxufe/features/ims/schedule/presentation/schedule_grid_v
 import 'package:smarter_jxufe/features/ims/schedule/presentation/schedule_horizontal_view.dart';
 import 'package:smarter_jxufe/design/settings_section.dart';
 import 'package:smarter_jxufe/features/settings/presentation/settings_screen.dart';
+import 'package:smarter_jxufe/features/settings/presentation/widgets/settings_cards_schedule.dart';
 
 /// 一条课（默认周一第 1-2 节，1-16 周）。
 ScheduleEntry _entry({
@@ -553,7 +557,7 @@ void main() {
       await tester.pumpWidget(app(SettingsSection.schedule));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('这一天没有课'), findsWidgets);
+      expect(find.text('未取得本学期课表，无法统计'), findsNWidgets(2));
 
       /// 开关当前值（按标题定位到所属 `SwitchListTile`）。
       bool switchOf(String label) => tester
@@ -620,13 +624,48 @@ void main() {
       expect(screen.contains('SettingsSection.schedule'), isTrue);
     });
 
-    test('设置页的开关读该学期课表缓存（不联网）+ 新口径文案', () {
+    testWidgets('设置页区分本账号已统计的零门与未取得缓存', (tester) async {
+      const first = '2202500001';
+      const second = '2202500002';
+      final pending = Completer<({int saturday, int sunday})?>();
+      final container = ProviderContainer(overrides: [
+        scheduleDisplayPrefsStoreProvider.overrideWith(
+          (ref) => ScheduleDisplayPrefsStore(initial: const ScheduleDisplayPrefs()),
+        ),
+        scheduleWeekendCountsProvider.overrideWith((ref, account) async {
+          if (account == first) return (saturday: 2, sunday: 0);
+          return pending.future;
+        }),
+      ]);
+      addTearDown(container.dispose);
+      final account = container.read(currentAccountProvider.notifier);
+      account.state = first;
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: Scaffold(body: SettingsScheduleDisplayCard())),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('本学期有 2 门课'), findsOneWidget);
+      expect(find.text('本学期这一天没有课'), findsOneWidget);
+
+      account.state = second;
+      await tester.pumpAndSettle();
+      expect(find.textContaining('本学期有 2 门课'), findsNothing);
+      expect(find.text('本学期这一天没有课'), findsNothing);
+      expect(find.text('正在读取本学期课表…'), findsNWidgets(2));
+
+      pending.complete(null);
+      await tester.pumpAndSettle();
+      expect(find.text('未取得本学期课表，无法统计'), findsNWidgets(2));
+    });
+
+    test('设置页使用内核周末统计，并说明有课的周仍会显示', () {
       final settings = read(
         'lib/features/settings/presentation/settings_screen.dart',
       );
       expect(settings.contains('class SettingsScheduleDisplayCard'), isTrue);
-      expect(settings.contains('scheduleCachedEntriesProvider'), isTrue);
-      expect(settings.contains('scheduleDayCourseCount('), isTrue);
+      expect(settings.contains('scheduleWeekendCountsProvider(account)'), isTrue);
+      expect(settings.contains('scheduleDayCourseCount('), isFalse);
       // ⚠ 2026-10-08 口径修订（用户原话「隐藏生效仅当没课时才生效」）：
       // 有课的列从此永远照常显示 → 原来那个「隐藏后课表里就看不到它们了 /
       // 仍然隐藏」的确认框**必须不存在**（留着就是在警告一件不可能发生的事）。

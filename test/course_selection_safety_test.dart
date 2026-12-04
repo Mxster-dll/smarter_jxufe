@@ -276,7 +276,12 @@ void main() {
       expect(code, contains('backgroundColor: AppColors.errorFill(context)'));
       expect(code, contains('foregroundColor: AppColors.onErrorFill(context)'));
       expect(code.contains('backgroundColor: scheme.error'), isFalse);
-      expect(code, contains('退选码（提交给教务）'));
+      expect(code, contains('SelectionConfirmation.drop('));
+      expect(code, contains('for (final line in confirmation.details) Text(line)'));
+      final confirmation = _code(
+        'lib/features/ims/course_selection/domain/selection_confirmation.dart',
+      );
+      expect(confirmation, contains('退选码（提交给教务）'));
       expect(code, contains('_reportCancelOutcome'));
       // 2026-09-15 二轮：确认弹窗改为「先重读核对（prepareCancel）→ 再提交（cancelChecked）」。
       expect(code, contains('prepareCancel'));
@@ -340,9 +345,10 @@ void main() {
         'lib/features/ims/course_selection/presentation/course_section_sheet.dart',
       );
       expect(code, contains('Checkbox('));
-      expect(code, contains('acknowledged'));
+      expect(code, contains('onPressed: acknowledged'));
       expect(code, contains('submitAndVerify'));
-      expect(code, contains('我已核对'));
+      expect(code, contains('SelectionConfirmation.submit('));
+      expect(code, contains('confirmation.acknowledgement'));
     });
   });
 }

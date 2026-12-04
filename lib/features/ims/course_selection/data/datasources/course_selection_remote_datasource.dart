@@ -33,19 +33,6 @@ const String _gradeMajorComboName = 'STUD_preElcGradeSpecialty';
 const String _gradeMajorBean = 'com.kingosoft.dao.jw.student.DropListBean';
 
 /// 教务「网上选课」的两个入口（`xktype`）。
-enum SelectionChannel {
-  /// 正选（按开课计划）。
-  plan(2, '网上选课'),
-
-  /// 外年级 / 外专业选课。
-  crossGrade(88, '外年级/专业选课');
-
-  const SelectionChannel(this.xktype, this.label);
-
-  final int xktype;
-  final String label;
-}
-
 /// 教务会话失效（547 字节 `凭证已失效` alert 页）—— 仓库层据此续期并重试一次。
 class SelectionSessionExpired extends SessionExpiredException {
   const SelectionSessionExpired([super.message = '选课会话已失效']);
@@ -436,7 +423,7 @@ class CourseSelectionRemoteDataSource {
     required String studentId,
     required String gradeMajor,
   }) => _bytes(
-    '/taglib/DataTable.jsp?tableId=5327042&clientWidth=1200',
+    '/taglib/DataTable.jsp?tableId=${SelectionExtraTable.timetable.id}&clientWidth=1200',
     referer: '$_host/student/wsxk.kcbcx10319.html?menucode=S2020103',
     fields: {
       'initQry': '0',
@@ -471,7 +458,7 @@ class CourseSelectionRemoteDataSource {
     required String studentId,
     required String gradeMajor,
   }) => _bytes(
-    '/taglib/DataTable.jsp?tableId=5929098',
+    '/taglib/DataTable.jsp?tableId=${SelectionExtraTable.expansion.id}',
     referer: '$_host/student/wsxk.sqkr.html?menucode=S2020104',
     fields: {
       'initQry': '0',

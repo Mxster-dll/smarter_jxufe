@@ -18,7 +18,7 @@ class ChaoxingWorkEditor {
     // 失败或门控不代表已编辑的题目被删除，原答案仍留在会话里。
     for (final question in paper.questions) {
       final id = question.id;
-      final initial = chaoxingAnswerPlainText(question.myAnswer);
+      final initial = question.answerPlainText;
       final existing = _fields[id];
       if (existing == null) {
         _fields[id] = TextEditingController(text: initial);
@@ -32,8 +32,9 @@ class ChaoxingWorkEditor {
     }
   }
 
-  int answeredCount(ChaoxingWorkPaper paper) => paper.questions
-      .where((q) => _fields[q.id]!.text.trim().isNotEmpty).length;
+  int answeredCount(ChaoxingWorkPaper paper) => countChaoxingWorkAnswers(
+    paper.questions.map((q) => _fields[q.id]!.text),
+  );
 
   List<ChaoxingWorkAnswer> answers(ChaoxingWorkPaper paper) => [
     for (final question in paper.questions)
@@ -71,13 +72,4 @@ class ChaoxingWorkEditor {
   void dispose() {
     for (final field in _fields.values) { field.dispose(); }
   }
-}
-
-String chaoxingAnswerPlainText(String html) {
-  var text = html.replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n');
-  text = text.replaceAll(RegExp(r'</p>', caseSensitive: false), '\n');
-  text = text.replaceAll(RegExp(r'<[^>]+>'), '');
-  return text.replaceAll('&nbsp;', ' ').replaceAll('&amp;', '&')
-      .replaceAll('&lt;', '<').replaceAll('&gt;', '>')
-      .replaceAll('&quot;', '"').replaceAll('&#39;', "'").trim();
 }

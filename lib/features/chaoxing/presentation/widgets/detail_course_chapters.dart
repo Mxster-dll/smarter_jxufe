@@ -38,8 +38,9 @@ class ChaoxingCourseChapters extends ConsumerWidget {
 
   Widget _chapterView(BuildContext context, ChaoxingCourseProgress data, WidgetRef ref) {
     final p = fluent(context);
-    if (!data.hasData) {
-      return chaoxingDetailPlain(context, '学习通这一页没有给出可解析的章节（可能是空的目录）。');
+    final progressLabel = data.progressLabel;
+    if (progressLabel == null) {
+      return chaoxingDetailPlain(context, data.coverageNotice);
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -81,8 +82,7 @@ class ChaoxingCourseChapters extends ConsumerWidget {
                     Text('任务点进度', style: FluentType.bodyStrong.copyWith(color: p.textPrimary)),
                     const SizedBox(height: FluentSpacing.xs),
                     Text(
-                      '已完成 ${data.donePoints} / ${data.totalPoints}'
-                      '${data.pendingSections.isEmpty ? ' · 都做完了' : ' · ${data.pendingSections.length} 节有未完成任务点'}',
+                      progressLabel,
                       style: FluentType.caption.copyWith(color: p.textTertiary),
                     ),
                   ],
@@ -113,8 +113,7 @@ class ChaoxingCourseChapters extends ConsumerWidget {
         ),
         const SizedBox(height: FluentSpacing.sm),
         Text(
-          '学习通一次只返回一章，下面显示本次读取到的章节；'
-          '「待完成任务点」与作业能否打开直接相关 —— 任务点没做完，学习通会拦住对应作业。',
+          data.coverageNotice,
           style: FluentType.caption.copyWith(height: 1.45, color: p.textTertiary),
         ),
       ],

@@ -1027,7 +1027,6 @@ void main() {
       expect(paper.formFields['workRelationId'], '56891569');
       expect(paper.formFields['enc_work'], 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb');
       expect(paper.formFields['answertype111'], '4');
-      expect(paper.canBuildSubmission, isTrue);
       // 只记页面原样的 action（两个写端点的字面量只许出现在 domain 的构建函数里）
       expect(paper.answerUrlSubmit, contains('addStudentWorkNewWeb'));
       expect(paper.answerUrlSubmit, contains('token='));
@@ -1035,7 +1034,7 @@ void main() {
       final noForm = parseChaoxingWorkPaper(
         '<div class="TiMu" data="1"><h3 class="mark_name"><p>题</p></h3></div>',
       );
-      expect(noForm.canBuildSubmission, isFalse);
+      expect(noForm.formFields, isEmpty);
     });
 
     test('按 courseId 查课程名：查不到给空串（详情里不回显裸 id）', () {
@@ -1117,6 +1116,27 @@ void main() {
         isTrue,
         reason: '确实跟到了带会话 token 的那一跳',
       );
+    });
+
+    test('同一课程的两个教学班独立读取作业，不复用对方的入口', () async {
+      const other = ChaoxingCourse(courseId: '100000001', classId: '200000009',
+        cpi: '900000001', name: '示例另一教学班');
+      final middle = fixture('chaoxing_course_middle.html');
+      final adapter = _RouteAdapter([
+        _Route((url) => url.contains('stucoursemiddle') && url.contains('clazzid=200000009'),
+          body: middle.replaceAll('200000001', '200000009')),
+        _Route((url) => url.contains('stucoursemiddle') && url.contains('clazzid=200000001'),
+          body: middle),
+        _Route((url) => url.contains('work/getAllWork') && url.contains('classId=200000009'),
+          body: fixture('chaoxing_work_empty.html')),
+        _Route((url) => url.contains('work/getAllWork') && url.contains('classId=200000001'),
+          body: fixture('chaoxing_work_list.html')),
+      ]);
+      final source = ChaoxingMoocRemoteDataSource(client(adapter));
+      final login = session();
+      expect(await source.worksOf(login, course), hasLength(3));
+      expect(await source.worksOf(login, other), isEmpty);
+      expect(await source.worksOf(login, course), hasLength(3));
     });
 
     test('默认不跟跳转（换证链要自己逐跳判定）', () async {
@@ -2293,7 +2313,9 @@ void main() {
 
         // 两档的作业数都是「沿用上次」，界面必须靠这句话区分，不能只看条数。
         expect(
-          chaoxingCourseScanNote(const ChaoxingSnapshot(), key),
+          chaoxingCourseScanNote(pending.copyWith(
+            fetchedAt: DateTime(2026, 10, 1), pendingCourseKeys: const [],
+          ), key),
           isEmpty,
           reason: '正常扫过（哪怕真的没作业）不挂任何备注',
         );
@@ -2335,8 +2357,33 @@ class _FakeRepository implements ChaoxingRepository {
       throw UnimplementedError();
 
   @override
+  Future<ChaoxingNotice> learningSpaceNotice(String id) =>
+      throw UnimplementedError();
+
+  @override
   Future<List<ChaoxingCourse>> learningSpaceCourses() =>
       throw UnimplementedError();
+
+  @override
+  Future<ChaoxingCourse> learningSpaceCourse(String key) =>
+      throw UnimplementedError();
+
+  @override
+  Future<({ChaoxingCourse course, List<ChaoxingSign> signs})>
+  learningSpaceCourseSigns(String key) => throw UnimplementedError();
+
+  @override
+  Future<ChaoxingSign> learningSpaceSign(String courseKey, String signKey) =>
+      throw UnimplementedError();
+
+  @override
+  Future<({ChaoxingCourse course, List<ChaoxingWork> works})>
+  learningSpaceCourseWorks(String key) => throw UnimplementedError();
+
+  @override
+  Future<({ChaoxingCourse course, ChaoxingWork work})> learningSpaceWork(
+    String courseKey, String workKey,
+  ) => throw UnimplementedError();
 
   /// `cached()` 返回的「磁盘缓存」。
   final ChaoxingSnapshot? cachedSnapshot;

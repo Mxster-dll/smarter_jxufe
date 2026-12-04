@@ -200,15 +200,6 @@ class CompetitionAwardChip extends StatelessWidget {
   }
 }
 
-/// 分值文案：整数不带小数（`3` → `3 分`、`1.5` → `1.5 分`、`0.1` → `0.1 分`）。
-String competitionScoreText(double score) {
-  final rounded = score.roundToDouble();
-  if (score == rounded) return '${rounded.toInt()} 分';
-  var text = score.toStringAsFixed(2);
-  if (text.endsWith('0')) text = text.substring(0, text.length - 1);
-  return '$text 分';
-}
-
 /// 申请条目右侧的**加分**胶囊。
 ///
 /// 用户 2026-09-18 原话：「我希望学科竞赛申请页面，要在每个申请条目右侧显示此项加分」。
@@ -248,18 +239,16 @@ class CompetitionApplyAwardChip extends StatelessWidget {
         tooltip: '正在读取这一项的加分',
       );
     }
-    final score = award.score;
-    if (!award.hasData || score == null) return const SizedBox.shrink();
+    final label = award.scoreLabel;
+    if (label == null) return const SizedBox.shrink();
     final scored = award.scored;
     return _AwardPill(
       color: scored ? AppColors.success(context) : fp(context).competition,
-      text: scored
-          ? competitionScoreText(score)
-          : '预计 ${competitionScoreText(score)}',
+      text: label,
       onTap: onTap,
       tooltip: scored
-          ? '这一项已评定 ${competitionScoreText(score)}（点击查看该赛别分值标准）'
-          : '按该赛别标准，这一项预计 ${competitionScoreText(score)}（点击查看分值标准）',
+          ? '这一项已评定 $label（点击查看该赛别分值标准）'
+          : '按该赛别标准，这一项$label（点击查看分值标准）',
     );
   }
 }
@@ -342,13 +331,11 @@ class _CompetitionApplyAwardSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final score = award.score;
+    final display = award.detailDisplay;
     final accent = award.scored
         ? AppColors.success(context)
         : fp(context).competition;
     final tiers = award.tiers;
-    final marked = competitionAwardKey(award.displayAward.award);
-    final personal = award.personalScore;
     return SafeArea(
       key: const Key('competitionAwardSheet'),
       top: false,
@@ -377,7 +364,7 @@ class _CompetitionApplyAwardSheet extends StatelessWidget {
             Row(
               children: [
                 Text(
-                  score == null ? '—' : competitionScoreText(score),
+                  display.score,
                   key: const Key('competitionAwardSheetScore'),
                   style: TextStyle(
                     fontSize: 26,
@@ -388,10 +375,7 @@ class _CompetitionApplyAwardSheet extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    award.displayAward.isEmpty
-                        ? (award.scored ? '已评定' : '未评定')
-                        : '${award.displayAward.label}'
-                              '${award.scored ? '' : ' · 未评定'}',
+                    display.status,
                     style: TextStyle(
                       fontSize: 12.5,
                       color: scheme.onSurfaceVariant,
@@ -403,21 +387,17 @@ class _CompetitionApplyAwardSheet extends StatelessWidget {
             const SizedBox(height: 14),
             _AwardSheetLine(
               label: '你申报的奖项',
-              value: award.submitted.isEmpty ? '—' : award.submitted.label,
+              value: display.submitted,
               valueKey: const Key('competitionAwardSheetSubmitted'),
             ),
             _AwardSheetLine(
               label: '最终获得奖项',
-              value: award.granted.isEmpty ? '待评定' : award.granted.label,
+              value: display.granted,
               valueKey: const Key('competitionAwardSheetGranted'),
             ),
             _AwardSheetLine(
               label: '个人得分',
-              value: personal == null
-                  ? '—'
-                  : award.scored
-                  ? competitionScoreText(personal)
-                  : '${competitionScoreText(personal)}（待评定）',
+              value: display.personalScore,
               valueKey: const Key('competitionAwardSheetPersonal'),
             ),
             if (tiers.isNotEmpty) ...[
@@ -444,10 +424,10 @@ class _CompetitionApplyAwardSheet extends StatelessWidget {
                           tier.label,
                           style: TextStyle(
                             fontSize: 12.5,
-                            fontWeight: tier.label == marked
+                            fontWeight: award.highlightsTier(tier)
                                 ? FontWeight.w700
                                 : FontWeight.w400,
-                            color: tier.label == marked
+                            color: award.highlightsTier(tier)
                                 ? accent
                                 : scheme.onSurface,
                           ),
@@ -457,10 +437,10 @@ class _CompetitionApplyAwardSheet extends StatelessWidget {
                         competitionScoreText(tier.score),
                         style: TextStyle(
                           fontSize: 12.5,
-                          fontWeight: tier.label == marked
+                          fontWeight: award.highlightsTier(tier)
                               ? FontWeight.w700
                               : FontWeight.w500,
-                          color: tier.label == marked
+                          color: award.highlightsTier(tier)
                               ? accent
                               : scheme.onSurfaceVariant,
                         ),
@@ -471,7 +451,7 @@ class _CompetitionApplyAwardSheet extends StatelessWidget {
             ],
             const SizedBox(height: 12),
             Text(
-              '分值取自官网「最终获得奖项」下拉（该赛别标准）；评定后以「个人得分」为准。',
+              display.explanation,
               style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
             ),
           ],

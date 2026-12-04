@@ -23,8 +23,8 @@ final offlineCalendarDayEffectIndexProvider = Provider<CalendarDayEffectIndex>(
 /// ⚠ 刻意**不传** `CalendarMarkOptions`：课表只看「假」与「班」，这两类不受
 /// 人群过滤与军训开关影响（见 `calendar_day_mark.dart`）；学籍上下文留在校历页。
 final calendarDayEffectIndexProvider = Provider<CalendarDayEffectIndex>((ref) {
-  final live = ref.watch(wxArrangementsProvider).valueOrNull;
-  return live == null || live.isEmpty
+  final terms = ref.watch(wxArrangementsProvider).valueOrNull?.terms;
+  return terms == null || terms.isEmpty
       ? ref.watch(offlineCalendarDayEffectIndexProvider)
-      : CalendarDayEffectIndex.build(terms: live);
+      : CalendarDayEffectIndex.build(terms: terms);
 });

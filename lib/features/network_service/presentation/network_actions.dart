@@ -99,19 +99,14 @@ Future<NetworkActionResult?> runNetworkAction(
   }
 }
 
-/// 直接取数据源（写操作闭包内用）。
-NetworkServiceRemoteDataSource networkSourceOf(WidgetRef ref) =>
-    ref.read(networkServiceDataSourceProvider);
-
 Future<void> confirmNetworkDisconnect(
   BuildContext context, WidgetRef ref, NetworkOnlineSession session,
 ) => _confirmDeviceTarget(
   context, ref,
   action: NetworkDeviceAction.disconnect,
   keyFor: (account, guid) => NetworkServiceRemoteDataSource.sessionKey(account, guid, session),
-  title: '强制下线', confirmText: '强制下线', success: '已强制下线',
-  message: '确定要断开 ${session.ip}（${session.terminalLabel}）的在线连接吗？\n'
-      '该设备会立刻掉线，需要重新认证才能上网。',
+  success: '已强制下线',
+  question: '确定要断开 ${session.ip}（${session.terminalLabel}）的在线连接吗？',
 );
 
 Future<void> confirmNetworkUnbind(
@@ -120,23 +115,21 @@ Future<void> confirmNetworkUnbind(
   context, ref,
   action: NetworkDeviceAction.unbind,
   keyFor: (account, guid) => NetworkServiceRemoteDataSource.deviceKey(account, guid, device),
-  title: '解绑设备', confirmText: '解绑', success: '已解绑该设备',
-  message: '确定解绑 ${networkFormatMac(device.mac)} 吗？\n解绑后该设备需要重新认证才能上网。',
+  success: '已解绑该设备',
+  question: '确定解绑 ${networkFormatMac(device.mac)} 吗？',
 );
 
 Future<void> _confirmDeviceTarget(
   BuildContext context, WidgetRef ref, {
   required NetworkDeviceAction action,
   required String? Function(String account, String guid) keyFor,
-  required String title,
-  required String confirmText,
   required String success,
-  required String message,
+  required String question,
 }) async {
   final account = ref.read(currentAccountProvider);
   bool stillCurrent() => context.mounted && ref.read(currentAccountProvider) == account;
-  final ok = await networkConfirm(context, title: title, message: message,
-      confirmText: confirmText, danger: true);
+  final ok = await networkConfirm(context, title: action.title,
+      message: '$question\n${action.effect}', confirmText: action.confirmText, danger: true);
   if (!ok || !context.mounted || ref.read(currentAccountProvider) != account) return;
   final dio = ref.read(wxcourseDioProvider);
   void requireCurrent() {

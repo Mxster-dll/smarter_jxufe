@@ -42,8 +42,8 @@ String readCreditNum(double value) {
 
 /// 一条「要求 → 进度」的进度条，带实际与平台两档数值。
 ///
-/// [remote] 为 null 表示平台侧没有可比的数值（只有达标状态），此时界面只画
-/// 实际那一条，平台信息走 [ReadCreditPartProgress.remoteStatusText]。
+/// [remote] 为 null 表示平台侧没有可比的计数。若平台已认定所在部分完成，
+/// 整个部分的各计量项仍按满进度展示，但不会回填原始计数。
 class ReadCreditProgressBar {
   /// 计量名（如「已读册数」）。
   final String label;
@@ -94,6 +94,13 @@ class ReadCreditProgressBar {
 
   String? get remoteText =>
       remote == null ? null : '${readCreditNum(remote!)} / $targetText';
+
+  /// 平台已认定完成时为 1.0；否则保留平台原始计数对应的比例。
+  double? effectiveRemoteRatio({required bool? remoteMet}) =>
+      remoteMet == true ? 1.0 : remoteRatio;
+
+  String? effectiveRemoteText({required bool? remoteMet}) =>
+      remoteMet == true ? '已完成' : remoteText;
 }
 
 /// 某一部分的进度（要求 + 若干进度条 + 两档达标状态）。
@@ -132,6 +139,13 @@ class ReadCreditPartProgress {
   });
 
   bool get hasActual => actualMet != null;
+
+  /// 平台判定标签，不包含平台原文或更新时间。
+  String get remoteOutcomeLabel => switch (remoteMet) {
+    true => '通过',
+    false => '未通过',
+    null => '未提供',
+  };
 }
 
 /// 四部分（+ 蛟湖文化活动）进度汇总。
@@ -147,8 +161,11 @@ class ReadCreditProgressBundle {
   /// 四部分里「已完成」的个数（圆环亮起口径，见 [readCreditPartCompleted]）。
   final int completedCount;
 
-  /// 服务端给的学分状态（`true` = 已获得学分）。
+  /// 服务端确认已获得学分；总状态未取得时兼容回落为 false。
   final bool creditGranted;
+
+  /// 是否取得平台总学分状态，独立于各部分进度。
+  final bool creditStatusKnown;
 
   /// 学分状态原文（`获得学分` / `未获得学分`）。
   final String creditText;
@@ -158,11 +175,19 @@ class ReadCreditProgressBundle {
     this.actualMetCount = 0,
     this.remoteMetCount = 0,
     this.completedCount = 0,
-    this.creditGranted = false,
+    bool? creditGranted,
     this.creditText = '',
-  });
+  }) : creditGranted = creditGranted ?? false,
+       creditStatusKnown = creditGranted != null || creditText != '';
 
   int get partCount => parts.length;
+
+  /// 总览用的学分标签：未取得总状态不等于未获得学分。
+  String get creditStatusLabel {
+    if (creditText.isNotEmpty) return creditText;
+    if (!creditStatusKnown) return '学分状态未取得';
+    return creditGranted ? '获得学分' : '未获得学分';
+  }
 
   /// 四个学分类部分（不含「蛟湖文化活动」）。
   List<ReadCreditPartProgress> get creditParts =>
@@ -193,7 +218,7 @@ typedef ReadCreditEduProgress = ({int passed, int total});
 ///
 /// - [score] 平台学分查询结果（可为 null = 拉取失败，只出实际口径）。
 /// - [details] 已取到的明细表（缺项即视为「未取到」，对应进度条不给实际值）。
-/// - [libraryEdu] 入馆教育五章闯关实时进度（App 侧）；null = 会话不可用。
+/// - [libraryEdu] 入馆教育闯关实时进度；null = 无足够的只读数据确认通过数。
 /// - [borrowCounts] 学生个人数据中心的借阅册数（键 `本周/本月/本年`）。
 /// - [cxstar] 畅想之星平台个人阅读计数（经典阅读的实际口径）；null = 未取到。
 ReadCreditProgressBundle buildReadCreditProgress({
@@ -225,7 +250,9 @@ ReadCreditProgressBundle buildReadCreditProgress({
     actualMetCount: actualMet,
     remoteMetCount: remoteMet,
     completedCount: completed,
-    creditGranted: score?.creditGranted ?? false,
+    creditGranted: score != null && score.creditText.isNotEmpty
+        ? score.creditGranted
+        : null,
     creditText: score?.creditText ?? '',
   );
 }
@@ -429,7 +456,7 @@ ReadCreditPartProgress _libraryEduPart(
               actual: passed.toDouble(),
               target: total.toDouble(),
               unit: '章',
-              actualNote: '入馆教育闯关实时状态（App 直连）',
+              actualNote: '入馆教育章节解锁状态与本次成绩',
             ),
           ]
         : const [],
@@ -438,8 +465,8 @@ ReadCreditPartProgress _libraryEduPart(
     remoteStatusText: _remoteStatus(item),
     lines: lines,
     actualSourceNote: total > 0
-        ? '实际值 = App 内五章闯关的实时结果（无需等平台汇总）'
-        : '入馆教育实时进度暂不可用（会话或网络问题），未按未通过计',
+        ? '实际值取自入馆教育章节解锁状态与本次成绩（不打开考试）'
+        : '只读数据不足以确认入馆教育通过数，未按未通过计',
   );
 }
 

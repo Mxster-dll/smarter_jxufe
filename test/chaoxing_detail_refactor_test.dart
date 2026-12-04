@@ -32,8 +32,11 @@ const _course = ChaoxingCourse(courseId: 'course-a', classId: 'class-a',
   cpi: 'student-a', name: '示例课程');
 ChaoxingWorkPaper _paper(String answer, {int questionCount = 1}) => ChaoxingWorkPaper(
   gate: const ChaoxingWorkGate(open: true),
+  pageUrl: 'https://example.invalid/sample-work-paper',
   formFields: {
+    'courseId': 'course-a', 'classId': 'class-a',
     'workRelationId': 'work-a', 'enc_work': '<REDACTED>',
+    'totalQuestionNum': '$questionCount',
     for (var i = 0; i < questionCount; i++) 'answertypequestion-$i': '4',
   },
   questions: [for (var i = 0; i < questionCount; i++) ChaoxingWorkQuestion(
@@ -55,6 +58,8 @@ class _DelayedSnapshotController extends ChaoxingController {
 }
 
 class _UnusedStore implements ChaoxingStore {
+  @override
+  bool get hasSnapshot => false;
   @override
   Future<ChaoxingSnapshot?> load() async => null;
   @override
@@ -153,6 +158,17 @@ void main() {
   });
 
   group('作业编辑会话', () {
+    test('仅有排版的回填在编辑器与初始统计中都不算已答', () {
+      final editor = ChaoxingWorkEditor();
+      addTearDown(editor.dispose);
+      final paper = _paper('<p>&nbsp;<br></p>');
+      editor.reconcile(paper);
+      expect(editor.field('question-0').text, isEmpty);
+      expect(editor.answeredCount(paper), paper.answeredCount);
+      expect(paper.answeredCount, 0);
+      expect(editor.answers(paper).single.text, '<p>&nbsp;<br></p>');
+    });
+
     test('未编辑富文本原样保留，编辑后屏幕与提交答案来自同一控制器', () {
       final editor = ChaoxingWorkEditor();
       addTearDown(editor.dispose);
@@ -444,6 +460,7 @@ void main() {
   testWidgets('320窄屏和大字号可读取详情，两个提交动作可达', (tester) async {
     _size(tester, width: 320);
     await tester.pumpWidget(ProviderScope(overrides: [
+      chaoxingControllerProvider.overrideWith(_SnapshotController.new),
       chaoxingWorkPaperProvider.overrideWith((ref, key) async => _paper('原答案')),
       chaoxingWorkSubmitProvider.overrideWith(_Submit.new),
     ], child: MaterialApp(builder: (context, child) => MediaQuery(

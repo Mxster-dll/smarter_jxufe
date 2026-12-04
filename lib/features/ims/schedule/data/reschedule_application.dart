@@ -41,7 +41,8 @@ class RescheduleApplication {
   Future<List<Reschedule>> list({
     required String year,
     required String semester,
-  }) => _repository.load(year: year, semester: semester);
+    bool previewOnly = false,
+  }) => _repository.load(year: year, semester: semester, previewOnly: previewOnly);
 
   Future<void> clear({required String year, required String semester}) =>
       _repository.save(year: year, semester: semester, records: const []);

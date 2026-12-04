@@ -16,6 +16,7 @@ import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_controller.dart';
 import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_prefs.dart';
+import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_service.dart';
 import 'package:smarter_jxufe/features/library_sync/data/providers/libsp_providers.dart';
 
 export 'package:smarter_jxufe/features/library_sync/data/libsp_sync_storage.dart'
@@ -156,26 +157,33 @@ class LibspSyncCard extends ConsumerWidget {
     BuildContext context,
     LibspSyncController controller,
   ) async {
-    final summary = await controller.preview();
+    final LibspCloudSummary? summary;
+    try {
+      summary = await controller.preview();
+    } catch (_) {
+      if (context.mounted) _snack(context, kLibspRestorePreviewFailed);
+      return;
+    }
     if (!context.mounted) return;
-    if (summary == null) {
-      _snack(context, '云端还没有可恢复的快照，先点「立即同步」');
+    final snapshot = summary;
+    if (snapshot == null) {
+      _snack(context, '$kLibspNoRestorableSnapshot，先点「立即同步」');
       return;
     }
     final go = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         icon: const Icon(Icons.cloud_download_outlined),
-        title: const Text('从云端恢复？'),
+        title: const Text(kLibspSyncRestoreTitle),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(summary.label),
+            Text(snapshot.label),
             const SizedBox(height: 12),
-            const Text('恢复会覆盖本机的分数估计与这几项偏好。'),
+            const Text(kLibspSyncRestoreScope),
             const SizedBox(height: 8),
-            const Text('恢复前会先把本机现状存到云端一份，万一恢复错了还能找回来。'),
+            const Text(kLibspSyncRestoreBackup),
           ],
         ),
         actions: [
@@ -191,7 +199,7 @@ class LibspSyncCard extends ConsumerWidget {
       ),
     );
     if (go != true || !context.mounted) return;
-    final ok = await controller.restoreFromCloud(expectedSnapshotId: summary.snapshotId);
+    final ok = await controller.restoreFromCloud(expectedSnapshotId: snapshot.snapshotId);
     if (!context.mounted) return;
     _snack(context, ok ? '已从云端恢复' : (controller.message ?? '恢复失败'));
   }
@@ -204,11 +212,8 @@ class LibspSyncCard extends ConsumerWidget {
       context: context,
       builder: (context) => AlertDialog(
         icon: const Icon(Icons.delete_outline),
-        title: const Text('清除云端的同步数据？'),
-        content: const Text(
-          '会把 App 写在图书馆「我的订阅」里的全部同步词删掉，并当场对账确认删干净。\n'
-          '你自己原来的订阅词不受影响；本机数据也不受影响。',
-        ),
+        title: const Text(kLibspSyncClearTitle),
+        content: const Text(kLibspSyncClearExplanation),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),

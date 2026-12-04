@@ -9,6 +9,7 @@ import 'package:smarter_jxufe/features/electricity/data/datasources/electricity_
 import 'package:smarter_jxufe/features/electricity/data/models/electricity_models.dart';
 import 'package:smarter_jxufe/features/electricity/domain/electricity_recharge.dart';
 import 'package:smarter_jxufe/features/electricity/presentation/electricity_recharge_sheet.dart';
+import 'package:smarter_jxufe/features/electricity/presentation/widgets/electricity_widgets.dart';
 
 class _FakeAdapter implements HttpClientAdapter {
   _FakeAdapter(this.responses);
@@ -42,6 +43,12 @@ class _FakeAdapter implements HttpClientAdapter {
 
 void main() {
   group('电费充值金额', () {
+    test('显示整数或实际的小数位，不显示占位符', () {
+      expect(electricityAmountText(18), '18');
+      expect(electricityAmountText(18.50), '18.5');
+      expect(electricityAmountText(18.05), '18.05');
+    });
+
     test('接受有效金额并按分规整', () {
       expect(electricityRechargeAmountError('10'), isNull);
       expect(electricityRechargeAmountError('0.01'), isNull);
@@ -195,6 +202,25 @@ void main() {
     });
   });
 
+  testWidgets('充值明细显示备注或缺省标题，以及分钟级支付时间', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: Builder(builder: (context) => Column(children: [
+        elBuildRecordRow(context, const ChargingRecord(
+          amountYuan: 18.5, payTypeName: '校园卡', remark: '示例充值',
+        )),
+        elBuildRecordRow(context, ChargingRecord(
+          amountYuan: 20, payTypeName: '', remark: '',
+          paidAt: DateTime(2026, 11, 3, 8, 4, 59),
+        )),
+      ]))),
+    ));
+
+    expect(find.text('示例充值'), findsOneWidget);
+    expect(find.text('校园卡'), findsOneWidget);
+    expect(find.text('电费充值'), findsOneWidget);
+    expect(find.text('2026-11-03 08:04'), findsOneWidget);
+  });
+
   testWidgets('充值面板默认校园卡，微信在没有原生能力时不可选', (tester) async {
     const card = ElectricityPayType(
       key: 'card',
@@ -207,13 +233,13 @@ void main() {
       name: '微信支付',
     );
     await tester.pumpWidget(
-      const MaterialApp(
+      MaterialApp(
         home: Scaffold(
           body: ElectricityRechargeSheet(
             account: 'SYNTHETIC_ACCOUNT',
             room: '示例校区 · 示例楼 · 101',
             minAmount: 0.01,
-            payTypes: [weixin, card],
+            channels: ElectricityRechargeChannels.fromPayTypes([weixin, card]),
           ),
         ),
       ),
@@ -231,5 +257,63 @@ void main() {
       find.byKey(const Key('electricityRechargeContinue')),
       findsOneWidget,
     );
+  });
+
+  testWidgets('房间最低金额禁用较低档位且不擅自提高默认金额', (tester) async {
+    const card = ElectricityPayType(
+      key: 'card', path: '/pay/cardPay', name: '校园卡支付',
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: ElectricityRechargeSheet(
+        account: 'SYNTHETIC_ACCOUNT',
+        room: '校方绑定房间 #987',
+        minAmount: 15,
+        channels: ElectricityRechargeChannels.fromPayTypes([card]),
+      )),
+    ));
+    final amounts = tester.widget<AppSegmentedControl<double>>(
+      find.byType(AppSegmentedControl<double>),
+    );
+    expect(amounts.selected, isEmpty);
+    expect(amounts.segments.where((entry) => entry.enabled).map((entry) => entry.value),
+        [20, 50, 100, 200, 500]);
+    final continueButton = find.byKey(const Key('electricityRechargeContinue'));
+    expect(tester.widget<FilledButton>(continueButton).onPressed, isNull);
+    await tester.tap(find.byKey(const Key('electricityRechargeAmount20')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(continueButton).onPressed, isNotNull);
+  });
+
+  testWidgets('渠道地址不符或重复时不进入校园卡确认', (tester) async {
+    const card = ElectricityPayType(
+      key: 'card', path: '/pay/cardPay', name: '校园卡支付',
+    );
+    const unexpected = ElectricityPayType(
+      key: 'card', path: '/pay/unexpected', name: '校园卡支付',
+    );
+    for (final types in [[unexpected], [card, card]]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ElectricityRechargeSheet(
+              account: 'SYNTHETIC_ACCOUNT',
+              room: '示例校区 · 示例楼 · 101',
+              minAmount: 0.01,
+              channels: ElectricityRechargeChannels.fromPayTypes(types),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('校园卡支付（暂不可用）'), findsOneWidget);
+      final payTypes = tester.widget<AppSegmentedControl<String>>(
+        find.byType(AppSegmentedControl<String>),
+      );
+      expect(payTypes.segments.single.enabled, isFalse);
+      expect(payTypes.selected, isEmpty);
+      final button = tester.widget<FilledButton>(
+        find.byKey(const Key('electricityRechargeContinue')),
+      );
+      expect(button.onPressed, isNull);
+    }
   });
 }

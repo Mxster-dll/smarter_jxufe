@@ -523,7 +523,15 @@ void main() {
       // 收藏段与分类段各有一行（置顶是快捷区，不是把站点搬走），
       // 两行的星标都已点亮 → 取消收藏要点第一颗。
       expect(find.byTooltip('取消收藏'), findsNWidgets(2));
+      expect(find.text('共 137 个站点 · 命中 1 个'), findsOneWidget);
 
+      await tester.tap(find.text('我的收藏').first);
+      await tester.enterText(find.byType(TextField), 'no-match-zz');
+      await tester.pumpAndSettle();
+      expect(find.text('未找到匹配的站点'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'lib.jxufe.edu.cn');
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('取消收藏').first);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('siteSection-fav')), findsNothing);

@@ -52,15 +52,14 @@ class ChaoxingCourseStudyView extends ConsumerWidget {
           const SizedBox(height: FluentSpacing.md),
           FluentInfoBar(
             severity: FluentInfoSeverity.warning,
-            title: '部分统计没取到',
+            title: ChaoxingCourseStudy.unavailableTitle,
             message: data.unavailableCards.map((card) => card.title).join('、'),
           ),
         ],
         const SizedBox(height: FluentSpacing.sm),
         Text(
-          '统计已从学习通读取，页面上的空占位不作为数据。'
-          '${data.headerText.isEmpty ? '' : ' ${data.headerText}。'}'
-          '没有活动的指标可能为 0；未读取到的数据会单独说明。',
+          '${data.headerText.isEmpty ? '' : '${data.headerText}。'}'
+          '${ChaoxingCourseStudy.coverageNote}',
           style: FluentType.caption.copyWith(height: 1.45, color: p.textTertiary),
         ),
       ],
@@ -84,7 +83,7 @@ class ChaoxingCourseStudyView extends ConsumerWidget {
                 Expanded(
                   child: Tooltip(
                     message:
-                        '${i < card.seriesLabels.length ? card.seriesLabels[i] : '第 ${i + 1} 天'}：'
+                        '${card.seriesDisplayLabel(i)}：'
                         '${card.series[i]} 次',
                     child: Container(
                       height: card.series[i] <= 0
@@ -114,7 +113,7 @@ class ChaoxingCourseStudyView extends ConsumerWidget {
           children: [
             for (var i = 0; i < card.series.length; i++)
               Padding(padding: const EdgeInsets.only(bottom: FluentSpacing.sm),
-                child: Text('${i < card.seriesLabels.length ? card.seriesLabels[i] : '第 ${i + 1} 天'}：'
+                child: Text('${card.seriesDisplayLabel(i)}：'
                   '${card.series[i]} 次', style: FluentType.body.copyWith(color: p.textSecondary))),
           ],
         ),

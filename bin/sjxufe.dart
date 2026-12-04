@@ -15,19 +15,30 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:smarter_jxufe/cli/chaoxing_browser_command.dart';
 import 'package:smarter_jxufe/cli/cli_app.dart';
+import 'package:smarter_jxufe/cli/cli_options.dart';
 import 'package:smarter_jxufe/cli/ehall_browser_command.dart';
 
 Future<void> main(List<String> args) async {
-  if (args.isNotEmpty && args.first == 'ehall-browser') {
-    final code = await runEhallBrowserCli(
-      args.skip(1).toList(),
-      input: stdin,
-      out: stdout,
-      err: stderr,
-    );
-    await stdout.flush();
-    exit(code);
+  final runBrowser = switch (args.firstOrNull) {
+    'ehall-browser' => runEhallBrowserCli,
+    'chaoxing-browser' => runChaoxingBrowserCli,
+    _ => null,
+  };
+  if (runBrowser != null) {
+    final options = parseCliArgs(args);
+    // 帮助使用统一命令目录，不建立账号会话，也不启动浏览器。
+    if (!options.boolOf('help') && !options.boolOf('h')) {
+      final code = await runBrowser(
+        args.skip(1).toList(),
+        input: stdin,
+        out: stdout,
+        err: stderr,
+      );
+      await stdout.flush();
+      exit(code);
+    }
   }
   final inputIsTerminal = stdin.hasTerminal;
   final lines = stdin.transform(utf8.decoder).transform(const LineSplitter());
@@ -64,6 +75,7 @@ Future<void> main(List<String> args) async {
       err: stderr,
       // 终端里默认人读、被管道/重定向时默认 JSON（agent 走的就是后者）。
       stdoutIsTerminal: stdout.hasTerminal,
+      watchInterrupt: ProcessSignal.sigint.watch,
       inputLines: lines,
       inputIsTerminal: inputIsTerminal,
       readSecretLine: inputIsTerminal ? readSecretLine : null,

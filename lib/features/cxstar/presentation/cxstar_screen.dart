@@ -148,7 +148,7 @@ class _CxstarScreenState extends ConsumerState<CxstarScreen> {
   ///
   /// 用户 2026-09-14 裁定：「畅想之星页不要显示账号卡片」→ 原先页首那张
   /// 数据来源卡（账号名 + 个人/公用账号胶囊 + 三个按钮）整体撤出页面，改由
-  /// 右上角图标按需打开；**只在落到校园网公用账号时**在页首留一行提醒
+  /// 右上角图标按需打开；**只在服务返回公用数据时**在页首留一行提醒
   /// （否则会把全校汇总值当成个人进度看）。
   Future<void> _openSessionDialog() async {
     final overview = ref.read(cxstarOverviewProvider).valueOrNull;
@@ -211,7 +211,10 @@ class _CxstarScreenState extends ConsumerState<CxstarScreen> {
             padding: _padding,
             children: [
               if (!overview.personal) ...[
-                _SharedAccountNotice(onTap: _openSessionDialog),
+                _SharedAccountNotice(
+                  viaCampusNetwork: overview.source == CxstarSessionSource.ipShared,
+                  onTap: _openSessionDialog,
+                ),
                 const SizedBox(height: 10),
               ],
               _SummaryCard(
@@ -272,19 +275,21 @@ const List<Duration> cxstarReturnSettleDelays = <Duration>[
   Duration(seconds: 150),
 ];
 
-/// 落到校园网公用账号时页首的一行提醒（**不是卡片**）。
+/// 取到公用账号数据时页首的一行提醒（**不是卡片**）。
 ///
 /// 公用账号（`IPUSER…` / 「IP用户」）的阅读本数与时长是**全校汇总值**，不是本人
 /// 进度（实测 2160 册 vs 个人 13 册）→ 必须让用户知道自己看的不是自己的数据，
 /// 点击即打开「阅读会话」弹窗换个人会话。
 class _SharedAccountNotice extends StatelessWidget {
+  final bool viaCampusNetwork;
   final VoidCallback onTap;
 
-  const _SharedAccountNotice({required this.onTap});
+  const _SharedAccountNotice({required this.viaCampusNetwork, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final accountLabel = viaCampusNetwork ? '校园网公用账号' : '公用账号';
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
@@ -297,7 +302,7 @@ class _SharedAccountNotice extends StatelessWidget {
             const SizedBox(width: 6),
             Expanded(
               child: Text(
-                '当前是校园网公用账号，统计为全校汇总值，不代表你的个人进度 · 点此切换为个人账号',
+                '当前是$accountLabel，统计为全校汇总值，不代表你的个人进度 · 点此切换为个人账号',
                 style: TextStyle(
                   fontSize: 11.5,
                   height: 1.6,
@@ -325,10 +330,8 @@ class _SessionPanel extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
-    final source = overview.source;
-    final shared =
-        source == CxstarSessionSource.ipShared ||
-        overview.user.isSharedIpAccount;
+    final panel = overview.sessionPanel;
+    final shared = !overview.personal;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -353,7 +356,7 @@ class _SessionPanel extends ConsumerWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    source.description,
+                    panel.sourceDescription,
                     style: TextStyle(
                       fontSize: 11.5,
                       color: scheme.onSurfaceVariant,
@@ -363,17 +366,15 @@ class _SessionPanel extends ConsumerWidget {
               ),
             ),
             _Chip(
-              text: shared ? '公用账号' : '个人账号',
+              text: panel.accountLabel,
               color: shared ? scheme.error : fp(context).cxstar,
             ),
           ],
         ),
-        if (shared) ...[
+        if (panel.sharedDataNotice case final notice?) ...[
           const SizedBox(height: 10),
           Text(
-            '当前网络在校园网内，畅想之星自动以「IP用户」登录，'
-            '该账号的阅读本数与时长是全校汇总值，不代表你的个人进度。'
-            '点下方「使用统一身份认证登录」即可切换为你的数据。',
+            notice,
             style: TextStyle(
               fontSize: 11.5,
               height: 1.6,
@@ -414,27 +415,23 @@ class _SessionPanel extends ConsumerWidget {
             FilledButton.tonalIcon(
               onPressed: () => _useUnifiedAuth(context, ref),
               icon: const Icon(Icons.verified_user_outlined, size: 16),
-              label: Text(
-                source == CxstarSessionSource.unifiedAuth
-                    ? '重新获取个人会话'
-                    : '使用统一身份认证登录',
-              ),
+              label: Text(panel.renewLabel),
             ),
             TextButton(
               onPressed: () => _showTokenDialog(context, ref),
-              child: const Text('手工令牌'),
+              child: Text(panel.setTokenLabel),
             ),
-            if (source == CxstarSessionSource.manualToken)
+            if (panel.clearTokenLabel case final clearTokenLabel?)
               TextButton(
                 onPressed: () => _clearToken(context, ref),
-                child: const Text('清除令牌'),
+                child: Text(clearTokenLabel),
               ),
           ],
         ),
-        if (source == CxstarSessionSource.unifiedAuth) ...[
+        if (panel.renewalNote case final note?) ...[
           const SizedBox(height: 8),
           Text(
-            '个人会话由学校统一身份认证下发，有效期 24 小时，过期后自动重新换取。',
+            note,
             style: TextStyle(
               fontSize: 11,
               height: 1.6,
@@ -728,7 +725,7 @@ class _RecordRow extends ConsumerWidget {
     final report = record.bookId.isEmpty
         ? null
         : ref.watch(cxstarBookReportProvider(record.bookId)).valueOrNull;
-    final finished = report?.finished ?? record.ifReadFinish;
+    final finished = record.finishedWith(report);
     return InkWell(
       borderRadius: BorderRadius.circular(8),
       onTap: record.bookId.isEmpty
@@ -774,14 +771,7 @@ class _RecordRow extends ConsumerWidget {
                   if (report != null) ...[
                     const SizedBox(height: 3),
                     Text(
-                      [
-                        '累计 ${cxstarDurationText(report.readMinutes)}',
-                        if (report.activityText.isNotEmpty) report.activityText,
-                        if (report.finished)
-                          report.finishText ?? '已读完'
-                        else
-                          '未读完',
-                      ].join(' · '),
+                      report.recordSummaryText,
                       style: TextStyle(
                         fontSize: 11.5,
                         color: report.finished
@@ -867,34 +857,17 @@ void _showReportDialog(
             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 8),
-          row('累计阅读', cxstarDurationText(report.readMinutes), highlight: true),
-          row('阅读天数', report.readDays > 0 ? '${report.readDays} 天' : '—'),
-          row('阅读次数', report.readNo > 0 ? '${report.readNo} 次' : '—'),
-          row(
-            '首次阅读',
-            report.startReadTime.isEmpty ? '—' : report.startReadTime,
-          ),
-          row('最近阅读', report.endReadTime.isEmpty ? '—' : report.endReadTime),
-          row(
-            '完成时间',
-            report.finished
-                ? (report.finishReadTime.isEmpty
-                      ? '已读完'
-                      : report.finishReadTime)
-                : '未读完',
-            highlight: report.finished,
-          ),
-          if (report.longestMinutes > 0)
-            row(
-              '单次最长',
-              '${cxstarDurationText(report.longestMinutes)}'
-                  '${report.longestDate.isEmpty ? '' : '（${report.longestDate}）'}',
-            ),
-          if (report.noteCount > 0) row('笔记数', '${report.noteCount}'),
+          row('累计阅读', report.readDurationText, highlight: true),
+          row('阅读天数', report.readDaysText),
+          row('阅读次数', report.readCountText),
+          row('首次阅读', report.firstReadText),
+          row('最近阅读', report.lastReadText),
+          row('完成时间', report.completionText, highlight: report.finished),
+          if (report.longestReadText case final text?) row('单次最长', text),
+          if (report.noteCountText case final text?) row('笔记数', text),
           const SizedBox(height: 8),
           Text(
-            '时长由畅想之星服务端累计，精度为分钟（平台不提供秒级数据）；'
-            '仅在 App 内在线阅读或网页端阅读才会计入。',
+            CxstarBookReport.durationNote,
             style: TextStyle(
               fontSize: 11,
               height: 1.5,

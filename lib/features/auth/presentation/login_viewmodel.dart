@@ -7,8 +7,8 @@ import 'package:smarter_jxufe/features/auth/data/auth_exception.dart';
 import 'package:smarter_jxufe/features/auth/data/providers/account_repository_provider.dart';
 import 'package:smarter_jxufe/features/auth/data/providers/auth_repository_for_account_provider.dart';
 import 'package:smarter_jxufe/features/auth/domain/entities/account.dart';
-import 'package:smarter_jxufe/features/ims/student_info/data/providers/student_info_repository_provider.dart';
 import 'package:smarter_jxufe/core/network/dio_providers.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 import 'package:smarter_jxufe/features/auth/presentation/login_state.dart';
 import 'package:smarter_jxufe/features/qr_login/presentation/qr_login_viewmodel.dart';
@@ -182,16 +182,7 @@ class LoginViewModel extends _$LoginViewModel {
         // 更新当前账户 Provider（驱动 Dio 切换）
         ref.read(currentAccountProvider.notifier).state = account;
         // 刷新学生信息并更新账户显示名称
-        final studentInfoRepo = await ref.read(
-          studentInfoRepositoryProvider.future,
-        );
-        final infoResult = await studentInfoRepo.getStudentInfo(
-          forceRefresh: true,
-        );
-        infoResult.fold(
-          (_) => null,
-          (info) => accountRepo.updateDisplayName(account, info.name),
-        );
+        await AppKernel.instance.syncAccountDisplayName(account);
         state = state.copyWith(loginSuccess: true);
       }
     } catch (e) {

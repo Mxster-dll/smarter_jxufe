@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_fallback_context.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_message.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_tool_result.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
@@ -34,10 +35,17 @@ class AiCliToolSet {
 
   List<AiToolSpec> get specs => [for (final tool in _tools) tool.descriptor.spec];
 
-  Future<AiToolResult> execute(AiToolCall call) async {
+  Future<AiToolResult> execute(AiToolCall call) =>
+      _execute(call.name, call.args);
+
+  Future<AiToolResult> _execute(
+    String name,
+    Map<String, dynamic> arguments, {
+    bool prefetch = false,
+  }) async {
     _DiscoveredTool? selected;
     for (final candidate in _tools) {
-      if (candidate.descriptor.spec.name == call.name) {
+      if (candidate.descriptor.spec.name == name) {
         selected = candidate;
         break;
       }
@@ -48,14 +56,15 @@ class AiCliToolSet {
 
     try {
       final invocation = selected.descriptor.resolveInvocation != null
-          ? await selected.descriptor.resolveInvocation!(parent, call.args)
-          : selected.descriptor.invocation!(call.args);
+          ? await selected.descriptor.resolveInvocation!(parent, arguments)
+          : selected.descriptor.invocation!(arguments);
       final flags = <String, String>{
         ..._option('account', account),
         ..._option('assets-dir', parent.options.opt('assets-dir')),
         if (selected.descriptor.cachedByDefault || parent.offline)
           'cached': 'true',
         ...invocation.flags,
+        if (prefetch) 'cached': 'true',
       };
       final context = CliRunContext(
         kernel: parent.kernel,
@@ -73,18 +82,26 @@ class AiCliToolSet {
         context,
         timeout: Duration(seconds: parent.options.intOpt('timeout') ?? 90),
       );
+      if (prefetch && name == 'get_my_schedule' && result.data['week'] == null) {
+        return const AiToolResult.fail('没有可确认的本周课表。');
+      }
       final projected = selected.descriptor.projectResult?.call(
         result,
-        call.args,
+        arguments,
         parent.now,
       );
       if (projected != null) return projected;
-      final safeData = _safeProjection(
-        selected.command.name,
-        result.data,
-        call.args,
-        selected.descriptor,
-      );
+      final safeData = prefetch && name == 'get_zongce'
+          ? {
+              for (final key in ['yearLabel', 'scores', 'total', 'overallGrade', 'weights'])
+                key: result.data[key],
+            }
+          : _safeProjection(
+              selected.command.name,
+              result.data,
+              arguments,
+              selected.descriptor,
+            );
       var content = const JsonEncoder.withIndent('  ').convert(safeData);
       if (content.length > 20000) {
         content = '${content.substring(0, 20000)}\n…（结果已截断；请增加筛选条件后再查）';
@@ -98,14 +115,25 @@ class AiCliToolSet {
     }
   }
 
-  Future<AiToolResult> buildDataPack() async {
+  Future<String> buildDataPack({
+    required bool expanded,
+    required bool Function() isCancelled,
+  }) async {
+    const defaultTools = {'get_student_info', 'get_grades'};
     final sections = <String>[];
-    for (final name in const ['get_student_info', 'get_grades']) {
-      if (!_tools.any((item) => item.descriptor.spec.name == name)) continue;
-      final result = await execute(AiToolCall(id: 'prefetch-$name', name: name));
-      if (result.ok) sections.add('【$name】\n${result.content}');
+    for (final item in aiFallbackContext) {
+      if (isCancelled()) break;
+      if (!expanded && !defaultTools.contains(item.tool)) continue;
+      final arguments = expanded ? <String, dynamic>{
+        ...item.args,
+        if (item.tool == 'get_deadlines') 'include_notes': false,
+      } : const <String, dynamic>{};
+      final result = await _execute(item.tool, arguments, prefetch: expanded);
+      if (result.ok) {
+        sections.add('【${expanded ? item.label : item.tool}】\n${result.content}');
+      }
     }
-    return AiToolResult.ok(sections.join('\n\n'));
+    return sections.join('\n\n');
   }
 
   Object? _safeProjection(
@@ -115,6 +143,13 @@ class AiCliToolSet {
     CliAiToolDescriptor descriptor,
   ) {
     final specName = descriptor.spec.name;
+    if (specName == 'read_rule') {
+      return {
+        for (final key in ['id', 'title', 'group', 'year', 'wenhao', 'date',
+          'template', 'kind', 'parentId', 'markdown'])
+          if (data.containsKey(key)) key: data[key],
+      };
+    }
     if (command == 'student') {
       final field = arguments['field'] is String
           ? (arguments['field'] as String).trim()
@@ -272,6 +307,7 @@ class AiCliToolSet {
     CliErrorCode.cacheMiss => '本地缓存没有该项数据；此工具不会自动扩大为联网请求。',
     CliErrorCode.unavailable => '该项数据当前不可用。',
     CliErrorCode.outcomeUnknown => '写入结果未知；请先核对，不要重复执行。',
+    CliErrorCode.cancelled => '本地只读工具已停止。',
     CliErrorCode.internal => '本地只读工具执行失败。',
   };
 

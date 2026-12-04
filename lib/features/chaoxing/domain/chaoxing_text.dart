@@ -208,26 +208,51 @@ String chaoxingNoticeRecipientText(
   if (notice.receiverCount > 0) '已读 ${notice.readCount}/${notice.receiverCount}',
 ].join(' · ');
 
-/// 这门课**本轮取数状态**的一句话说明；正常扫过（无论有没有作业）返回空串。
+enum ChaoxingWorkScanStatus {
+  failed('本轮扫描失败，显示的是上次数据'),
+  pending('本轮未扫到（学习通有请求配额，下次进入补扫）'),
+  skipped('非当下学期，未扫描（只扫当下学期）'),
+  unconfirmed('尚未确认作业扫描结果'),
+  scanned('');
+
+  const ChaoxingWorkScanStatus(this.note);
+  final String note;
+
+  String previewText(List<ChaoxingWork> works) {
+    if (works.isEmpty) {
+      return this == scanned ? '无作业记录' : '暂无已获取的作业记录';
+    }
+    final todo = works.where((work) => work.status.isOpen).length;
+    return todo > 0 ? '待做 $todo 条' : '章节、资料与学习记录';
+  }
+}
+
+/// 这门课**本轮作业取数状态**；不把签到失败算作作业扫描失败。
 ///
 /// ⚠ 「**没扫到**」与「**没有作业**」必须分开说（用户 2026-09-20 报的正是这个）：
 /// 学习通有请求配额，一轮只扫一部分课，其余课沿用上一次的数据。把「本轮未扫到」
 /// 显示成「无作业记录」就是骗人 —— 用户看到的「我明明有作业，为什么提示没有作业」
 /// 有一半来自这里（另一半是那轮刷新把旧作业丢了，见 `ChaoxingController` 的单飞）。
-String chaoxingCourseScanNote(ChaoxingSnapshot snapshot, String courseKey) {
+ChaoxingWorkScanStatus chaoxingWorkScanStatus(ChaoxingSnapshot snapshot, String courseKey) {
   if (snapshot.isCourseFailed(courseKey)) {
-    return '本轮扫描失败，显示的是上次数据';
+    return ChaoxingWorkScanStatus.failed;
   }
   if (snapshot.isCoursePending(courseKey)) {
-    return '本轮未扫到（学习通有请求配额，下次进入补扫）';
+    return ChaoxingWorkScanStatus.pending;
   }
   // ⚠ 与上面两档**不是一回事**：非当下学期的课**下一轮也不会扫**，说「下次进入补扫」
   // 是撒谎（用户 2026-09-20 选定「只扫当下学期」，这些课有意不扫）。
   if (snapshot.isCourseSkipped(courseKey)) {
-    return '非当下学期，未扫描（只扫当下学期）';
+    return ChaoxingWorkScanStatus.skipped;
   }
-  return '';
+  return snapshot.fetchedAt == null
+      ? ChaoxingWorkScanStatus.unconfirmed
+      : ChaoxingWorkScanStatus.scanned;
 }
+
+/// 正常扫过（无论有没有作业）不挂备注。
+String chaoxingCourseScanNote(ChaoxingSnapshot snapshot, String courseKey) =>
+    chaoxingWorkScanStatus(snapshot, courseKey).note;
 
 /// 这条通知是不是**平台自动发的作业通知**。
 ///

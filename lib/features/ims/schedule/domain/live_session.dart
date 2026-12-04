@@ -13,6 +13,10 @@ import 'package:smarter_jxufe/features/ims/schedule/domain/reschedule.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/reschedule_engine.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_board.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_entry.dart';
+import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_effect.dart';
+
+/// 单个课次的状态，与全天实况窗的状态分开（停课永远不算上课中）。
+enum ScheduledSessionStatus { upcoming, inClass, ended, cancelled }
 
 /// 一节课的完整日程：课程信息 + 时段 + 推算出的起止时刻。
 class ScheduledSession {
@@ -79,6 +83,37 @@ class ScheduledSession {
   /// [now] 时刻是否处于本节课内。
   bool isInClassAt(DateTime now) =>
       !now.isBefore(startAt) && now.isBefore(endAt);
+
+  ScheduledSessionStatus statusAt(DateTime now) {
+    if (isCancelled) return ScheduledSessionStatus.cancelled;
+    if (now.isBefore(startAt)) return ScheduledSessionStatus.upcoming;
+    if (isInClassAt(now)) return ScheduledSessionStatus.inClass;
+    return ScheduledSessionStatus.ended;
+  }
+
+  /// GUI 实况窗与 CLI 共享的今日课程行文案。
+  ({String startLabel, String detailText, String? statusLabel}) displayAt(
+    DateTime now,
+  ) {
+    final replacement = teacherOverride;
+    final details = [
+      '$periodLabel $clockLabel',
+      if (isCancelled)
+        '本次停课'
+      else ...[
+        classroom,
+        ?campus,
+        if (replacement != null && replacement.isNotEmpty) replacement,
+      ],
+    ];
+    return (
+      startLabel: formatHhmm(startAt),
+      detailText: details.join(' · '),
+      statusLabel: statusAt(now) == ScheduledSessionStatus.inClass
+          ? '上课中'
+          : null,
+    );
+  }
 
   /// 距下课还有多久（已下课返回 [Duration.zero]）。
   Duration remainingAt(DateTime now) {
@@ -339,3 +374,39 @@ LiveNotificationContent? liveNotificationContent(
   ),
   LiveIdle() => null,
 };
+
+const _unknownTodayText = '未匹配到教学周，无法判定今日课程';
+
+/// 今日课程列表的空态；未知与已确认没有课次分开显示。
+({String text, String? reason})? liveClassTodayEmpty({
+  required List<ScheduledSession>? sessions,
+  required DateTime day,
+  CalendarDayEffect? effect,
+  bool beforeTermStart = false,
+}) {
+  if (sessions == null) return (text: _unknownTodayText, reason: null);
+  if (sessions.isNotEmpty) return null;
+  final reason = noClassReasonText(
+    effect: effect,
+    isWeekend: day.weekday >= DateTime.saturday,
+    beforeTermStart: beforeTermStart,
+  );
+  return (text: reason ?? '今天没有课', reason: reason);
+}
+
+/// GUI 胶囊与 CLI 共用的预览；周次未知与确认没有后续课程分开显示。
+({String title, String body, String? countdownLabel}) liveClassPreview(
+  LiveNotificationContent? content,
+  DateTime now, {
+  bool teachingWeekKnown = true,
+}) => !teachingWeekKnown ? (
+  title: '实况未知',
+  body: _unknownTodayText,
+  countdownLabel: null,
+) : (
+  title: content?.title ?? '今日无课',
+  body: content?.body ?? '实况窗已收起，有新课时会自动出现',
+  countdownLabel: content == null
+      ? null
+      : formatCountdown(content.countdownTo.difference(now)),
+);

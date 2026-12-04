@@ -1,10 +1,30 @@
 import 'package:dio/dio.dart';
 
+import 'package:smarter_jxufe/features/comprehensive_service/data/anti_corruption/competition_parser.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/datasource/competition_remote_datasource.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/datasource/ssp_auth_remote_datasource.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/models/competition.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/ssp_auth_repository.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/ssp_exception.dart';
+
+final _certificatePath = RegExp(
+  r'^/upload/base/indexdownload/[a-z0-9_-]+\.(?:jpe?g|png)$',
+  caseSensitive: false,
+);
+
+/// Only canonical SSP certificate links can be passed to the system browser.
+/// Check the raw path before URI normalization can remove traversal segments.
+Uri? competitionCertificateUri(String link) {
+  final origin = Uri.parse(CompetitionRemoteDataSource.sspOrigin);
+  final secureOrigin = origin.replace(scheme: 'https');
+  for (final base in [origin, secureOrigin]) {
+    final prefix = base.toString();
+    if (!link.startsWith('$prefix/')) continue;
+    final path = link.substring(prefix.length);
+    return _certificatePath.stringMatch(path) == path ? base.resolve(path) : null;
+  }
+  return _certificatePath.stringMatch(link) == link ? origin.resolve(link) : null;
+}
 
 /// 第二课堂「学科竞赛」业务仓库。
 ///
@@ -137,6 +157,15 @@ class CompetitionRepository {
         _remote.fetchPublicityDetail(sessionId: sessionId, id: id, type: type),
   );
 
+  /// 公示列表没有等级列；公示卡与 CLI 都按该行详情计算。
+  Future<CompetitionAwardLevel> fetchPublicityAward(
+    String account, {
+    required int id,
+    required CompetitionType type,
+  }) async => competitionAwardLevelOf(
+    await fetchPublicityDetail(account, id: id, type: type),
+  );
+
   /// Resolve the logged-in applicant through the same directory used by both frontends.
   Future<CompetitionStudent> fetchApplicant(String account) async {
     final number = await _readStudentNumber(account);
@@ -155,22 +184,35 @@ class CompetitionRepository {
     return matches.single;
   }
 
-  /// Validate before uploading and confirm a new personal application by read-back.
-  /// A successful add.do response is not evidence that an application was saved.
-  Future<CompetitionApply> submitApplyChecked(
+  /// Run the same preflight as submission, without sending any business writes.
+  Future<CompetitionAward> previewApply(
     String account, {
     required CompetitionGame game,
     required String awardName,
     required CompetitionType type,
     List<String> memberStudentIds = const [],
     required List<CompetitionAttachment> attachments,
-    void Function()? beforeSend,
+  }) async => (await _prepareApply(account, game: game, awardName: awardName,
+    type: type, memberStudentIds: memberStudentIds, images: attachments,
+  )).award;
+
+  Future<({
+    CompetitionAward award,
+    CompetitionStudent? applicant,
+    List<String> memberIds,
+    Map<int, CompetitionApply> before,
+  })> _prepareApply(
+    String account, {
+    required CompetitionGame game,
+    required String awardName,
+    required CompetitionType type,
+    required List<String> memberStudentIds,
+    required List<CompetitionAttachment> images,
   }) async {
     if (account.isEmpty || game.id <= 0 || game.year.trim().isEmpty ||
         game.name.trim().isEmpty || awardName.trim().isEmpty) {
       throw const CompetitionApplyInputException('请选择比赛和奖项。');
     }
-    final images = List<CompetitionAttachment>.of(attachments);
     if (images.isEmpty || images.length > competitionMaxAttachments || images.any(
       (image) => image.sizeInBytes > competitionMaxAttachmentBytes || image.uploadMimeType == null,
     )) {
@@ -187,7 +229,6 @@ class CompetitionRepository {
     if (matches.length != 1) {
       throw const CompetitionApplyPreflightException('该比赛未找到唯一对应的可选奖项，未提交。');
     }
-    final remark = matches.single.remarkFor(game);
     final memberIds = <String>[];
     CompetitionStudent? applicant;
     if (type == CompetitionType.team) {
@@ -209,6 +250,26 @@ class CompetitionRepository {
     } on CompetitionDeleteTargetException {
       throw const CompetitionApplyPreflightException('无法确认当前本人申请列表，未提交。');
     }
+    return (award: matches.single, applicant: applicant, memberIds: memberIds, before: before);
+  }
+
+  /// Validate before uploading and confirm a new personal application by read-back.
+  /// A successful add.do response is not evidence that an application was saved.
+  Future<CompetitionApply> submitApplyChecked(
+    String account, {
+    required CompetitionGame game,
+    required String awardName,
+    required CompetitionType type,
+    List<String> memberStudentIds = const [],
+    required List<CompetitionAttachment> attachments,
+    void Function()? beforeSend,
+  }) async {
+    final images = List<CompetitionAttachment>.of(attachments);
+    final (:award, :applicant, :memberIds, :before) = await _prepareApply(
+      account, game: game, awardName: awardName, type: type,
+      memberStudentIds: memberStudentIds, images: images,
+    );
+    final remark = award.remarkFor(game);
     final sessionId = await _sspAuthRepository.getSessionId(account);
     final attachmentIds = <int>[];
     for (final image in images) {
@@ -262,6 +323,17 @@ class CompetitionRepository {
     }
   }
 
+  /// 只读核对删除目标，不发送删除请求。
+  Future<CompetitionApply> previewDeleteApply(
+    String account, {
+    required int id,
+    required String year,
+    required String gameName,
+  }) async {
+    final snapshot = await _checkedDeleteSnapshot(account, id, year.trim(), gameName.trim());
+    return snapshot[id]!;
+  }
+
   /// 删除本人申请。仅当完整的前后列表恰好相差目标记录时才确认成功。
   Future<void> deleteApplyChecked(
     String account, {
@@ -272,15 +344,7 @@ class CompetitionRepository {
   }) async {
     final expectedYear = year.trim();
     final expectedName = gameName.trim();
-    if (account.isEmpty || id <= 0 ||
-        expectedYear.isEmpty || expectedName.isEmpty) {
-      throw const CompetitionDeleteTargetException();
-    }
-    final before = await _applySnapshot(account, expectedYear, expectedName);
-    final target = before[id];
-    if (target == null || target.gameName != expectedName) {
-      throw const CompetitionDeleteTargetException();
-    }
+    final before = await _checkedDeleteSnapshot(account, id, expectedYear, expectedName);
 
     final sessionId = await _sspAuthRepository.getSessionId(account);
     beforeSend?.call();
@@ -309,6 +373,19 @@ class CompetitionRepository {
         after.keys.any((key) => !before.containsKey(key))) {
       throw const CompetitionDeleteOutcomeUnknownException();
     }
+  }
+
+  Future<Map<int, CompetitionApply>> _checkedDeleteSnapshot(
+    String account, int id, String year, String gameName,
+  ) async {
+    if (account.isEmpty || id <= 0 || year.isEmpty || gameName.isEmpty) {
+      throw const CompetitionDeleteTargetException();
+    }
+    final snapshot = await _applySnapshot(account, year, gameName);
+    if (snapshot[id]?.gameName != gameName) {
+      throw const CompetitionDeleteTargetException();
+    }
+    return snapshot;
   }
 
   Future<Map<int, CompetitionApply>> _applySnapshot(

@@ -48,6 +48,8 @@ class _CountingRemoteDataSource extends CxstarRemoteDataSource {
   int userCalls = 0;
 
   int todayMinutes = 10;
+  CxstarSessionSource source = CxstarSessionSource.ipShared;
+  String userName = '2000000000';
 
   @override
   Future<String> ipLogin() async => 'fake-token';
@@ -58,16 +60,16 @@ class _CountingRemoteDataSource extends CxstarRemoteDataSource {
       user: await fetchUser(token),
       summary: await fetchSummary(token),
       records: await fetchRecords(token),
-      source: CxstarSessionSource.ipShared,
+      source: source,
     );
   }
 
   @override
   Future<CxstarUser> fetchUser(String token) async {
     userCalls++;
-    return const CxstarUser(
+    return CxstarUser(
       userId: 'u',
-      userName: '2000000000',
+      userName: userName,
       realName: '某同学',
       schoolName: '江西财经大学',
       schoolId: 'pinst-x',
@@ -499,6 +501,24 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('使用统一身份认证登录'), findsNothing);
 
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('统一认证返回公用账号时，不误报校园网或个人会话', (tester) async {
+      remote.source = CxstarSessionSource.unifiedAuth;
+      remote.userName = 'IPUSER-test';
+      await tester.pumpWidget(app(const CxstarScreen()));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('当前是公用账号'), findsOneWidget);
+      expect(find.textContaining('校园网公用账号'), findsNothing);
+      await tester.tap(find.byTooltip('阅读会话'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('公用账号 · 全校聚合数据'), findsOneWidget);
+      expect(find.text('使用统一身份认证登录'), findsOneWidget);
+      expect(find.text('重新获取个人会话'), findsNothing);
+      expect(find.textContaining('有效期 24 小时'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
   });

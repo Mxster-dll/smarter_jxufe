@@ -9,6 +9,23 @@ library;
 
 import 'dart:typed_data';
 
+const leaveListPageSize = 10;
+
+/// A single verified page of the caller's workflow history.
+class LeaveListPage {
+  LeaveListPage({required this.page, required this.pageSize,
+    required this.totalCount, required List<LeaveListRecord> records})
+    : records = List.unmodifiable(records);
+
+  final int page;
+  final int pageSize;
+  final int totalCount;
+  final List<LeaveListRecord> records;
+
+  int get totalPages => totalCount == 0 ? 0 : 1 + (totalCount - 1) ~/ pageSize;
+  bool get hasNext => page < totalPages;
+}
+
 /// 请假列表行（getCurrentActHandProcessFlow · 我参与的流程）。
 class LeaveListRecord {
   const LeaveListRecord({
@@ -56,6 +73,20 @@ class LeaveListRecord {
   final DateTime? endedAt;
 
   bool get inProgress => statusFlag == 0;
+
+  /// Shared text for the GUI record card and the CLI list.
+  String get displayTitle => formTitle.isEmpty ? defDescription : formTitle;
+  String get displayStatus => inProgress ? '审批中' : '已结束';
+  String get displaySubtitle => [
+    if (startedAt case final time?) _listTimeText(time),
+    if (sequenceName.isNotEmpty) '当前：$sequenceName',
+  ].join(' · ');
+
+  static String _listTimeText(DateTime time) {
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${time.year}-${two(time.month)}-${two(time.day)} '
+        '${two(time.hour)}:${two(time.minute)}';
+  }
 
   factory LeaveListRecord.fromJson(Map<String, dynamic> json) {
     return LeaveListRecord(
@@ -134,6 +165,9 @@ class LeaveDetailInfo {
   final String myPhone;
   final String parentPhone;
   final String leaveFile;
+
+  /// Whether the form reports an uploaded supporting document.
+  bool get hasMaterial => leaveFile.trim().isNotEmpty;
 
   /// 创建时间（如 2026年05月19日）。
   final String applyDate;
@@ -250,12 +284,58 @@ enum LeaveProofFormat {
 
 typedef LeaveProofExport = ({Uint8List bytes, String fileName, String mimeType});
 
-/// 详情页汇总（单条请假 + 审批历史）。
+enum LeaveApprovalStatus { available, empty, unavailable }
+
+enum LeaveApprovalTransitionKind {
+  next('下一步'),
+  ended('流程已结束');
+
+  const LeaveApprovalTransitionKind(this.title);
+  final String title;
+}
+
+typedef LeaveApprovalTransition = ({
+  LeaveApprovalTransitionKind kind,
+  String operation,
+});
+
+/// 已读取的审批记录与最后一个操作所显示的流程去向。
+class LeaveApprovalTimeline {
+  LeaveApprovalTimeline.loaded(List<LeaveApprovalStep> records)
+    : records = List.unmodifiable(records),
+      status = records.isEmpty
+          ? LeaveApprovalStatus.empty
+          : LeaveApprovalStatus.available;
+
+  const LeaveApprovalTimeline.unavailable()
+    : records = const [], status = LeaveApprovalStatus.unavailable;
+
+  final List<LeaveApprovalStep> records;
+  final LeaveApprovalStatus status;
+
+  String? get emptyText => switch (status) {
+    LeaveApprovalStatus.available => null,
+    LeaveApprovalStatus.empty => '暂未返回审批记录',
+    LeaveApprovalStatus.unavailable => '未能读取审批记录',
+  };
+
+  /// 照实显示最后一条记录的操作，不预测审批人或下一条记录。
+  LeaveApprovalTransition? get trailingNode {
+    final operation = records.lastOrNull?.sequenceName.trim();
+    if (operation == null || operation.isEmpty) return null;
+    final kind = operation.contains('结束')
+        ? LeaveApprovalTransitionKind.ended
+        : LeaveApprovalTransitionKind.next;
+    return (kind: kind, operation: operation);
+  }
+}
+
+/// 详情页汇总（单条请假 + 审批时间线）。
 class LeaveDetailBundle {
-  const LeaveDetailBundle({required this.info, required this.approvals});
+  const LeaveDetailBundle({required this.info, required this.timeline});
 
   final LeaveDetailInfo info;
-  final List<LeaveApprovalStep> approvals;
+  final LeaveApprovalTimeline timeline;
 }
 
 int? _toInt(dynamic value) {

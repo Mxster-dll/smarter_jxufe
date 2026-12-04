@@ -11,6 +11,7 @@ class CampusMapCommand extends CliCommand {
   @override
   String get usage => 'sjxufe campus-map [list] [--assets-dir PATH]\n'
       'sjxufe campus-map vector [CAMPUS_ID] [--assets-dir PATH]\n'
+      'sjxufe campus-map building-at CAMPUS_ID --lon LONGITUDE --lat LATITUDE [--assets-dir PATH]\n'
       'sjxufe campus-map official MAP_ID [--assets-dir PATH]';
   @override
   bool get needsLogin => false;
@@ -23,14 +24,13 @@ class CampusMapCommand extends CliCommand {
     final action = args.isEmpty ? 'list' : args.first;
     final dir = ctx.options.opt('assets-dir');
     const meta = {'source': 'assets'};
+    if (action == 'building-at') return _buildingAt(ctx, dir);
     if (action == 'list' && args.length <= 1) {
       final (:campus, source: _) = await ctx.kernel.myCampusPreference();
       return CliCommandResult({
         'myCampus': campus?.name,
         'defaultVectorCampus': defaultVectorMapCampus(campus).name,
-        'vectorMaps': [for (final campus in MyCampus.values) {
-          'id': campus.name, 'name': campus.label,
-        }],
+        'vectorMaps': [for (final campus in MyCampus.values) _vectorEntry(campus)],
         'officialMaps': [for (final entry in officialMapsForCampus(campus)) {
           'id': entry.id, 'name': entry.name,
           'isMyCampus': campus?.matchesMapEntry(entry.name) ?? false,
@@ -44,9 +44,25 @@ class CampusMapCommand extends CliCommand {
         ? args.last
         : defaultVectorMapCampus((await ctx.kernel.myCampusPreference()).campus).name;
     try {
-      if (action == 'vector' && MyCampus.values.any((campus) => campus.name == id)) {
-        final maps = ctx.kernel.campusMapAssets(assetsDirOverride: dir);
-        return CliCommandResult(await maps.vector(id), meta: meta);
+      if (action == 'vector') {
+        for (final campus in MyCampus.values) {
+          if (campus.name != id) continue;
+          final (:raw, :coverage) = await ctx.kernel
+              .campusMapAssets(assetsDirOverride: dir)
+              .vectorWithCoverage(campus);
+          return CliCommandResult({
+            ...raw,
+            'coverage': {
+              'status': coverage.isSparse ? 'sparse' : 'available',
+              'buildingCount': coverage.buildingCount,
+              'roadCount': coverage.roadCount,
+              'labelCount': coverage.labelCount,
+              'summaryText': coverage.summaryText,
+              'statusText': coverage.statusText,
+              'cardOriginalMapId': officialMapsOfCampus(campus).first.id,
+            },
+          }, meta: meta);
+        }
       }
       if (action == 'official') {
         for (final entry in campusMapEntries) {
@@ -60,5 +76,45 @@ class CampusMapCommand extends CliCommand {
         hint: '请带上随包 assets/，必要时用 --assets-dir 指定。');
     }
     throw CliUsageException(usage, hint: '用 campus-map list 查看可用 ID。');
+  }
+
+  Future<CliCommandResult> _buildingAt(CliRunContext ctx, String? dir) async {
+    final options = ctx.options;
+    const allowed = {'lon', 'lat', 'assets-dir', 'data-dir', 'timeout', 'json',
+      'human', 'verbose', 'cached', 'no-refresh'};
+    final args = options.rest;
+    final campus = args.length == 2
+        ? MyCampus.values.where((c) => c.name == args.last).firstOrNull : null;
+    final lon = options.doubleOpt('lon');
+    final lat = options.doubleOpt('lat');
+    if (campus == null || options.flags.keys.any((flag) => !allowed.contains(flag)) ||
+        lon == null || !lon.isFinite || lon.abs() > 180 ||
+        lat == null || !lat.isFinite || lat.abs() > 90) {
+      throw CliUsageException('请指定有效校区及 WGS84 经纬度。', hint: usage);
+    }
+    try {
+      final result = await ctx.kernel.campusMapAssets(assetsDirOverride: dir)
+          .buildingAt(campus, lon: lon, lat: lat);
+      final building = result.building;
+      final name = building?.name.trim() ?? '';
+      return CliCommandResult({
+        'campusId': campus.name, 'lon': lon, 'lat': lat,
+        'building': building == null ? null : {'name': name, 'kind': building.kind.name},
+        'attribution': result.attribution,
+      }, meta: const {'source': 'assets'}, human: building == null
+          ? '随包地图在该坐标没有匹配的建筑。' : name.isEmpty ? '未命名建筑' : name);
+    } catch (_) {
+      throw CliException(CliErrorCode.unavailable, '读不到该地图的随包资源。');
+    }
+  }
+
+  Map<String, Object?> _vectorEntry(MyCampus campus) {
+    final originals = officialMapsOfCampus(campus);
+    return {
+      'id': campus.name,
+      'name': campus.label,
+      'cardOriginalMapId': originals.first.id,
+      'officialMapIds': [for (final map in originals) map.id],
+    };
   }
 }

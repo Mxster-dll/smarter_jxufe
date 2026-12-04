@@ -139,7 +139,6 @@ class LibspUploadResult {
     required this.envelopeBytes,
     required this.trim,
     this.healed = 0,
-    this.error,
   });
 
   final bool ok;
@@ -159,14 +158,17 @@ class LibspUploadResult {
   /// 自愈补写的片数。
   final int healed;
 
-  /// 失败原因（ok=false 时非空）。
-  final String? error;
+  /// 有一份已验证的快照，上传成功，但冗余不足。
+  String? get redundancyWarning => ok && slotsWritten.length == 1
+      ? '最新版只剩一份（第二份未通过校验）'
+      : null;
 }
 
 /// 清理结果。
 class LibspClearResult {
   const LibspClearResult({required this.deleted, required this.remaining});
 
+  /// 清理前属于本应用，且清理后对账列表中已不存在的订阅词条数。
   final int deleted;
 
   /// 删完对账后仍残留的我们的词（必须为 0 才算干净；服务端不去重，所以要按前缀全删）。

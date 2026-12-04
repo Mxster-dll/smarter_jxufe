@@ -168,6 +168,20 @@ class CalendarMarkOptions {
   /// 本人是否该校历学期的「新生」（入学年 == 学年起始年）。
   bool isFreshmanOf(int xn) => enrollYear != null && enrollYear == xn;
 
+  /// 启用分节过滤时，教职工专属事件不依赖本人学籍，一律排除。
+  bool get excludesStaffEvents => filterByCategory;
+
+  /// 实际用于筛选学生分节的层次；无有效学籍层次时保留两种学生分节。
+  String? get activeViewerGroup => filterByCategory ? viewerGroup : null;
+
+  String get categoryFilterLabel {
+    if (!excludesStaffEvents) return '未按人群过滤官方事件';
+    final group = activeViewerGroup;
+    return group == null
+        ? '未识别培养层次：同时保留本科生和研究生事件，排除教职工专属事件'
+        : '按$group过滤官方事件，排除教职工专属事件';
+  }
+
   static final _ws = RegExp(r'\s+');
 }
 
@@ -356,11 +370,11 @@ class CalendarMarkIndex {
 
   /// 分节事件是否属于本人（仅作用于「其它事件」；放假与补课对所有人生效）。
   static bool _categoryAllows(String? category, CalendarMarkOptions options) {
-    if (!options.filterByCategory) return true;
+    if (!options.excludesStaffEvents) return true;
     final c = (category ?? '').replaceAll(RegExp(r'\s+'), '');
     if (c.isEmpty) return true; // 旧版校历无分节 → 全量
     if (c.contains('教职员工') || c.contains('教职工')) return false;
-    final viewer = options.viewerGroup;
+    final viewer = options.activeViewerGroup;
     if (viewer == null) return true; // 学籍层次未知 → 不过滤
     if (c.contains('本科生')) return viewer == '本科';
     if (c.contains('研究生')) return viewer == '研究生';

@@ -1,24 +1,38 @@
-/// Read-only CLI access to the authenticated ehall web application.
+/// Authenticated read access and the system-browser fallback for ehall.
 library;
 
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
-import 'package:smarter_jxufe/features/ehall/data/ehall_endpoints.dart';
-import 'package:smarter_jxufe/features/ehall/data/ehall_http_client.dart';
+import 'package:smarter_jxufe/cli/cli_options.dart';
+import 'package:smarter_jxufe/cli/external_url_opener.dart';
 
 class EhallCommand extends CliCommand {
+  EhallCommand({Future<void> Function(Uri)? openExternal})
+    : _openExternal = openExternal ?? openExternalUrl;
+
+  final Future<void> Function(Uri) _openExternal;
+
+  @override
+  bool get needsLogin => false; // Only request requires a local session.
+
   @override
   CliCachedMode get cachedMode => CliCachedMode.readOnly;
+
+  @override
+  CliCachedMode cachedModeFor(CliOptions options) =>
+      options.rest.firstOrNull == 'open' ? CliCachedMode.unavailable : cachedMode;
 
   @override
   String get name => 'ehall';
 
   @override
-  String get summary => '以当前登录态只读请求智慧江财网页';
+  String get summary => '只读请求智慧江财网页，或交给系统浏览器打开';
 
   @override
   String get usage =>
       'sjxufe ehall request [URL] [--url URL] [--max-body-bytes N] [--cached]\n'
+      'sjxufe ehall open\n'
+      '  open                 用系统浏览器打开门户，不共享应用登录态，不接受 URL\n'
       '  URL                  仅允许 http(s)://ehall.jxufe.edu.cn 同域地址\n'
       '  --url URL            URL 的命名参数写法，与位置参数互斥\n'
       '  --max-body-bytes N   响应正文最大字节数（默认 262144）\n'
@@ -28,8 +42,9 @@ class EhallCommand extends CliCommand {
   @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
     final args = ctx.options.rest;
+    if (args.firstOrNull == 'open') return _open(ctx);
     if (args.isEmpty || args.first != 'request') {
-      throw CliUsageException('需要指定子命令 request。', hint: usage);
+      throw CliUsageException('需要指定子命令 request 或 open。', hint: usage);
     }
     if (args.length > 2) {
       throw CliUsageException('request 最多接受一个位置 URL。', hint: usage);
@@ -40,10 +55,11 @@ class EhallCommand extends CliCommand {
     if (ctx.options.has('url') && ctx.options.opt('url') == null) {
       throw CliUsageException('--url 后必须提供地址。', hint: usage);
     }
+    final kernel = ctx.kernel;
     final url = args.length == 2
         ? args[1]
-        : (ctx.options.opt('url') ?? ehallPortalUrl);
-    if (EhallHttpClient.parseTarget(url) == null) {
+        : (ctx.options.opt('url') ?? kernel.ehallPortalHomeUrl);
+    if (kernel.ehallRequestTarget(url) == null) {
       throw CliUsageException('URL 必须是智慧江财门户的同域 HTTP(S) 业务地址。', hint: usage);
     }
 
@@ -53,7 +69,7 @@ class EhallCommand extends CliCommand {
     }
     final maxBodyBytes = ctx.options.has('max-body-bytes')
         ? int.tryParse(ctx.options.opt('max-body-bytes')!)
-        : EhallHttpClient.defaultMaxBodyBytes;
+        : kernel.ehallDefaultMaxBodyBytes;
     if (maxBodyBytes == null || maxBodyBytes < 0) {
       throw CliUsageException('--max-body-bytes 必须是非负整数。');
     }
@@ -66,7 +82,7 @@ class EhallCommand extends CliCommand {
     }
 
     final account = await ctx.ensureAccount();
-    final response = await ctx.kernel.requestEhall(
+    final response = await kernel.requestEhall(
       account: account,
       url: url,
       maxBodyBytes: maxBodyBytes,
@@ -74,6 +90,21 @@ class EhallCommand extends CliCommand {
     return CliCommandResult(
       response.toJson(),
       meta: const {'source': 'network', 'readOnly': true},
+    );
+  }
+
+  Future<CliCommandResult> _open(CliRunContext ctx) async {
+    const flags = {'data-dir', 'assets-dir', 'timeout', 'json', 'human', 'verbose'};
+    if (ctx.options.rest.length != 1 ||
+        ctx.options.flags.keys.any((key) => !flags.contains(key))) {
+      throw CliUsageException('open 不接受 URL 或账号参数。', hint: usage);
+    }
+    final portalUrl = ctx.kernel.ehallPortalHomeUrl;
+    await _openExternal(Uri.parse(portalUrl));
+    return CliCommandResult(
+      {'url': portalUrl, 'launchRequested': true, 'sharesAppSession': false},
+      meta: const {'account': null, 'source': 'local'},
+      human: '已请求系统浏览器打开智慧江财。应用登录态不会共享到浏览器。',
     );
   }
 }

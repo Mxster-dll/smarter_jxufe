@@ -54,7 +54,11 @@ class ChaoxingAuthRemoteDataSource {
       startUrl: ticketUrl,
       jar: jar,
       // 发送语义留在本模块：`ChaoxingHttpClient` 带节流与风控（202 挑战页）识别。
-      send: (url, _) => _http.get(url, jar: jar),
+      send: (url, _) async {
+        final response = await _http.get(url, jar: jar);
+        ChaoxingHttpClient.ensureNotChallenged(response);
+        return response;
+      },
       spec: const CasWalkSpec(
         maxHops: maxHops,
         traceUrlMax: 110,
@@ -86,6 +90,7 @@ class ChaoxingAuthRemoteDataSource {
             },
           );
           final text = _body(login);
+          ChaoxingHttpClient.ensureNotChallenged(login, text);
           if (!text.replaceAll(' ', '').contains('"status":true')) {
             throw ChaoxingSessionException(
               '学习通会话建立失败：网关身份桥接被拒（${clipForTrace(text, 160)}）',
@@ -117,7 +122,6 @@ class ChaoxingAuthRemoteDataSource {
           space: response != null && response.statusCode == 200 &&
                   landing.origin == space.origin &&
                   landing.path == space.path &&
-                  !ChaoxingHttpClient.isChallengePage(response, body) &&
                   !ChaoxingHttpClient.looksLikeLoginPage(body)
               ? parseChaoxingSpace(body)
               : null,

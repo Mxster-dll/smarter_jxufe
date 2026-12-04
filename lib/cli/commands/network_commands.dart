@@ -6,8 +6,11 @@ import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/features/network_service/data/datasources/network_service_remote_datasource.dart';
 import 'package:smarter_jxufe/features/network_service/data/network_usage_snapshot.dart';
+import 'package:smarter_jxufe/features/network_service/domain/network_account_services.dart';
+import 'package:smarter_jxufe/features/network_service/domain/network_reopen_date_window.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_format.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
+import 'package:smarter_jxufe/features/network_service/domain/network_status_options.dart';
 
 class NetworkCommand extends CliCommand {
   NetworkCommand({this.allowUsageCacheFallback = false});
@@ -22,16 +25,26 @@ class NetworkCommand extends CliCommand {
   String get summary => '查询校园网服务与账单，确认后办理业务或管理本人设备';
 
   @override
-  String get usage => 'sjxufe network [overview|usage|bills|payments|sessions|history|records|devices|plans|operations|stop-logs|reopen-logs|package-logs|package-options] '
+  String get usage => 'sjxufe network [overview|services|usage|bills|payments|sessions|history|records|devices|device-screen|plans|operations|service-logs|stop-logs|reopen-logs|package-logs|package-options] '
       '[--year YYYY（仅 bills）] [--from YYYY-MM-DD --to YYYY-MM-DD（仅 records）] '
+      '[--range recent-year|this-year|last-year（仅 records，与自定义日期互斥）] '
       '[--cached（仅 usage）] [--account ID]\n'
+      'sjxufe network sessions|history|records|devices|device-screen --show-sensitive --force [--account ID]（显示本人 IP/MAC）\n'
+      'sjxufe network operations|payments --show-sensitive --force [--account ID]（显示本人记录的受理终端和备注）\n'
+      'sjxufe network service-logs|stop-logs|reopen-logs|package-logs --show-sensitive --force [--account ID]（显示本人记录的备注或复通说明）\n'
       'sjxufe network profile [--account ID] [--show-password --force]（默认掩码）\n'
-      'sjxufe network reserve-package PLAN_NAME --force [--account ID]\n'
+      'sjxufe network reserve-package PLAN_NAME --plan-ref REF --force [--account ID]\n'
+      'sjxufe network disconnect-preview SESSION_KEY [--account ID]（只读核验及后果）\n'
+      'sjxufe network unbind-preview DEVICE_KEY [--account ID]（只读核验及后果）\n'
       'sjxufe network disconnect SESSION_KEY --force [--account ID]\n'
       'sjxufe network unbind DEVICE_KEY --force [--account ID]\n'
       'sjxufe network change-password --stdin --force [--account ID]\n'
-      'sjxufe network update-profile --stdin --force [--account ID]\n'
+      'sjxufe network update-profile --stdin --force [--account ID]（提供 phone、email、address、company；留空写 ""）\n'
+      'sjxufe network status-options [--cached]（报停与复通方式、效果及日期要求，不需要账号）\n'
+      'sjxufe network stop-preview now|scheduled [--cached]（离线预览，不提交）\n'
+      'sjxufe network reopen-preview now|scheduled [--date YYYY-MM-DD（仅 scheduled，必填）] [--cached]\n'
       'sjxufe network stop now|scheduled --force [--account ID]\n'
+      'sjxufe network reopen-options [--cached]（预约复通可选日期，不需要账号）\n'
       'sjxufe network reopen now --force [--account ID]\n'
       'sjxufe network reopen scheduled --date YYYY-MM-DD --force [--account ID]';
 
@@ -47,52 +60,77 @@ class NetworkCommand extends CliCommand {
     final updateProfile = view == 'update-profile';
     final profile = view == 'profile';
     final revealPassword = profile && opts.boolOf('show-password');
+    final canShowDeviceAddresses = const {
+      'sessions', 'history', 'records', 'devices', 'device-screen',
+    }.contains(view);
+    final canShowLogDetails = const {
+      'operations', 'payments', 'service-logs', 'stop-logs', 'reopen-logs', 'package-logs',
+    }.contains(view);
+    final canShowSensitive = canShowDeviceAddresses || canShowLogDetails;
+    final showSensitive = canShowSensitive && opts.boolOf('show-sensitive');
+    final showDeviceAddresses = canShowDeviceAddresses && showSensitive;
     final deviceAction = switch (view) {
-      'disconnect' => NetworkDeviceAction.disconnect,
-      'unbind' => NetworkDeviceAction.unbind,
+      'disconnect' || 'disconnect-preview' => NetworkDeviceAction.disconnect,
+      'unbind' || 'unbind-preview' => NetworkDeviceAction.unbind,
       _ => null,
     };
+    final devicePreview = view == 'disconnect-preview' || view == 'unbind-preview';
     final deviceKey = deviceAction != null && opts.rest.length == 2 ? opts.rest[1] : '';
-    final statusAction = switch (view) {
-      'stop' => NetworkStatusAction.stop,
-      'reopen' => NetworkStatusAction.reopen,
+    final statusPreview = view == 'stop-preview' || view == 'reopen-preview';
+    final statusOptions = switch (view) {
+      'stop' || 'stop-preview' => NetworkStatusOptions.stop,
+      'reopen' || 'reopen-preview' => NetworkStatusOptions.reopen,
       _ => null,
     };
-    final mode = statusAction != null && opts.rest.length == 2 ? opts.rest[1] : '';
-    final needsDate = statusAction == NetworkStatusAction.reopen && mode == 'scheduled';
+    final mode = statusOptions != null && opts.rest.length == 2 ? opts.rest[1] : '';
+    final timing = switch (mode) {
+      'now' => NetworkStatusTiming.now,
+      'scheduled' => NetworkStatusTiming.scheduled,
+      _ => null,
+    };
+    final needsDate = timing != null && statusOptions?.requiresDate(timing) == true;
     final date = _cliDate(opts.opt('date'));
     final planName = reserve && opts.rest.length == 2 ? opts.rest[1].trim() : '';
+    final planRef = opts.opt('plan-ref') ?? '';
     const allowed = {
       'account', 'data-dir', 'assets-dir', 'json', 'human', 'verbose',
       'cached', 'no-refresh', 'timeout', 'year', 'from', 'to', 'force', 'date', 'stdin',
-      'show-password',
+      'show-password', 'show-sensitive', 'range', 'plan-ref',
     };
     final yearArg = opts.opt('year') ?? '';
-    final year = opts.has('year') ? int.tryParse(yearArg) : ctx.now.year;
-    const views = {'overview', 'profile', 'usage', 'bills', 'payments', 'sessions', 'history',
-      'records', 'devices', 'plans', 'operations', 'stop-logs', 'reopen-logs',
-      'package-logs', 'package-options', 'reserve-package', 'stop', 'reopen',
-      'disconnect', 'unbind', 'change-password', 'update-profile'};
+    final billYears = view == 'bills' ? NetworkMonthBills.availableYears(ctx.now) : null;
+    final year = opts.has('year') ? int.tryParse(yearArg) : billYears?.first;
+    const views = {'overview', 'services', 'profile', 'usage', 'bills', 'payments', 'sessions', 'history',
+      'records', 'devices', 'device-screen', 'plans', 'operations', 'service-logs', 'stop-logs', 'reopen-logs',
+      'package-logs', 'package-options', 'reserve-package', 'stop', 'reopen', 'stop-preview', 'reopen-preview',
+      'status-options', 'reopen-options', 'disconnect', 'unbind', 'disconnect-preview',
+      'unbind-preview', 'change-password', 'update-profile'};
     final fromText = opts.opt('from');
     final toText = opts.opt('to');
     final from = _cliDate(fromText);
     final to = _cliDate(toText);
-    final write = reserve || statusAction != null || deviceAction != null ||
+    final rangePreset = opts.opt('range');
+    final hasCustomRange = opts.has('from') || opts.has('to');
+    final write = reserve || (statusOptions != null && !statusPreview) ||
+        (deviceAction != null && !devicePreview) ||
         changePassword || updateProfile;
-    if ((!write && opts.rest.length > 1) || !views.contains(view) ||
-        (!write && !revealPassword && opts.has('force')) ||
+    if ((!write && !devicePreview && !statusPreview && opts.rest.length > 1) || !views.contains(view) ||
+        (!write && !revealPassword && !showSensitive && opts.has('force')) ||
         (!profile && opts.has('show-password')) ||
         (revealPassword && (!opts.boolOf('force') || ctx.offline)) ||
+        (opts.has('show-sensitive') &&
+            (!showSensitive || !opts.boolOf('force') || ctx.offline)) ||
         (!(changePassword || updateProfile) && opts.has('stdin')) ||
         (!needsDate && opts.has('date')) ||
+        (!reserve && opts.has('plan-ref')) ||
         opts.flags.keys.any((key) => !allowed.contains(key)) ||
         (opts.has('year') && (view != 'bills' || yearArg.length != 4 ||
             year == null || year < 1000 || year > 9999)) ||
-        ((opts.has('from') || opts.has('to')) && (view != 'records' ||
+        (hasCustomRange && (view != 'records' ||
             from == null || to == null ||
             from.isAfter(to) || to.difference(from).inDays > 366)) ||
-        (view == 'records' && (from == null) != (to == null)) ||
-        (view != 'records' && (opts.has('from') || opts.has('to'))) ||
+        (opts.has('range') && (view != 'records' || hasCustomRange ||
+            !const {'recent-year', 'this-year', 'last-year'}.contains(rangePreset))) ||
         (opts.has('account') && (opts.opt('account')?.trim().isEmpty ?? true))) {
       throw CliUsageException(usage);
     }
@@ -104,20 +142,43 @@ class NetworkCommand extends CliCommand {
         !opts.boolOf('force') || ctx.offline)) {
       throw CliUsageException('资料更新必须联网，并使用 --stdin --force；字段通过标准输入传入。');
     }
-    if (statusAction != null && (!opts.boolOf('force') || ctx.offline ||
-        (mode != 'now' && mode != 'scheduled') ||
-        (needsDate && (date == null || !isFutureNetworkDay(date, ctx.now))))) {
-      throw CliUsageException('报停和复通必须联网，指定 now 或 scheduled 并用 --force 确认；预约复通另需 --date（明天或以后）。');
+    if (view == 'status-options') return _statusOptions();
+    if (statusPreview && timing == null) {
+      throw CliUsageException('报停和复通预览须指定 now 或 scheduled。');
     }
-    if (reserve && (planName.isEmpty || !opts.boolOf('force') || ctx.offline)) {
-      throw CliUsageException('预约套餐必须联网，指定完整套餐名称并用 --force 确认。',
+    if (statusOptions != null && !statusPreview &&
+        (!opts.boolOf('force') || ctx.offline || timing == null)) {
+      throw CliUsageException('报停和复通必须联网，指定 now 或 scheduled 并用 --force 确认。');
+    }
+    if (needsDate || view == 'reopen-options') {
+      final window = NetworkReopenDateWindow(ctx.now);
+      final earliest = networkFormatDate(window.earliest);
+      final latest = networkFormatDate(window.latest);
+      if (view == 'reopen-options') {
+        return CliCommandResult({
+          'earliestDate': earliest,
+          'latestDate': latest,
+        }, meta: const {'source': 'local', 'account': null},
+          human: '预约复通可选日期：$earliest 至 $latest（含起止日）');
+      }
+      if (date == null || !window.contains(date)) {
+        throw CliUsageException('预约复通需要 --date，可选日期为 $earliest 至 $latest（含起止日）。',
+          hint: '使用 sjxufe network reopen-options 查询可选日期。');
+      }
+    }
+    if (statusPreview) return _previewAccountStatus(statusOptions!, timing!, date);
+    if (reserve && (planName.isEmpty || !RegExp(r'^plan_[0-9a-f]{64}$').hasMatch(planRef) ||
+        !opts.boolOf('force') || ctx.offline)) {
+      throw CliUsageException('预约套餐必须联网，指定完整套餐名称和 --plan-ref，并用 --force 确认。',
           hint: '先用 sjxufe network package-options 查看可选套餐。');
     }
     if (deviceAction != null) {
       final prefix = deviceAction == NetworkDeviceAction.disconnect ? 'session' : 'device';
       if (!RegExp('^${prefix}_[a-f0-9]{64}\$').hasMatch(deviceKey) ||
-          !opts.boolOf('force') || ctx.offline) {
-        throw CliUsageException('设备操作必须联网，指定列表给出的 key 并用 --force 确认。',
+          (!devicePreview && !opts.boolOf('force')) || ctx.offline) {
+        throw CliUsageException(devicePreview
+          ? '设备操作预览必须联网，并指定列表给出的 key。'
+          : '设备操作必须联网，指定列表给出的 key 并用 --force 确认。',
           hint: '先用 sjxufe network sessions 或 sjxufe network devices 查看列表。');
       }
     }
@@ -149,6 +210,33 @@ class NetworkCommand extends CliCommand {
     }
 
     try {
+      if (view == 'services') {
+        return CliCommandResult({
+          'account': await _readSection(() async {
+            final result = await ctx.kernel.networkAccount(account, guid);
+            return {
+              'status': 'ok',
+              'data': {
+                'active': result.active,
+                'statusLabel': result.statusLabel,
+                'balanceYuan': _finite(result.leftMoney),
+                'planName': result.planName,
+                'billingModeLabel': result.payStyleLabel,
+                'billingCycleText': result.serviceBillingCycle,
+              },
+            };
+          }),
+          'actions': [
+            for (final entry in NetworkAccountServiceEntry.values)
+              {
+                'id': entry.id,
+                'title': entry.title,
+                'description': entry.description,
+                'enabled': entry.enabled,
+              },
+          ],
+        }, meta: const {'source': 'network'});
+      }
       if (profile) {
         final result = await ctx.kernel.networkAccount(account, guid);
         return CliCommandResult({
@@ -158,6 +246,9 @@ class NetworkCommand extends CliCommand {
           'planName': result.planName,
           'cycleStartsAt': result.startAt?.toIso8601String(),
           'cycleEndsAt': result.expireAt?.toIso8601String(),
+          'billingCycleText': result.startAt == null && result.expireAt == null
+              ? null
+              : netFeeCycleText(startAt: result.startAt, expireAt: result.expireAt),
           'onlineIpCount': result.ipCount,
           'maxOnlineIpCount': result.ipMaxCount,
           'multiLogin': result.multiLogin,
@@ -177,15 +268,20 @@ class NetworkCommand extends CliCommand {
         return await _updateProfile(ctx, account, guid);
       }
       if (deviceAction != null) {
+        if (devicePreview) {
+          return await _previewDeviceTarget(ctx, account, guid, deviceAction, deviceKey);
+        }
         return await _removeDeviceTarget(ctx, account, guid, deviceAction, deviceKey);
       }
-      if (statusAction != null) {
+      if (statusOptions != null) {
+        final statusAction = statusOptions == NetworkStatusOptions.stop
+            ? NetworkStatusAction.stop : NetworkStatusAction.reopen;
         return await _changeAccountStatus(ctx, account, guid, statusAction, mode, date);
       }
       if (reserve) {
         try {
           final log = await ctx.kernel.reserveNetworkPackage(
-            account, guid, planName,
+            account, guid, planName, planRef: planRef,
             beforeWrite: () => ctx.beginRemoteWrite(_packageOutcomeUnknown()),
           );
           return CliCommandResult(_packageLog(log), meta: const {'source': 'network'});
@@ -209,6 +305,9 @@ class NetworkCommand extends CliCommand {
         final summary = bills.summary;
         return CliCommandResult({
           'year': bills.year,
+          'availableYears': billYears!,
+          'emptyReason': bills.items.isEmpty ? 'no_records' : null,
+          'emptyText': bills.emptyText,
           'summary': _billTotals(summary.baseMoney, summary.usageMoney,
               summary.total, summary.minutes, summary.flowMb),
           'items': [
@@ -226,28 +325,35 @@ class NetworkCommand extends CliCommand {
       if (view == 'payments') {
         final payments = await ctx.kernel.networkPayments(account, guid);
         return CliCommandResult({
+          'summary': {'totalYuan': _finite(NetworkPayment.totalAmount(payments))},
           'items': [
             for (final payment in payments) {
               'paidAt': payment.paidAt?.toIso8601String(),
+              'paidAtText': payment.paidAtText,
               'kind': payment.kind,
               'amountYuan': _finite(payment.amount),
+              if (showSensitive) 'terminal': payment.terminal,
+              if (showSensitive) 'memo': payment.memo,
             },
           ],
         }, meta: const {'source': 'network'});
       }
-      if (view == 'sessions') {
-        final sessions = await ctx.kernel.networkOnlineSessions(account, guid);
-        return CliCommandResult({'items': [
-          for (final session in sessions) {
-            'key': NetworkServiceRemoteDataSource.sessionKey(account, guid, session),
-            'loginAt': session.loginAt?.toIso8601String(),
-            'loginAtText': session.loginAtText,
-            'usedSeconds': session.useSeconds,
-            'uploadBytes': session.upFlow,
-            'downloadBytes': session.downFlow,
-            'terminalType': session.terminalLabel,
-          },
-        ]}, meta: const {'source': 'network'});
+      if (view == 'sessions' || view == 'devices' || view == 'device-screen') {
+        Future<List<Map<String, Object?>>> online() async => [
+          for (final session in await ctx.kernel.networkOnlineSessions(account, guid))
+            _sessionItem(session, account, guid, showDeviceAddresses),
+        ];
+        Future<List<Map<String, Object?>>> bound() async => [
+          for (final device in await ctx.kernel.networkDevices(account, guid))
+            _deviceItem(device, account, guid, showDeviceAddresses),
+        ];
+        return CliCommandResult({
+          if (view == 'device-screen') ...{
+            'online': await _recordSection(online, networkNoOnlineDevicesText),
+            'bound': await _recordSection(bound, networkNoBoundDevicesText),
+          } else
+            'items': view == 'sessions' ? await online() : await bound(),
+        }, meta: const {'source': 'network'});
       }
       if (view == 'history') {
         final records = await ctx.kernel.networkLoginHistory(account, guid);
@@ -261,18 +367,36 @@ class NetworkCommand extends CliCommand {
             'payStyle': record.payStyle,
             'costYuan': _finite(record.costMoney),
             'terminalType': record.terminalLabel,
+            if (showDeviceAddresses) 'ip': record.ip,
+            if (showDeviceAddresses) 'mac': networkFormatMac(record.mac),
           },
         ]}, meta: const {'source': 'network'});
       }
       if (view == 'records') {
-        final end = to ?? DateTime(ctx.now.year, ctx.now.month, ctx.now.day);
-        final start = from ?? DateTime(end.year - 1, end.month, end.day);
+        final selectedRange = hasCustomRange ? 'custom' : rangePreset ?? 'recent-year';
+        final range = from != null && to != null
+            ? NetworkUsageQuery(from: from, to: to)
+            : switch (selectedRange) {
+              'this-year' => NetworkUsageQuery.yearOf(ctx.now.year),
+              'last-year' => NetworkUsageQuery.yearOf(ctx.now.year - 1),
+              _ => NetworkUsageQuery.recentYear(ctx.now),
+            };
         final records = await ctx.kernel.networkUsageRecords(
-          account, guid, from: start, to: end,
+          account, guid, from: range.from, to: range.to,
         );
+        final totals = NetworkUsageTotals.fromRecords(records);
         return CliCommandResult({
-          'from': start.toIso8601String().split('T').first,
-          'to': end.toIso8601String().split('T').first,
+          'range': selectedRange,
+          'from': range.from.toIso8601String().split('T').first,
+          'to': range.to.toIso8601String().split('T').first,
+          'emptyReason': records.isEmpty ? 'no_records' : null,
+          'emptyText': records.isEmpty ? networkUsageEmptyText : null,
+          'summary': {
+            'count': totals.count,
+            'minutes': totals.minutes,
+            'flowMb': _finite(totals.flowMb),
+            'costYuan': _finite(totals.costMoney),
+          },
           'items': [for (final record in records) {
             'loginAt': record.loginAt?.toIso8601String(),
             'logoutAt': record.logoutAt?.toIso8601String(),
@@ -283,19 +407,10 @@ class NetworkCommand extends CliCommand {
             'internationalDownloadMb': _finite(record.internetDownFlow),
             'domesticUploadMb': _finite(record.chinanetUpFlow),
             'domesticDownloadMb': _finite(record.chinanetDownFlow),
+            if (showDeviceAddresses) 'userIp': record.userIp,
+            if (showDeviceAddresses) 'mac': networkFormatMac(record.mac),
           }],
         }, meta: const {'source': 'network'});
-      }
-      if (view == 'devices') {
-        final devices = await ctx.kernel.networkDevices(account, guid);
-        return CliCommandResult({'items': [
-          for (final device in devices) {
-            'key': NetworkServiceRemoteDataSource.deviceKey(account, guid, device),
-            'online': device.online,
-            'terminalType': device.terminalLabel,
-            'lastLoginAt': device.lastLoginText,
-          },
-        ]}, meta: const {'source': 'network'});
       }
       if (view == 'plans') {
         final plans = await ctx.kernel.networkPlans(account, guid);
@@ -312,36 +427,59 @@ class NetworkCommand extends CliCommand {
         return CliCommandResult({'items': [
           for (final log in logs) {
             'operatedAt': log.operatedAt?.toIso8601String() ?? log.operatedAtText,
+            'operatedAtText': log.operatedAtText,
             'description': log.description,
+            if (showSensitive) 'terminal': log.terminal,
+            if (showSensitive) 'memo': log.memo,
           },
         ]}, meta: const {'source': 'network'});
       }
-      if (view == 'stop-logs') {
-        final logs = await ctx.kernel.networkStopLogs(account, guid);
-        return CliCommandResult({'items': [
-          for (final log in logs) {'operatedAt': log.operatedAt?.toIso8601String()},
-        ]}, meta: const {'source': 'network'});
-      }
-      if (view == 'reopen-logs') {
-        final logs = await ctx.kernel.networkReopenLogs(account, guid);
-        return CliCommandResult({'items': [
-          for (final log in logs) {'operatedAt': log.operatedAt?.toIso8601String()},
-        ]}, meta: const {'source': 'network'});
-      }
-      if (view == 'package-logs') {
-        final logs = await ctx.kernel.networkPackageLogs(account, guid);
-        return CliCommandResult({'items': [
-          for (final log in logs) _packageLog(log),
-        ]}, meta: const {'source': 'network'});
+      if (const {'service-logs', 'stop-logs', 'reopen-logs', 'package-logs'}.contains(view)) {
+        Future<List<Map<String, Object?>>> stops() async => [
+          for (final log in await ctx.kernel.networkStopLogs(account, guid))
+            {
+              'operatedAt': log.operatedAt?.toIso8601String(),
+              if (showSensitive) 'memo': log.memo,
+            },
+        ];
+        Future<List<Map<String, Object?>>> reopens() async => [
+          for (final log in await ctx.kernel.networkReopenLogs(account, guid))
+            {
+              'operatedAt': log.operatedAt?.toIso8601String(),
+              'reasonLabel': ?log.reopenReasonLabel,
+              if (showSensitive) 'description': log.description,
+            },
+        ];
+        Future<List<Map<String, Object?>>> packages() async => [
+          for (final log in await ctx.kernel.networkPackageLogs(account, guid))
+            {..._packageLog(log), if (showSensitive) 'memo': log.memo},
+        ];
+        return CliCommandResult({
+          if (view == 'service-logs') ...{
+            'stop': await _recordSection(stops, networkNoStopLogsText),
+            'reopen': await _recordSection(reopens, networkNoReopenLogsText),
+            'package': await _recordSection(packages, networkNoPackageLogsText),
+          } else
+            'items': await (switch (view) {
+              'stop-logs' => stops,
+              'reopen-logs' => reopens,
+              _ => packages,
+            })(),
+        }, meta: const {'source': 'network'});
       }
       if (view == 'package-options') {
         final options = await ctx.kernel.networkPackageOptions(account, guid);
-        return CliCommandResult({'items': [
-          for (final plan in options.options) {
-            'name': plan.name,
-            'description': plan.description,
-          },
-        ]}, meta: const {'source': 'network'});
+        return CliCommandResult({
+          'effectiveTiming': NetworkPackageOptions.effectiveTiming,
+          'effectText': NetworkPackageOptions.effectText,
+          'items': [
+            for (final plan in options) {
+              'name': plan.name,
+              'description': plan.description,
+              'planRef': plan.planRef,
+            },
+          ],
+        }, meta: const {'source': 'network'});
       }
       final result = await ctx.kernel.networkOverview(account, guid);
       final usage = projectNetworkUsage(account, result);
@@ -375,7 +513,12 @@ class NetworkCommand extends CliCommand {
           'planGroupName': result.planGroupName,
           'planGroupDescription': result.planGroupDesc,
           'billingMode': result.payStyle,
+          'billingModeLabel': result.payStyleLabel,
+          'billingCycleText': result.startAt == null && result.expireAt == null
+              ? null
+              : netFeeCycleText(startAt: result.startAt, expireAt: result.expireAt),
           'active': result.active,
+          'statusLabel': result.statusLabel,
           'onlineIpCount': result.ipCount,
           'maxOnlineIpCount': result.ipMaxCount,
           'multiLogin': result.multiLogin,
@@ -403,6 +546,57 @@ class NetworkCommand extends CliCommand {
     }
   }
 
+  CliCommandResult _previewAccountStatus(
+    NetworkStatusOptions option, NetworkStatusTiming timing, DateTime? date,
+  ) {
+    final label = option.labelFor(timing);
+    final timingEffect = option.effectFor(timing);
+    final dateText = date == null ? null : networkFormatDate(date);
+    return CliCommandResult({
+      'action': option.name,
+      'mode': timing.name,
+      'status': 'preview',
+      'title': option.title,
+      'label': label,
+      'effect': option.effect,
+      'timingEffect': timingEffect,
+      'date': dateText,
+      'confirmation': '--force',
+    }, meta: const {'source': 'local', 'account': null}, human: [
+      '${option.title}：${option.effect}',
+      '$label：$timingEffect。',
+      if (dateText != null) '预约日期：$dateText',
+      '未提交，也未核验账号是否符合办理条件。',
+    ].join('\n'));
+  }
+
+  CliCommandResult _statusOptions() => CliCommandResult({
+    'actions': [
+      for (final option in NetworkStatusOptions.values)
+        {
+          'action': option.name,
+          'title': option.title,
+          'effect': option.effect,
+          'modes': [
+            for (final timing in NetworkStatusTiming.values)
+              {
+                'mode': timing.name,
+                'label': option.labelFor(timing),
+                'effect': option.effectFor(timing),
+                'requiresDate': option.requiresDate(timing),
+              },
+          ],
+        },
+    ],
+  }, meta: const {'source': 'local', 'account': null}, human: [
+    for (final option in NetworkStatusOptions.values) ...[
+      '${option.title}：${option.effect}',
+      for (final timing in NetworkStatusTiming.values)
+        '  ${option.labelFor(timing)}：${option.effectFor(timing)}。',
+    ],
+    '预约复通日期范围：sjxufe network reopen-options。',
+  ].join('\n'));
+
   CliCommandResult _cachedUsageResult(
     ({NetworkUsageSnapshot value, DateTime savedAt}) snapshot, {
     CliException? refreshError,
@@ -422,6 +616,65 @@ class NetworkCommand extends CliCommand {
         'message': refreshError.message,
       },
     }, human: refreshError == null ? null : '${usage.mb} MB 已用（流量更新失败，当前显示缓存）');
+  }
+
+  Map<String, Object?> _sessionItem(
+    NetworkOnlineSession session, String account, String guid, bool showAddresses,
+  ) => {
+    'key': NetworkServiceRemoteDataSource.sessionKey(account, guid, session),
+    'loginAt': session.loginAt?.toIso8601String(),
+    'loginAtText': session.loginAtText,
+    'usedSeconds': session.useSeconds,
+    'uploadBytes': session.upFlow,
+    'downloadBytes': session.downFlow,
+    'terminalType': session.terminalLabel,
+    if (showAddresses) 'ip': session.ip,
+    if (showAddresses) 'mac': networkFormatMac(session.mac),
+  };
+
+  Map<String, Object?> _deviceItem(
+    NetworkDevice device, String account, String guid, bool showAddresses,
+  ) => {
+    'key': NetworkServiceRemoteDataSource.deviceKey(account, guid, device),
+    'online': device.online,
+    'terminalType': device.terminalLabel,
+    'lastLoginAt': device.lastLoginText,
+    if (showAddresses) 'lastLoginIp': device.lastLoginIp,
+    if (showAddresses) 'mac': networkFormatMac(device.mac),
+  };
+
+  Future<Map<String, Object?>> _recordSection(
+    Future<List<Map<String, Object?>>> Function() read,
+    String emptyText,
+  ) => _readSection(() async {
+    final items = await read();
+    return {
+      'status': items.isEmpty ? 'empty' : 'ok',
+      'items': items,
+      if (items.isEmpty) 'emptyText': emptyText,
+    };
+  });
+
+  Future<Map<String, Object?>> _readSection(
+    Future<Map<String, Object?>> Function() read,
+  ) async {
+    try {
+      return await read();
+    } on NetworkServiceException catch (error) {
+      // An identity mismatch invalidates the entire command, not one section.
+      if (error.accountMismatch) rethrow;
+    } on DioException {
+      // Report remote failure without discarding the rest of the view.
+    } on FormatException {
+      // Malformed remote data is not a successful empty list.
+    } on UnsupportedError {
+      // Parsing non-finite remote numbers can fail in integer fields.
+    }
+    final error = _requestFailed();
+    return {
+      'status': 'error',
+      'error': {'code': error.code.wire, 'message': error.message},
+    };
   }
 
   CliException _requestFailed() =>
@@ -470,7 +723,7 @@ class NetworkCommand extends CliCommand {
     CliRunContext ctx, String account, String guid,
   ) async {
     final readLine = ctx.readInputLine;
-    const inputHelp = '请从管道或重定向提供一行 UTF-8 JSON，且必须明确提供非空字符串 phone、email、address、company 四个字段；不会猜测或补齐未提供的资料。';
+    const inputHelp = '请从管道或重定向提供一行 UTF-8 JSON，仅包含 phone、email、address、company 四个字符串；留空须明确写成 ""，不能省略字段或用空白代替。';
     if (readLine == null) throw CliUsageException(inputHelp);
     Object? input;
     try {
@@ -483,7 +736,8 @@ class NetworkCommand extends CliCommand {
     if (input is! Map<String, dynamic> ||
         input.length != fields.length ||
         input.keys.any((key) => !fields.contains(key)) ||
-        input.values.any((value) => value is! String || value.trim().isEmpty)) {
+        input.values.any((value) =>
+            value is! String || (value.isNotEmpty && value.trim().isEmpty))) {
       throw CliUsageException(inputHelp);
     }
     final uncertain = CliException(
@@ -530,11 +784,44 @@ class NetworkCommand extends CliCommand {
     hint: '先用 sjxufe network package-logs 检查套餐变更记录，不要重复提交。',
   );
 
+  Future<CliCommandResult> _previewDeviceTarget(
+    CliRunContext ctx, String account, String guid, NetworkDeviceAction action,
+    String key,
+  ) async {
+    try {
+      final target = await ctx.kernel.previewNetworkDeviceTarget(account, guid, action, key);
+      return CliCommandResult({
+        'action': action.name,
+        'status': 'preview',
+        'title': action.title,
+        'confirmText': action.confirmText,
+        'effect': action.effect,
+        'target': {
+          'key': key,
+          'terminalType': target.terminalType,
+          'loginAtText': target.loginAtText,
+        },
+      }, meta: const {'source': 'network'},
+        human: '${action.title}预览：${target.terminalType}（${target.loginAtText}）\n'
+            '${action.effect}\n未提交操作。');
+    } on NetworkDeviceWriteException catch (error) {
+      if (error.failure != NetworkDeviceWriteFailure.targetUnavailable) rethrow;
+      throw _deviceTargetUnavailable(action, error);
+    }
+  }
+
+  String _deviceList(NetworkDeviceAction action) =>
+      action == NetworkDeviceAction.disconnect ? 'sessions' : 'devices';
+
+  CliException _deviceTargetUnavailable(NetworkDeviceAction action, NetworkDeviceWriteException error) =>
+      CliException(CliErrorCode.unavailable, error.message,
+        hint: '使用 sjxufe network ${_deviceList(action)} 重新选择目标。');
+
   Future<CliCommandResult> _removeDeviceTarget(
     CliRunContext ctx, String account, String guid, NetworkDeviceAction action,
     String key,
   ) async {
-    final view = action == NetworkDeviceAction.disconnect ? 'sessions' : 'devices';
+    final view = _deviceList(action);
     final uncertain = CliException(
       CliErrorCode.outcomeUnknown, '设备操作结果未确认。',
       hint: '先用 sjxufe network $view 检查，不要重复提交。',
@@ -547,10 +834,7 @@ class NetworkCommand extends CliCommand {
         meta: const {'source': 'network'});
     } on NetworkDeviceWriteException catch (error) {
       throw switch (error.failure) {
-        NetworkDeviceWriteFailure.targetUnavailable => CliException(
-          CliErrorCode.unavailable, error.message,
-          hint: '使用 sjxufe network $view 重新选择目标。',
-        ),
+        NetworkDeviceWriteFailure.targetUnavailable => _deviceTargetUnavailable(action, error),
         NetworkDeviceWriteFailure.outcomeUnknown => uncertain,
       };
     } finally {

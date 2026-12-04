@@ -19,10 +19,10 @@ import 'package:smarter_jxufe/features/ims/public_query/domain/free_time.dart';
 import 'package:smarter_jxufe/features/ims/public_query/domain/public_query.dart';
 import 'package:smarter_jxufe/features/ims/public_query/domain/public_query_defaults.dart';
 import 'package:smarter_jxufe/features/ims/public_query/domain/public_timetable.dart';
-import 'package:smarter_jxufe/features/school_calendar/data/wxcal_repository.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/school_term.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/teaching_week.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 取 JSESSIONID（公共查询的每个端点都要它）。
 Future<String> _jsession(CliRunContext ctx, {String? account}) async {
@@ -45,7 +45,7 @@ Future<String> _jsession(CliRunContext ctx, {String? account}) async {
 PublicQueryTerm _termOf(CliRunContext ctx) {
   final raw = ctx.options.opt('term');
   if (raw == null || raw.trim().isEmpty) {
-    final cur = currentSchoolTerm(ctx.now, terms: wxcalOfflineToDomain());
+    final cur = currentSchoolTerm(ctx.now, terms: AppKernel.offlineSemesterTerms());
     return PublicQueryTerm(
       xn: cur.xn,
       xqM: cur.xq,
@@ -110,7 +110,7 @@ Future<PublicQueryAccountProfile> _requireAccountProfile(
 }
 
 int _classroomWeek(CliRunContext ctx, PublicQueryTerm term, bool useDefaults) {
-  final terms = wxcalOfflineToDomain();
+  final terms = AppKernel.offlineSemesterTerms();
   if (useDefaults) return publicQueryDefaultWeek(ctx.now, terms);
   final current = resolveTeachingWeek(ctx.now, terms: terms);
   return current != null && !current.isBeforeTerm &&
@@ -688,7 +688,7 @@ class FreeClassroomCommand extends CliCommand {
     }
     if (autoPeriods) {
       // GUI selects the current day's time window, even for historical reports.
-      final current = currentSchoolTerm(ctx.now, terms: wxcalOfflineToDomain());
+      final current = currentSchoolTerm(ctx.now, terms: AppKernel.offlineSemesterTerms());
       final table = await ctx.kernel.periodTableRepository.getTable(
         xn: current.xn,
         xq: current.xq,
@@ -1186,7 +1186,7 @@ class FreeTimeCommand extends CliCommand {
       throw CliUsageException('weekday/week/min_periods 超出允许范围。');
     }
 
-    final offlineTerms = wxcalOfflineToDomain();
+    final offlineTerms = AppKernel.offlineSemesterTerms();
     final current = currentSchoolTerm(context.now, terms: offlineTerms);
     final termCode = '${year ?? current.xn},${term ?? current.xq}';
     Future<List<String>> resolveNames(String selector, List<String> names) async {
@@ -1314,7 +1314,7 @@ class FreeTimeCommand extends CliCommand {
 
     final useDefaults = ctx.options.boolOf('use-defaults');
     final week = bounded('week', useDefaults
-        ? publicQueryDefaultWeek(ctx.now, wxcalOfflineToDomain()) : 1,
+        ? publicQueryDefaultWeek(ctx.now, AppKernel.offlineSemesterTerms()) : 1,
         kPublicQueryWeeks);
     final minPeriods = bounded('min-periods', 1, 12);
     final requestedTerm = _termOf(ctx);

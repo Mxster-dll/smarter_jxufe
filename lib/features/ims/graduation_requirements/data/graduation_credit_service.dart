@@ -13,13 +13,23 @@ import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_entry.dart';
 
 class GraduationCreditReport {
   final GraduationCreditProgress progress;
-  final String? requirementsError;
+  final GraduationRequirementsStatus? _requirementsFailure;
 
-  const GraduationCreditReport({required this.progress, this.requirementsError});
+  const GraduationCreditReport({
+    required this.progress,
+    GraduationRequirementsStatus? requirementsFailure,
+  }) : assert(requirementsFailure != GraduationRequirementsStatus.available &&
+              requirementsFailure != GraduationRequirementsStatus.empty),
+       _requirementsFailure = requirementsFailure;
+
+  GraduationRequirementsStatus get requirementsStatus => _requirementsFailure ??
+      (progress.hasElectives
+          ? GraduationRequirementsStatus.available
+          : GraduationRequirementsStatus.empty);
 
   CreditGap get gap => buildCreditGap(
     progress,
-    requirementsError: requirementsError != null,
+    requirementsError: _requirementsFailure != null,
   );
 
   /// 选课的逐门标签和缺口须用同一份报告；缺任何一项依据都不贴标签。
@@ -41,12 +51,16 @@ Future<GraduationCreditReport> loadGraduationCreditReport({
   required Future<List<TakenCourse>> Function() inProgress,
 }) async {
   List<GraduationRequirement> rows = const [];
-  String? requirementsError;
+  GraduationRequirementsStatus? requirementsFailure;
   try {
     rows = await requirements();
-  } catch (e) {
-    requirementsError = '$e';
-    appLog('[graduation_credits] 教务要求表读取失败：$e');
+  } on GraduationRequirementsReadException catch (e) {
+    requirementsFailure = e.status;
+  } catch (_) {
+    requirementsFailure = GraduationRequirementsStatus.fetchFailed;
+  }
+  if (requirementsFailure != null && requirementsFailure != GraduationRequirementsStatus.cacheMiss) {
+    appLog('[graduation_credits] 要求表不可用：${requirementsFailure.code}');
   }
   return GraduationCreditReport(
     progress: buildGraduationCreditProgress(
@@ -58,7 +72,7 @@ Future<GraduationCreditReport> loadGraduationCreditReport({
       taken: await taken(),
       inProgress: await inProgress(),
     ),
-    requirementsError: requirementsError,
+    requirementsFailure: requirementsFailure,
   );
 }
 

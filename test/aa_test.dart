@@ -13,6 +13,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
+import 'package:smarter_jxufe/features/aa/data/aa_application.dart';
+import 'package:smarter_jxufe/features/aa/data/aa_directory_application.dart';
 import 'package:smarter_jxufe/features/aa/data/aa_providers.dart';
 import 'package:smarter_jxufe/features/aa/data/aa_store.dart';
 import 'package:smarter_jxufe/features/aa/domain/aa_import.dart';
@@ -20,7 +22,6 @@ import 'package:smarter_jxufe/features/aa/domain/aa_models.dart';
 import 'package:smarter_jxufe/features/aa/domain/aa_settlement.dart';
 import 'package:smarter_jxufe/features/aa/presentation/aa_members_screen.dart';
 import 'package:smarter_jxufe/features/aa/presentation/aa_screen.dart';
-import 'package:smarter_jxufe/features/data_center/data/providers/data_center_providers.dart';
 import 'package:smarter_jxufe/features/data_center/domain/dzj_peer.dart';
 
 // ---- 构造帮手 ----
@@ -93,7 +94,9 @@ Future<void> _seed(
 /// 去等异步（Hive 读是同步的内存读，只有写盘才是真 I/O）。
 Future<ProviderContainer> _container(Box<String> box) async {
   final c = ProviderContainer(
-    overrides: [aaStoreProvider.overrideWith((ref) async => AaStore(box))],
+    overrides: [
+      aaApplicationProvider.overrideWith((ref) async => AaApplication(AaStore(box))),
+    ],
   );
   addTearDown(c.dispose);
   await c.read(aaDataProvider.future);
@@ -591,6 +594,30 @@ void main() {
       expect(find.text('甲'), findsWidgets);
     });
 
+    testWidgets('成员页：删除唯一分摊人的预览提示开销将不计入结算', (tester) async {
+      final box = await _newBox(tester);
+      await _seed(
+        tester,
+        box,
+        members: [mm('a', '甲'), mm('b', '乙')],
+        expenses: [ex(amount: 100, payer: 'a', parts: const ['b'])],
+      );
+      final c = await _container(box);
+      await _pump(tester, c);
+
+      await tester.tap(find.byTooltip('成员管理'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('删除').last);
+      await tester.pumpAndSettle();
+
+      expect(find.text('删除「乙」？'), findsOneWidget);
+      expect(find.textContaining('不再计入结算'), findsOneWidget);
+      expect(find.textContaining('重新平分'), findsNothing);
+      await tester.tap(find.byKey(const Key('aaDeleteCancel')));
+      await tester.pumpAndSettle();
+      expect(find.text('乙'), findsOneWidget);
+    });
+
     testWidgets('删掉唯一一笔开销 → 回到空账态', (tester) async {
       final box = await _newBox(tester);
       await _seed(tester, box, members: abc, expenses: [ex(amount: 300)]);
@@ -616,8 +643,7 @@ void main() {
 
   /// 建容器：成员表 + 数据中心名单 + 「我自己」（姓名 / 学号 / 班级）。
   ///
-  /// 名单与「我自己」的**源** provider 直接 override（不打网络、不碰账号库 Hive），
-  /// 走真实的 `aaSelfInfoProvider` / `aaImportMembers` 链路。
+  /// 给真实用例注入合成名单与本人资料，不打网络、不碰账号库 Hive。
   Future<ProviderContainer> containerWithPeers(
     Box<String> box, {
     List<DzjPeer> peers = const <DzjPeer>[],
@@ -630,24 +656,24 @@ void main() {
   }) async {
     final c = ProviderContainer(
       overrides: [
-        aaStoreProvider.overrideWith((ref) async => AaStore(box)),
-        dzjPeersProvider(aaRoommateDimension).overrideWith((ref) async {
-          if (error != null) throw Exception(error);
-          return peers;
-        }),
-        // 「补全学号 / 班级」还会读同班名单（`aaClassDimension`）：默认空，
-        // 免得测试去打真网络 / 碰真 Hive。
-        dzjPeersProvider(aaClassDimension).overrideWith((ref) async {
-          if (classmatesError) throw Exception('同班名单读取失败');
-          return classmates;
-        }),
-        // 「我自己」的真实实现 = 账号库显示名 + 学籍缓存（都走 Hive）；单测里直接给值，
-        // 取值序本身另由 `aaStudentNoOf` 的用例覆盖。
-        aaSelfInfoProvider.overrideWith(
-          (ref) async => (
-            name: selfName ?? '',
-            studentNo: selfStudentNo,
-            className: selfClassName,
+        aaApplicationProvider.overrideWith((ref) async => AaApplication(AaStore(box))),
+        aaDirectoryApplicationProvider.overrideWith(
+          (ref) async => AaDirectoryApplication(
+            ledger: await ref.watch(aaApplicationProvider.future),
+            loadPeers: (dimension) async {
+              if (dimension == aaClassDimension) {
+                if (classmatesError) throw Exception('同班名单读取失败');
+                return classmates;
+              }
+              expect(dimension, aaRoommateDimension);
+              if (error != null) throw Exception(error);
+              return peers;
+            },
+            loadSelfInfo: () async => (
+              name: selfName ?? '',
+              studentNo: selfStudentNo,
+              className: selfClassName,
+            ),
           ),
         ),
       ],

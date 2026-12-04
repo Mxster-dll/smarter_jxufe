@@ -4,9 +4,8 @@
 /// 生命周期适配或参数/输出投影。写入结果由最新教务列表对账。
 library;
 
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/course_selection_repository.dart';
-import 'package:smarter_jxufe/features/ims/course_selection/data/datasources/course_selection_remote_datasource.dart'
-    show SelectionChannel;
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_extra_row.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_models.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_parsers.dart'
@@ -15,6 +14,19 @@ import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_wri
 
 typedef CourseSelectionStudentIdResolver =
     Future<String> Function(SelectionSession session);
+
+/// 缺少查询前提，不等于教务返回了空列表。
+class SelectionQueryUnavailable extends AppException {
+  const SelectionQueryUnavailable.invalidSession()
+      : missingStudentId = false,
+        super('未取得有效的选课轮次信息。');
+
+  const SelectionQueryUnavailable.noStudentId()
+      : missingStudentId = true,
+        super('未找到本账号的教务学号，请先同步学籍信息。');
+
+  final bool missingStudentId;
+}
 
 class SelectionSubmitOutcome {
   const SelectionSubmitOutcome({
@@ -38,8 +50,8 @@ typedef _VerifiedSubmitTarget = ({
   CourseSection section,
 });
 
-/// Fresh selection details for confirmation. Only the application can use the
-/// internal account and round information, and submit always prepares again.
+/// Fresh selection details for confirmation, without internal identifiers.
+/// Submit always prepares again and checks the confirmed round reference.
 class SelectionSubmitPreparation {
   const SelectionSubmitPreparation._rejected(this.message, {this.freshReadFailed = false})
       : _target = null;
@@ -54,6 +66,7 @@ class SelectionSubmitPreparation {
   CourseSection? get section => _target?.section;
   String? get termLabel => _target?.session.xnxqDesc.trim();
   String? get roundName => _target?.session.lcmc;
+  String? get roundRef => _target?.session.roundRef;
   String? get scope => _target?.scope;
 }
 
@@ -83,16 +96,17 @@ class CourseSelectionApplication {
   Future<SelectionSubmitPreparation> prepareSubmit({
     required OptionalCourseQuery query,
     required String expectedTerm,
-    String? expectedRound,
+    String? expectedRoundRef,
     required String internalCode,
     required String courseCode,
     required String courseName,
     required String classCode,
   }) async {
     final current = await session(query.channel);
+    final roundRef = current.roundRef;
     if (!current.open || current.xnxqDesc.trim() != expectedTerm ||
-        current.xn.isEmpty || current.xqM.isEmpty || current.lcid.isEmpty ||
-        (expectedRound != null && current.lcid != expectedRound)) {
+        roundRef == null ||
+        (expectedRoundRef != null && roundRef != expectedRoundRef)) {
       return const SelectionSubmitPreparation._rejected(
         '选课窗口未开放，或当前学期/轮次与确认时不一致，未发送选课请求。',
       );
@@ -162,7 +176,7 @@ class CourseSelectionApplication {
   Future<SelectionSubmitOutcome> submitChecked({
     required OptionalCourseQuery query,
     required String expectedTerm,
-    String? expectedRound,
+    required String expectedRoundRef,
     required String internalCode,
     required String courseCode,
     required String courseName,
@@ -174,7 +188,7 @@ class CourseSelectionApplication {
     void Function()? beforeSend,
   }) async {
     final preparation = await prepareSubmit(
-      query: query, expectedTerm: expectedTerm, expectedRound: expectedRound,
+      query: query, expectedTerm: expectedTerm, expectedRoundRef: expectedRoundRef,
       internalCode: internalCode, courseCode: courseCode, courseName: courseName,
       classCode: classCode,
     );
@@ -357,10 +371,10 @@ class CourseSelectionApplication {
     }
   }
 
-  Future<SelectionResult?> history({SelectionSession? planSession}) async {
+  Future<SelectionResult> history({SelectionSession? planSession}) async {
     final session = planSession ?? await this.session(SelectionChannel.plan);
     final id = await studentId(session);
-    if (id.isEmpty) return null;
+    if (id.isEmpty) throw const SelectionQueryUnavailable.noStudentId();
     return _repository.fetchAllResult(
       studentId: id,
       nj: session.nj,
@@ -431,10 +445,7 @@ class CourseSelectionApplication {
   Future<SelectionExtraRows> timetable({
     required SelectionSession session,
   }) async {
-    final id = await studentId(session);
-    if (!session.ok || id.isEmpty) {
-      return (rows: const <SelectionExtraRow>[], total: 0);
-    }
+    final id = await _extraStudentId(session);
     final page = await _repository.fetchTimetable(
       session: session,
       studentId: id,
@@ -452,10 +463,7 @@ class CourseSelectionApplication {
   Future<SelectionExtraRows> expansion({
     required SelectionSession session,
   }) async {
-    final id = await studentId(session);
-    if (!session.ok || id.isEmpty) {
-      return (rows: const <SelectionExtraRow>[], total: 0);
-    }
+    final id = await _extraStudentId(session);
     final page = await _repository.fetchExpand(
       session: session,
       studentId: id,
@@ -468,5 +476,12 @@ class CourseSelectionApplication {
       ],
       total: page.total,
     );
+  }
+
+  Future<String> _extraStudentId(SelectionSession session) async {
+    if (!session.ok) throw const SelectionQueryUnavailable.invalidSession();
+    final id = await studentId(session);
+    if (id.isEmpty) throw const SelectionQueryUnavailable.noStudentId();
+    return id;
   }
 }

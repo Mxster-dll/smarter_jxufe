@@ -133,6 +133,20 @@ class TakenCourse {
 String creditTextOf(double value) =>
     value.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
 
+/// The graduation page's warning for courses with credit still outstanding.
+({String title, String message, double credits})? graduationFailedWarning(
+  List<TakenCourse> failedCourses,
+) {
+  if (failedCourses.isEmpty) return null;
+  final credits = failedCourses.fold(0.0, (sum, course) => sum + course.credit);
+  return (
+    title: '有 ${failedCourses.length} 门挂科，未获得学分',
+    message: '挂科课程即使已经上过也不算「已修」，必须重修通过才计入毕业学分 —— '
+        '所以它们仍然留在「还差」里。合计 ${creditTextOf(credits)} 学分。',
+    credits: credits,
+  );
+}
+
 /// 没被算进任何要求项的一门课 + **为什么**。
 class UnmatchedCourse {
   final TakenCourse course;
@@ -279,6 +293,11 @@ class CompulsoryCourseState {
 
   /// 分值的上屏文本。
   String get scoreText => score == null ? '—' : creditTextOf(score!);
+
+  /// 待修清单的显示口径：已挂科即使正在重修，也优先显示挂科。
+  String get statusText => failed
+      ? (score == null ? '挂科' : '挂科 $scoreText')
+      : inProgress ? '在修' : done ? '已修' : '未修';
 }
 
 /// 必修课进度。
@@ -326,6 +345,9 @@ class CompulsoryCreditProgress {
 
   List<CompulsoryCourseState> get pendingCourses =>
       [for (final c in courses) if (!c.done) c];
+
+  /// 清单内课程的标称学分之和，不是已获学分扣减后的差额。
+  double get pendingCredits => pendingCourses.fold(0.0, (sum, c) => sum + c.credit);
 
   double get remaining {
     final gap = required - earned;

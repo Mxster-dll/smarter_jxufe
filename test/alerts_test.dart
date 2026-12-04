@@ -1096,7 +1096,7 @@ void main() {
       // 保存动作上也挂了镜像钩子（不是只靠首帧 / 回前台兜底）
       final guid = _read('lib/features/platform_guid/data/providers/guid_providers.dart');
       expect(guid.contains('platformGuidMirrorHook'), isTrue);
-      expect(guid.contains('Future<void> savePlatformGuid('), isTrue);
+      expect(guid.contains('Future<bool> savePlatformGuid('), isTrue);
       expect(
         _read(
           'lib/features/home_widget/presentation/home_widget_sync_scope.dart',

@@ -791,6 +791,7 @@ void main() {
       expect(gs.failed, isTrue);
       expect(gs.done, isFalse);
       expect(gs.inProgress, isFalse);
+      expect(gs.statusText, '挂科 52');
     });
 
     test('★ 挂科 ≠ 在修：没成绩的课不会因为挂过就被当成在修，反之亦然', () {
@@ -804,6 +805,7 @@ void main() {
       expect(gs.inProgress, isFalse);
       expect(cx.failed, isFalse, reason: '在修没有成绩，不该算挂科');
       expect(cx.inProgress, isTrue);
+      expect(cx.statusText, '在修');
       expect(p.failedCourses.map((c) => c.name), ['高等数学I']);
       expect(p.compulsory.inProgress, 4);
     });

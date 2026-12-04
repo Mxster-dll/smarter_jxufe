@@ -11,10 +11,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:dartz/dartz.dart' show Right;
+import 'package:dartz/dartz.dart' show Left, Right;
 import 'package:dio/dio.dart';
 import 'package:fast_gbk/fast_gbk.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
 import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 import 'package:riverpod/riverpod.dart';
@@ -25,14 +26,19 @@ import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
 import 'package:smarter_jxufe/cli/commands/curriculum_commands.dart';
+import 'package:smarter_jxufe/cli/commands/ehall_commands.dart';
 import 'package:smarter_jxufe/cli/commands/overview_commands.dart';
 import 'package:smarter_jxufe/cli/commands/read_credit_commands.dart';
+import 'package:smarter_jxufe/cli/commands/rules_commands.dart';
+import 'package:smarter_jxufe/cli/commands/ssp_commands.dart';
+import 'package:smarter_jxufe/cli/commands/transcript_commands.dart';
 import 'package:smarter_jxufe/core/constants/hive_box_names.dart';
 import 'package:smarter_jxufe/core/network/dio_providers.dart';
 import 'package:smarter_jxufe/core/storage/account_scoped_box.dart';
 import 'package:smarter_jxufe/domain/entities/classroom.dart';
 import 'package:smarter_jxufe/domain/entities/classroom_aliases.dart';
 import 'package:smarter_jxufe/features/aa/data/aa_providers.dart';
+import 'package:smarter_jxufe/features/aa/domain/aa_import.dart';
 import 'package:smarter_jxufe/features/aa/domain/aa_models.dart';
 import 'package:smarter_jxufe/features/alerts/data/alert_prefs_store.dart';
 import 'package:smarter_jxufe/features/alerts/data/alert_state_store.dart';
@@ -44,12 +50,14 @@ import 'package:smarter_jxufe/features/ai/data/ai_settings_store.dart'
     show aiSettingsStoreProvider;
 import 'package:smarter_jxufe/features/ai/data/ai_providers.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_config.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_starter_questions.dart';
 import 'package:smarter_jxufe/features/home/data/homework_deadline_prefs.dart';
-import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_semester.dart';
+import 'package:smarter_jxufe/features/school_calendar/data/wxcal_repository.dart';
 import 'package:smarter_jxufe/features/home/data/home_grid_prefs.dart';
 import 'package:smarter_jxufe/features/home/domain/home_grid_layout.dart';
 import 'package:smarter_jxufe/features/home/domain/home_service_ids.dart';
 import 'package:smarter_jxufe/features/auth/domain/entities/account.dart';
+import 'package:smarter_jxufe/features/auth/data/auth_repository.dart';
 import 'package:smarter_jxufe/features/auth/data/datasources/auth_local_datasource.dart';
 import 'package:smarter_jxufe/features/auth/data/datasources/account_local_datasource.dart';
 import 'package:smarter_jxufe/features/campus_address/data/my_campus_prefs.dart';
@@ -70,6 +78,8 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_attachment.dart'
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course_progress.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_push.dart'
+    show chaoxingNoticePushIntervals, chaoxingNoticePushIntervalLabel;
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_blocks.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
@@ -108,6 +118,7 @@ import 'package:smarter_jxufe/features/ims/grades/data/datasources/grades_local_
 import 'package:smarter_jxufe/features/ims/grades/domain/grade.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/grades_query_params.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/time_limit.dart';
+import 'package:smarter_jxufe/features/ims/grades/data/providers/transcript_providers.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/transcript_report.dart';
 import 'package:smarter_jxufe/features/ims/grades/presentation/grades_state.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/grades_result.dart';
@@ -117,10 +128,12 @@ import 'package:smarter_jxufe/features/ims/public_query/data/classroom_alias_sto
 import 'package:smarter_jxufe/features/ims/schedule/data/period_table_repository.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/schedule_cache_repository.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/schedule_display_prefs.dart';
+import 'package:smarter_jxufe/features/ims/schedule/data/reschedule_repository.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/reschedule.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_time.dart';
 import 'package:smarter_jxufe/features/ims/student_info/data/anti_corruption/student_info_xml_parser.dart';
 import 'package:smarter_jxufe/features/ims/student_info/data/datasources/student_info_local_datasource.dart';
+import 'package:smarter_jxufe/features/my_mail/data/providers/my_mail_providers.dart';
 import 'package:smarter_jxufe/features/ims/teaching_plan/domain/teaching_plan_report.dart';
 import 'package:smarter_jxufe/features/ims/curriculum/domain/practice_stage.dart';
 import 'package:smarter_jxufe/features/ims/curriculum/data/datasources/practice_curriculum_local_datasource.dart';
@@ -131,8 +144,10 @@ import 'package:smarter_jxufe/features/major/data/datasources/major_local_dataso
 import 'package:smarter_jxufe/features/major/domain/major.dart';
 import 'package:smarter_jxufe/features/materials/data/images_to_pdf.dart';
 import 'package:smarter_jxufe/features/network_service/data/providers/network_service_providers.dart';
+import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
 import 'package:smarter_jxufe/features/network_service/data/network_usage_snapshot.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/platform_guid_store.dart';
+import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
 import 'package:smarter_jxufe/features/net_fee/data/net_fee_application_service.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_models.dart';
 import 'package:smarter_jxufe/features/recommendation/data/recommendation_store.dart';
@@ -143,11 +158,14 @@ import 'package:smarter_jxufe/features/read_credit/domain/read_credit_models.dar
 import 'package:smarter_jxufe/features/read_credit/domain/read_credit_progress.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/calendar_prefs_providers.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/providers/class_reminder_providers.dart';
+import 'package:smarter_jxufe/features/ims/schedule/domain/class_start_reminder.dart'
+    show classReminderLeadOptions, classReminderLeadLabel;
 import 'package:smarter_jxufe/features/settings/data/app_background_prefs.dart';
 import 'package:smarter_jxufe/features/home/data/home_layout_prefs.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_style.dart';
 import 'package:smarter_jxufe/features/home/domain/home_sidebar_side.dart';
 import 'package:smarter_jxufe/features/settings/data/bottom_nav_prefs.dart';
+import 'package:smarter_jxufe/features/settings/data/theme_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/window_bar_prefs.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/school_calendar_providers.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_mark.dart';
@@ -233,9 +251,12 @@ class _ElectricityTestAdapter implements HttpClientAdapter {
   (int, Object)? balanceResponse;
   (int, Object)? chargingRecordsResponse;
   bool failBalanceConnection = false;
+  Future<void> Function()? beforeBalance;
   Future<void> Function()? beforeRooms;
+  List<Map<String, Object>>? buildings;
   String rechargeAccount = '2202500001';
   String rechargeCardPath = '/pay/cardPay';
+  bool duplicateRechargeCard = false;
   FutureOr<(int, Object)> Function()? rechargePaymentResponse;
   (int, Object) rechargeRoomResponse = (200, {
     'success': true, 'result': {'id': 987, 'longName': '示例房间', 'min_money': 15},
@@ -249,6 +270,7 @@ class _ElectricityTestAdapter implements HttpClientAdapter {
   ) async {
     requests.add(options);
     final action = options.uri.pathSegments.last;
+    if (action == 'findRoomBalance') await beforeBalance?.call();
     if (action == 'findRoomBalance' && failBalanceConnection) {
       throw DioException(requestOptions: options, type: DioExceptionType.connectionError);
     }
@@ -260,6 +282,8 @@ class _ElectricityTestAdapter implements HttpClientAdapter {
       'findUserBindedRoom' => rechargeRoomResponse,
       'findPayTypeList' => (200, {'code': 1, 'result': [
         {'dictKey': 'card', 'dictValue': rechargeCardPath, 'memo': '校园卡支付'},
+        if (duplicateRechargeCard)
+          {'dictKey': 'card', 'dictValue': '/pay/cardPay', 'memo': '校园卡支付'},
         {'dictKey': 'weixin', 'dictValue': '/pay/miniAppPay', 'memo': '微信支付'},
       ]}),
       'bindUserRoom' => await bindResponse!(),
@@ -267,7 +291,7 @@ class _ElectricityTestAdapter implements HttpClientAdapter {
       'findCampusList' => (200, {'code': 1, 'result': [
         {'id': 1, 'campus': '示例校区'},
       ]}),
-      'findBuildingList' => (200, {'code': 1, 'result': [
+      'findBuildingList' => (200, {'code': 1, 'result': buildings ?? [
         {'id': 2, 'name': '示例楼栋'},
       ]}),
       'findFloorListByBuilding' => (200, {'code': 1, 'result': [
@@ -321,12 +345,16 @@ class _ChaoxingKernel implements AppKernel {
   ChaoxingNoticePushStateStore desktopNoticePushStateStore() =>
       shared.desktopNoticePushStateStore();
   @override
-  Future<List<WxSemesterArrangement>> wxcalArrangements() => shared.wxcalArrangements();
+  Future<WxArrangementSnapshot> wxcalArrangements({bool cachedOnly = false}) =>
+      shared.wxcalArrangements(cachedOnly: cachedOnly);
   @override
   Future<ChaoxingStore> chaoxingStore(String account) {
     onStore?.call();
     return shared.chaoxingStore(account);
   }
+  @override
+  Future<void> clearChaoxingCache(String account, {void Function()? beforeWrite}) =>
+      shared.clearChaoxingCache(account, beforeWrite: beforeWrite);
   @override
   Future<ChaoxingRepository> chaoxingRepository({required String account}) async {
     onRepository?.call();
@@ -344,6 +372,13 @@ class _SlideRepository extends _SignRefreshRepository {
   _SlideRepository(this.progress);
 
   final ChaoxingCourseProgress progress;
+
+  @override
+  Future<ChaoxingCourse> learningSpaceCourse(String key) async {
+    expect(key, 'course-a/class-a');
+    return const ChaoxingCourse(courseId: 'course-a', classId: 'class-a',
+      cpi: 'synthetic-cpi', name: '示例课程');
+  }
 
   @override
   Future<ChaoxingCourseProgress> courseProgress(ChaoxingCourse course) async => progress;
@@ -486,6 +521,13 @@ class _CourseMaterialRepository implements ChaoxingRepository {
   Future<void> Function()? beforeDownload;
 
   @override
+  Future<ChaoxingCourse> learningSpaceCourse(String key) async {
+    expect(key, 'sample-course/sample-class');
+    return const ChaoxingCourse(courseId: 'sample-course', classId: 'sample-class',
+      cpi: '', name: '示例课');
+  }
+
+  @override
   Future<ChaoxingCourseMaterial> courseMaterial(
     ChaoxingCourse course, {ChaoxingCourseMaterial? current, ChaoxingMaterialRow? folder,
   }) async {
@@ -587,11 +629,18 @@ class _WorkPaperRepository implements ChaoxingRepository {
 }
 
 class _LeaveProofAdapter implements HttpClientAdapter {
-  _LeaveProofAdapter({this.status = '同意', this.isPdf = true, this.pdfBytes});
+  _LeaveProofAdapter({
+    this.status = '同意', this.isPdf = true, this.pdfBytes, this.approvalResult,
+    this.applicant = '2202500002', this.detailId = 'synthetic-leave', this.listResult,
+  });
 
   final String status;
   final bool isPdf;
   final List<int>? pdfBytes;
+  final Map<String, Object?>? approvalResult;
+  final String applicant;
+  final String detailId;
+  final Map<String, Object?> Function(RequestOptions)? listResult;
   final requests = <RequestOptions>[];
   static final pdf = [...ascii.encode('%PDF-1.7\n'), 0, 128, 255];
 
@@ -630,16 +679,25 @@ class _LeaveProofAdapter implements HttpClientAdapter {
           'result': {
             'result': [
               {
-                'instanceId': 'synthetic-leave',
+                'instanceId': detailId,
                 'leave_status_name': status,
-                'apply_username': '2202500002',
+                'apply_username': applicant,
                 'apply_cnname': '同学甲',
                 'create_date': '2026-11-04',
+                'building_dormitory': '综合楼A-101',
+                'my_phone': '13800000001',
+                'parent_phone': '13800000002',
+                'leave_file': 'synthetic-private-file-reference',
+                'sex': '女',
               },
             ],
           },
         },
       },
+      '/proxy/interface/api/interface/getHiProcessCommentsFlow'
+          when approvalResult != null => {'code': 1, 'result': approvalResult},
+      '/proxy/interface/api/interface/getCurrentActHandProcessFlow'
+          when listResult != null => {'code': 1, 'result': listResult!(options)},
       _ => throw StateError('unexpected leave request: ' + path),
     };
     return ResponseBody.fromString(
@@ -729,13 +787,26 @@ class _LeaveApplicationAdapter implements HttpClientAdapter {
 }
 
 class _CampusNetworkAdapter implements HttpClientAdapter {
-  _CampusNetworkAdapter(this.account);
+  _CampusNetworkAdapter(this.account, {this.guid = 'synthetic-guid'});
 
   final String account;
+  final String guid;
   final paths = <String>[];
   int dashboardStatus = 200;
   double dashboardFlow = 1536.25;
   final dashboardDetails = <String, Object?>{};
+  List<List<Object?>> paymentRows = [
+    ['2026-09-01 10:00:00', '在线充值', 20, '示例终端', '示例备注'],
+  ];
+  final usageRequests = <Map<String, dynamic>>[];
+  List<Map<String, Object?>> extraUsageRows = [];
+  bool emptyUsage = false;
+  ({int status, String body})? usageOverride;
+  ({int status, String body})? billsOverride;
+  final billYears = <int>[];
+  ({int status, String body})? sessionsOverride;
+  ({int status, String body})? devicesOverride;
+  final serviceLogReplies = <String, ({int status, String body})>{};
   final packageWrites = <RequestOptions>[];
   final statusWrites = <RequestOptions>[];
   final passwordWrites = <RequestOptions>[];
@@ -775,6 +846,11 @@ class _CampusNetworkAdapter implements HttpClientAdapter {
   ) async {
     final path = options.uri.path;
     paths.add(path);
+    for (final entry in serviceLogReplies.entries) {
+      if (path.endsWith(entry.key)) {
+        return ResponseBody.fromString(entry.value.body, entry.value.status);
+      }
+    }
     if (path.endsWith('/setting/updateUserSecurity')) {
       expect(options.method, 'POST');
       profileWrites.add(options);
@@ -827,7 +903,7 @@ class _CampusNetworkAdapter implements HttpClientAdapter {
       );
     }
     if (path.endsWith('/checkAppAuth')) {
-      expect(options.queryParameters['platformUsername'], 'synthetic-guid');
+      expect(options.queryParameters['platformUsername'], guid);
       return ResponseBody.fromString(
         jsonEncode({
           'result': {
@@ -851,13 +927,17 @@ class _CampusNetworkAdapter implements HttpClientAdapter {
       );
     }
     if (path.endsWith('/bill/getMonthPay')) {
+      billYears.add(options.queryParameters['year'] as int);
+      if (billsOverride case final reply?) {
+        return ResponseBody.fromString(reply.body, reply.status);
+      }
       expect(options.queryParameters['year'], 2026);
       final start = DateTime(2026, 9, 1).millisecondsSinceEpoch;
       final end = DateTime(2026, 10, 1).millisecondsSinceEpoch;
       return ResponseBody.fromString(
         jsonEncode({
           'rows': [
-            [start, end, '示例学生套餐', 12.5, 2.5, 60, 1024, end],
+            [start, end, '示例学生套餐|fid=synthetic-only|', 12.5, 2.5, 60, 1024, end],
           ],
           'summary': {'USEBASEMONEY': 12.5, 'USEDMONEY': 2.5},
         }),
@@ -869,11 +949,7 @@ class _CampusNetworkAdapter implements HttpClientAdapter {
     }
     if (path.endsWith('/bill/getPayMent')) {
       return ResponseBody.fromString(
-        jsonEncode({
-          'rows': [
-            ['2026-09-01 10:00:00', '在线充值', 20, '示例终端', '示例备注'],
-          ],
-        }),
+        jsonEncode({'rows': paymentRows}),
         200,
         headers: {
           Headers.contentTypeHeader: [Headers.jsonContentType],
@@ -881,6 +957,9 @@ class _CampusNetworkAdapter implements HttpClientAdapter {
       );
     }
     if (path.endsWith('/dashboard/getOnlineList')) {
+      if (sessionsOverride case final reply?) {
+        return ResponseBody.fromString(reply.body, reply.status);
+      }
       return ResponseBody.fromString(
         jsonEncode([
           if (deviceWrites.isNotEmpty && malformedSessionReadback) 'invalid',
@@ -924,12 +1003,14 @@ class _CampusNetworkAdapter implements HttpClientAdapter {
       );
     }
     if (path.endsWith('/bill/getUserOnlineLog')) {
-      expect(options.queryParameters['startTime'], '2026-11-01');
-      expect(options.queryParameters['endTime'], '2026-11-29');
+      usageRequests.add(options.queryParameters);
+      if (usageOverride case final reply?) {
+        return ResponseBody.fromString(reply.body, reply.status);
+      }
       return ResponseBody.fromString(
         jsonEncode({
           'rows': [
-            {
+            if (!emptyUsage) {
               'loginTime': 1793520000000,
               'logoutTime': 1793523600000,
               'time': 60,
@@ -945,6 +1026,7 @@ class _CampusNetworkAdapter implements HttpClientAdapter {
               'nasPort': 3,
               'userRealName': '同学甲',
             },
+            ...extraUsageRows,
           ],
         }),
         200,
@@ -954,6 +1036,9 @@ class _CampusNetworkAdapter implements HttpClientAdapter {
       );
     }
     if (path.endsWith('/service/getMacList')) {
+      if (devicesOverride case final reply?) {
+        return ResponseBody.fromString(reply.body, reply.status);
+      }
       return ResponseBody.fromString(
         jsonEncode({
           'total': deviceBound || incompleteDeviceReadback ? 1 : 0,
@@ -1111,6 +1196,9 @@ class _CampusNetworkAdapter implements HttpClientAdapter {
 }
 
 class _MyMailAdapter implements HttpClientAdapter {
+  _MyMailAdapter({this.rejected = false});
+
+  final bool rejected;
   int requests = 0;
 
   @override
@@ -1124,7 +1212,10 @@ class _MyMailAdapter implements HttpClientAdapter {
     expect(options.uri.path, '/platForm/api/wx/email/getPwd');
     expect(options.queryParameters['username'], 'synthetic-guid');
     return ResponseBody.fromString(
-      jsonEncode({
+      jsonEncode(rejected ? {
+        'success': false,
+        'message': 'Invalid GUID synthetic-guid for 2202500001@stu.jxufe.edu.cn',
+      } : {
         'success': true,
         'result': {'email': '2202500001@stu.jxufe.edu.cn', 'pwd': 'Test123456'},
       }),
@@ -1283,6 +1374,7 @@ void main() {
     Future<String?> Function()? readSecretLine,
     Stream<String>? inputLines,
     bool inputIsTerminal = false,
+    Stream<void> Function()? watchInterrupt,
     void Function(Object?)? onDiagnostic,
     DateTime? now,
   }) async {
@@ -1299,6 +1391,7 @@ void main() {
       readSecretLine: readSecretLine,
       inputLines: inputLines,
       inputIsTerminal: inputIsTerminal,
+      watchInterrupt: watchInterrupt,
     );
     return (code: code, out: out.toString(), err: err.toString());
   }
@@ -1312,6 +1405,15 @@ void main() {
     final fieldId = fields.first['id'] as String;
     const answer = 'CLI stdin synthetic answer';
     final outputPath = tmp.uri.resolve('filled.docx').toFilePath();
+    final preview = await run([
+      'fill-form', 'preview', '--file', sourcePath, '--values-stdin', '--cached',
+    ], readInputLine: () async => jsonEncode({fieldId: answer}));
+    expect(preview.code, 0, reason: preview.out);
+    expect(jsonDecode(preview.out)['data']['fields'][0], allOf(
+      containsPair('effectiveValue', answer), containsPair('overridden', true),
+    ));
+    expect(await File(outputPath).exists(), isFalse);
+
     final exported = await run(
       [
         'fill-form',
@@ -1438,22 +1540,66 @@ void main() {
       expect(messages.map((item) => item['content']), ['上一问', '上次回答', '继续说']);
       expect(jsonEncode(messages), isNot(contains('tool_calls')));
       return jsonEncode({'choices': [{
-        'message': {'role': 'assistant', 'content': '本次回答'}, 'finish_reason': 'stop',
+        'message': {
+          'role': 'assistant', 'content': '本次回答', 'reasoning_content': '续聊临时推理',
+        },
+        'finish_reason': 'stop',
       }]});
     });
     kernel.aiDio.httpClientAdapter = adapter;
-    final result = await run(['ai', 'chat', '--account', target, '--continue', '继续说']);
+    final result = await run([
+      'ai', 'chat', '--account', target, '--continue', '--live-reasoning', '继续说',
+    ]);
     expect(result.code, 0, reason: result.out + result.err);
+    expect(result.err, contains('续聊临时推理'));
+    expect(result.out, isNot(contains('续聊临时推理')));
     final data = jsonDecode(result.out)['data'];
     expect(data['reply'], '本次回答');
     expect(data['historySaved'], true);
     expect(adapter.requests, 1);
 
     await AppKernel.open(dataDir: tmp.path);
-    expect((await loadAiChat(target)).map((m) => m.content),
+    final saved = await loadAiChat(target);
+    expect(saved.map((m) => m.content),
         ['上一问', '上次回答', '旧工具原始结果', '继续说', '本次回答']);
+    expect(jsonEncode(saved.map((m) => m.toJson()).toList()), isNot(contains('续聊临时推理')));
     expect((await loadAiChat(other)).single.content, '另一个账号的历史');
     expect((await run(['ai', 'chat', '--continue', '继续说'])).code, CliErrorCode.usage.exitCode);
+  });
+
+  test('ai clear-history-preview confirms the explicit scope without exposing or deleting history', () async {
+    const account = '2202500001';
+    await seedAccount(cardNumber: account);
+    for (final scope in [account, '']) {
+      await saveAiChat(scope, [AiChatMessage(id: 'sample', role: AiRole.user,
+        content: '不应回显的示例对话', createdAt: DateTime.utc(2026, 11, 4))]);
+    }
+    const command = ['ai', 'clear-history-preview'];
+    for (final flags in [<String>[], ['--guest', '--force'], ['--guest', '--account', account]]) {
+      expect((await run([...command, ...flags])).code, CliErrorCode.usage.exitCode);
+    }
+    for (final scope in [account, '']) {
+      final selection = scope.isEmpty ? ['--guest'] : ['--account', scope];
+      final preview = await HttpOverrides.runZoned(
+        () => run([...command, ...selection, '--cached']),
+        createHttpClient: (_) => fail('clear-history-preview must not use HTTP'),
+      );
+      expect(preview.code, 0, reason: preview.out);
+      expect(jsonDecode(preview.out)['data'], {
+        if (scope.isEmpty) 'scope': 'guest' else 'account': scope,
+        'cleared': false,
+        'confirmation': {
+          'title': '清空对话',
+          'text': '会删除这台设备上与当前账号的全部对话记录，无法恢复。',
+          'confirmLabel': '清空',
+        },
+      });
+      expect(preview.out + preview.err, isNot(contains('不应回显的示例对话')));
+    }
+    await AppKernel.open(dataDir: tmp.path);
+    for (final scope in [account, '']) {
+      expect((await loadAiChat(scope)).single.content, '不应回显的示例对话');
+    }
   });
 
   test('ai clear-history only deletes the explicitly confirmed local account history', () async {
@@ -1484,6 +1630,88 @@ void main() {
     await AppKernel.open(dataDir: tmp.path);
     expect((await loadAiChat('')).single.content, '示例对话 ');
     expect((await run([...clear, '--force'])).code, 0);
+  });
+
+  test('ai guest history, continuation and clear stay separate from saved accounts', () async {
+    const account = '2202500001';
+    await seedAccount(cardNumber: account);
+    final now = DateTime.utc(2026, 11, 4);
+    AiChatMessage message(AiRole role, String content, {bool isError = false}) =>
+        AiChatMessage(id: content, role: role, content: content, createdAt: now,
+          isError: isError);
+    await saveAiChat(account, [message(AiRole.user, '账号对话')]);
+    await saveAiChat('', [
+      message(AiRole.user, '游客问题'),
+      message(AiRole.assistant, '游客回答'),
+      message(AiRole.assistant, '本地错误', isError: true),
+      message(AiRole.tool, '内部工具结果'),
+    ]);
+    const history = ['ai', 'history', '--guest'];
+    const clear = ['ai', 'clear-history', '--guest'];
+    for (final args in [
+      [...history, '--account', account], ['ai', 'history', '--guest=false'],
+      [...clear, '--force', '--account', account], clear,
+      [...clear, '--force', '--cached'],
+      ['ai', 'chat', '--guest', '--continue', '--account', account, '继续'],
+      ['ai', 'profiles', '--guest'],
+    ]) {
+      expect((await run(args)).code, CliErrorCode.usage.exitCode, reason: '$args');
+    }
+    final read = await HttpOverrides.runZoned(
+      () => run([...history, '--cached']),
+      createHttpClient: (_) => fail('guest history must not use HTTP'),
+    );
+    expect(read.code, 0, reason: read.out);
+    final data = jsonDecode(read.out)['data'];
+    expect(data['scope'], 'guest');
+    expect(data['account'], isNull);
+    expect((data['messages'] as List).map((m) => m['content']), ['游客问题', '游客回答', '本地错误']);
+
+    const config = AiConfig(id: 'guest-profile', name: '示例 AI', presetId: 'custom',
+      baseUrl: 'https://models.example.invalid/v1', model: 'sample-model',
+      apiKey: 'synthetic-guest-key', stream: false, useTools: true, includeSnapshot: true);
+    final kernel = await AppKernel.open(dataDir: tmp.path);
+    await (await kernel.box(aiSettingsBoxName)).put(aiSettingsStorageKey,
+      jsonEncode(AiSettings(profiles: const [config], activeId: config.id).toJson()));
+    final adapter = _SspTestAdapter((request) {
+      final body = request.data is String ? jsonDecode(request.data as String) : request.data;
+      final messages = (body['messages'] as List).where((m) => m['role'] != 'system');
+      final prompt = messages.last['content'];
+      expect(messages.map((m) => m['content']), prompt == '继续'
+          ? ['游客问题', '游客回答', '继续'] : ['单次对话']);
+      expect(jsonEncode(body), isNot(contains('账号对话')));
+      expect(jsonEncode(body['tools']), isNot(contains('get_student_info')));
+      expect(jsonEncode(body['tools']), isNot(contains('get_grades')));
+      return jsonEncode({'choices': [{
+        'message': {'role': 'assistant', 'content': '新回答'}, 'finish_reason': 'stop',
+      }]});
+    });
+    kernel.aiDio.httpClientAdapter = adapter;
+    final once = await run(['ai', 'chat', '--guest', '单次对话']);
+    expect(once.code, 0, reason: once.out);
+    final onceData = jsonDecode(once.out)['data'];
+    expect(onceData['context'], 'public-tools-only');
+    expect(onceData.containsKey('historySaved'), false);
+    (await AppKernel.open(dataDir: tmp.path)).aiDio.httpClientAdapter = adapter;
+    final chat = await run(['ai', 'chat', '--guest', '--continue', '继续']);
+    expect(chat.code, 0, reason: chat.out);
+    final chatData = jsonDecode(chat.out)['data'];
+    expect(chatData['context'], 'public-tools-only');
+    expect(chatData['historySaved'], true);
+    expect(adapter.requests, 2);
+    await AppKernel.open(dataDir: tmp.path);
+    expect((await loadAiChat('')).map((m) => m.content),
+        ['游客问题', '游客回答', '本地错误', '内部工具结果', '继续', '新回答']);
+
+    final cleared = await HttpOverrides.runZoned(
+      () => run([...clear, '--force']),
+      createHttpClient: (_) => fail('guest history deletion must not use HTTP'),
+    );
+    expect(cleared.code, 0, reason: cleared.out);
+    expect(jsonDecode(cleared.out)['data'], {'scope': 'guest', 'cleared': true});
+    expect(jsonDecode((await run(history)).out)['data']['messages'], isEmpty);
+    await AppKernel.open(dataDir: tmp.path);
+    expect((await loadAiChat(account)).single.content, '账号对话');
   });
 
   test('ai history only reads the selected account visible messages', () async {
@@ -1646,6 +1874,160 @@ void main() {
     expect(deletedData['profiles'], hasLength(1));
   });
 
+  test('ai presets lists the built-in editor choices without credentials', () async {
+    final result = await run(['ai', 'presets', '--cached']);
+    expect(result.code, 0, reason: result.out);
+    final data = jsonDecode(result.out)['data'];
+    expect(data['defaultPresetId'], aiPresets.first.id);
+    expect(data['presets'], [
+      for (final preset in aiPresets) {
+        'id': preset.id,
+        'name': preset.name,
+        'baseUrl': preset.baseUrl,
+        'defaultModel': preset.defaultModel,
+        'models': preset.models,
+        'supportsTools': preset.supportsTools,
+        'note': preset.note,
+      },
+    ]);
+  });
+
+  test('ai delete-preview is read-only and follows the effective profile', () async {
+    const primary = AiConfig(
+      id: 'primary', name: '示例主配置', presetId: 'custom',
+      baseUrl: 'https://models.example.invalid/private/v1', model: 'synthetic-model',
+      apiKey: 'synthetic-preview-key', extraSystemPrompt: 'synthetic-preview-prompt',
+    );
+    final secondary = primary.copyWith(id: 'secondary', name: '示例备用配置');
+    final kernel = await AppKernel.open(dataDir: tmp.path);
+    final initial = AiSettings(profiles: [primary, secondary], activeId: 'stale-id');
+    await kernel.updateAiSettings((_) => initial);
+    await kernel.close();
+
+    final active = await run(['ai', 'delete-preview', primary.id, '--cached', '--verbose']);
+    expect(active.code, 0, reason: active.out);
+    final activeData = jsonDecode(active.out)['data'];
+    expect(activeData, {
+      'profileId': primary.id, 'profileName': primary.name,
+      'isActive': true, 'nextActiveProfileId': secondary.id,
+      'confirmation': '「示例主配置」的接口地址与 API Key 会从本机删除。删除后将切换到「示例备用配置」。',
+    });
+    final human = await run(['ai', 'delete-preview', primary.id, '--human']);
+    expect(human.code, 0, reason: human.err);
+    expect(human.out.trim(), activeData['confirmation']);
+    for (final result in [active, human]) {
+      for (final private in [primary.baseUrl, primary.apiKey, primary.extraSystemPrompt, primary.model]) {
+        expect(result.out + result.err, isNot(contains(private)));
+      }
+    }
+
+    final inactive = await run(['ai', 'delete-preview', secondary.id, '--cached']);
+    expect(inactive.code, 0, reason: inactive.out);
+    expect(jsonDecode(inactive.out)['data'], {
+      'profileId': secondary.id, 'profileName': secondary.name,
+      'isActive': false, 'nextActiveProfileId': primary.id,
+      'confirmation': '「示例备用配置」的接口地址与 API Key 会从本机删除。',
+    });
+    final missing = await run(['ai', 'delete-preview', 'missing']);
+    expect(jsonDecode(missing.out)['error']['code'], 'unavailable');
+    for (final flags in [['--force'], ['--account', '2202500001']]) {
+      final invalid = await run(['ai', 'delete-preview', primary.id, ...flags]);
+      expect(jsonDecode(invalid.out)['error']['code'], 'usage');
+    }
+
+    final stored = await AppKernel.open(dataDir: tmp.path);
+    expect((await stored.aiSettings()).toJson(), initial.toJson());
+    await stored.updateAiSettings((settings) => settings.removeProfile(primary.id));
+    await stored.close();
+    final last = await run(['ai', 'delete-preview', secondary.id, '--cached']);
+    expect(last.code, 0, reason: last.out);
+    expect(jsonDecode(last.out)['data'], {
+      'profileId': secondary.id, 'profileName': secondary.name,
+      'isActive': true, 'nextActiveProfileId': null,
+      'confirmation': '「示例备用配置」的接口地址与 API Key 会从本机删除。删除后将没有可用的 AI 配置档。',
+    });
+  });
+
+  test('ai starters lists the shared questions offline in JSON and human output', () async {
+    final result = await run(['ai', 'starters', '--cached', '--json']);
+    expect(result.code, 0, reason: result.out);
+    expect(result.err, isEmpty);
+    expect(jsonDecode(result.out)['data'], {'questions': kAiStarterQuestions});
+
+    final human = await run(['ai', 'starters', '--cached', '--human']);
+    expect(human.code, 0, reason: human.err);
+    expect(human.out.trimRight().split('\n'), kAiStarterQuestions);
+
+    final invalid = await run(['ai', 'starters', '--live']);
+    expect(invalid.code, 2, reason: invalid.out);
+    expect(jsonDecode(invalid.out)['error']['code'], 'usage');
+  });
+
+  test('ai draft probes use only stdin and do not change saved profiles', () async {
+    const savedKey = 'synthetic-saved-probe-key';
+    const draftKey = 'synthetic-temporary-probe-key';
+    const draftUrl = 'https://models.example.invalid/draft/v1';
+    final kernel = await AppKernel.open(dataDir: tmp.path);
+    final saved = AiConfig.fromPreset(aiPresets.first, id: 'saved').copyWith(apiKey: savedKey);
+    await kernel.updateAiSettings((_) => AiSettings(profiles: [saved], activeId: saved.id));
+    await kernel.close();
+    final adapter = _SspTestAdapter((request) {
+      expect(request.method, 'GET');
+      expect(request.uri.toString(), '$draftUrl/models');
+      expect(request.headers['Authorization'], 'Bearer $draftKey');
+      return jsonEncode({'data': [
+        {'id': 'draft-model'}, {'id': draftKey}, {'id': draftUrl},
+      ]});
+    });
+    Future<AppKernel> openWithAdapter({String? dataDir, String? account}) async {
+      final current = await AppKernel.open(dataDir: tmp.path);
+      current.aiDio.httpClientAdapter = adapter;
+      return current;
+    }
+    Future<String> input() async => jsonEncode({
+      'presetId': 'deepseek', 'baseUrl': draftUrl, 'apiKey': draftKey, 'model': '',
+    });
+
+    final tested = await run(['ai', 'test', '--stdin', '--verbose'],
+      readInputLine: input, kernelOpener: openWithAdapter);
+    expect(tested.code, 0, reason: tested.out);
+    expect(jsonDecode(tested.out)['data'], {
+      'draft': true, 'connected': true, 'models': ['draft-model'],
+    });
+    final models = await run(['ai', 'models', '--stdin'],
+      readInputLine: input, kernelOpener: openWithAdapter);
+    expect(models.code, 0, reason: models.out);
+    expect(jsonDecode(models.out)['data'], {
+      'draft': true, 'presetId': 'deepseek', 'connected': true,
+      'models': ['draft-model', ...aiPresetOf('deepseek').models],
+    });
+    for (final result in [tested, models]) {
+      for (final private in [draftUrl, draftKey, savedKey]) {
+        expect(result.out + result.err, isNot(contains(private)));
+      }
+    }
+
+    final cached = await run(['ai', 'models', '--stdin', '--cached'],
+      readInputLine: input, kernelOpener: openWithAdapter);
+    expect(cached.code, 0, reason: cached.out);
+    expect(jsonDecode(cached.out)['data']['connected'], isNull);
+    expect(jsonDecode(cached.out)['data']['models'], aiPresetOf('deepseek').models);
+    final offlineTest = await run(['ai', 'test', '--stdin', '--cached'],
+      readInputLine: () async => fail('offline test read stdin'));
+    expect(jsonDecode(offlineTest.out)['error']['code'], 'cache_miss');
+    final missingKey = await run(['ai', 'test', '--stdin'],
+      readInputLine: () async => jsonEncode({'baseUrl': draftUrl}),
+      kernelOpener: openWithAdapter);
+    expect(jsonDecode(missingKey.out)['error']['code'], 'unavailable');
+    final conflicting = await run(['ai', 'models', saved.id, '--stdin'],
+      readInputLine: () async => fail('conflicting args read stdin'));
+    expect(conflicting.code, 2);
+    expect(adapter.requests, 2);
+
+    final stored = await AppKernel.open(dataDir: tmp.path);
+    expect((await stored.aiSettings()).toJson(), AiSettings(profiles: [saved], activeId: saved.id).toJson());
+  });
+
   test('ai models returns the same live-first candidates as GUI settings', () async {
     final kernel = await AppKernel.open(dataDir: tmp.path);
     final gui = ProviderContainer();
@@ -1773,17 +2155,22 @@ void main() {
       await (await kernel.box(aiSettingsBoxName)).put(aiSettingsStorageKey,
         jsonEncode(AiSettings(profiles: const [config], activeId: config.id).toJson()));
 
-      Uint8List frame(Map<String, String> delta) => Uint8List.fromList(utf8.encode(
-        'data: ${jsonEncode({'choices': [{'delta': delta}]})}\n\n',
+      Uint8List frame(Map<String, String> delta, {bool terminated = true}) => Uint8List.fromList(utf8.encode(
+        'data: ${jsonEncode({'choices': [{'delta': delta}]})}${terminated ? '\n\n' : ''}',
       ));
       final first = Completer<void>();
+      final firstReasoning = Completer<void>();
       const firstText = '答案\x1b\u009b';
+      const firstThought = '合成隐藏推理\x1b\u009b';
       var waitForLive = true;
+      var waitForReasoning = false;
       final adapter = _AiStreamTestAdapter(() async* {
-        yield frame({'reasoning_content': '合成隐藏推理'});
+        yield frame({'reasoning_content': firstThought});
+        if (waitForReasoning) await firstReasoning.future.timeout(const Duration(seconds: 3));
         yield frame({'content': firstText});
         if (waitForLive) await first.future.timeout(const Duration(seconds: 3));
         yield frame({'content': '：第二段'});
+        yield frame({'reasoning_content': '收尾片段'}, terminated: false);
       });
       final openWithStream = ({String? dataDir, String? account}) async {
         final opened = await opener()(dataDir: dataDir, account: account);
@@ -1814,15 +2201,89 @@ void main() {
       expect(quiet.err, isEmpty);
       expect(jsonDecode(quiet.out)['data']['reply'], '$firstText：第二段');
 
+      waitForReasoning = true;
+      final reasoning = await run(['ai', '--live-reasoning', 'chat', '合成问题'],
+        kernelOpener: openWithStream,
+        onDiagnostic: (line) {
+          if (line.toString().contains('合成隐藏推理') && !firstReasoning.isCompleted) {
+            firstReasoning.complete();
+          }
+        },
+      );
+      expect(reasoning.code, 0, reason: reasoning.out + reasoning.err);
+      expect(firstReasoning.isCompleted, isTrue);
+      expect(jsonDecode(reasoning.out)['data'], jsonDecode(quiet.out)['data']);
+      expect(reasoning.err.trim().split('\n').map(jsonDecode), [
+        {'event': 'ai.reasoning', 'delta': firstThought},
+        {'event': 'ai.reasoning', 'delta': '收尾片段'},
+        {'event': 'ai.reasoning.reset'},
+      ]);
+      expect(reasoning.err, isNot(contains(RegExp(r'[\x1b\x9b]'))));
+      expect(reasoning.out + reasoning.err, isNot(contains(config.apiKey)));
+
       for (final args in [
         ['ai', 'chat', '--live=maybe', '合成问题'],
         ['ai', 'profiles', '--live'],
+        ['ai', 'chat', '--live-reasoning=maybe', '合成问题'],
+        ['ai', 'profiles', '--live-reasoning'],
       ]) {
         final invalid = await run(args);
         expect(jsonDecode(invalid.out)['error']['code'], 'usage');
       }
     },
   );
+
+  test('interrupting ai chat cancels an idle stream without saving history', () async {
+    const account = '2202500001';
+    await seedAccount(cardNumber: account);
+    final kernel = AppKernel.instance;
+    const config = AiConfig(
+      id: 'interrupt-profile', name: '合成配置', presetId: 'custom',
+      baseUrl: 'https://models.example.invalid/v1', model: 'test-model',
+      apiKey: 'synthetic-interrupt-key', stream: true, useTools: false,
+    );
+    await (await kernel.box(aiSettingsBoxName)).put(aiSettingsStorageKey,
+      jsonEncode(AiSettings(profiles: const [config], activeId: config.id).toJson()));
+    await saveAiChat(account, [AiChatMessage(
+      id: 'existing-reply', role: AiRole.assistant, content: '已有回复',
+      createdAt: DateTime.utc(2026, 11, 4),
+    )]);
+
+    final detached = Completer<void>();
+    final chunks = StreamController<Uint8List>(onCancel: detached.complete);
+    final interrupts = StreamController<void>.broadcast();
+    addTearDown(() async {
+      unawaited(chunks.close());
+      await interrupts.close();
+    });
+    kernel.aiDio.httpClientAdapter = _AiStreamTestAdapter(() => chunks.stream);
+    const partial = '仅用于进度的推理';
+    chunks.add(Uint8List.fromList(utf8.encode(
+      'data: {"choices":[{"delta":{"reasoning_content":"$partial"}}]}\n\n',
+    )));
+
+    final result = await run(
+      ['ai', 'chat', '--account', account, '--continue', '--live-reasoning', '中断测试'],
+      watchInterrupt: () => interrupts.stream,
+      onDiagnostic: (line) {
+        if (line.toString().contains(partial)) interrupts.add(null);
+      },
+    ).timeout(const Duration(seconds: 5));
+
+    expect(result.code, 130, reason: result.out + result.err);
+    expect(jsonDecode(result.out)['error']['code'], 'cancelled');
+    expect(result.out, isNot(contains(partial)));
+    expect(result.err.trim().split('\n').map(jsonDecode), [
+      {'event': 'ai.reasoning', 'delta': partial},
+      {'event': 'ai.reasoning.reset'},
+    ]);
+    expect(detached.isCompleted, isTrue);
+    expect(interrupts.hasListener, isFalse);
+
+    final history = await run(['ai', 'history', '--account', account, '--cached']);
+    final messages = jsonDecode(history.out)['data']['messages'] as List;
+    expect(messages.map((message) => message['content']), ['已有回复']);
+  });
 
   test(
     'ai chat uses the GUI client and exposes only lazy read-only CLI tools',
@@ -1923,6 +2384,7 @@ void main() {
       expect(messages.first['content'], isNot(contains('update_app_setting')));
       expect(jsonEncode(messages), isNot(contains('2202500001')));
       expect(data['reply'], '点积衡量两个向量的方向与大小关系。');
+      expect(data['toolTraces'], isEmpty);
       expect(data['usage']['totalTokens'], 18);
       expect(data['context'], 'account-tools-enabled');
       expect(result.out, isNot(contains('synthetic-chat-secret')));
@@ -1937,6 +2399,170 @@ void main() {
       );
     },
   );
+
+  test('ai chat honors the profile snapshot flag without sending cached identity', () async {
+    const account = '2202500001';
+    await seedAccount(cardNumber: account);
+    final kernel = AppKernel.instance;
+    await StudentInfoLocalDataSource(
+      await kernel.accountBox('studentInfo', account: account),
+    ).saveStudentInfo(const StudentInfoXmlParser().parse(
+      '<data><yhxh>$account</yhxh><xm>同学甲</xm>'
+      '<yxb>示例学院</yxb><zymc>示例专业</zymc></data>',
+    ));
+    const profile = AiConfig(
+      id: 'snapshot-fixture', name: '示例模型', presetId: 'custom',
+      baseUrl: 'https://models.example.invalid/v1', model: 'sample-model',
+      apiKey: 'synthetic-snapshot-key', stream: false, includeSnapshot: true,
+    );
+    final prompts = <String>[];
+    final adapter = _SspTestAdapter((request) {
+      final body = request.data is String ? jsonDecode(request.data as String) : request.data;
+      prompts.add((body['messages'] as List).first['content'] as String);
+      return jsonEncode({'choices': [{
+        'message': {'role': 'assistant', 'content': '示例答复'}, 'finish_reason': 'stop',
+      }]});
+    });
+    final now = DateTime(2026, 10, 15, 14, 30);
+    for (final (enabled, scope) in [
+      (true, ['--account', account]),
+      (true, ['--guest']),
+      (false, ['--account', account]),
+    ]) {
+      final current = await AppKernel.open(dataDir: tmp.path);
+      await (await current.box(aiSettingsBoxName)).put(aiSettingsStorageKey,
+        jsonEncode(AiSettings(profiles: [profile.copyWith(includeSnapshot: enabled)],
+          activeId: profile.id).toJson()));
+      current.aiDio.httpClientAdapter = adapter;
+      final result = await run(['ai', 'chat', ...scope, '你好'], now: now);
+      expect(result.code, 0, reason: result.out);
+    }
+
+    for (final prompt in prompts.take(2)) {
+      expect(prompt, contains('## 现在的情况'));
+      expect(prompt, contains('现在：2026-10-15 周四 14:30'));
+      expect(prompt, contains('学期：2026-2027学年第一学期（xn=2026，xq=0），第 6 教学周'));
+      expect(prompt, contains('可选学期：'));
+    }
+    expect(prompts.last, isNot(contains('## 现在的情况')));
+    for (final prompt in prompts) {
+      for (final value in [account, '同学甲', '示例学院', '示例专业']) {
+        expect(prompt, isNot(contains(value)));
+      }
+    }
+    expect(adapter.requests, 3);
+  });
+
+  test('ai chat sends extra cached fallback context only by explicit account opt-in', () async {
+    const account = '2202500001';
+    await seedAccount(cardNumber: account);
+    final kernel = AppKernel.instance;
+    final now = DateTime(2026, 10, 15, 14, 30);
+    await (await kernel.box(scheduleCacheBoxName)).put(
+      'schedule|2026|0|$account',
+      jsonEncode({'entries': [{
+        'courseName': '示例周课表课程',
+        'classTimes': [{
+          'startWeek': 6, 'endWeek': 6, 'startPeriod': 6, 'endPeriod': 6,
+          'dayOfWeek': 'wednesday', 'classroom': '合成教室',
+        }],
+      }]}),
+    );
+    final newCourse = await run([
+      'score-estimate', 'course', 'add', '--account', account, '--name', '示例课程',
+    ], now: now);
+    expect(newCourse.code, 0, reason: newCourse.out);
+    final courseId = jsonDecode(newCourse.out)['data']['id'] as String;
+    final newDeadline = await run([
+      'score-estimate', 'deadline', 'add', courseId, '--account', account,
+      '--title', '示例近期作业', '--due-at', '2026-10-17T23:59:00',
+      '--note', '合成不预取备注',
+    ], now: now);
+    expect(newDeadline.code, 0, reason: newDeadline.out);
+
+    const profile = AiConfig(
+      id: 'fallback-fixture', name: '示例模型', presetId: 'custom',
+      baseUrl: 'https://models.example.invalid/v1', model: 'sample-model',
+      apiKey: 'synthetic-fallback-key', stream: false, includeSnapshot: false,
+    );
+    Future<void> useTools(bool enabled) async {
+      final current = await AppKernel.open(dataDir: tmp.path);
+      await (await current.box(aiSettingsBoxName)).put(aiSettingsStorageKey,
+        jsonEncode(AiSettings(profiles: [profile.copyWith(useTools: enabled)],
+          activeId: profile.id).toJson()));
+    }
+    await useTools(false);
+    final requests = <Map<String, dynamic>>[];
+    final adapter = _SspTestAdapter((request) {
+      final raw = request.data;
+      final body = (raw is String ? jsonDecode(raw) : raw) as Map<String, dynamic>;
+      requests.add(body);
+      if (body.containsKey('tools')) {
+        return '{"error":{"message":"Tools are not supported"}}';
+      }
+      return '{"choices":[{"message":{"content":"示例答复"},"finish_reason":"stop"}]}';
+    }, statusFor: (_) => requests.last.containsKey('tools') ? 400 : 200);
+    var campusRequests = 0;
+    Future<({int code, String out, String err})> chat(List<String> args) => HttpOverrides.runZoned(
+      () => run(['ai', 'chat', ...args, '你好'], now: now,
+        kernelOpener: ({dataDir, account}) async {
+          final opened = await opener()(dataDir: dataDir, account: account);
+          opened.aiDio.httpClientAdapter = adapter;
+          return opened;
+        }),
+      createHttpClient: (_) {
+        campusRequests++;
+        throw StateError('fallback attempted campus HTTP');
+      },
+    );
+    String prompt(Map<String, dynamic> request) =>
+        (request['messages'] as List).first['content'] as String;
+    const explicit = ['--account', account];
+    const optIn = ['--with-fallback-context', ...explicit];
+    final before = await chat(explicit);
+    expect(before.code, 0, reason: before.out);
+    expect(prompt(requests.single), isNot(contains('示例近期作业')));
+    for (final args in const [
+      ['--with-fallback-context'], ['--with-fallback-context', '--guest'],
+    ]) {
+      final rejected = await chat(args);
+      expect(jsonDecode(rejected.out)['error']['code'], 'usage');
+    }
+    expect(requests, hasLength(1));
+    final enabled = await chat(optIn);
+    expect(enabled.code, 0, reason: enabled.out);
+    final manual = prompt(requests.last);
+    expect(manual, contains('【本周课表】'));
+    expect(manual, contains('示例周课表课程'));
+    expect(manual, contains('【近期截止日期】'));
+    expect(manual, contains('示例近期作业'));
+    expect(manual, contains('【综测】'));
+    expect(manual, isNot(contains('合成不预取备注')));
+    expect(manual, isNot(contains('contributingMaterialIds')));
+    expect(enabled.out, isNot(contains('示例近期作业')));
+
+    await useTools(true);
+    final automatic = await chat(optIn);
+    expect(automatic.code, 0, reason: automatic.out);
+    expect(requests, hasLength(4));
+    expect(requests[2], contains('tools'));
+    expect(prompt(requests[2]), isNot(contains('示例近期作业')));
+    expect(requests.last, isNot(contains('tools')));
+    expect(prompt(requests.last), contains('示例近期作业'));
+
+    const other = '2202500002';
+    await seedAccount(cardNumber: other);
+    final isolated = await chat(['--with-fallback-context', '--account', other]);
+    expect(isolated.code, 0, reason: isolated.out);
+    expect(prompt(requests.last), isNot(contains('示例近期作业')));
+    expect(prompt(requests.last), isNot(contains('示例周课表课程')));
+
+    final unchanged = await chat(explicit);
+    expect(unchanged.code, 0, reason: unchanged.out);
+    expect(prompt(requests.last), isNot(contains('示例近期作业')));
+    expect(requests.last, isNot(contains('tools')));
+    expect(campusRequests, 0);
+  });
 
   test(
     'ai chat tool calls execute through the same kernel-backed CLI read command',
@@ -1984,6 +2610,7 @@ void main() {
                 'message': {
                   'role': 'assistant',
                   'content': '先查询专业。',
+                  'reasoning_content': '合成工具前预览',
                   'tool_calls': [
                     {
                       'id': 'synthetic-call-1',
@@ -1992,6 +2619,14 @@ void main() {
                         'name': 'get_student_info',
                         'arguments': '{"field":"basic","with-data-center":true,'
                             '"show-sensitive":true,"force":true}',
+                      },
+                    },
+                    {
+                      'id': 'synthetic-call-2',
+                      'type': 'function',
+                      'function': {
+                        'name': 'query_timetable',
+                        'arguments': '{"names":["synthetic-private-argument"]}',
                       },
                     },
                   ],
@@ -2017,7 +2652,14 @@ void main() {
       expect(result.code, 0, reason: result.out + result.err);
       final data = jsonDecode(result.out)['data'];
       expect(data['reply'], '你是示例专业的同学。');
-      expect(data['toolsUsed'], ['get_student_info']);
+      expect(data['toolTraces'], [
+        {'tool': 'get_student_info', 'label': '查学籍信息', 'ok': true},
+        {'tool': 'query_timetable', 'label': '查课表', 'ok': false},
+      ]);
+      expect(data['toolsUsed'], ['get_student_info', 'query_timetable']);
+      expect(result.out + result.err, isNot(contains('synthetic-private-argument')));
+      expect(result.out + result.err, isNot(contains('synthetic-call-')));
+      expect(result.out + result.err, isNot(contains('合成工具前预览')));
       expect(result.err.trim().split('\n').map(jsonDecode).toList(), [
         {'event': 'ai.text', 'delta': '先查询专业。'},
         {'event': 'ai.reset'},
@@ -2031,12 +2673,42 @@ void main() {
         'user',
         'assistant',
         'tool',
+        'tool',
       ]);
-      expect(messages.last['tool_call_id'], 'synthetic-call-1');
-      expect(messages.last['content'], contains('示例专业'));
-      expect(messages.last['content'], isNot(contains('110101200001010010')));
-      expect(messages.last['content'], isNot(contains('dataCenter')));
+      final studentResult = messages[3];
+      expect(studentResult['tool_call_id'], 'synthetic-call-1');
+      expect(studentResult['content'], contains('示例专业'));
+      expect(studentResult['content'], isNot(contains('110101200001010010')));
+      expect(studentResult['content'], isNot(contains('dataCenter')));
+      expect(studentResult['content'], isNot(contains('cardNumber')));
+      expect(studentResult['content'], isNot(contains('registeredStudentId')));
+      expect(studentResult['content'], isNot(contains(account)));
+      expect(messages.last['tool_call_id'], 'synthetic-call-2');
       expect(result.out, isNot(contains(studentId)));
+
+      requests.clear();
+      final progress = await run(
+        ['ai', 'chat', '--live-tools', '--live-reasoning', '我是什么专业？'],
+        kernelOpener: ({dataDir, account}) async {
+          final opened = await opener()(dataDir: dataDir, account: account);
+          opened.aiDio.httpClientAdapter = adapter;
+          (await opened.imsDio(account: '2202500001')).httpClientAdapter = imsAdapter;
+          return opened;
+        },
+      );
+      expect(progress.code, 0, reason: progress.out + progress.err);
+      expect(jsonDecode(progress.out)['data'], data);
+      expect(progress.err.trim().split('\n').map(jsonDecode).toList(), [
+        {'event': 'ai.text', 'delta': '先查询专业。'},
+        {'event': 'ai.reasoning', 'delta': '合成工具前预览'},
+        {'event': 'ai.reset'},
+        {'event': 'ai.reasoning.reset'},
+        {'event': 'ai.tool.started', 'tool': 'get_student_info'},
+        {'event': 'ai.tool.finished', 'tool': 'get_student_info', 'ok': true},
+        {'event': 'ai.tool.started', 'tool': 'query_timetable'},
+        {'event': 'ai.tool.finished', 'tool': 'query_timetable', 'ok': false},
+        {'event': 'ai.text', 'delta': '你是示例专业的同学。'},
+      ]);
       expect(
         imsAdapter.requests,
         0,
@@ -2742,6 +3414,123 @@ void main() {
     },
   );
 
+  test('settings and GUI use the same fallback for invalid theme preferences', () async {
+    final kernel = await AppKernel.open(dataDir: tmp.path);
+    final box = await kernel.box(themePrefsBoxName);
+    final store = ThemeModeStore();
+    addTearDown(store.dispose);
+
+    await box.putAll({themeModePrefsKey: 'dark', themeAccentPrefsKey: 'blue'});
+    await store.ensureLoaded();
+    expect(store.mode.name, 'dark');
+    expect(store.accent.name, 'blue');
+
+    // A malformed external write should not change the other valid setting.
+    await box.put(themeAccentPrefsKey, 'unsupported-accent');
+    await Future<void>.delayed(Duration.zero);
+    final invalidAccent = await run(['settings', 'show', '--cached']);
+    expect(invalidAccent.code, 0, reason: invalidAccent.out);
+    final first = jsonDecode(invalidAccent.out)['data'];
+    expect(first['themeMode'], 'dark');
+    expect(first['themeAccent'], 'campusRed');
+    expect(first['themeModeOptions'], ['system', 'light', 'dark']);
+    expect(first['themeAccentOptions'], [
+      'campusRed', 'blue', 'purple', 'stoneBlue', 'graphite',
+    ]);
+    expect(store.mode.name, first['themeMode']);
+    expect(store.accent.name, first['themeAccent']);
+
+    final reopened = await AppKernel.open(dataDir: tmp.path);
+    final saved = await reopened.box(themePrefsBoxName);
+    expect(saved.get(themeAccentPrefsKey), 'unsupported-accent');
+    await saved.put(themeModePrefsKey, 'unsupported-mode');
+    final coldStore = ThemeModeStore();
+    addTearDown(coldStore.dispose);
+    await coldStore.ensureLoaded();
+    final invalidMode = await run(['settings', 'show', '--cached']);
+    expect(invalidMode.code, 0, reason: invalidMode.out);
+    final second = jsonDecode(invalidMode.out)['data'];
+    expect(second['themeMode'], 'system');
+    expect(second['themeAccent'], 'campusRed');
+    expect(second['themeModeOptions'], ['system', 'light', 'dark']);
+    expect(second['themeAccentOptions'], [
+      'campusRed', 'blue', 'purple', 'stoneBlue', 'graphite',
+    ]);
+    expect(coldStore.mode.name, second['themeMode']);
+    expect(coldStore.accent.name, second['themeAccent']);
+
+    final verified = await AppKernel.open(dataDir: tmp.path);
+    final unchanged = await verified.box(themePrefsBoxName);
+    expect(unchanged.get(themeModePrefsKey), 'unsupported-mode');
+    expect(unchanged.get(themeAccentPrefsKey), 'unsupported-accent');
+  });
+
+  test('settings show lists the GUI alert presets offline', () async {
+    final result = await run(['settings', 'show', '--cached']);
+    expect(result.code, 0, reason: result.out);
+    final data = jsonDecode(result.out)['data'];
+    final options = data['alertOptions'] as Map;
+    expect(options['electricityModes'], [
+      {'id': 'a', 'label': '只看余量阈值'},
+      {'id': 'b', 'label': '按日均算还能用几天'},
+      {'id': 'c', 'label': '阈值或天数，任一命中就提醒'},
+      {'id': 'd', 'label': '阈值与天数都命中才提醒'},
+    ]);
+    expect(options['electricityThresholds'], [5, 10, 20, 30, 50, 100]);
+    expect(options['electricityDaysThresholds'], [1, 2, 3, 5, 7]);
+    expect(options['netFeeDays'], [3, 5, 7, 14, 30]);
+  });
+
+  test('settings show exposes GUI reminder interval choices as structured data', () async {
+    final result = await run(['settings', 'show', '--cached']);
+    expect(result.code, 0, reason: result.out);
+    final data = jsonDecode(result.out)['data'];
+    expect(data['classReminderOptions'], [
+      for (final minutes in classReminderLeadOptions)
+        {'minutes': minutes, 'label': classReminderLeadLabel(minutes)},
+    ]);
+    expect(data['chaoxingNoticePushOptions'], [
+      for (final minutes in chaoxingNoticePushIntervals)
+        {
+          'minutes': minutes,
+          'label': chaoxingNoticePushIntervalLabel(minutes),
+        },
+    ]);
+  });
+
+  test('settings show lists homework deadline choices offline', () async {
+    final result = await run(['settings', 'show', '--json', '--cached']);
+    expect(result.code, 0, reason: result.out);
+    final data = jsonDecode(result.out)['data'];
+    expect(data['homeworkDeadlineOptions'], {
+      'thresholdDays': {'min': 1, 'max': 30},
+      'formats': [
+        {'id': 'days', 'label': '天'},
+        {'id': 'hours', 'label': '小时'},
+        {'id': 'daysAndHours', 'label': '天 + 小时'},
+      ],
+    });
+  });
+
+  test('settings show previews a valid net fee picker for an older saved date', () async {
+    final now = DateTime.now();
+    final oldDate = '${now.year - 2}-12-31';
+    final saved = await run([
+      'settings', 'set', 'alerts_net_fee_manual_expire_on', oldDate,
+    ]);
+    expect(saved.code, 0, reason: saved.out);
+
+    final result = await run(['settings', 'show', '--cached']);
+    expect(result.code, 0, reason: result.out);
+    final data = jsonDecode(result.out)['data'];
+    expect(data['alerts']['netFeeManualExpireOn'], oldDate);
+    expect(data['alertOptions']['netFeeManualExpiryPicker'], {
+      'firstDate': '${now.year - 1}-01-01',
+      'lastDate': '${now.year + 5}-01-01',
+      'initialDate': '${now.year - 1}-01-01',
+    });
+  });
+
   test(
     'settings command reads and updates the GUI preference stores',
     () async {
@@ -2965,6 +3754,31 @@ void main() {
     },
   );
 
+  test('settings GUID guide explains configuration and clear effects offline', () async {
+    const guideArgs = ['settings', 'guid', 'guide', '--cached'];
+    final unset = await run(guideArgs);
+    expect(unset.code, 0, reason: unset.out);
+    final data = jsonDecode(unset.out)['data'];
+    expect(data['title'], '平台标识（GUID）是什么？');
+    expect(data['description'], contains('账号级'));
+    expect(data['privacyNotice'], contains('身份凭证'));
+    expect(data['clearConfirmation']['message'], contains('校历回到内置快照'));
+    expect(data['automaticCaptureAvailableInCli'], isFalse);
+
+    const guid = '00000000-0000-4000-8000-000000000001';
+    final kernel = await AppKernel.open(dataDir: tmp.path);
+    await kernel.setPlatformGuid(guid);
+    await kernel.close();
+    final configured = await run(guideArgs);
+    expect(configured.code, 0, reason: configured.out);
+    expect(jsonDecode(configured.out)['data'], data);
+    expect(configured.out, isNot(contains(guid)));
+    final status = await run(['settings', 'guid', 'status', '--cached']);
+    expect(jsonDecode(status.out)['data']['configured'], isTrue);
+    final rejected = await run([...guideArgs, '--force']);
+    expect(jsonDecode(rejected.out)['error']['code'], 'usage');
+  });
+
   test('settings GUID management shares storage and never echoes the identifier', () async {
     const guid = '00000000-0000-4000-8000-000000000000';
     var kernelOpened = false;
@@ -3009,11 +3823,45 @@ void main() {
     expect(jsonDecode(invalid.out)['error']['code'], 'usage');
     expect(invalid.out, isNot(contains('not-a-guid')));
 
+    final blank = await run(
+      ['settings', 'guid', 'set', '--stdin'],
+      readInputLine: () async => jsonEncode({'guid': '  '}),
+    );
+    expect(jsonDecode(blank.out)['error']['code'], 'usage');
+    final retained = await run(['settings', 'guid', 'status']);
+    expect(jsonDecode(retained.out)['data'], jsonDecode(status.out)['data']);
+
     final unconfirmed = await run(['settings', 'guid', 'clear']);
     expect(jsonDecode(unconfirmed.out)['error']['code'], 'usage');
     final cleared = await run(['settings', 'guid', 'clear', '--force']);
     expect(cleared.code, 0, reason: cleared.out);
     expect(jsonDecode(cleared.out)['data'], {'configured': false, 'updated': true});
+  });
+
+  test('GUI platform GUID writes are visible to CLI, with mirroring only after valid writes', () async {
+    final kernel = await AppKernel.open(dataDir: tmp.path);
+    var box = await openPlatformGuidBox();
+    const guid = '00000000-0000-4000-8000-000000000001';
+    final mirrored = <String?>[];
+    final previousHook = platformGuidMirrorHook;
+    platformGuidMirrorHook = () => mirrored.add(readPlatformGuid(box));
+    addTearDown(() => platformGuidMirrorHook = previousHook);
+
+    expect(await savePlatformGuid(box, 'https://example.test/?platformUsername=$guid'), isTrue);
+    expect(await savePlatformGuid(box, 'not-a-guid'), isFalse);
+    expect(await kernel.platformGuid(), guid);
+    expect(mirrored, [guid]);
+    final configured = await run(['settings', 'guid', 'status', '--cached']);
+    expect(jsonDecode(configured.out)['data'], {'configured': true, 'masked': '00000000…'});
+
+    // Each CLI invocation closes its kernel. Simulate reopening the GUI to
+    // verify that the two frontends agree on the persisted value.
+    await AppKernel.open(dataDir: tmp.path);
+    box = await openPlatformGuidBox();
+    expect(await savePlatformGuid(box, '  '), isTrue);
+    expect(mirrored, [guid, null]);
+    final cleared = await run(['settings', 'guid', 'status', '--cached']);
+    expect(jsonDecode(cleared.out)['data'], {'configured': false});
   });
 
   test('settings home-grid reads GUI layouts and GUI reads imports and resets', () async {
@@ -3131,6 +3979,271 @@ void main() {
     }
     final shown = await run(['settings', 'home-grid', 'show', '--no-refresh']);
     expect(jsonDecode(shown.out)['data']['savedLayout'], saved);
+  });
+
+  test('settings home-widgets lists launcher-independent widget options', () async {
+    final result = await run(['settings', 'home-widgets', '--cached']);
+    expect(result.code, 0, reason: result.out + result.err);
+    final data = jsonDecode(result.out)['data'] as Map;
+    final metrics = data['metrics'] as List;
+    expect(metrics.map((item) => item['id']), ['dashboard', 'electricity', 'grades']);
+    for (final metric in metrics) {
+      expect(metric['sizes'], ['2x1', '3x1', '4x1', '5x1', '2x2', '3x2', '4x2', '5x2']);
+    }
+    expect(data['pinnedCounts'], isNull);
+    expect(data['pinnedCountsStatus'], 'platform_only');
+  });
+
+  test('settings home-widgets previews only the selected cached dashboard', () async {
+    const first = '2202500001';
+    const second = '2202500002';
+    await seedAccount(cardNumber: second);
+    await seedAccount(cardNumber: first);
+    final kernel = AppKernel.instance;
+    const binding = RoomBindingRecord(
+      campusId: 1, buildingId: 2, floorId: 3, roomId: 4321,
+      campusName: '合成校区', buildingName: '合成楼栋',
+      floorName: '合成楼层', roomName: '合成房间',
+    );
+    for (final account in [first, second]) {
+      await (await kernel.box('electricityBinding')).put(account, jsonEncode(binding.toJson()));
+    }
+    const cache = ElectricityBalanceApplicationService();
+    await cache.store.write(electricityBalanceSnapshotKey(first, binding.roomId),
+      (roomNo: '4321', balance: '12.51', unit: 'kWh'), DateTime.now());
+    await (await kernel.box(scheduleCacheBoxName)).put('schedule|2026|0|$first',
+      jsonEncode({'entries': [{
+        'courseName': '示例周日课',
+        'classTimes': [{
+          'dayOfWeek': 'sunday', 'startWeek': 1, 'endWeek': 18,
+          'startPeriod': 1, 'endPeriod': 2, 'classroom': '示例教室',
+        }],
+      }]}));
+    var networkAttempts = 0;
+    Future<Map> preview(String account, [String? size]) async {
+      final result = await HttpOverrides.runZoned(
+        () => run([
+          'settings', 'home-widgets', 'dashboard', '--cached', '--account', account,
+          if (size != null) ...['--size', size],
+        ]),
+        createHttpClient: (_) {
+          networkAttempts++;
+          throw StateError('cached widget preview went online');
+        },
+      );
+      expect(result.code, 0, reason: result.out + result.err);
+      return jsonDecode(result.out)['data'] as Map;
+    }
+    final own = await preview(first);
+    expect(own['state'], 'ok');
+    expect((own['cells'] as List).map((cell) => cell['value']), ['12.5', '—', '—', '—', '无课']);
+    final narrow = await preview(first, '2x1');
+    expect((narrow['cells'] as List), hasLength(5));
+    expect(narrow['display'], {
+      'size': '2x1',
+      'visibleCells': [
+        {'label': '电费', 'value': '12.5'},
+        {'label': '校园网', 'value': '—'},
+      ],
+      'hiddenCellCount': 3,
+    });
+    final roomy = await preview(first, '3x2');
+    expect((roomy['display']['visibleCells'] as List), hasLength(5));
+    expect(roomy['display']['hiddenCellCount'], 0);
+    final missing = await preview(second);
+    expect(missing['state'], 'error');
+    expect((missing['cells'] as List).map((cell) => cell['value']), List.filled(5, '—'));
+    expect(networkAttempts, 0);
+    for (final invalidArgs in [
+      ['settings', 'home-widgets', 'dashboard', '--cached', '--size', '1x1'],
+      ['settings', 'home-widgets', 'grades', '--cached', '--size', '2x1'],
+    ]) {
+      final invalid = await run(invalidArgs);
+      expect(invalid.code, CliErrorCode.usage.exitCode);
+    }
+    final guest = await run(['settings', 'home-widgets', 'dashboard', '--cached', '--account', '2202500003']);
+    expect(guest.code, CliErrorCode.notLoggedIn.exitCode);
+  });
+
+  test('settings home-widgets electricity distinguishes empty, missing and zero offline', () async {
+    const first = '2202500001';
+    const second = '2202500002';
+    await seedAccount(cardNumber: second);
+    await seedAccount(cardNumber: first);
+    final kernel = AppKernel.instance;
+    const room = RoomBindingRecord(
+      campusId: 1, buildingId: 2, floorId: 3, roomId: 4321,
+      campusName: '合成校区', buildingName: '合成楼栋',
+      floorName: '合成楼层', roomName: '合成房间',
+    );
+    var networkAttempts = 0;
+    Future<Map> preview(String account) async {
+      final result = await HttpOverrides.runZoned(
+        () => run(['settings', 'home-widgets', 'electricity', '--cached', '--account', account]),
+        createHttpClient: (_) {
+          networkAttempts++;
+          throw StateError('cached widget preview went online');
+        },
+      );
+      expect(result.code, 0, reason: result.out + result.err);
+      return jsonDecode(result.out)['data'] as Map;
+    }
+    final unbound = await preview(second);
+    expect(unbound, containsPair('state', 'empty'));
+    expect(unbound, containsPair('message', '未绑定宿舍'));
+
+    for (final account in [first, second]) {
+      await kernel.rememberElectricityRoom(account, room);
+    }
+    const cache = ElectricityBalanceApplicationService();
+    await cache.store.write(electricityBalanceSnapshotKey(first, room.roomId),
+      (roomNo: '4321', balance: '0.00', unit: 'kWh'), DateTime.now());
+
+    final own = await preview(first);
+    expect(own, containsPair('state', 'ok'));
+    expect(own, containsPair('value', '0.00'));
+    expect(own, containsPair('valueShort', '0.0'));
+    expect(own, containsPair('unit', 'kWh'));
+    expect(own, containsPair('sub1', '房间 4321'));
+    final missing = await preview(second);
+    expect(missing, containsPair('state', 'error'));
+    expect(missing, containsPair('message', '电费获取失败'));
+    expect(missing, containsPair('value', ''));
+    expect(missing, containsPair('sub1', ''));
+    expect(networkAttempts, 0);
+  });
+
+  test('settings schedule-display counts only the selected account’s weekend courses offline', () async {
+    const first = '2202500001';
+    const second = '2202500002';
+    const serial = '201600000001';
+    var networkAttempts = 0;
+
+    Future<Map<String, dynamic>> display([String? account]) async {
+      final result = await HttpOverrides.runZoned(
+        () => run([
+          'settings', 'schedule-display',
+          if (account != null) ...['--account', account, '--cached'],
+        ]),
+        createHttpClient: (_) {
+          networkAttempts++;
+          throw StateError('schedule-display went online');
+        },
+      );
+      expect(result.code, 0, reason: result.out + result.err);
+      return jsonDecode(result.out)['data'] as Map<String, dynamic>;
+    }
+
+    final guest = await display();
+    expect(guest['status'], 'no_account');
+    expect(guest['weekendCourseCounts'], isNull);
+
+    await seedAccount(cardNumber: second);
+    await seedAccount(cardNumber: first);
+    final kernel = AppKernel.instance;
+    for (final account in [first, second]) {
+      final local = StudentInfoLocalDataSource(
+        await kernel.accountBox('studentInfo', account: account),
+      );
+      // A migrated profile can live under the wrong account's box.
+      await local.saveStudentInfo(const StudentInfoXmlParser().parse(
+        '<data><yhxh>$first</yhxh><xh>$serial</xh></data>',
+      ));
+    }
+    final box = await kernel.box(scheduleCacheBoxName);
+    Map<String, Object> entry(String name, String day, int week) => {
+      'courseName': name,
+      'classTimes': [{
+        'dayOfWeek': day, 'startWeek': week, 'endWeek': week,
+        'startPeriod': 1, 'endPeriod': 2, 'classroom': '示例教室',
+      }],
+    };
+    await box.put('schedule|2026|0|$first', jsonEncode({
+      'entries': [entry('旧键的周日课程', 'sunday', 1)],
+    }));
+    final legacy = await display();
+    expect(legacy['weekendCourseCounts'], {'saturday': 0, 'sunday': 1});
+    await (await kernel.box(scheduleCacheBoxName)).put(
+      'schedule|2026|0|$serial',
+      jsonEncode({'entries': [
+        entry('示例课一', 'saturday', 1),
+        entry('示例课一', 'saturday', 2),
+        entry('示例课二', 'saturday', 3),
+        entry('示例平日课', 'monday', 1),
+      ]}),
+    );
+
+    final changed = await run(['settings', 'set', 'schedule_show_saturday', 'false']);
+    expect(changed.code, 0, reason: changed.out);
+    final current = await display();
+    expect(current['status'], 'ready');
+    expect(current['term'], {'xn': 2026, 'xq': 0});
+    expect(current['preferences']['showSaturday'], isFalse);
+    expect(current['weekendCourseCounts'], {'saturday': 2, 'sunday': 0});
+    final missing = await display(second);
+    expect(missing['status'], 'schedule_unavailable');
+    expect(missing['weekendCourseCounts'], isNull);
+    expect((await display())['weekendCourseCounts'], current['weekendCourseCounts']);
+    expect(networkAttempts, 0);
+    final rejected = await run(['settings', 'schedule-display', '--force']);
+    expect(rejected.code, CliErrorCode.usage.exitCode, reason: rejected.out);
+  });
+
+  test('settings calendar-display explains the selected account’s effective filter offline', () async {
+    const first = '2202500001';
+    const second = '2202500002';
+    Future<Map<String, dynamic>> display([String? account]) async {
+      final result = await run([
+        'settings', 'calendar-display', '--cached',
+        if (account != null) ...['--account', account],
+      ]);
+      expect(result.code, 0, reason: result.out + result.err);
+      return jsonDecode(result.out)['data'] as Map<String, dynamic>;
+    }
+
+    final guest = await display();
+    expect(guest['viewer']['enrollYear'], isNull);
+    expect(guest['categoryFilter'], {
+      'studentGroup': null,
+      'excludesStaffEvents': true,
+      'label': '未识别培养层次：同时保留本科生和研究生事件，排除教职工专属事件',
+    });
+
+    await seedAccount(cardNumber: second);
+    await seedAccount(cardNumber: first);
+    final kernel = AppKernel.instance;
+    for (final (boxAccount, owner, year, level) in [
+      (first, first, 2025, '硕士研究生'),
+      (second, first, 2024, '本科'),
+    ]) {
+      final local = StudentInfoLocalDataSource(
+        await kernel.accountBox('studentInfo', account: boxAccount),
+      );
+      await local.saveStudentInfo(const StudentInfoXmlParser().parse(
+        '<data><yhxh>$owner</yhxh><rxnj>$year</rxnj><pycc>$level</pycc></data>',
+      ));
+    }
+
+    final current = await display();
+    expect(current['viewer'], {
+      'enrollYear': 2025, 'trainLevel': '硕士研究生', 'label': '2025 级 · 硕士研究生',
+    });
+    expect(current['categoryFilter']['studentGroup'], '研究生');
+    expect((await display(second))['viewer'], guest['viewer']);
+    expect((await display())['viewer'], current['viewer']);
+
+    final changed = await run(['settings', 'set', 'calendar_filter_by_category', 'false']);
+    expect(changed.code, 0, reason: changed.out);
+    final disabled = await display();
+    expect(disabled['viewer'], current['viewer']);
+    expect(disabled['preferences']['filterByCategory'], isFalse);
+    expect(disabled['categoryFilter'], {
+      'studentGroup': null,
+      'excludesStaffEvents': false,
+      'label': '未按人群过滤官方事件',
+    });
+    final rejected = await run(['settings', 'calendar-display', '--force']);
+    expect(rejected.code, CliErrorCode.usage.exitCode, reason: rejected.out);
   });
 
   test('settings and the GUI share the three calendar display preferences', () async {
@@ -3292,6 +4405,46 @@ void main() {
     expect(jsonDecode(invalid.out)['error']['code'], 'usage');
   });
 
+  test('settings alerts-test-preview exposes shared GUI content without sending', () async {
+    final preview = await run(['settings', 'alerts-test-preview']);
+    expect(preview.code, 0, reason: preview.out);
+    final data = jsonDecode(preview.out)['data'];
+    expect(data['title'], '通知与预警测试');
+    expect(data['body'], '看到这条说明系统通知这条路是通的。');
+    expect(data['sent'], isFalse);
+
+    final invalid = await run(['settings', 'alerts-test-preview', '--force']);
+    expect(jsonDecode(invalid.out)['error']['code'], 'usage');
+  });
+
+  test('settings notice-push-test-preview describes both GUI notifications offline', () async {
+    await HttpOverrides.runZoned(() async {
+      const args = ['settings', 'notice-push-test-preview', '--cached'];
+      final preview = await run(args);
+      expect(preview.code, 0, reason: preview.out);
+      expect(jsonDecode(preview.out)['data'], {
+        'sent': false,
+        'notifications': {
+          'android': {
+            'title': '学习通推送测试',
+            'body': '看到这条说明系统通知这条路是通的。',
+          },
+          'windows': {
+            'title': '学习通推送测试',
+            'body': '看到这条说明桌面通知这条路是通的。',
+          },
+        },
+      });
+      final human = await run([...args, '--human']);
+      expect(human.code, 0, reason: human.out);
+      expect(human.out, contains('Android：学习通推送测试'));
+      expect(human.out, contains('Windows：学习通推送测试'));
+      expect(human.out, contains('未发送'));
+      final invalid = await run([...args, '--force']);
+      expect(jsonDecode(invalid.out)['error']['code'], 'usage');
+    }, createHttpClient: (_) => fail('preview attempted network'));
+  });
+
   test('settings alerts-check reports when every alert is disabled', () async {
     const account = '2202500001';
     await seedAccount(cardNumber: account);
@@ -3430,6 +4583,7 @@ void main() {
     const raw = '{"account":"$owner","lastCheckAt":"2026-09-22T08:00:00.000Z",'
         '"lastResult":"通知检查示例","lastNewCount":3,"seenIds":["internal-notice-id"]}';
     await box.put('noticePushState', raw);
+    await box.put('noticePush', '{"enabled":true,"intervalMinutes":30}');
 
     final offline = await run([
       'settings', 'notice-push-status', '--cached', '--account', owner,
@@ -3437,6 +4591,10 @@ void main() {
     expect(offline.code, 0, reason: offline.out);
     expect(jsonDecode(offline.out)['data'], {
       'account': owner,
+      'enabled': true,
+      'intervalMinutes': 30,
+      'status': 'checked',
+      'statusText': '上次检查 2026-09-22 08:00 · 通知检查示例',
       'lastCheckAt': '2026-09-22T08:00:00.000Z',
       'lastResult': '通知检查示例',
       'lastNewCount': 3,
@@ -3447,10 +4605,45 @@ void main() {
     final other = await run(['settings', 'notice-push-status']);
     expect(other.code, 0, reason: other.out);
     expect(jsonDecode(other.out)['data']['account'], active);
+    expect(jsonDecode(other.out)['data']['status'], 'not_checked');
     expect(jsonDecode(other.out)['data']['lastNewCount'], isNull);
     expect(other.out, isNot(contains(owner)));
     final reopened = await opener()();
     expect((await reopened.typedBox<String>('chaoxingPrefs')).get('noticePushState'), raw);
+  });
+
+  test('settings notice push status reports the active reason, not just saved cooldowns', () async {
+    const account = '2202500001';
+    await seedAccount(cardNumber: account);
+    final box = await AppKernel.current!.typedBox<String>('chaoxingPrefs');
+    const raw = '{"account":"$account","challengeUntil":"2026-11-04T11:00:00Z",'
+        '"sessionBlockedUntil":"2026-11-04T12:00:00Z"}';
+    await box.put('noticePushState', raw);
+
+    Future<dynamic> statusAt(int hour) async {
+      final result = await run(['settings', 'notice-push-status', '--cached'],
+          now: DateTime.utc(2026, 11, 4, hour));
+      expect(result.code, 0, reason: result.out);
+      return jsonDecode(result.out)['data'];
+    }
+
+    final disabled = await statusAt(10);
+    expect(disabled['status'], 'disabled');
+    expect(disabled['statusText'], startsWith('未开启'));
+    expect(disabled['challengeUntil'], '2026-11-04T11:00:00.000Z');
+
+    final reopened = await opener()();
+    await (await reopened.typedBox<String>('chaoxingPrefs'))
+        .put('noticePush', '{"enabled":true}');
+    final challenge = await statusAt(10);
+    expect(challenge['status'], 'challenge_cooldown');
+    expect(challenge['statusText'], contains('2026-11-04 11:00'));
+    final blocked = await statusAt(11);
+    expect(blocked['status'], 'session_blocked');
+    expect(blocked['statusText'], startsWith('登录态需要刷新'));
+    final expired = await statusAt(12);
+    expect(expired['status'], 'not_checked');
+    expect(expired['lastNewCount'], isNull);
   });
 
   test('settings IMS status is local; refresh keeps a healthy session', () async {
@@ -3616,6 +4809,40 @@ void main() {
     expect(jsonDecode(unknown.out)['error']['code'], 'not_logged_in');
   });
 
+  test('settings show reports all three effects of the saved campus', () async {
+    Future<Object?> readEffects() async {
+      final result = await run(['settings', 'show', '--cached']);
+      expect(result.code, 0, reason: result.out + result.err);
+      return jsonDecode(result.out)['data']['campusEffects'];
+    }
+
+    expect(await readEffects(), {
+      'electricityBinding': {
+        'status': 'unset', 'defaultCampusId': null, 'defaultCampusLabel': null,
+      },
+      'pinnedAddress': null,
+      'pinnedMapEntries': [],
+    });
+
+    expect((await run(['campus', 'set', 'qingshan'])).code, 0);
+    expect(await readEffects(), {
+      'electricityBinding': {
+        'status': 'unsupported', 'defaultCampusId': null, 'defaultCampusLabel': null,
+      },
+      'pinnedAddress': '青山园校区',
+      'pinnedMapEntries': ['青山园校区'],
+    });
+
+    expect((await run(['campus', 'set', 'mailu'])).code, 0);
+    expect(await readEffects(), {
+      'electricityBinding': {
+        'status': 'available', 'defaultCampusId': 2, 'defaultCampusLabel': '麦庐园',
+      },
+      'pinnedAddress': '麦庐园校区',
+      'pinnedMapEntries': ['麦庐园北区', '麦庐园南区'],
+    });
+  });
+
   test('settings and GUI share library education answer mode', () async {
     dynamic payload(String out) => jsonDecode(out)['data'];
     final initial = await run(['settings', 'show', '--cached']);
@@ -3718,6 +4945,15 @@ void main() {
       'overlayAlpha': null, 'lightOverlayAlpha': 0.85,
       'darkOverlayAlpha': 0.88, 'blur': 0,
     });
+    final initialOptions = data(initial.out)['backgroundOptions'];
+    expect(initialOptions, {
+      'enabledInSettings': false,
+      'overlayAlpha': {
+        'min': 0.65, 'max': 1.0, 'step': 0.01,
+        'defaultLight': 0.85, 'defaultDark': 0.88,
+      },
+      'blur': {'min': 0, 'max': 30, 'step': 1, 'default': 0},
+    });
 
     await AppKernel.open(dataDir: tmp.path);
     final gui = ProviderContainer();
@@ -3729,6 +4965,7 @@ void main() {
     expect(read.code, 0, reason: read.out);
     expect(data(read.out)['background']['hasAppImage'], isTrue);
     expect(data(read.out)['background']['overlayAlpha'], 0.72);
+    expect(data(read.out)['backgroundOptions']['enabledInSettings'], isTrue);
     expect(read.out, isNot(contains('example background.png')));
     final explicit = await run(['settings', 'background', '--cached']);
     expect(explicit.code, 0, reason: explicit.out);
@@ -3769,6 +5006,12 @@ void main() {
     expect(after.overlayAlpha, isNull);
     expect(after.blur, 12);
     expect(await app.exists(), isTrue);
+    final splashOnly = await run(['settings', 'show', '--json', '--cached']);
+    expect(splashOnly.code, 0, reason: splashOnly.out);
+    expect(data(splashOnly.out)['backgroundOptions'], {
+      ...initialOptions as Map, 'enabledInSettings': true,
+    });
+    expect(splashOnly.out, isNot(contains('example background.png')));
   });
 
   test('settings and the GUI share sidebar and region card preferences', () async {
@@ -3776,11 +5019,29 @@ void main() {
     expect(initial.code, 0, reason: initial.out);
     Map<String, dynamic> home(String out) =>
         jsonDecode(out)['data']['homeAppearance'] as Map<String, dynamic>;
+    Map<String, dynamic> options(String out) =>
+        jsonDecode(out)['data']['homeAppearanceOptions'] as Map<String, dynamic>;
     expect(home(initial.out), {
       'sidebarSide': 'left', 'autoCollapseSidebar': true,
       'cardStyle': 'none', 'cardGap': 8, 'cardRadius': 8,
       'sidebarCardShadow': false, 'contentCardShadow': false,
       'sidebarCardGlass': false, 'contentCardGlass': false, 'cardGlassBlur': 12,
+    });
+    final initialOptions = options(initial.out);
+    expect(initialOptions['cardStyle'], [
+      for (final style in HomeCardStyle.values)
+        {'id': style.name, 'label': style.label, 'description': style.description},
+    ]);
+    expect(initialOptions['cardGap'], {
+      'stops': [for (var value = 2; value <= 24; value++) value],
+      'default': 8, 'enabledInSettings': false,
+    });
+    expect(initialOptions['cardRadius'], {
+      'stops': [for (var value = 0; value <= 28; value++) value],
+      'default': 8, 'enabledInSettings': false,
+    });
+    expect(initialOptions['cardGlassBlur'], {
+      'min': 0, 'max': 30, 'step': 1, 'default': 12, 'enabledInSettings': false,
     });
 
     await AppKernel.open(dataDir: tmp.path);
@@ -3803,6 +5064,11 @@ void main() {
       'sidebarCardShadow': true, 'contentCardShadow': false,
       'sidebarCardGlass': false, 'contentCardGlass': true, 'cardGlassBlur': 5,
     });
+    for (final key in ['cardGap', 'cardRadius', 'cardGlassBlur']) {
+      expect(options(read.out)[key], {
+        ...initialOptions[key] as Map, 'enabledInSettings': true,
+      });
+    }
 
     for (final (key, value) in [
       ('home_sidebar_side', 'right'),
@@ -3863,6 +5129,24 @@ void main() {
       {'id': 'home', 'label': '主页'},
       {'id': 'studentInfo', 'label': '我的'},
     ]));
+    final allOptions = data(initial.out)['bottomNavOptions'] as List<dynamic>;
+    final bySlot = data(initial.out)['bottomNavOptionsBySlot'];
+    expect(bySlot, {
+      'center': [
+        {'id': 'home', 'label': '主页'},
+        {'id': 'grades', 'label': '成绩'},
+        {'id': 'ehall', 'label': '智慧江财'},
+        {'id': 'schedule', 'label': '课表'},
+        {'id': 'materials', 'label': '材料库'},
+        {'id': 'studentInfo', 'label': '我的'},
+      ],
+      'left': allOptions,
+      'right': allOptions,
+    });
+    expect(allOptions.skip(6), [
+      {'id': 'ai', 'label': 'AI助手'},
+      {'id': 'settings', 'label': '设置'},
+    ]);
 
     await AppKernel.open(dataDir: tmp.path);
     final gui = ProviderContainer();
@@ -3910,6 +5194,18 @@ void main() {
       'items': [],
       'sides': {'left': 'ai', 'right': null},
     });
+
+    // Picker candidates are descriptive: the existing CLI still accepts all
+    // registered IDs, and changing a side must preserve such stored items.
+    final legacy = await run(['settings', 'set', items, 'ai,settings']);
+    expect(legacy.code, 0, reason: legacy.out);
+    final sideChange = await run(['settings', 'set', right, 'grades']);
+    expect(sideChange.code, 0, reason: sideChange.out);
+    expect(data(sideChange.out)['bottomNav'], {
+      'items': ['ai', 'settings'],
+      'sides': {'left': 'ai', 'right': 'grades'},
+    });
+    expect(data(sideChange.out)['bottomNavOptionsBySlot'], bySlot);
   });
 
   test('settings and GUI share the public-query default building', () async {
@@ -3972,6 +5268,80 @@ void main() {
     addTearDown(reloaded.dispose);
     await reloaded.ensureLoaded();
     expect(reloaded.defaultBuilding, isNull);
+  });
+
+  test('settings default-building saves only a live campus/building pair', () async {
+    await seedAccount();
+    await run(['settings', 'set', 'my_campus', 'mailu']);
+    const savedAccount = '2202500001';
+    var mailuBuildings = '[{"code":"35","name":"[35]白云楼"},'
+        '{"code":"36","name":"示例楼甲"},{"code":"36","name":"示例楼乙"}]';
+    final adapter = _SspTestAdapter((request) {
+      final form = Uri.splitQueryString(request.data as String);
+      expect(request.uri.path, '/frame/droplist/getDropLists.action');
+      return switch ((form['comboBoxName'], form['paramValue'])) {
+        ('MsSchoolArea', _) => '[{"code":"1","name":"蛟桥园校区"},'
+            '{"code":"3","name":"麦庐园校区"}]',
+        ('MsSchoolArea_LF', 'xqdm=1') => '[{"code":"14","name":"示例教学楼"}]',
+        ('MsSchoolArea_LF', 'xqdm=3') => mailuBuildings,
+        _ => throw StateError('unexpected option request'),
+      };
+    });
+    Future<({int code, String out, String err})> settings(List<String> args) => run(
+      ['settings', 'default-building', ...args],
+      kernelOpener: ({dataDir, account}) async {
+        final kernel = await opener()(dataDir: dataDir, account: account);
+        final session = await kernel.imsSession(account: savedAccount);
+        await session.adopt('synthetic-building-picker-session');
+        session.dio.httpClientAdapter = adapter;
+        return kernel;
+      },
+    );
+
+    final browse = await settings([]);
+    expect(browse.code, 0, reason: browse.out);
+    final data = jsonDecode(browse.out)['data'];
+    expect(data['saved'], isNull);
+    expect(data['campusCode'], '3');
+    expect(data['buildingCode'], isNull);
+    expect(data['buildings'].single, {'code': '35', 'displayName': '白云楼'});
+
+    final configure = await settings(['set', '3', '35']);
+    expect(configure.code, 0, reason: configure.out);
+    final invalid = await settings(['set', '1', '35']);
+    expect(jsonDecode(invalid.out)['error']['code'], 'unavailable');
+    final duplicate = await settings(['set', '3', '36']);
+    expect(jsonDecode(duplicate.out)['error']['code'], 'unavailable');
+    final beforeInvalidCampus = adapter.requests;
+    final invalidCampus = await settings(['--campus', '99']);
+    expect(jsonDecode(invalidCampus.out)['error']['code'], 'unavailable');
+    expect(adapter.requests, beforeInvalidCampus + 1);
+    final gui = PublicQueryPrefsStore();
+    addTearDown(gui.dispose);
+    await gui.ensureLoaded();
+    expect(gui.defaultBuilding?.label, '麦庐园校区 · 白云楼');
+
+    final saved = await settings([]);
+    expect(saved.code, 0, reason: saved.out);
+    expect(jsonDecode(saved.out)['data']['buildingCode'], '35');
+    final other = await settings(['--campus', '1']);
+    expect(other.code, 0, reason: other.out);
+    expect(jsonDecode(other.out)['data']['buildingCode'], isNull);
+    mailuBuildings = '[]';
+    final stale = await settings([]);
+    expect(stale.code, 0, reason: stale.out);
+    expect(jsonDecode(stale.out)['data']['buildingCode'], isNull);
+    expect(jsonDecode(stale.out)['data']['saved']['buildingCode'], '35');
+    final requests = adapter.requests;
+    final offline = await settings(['--cached']);
+    expect(jsonDecode(offline.out)['error']['code'], 'cache_miss');
+    final offlineClear = await settings(['clear', '--cached']);
+    expect(jsonDecode(offlineClear.out)['error']['code'], 'usage');
+    final cleared = await settings(['clear']);
+    expect(cleared.code, 0, reason: cleared.out);
+    final local = await run(['settings', 'show', '--cached']);
+    expect(jsonDecode(local.out)['data']['publicQueryDefaultBuilding'], isNull);
+    expect(adapter.requests, requests);
   });
 
   test(
@@ -4505,8 +5875,10 @@ void main() {
       expect(result.code, 0, reason: result.out);
       final data = jsonDecode(result.out)['data'];
       expect(data['rememberedRoom']['roomId'], 4);
+      expect(data['displayedRoomLabel'], binding.display);
       expect(data['roomId'], 987);
       expect(data['roomSource'], 'recharge');
+      expect(data['roomDisplayName'], allOf(isA<String>(), isNot(binding.display)));
       expect(data['balance']['value'], '18.0');
       expect(data['recordsStatus'], 'ok');
       expect(data['records'], isEmpty);
@@ -4526,7 +5898,10 @@ void main() {
       adapter.requests.clear();
       adapter.rechargeRoomResponse = (200, {'success': false, 'message': '未绑定'});
       final unbound = await run(args, kernelOpener: open);
-      expect(jsonDecode(unbound.out)['error']['code'], 'unavailable');
+      expect(unbound.code, 6);
+      final unboundError = jsonDecode(unbound.out)['error'];
+      expect(unboundError['code'], 'unavailable');
+      expect(unboundError['details'], {'reason': 'binding_required', 'stage': 'recharge_room'});
       expect(adapter.requests.map((r) => r.uri.pathSegments.last), [
         'checkAppAuth', 'account', 'findUserBindedRoom',
       ]);
@@ -4545,7 +5920,10 @@ void main() {
       final open = electricityOpener(adapter);
 
       final unbound = await run(args, kernelOpener: open);
-      expect(jsonDecode(unbound.out)['error']['code'], 'unavailable');
+      expect(unbound.code, 6);
+      final unboundError = jsonDecode(unbound.out)['error'];
+      expect(unboundError['code'], 'unavailable');
+      expect(unboundError['details'], {'reason': 'no_remembered_room'});
       expect(adapter.requests, isEmpty);
 
       await AppKernel.instance.rememberElectricityRoom(account, binding);
@@ -4554,6 +5932,7 @@ void main() {
       final data = jsonDecode(result.out)['data'];
       expect(data['roomId'], 4);
       expect(data['roomSource'], 'local');
+      expect(data['displayedRoomLabel'], binding.display);
       expect(data['balance']['value'], '18.0');
       expect(data['recordsStatus'], 'error');
       expect(data['records'], isNull);
@@ -4562,6 +5941,22 @@ void main() {
       expect(adapter.requests.map((r) => r.uri.pathSegments.last), [
         'findRoomBalance', 'findRoomChargesRecord',
       ]);
+    });
+
+    test('reports when the displayed room needs binding without binding it', () async {
+      await seedAccount();
+      await AppKernel.instance.rememberElectricityRoom(account, binding);
+      final adapter = _ElectricityTestAdapter()
+        ..balanceResponse = (200, {'code': 0, 'message': '校方未绑定该房间'});
+
+      final result = await run(args, kernelOpener: electricityOpener(adapter));
+      expect(result.code, 6);
+      final error = jsonDecode(result.out)['error'];
+      expect(error['code'], 'unavailable');
+      expect(error['details'], {
+        'reason': 'binding_required', 'stage': 'balance', 'roomId': 4,
+      });
+      expect(adapter.requests.map((r) => r.uri.pathSegments.last), ['findRoomBalance']);
     });
   });
 
@@ -4573,6 +5968,7 @@ void main() {
         'code': 1,
         'result': {'allCount': 5, 'data': [
           {'money': '1850', 'remark': '示例充值', 'payTypeName': '校园卡'},
+          {'money': '2000', 'createTime': '2026-11-03T08:04:59'},
         ]},
       });
     const args = ['electricity', 'records', '--recharge-room', '--page', '2', '--record-count', '2'];
@@ -4581,7 +5977,13 @@ void main() {
     final data = jsonDecode(result.out)['data'];
     expect(data, {
       'roomId': 987, 'roomSource': 'recharge', 'page': 2, 'pageSize': 2, 'total': 5,
-      'records': [{'amountYuan': 18.5, 'remark': '示例充值', 'payType': '校园卡', 'paidAt': null}],
+      'records': [
+        {'amountYuan': 18.5, 'remark': '示例充值', 'payType': '校园卡',
+          'paidAt': null, 'title': '示例充值', 'paidAtText': null},
+        {'amountYuan': 20.0, 'remark': '', 'payType': '',
+          'paidAt': '2026-11-03T08:04:59.000', 'title': '电费充值',
+          'paidAtText': '2026-11-03 08:04'},
+      ],
     });
     expect(adapter.requests.map((request) => request.uri.pathSegments.last),
         ['checkAppAuth', 'account', 'findUserBindedRoom', 'findRoomChargesRecord']);
@@ -4729,6 +6131,37 @@ void main() {
     expect(adapter.requests, hasLength(requests));
   });
 
+  test('electricity buildings keeps raw entries and provides the GUI picker groups', () async {
+    final adapter = _ElectricityTestAdapter()..buildings = [
+      {'id': 10, 'name': '示例园10栋'},
+      {'id': 20, 'name': '独立楼'},
+      {'id': 13, 'name': '示例园B栋'},
+      {'id': 12, 'name': '示例园2栋'},
+      {'id': 11, 'name': '示例园A栋'},
+      {'id': 30, 'name': '1栋'},
+    ];
+    final result = await run(['electricity', 'buildings', '1'],
+        kernelOpener: electricityOpener(adapter));
+    expect(result.code, 0, reason: result.out);
+    final data = jsonDecode(result.out)['data'];
+    expect(data['buildings'], adapter.buildings);
+    expect(data['buildingGroups'], [
+      {'label': '示例园', 'buildings': [
+        {'id': 12, 'name': '示例园2栋', 'displayName': '2栋'},
+        {'id': 10, 'name': '示例园10栋', 'displayName': '10栋'},
+        {'id': 11, 'name': '示例园A栋', 'displayName': 'A栋'},
+        {'id': 13, 'name': '示例园B栋', 'displayName': 'B栋'},
+      ]},
+      {'label': '独立楼', 'buildings': [
+        {'id': 20, 'name': '独立楼', 'displayName': '独立楼'},
+      ]},
+      {'label': '1栋', 'buildings': [
+        {'id': 30, 'name': '1栋', 'displayName': '1栋'},
+      ]},
+    ]);
+    expect(adapter.requests.single.uri.pathSegments.last, 'findBuildingList');
+  });
+
   test('electricity browses rooms and selects one locally', () async {
     await seedAccount();
     final adapter = _ElectricityTestAdapter();
@@ -4782,7 +6215,7 @@ void main() {
     Future<void> seedGuid() async =>
         writePlatformGuid(await openPlatformGuidBox(), 'synthetic-guid');
 
-    test('returns server room and GUI-supported methods without a payment', () async {
+    test('returns server room and GUI channel states without a payment', () async {
       await seedAccount();
       await seedGuid();
       final adapter = _ElectricityTestAdapter();
@@ -4793,7 +6226,13 @@ void main() {
         'minAmountYuan': 15,
         'maxAmountYuan': 500,
         'quickAmountsYuan': [10, 20, 50, 100, 200, 500],
+        'validQuickAmountsYuan': [20, 50, 100, 200, 500],
+        'defaultQuickAmountYuan': null,
         'methods': [{'key': 'card', 'label': '校园卡支付'}],
+        'channels': [
+          {'key': 'card', 'label': '校园卡支付', 'available': true},
+          {'key': 'weixin', 'label': '微信支付', 'available': false},
+        ],
       });
       expect(adapter.requests.map((r) => r.uri.pathSegments.last), [
         'checkAppAuth', 'account', 'findUserBindedRoom', 'findPayTypeList',
@@ -4801,6 +6240,69 @@ void main() {
       expect(result.out, isNot(contains('SYNTHETIC_')));
       expect(result.out, isNot(contains('/pay/')));
       expect(await rememberedElectricityRoom(), isNull);
+    });
+
+    test('reports the GUI initial recharge amount when the room permits it', () async {
+      await seedAccount();
+      await seedGuid();
+      final adapter = _ElectricityTestAdapter()
+        ..rechargeRoomResponse = (200, {
+          'success': true, 'result': {'id': 987, 'min_money': 10},
+        });
+      final result = await run(args, kernelOpener: electricityOpener(adapter));
+      expect(result.code, 0, reason: result.out);
+      expect(jsonDecode(result.out)['data']['defaultQuickAmountYuan'], 10);
+    });
+
+    test('names an unnamed recharge room by its verified school ID', () async {
+      await seedAccount();
+      await seedGuid();
+      final adapter = _ElectricityTestAdapter()
+        ..rechargeRoomResponse = (200, {
+          'success': true, 'result': {'id': 987, 'min_money': 15},
+        });
+      final open = electricityOpener(adapter);
+      final selected = await run(['electricity', 'select', '1', '2', '3', '4'],
+          kernelOpener: open);
+      expect(selected.code, 0, reason: selected.out);
+      for (final command in [
+        args,
+        ['electricity', 'recharge-preview', '987', '--amount', '20'],
+      ]) {
+        final result = await run(command, kernelOpener: open);
+        expect(result.code, 0, reason: result.out);
+        expect(jsonDecode(result.out)['data']['room'], {
+          'roomId': 987, 'displayName': '校方绑定房间 #987',
+        });
+      }
+      expect((await rememberedElectricityRoom())?.roomId, 4);
+      expect(adapter.requests.where((r) => r.uri.path.endsWith('/cardPay')), isEmpty);
+    });
+
+    test('disables unexpected or ambiguous card channels without exposing paths', () async {
+      await seedAccount();
+      await seedGuid();
+      for (final adapter in [
+        _ElectricityTestAdapter()..rechargeCardPath = 'https://example.invalid/pay/cardPay',
+        _ElectricityTestAdapter()..duplicateRechargeCard = true,
+      ]) {
+        final open = electricityOpener(adapter);
+        final result = await run(args, kernelOpener: open);
+        expect(result.code, 0, reason: result.out);
+        final data = jsonDecode(result.out)['data'];
+        expect(data['methods'], isEmpty);
+        expect(data['channels'], [
+          {'key': 'card', 'label': '校园卡支付', 'available': false},
+          {'key': 'weixin', 'label': '微信支付', 'available': false},
+        ]);
+        expect(result.out, isNot(contains('/pay/')));
+        final preview = await run(
+          ['electricity', 'recharge-preview', '987', '--amount', '18.50'],
+          kernelOpener: open,
+        );
+        expect(jsonDecode(preview.out)['error']['code'], 'unavailable');
+        expect(adapter.requests.where((r) => r.uri.path.endsWith('/cardPay')), isEmpty);
+      }
     });
 
     test('rejects a GUID for another account before looking up a room', () async {
@@ -4851,6 +6353,12 @@ void main() {
       'amountYuan': 18.5,
       'method': {'key': 'card', 'label': '校园卡支付'},
       'paymentSubmitted': false,
+      'confirmation': {
+        'title': '确认校园卡充值？',
+        'message': '将从校园卡余额扣除 18.5 元，\n'
+            '为 示例房间 充值电费。提交后由校方直接处理，请确认金额无误。',
+        'confirmLabel': '确认扣款 18.5 元',
+      },
     });
     expect(result.out, isNot(contains('SYNTHETIC_')));
     expect(adapter.requests.where((r) => r.uri.path.endsWith('/cardPay')), isEmpty);
@@ -4934,15 +6442,157 @@ void main() {
       }
     });
 
+    test('reads back the paid room even when its balance is unavailable', () async {
+      for (final failBalance in [false, true]) {
+        final adapter = _ElectricityTestAdapter()
+          ..failBalanceConnection = failBalance
+          ..chargingRecordsResponse = (200, {'code': 1, 'result': {'allCount': 0, 'data': []}})
+          ..rechargePaymentResponse = () => (200, {
+            'code': 0, 'success': true, 'result': {'remark': 'SYNTHETIC_RECEIPT'},
+          });
+        final result = await run([...args, '--force', '--with-room-reading'],
+            kernelOpener: electricityOpener(adapter));
+        expect(result.code, 0, reason: result.out);
+        final data = jsonDecode(result.out)['data'];
+        expect(data['paymentStatus'], 'accepted');
+        expect(data['query']['status'], failBalance ? 'network_failed' : 'ok');
+        expect(data['query']['balance']?['value'], failBalance ? null : '18.0');
+        expect(data['query']['recordsStatus'], 'ok');
+        expect(data['query']['records'], isEmpty);
+        expect(adapter.requests.map((r) => r.uri.pathSegments.last), [
+          'checkAppAuth', 'account', 'findUserBindedRoom', 'findPayTypeList',
+          'cardPay', 'findRoomBalance', 'findRoomChargesRecord',
+        ]);
+        expect(adapter.requests[5].uri.queryParameters, {
+          'username': '2202500001', 'roomId': '987',
+        });
+        final fields = Map.fromEntries((adapter.requests.last.data as FormData).fields);
+        expect(fields, {'username': '2202500001', 'roomId': '987', 'pageNum': '1', 'pageSize': '20'});
+        expect(result.out, isNot(contains('SYNTHETIC_')));
+        expect(await rememberedElectricityRoom(), isNull);
+      }
+    });
+
+    test('keeps the confirmed receipt if only the room reading times out', () async {
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      final adapter = _ElectricityTestAdapter()
+        ..beforeBalance = () {
+          entered.complete();
+          return release.future;
+        }
+        ..rechargePaymentResponse = () => (200, {
+          'code': 0, 'success': true, 'result': {'remark': 'SYNTHETIC_RECEIPT'},
+        });
+      final pending = run([...args, '--force', '--with-room-reading', '--timeout', '1'],
+          kernelOpener: electricityOpener(adapter));
+      try {
+        await entered.future.timeout(const Duration(seconds: 3));
+        final result = await pending;
+        expect(result.code, 0, reason: result.out);
+        final data = jsonDecode(result.out)['data'];
+        expect(data['paymentStatus'], 'accepted');
+        expect(data['query']['status'], 'timed_out');
+        expect(data['query']['recordsStatus'], 'unconfirmed');
+      } finally {
+        release.complete();
+      }
+      await Future<void>.delayed(Duration.zero);
+      final actions = adapter.requests.map((r) => r.uri.pathSegments.last);
+      expect(actions.where((action) => action == 'cardPay'), hasLength(1));
+      expect(actions, isNot(contains('findRoomChargesRecord')));
+    });
+
     test('redirect and missing receipt result are uncertain writes, never retried', () async {
       for (final status in [200, 302]) {
         final adapter = _ElectricityTestAdapter()..rechargePaymentResponse = () =>
             (status, {'code': 0, 'success': true});
-        final result = await run([...args, '--force'], kernelOpener: electricityOpener(adapter));
+        final result = await run([...args, '--force', '--with-room-reading'],
+            kernelOpener: electricityOpener(adapter));
         expect(result.code, 7, reason: result.out);
         expect(jsonDecode(result.out)['error']['code'], 'outcome_unknown');
         expect(adapter.requests.where((r) => r.uri.path.endsWith('/cardPay')), hasLength(1));
+        expect(adapter.requests.last.uri.path, endsWith('/cardPay'));
       }
+    });
+  });
+
+  group('electricity select query', () {
+    const args = ['electricity', 'select', '1', '2', '3', '4'];
+
+    test('queries the selected room, not the recharge room, only when requested', () async {
+      await seedAccount();
+      await writePlatformGuid(await openPlatformGuidBox(), 'synthetic-guid');
+      final adapter = _ElectricityTestAdapter()
+        ..chargingRecordsResponse = (200, {'code': 1, 'result': {'allCount': 0, 'data': []}});
+      final open = electricityOpener(adapter);
+      final saved = await run(args, kernelOpener: open);
+      expect(saved.code, 0, reason: saved.out);
+      expect(jsonDecode(saved.out)['data'], isNot(contains('query')));
+      expect(adapter.requests.map((r) => r.uri.pathSegments.last), [
+        'findCampusList', 'findBuildingList', 'findFloorListByBuilding', 'findRoomListByFloor',
+      ]);
+
+      adapter.requests.clear();
+      final result = await run([...args, '--with-room-reading'], kernelOpener: open);
+      expect(result.code, 0, reason: result.out);
+      final data = jsonDecode(result.out)['data'];
+      expect(data['remembered'], isTrue);
+      expect(data['remoteBindingChanged'], isFalse);
+      expect(data['query']['status'], 'ok');
+      expect(data['query']['balance']['value'], '18.0');
+      expect(data['query']['recordsStatus'], 'ok');
+      expect(data['query']['records'], isEmpty);
+      expect(adapter.requests.map((r) => r.uri.pathSegments.last), [
+        'findCampusList', 'findBuildingList', 'findFloorListByBuilding', 'findRoomListByFloor',
+        'findRoomBalance', 'findRoomChargesRecord',
+      ]);
+      expect(adapter.requests[4].uri.queryParameters, {
+        'username': '2202500001', 'roomId': '4',
+      });
+      final form = adapter.requests.last.data as FormData;
+      expect(Map.fromEntries(form.fields)['roomId'], '4');
+      expect((await rememberedElectricityRoom())?.roomId, 4);
+      expect(await AppKernel.instance.cachedElectricityBalance('2202500001', 4), isNull);
+    });
+
+    test('keeps the local choice after a failed query and distinguishes binding required', () async {
+      await seedAccount();
+      final adapter = _ElectricityTestAdapter();
+      final open = electricityOpener(adapter);
+      for (final (response, status) in [
+        ({'code': -1, 'message': '未绑定该房间！'}, 'binding_required'),
+        ({'code': -1, 'message': '示例服务暂不可用'}, 'unavailable'),
+      ]) {
+        adapter.requests.clear();
+        adapter.balanceResponse = (200, response);
+        final result = await run([...args, '--with-room-reading'], kernelOpener: open);
+        expect(result.code, 0, reason: result.out);
+        final data = jsonDecode(result.out)['data'];
+        expect(data['remembered'], isTrue);
+        expect(data['query']['status'], status);
+        expect(data['query']['balance'], isNull);
+        expect(data['query']['recordsStatus'], 'not_requested');
+        expect(adapter.requests.last.uri.path, endsWith('/findRoomBalance'));
+        expect((await rememberedElectricityRoom())?.roomId, 4);
+      }
+    });
+
+    test('rejects offline and unsupported combinations before I/O', () async {
+      await seedAccount();
+      final adapter = _ElectricityTestAdapter();
+      final open = electricityOpener(adapter);
+      for (final params in [
+        [...args, '--with-room-reading', '--cached'],
+        ['electricity', 'bind', ...args.skip(2), '--with-room-reading'],
+        ['electricity', 'bind', ...args.skip(2), '--force', '--with-room-reading', '--cached'],
+        [...args, '--with-room-reading=invalid'],
+        ['electricity', 'screen', '--with-room-reading'],
+      ]) {
+        expect((await run(params, kernelOpener: open)).code, 2);
+      }
+      expect(adapter.requests, isEmpty);
+      expect(await rememberedElectricityRoom(), isNull);
     });
   });
 
@@ -4967,11 +6617,179 @@ void main() {
     expect((await rememberedElectricityRoom())?.roomId, 4);
   });
 
+  test('electricity bind-preview checks the target without changing either binding', () async {
+    const account = '2202500001';
+    await seedAccount();
+    const remembered = RoomBindingRecord(
+      campusId: 1, campusName: '示例校区', buildingId: 2, buildingName: '示例楼栋',
+      floorId: 3, floorName: '示例楼层', roomId: 404, roomName: '示例房间',
+    );
+    await AppKernel.instance.rememberElectricityRoom(account, remembered);
+    final adapter = _ElectricityTestAdapter();
+    final open = electricityOpener(adapter);
+    const saved = ['electricity', 'bind-preview', '--remembered-room', '404'];
+    final offline = await run([...saved, '--cached'], kernelOpener: open);
+    expect(offline.code, 0, reason: offline.out);
+    final offlineData = jsonDecode(offline.out)['data'];
+    expect(offlineData['previewOnly'], isTrue);
+    expect(offlineData['room'], {...remembered.toJson(), 'display': remembered.display});
+    final stale = await run([
+      'electricity', 'bind-preview', '--remembered-room', '4', '--cached',
+    ], kernelOpener: open);
+    expect(jsonDecode(stale.out)['error']['details']['reason'], 'remembered_room_changed');
+    expect((await run([...saved, '--force'], kernelOpener: open)).code, 2);
+    expect(adapter.requests, isEmpty);
+
+    const directory = ['electricity', 'bind-preview', '1', '2', '3', '4'];
+    expect((await run([...directory, '--cached'], kernelOpener: open)).code, 5);
+    final live = await run(directory, kernelOpener: open);
+    expect(live.code, 0, reason: live.out);
+    final data = jsonDecode(live.out)['data'];
+    expect(data['room']['roomId'], 4);
+    expect(data['remoteBindingChanged'], isFalse);
+    expect(adapter.requests.map((r) => r.uri.pathSegments.last), isNot(contains('bindUserRoom')));
+    expect((await rememberedElectricityRoom())?.roomId, 404);
+  });
+
+  test('electricity bind can confirm the remembered room without reloading the directory', () async {
+    const account = '2202500001';
+    const args = ['electricity', 'bind', '--remembered-room', '404', '--with-room-reading'];
+    await seedAccount();
+    final adapter = _ElectricityTestAdapter()
+      ..chargingRecordsResponse = (200, {'code': 1, 'result': {'allCount': 0, 'data': []}})
+      ..bindResponse = () => (200, {'code': 1});
+    final open = electricityOpener(adapter);
+    final missing = await run([...args, '--force'], kernelOpener: open);
+    expect(jsonDecode(missing.out)['error']['details']['reason'], 'no_remembered_room');
+
+    const remembered = RoomBindingRecord(
+      campusId: 1, campusName: '示例校区', buildingId: 2, buildingName: '示例楼栋',
+      floorId: 3, floorName: '示例楼层', roomId: 404, roomName: '示例房间',
+    );
+    await AppKernel.instance.rememberElectricityRoom(account, remembered);
+    for (final invalid in [
+      args,
+      [...args, '--force', '--cached'],
+      [...args, '1', '2', '3', '4', '--force'],
+      ['electricity', 'select', '1', '2', '3', '4', '--remembered-room', '404'],
+      ['electricity', 'bind', '--remembered-room', '--force'],
+    ]) {
+      expect((await run(invalid, kernelOpener: open)).code, 2, reason: '$invalid');
+    }
+    final stale = await run([
+      'electricity', 'bind', '--remembered-room', '4', '--force',
+    ], kernelOpener: open);
+    expect(stale.code, 6);
+    expect(jsonDecode(stale.out)['error']['details']['reason'], 'remembered_room_changed');
+    expect((await run([...args, '--force', '--account', '2202500002'], kernelOpener: open)).code, 3);
+    expect(adapter.requests, isEmpty);
+
+    final accepted = await run([...args, '--force'], kernelOpener: open);
+    expect(accepted.code, 0, reason: accepted.out);
+    final data = jsonDecode(accepted.out)['data'];
+    expect(data['remoteBindingChanged'], isTrue);
+    expect(data['remembered'], isTrue);
+    expect(data['room']['roomId'], 404);
+    expect(data['query']['roomId'], 404);
+    expect(data['query']['recordsStatus'], 'ok');
+    expect(adapter.requests.map((r) => r.uri.pathSegments.last), [
+      'bindUserRoom', 'findRoomBalance', 'findRoomChargesRecord',
+    ]);
+    expect(adapter.requests.first.uri.queryParameters, {'username': account, 'roomId': '404'});
+    final local = await run(['electricity', 'binding', '--cached'], kernelOpener: open);
+    expect(jsonDecode(local.out)['data']['room'], {...remembered.toJson(), 'display': remembered.display});
+  });
+
+  group('electricity bind readback', () {
+    const args = ['electricity', 'bind', '1', '2', '3', '4', '--force', '--with-room-reading'];
+
+    test('reads the GUI target only after binding, with or without a recharge session', () async {
+      await seedAccount();
+      for (final hasRecharge in [false, true]) {
+        if (hasRecharge) {
+          await writePlatformGuid(await openPlatformGuidBox(), 'synthetic-guid');
+        }
+        final adapter = _ElectricityTestAdapter()
+          ..chargingRecordsResponse = (200, {'code': 1, 'result': {'allCount': 0, 'data': []}})
+          ..bindResponse = () => (200, {'code': 1});
+        final result = await run(args, kernelOpener: electricityOpener(adapter));
+        expect(result.code, 0, reason: result.out);
+        final data = jsonDecode(result.out)['data'];
+        final expectedRoom = hasRecharge ? 987 : 4;
+        expect(data['remoteBindingChanged'], isTrue);
+        expect(data['remembered'], isTrue);
+        expect(data['room']['roomId'], 4);
+        expect(data['query']['status'], 'ok');
+        expect(data['query']['roomId'], expectedRoom);
+        expect(data['query']['roomSource'], hasRecharge ? 'recharge' : 'directory');
+        expect(data['query']['balance']['value'], '18.0');
+        expect(data['query']['recordsStatus'], 'ok');
+        expect(adapter.requests.skip(4).map((r) => r.uri.pathSegments.last), [
+          'bindUserRoom',
+          if (hasRecharge) ...['checkAppAuth', 'account', 'findUserBindedRoom'],
+          'findRoomBalance', 'findRoomChargesRecord',
+        ]);
+        expect(adapter.requests[4].uri.queryParameters['roomId'], '4');
+        expect(adapter.requests[adapter.requests.length - 2].uri.queryParameters['roomId'], '$expectedRoom');
+        expect(Map.fromEntries((adapter.requests.last.data as FormData).fields)['roomId'], '$expectedRoom');
+        expect(await AppKernel.instance.cachedElectricityBalance('2202500001', expectedRoom), isNull);
+      }
+    });
+
+    test('keeps the bind receipt without falling back if recharge identity is wrong', () async {
+      await seedAccount();
+      await writePlatformGuid(await openPlatformGuidBox(), 'synthetic-guid');
+      final adapter = _ElectricityTestAdapter()
+        ..rechargeAccount = '2202500002'
+        ..bindResponse = () => (200, {'code': 1});
+      final result = await run(args, kernelOpener: electricityOpener(adapter));
+      expect(result.code, 0, reason: result.out);
+      final data = jsonDecode(result.out)['data'];
+      expect(data['remoteBindingChanged'], isTrue);
+      expect(data['query']['status'], 'auth_failed');
+      expect(data['query']['recordsStatus'], 'not_requested');
+      expect(adapter.requests.skip(4).map((r) => r.uri.pathSegments.last), [
+        'bindUserRoom', 'checkAppAuth', 'account',
+      ]);
+      expect((await rememberedElectricityRoom())?.roomId, 4);
+    });
+
+    test('keeps the confirmed bind when the balance read times out', () async {
+      await seedAccount();
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      final adapter = _ElectricityTestAdapter()
+        ..beforeBalance = () {
+          entered.complete();
+          return release.future;
+        }
+        ..bindResponse = () => (200, {'code': 1});
+      final pending = run([...args, '--timeout', '1'], kernelOpener: electricityOpener(adapter));
+      try {
+        await Future.any([entered.future, pending]);
+        expect(entered.isCompleted, isTrue);
+        final result = await pending;
+        expect(result.code, 0, reason: result.out);
+        final data = jsonDecode(result.out)['data'];
+        expect(data['remoteBindingChanged'], isTrue);
+        expect(data['remembered'], isTrue);
+        expect(data['query']['status'], 'timed_out');
+        expect(data['query']['recordsStatus'], 'unconfirmed');
+      } finally {
+        release.complete();
+      }
+      await Future<void>.delayed(Duration.zero);
+      expect(adapter.requests.skip(4).map((r) => r.uri.pathSegments.last), [
+        'bindUserRoom', 'findRoomBalance',
+      ]);
+    });
+  });
+
   test('electricity bind does not remember or replay an unconfirmed write', () async {
     await seedAccount();
     final adapter = _ElectricityTestAdapter();
     final open = electricityOpener(adapter);
-    const args = ['electricity', 'bind', '1', '2', '3', '4', '--force'];
+    const args = ['electricity', 'bind', '1', '2', '3', '4', '--force', '--with-room-reading'];
     for (final (receipt, errorCode) in <((int, Object), String)>[
       ((200, {'code': -1}), 'unavailable'),
       ((502, {'code': 1}), 'outcome_unknown'),
@@ -4983,6 +6801,7 @@ void main() {
       expect(jsonDecode(result.out)['error']['code'], errorCode);
       expect(adapter.requests.where((r) => r.uri.path.endsWith('/bindUserRoom')),
           hasLength(1));
+      expect(adapter.requests.last.uri.path, endsWith('/bindUserRoom'));
       expect(await rememberedElectricityRoom(), isNull);
     }
   });
@@ -5418,17 +7237,50 @@ void main() {
     final base = File('test/fixtures/chaoxing_space_base.html').readAsStringSync();
     const hiddenLabel = 'synthetic-hidden-menu-text';
     var badgeResponse = '{"status":true,"msg":true}';
+    var livePaperAllowed = true;
+    var livePaperRequests = 0;
+    var liveFormClass = '200000001';
+    var liveWriteReceipt = '{"msg":"保存成功！","stuStatus":0}';
+    final liveWrites = <(String?, String?)>[];
+    var workResponse = File('test/fixtures/chaoxing_work_list.html').readAsStringSync()
+        .replaceAll('200000002', '200000001').replaceAll('100000002', '100000001');
+    var signResponse = '{"result":1,"data":{"total":1,"pageNum":1,"list":['
+        '{"activeid":1700000000001,"activeType":2,"name":"示例课堂签到",'
+        '"userStatus":1,"status":2}]}}';
+    var signDetailResponse = '<span class="greenColor">签到成功</span>'
+        '<em id="st">2026-10-08 18:26:25</em>';
+    var signDetailRequests = 0;
+    final imageBytes = img.encodePng(img.Image(width: 1, height: 1));
+    const fileBytes = '%PDF-1.4\nsynthetic file';
     var inboxResponse = '''{"status":true,"notices":{"list":[
-      {"uuid":"synthetic-notice","title":"课堂提醒","isread":false}
+      {"uuid":"synthetic-notice","title":"课堂提醒","isread":false,
+       "rtf_content":"<p>实时富文本</p><img src='https://files.chaoxing.com/image?signature=synthetic-image-token'>",
+       "toNames":["同学甲"],"count_all":2,"count_read":1,
+       "attachment":[
+         {"title":"示例.pdf","cloudObjectId":"synthetic-object","cloudResid":"synthetic-resid"},
+         {"title":"禁下载.pdf","cloudObjectId":"synthetic-blocked","cloudResid":"synthetic-resid","cloudDownloadForbidden":true}
+       ]}
     ]}}''';
     var spacePage = base.replaceFirst('</body>', '''
       <div class="label-item" hidden><div role="menuitem">$hiddenLabel</div></div>
       <div class="label-item"><div role="menuitem"><script>$hiddenLabel</script></div></div>
+      <div class="label-item"><div role="menuitem"
+        dataurl="https://example.invalid/other?token=synthetic-private-menu-target">其他入口</div></div>
       </body>''');
     bool isSpaceRoot(RequestOptions request) => request.uri.host == 'i.chaoxing.com' &&
         (request.uri.path.isEmpty || request.uri.path == '/');
     final adapter = _SspTestAdapter((request) {
       final uri = request.uri;
+      if (request.method == 'POST' && uri.host == 'mooc1.chaoxing.com' &&
+          uri.path == '/mooc-ans/work/addStudentWorkNewWeb') {
+        final form = request.data;
+        final fields = form is Map ? form : Uri.splitQueryString(form as String);
+        expect(uri.queryParameters['_classId'], '200000001');
+        expect(fields['workRelationId'], '55739815');
+        expect(fields['answersynthetic-question'], '<p>示例合成答案</p>');
+        liveWrites.add((uri.queryParameters['pyFlag'], fields['pyFlag'] as String?));
+        return liveWriteReceipt;
+      }
       if (uri.path.endsWith('/cas/jxufe/index')) {
         return File('test/fixtures/chaoxing_gateway_page.html').readAsStringSync();
       }
@@ -5438,7 +7290,18 @@ void main() {
           request.headers['Cookie'] == 'UID=$passport') {
         return spacePage;
       }
+      if (request.method == 'GET' && uri.host == 'files.chaoxing.com' &&
+          request.headers['Cookie'] == null) {
+        if (uri.path == '/image' && uri.queryParameters['signature'] == 'synthetic-image-token') {
+          return 'synthetic png';
+        }
+        if (uri.path == '/notice.pdf') return fileBytes;
+      }
       if (request.method == 'GET' && request.headers['Cookie'] == 'UID=$passport') {
+        if (uri.host == 'files.chaoxing.com' && uri.path == '/course-work.pdf' &&
+            uri.queryParameters['token'] == 'synthetic-work-download') {
+          return fileBytes;
+        }
         if (uri.host == 'i.chaoxing.com' && uri.path == '/base/getNoticeCount') {
           return badgeResponse;
         }
@@ -5446,12 +7309,82 @@ void main() {
             uri.path == '/pc/notice/getNoticeList' && uri.queryParameters['s'] == signedLink) {
           return inboxResponse;
         }
+        if (uri.host == 'noteyd.chaoxing.com' &&
+            uri.path == '/screen/note_note/files/status/synthetic-object') {
+          return '{"status":true,"data":{"download":"https://files.chaoxing.com/notice.pdf"}}';
+        }
         if (uri.host == 'mooc1.chaoxing.com' && uri.path == '/visit/courses') {
           return File('test/fixtures/chaoxing_courses.html').readAsStringSync();
+        }
+        if (uri.host == 'mooc1.chaoxing.com' && uri.path == '/visit/stucoursemiddle' &&
+            uri.queryParameters['courseid'] == '100000001' &&
+            uri.queryParameters['clazzid'] == '200000001') {
+          return File('test/fixtures/chaoxing_course_middle.html').readAsStringSync();
+        }
+        if (uri.host == 'mooc1.chaoxing.com' && uri.path == '/mooc-ans/work/getAllWork' &&
+            uri.queryParameters['courseId'] == '100000001' &&
+            uri.queryParameters['classId'] == '200000001') {
+          return workResponse;
+        }
+        if (uri.host == 'mooc1.chaoxing.com' &&
+            uri.queryParameters['courseId'] == '100000001' &&
+            uri.queryParameters['classId'] == '200000001') {
+          if (uri.path == '/mooc-ans/work/isExpire' &&
+              uri.queryParameters['workRelationId'] == '55739815') {
+            return livePaperAllowed
+                ? '{"status":0,"standardEnc":"dddddddddddddddddddddddddddddddd"}'
+                : '{"status":1,"finishStandard":75}';
+          }
+          if (uri.path == '/mooc-ans/work/doHomeWorkNew' &&
+              uri.queryParameters['workId'] == '55739815') {
+            livePaperRequests++;
+            return '<form id="form1">'
+                '<input name="courseId" value="100000001">'
+                '<input name="classId" value="$liveFormClass">'
+                '<input name="workRelationId" value="55739815">'
+                '<input name="enc_work" value="synthetic-form-token">'
+                '<input name="totalQuestionNum" value="1">'
+                '<input name="answertypesynthetic-question" value="4">'
+                '</form><div class="TiMu" data="synthetic-question"><div class="Zy_TItle">'
+                '<div class="fontLabel"><p>示例实时题干</p></div></div></div>'
+                '<div class="workAttach"><a href="https://files.chaoxing.com/course-work.pdf'
+                '?token=synthetic-work-download">示例题页附件.pdf</a></div>';
+          }
+        }
+        if (uri.host == 'mobilelearn.chaoxing.com' &&
+            uri.path == '/v2/apis/signStat/getActiveList' &&
+            uri.queryParameters['courseId'] == '100000001' &&
+            uri.queryParameters['classId'] == '200000001' &&
+            uri.queryParameters['puid'] == passport) {
+          return signResponse;
+        }
+        if (uri.host == 'mobilelearn.chaoxing.com' &&
+            uri.path == '/widget/sign/pcStuSignController/preSign' &&
+            uri.queryParameters['courseId'] == '100000001' &&
+            uri.queryParameters['classId'] == '200000001' &&
+            uri.queryParameters['activeId'] == '1700000000001') {
+          signDetailRequests++;
+          return signDetailResponse;
+        }
+        if (uri.host == 'mooc2-ans.chaoxing.com' &&
+            uri.path == '/mooc2-ans/mycourse/studentcourse' &&
+            uri.queryParameters['courseid'] == '100000001' &&
+            uri.queryParameters['clazzid'] == '200000001') {
+          return '<input id="enc" value="synthetic-live-course-enc">'
+              '<div class="fanyaChapterWhite"><div class="chapter_unit">'
+              '<div class="chapter_item"><div class="catalog_num"><em>1</em></div>'
+              '<div class="catalog_name"><a>实时章节</a></div></div>'
+              '</div></div>';
         }
       }
       throw StateError('Unexpected learning-space request');
     },
+      encode: (request, body) => request.uri.path == '/image' ? imageBytes : utf8.encode(body),
+      contentTypeFor: (request) => switch (request.uri.path) {
+        '/image' => 'image/png',
+        '/notice.pdf' || '/course-work.pdf' => 'application/pdf',
+        _ => 'text/html; charset=utf-8',
+      },
       setCookie: (request) => request.uri.path.endsWith('/cas/jxufe/login')
           ? 'UID=$passport; Path=/; Domain=.chaoxing.com' : null,
       location: (request) => isSpaceRoot(request) ? '/base?t=$redirectToken' : null,
@@ -5461,31 +7394,47 @@ void main() {
         ..httpClientAdapter = adapter;
     addTearDown(dio.close);
     final http = ChaoxingHttpClient(dio, minRequestInterval: Duration.zero);
+    AuthSessionProblem? ticketProblem;
+    var learningSpaceNow = DateTime(2026, 11, 4);
     final repository = ChaoxingRepository(
       auth: ChaoxingAuthRemoteDataSource(http),
       mooc: ChaoxingMoocRemoteDataSource(http),
       notice: ChaoxingNoticeRemoteDataSource(http),
       sign: ChaoxingSignRemoteDataSource(http),
-      fetchTicket: (_) async => const Right(
+      fetchTicket: (_) async => ticketProblem != null
+          ? Left(AuthSessionFailure(ticketProblem)) : const Right(
         'https://unified-auth.chaoxing.com/login_auth/cas/jxufe/index?ticket=ST-fake',
       ),
       store: store,
+      now: () => learningSpaceNow,
     );
-    Future<({int code, String out, String err})> space(List<String> args) =>
-        run(['chaoxing', 'space', ...args],
+    Future<({int code, String out, String err})> invoke(List<String> args) =>
+        run(['chaoxing', ...args],
           kernelOpener: ({dataDir, account}) async => _ChaoxingKernel(
             kernel, repository, keepOpen: true,
             onStore: () => fail('learning-space entry does not read the snapshot'),
           ),
         );
+    Future<({int code, String out, String err})> space(List<String> args) =>
+        invoke(['space', ...args]);
 
     final result = await space(['--account', account]);
     expect(result.code, 0, reason: result.out + result.err);
     expect(jsonDecode(result.out)['data'], {
       'title': '个人空间',
       'url': 'https://i.chaoxing.com/base',
-      'menu': ['收件箱', '课程'],
+      'menu': ['收件箱', '课程', '其他入口'],
+      'menuEntries': [
+        {'label': '收件箱', 'relatedCommand': 'chaoxing space inbox'},
+        {'label': '课程', 'relatedCommand': 'chaoxing space courses'},
+        {
+          'label': '其他入口',
+          'relatedCommand': null,
+          'browserCommand': 'chaoxing-browser',
+        },
+      ],
     });
+    expect(result.out + result.err, isNot(contains('synthetic-private-menu-target')));
     for (final secret in [passport, signedLink, redirectToken, 'ST-fake', hiddenLabel]) {
       expect(result.out + result.err, isNot(contains(secret)));
     }
@@ -5500,6 +7449,80 @@ void main() {
     for (final secret in [passport, signedLink, redirectToken, 'ST-fake']) {
       expect(inbox.out + inbox.err, isNot(contains(secret)));
     }
+
+    final originalInbox = inboxResponse;
+    inboxResponse = '''{"status":true,"notices":{"list":[
+      {"uuid":"unread-class","title":"课堂提醒","isread":0},
+      {"uuid":"read-pinned-class","title":"课堂安排","isread":1,"top":1},
+      {"uuid":"unread-other","title":"其他消息","isread":0}
+    ]}}''';
+    final filteredInbox = await space(['inbox', '--filter', 'unread', '--query', '课堂']);
+    expect(filteredInbox.code, 0, reason: filteredInbox.out + filteredInbox.err);
+    final filteredData = jsonDecode(filteredInbox.out)['data'];
+    expect(filteredData['coverage'], 'current_page');
+    expect(filteredData['pageNoticeCount'], 3);
+    expect(filteredData['noticeCount'], 1);
+    expect(filteredData['notices'].single['id'], 'unread-class');
+    expect(filteredData['hasNew'], isTrue);
+    final pinnedInbox = await space(['inbox', '--filter', 'pinned']);
+    expect(jsonDecode(pinnedInbox.out)['data']['notices'].single['id'], 'read-pinned-class');
+    final unmatchedInbox = await space(['inbox', '--query', '完全不匹配']);
+    final unmatchedData = jsonDecode(unmatchedInbox.out)['data'];
+    expect(unmatchedData['pageNoticeCount'], 3);
+    expect(unmatchedData['noticeCount'], 0);
+    expect(unmatchedData['notices'], isEmpty);
+    final beforeBadFilter = adapter.requests;
+    for (final args in [
+      ['inbox', '--filter', 'unknown'],
+      ['inbox', '--filter'],
+      ['inbox', 'unread-class', '--filter', 'unread'],
+    ]) {
+      final invalid = await space(args);
+      expect(jsonDecode(invalid.out)['error']['code'], 'usage');
+    }
+    expect(adapter.requests, beforeBadFilter);
+    inboxResponse = originalInbox;
+
+    final beforeDetail = adapter.requests;
+    final detail = await space(['inbox', 'synthetic-notice']);
+    expect(detail.code, 0, reason: detail.out + detail.err);
+    final detailData = jsonDecode(detail.out)['data'];
+    expect(detailData['body'][0], {'type': 'text', 'text': '实时富文本'});
+    expect(detailData['body'][1]['entryKey'], startsWith('cx-notice-image:'));
+    expect(detailData['read'], isFalse);
+    expect(detailData['receiverCount'], 2);
+    expect(detailData, isNot(contains('recipientNames')));
+    expect(detail.out + detail.err, isNot(contains('synthetic-image-token')));
+    expect(adapter.requests - beforeDetail, 1,
+        reason: 'detail reuses the inbox list only; no badge or detail-page request');
+    final sensitive = await space(['inbox', 'synthetic-notice', '--show-sensitive']);
+    expect(jsonDecode(sensitive.out)['data']['recipientNames'], ['同学甲']);
+    final imageOutput = File.fromUri(tmp.uri.resolve('live-notice.png'));
+    final image = await space(['inbox', 'synthetic-notice', 'media',
+      detailData['body'][1]['entryKey'] as String, '--output', imageOutput.path]);
+    expect(image.code, 0, reason: image.out + image.err);
+    expect(await imageOutput.readAsBytes(), imageBytes);
+    final fileOutput = File.fromUri(tmp.uri.resolve('live-notice.pdf'));
+    final beforeBlocked = adapter.requests;
+    final blocked = await space(['inbox', 'synthetic-notice', 'attachment',
+      detailData['attachments'][1]['entryKey'] as String, '--output', fileOutput.path]);
+    expect(jsonDecode(blocked.out)['error']['code'], 'unavailable');
+    expect(adapter.requests - beforeBlocked, 1);
+    expect(await fileOutput.exists(), isFalse);
+    final attachment = await space(['inbox', 'synthetic-notice', 'attachment',
+      detailData['attachments'][0]['entryKey'] as String, '--output', fileOutput.path]);
+    expect(attachment.code, 0, reason: attachment.out + attachment.err);
+    expect(await fileOutput.readAsString(), fileBytes);
+    final beforeOverwrite = adapter.requests;
+    final overwrite = await space(['inbox', 'synthetic-notice', 'attachment',
+      detailData['attachments'][0]['entryKey'] as String, '--output', fileOutput.path]);
+    expect(jsonDecode(overwrite.out)['error']['code'], 'usage');
+    expect(adapter.requests, beforeOverwrite);
+    expect(await fileOutput.readAsString(), fileBytes);
+    final missingNotice = await space(['inbox', 'synthetic-missing']);
+    expect(jsonDecode(missingNotice.out)['error']['code'], 'unavailable');
+    final offlineDetail = await space(['inbox', 'synthetic-notice', '--cached']);
+    expect(jsonDecode(offlineDetail.out)['error']['code'], 'cache_miss');
 
     badgeResponse = '{"status":true,"msg":false}';
     final noBadge = await space(['inbox']);
@@ -5523,6 +7546,268 @@ void main() {
     expect(courseData['courses'].first['termCode'], '261');
     expect(courses.out + courses.err, isNot(contains(passport)));
     expect(courses.out, isNot(contains('/visit/stucoursemiddle')));
+    final filteredCourses = await space(['courses', '--term', '261学期', '--query', '线性代数']);
+    expect(filteredCourses.code, 0, reason: filteredCourses.out + filteredCourses.err);
+    final filteredCourseData = jsonDecode(filteredCourses.out)['data'];
+    expect(filteredCourseData['totalCount'], 4);
+    expect(filteredCourseData['availableTerms'], ['261学期']);
+    expect(filteredCourseData['courses'].single['key'], '100000002/200000002');
+    final noCourses = await space(['courses', '--term', '261学期', '--query', '国家安全']);
+    expect(jsonDecode(noCourses.out)['data']['courses'], isEmpty);
+    expect(await store.load(), isNull);
+
+    final key = courseData['courses'].first['key'] as String;
+    const courseNoticeOptions = ['--section', 'notices', '--live'];
+    final failedCourseNotices = await invoke(['detail', key, ...courseNoticeOptions]);
+    expect(jsonDecode(failedCourseNotices.out)['error']?['code'], 'unavailable');
+    inboxResponse = '''{"status":true,"notices":{"list":[
+      {"uuid":"course-notice","tag":"courseId100000001","title":"本课通知","isread":0},
+      {"uuid":"other-notice","tag":"courseId100000002","title":"其他课通知","isread":0},
+      {"uuid":"general-notice","title":"全局通知","isread":0}
+    ]}}''';
+    final beforeCourseNotices = adapter.requests;
+    final courseNotices = await invoke(['detail', key, ...courseNoticeOptions]);
+    expect(courseNotices.code, 0, reason: courseNotices.out + courseNotices.err);
+    final courseNoticeEnvelope = jsonDecode(courseNotices.out);
+    expect(courseNoticeEnvelope['meta']['courseSource'], 'live-list');
+    expect(courseNoticeEnvelope['data']['coverage'], 'current_inbox_page');
+    expect(courseNoticeEnvelope['data']['pageNoticeCount'], 3);
+    expect(courseNoticeEnvelope['data']['noticeCount'], 1);
+    expect(courseNoticeEnvelope['data']['notices'].single['id'], 'course-notice');
+    expect(adapter.requests - beforeCourseNotices, 2,
+        reason: 'only the course list and inbox page, not badge or detail requests');
+
+    final beforeProgress = adapter.requests;
+    final progress = await invoke(['detail', key, '--section', 'progress', '--live']);
+    expect(progress.code, 0, reason: progress.out + progress.err);
+    final progressEnvelope = jsonDecode(progress.out);
+    expect(progressEnvelope['data']['chapters'].single['name'], '实时章节');
+    expect(progressEnvelope['data']['course']['key'], key);
+    expect(progressEnvelope['meta']['courseSource'], 'live-list');
+    expect(progress.out, isNot(contains('synthetic-live-course-enc')));
+    expect(adapter.requests - beforeProgress, 2);
+
+    const workOptions = ['--section', 'works', '--live'];
+    final beforeWorks = adapter.requests;
+    final offlineWorks = await invoke(['detail', key, ...workOptions, '--cached']);
+    expect(jsonDecode(offlineWorks.out)['error']['code'], 'cache_miss');
+    expect(adapter.requests, beforeWorks);
+    final works = await invoke(['detail', key, ...workOptions]);
+    expect(works.code, 0, reason: works.out + works.err);
+    final worksEnvelope = jsonDecode(works.out);
+    expect(worksEnvelope['meta']['courseSource'], 'live-list');
+    expect(worksEnvelope['data']['workCount'], 3);
+    expect(worksEnvelope['data']['openWorkCount'], 1);
+    expect(worksEnvelope['data']['works'].first, allOf(
+      containsPair('key', '100000001/55739815'), containsPair('status', 'todo'),
+    ));
+    expect(works.out + works.err, isNot(contains('0f0f0f0f')));
+    expect(adapter.requests - beforeWorks, 3);
+
+    final workKey = worksEnvelope['data']['works'].first['key'] as String;
+    final liveWorkArgs = ['work', workKey, '--live', '--course-key', key];
+    final beforeInvalidWork = adapter.requests;
+    for (final invalid in [
+      ['work', workKey, '--live'],
+      ['work', workKey, '--live', '--course-key', '100000002/200000002'],
+      [...liveWorkArgs, 'submit', '--force', '--values', 'not-read.json'],
+      [...liveWorkArgs, 'draft-preview', '--force', '--values', 'not-read.json'],
+      [...liveWorkArgs, 'submit-preview'],
+    ]) {
+      expect((await invoke(invalid)).code, CliErrorCode.usage.exitCode);
+    }
+    expect((await invoke([...liveWorkArgs, '--cached'])).code,
+        CliErrorCode.cacheMiss.exitCode);
+    expect(adapter.requests, beforeInvalidWork);
+
+    final paper = await invoke(liveWorkArgs);
+    expect(paper.code, 0, reason: paper.out + paper.err);
+    final paperEnvelope = jsonDecode(paper.out);
+    expect(paperEnvelope['meta']['courseSource'], 'live-list');
+    expect(paperEnvelope['data']['course']['key'], key);
+    expect(paperEnvelope['data']['questions'].single['stems'], ['示例实时题干']);
+    expect(paper.out + paper.err, isNot(contains('synthetic-work-download')));
+    expect(livePaperRequests, 1);
+    final attachmentKey = paperEnvelope['data']['attachments'].single['entryKey'] as String;
+    final workFile = File.fromUri(tmp.uri.resolve('live-work.pdf'));
+    final exportWork = [...liveWorkArgs, 'attachment', attachmentKey, '--output', workFile.path];
+    final exportedWork = await invoke(exportWork);
+    expect(exportedWork.code, 0, reason: exportedWork.out + exportedWork.err);
+    expect(await workFile.readAsString(), fileBytes);
+    final beforeExistingWorkFile = adapter.requests;
+    expect((await invoke(exportWork)).code, CliErrorCode.usage.exitCode);
+    expect(adapter.requests, beforeExistingWorkFile);
+
+    final workValues = File.fromUri(tmp.uri.resolve('live-work-values.json'));
+    await workValues.writeAsString(jsonEncode({'synthetic-question': '示例合成答案'}));
+    final previewArgs = [...liveWorkArgs, '--values', workValues.path];
+    final beforeCachedPreview = adapter.requests;
+    final cachedPreview = await invoke([...previewArgs, 'submit-preview', '--cached']);
+    expect(cachedPreview.code, CliErrorCode.cacheMiss.exitCode);
+    expect(adapter.requests, beforeCachedPreview);
+    for (final (action, irreversible) in [('draft', false), ('submit', true)]) {
+      final preview = await invoke([...previewArgs, '$action-preview']);
+      expect(preview.code, 0, reason: preview.out + preview.err);
+      final envelope = jsonDecode(preview.out);
+      expect(envelope['meta']['courseSource'], 'live-list');
+      expect(envelope['data']['workKey'], workKey);
+      expect(envelope['data']['action'], action);
+      expect(envelope['data']['confirmation'], allOf(
+        containsPair('answeredCount', 1), containsPair('irreversible', irreversible),
+      ));
+      expect(preview.out + preview.err, isNot(contains('示例合成答案')));
+      expect(preview.out + preview.err, isNot(contains('synthetic-form-token')));
+    }
+    expect(liveWrites, isEmpty);
+    final beforeUnconfirmed = adapter.requests;
+    expect((await invoke([...previewArgs, 'draft'])).code, CliErrorCode.usage.exitCode);
+    expect((await invoke([...previewArgs, 'submit', '--force', '--cached'])).code,
+        CliErrorCode.cacheMiss.exitCode);
+    expect(adapter.requests, beforeUnconfirmed);
+
+    liveFormClass = '200000009';
+    final mismatched = await invoke([...previewArgs, 'submit', '--force']);
+    expect(mismatched.code, CliErrorCode.unavailable.exitCode, reason: mismatched.out);
+    expect(liveWrites, isEmpty);
+    liveFormClass = '200000001';
+
+    final draftWrite = await invoke([...previewArgs, 'draft', '--force']);
+    expect(draftWrite.code, 0, reason: draftWrite.out + draftWrite.err);
+    expect(jsonDecode(draftWrite.out)['data'], {
+      'workKey': workKey, 'action': 'draft', 'studentStatus': 0,
+    });
+    expect(liveWrites, [('1', '1')]);
+
+    liveWriteReceipt = '{"msg":"success!","stuStatus":3}';
+    final submitWrite = await invoke([...previewArgs, 'submit', '--force']);
+    expect(submitWrite.code, 0, reason: submitWrite.out + submitWrite.err);
+    expect(jsonDecode(submitWrite.out)['data'], {
+      'workKey': workKey, 'action': 'submit', 'studentStatus': 3,
+    });
+    expect(liveWrites, [('1', '1'), (null, '3')]);
+
+    liveWriteReceipt = '<html>synthetic-private-receipt</html>';
+    final uncertain = await invoke([...previewArgs, 'submit', '--force']);
+    expect(jsonDecode(uncertain.out)['error']['code'], 'outcome_unknown');
+    expect(uncertain.out + uncertain.err, isNot(contains('synthetic-private-receipt')));
+    expect(liveWrites, [('1', '1'), (null, '3'), (null, '3')]);
+
+    await workValues.writeAsString(jsonEncode({'wrong-question': '示例合成答案'}));
+    final wrongAnswers = await invoke([...previewArgs, 'submit-preview']);
+    expect(wrongAnswers.code, CliErrorCode.usage.exitCode);
+    expect(wrongAnswers.out, contains('题号完全匹配'));
+
+    final beforeBlockedPaper = livePaperRequests;
+    livePaperAllowed = false;
+    final blockedPaper = await invoke(liveWorkArgs);
+    expect(blockedPaper.code, 0, reason: blockedPaper.out);
+    expect(jsonDecode(blockedPaper.out)['data']['gate']['open'], isFalse);
+    expect(jsonDecode(blockedPaper.out)['data']['questions'], isEmpty);
+    expect(livePaperRequests, beforeBlockedPaper, reason: 'a blocked gate never opens the question page');
+    final blockedPreview = await invoke([...previewArgs, 'submit-preview']);
+    expect(blockedPreview.code, CliErrorCode.unavailable.exitCode);
+    final missingWork = await invoke(['work', '100000001/unknown', '--live', '--course-key', key]);
+    expect(missingWork.code, CliErrorCode.unavailable.exitCode);
+    expect(livePaperRequests, beforeBlockedPaper);
+
+    workResponse = File('test/fixtures/chaoxing_work_empty.html').readAsStringSync();
+    final emptyWorks = await invoke(['detail', key, ...workOptions]);
+    expect(emptyWorks.code, 0, reason: emptyWorks.out);
+    expect(jsonDecode(emptyWorks.out)['data']['works'], isEmpty);
+    workResponse = '<html><body>没有可识别的业务内容</body></html>';
+    final invalidWorks = await invoke(['detail', key, ...workOptions]);
+    expect(jsonDecode(invalidWorks.out)['error']['code'], 'unavailable');
+    expect(await store.load(), isNull);
+
+    final beforeWrongClass = adapter.requests;
+    final wrongClass = await invoke([
+      'detail', '100000001/another-class', '--section', 'progress', '--live',
+    ]);
+    expect(jsonDecode(wrongClass.out)['error']['code'], 'unavailable');
+    expect(adapter.requests - beforeWrongClass, 1);
+    final beforeOfflineCourse = adapter.requests;
+    final offlineCourseDetail = await invoke([
+      'detail', key, '--section', 'progress', '--live', '--cached',
+    ]);
+    expect(jsonDecode(offlineCourseDetail.out)['error']['code'], 'cache_miss');
+    const signOptions = ['--section', 'signs', '--live'];
+    final offlineSigns = await invoke(['detail', key, ...signOptions, '--cached']);
+    expect(jsonDecode(offlineSigns.out)['error']['code'], 'cache_miss');
+    expect(adapter.requests, beforeOfflineCourse);
+    final signs = await invoke(['detail', key, ...signOptions]);
+    expect(signs.code, 0, reason: signs.out + signs.err);
+    final signsResult = jsonDecode(signs.out);
+    expect(signsResult['meta']['courseSource'], 'live-list');
+    expect(signsResult['data']['course']['key'], key);
+    expect(signsResult['data']['refreshStatus'], 'ok');
+    expect(signsResult['data']['signs'].single, allOf(
+      containsPair('classId', '200000001'), containsPair('status', 'signed'),
+    ));
+    expect(signs.out + signs.err, isNot(contains(passport)));
+    expect(adapter.requests - beforeOfflineCourse, 2);
+
+    final signKey = signsResult['data']['signs'].single['key'] as String;
+    expect(signKey, '100000001/1700000000001');
+    final liveSignArgs = ['sign', signKey, '--live', '--course-key', key];
+    final beforeInvalidSign = adapter.requests;
+    expect((await invoke([...liveSignArgs, '--cached'])).code, CliErrorCode.cacheMiss.exitCode);
+    expect((await invoke(['sign', signKey, '--live'])).code, CliErrorCode.usage.exitCode);
+    expect((await invoke([...liveSignArgs, '--class-id', 'other'])).code, CliErrorCode.usage.exitCode);
+    expect((await invoke(['sign', signKey, '--live', '--course-key', '100000002/200000002'])).code,
+        CliErrorCode.usage.exitCode);
+    expect(adapter.requests, beforeInvalidSign);
+
+    final liveSign = await invoke(liveSignArgs);
+    expect(liveSign.code, 0, reason: liveSign.out + liveSign.err);
+    final liveSignEnvelope = jsonDecode(liveSign.out);
+    expect(liveSignEnvelope['meta']['courseSource'], 'live-list');
+    expect(liveSignEnvelope['data']['refreshStatus'], 'ok');
+    expect(liveSignEnvelope['data']['sign']['signedAt'], '2026-10-08T18:26:25.000');
+    expect(liveSignEnvelope['data']['sign']['classId'], '200000001');
+    expect(adapter.requests - beforeInvalidSign, 3);
+
+    signDetailResponse = '<p>暂无可判定的个人状态</p>';
+    final unknownSign = await invoke(liveSignArgs);
+    expect(unknownSign.code, 0, reason: unknownSign.out);
+    expect(jsonDecode(unknownSign.out)['data']['refreshStatus'], 'unconfirmed');
+    expect(jsonDecode(unknownSign.out)['data']['sign']['status'], 'unknown');
+
+    final missingSign = await invoke(['sign', '100000001/unknown', '--live', '--course-key', key]);
+    expect(missingSign.code, CliErrorCode.unavailable.exitCode);
+    expect(signDetailRequests, 2);
+
+    signDetailResponse = '<p>请输入图片中的验证码 synthetic-private-sign-detail</p>';
+    final challengedSign = await invoke(liveSignArgs);
+    expect(challengedSign.code, CliErrorCode.network.exitCode);
+    expect(challengedSign.out + challengedSign.err, isNot(contains('synthetic-private-sign-detail')));
+    final beforeCoolingSign = adapter.requests;
+    expect((await invoke(liveSignArgs)).code, CliErrorCode.network.exitCode);
+    expect(adapter.requests, beforeCoolingSign);
+    learningSpaceNow = learningSpaceNow.add(const Duration(minutes: 5));
+
+    signResponse = '{"result":1,"data":{"total":0,"pageNum":1,"list":[]}}';
+    final emptySigns = await invoke(['detail', key, ...signOptions]);
+    expect(emptySigns.code, 0, reason: emptySigns.out);
+    expect(jsonDecode(emptySigns.out)['data']['signs'], isEmpty);
+
+    signResponse = '{"result":1,"data":{"total":1,"pageNum":1,"list":[]}}';
+    final incompleteSigns = await invoke(['detail', key, ...signOptions]);
+    expect(jsonDecode(incompleteSigns.out)['error']['code'], 'unavailable');
+
+    signResponse = '<p>请输入图片中的验证码 synthetic-challenge-detail</p>';
+    final beforeSignChallenge = adapter.requests;
+    final signChallenge = await invoke(['detail', key, ...signOptions]);
+    expect(jsonDecode(signChallenge.out)['error']['code'], 'network_failed');
+    expect(signChallenge.out + signChallenge.err, isNot(contains('synthetic-challenge-detail')));
+    expect(adapter.requests - beforeSignChallenge, 2);
+    final cooling = await invoke(['detail', key, ...signOptions]);
+    expect(jsonDecode(cooling.out)['error']['code'], 'network_failed');
+    expect(adapter.requests - beforeSignChallenge, 2,
+        reason: 'cooldown blocks both course lookup and sign statistics');
+    learningSpaceNow = learningSpaceNow.add(const Duration(minutes: 5));
+    signResponse = '{"result":1,"data":{"total":0,"pageNum":1,"list":[]}}';
+    final afterCooldown = await invoke(['detail', key, ...signOptions]);
+    expect(afterCooldown.code, 0, reason: afterCooldown.out);
     expect(await store.load(), isNull);
 
     final requests = adapter.requests;
@@ -5536,17 +7821,101 @@ void main() {
     expect(jsonDecode(unknown.out)['error']['code'], 'not_logged_in');
     expect(adapter.requests, requests);
 
+    // The menu belongs to the session's landing document. To test a changed
+    // document, establish a fresh session using the same synthetic adapter.
+    repository.invalidateSession();
+    spacePage = spacePage.replaceFirst('</body>', '''
+      <div class="label-item"><div role="menuitem"
+        dataurl="https://mooc1-1.chaoxing.com.example.invalid/visit/interaction">课程</div></div>
+      </body>''');
+    final ambiguousMenu = await space([]);
+    expect(ambiguousMenu.code, 0, reason: ambiguousMenu.out);
+    final ambiguousEntries = jsonDecode(ambiguousMenu.out)['data']['menuEntries'] as List;
+    expect(ambiguousEntries.singleWhere((entry) => entry['label'] == '课程')['relatedCommand'], isNull);
+    expect(ambiguousMenu.out, isNot(contains('example.invalid')));
+
     repository.invalidateSession();
     spacePage = '<title>个人空间</title><p>页面暂不可用</p>';
     final missing = await space([]);
     expect(jsonDecode(missing.out)['error']['code'], 'unavailable');
+    expect(repository.hasSession, isTrue, reason: 'a missing menu does not invalidate the shared passport');
 
     repository.invalidateSession();
     spacePage = base.replaceFirst('</body>', '<p>请输入图片中的验证码</p></body>');
+    final requestsBeforeChallenge = adapter.requests;
     final challenged = await space([]);
-    expect(jsonDecode(challenged.out)['error']['code'], 'unavailable');
+    expect(jsonDecode(challenged.out)['error']['code'], 'network_failed');
+    expect(jsonDecode(challenged.out)['error']['message'], contains('冷却'));
     expect(challenged.out + challenged.err, isNot(contains(signedLink)));
-    expect(repository.hasSession, isTrue, reason: 'a missing menu must not invalidate the shared passport');
+    expect(repository.hasSession, isFalse, reason: 'a challenged landing is not a new session');
+    expect(adapter.requests - requestsBeforeChallenge, 4, reason: 'the challenged exchange is not retried');
+
+    final requestsBeforeRejectedTicket = adapter.requests;
+    for (final (problem, reason) in const [
+      (AuthSessionProblem.missingSession, 'missing_session'),
+      (AuthSessionProblem.missingCredentials, 'missing_credentials'),
+      (AuthSessionProblem.mfaRequired, 'mfa_required'),
+      (AuthSessionProblem.renewedSessionRejected, 'renewed_session_rejected'),
+    ]) {
+      ticketProblem = problem;
+      final rejected = await space(['inbox']);
+      expect(rejected.code, 4);
+      final error = jsonDecode(rejected.out)['error'];
+      expect(error['code'], 'auth_failed');
+      expect(error['details'], {'reason': reason});
+    }
+    expect(adapter.requests, requestsBeforeRejectedTicket);
+  });
+
+  test('chaoxing space reports MFA from the shared CAS renewal without a UI', () async {
+    const account = '2202500001';
+    const tgc = 'synthetic-expired-tgc';
+    const state = 'synthetic-mfa-state';
+    await seedAccount(cardNumber: account);
+    final kernel = AppKernel.current!;
+    final local = AuthLocalDataSource(await kernel.box(authBoxName));
+    await local.saveTgc(account, tgc);
+    await local.saveCachedCredentials(account, 'Test123456');
+    final paths = <(String, String)>[];
+    kernel.loginDio.httpClientAdapter = _SspTestAdapter(
+      (request) {
+        final path = request.uri.path;
+        paths.add((request.method, path));
+        return switch (path) {
+          '/amp-auth-adapter/login' || '/cas/qr/qrcode' => '',
+          '/cas/login' when request.method == 'GET' =>
+            request.uri.queryParameters.containsKey('service')
+              ? '<!DOCTYPE html>'
+              : '<input name="execution" value="synthetic-execution">',
+          '/cas/mfa/detect' => jsonEncode({'code': 0, 'data': {'need': true, 'state': state}}),
+          _ => throw StateError('Unexpected automatic CAS request: $path'),
+        };
+      },
+      location: (r) => r.uri.path == '/amp-auth-adapter/login'
+          ? 'https://ssl.jxufe.edu.cn/cas/login' : null,
+      contentTypeFor: (r) => r.uri.path == '/cas/mfa/detect'
+          ? Headers.jsonContentType : 'text/html; charset=utf-8',
+    );
+
+    final result = await HttpOverrides.runZoned(
+      () => run(['chaoxing', 'space', '--data-dir', tmp.path],
+          kernelOpener: ({dataDir, account}) => AppKernel.open(dataDir: dataDir, account: account)),
+      createHttpClient: (_) => throw StateError('Unexpected non-CAS test HTTP'),
+    );
+    expect(result.code, 4);
+    final error = jsonDecode(result.out)['error'];
+    expect(error['code'], 'auth_failed');
+    expect(error['details'], {'reason': 'mfa_required'});
+    expect(paths, [
+      ('GET', '/cas/login'),
+      ('GET', '/amp-auth-adapter/login'),
+      ('GET', '/cas/login'),
+      ('GET', '/cas/qr/qrcode'),
+      ('POST', '/cas/mfa/detect'),
+    ]);
+    for (final private in [tgc, state, 'Test123456']) {
+      expect(result.out + result.err, isNot(contains(private)));
+    }
   });
 
   test('overview refresh explicitly updates the shared homework snapshot', () async {
@@ -5810,6 +8179,113 @@ void main() {
     },
   );
 
+  test('aa expense preview shows exact shares without saving', () async {
+    await seedAccount();
+    Future<String> add(String name) async {
+      final result = await run(['aa', 'members', 'add', '--name', name]);
+      expect(result.code, 0, reason: result.out);
+      return jsonDecode(result.out)['data']['member']['id'] as String;
+    }
+
+    final first = await add('同学甲');
+    final second = await add('同学乙');
+    final payer = await add('同学丙');
+    final before = await run(['aa', '--cached']);
+    final preview = await run([
+      'aa', 'expenses', 'preview', '--cents', '1205', '--payer', payer,
+      '--participants', '$second,$first', '--cached',
+    ]);
+    expect(preview.code, 0, reason: preview.out + preview.err);
+    final data = jsonDecode(preview.out)['data'];
+    expect(data['previewOnly'], isTrue);
+    expect(data['message'], '2 人平分 · 每人约 ¥6.03');
+    expect(data['shares'], [
+      {'memberId': first, 'cents': 603},
+      {'memberId': second, 'cents': 602},
+    ]);
+    final invalid = await run([
+      'aa', 'expenses', 'preview', '--cents', '1205', '--payer', payer,
+      '--participants', '$first,missing-member', '--cached',
+    ]);
+    expect(invalid.code, CliErrorCode.usage.exitCode, reason: invalid.out);
+    final after = await run(['aa', '--cached']);
+    expect(jsonDecode(after.out)['data'], jsonDecode(before.out)['data']);
+  });
+
+  test(
+    'aa delete-preview describes deletion effects without changing the ledger',
+    () async {
+      await seedAccount();
+      Future<String> addMember(String name) async {
+        final result = await run(['aa', 'members', 'add', '--name', name]);
+        expect(result.code, 0, reason: result.out);
+        return jsonDecode(result.out)['data']['member']['id'] as String;
+      }
+
+      final payer = await addMember('同学甲');
+      final participant = await addMember('同学乙');
+      final unused = await addMember('同学丙');
+      Future<String> addExpense(String title, String participants) async {
+        final result = await run([
+          'aa', 'expenses', 'add', '--title', title, '--cents', '1205',
+          '--payer', payer, '--participants', participants,
+        ]);
+        expect(result.code, 0, reason: result.out);
+        return jsonDecode(result.out)['data']['expense']['id'] as String;
+      }
+
+      final shared = await addExpense('聚餐', '$payer,$participant');
+      final solo = await addExpense('代买', participant);
+      final before = await run(['aa', '--cached']);
+
+      Future<Map<String, dynamic>> preview(String domain, String id) async {
+        final result = await run(['aa', domain, 'delete-preview', id, '--cached']);
+        expect(result.code, 0, reason: result.out);
+        final data = jsonDecode(result.out)['data'] as Map<String, dynamic>;
+        expect(data['previewOnly'], isTrue);
+        return data;
+      }
+
+      final blocked = await preview('members', payer);
+      expect(blocked['canDelete'], isFalse);
+      expect(blocked['payerExpenseIds'], [shared, solo]);
+      expect(blocked['message'], contains('垫付了 2 笔开销'));
+
+      final allowed = await preview('members', participant);
+      expect(allowed['canDelete'], isTrue);
+      expect(allowed['resplitExpenseIds'], [shared]);
+      expect(allowed['unsettledExpenseIds'], [solo]);
+      expect(allowed['message'], contains('不再计入结算'));
+      expect((await preview('members', unused))['message'], 'TA 还没有参与任何开销。');
+
+      final expense = await preview('expenses', shared);
+      expect(expense['expenseId'], shared);
+      expect(expense['amountCents'], 1205);
+      expect(expense['message'], contains('结算随之重算'));
+      final human = await run([
+        'aa', 'expenses', 'delete-preview', shared, '--cached', '--human',
+      ]);
+      expect(human.code, 0, reason: human.out);
+      expect(human.out, contains('删除「聚餐」？'));
+      expect(human.out, contains(expense['message']));
+
+      final missing = await run(['aa', 'expenses', 'delete-preview', 'absent', '--cached']);
+      expect(jsonDecode(missing.out)['error']['code'], 'unavailable');
+      final extra = await run(['aa', 'members', 'delete-preview', participant, unused]);
+      expect(jsonDecode(extra.out)['error']['code'], 'usage');
+      final after = await run(['aa', '--cached']);
+      expect(jsonDecode(after.out)['data'], jsonDecode(before.out)['data']);
+
+      final deleted = await run(['aa', 'members', 'delete', participant]);
+      expect(deleted.code, 0, reason: deleted.out);
+      final remaining = jsonDecode((await run(['aa', '--cached'])).out)['data'];
+      final expenses = remaining['expenses'] as List;
+      expect(expenses.singleWhere((item) => item['id'] == shared)['participantIds'], [payer]);
+      expect(expenses.singleWhere((item) => item['id'] == solo)['participantIds'], isEmpty);
+      expect(remaining['settlement']['expenseCount'], 1);
+    },
+  );
+
   test(
     'aa members self imports the locally saved account name without network',
     () async {
@@ -5824,6 +8300,67 @@ void main() {
       expect(data['self']['member']['name'], '同学甲');
       expect(data['members'], hasLength(1));
       expect(data['summary'], contains('已添加你自己'));
+    },
+  );
+
+  test(
+    'aa GUI roommate import keeps its original account across a switch',
+    () async {
+      const first = '2202500001';
+      const second = '2202500002';
+      await seedAccount(cardNumber: first, displayName: '同学甲');
+      await seedAccount(cardNumber: second, displayName: '同学乙');
+      final kernel = AppKernel.instance;
+      final sessions = DzjAuthLocalDataSource(await kernel.box(dzjAuthBoxName));
+      final salt = base64.encode(utf8.encode('demo-salt'));
+      await sessions.saveSession(
+        first, DzjSession(session: 'synthetic-first', fixedSalt: salt),
+      );
+      await sessions.saveSession(
+        second, DzjSession(session: 'synthetic-second', fixedSalt: salt),
+      );
+      final started = Completer<void>();
+      final release = Completer<void>();
+      final adapter = _SspTestAdapter((request) async {
+        expect(request.uri.path, '/api/app/component/data/search');
+        final cookie = request.headers['Cookie'].toString();
+        final isFirst = cookie.contains('synthetic-first');
+        if (!isFirst) expect(cookie, contains('synthetic-second'));
+        if (isFirst && !started.isCompleted) {
+          started.complete();
+          await release.future;
+        }
+        return jsonEncode({'success': true, 'data': {
+          'total': 1,
+          'pageInfo': [
+            {'ykth': '2202500003', 'username': isFirst ? '同学丙' : '同学丁'},
+          ],
+        }});
+      }, contentType: 'application/json');
+      kernel.dataCenterDio.httpClientAdapter = adapter;
+      final gui = ProviderContainer();
+      addTearDown(gui.dispose);
+      final current = gui.read(currentAccountProvider.notifier);
+      current.state = first;
+      final firstApplication = await gui.read(aaDirectoryApplicationProvider.future);
+      final pending = firstApplication.importRoommates();
+      await started.future.timeout(const Duration(seconds: 5));
+      current.state = second;
+      release.complete();
+      await pending;
+
+      final firstStore = await kernel.aaStore(first);
+      final secondStore = await gui.read(aaStoreProvider.future);
+      expect((await firstStore.loadMembers()).map((m) => m.name), ['同学甲', '同学丙']);
+      expect(await secondStore.loadMembers(), isEmpty);
+
+      final secondApplication = await gui.read(aaDirectoryApplicationProvider.future);
+      await secondApplication.importRoommates();
+      await secondApplication.importRoommates();
+      expect((await secondStore.loadMembers()).map((m) => m.name), ['同学乙', '同学丁']);
+      final roster = await gui.read(dzjPeersProvider(aaRoommateDimension).future);
+      expect(roster.single.name, '同学丁');
+      expect(adapter.requests, 2, reason: 'AA and data center reuse the active roster.');
     },
   );
 
@@ -5950,6 +8487,7 @@ void main() {
       'planName': account.planName,
       'cycleStartsAt': account.startAt!.toIso8601String(),
       'cycleEndsAt': account.expireAt!.toIso8601String(),
+      'billingCycleText': '2026-11-15 ~ 2026-12-14',
       'onlineIpCount': account.ipCount,
       'maxOnlineIpCount': account.ipMaxCount,
       'multiLogin': account.multiLogin,
@@ -6304,6 +8842,21 @@ void main() {
     expect(course['score']['value'], 90);
     expect(course['score']['estimatedTotal'], 60);
     expect(course['score']['finalContribution'], 60);
+
+    final preview = await run(['score-estimate', 'sync-credits', 'preview', '--cached']);
+    expect(preview.code, 0, reason: preview.out);
+    final planned = jsonDecode(preview.out)['data'];
+    expect(planned['confirmation'], {
+      'title': '按培养方案补齐学分',
+      'summary': '培养方案：示例专业。以下 1 门课程的学分将更新：',
+      'unmatchedLabel': '未在培养方案中找到（保留原学分）：',
+      'impact': '学分只影响「总加权平均」，不影响单门课的估分与达线预警。',
+      'confirmLabel': '更新 1 门',
+    });
+    expect(planned['changes'], [containsPair('previousCredits', 2)]);
+    expect(planned['unmatched'], ['未匹配课程']);
+    final stored = await run(['score-estimate', '--course-id', 'actual', '--cached']);
+    expect(jsonDecode(stored.out)['data']['courses'].single['recordedCredits'], 2);
   });
 
   test('score estimate opts into missing theory and practice tables together', () async {
@@ -6722,6 +9275,7 @@ void main() {
         'course',
         'delete',
         courseId,
+        '--force',
       ]);
       expect(isolated.code, 6);
       expect(jsonDecode(isolated.out)['error']['code'], 'unavailable');
@@ -6731,7 +9285,7 @@ void main() {
         containsPair('deleted', true),
       );
       expect(
-        await command(['deadline', 'delete', courseId, deadlineId]),
+        await command(['deadline', 'delete', courseId, deadlineId, '--force']),
         containsPair('deleted', true),
       );
       final afterDelete =
@@ -6739,12 +9293,97 @@ void main() {
       expect(afterDelete, containsPair('parts', isEmpty));
       expect(afterDelete, containsPair('deadlines', isEmpty));
       expect(
-        await command(['course', 'delete', courseId]),
+        await command(['course', 'delete', courseId, '--force']),
         containsPair('deleted', true),
       );
       expect((await command(['--cached']))['courses'], isEmpty);
     },
   );
+
+  test('score estimate previews and confirms destructive actions offline', () async {
+    const own = '2202500001';
+    const other = '2202500002';
+    await seedAccount(cardNumber: own);
+    await seedAccount(cardNumber: other);
+    final kernel = await AppKernel.open(dataDir: tmp.path);
+    final store = await kernel.geStore(own);
+    await store.saveCourses(const [
+      GeCourse(id: 'demo', name: '示例课程', memo: GeMemo(
+        text: '不出现在预览里的备忘录正文',
+        images: [GeMemoImage(fileName: 'demo.png')],
+      )),
+      GeCourse(id: 'keep', name: '保留课程'),
+    ]);
+    final deadline = await kernel.addScoreEstimateDeadline(
+      account: own, courseId: 'demo', title: '示例截止事项',
+      dueAt: DateTime(2026, 11, 5),
+    );
+    final image = File(p.join(tmp.path, 'ge_memos', own, 'demo', 'demo.png'));
+    await image.parent.create(recursive: true);
+    await image.writeAsBytes([1, 2, 3]);
+    await kernel.close();
+
+    final operations = [
+      (entity: 'course', preview: 'delete-preview', action: 'delete',
+        ids: ['demo'], target: '示例课程', effect: '平时分项'),
+      (entity: 'deadline', preview: 'delete-preview', action: 'delete',
+        ids: ['demo', deadline.id], target: '示例截止事项', effect: '系统提醒'),
+      (entity: 'memo', preview: 'remove-image-preview', action: 'remove-image',
+        ids: ['demo', 'demo.png'], target: 'demo.png', effect: '尽力'),
+    ];
+    for (final operation in operations) {
+      final previewArgs = [operation.entity, operation.preview, ...operation.ids, '--cached'];
+      final preview = await run(['score-estimate', '--account', own, ...previewArgs]);
+      expect(preview.code, 0, reason: preview.out + preview.err);
+      final data = jsonDecode(preview.out)['data'];
+      expect(data['courseId'], 'demo');
+      expect(data['deleted'], false);
+      expect(data['requiresForce'], true);
+      expect(data['message'], allOf(contains(operation.target), contains(operation.effect)));
+      if (operation.entity != 'memo') {
+        expect(data['systemRemindersUpdated'], false);
+      }
+      expect(preview.out, isNot(contains('不出现在预览里的备忘录正文')));
+      expect(preview.out, isNot(contains(tmp.path)));
+
+      final human = await run(['score-estimate', '--account', own, ...previewArgs, '--human']);
+      expect(human.code, 0, reason: human.err);
+      expect(human.out, allOf(contains(data['message']), contains('--force')));
+      if (operation.entity != 'memo') {
+        expect(human.out, contains('CLI 不修改系统提醒排期'));
+      }
+      final isolated = await run(['score-estimate', '--account', other, ...previewArgs]);
+      expect(isolated.code, 6, reason: isolated.out);
+      expect(jsonDecode(isolated.out)['error']['code'], 'unavailable');
+      final missing = [...previewArgs]..[previewArgs.length - 2] = 'absent';
+      final missingPreview = await run(['score-estimate', '--account', own, ...missing]);
+      expect(missingPreview.code, 6, reason: missingPreview.out);
+      expect(jsonDecode(missingPreview.out)['error']['code'], 'unavailable');
+      for (final force in [<String>[], ['--force=false'], ['--force', '--cached']]) {
+        final denied = await run(['score-estimate', '--account', own,
+          operation.entity, operation.action, ...operation.ids, ...force]);
+        expect(denied.code, 2, reason: denied.out);
+        expect(jsonDecode(denied.out)['error']['code'], 'usage');
+      }
+      final stillPresent = await run(['score-estimate', '--account', own, ...previewArgs]);
+      expect(stillPresent.code, 0, reason: stillPresent.out);
+      expect(jsonDecode(stillPresent.out)['data'], data);
+    }
+    expect(await image.exists(), true);
+    for (final operation in operations.reversed) {
+      final deleted = await run(['score-estimate', '--account', own,
+        operation.entity, operation.action, ...operation.ids, '--force']);
+      expect(deleted.code, 0, reason: deleted.out + deleted.err);
+      expect(jsonDecode(deleted.out)['data']['deleted'], true);
+      if (operation.entity == 'memo') expect(await image.exists(), false);
+      final gone = await run(['score-estimate', '--account', own,
+        operation.entity, operation.preview, ...operation.ids, '--cached']);
+      expect(gone.code, 6, reason: gone.out);
+    }
+    final ledger = await run(['score-estimate', '--account', own, '--cached']);
+    expect(jsonDecode(ledger.out)['data']['courses'].single['id'], 'keep');
+    expect(await image.exists(), false);
+  });
 
   test('score estimate previews the same deadline reminders as the GUI', () async {
     await seedAccount();
@@ -7071,6 +9710,12 @@ void main() {
           expect(preview['data'], containsPair('term', {'xn': 2026, 'xq': 0}));
           expect(preview['data'], containsPair('applied', false));
           expect(preview['data'], containsPair('skipped', 1));
+          expect(preview['data']['confirmation'], {
+            'title': '从课表导入',
+            'summary': '将添加 2026-2027 学年 · 第1学期 课表中的 2 门课程（已跳过 1 门已存在）：',
+            'impact': '导入后默认平时 30% / 期末 70%，点入课程即可设置分项开始计分。',
+            'confirmLabel': '导入 2 门',
+          });
           expect(preview['data']['courses'], [
             {
               'name': '示例新课',
@@ -7139,6 +9784,8 @@ void main() {
           ]))['data'];
           expect(repeat, containsPair('count', 0));
           expect(repeat, containsPair('skipped', 3));
+          final nothing = await command(['import-schedule', 'preview', '--cached']);
+          expect(nothing['data'], containsPair('confirmation', null));
           expect(
             (await command(['--cached'], account: other))['data']['courses'],
             isEmpty,
@@ -7250,7 +9897,7 @@ void main() {
         expect(jsonDecode(rejected.out)['error']['code'], 'usage');
       }
       for (final args in [
-        ['course', 'delete', 'absent'],
+        ['course', 'delete', 'absent', '--force'],
         ['part', 'update', id, 'absent', '--current', '1'],
         ['part', 'bump', id, 'absent', '--delta=-1'],
         ['deadline', 'done', id, 'absent'],
@@ -7412,6 +10059,57 @@ void main() {
         own,
       ]);
       expect(jsonDecode(missing.out)['error']['code'], 'unavailable');
+    },
+  );
+
+  test(
+    'materials delete-preview reports attachment cleanup without changing records or files',
+    () async {
+      const own = '2202500001';
+      await seedAccount(cardNumber: own);
+      final store = await AppKernel.instance.zcStore(own, filesDir: tmp.path);
+      const proof = 'example-proof.pdf';
+      const shared = 'example-shared.pdf';
+      final proofFile = File(store.fileAbsPath(proof));
+      for (final name in [proof, shared]) {
+        await File(store.fileAbsPath(name)).writeAsBytes([1, 2, 3]);
+      }
+      await store.saveMaterials(const [
+        ZcMaterial(id: 'target', typeId: ZcTypeId.eduPart, name: '示例材料',
+            files: [proof, shared]),
+        ZcMaterial(id: 'retained', typeId: ZcTypeId.eduPart, files: [shared]),
+      ]);
+
+      final args = ['materials', 'delete-preview', 'target', '--cached'];
+      final preview = await run(args);
+      expect(preview.code, 0, reason: preview.out);
+      final data = jsonDecode(preview.out)['data'];
+      expect(data['previewOnly'], isTrue);
+      expect(data['materialId'], 'target');
+      expect(data['displayName'], '示例材料');
+      expect(data['attachmentCount'], 2);
+      expect(data['cleanupCandidateCount'], 1);
+      expect(data['retainedAttachmentCount'], 1);
+      expect(preview.out, isNot(contains(proof)));
+      expect(preview.out, isNot(contains(shared)));
+
+      final human = await run([...args, '--human']);
+      expect(human.code, 0, reason: human.out);
+      expect(human.out, contains('确定删除「示例材料」？'));
+      expect(human.out, contains('仍由其他材料引用的 1 个附件会保留'));
+      final before = await run(['materials', 'attachments', 'target', '--cached']);
+      expect(before.code, 0, reason: before.out);
+      expect((jsonDecode(before.out)['data']['attachments'] as List)
+          .map((file) => file['exists']), [true, true]);
+
+      final deleted = await run(['materials', 'delete', 'target']);
+      expect(deleted.code, 0, reason: deleted.out);
+      final missing = await run(args);
+      expect(jsonDecode(missing.out)['error']['code'], 'unavailable');
+      final retained = await run(['materials', 'attachments', 'retained', '--cached']);
+      expect(retained.code, 0, reason: retained.out);
+      expect(jsonDecode(retained.out)['data']['attachments'].single['exists'], isTrue);
+      expect(await proofFile.exists(), isFalse);
     },
   );
 
@@ -8039,8 +10737,15 @@ void main() {
     await store.save(ChaoxingSnapshot(
       fetchedAt: now.subtract(const Duration(hours: 1)),
       noticesAvailable: false,
+      courses: const [
+        ChaoxingCourse(courseId: 'sample', classId: 'class', cpi: '', name: '示例课'),
+        ChaoxingCourse(courseId: 'missing', classId: 'class', cpi: '', name: '未取到的课'),
+        ChaoxingCourse(courseId: 'old', classId: 'class', cpi: '', name: '往期课程'),
+      ],
       pendingCourseKeys: const ['sample/class'],
+      failedCourseKeys: const ['missing/class'],
       failedSignCourseKeys: const ['sample/class'],
+      skippedCourseKeys: const ['old/class'],
       works: [
         work('later', ChaoxingWorkStatus.todo, 5),
         work('soon', ChaoxingWorkStatus.todo, 1),
@@ -8088,6 +10793,14 @@ void main() {
     expect(data['unreadNoticeCount'], isNull);
     expect(data['pendingCourseKeys'], ['sample/class']);
     expect(data['failedSignCourseKeys'], ['sample/class']);
+    expect(data['workScanCoverage'], {
+      'currentTermScopeCount': 2,
+      'pendingCount': 1,
+      'failedCount': 1,
+      'skippedCount': 1,
+      'summary': '当下学期扫描范围 2 门 · 本轮尚未扫描 1 门 · 作业清单读取失败 1 门 · 往期课程未扫描 1 门',
+      'description': contains('往期课程不会自动扫描'),
+    });
 
     final defaultMode = await today(['--account', own]);
     expect(jsonDecode(defaultMode.out)['data'], data);
@@ -8172,6 +10885,53 @@ void main() {
     expect(invalid.code, CliErrorCode.usage.exitCode, reason: invalid.out);
   });
 
+  test('chaoxing courses reports work scan coverage independently of sign coverage', () async {
+    const account = '2202500001';
+    await seedAccount(cardNumber: account);
+    final store = await AppKernel.instance.chaoxingStore(account);
+    final partial = ChaoxingSnapshot(
+      courses: [for (final id in ['failed', 'pending', 'skipped', 'empty'])
+        ChaoxingCourse(courseId: id, classId: 'sample', cpi: '', name: id)],
+    );
+    await store.save(partial.copyWith(
+      fetchedAt: DateTime(2026, 10, 1),
+      failedCourseKeys: ['failed/sample'],
+      failedSignCourseKeys: ['empty/sample'],
+      pendingCourseKeys: ['pending/sample', 'failed/sample'],
+      skippedCourseKeys: ['skipped/sample'],
+      works: const [ChaoxingWork(workId: 'cached', title: '旧作业',
+        courseId: 'failed', courseName: 'failed', status: ChaoxingWorkStatus.todo)],
+    ));
+
+    Future<Map<String, dynamic>> readCourses() async {
+      final result = await run(['chaoxing', 'courses', '--cached', '--account', account]);
+      expect(result.code, 0, reason: result.out);
+      return {for (final row in jsonDecode(result.out)['data']['courses']) row['key']: row};
+    }
+
+    final rows = await readCourses();
+    final failed = rows['failed/sample'];
+    expect(failed['workScanStatus'], 'failed');
+    expect(failed['workScanNote'], '本轮扫描失败，显示的是上次数据');
+    expect(failed['workPreviewText'], '待做 1 条');
+    expect(failed['works'].single['key'], 'failed/cached');
+    final pending = rows['pending/sample'];
+    expect(pending['workScanStatus'], 'pending');
+    expect(pending['workPreviewText'], '暂无已获取的作业记录');
+    expect(rows['skipped/sample']['workScanStatus'], 'skipped');
+    final empty = rows['empty/sample'];
+    expect(empty['workScanStatus'], 'scanned');
+    expect(empty['workScanNote'], '');
+    expect(empty['workPreviewText'], '无作业记录');
+    expect(empty['works'], isEmpty);
+
+    final reopened = await AppKernel.open(dataDir: tmp.path);
+    await (await reopened.chaoxingStore(account)).save(partial);
+    final unconfirmed = (await readCourses())['empty/sample'];
+    expect(unconfirmed['workScanStatus'], 'unconfirmed');
+    expect(unconfirmed['workPreviewText'], '暂无已获取的作业记录');
+  });
+
   test(
     'chaoxing detail validates scope and keeps cached mode offline',
     () async {
@@ -8245,14 +11005,21 @@ void main() {
         return File('test/fixtures/chaoxing_space_base.html').readAsStringSync();
       }
       if (path.endsWith('/studentcourse')) return '<input id="enc" value="synthetic-enc"/>';
+      if (path == '/visit/courses') {
+        return File('test/fixtures/chaoxing_courses.html').readAsStringSync();
+      }
       if (path.endsWith('/study-data/index')) {
         return '<input id="pEnc" value="synthetic-penc"/>'
             '<input id="contextPath" value="/stat2"/>'
-            '<div class="userInfo">学习记录 · 同学甲</div>';
+            '<div class="userInfo">学习记录 · 同学甲</div>'
+            '<div class="smartTips">请查看任务点进度</div>';
       }
       if (path.startsWith('/stat2/study-data/')) {
         if (!failAll && path.endsWith('/job')) {
           return '{"status":true,"data":{"job":0,"publishJobNum":3}}';
+        }
+        if (!failAll && path.endsWith('/weekPv')) {
+          return '{"status":true,"data":{"counts":[1,0],"dates":["10-01"]}}';
         }
         return '{"status":false}';
       }
@@ -8276,24 +11043,42 @@ void main() {
     Future<({int code, String out, String err})> read([
       List<String> options = const [],
     ]) => run(
-      ['chaoxing', 'detail', 'sample-course/sample-class', '--section', 'study', ...options],
+      ['chaoxing', 'detail', options.contains('--live')
+        ? '100000001/200000001' : 'sample-course/sample-class', '--section', 'study', ...options],
       kernelOpener: ({dataDir, account}) async =>
-          _ChaoxingKernel(kernel, repository, keepOpen: true),
+          _ChaoxingKernel(kernel, repository, keepOpen: true,
+            onStore: options.contains('--live') ? () => fail('live study must not read a snapshot') : null),
     );
 
     final result = await read();
     expect(result.code, 0, reason: result.out + result.err);
     final data = jsonDecode(result.out)['data'];
-    expect(data['cards'].single['title'], '章节任务点');
-    expect(data['cards'].single['metrics'].first['value'], '0');
+    expect(data['cards'].map((card) => card['title']), ['章节任务点', '在线学习']);
+    expect(data['cards'].first['metrics'].first, containsPair('value', '0'));
+    expect(data['cards'].first['metrics'].first, containsPair('display', '0 个'));
+    expect(data['cards'].last['seriesLabels'], isEmpty);
+    expect(data['cards'].last['dailyActivity'], [
+      {'label': '第 1 天', 'count': 1},
+      {'label': '第 2 天', 'count': 0},
+    ]);
     expect(data['unavailableCards'], [
-      {'id': 'online-study', 'title': '在线学习'},
       {'id': 'course-points', 'title': '课程积分'},
       {'id': 'attendance', 'title': '签到'},
     ]);
     expect(result.out + result.err, isNot(contains('同学甲')));
     expect(result.out + result.err, isNot(contains('synthetic-penc')));
     expect(data, isNot(contains('headerText')));
+
+    final human = await read(['--human']);
+    expect(human.code, 0, reason: human.out + human.err);
+    expect(human.out, startsWith('示例课程 · 学习记录'));
+    expect(human.out, contains('智能提醒：请查看任务点进度'));
+    expect(human.out, contains('已完成任务点：0 个'));
+    expect(human.out, contains('第 1 天：1 次'));
+    expect(human.out, contains('第 2 天：0 次'));
+    expect(human.out, contains('部分统计没取到：课程积分、签到'));
+    expect(human.out + human.err, isNot(contains('同学甲')));
+    expect(human.out + human.err, isNot(contains('synthetic-penc')));
 
     final unconfirmed = await read(['--show-sensitive']);
     expect(unconfirmed.code, CliErrorCode.usage.exitCode);
@@ -8304,6 +11089,19 @@ void main() {
     expect(jsonDecode(confirmed.out)['data']['headerText'], '学习记录 · 同学甲');
     expect(confirmed.err, isNot(contains('同学甲')));
     expect(confirmed.out + confirmed.err, isNot(contains('synthetic-penc')));
+
+    final confirmedHuman = await read(['--human', '--show-sensitive', '--force']);
+    expect(confirmedHuman.code, 0, reason: confirmedHuman.out + confirmedHuman.err);
+    expect(confirmedHuman.out, contains('学习记录 · 同学甲'));
+    expect(confirmedHuman.err, isNot(contains('同学甲')));
+    expect(confirmedHuman.out + confirmedHuman.err, isNot(contains('synthetic-penc')));
+
+    final live = await read(['--live']);
+    expect(live.code, 0, reason: live.out + live.err);
+    final liveEnvelope = jsonDecode(live.out);
+    expect(liveEnvelope['data']['cards'], data['cards']);
+    expect(liveEnvelope['data'], isNot(contains('headerText')));
+    expect(liveEnvelope['meta']['courseSource'], 'live-list');
 
     failAll = true;
     final failed = await read();
@@ -8335,6 +11133,9 @@ void main() {
     final empty = jsonDecode(missing.out)['data'];
     expect(empty['hasData'], isFalse);
     expect(empty['chapters'], isEmpty);
+    expect(empty['coverage'], 'no_chapters');
+    expect(empty['notice'], contains('没有给出可解析的章节'));
+    expect(empty['progressLabel'], isNull);
 
     const chapters = [ChaoxingChapter(index: '1', name: '示例章节', totalPoints: 2,
       sections: [ChaoxingChapterSection(code: '1.1', name: '示例课件',
@@ -8347,6 +11148,9 @@ void main() {
     expect(data['hasData'], isTrue);
     expect(data['percent'], 0);
     expect(data['pendingSectionCount'], 1);
+    expect(data['coverage'], 'returned_chapters');
+    expect(data['notice'], contains('本次读取到的章节'));
+    expect(data['progressLabel'], '已完成 0 / 2 · 1 节有未完成任务点');
     final chapter = data['chapters'].single;
     expect(chapter['complete'], isFalse);
     expect(chapter['display'], '1. 示例章节');
@@ -8386,6 +11190,10 @@ void main() {
     expect(info.code, 0, reason: info.out);
     expect(jsonDecode(info.out)['data'], {'title': '示例课件', 'pageCount': 2});
     expect(info.out + info.err, isNot(contains('synthetic-enc')));
+    final live = await query([...args, '--live']);
+    expect(live.code, 0, reason: live.out);
+    expect(jsonDecode(live.out)['data'], {'title': '示例课件', 'pageCount': 2});
+    expect(jsonDecode(live.out)['meta']['courseSource'], 'live-list');
     expect(pages, isEmpty);
     expect(await output.exists(), isFalse);
     expect((await query([...args, '--cached'])).code, CliErrorCode.cacheMiss.exitCode);
@@ -8430,22 +11238,73 @@ void main() {
       ),
     );
     const clear = ['clear-cache', '--account', target];
+    const preview = ['clear-cache-preview', '--account', target, '--cached'];
     expect((await query(clear)).code, CliErrorCode.usage.exitCode);
     expect((await query(['clear-cache', '--force'])).code, CliErrorCode.usage.exitCode);
     expect((await query([...clear, '--force=false'])).code, CliErrorCode.usage.exitCode);
     expect((await query([...clear, '--force', '--cached'])).code, CliErrorCode.usage.exitCode);
     expect((await query([...clear, '--force', '--all'])).code, CliErrorCode.usage.exitCode);
+    expect((await query(['clear-cache-preview', '--cached'])).code, CliErrorCode.usage.exitCode);
+    expect((await query([...preview, '--force'])).code, CliErrorCode.usage.exitCode);
+    expect((await query(['clear-cache-preview', '--account', '2202500003'])).code,
+        CliErrorCode.notLoggedIn.exitCode);
+    final before = await query(preview);
+    expect(before.code, 0, reason: before.out);
+    expect(jsonDecode(before.out)['data'], containsPair('hasSnapshot', true));
     expect((await query(['courses', '--account', target, '--cached'])).code, 0);
 
     final result = await query([...clear, '--force']);
     expect(result.code, 0, reason: result.out);
     expect(jsonDecode(result.out)['data'], {'account': target, 'cleared': true});
+    final after = await query(preview);
+    expect(after.code, 0, reason: after.out);
+    expect(jsonDecode(after.out)['data'], containsPair('hasSnapshot', false));
     expect((await query(['courses', '--account', target, '--cached'])).code,
         CliErrorCode.cacheMiss.exitCode);
     final preserved = await query(['courses', '--account', other, '--cached']);
     expect(preserved.code, 0, reason: preserved.out);
     expect(jsonDecode(preserved.out)['data']['courses'].single['courseId'], 'course-$other');
     expect((await query([...clear, '--force'])).code, 0, reason: 'clearing twice is safe');
+  });
+
+  test('chaoxing refresh-signs-preview shows scope without updating the snapshot', () async {
+    const account = '2202500001';
+    await seedAccount(cardNumber: account);
+    final now = DateTime(2026, 11, 4);
+    await (await AppKernel.instance.chaoxingStore(account)).save(ChaoxingSnapshot(
+      fetchedAt: now,
+      courses: const [
+        ChaoxingCourse(courseId: 'old', classId: 'a', cpi: 'synthetic-cpi', name: '252学期 示例旧课'),
+        ChaoxingCourse(courseId: 'current', classId: 'a', cpi: '', name: '261学期 示例本学期课'),
+        ChaoxingCourse(courseId: 'unknown', classId: 'a', cpi: '', name: '示例未知学期课'),
+      ],
+    ));
+    Future<({int code, String out, String err})> query(List<String> args) => run(
+      ['chaoxing', ...args], now: now,
+      kernelOpener: ({dataDir, account}) async => _ChaoxingKernel(
+        await opener()(dataDir: dataDir, account: account), _SignRefreshRepository(),
+        onRepository: () => fail('preview must not open the remote repository'),
+      ),
+    );
+    final before = jsonDecode((await query(['courses', '--cached'])).out)['data'];
+    const preview = ['refresh-signs-preview', '--cached'];
+    final current = await query(preview);
+    expect(current.code, 0, reason: current.out);
+    final data = jsonDecode(current.out)['data'];
+    expect(data['scope'], 'current-term');
+    expect(data['targetCourseKeys'], ['current/a', 'unknown/a']);
+    expect(data['confirmation']['title'], '补全全部签到状态？');
+    expect(data['confirmation']['message'], contains('遇到学习通安全验证会停止'));
+    expect(current.out, isNot(contains('synthetic-cpi')));
+
+    final all = await query([...preview, '--all']);
+    expect(all.code, 0, reason: all.out);
+    final allData = jsonDecode(all.out)['data'];
+    expect(allData['scope'], 'all-terms');
+    expect(allData['targetCourseKeys'], ['old/a', 'current/a', 'unknown/a']);
+    expect(allData['confirmation']['title'], '含往期课程更新？');
+    expect((await query([...preview, '--force'])).code, CliErrorCode.usage.exitCode);
+    expect(jsonDecode((await query(['courses', '--cached'])).out)['data'], before);
   });
 
   test('chaoxing refresh-signs requires confirmation and reports unattempted courses', () async {
@@ -8529,9 +11388,16 @@ void main() {
     final all = await query([]);
     expect((all['signs'] as List).first['key'], 'course-a/active');
     expect(all['totalCount'], 3);
+    expect(all['ongoingSigns'].single['activeId'], 'active');
+    final history = all['historyGroups'].single;
+    expect(history['courseTitle'], '示例乙班');
+    expect(history['summary'], '2 次签到 · 已签 2');
+    expect(history['signs'].map((sign) => sign['activeId']),
+      unorderedEquals(['known', 'other']));
     final active = await query(['--filter', 'ongoing']);
     expect(active['signs'].single['activeId'], 'active');
     expect(active['signs'].single['ongoing'], isTrue);
+    expect(active['historyGroups'], isEmpty);
 
     final unknown = await query(['--filter', 'unknown', '--query', '状态未知', '--cached']);
     expect(unknown['signs'].single['activeId'], 'active');
@@ -8539,10 +11405,93 @@ void main() {
     expect(scoped['totalCount'], 2);
     expect(scoped['matchedCount'], 1);
     expect(scoped['signs'].single['activeId'], 'known');
+    expect(scoped['ongoingSigns'], isEmpty);
+    expect(scoped['historyGroups'].single['courseTitle'], '历史签到');
+    expect(scoped['historyGroups'].single['summary'], '1 次签到 · 已签 1');
     expect(scoped['failedSignCourseKeys'], ['course-a/class-a']);
+    expect(scoped, containsPair('emptyReason', null));
+    expect(scoped, containsPair('emptyText', null));
+    expect(scoped['coverageWarning']['reason'], 'failed');
+
+    final excluded = await query(['course-a/class-a', '--query', '不匹配', '--cached']);
+    expect(excluded['signs'], isEmpty);
+    expect(excluded['ongoingSigns'], isEmpty);
+    expect(excluded['historyGroups'], isEmpty);
+    expect(excluded['emptyReason'], 'filtered_out');
+    expect(excluded['emptyText'], '没有符合搜索或筛选条件的签到记录。');
+    expect(excluded['coverageWarning']['reason'], 'failed');
 
     final invalid = await run(['chaoxing', 'signs', '--filter', 'unread']);
     expect(invalid.code, CliErrorCode.usage.exitCode, reason: invalid.out);
+  });
+
+  test('chaoxing signs explains empty results and coverage without opening the repository', () async {
+    const account = '2202500001';
+    await seedAccount(cardNumber: account);
+    Future<void> save(ChaoxingSnapshot snapshot) async {
+      final kernel = await AppKernel.open(dataDir: tmp.path);
+      await (await kernel.chaoxingStore(account)).save(snapshot);
+    }
+    final now = DateTime(2026, 11, 4);
+    const courses = [
+      ChaoxingCourse(courseId: 'failed', classId: 'class-a', cpi: '', name: '示例甲'),
+      ChaoxingCourse(courseId: 'skipped', classId: 'class-a', cpi: '', name: '示例乙'),
+      ChaoxingCourse(courseId: 'pending', classId: 'class-a', cpi: '', name: '示例丙'),
+      ChaoxingCourse(courseId: 'scanned', classId: 'class-a', cpi: '', name: '示例丁'),
+    ];
+    await save(ChaoxingSnapshot(fetchedAt: now, courses: courses,
+      failedSignCourseKeys: const ['failed/class-a'],
+      skippedCourseKeys: const ['failed/class-a', 'skipped/class-a'],
+      pendingCourseKeys: const ['skipped/class-a', 'pending/class-a'],
+    ));
+
+    Future<dynamic> query([String? courseKey]) async {
+      final result = await run(['chaoxing', 'signs', if (courseKey != null) courseKey, '--cached'],
+        now: now, kernelOpener: ({dataDir, account}) async => _ChaoxingKernel(
+          await AppKernel.open(dataDir: tmp.path), _SignRefreshRepository(),
+          onRepository: () => fail('sign list must not open the remote repository'),
+        ));
+      expect(result.code, 0, reason: result.out);
+      final data = jsonDecode(result.out)['data'];
+      expect(data['totalCount'], 0);
+      expect(data['matchedCount'], 0);
+      expect(data['signs'], isEmpty);
+      return data;
+    }
+
+    final global = await query();
+    expect(global['emptyReason'], 'unavailable');
+    expect(global['emptyText'], '签到清单暂不可用：1 门课失败，保留上次数据供查看。');
+    expect(global['coverageWarning'], {
+      'reason': 'failed', 'title': '部分签到记录未更新',
+      'message': '1 门课的签到清单本轮没取到，已有记录沿用上次数据。受影响课程：示例甲。',
+    });
+
+    final failed = await query('failed/class-a');
+    expect(failed['emptyReason'], 'unavailable');
+    expect(failed['emptyText'], '本课签到清单暂不可用，保留上次数据供查看。');
+    expect(failed['coverageWarning']['reason'], 'failed');
+    expect(failed['skippedCourseKeys'], ['failed/class-a']);
+
+    for (final coverage in ['skipped', 'pending']) {
+      final incomplete = await query('$coverage/class-a');
+      expect(incomplete['emptyReason'], 'unconfirmed');
+      expect(incomplete['emptyText'], '本课签到尚未确认，暂未获取到记录。');
+      expect(incomplete['coverageWarning']['reason'], coverage);
+    }
+
+    final scanned = await query('scanned/class-a');
+    expect(scanned['emptyReason'], 'no_records');
+    expect(scanned['emptyText'], '本课没有签到记录。');
+    expect(scanned, containsPair('coverageWarning', null));
+
+    await save(const ChaoxingSnapshot(courses: courses));
+    final unscanned = await query('scanned/class-a');
+    expect(unscanned['emptyReason'], 'unconfirmed');
+    expect(unscanned, containsPair('coverageWarning', null));
+    final globalWithoutFailure = await query();
+    expect(globalWithoutFailure['emptyReason'], 'unconfirmed');
+    expect(globalWithoutFailure['emptyText'], '还没有签到记录；部分课程可能尚未扫描到。');
   });
 
   test('chaoxing course overview reads only the chosen course snapshot', () async {
@@ -8555,10 +11504,16 @@ void main() {
         ChaoxingCourse(courseId: 'course-a', classId: 'class-a', cpi: 'private-cpi', name: '示例甲班'),
         ChaoxingCourse(courseId: 'course-a', classId: 'class-b', cpi: '', name: '示例乙班'),
       ],
-      works: const [
-        ChaoxingWork(workId: 'draft', title: '示例作业', courseId: 'course-a',
+      works: [
+        ChaoxingWork(workId: 'done', title: '已完成示例', courseId: 'course-a',
+          courseName: '示例甲班', status: ChaoxingWorkStatus.done, dueAt: DateTime(2026, 11, 1)),
+        const ChaoxingWork(workId: 'undated', title: '无截止时间示例', courseId: 'course-a',
           courseName: '示例甲班', status: ChaoxingWorkStatus.todo),
-        ChaoxingWork(workId: 'other', title: '别课作业', courseId: 'course-b',
+        ChaoxingWork(workId: 'later', title: '稍晚截止示例', courseId: 'course-a',
+          courseName: '示例甲班', status: ChaoxingWorkStatus.todo, dueAt: DateTime(2026, 11, 8)),
+        ChaoxingWork(workId: 'earlier', title: '较早截止示例', courseId: 'course-a',
+          courseName: '示例甲班', status: ChaoxingWorkStatus.todo, dueAt: DateTime(2026, 11, 5)),
+        const ChaoxingWork(workId: 'other', title: '别课作业', courseId: 'course-b',
           courseName: '示例别课', status: ChaoxingWorkStatus.todo),
       ],
       signs: const [
@@ -8586,9 +11541,11 @@ void main() {
       final data = envelope['data'];
       expect(data['course']['key'], 'course-a/class-a');
       expect(data['section'], 'overview');
-      expect(data['workCount'], 1);
-      expect(data['openWorkCount'], 1);
-      expect(data['works'].single['key'], 'course-a/draft');
+      expect(data['workCount'], 4);
+      expect(data['openWorkCount'], 3);
+      expect(data['works'].map((work) => work['key']), [
+        'course-a/earlier', 'course-a/later', 'course-a/undated', 'course-a/done',
+      ]);
       expect(data['signs'].single['activeId'], 'activity-a');
       expect(data['signCount'], 1);
       expect(data['scanNote'], '本轮扫描失败，显示的是上次数据');
@@ -8919,7 +11876,8 @@ void main() {
     Future<({int code, String out, String err})> materials(List<String> extra) => run([
       'chaoxing', 'detail', course.key, '--section', 'materials', ...extra,
     ], kernelOpener: ({dataDir, account}) async =>
-        _ChaoxingKernel(await AppKernel.open(dataDir: tmp.path), repository));
+        _ChaoxingKernel(await AppKernel.open(dataDir: tmp.path), repository,
+          onStore: extra.contains('--live') ? () => fail('live materials must not read a snapshot') : null));
     final path = [folder.name, nested.name];
     List<String> export(String name) => [...path, '--file', name, '--output', output.path];
 
@@ -8976,7 +11934,7 @@ void main() {
 
     repository.beforeDownload = null;
     repository.downloads.clear();
-    final exported = await materials(export(allowed.name));
+    final exported = await materials([...export(allowed.name), '--live']);
     expect(exported.code, 0, reason: exported.out);
     expect(repository.downloads, [(course.key, notes, allowed)]);
     expect(await output.readAsBytes(), [12, 34]);
@@ -8984,6 +11942,7 @@ void main() {
       'name': allowed.name, 'path': output.absolute.path, 'mimeType': 'application/pdf', 'byteCount': 2,
     });
     expect(jsonDecode(exported.out)['meta']['scope'], 'course-material');
+    expect(jsonDecode(exported.out)['meta']['courseSource'], 'live-list');
   });
 
   test('chaoxing material keys select same-name folders and survive list reordering', () async {
@@ -9115,13 +12074,82 @@ void main() {
       final envelope = jsonDecode(result.out);
       expect(envelope['meta']['scope'], 'single-work');
       expect(envelope['data']['gate']['open'], isTrue);
+      expect(envelope['data']['submission'], {
+        'canDraft': false,
+        'canSubmit': false,
+        'reason': 'incomplete_form',
+      });
       expect(envelope['data']['questions'].single['stems'], ['示例题干']);
       expect(envelope['data']['attachments'].single, containsPair('name', attachmentName));
       expect(envelope['data']['attachments'].single, containsPair('hasFile', true));
       expect(result.out, isNot(contains('synthetic-')));
       expect(result.out, isNot(contains('myAnswer')));
+      expect(envelope['data']['questions'].single, isNot(contains('answered')));
+      expect(envelope['data'], isNot(contains('answerProgress')));
     },
   );
+
+  test('chaoxing work paper reports write availability without sending a write', () async {
+    const account = '2202500001';
+    await seedAccount(cardNumber: account);
+    const course = ChaoxingCourse(courseId: 'c1', classId: 'cl1', cpi: '', name: '示例课');
+    const work = ChaoxingWork(courseId: 'c1', workId: 'w1', title: '示例作业', courseName: '示例课');
+    final kernel = await AppKernel.open(dataDir: tmp.path);
+    await (await kernel.chaoxingStore(account)).save(
+      const ChaoxingSnapshot(courses: [course], works: [work]),
+    );
+    ChaoxingWorkPaper paper({String classId = 'cl1', String questionId = 'q1'}) =>
+        ChaoxingWorkPaper(
+          gate: const ChaoxingWorkGate(open: true),
+          pageUrl: 'https://example.invalid/synthetic-private-paper',
+          questions: [
+            ChaoxingWorkQuestion(id: questionId, myAnswer: '<p>示例答案</p>'),
+            const ChaoxingWorkQuestion(id: 'q-extra', myAnswer: '<p>&nbsp;<br></p>'),
+          ],
+          formFields: {
+            'courseId': 'c1', 'classId': classId, 'workRelationId': 'w1',
+            'enc_work': 'synthetic-private-signature', 'totalQuestionNum': 'synthetic-private-total',
+            'answertypeq1': '4',
+            'answertypeq-extra': '4',
+          },
+        );
+    for (final (fixture, reason) in [
+      (paper(), null),
+      (const ChaoxingWorkPaper(gate: ChaoxingWorkGate(finishStandard: 60)), 'gate_blocked'),
+      (paper(classId: 'cl2'), 'identity_mismatch'),
+      (paper(questionId: 'q2'), 'unverified_questions'),
+    ]) {
+      final repository = _WorkPaperRepository(fixture);
+      final result = await run(['chaoxing', 'work', work.key, '--account', account],
+        kernelOpener: ({dataDir, account}) async =>
+            _ChaoxingKernel(await AppKernel.open(dataDir: tmp.path), repository));
+      expect(result.code, 0, reason: result.out);
+      final data = jsonDecode(result.out)['data'];
+      expect(data['submission'], {
+        'canDraft': reason == null,
+        'canSubmit': reason == null,
+        if (reason != null) 'reason': reason,
+      });
+      if (fixture.gate.open) {
+        expect(data['answerProgress'], {
+          'questionCount': 2, 'answeredCount': 1, 'unansweredCount': 1,
+        });
+        expect(data['questions'][0], allOf(
+          containsPair('myAnswer', '<p>示例答案</p>'),
+          containsPair('myAnswerPlainText', '示例答案'),
+          containsPair('answered', true),
+        ));
+        expect(data['questions'][1], allOf(
+          containsPair('myAnswerPlainText', ''),
+          containsPair('answered', false),
+        ));
+      } else {
+        expect(data, isNot(contains('answerProgress')));
+      }
+      expect(repository.writes, isEmpty);
+      expect(result.out + result.err, isNot(contains('synthetic-private-')));
+    }
+  });
 
   test('chaoxing work attachment exports only a unique file without overwriting', () async {
     const account = '2202500001';
@@ -9263,7 +12291,41 @@ void main() {
     }
     expect(repository.writes, isEmpty);
 
-    await values.writeAsString(jsonEncode({'q1': '<示例 & 内容>', 'q2': ''}));
+    final lookupsBeforePreview = repository.lookups.length;
+    final offlinePreview = await write('draft-preview', ['--cached']);
+    expect(jsonDecode(offlinePreview.out)['error']['code'], 'cache_miss');
+    final forcedPreview = await write('submit-preview', ['--force']);
+    expect(jsonDecode(forcedPreview.out)['error']['code'], 'usage');
+    expect(repository.lookups, hasLength(lookupsBeforePreview));
+
+    await values.writeAsString(jsonEncode({'q1': '缺少第二题'}));
+    final invalidPreview = await write('draft-preview', []);
+    expect(jsonDecode(invalidPreview.out)['error']['code'], 'usage');
+
+    await values.writeAsString(jsonEncode({'q1': '<示例 & 内容>', 'q2': '  '}));
+    for (final (action, title, label, irreversible) in [
+      ('draft', '暂存到学习通？', '确认暂存', false),
+      ('submit', '确认提交这份作业？', '确认提交', true),
+    ]) {
+      final preview = await write('$action-preview', ['--verbose']);
+      expect(preview.code, 0, reason: preview.out);
+      final data = jsonDecode(preview.out)['data'];
+      expect(data['workKey'], work.key);
+      expect(data['action'], action);
+      expect(data['confirmation'], allOf([
+        containsPair('title', title),
+        containsPair('confirmLabel', label),
+        containsPair('workTitle', work.title),
+        containsPair('courseName', work.courseName),
+        containsPair('questionCount', 2),
+        containsPair('answeredCount', 1),
+        containsPair('unansweredCount', 1),
+        containsPair('irreversible', irreversible),
+      ]));
+      expect(preview.out + preview.err, isNot(contains('示例 & 内容')));
+      expect(preview.out + preview.err, isNot(contains('synthetic-private-')));
+    }
+    expect(repository.writes, isEmpty);
     for (final (action, pyFlag) in [('draft', '1'), ('submit', '3')]) {
       final saved = await write(action, ['--force']);
       expect(saved.code, 0, reason: saved.out);
@@ -9451,14 +12513,24 @@ void main() {
       final box = await AppKernel.instance.box(ReadCreditAuthLocalDataSource.boxName);
       const cookie = 'uid=synthetic-reader; token=<REDACTED>';
       await ReadCreditAuthLocalDataSource(box).saveCookie(account, cookie);
+      var empty = false;
+      var readerAccount = account;
+      var duplicateReaderAccount = '';
       final adapter = _SspTestAdapter((request) {
         expect(request.uri.path, '/Web/Read/Index/pt');
         expect(request.headers['Cookie'], cookie);
-        return '<table><thead><tr><th>一卡通号</th><th>姓名</th><th>学院</th>'
-            '<th>书名</th></tr></thead><tbody>'
-            '<tr><td>$account</td><td>同学甲</td><td></td><td>示例书甲</td>'
+        if (empty) return '<table><thead><tr><th>书名</th></tr></thead><tbody></tbody></table>';
+        if (duplicateReaderAccount.isNotEmpty) {
+          return '<table><thead><tr><th>一卡通号</th><th>一卡通号</th><th>姓名</th>'
+              '<th>书名</th><th>总阅读时长(秒)</th><th>所属厂商</th></tr></thead><tbody>'
+              '<tr><td>$account</td><td>$duplicateReaderAccount</td><td>同学甲</td>'
+              '<td>示例书甲</td><td>7201</td><td>厂商甲</td></tr></tbody></table>';
+        }
+        return '<table><thead><tr><th>读者学号</th><th>姓名</th><th>学院</th>'
+            '<th>书名</th><th>总阅读时长(秒)</th><th>所属厂商</th></tr></thead><tbody>'
+            '<tr><td>$readerAccount</td><td>同学甲</td><td></td><td>示例书甲</td><td>7201</td><td></td>'
             '<td>未标注字段</td></tr>'
-            '<tr><td>$account</td><td>同学甲</td><td>学院甲</td><td>示例书乙</td></tr>'
+            '<tr><td>$readerAccount</td><td>同学甲</td><td>学院甲</td><td></td><td>0</td><td>纸质借阅</td></tr>'
             '</tbody></table>';
       });
       Future<({int code, String out, String err})> detail(List<String> flags) =>
@@ -9471,22 +12543,59 @@ void main() {
       final masked = await detail([]);
       expect(masked.code, 0, reason: masked.out);
       final maskedData = jsonDecode(masked.out)['data'] as Map<String, dynamic>;
-      expect(maskedData['headers'], ['书名']);
-      expect(maskedData['rows'], [['示例书甲'], ['示例书乙']]);
+      expect(maskedData['headers'], ['书名', '总阅读时长(秒)', '所属厂商']);
+      expect(maskedData['rows'], [['示例书甲', '7201', ''], ['', '0', '纸质借阅']]);
+      expect(maskedData['summary'], {'recordCount': 2, 'booksRead': 1, 'readingSeconds': 7201});
+      expect(maskedData['highlights'], ['已读 1 册', '累计阅读 2.0 小时']);
+      expect(maskedData['records'], [
+        {'title': '示例书甲', 'fields': [{'label': '总阅读时长(秒)', 'value': '7201 秒（2.0 小时）'}]},
+        {'title': '纸质借阅', 'fields': [{'label': '总阅读时长(秒)', 'value': '0 秒'}]},
+      ]);
       expect(maskedData.containsKey('identity'), isFalse);
       expect(jsonEncode(maskedData), isNot(contains(account)));
+      expect(jsonEncode(maskedData), isNot(contains('同学甲')));
 
-      final visible = await detail(['--show-sensitive']);
+      final oneConfirmation = await detail(['--show-sensitive']);
+      expect(oneConfirmation.code, CliErrorCode.usage.exitCode);
+      final visible = await detail(['--show-sensitive', '--force']);
       expect(visible.code, 0, reason: visible.out);
       expect(jsonDecode(visible.out)['data'], {
         ...maskedData,
         'identity': [
-          {'label': '一卡通号', 'value': account},
+          {'label': '读者学号', 'value': account},
           {'label': '姓名', 'value': '同学甲'},
         ],
       });
       expect(visible.out, isNot(contains('<REDACTED>')));
-      expect(adapter.requests, 2);
+      readerAccount = '2202500002';
+      final mismatched = await detail(['--show-sensitive', '--force']);
+      expect(jsonDecode(mismatched.out)['error']['code'], 'unavailable');
+      expect(mismatched.out, isNot(contains('同学甲')));
+      expect(mismatched.out, isNot(contains(readerAccount)));
+      readerAccount = account;
+      duplicateReaderAccount = '2202500002';
+      final duplicateMismatch = await detail(['--show-sensitive', '--force']);
+      expect(jsonDecode(duplicateMismatch.out)['error']['code'], 'unavailable');
+      expect(duplicateMismatch.out, isNot(contains('同学甲')));
+      expect(duplicateMismatch.out, isNot(contains(duplicateReaderAccount)));
+      duplicateReaderAccount = '';
+      final human = await detail(['--human']);
+      expect(human.code, 0, reason: human.out);
+      expect(human.out, contains('共 2 条记录'));
+      expect(human.out, contains('已读 1 册'));
+      expect(human.out, contains('总阅读时长(秒)：7201 秒（2.0 小时）'));
+      expect(human.out, isNot(contains('同学甲')));
+      expect(human.out, isNot(contains(account)));
+      empty = true;
+      final noRecords = await detail([]);
+      expect(noRecords.code, 0, reason: noRecords.out);
+      expect(jsonDecode(noRecords.out)['data']['emptyState'], {
+        'title': '平台暂无明细记录',
+        'message': '该账号在「普通阅读」下还没有可展示的明细。',
+      });
+      final emptyHuman = await detail(['--human']);
+      expect(emptyHuman.out, contains('平台暂无明细记录'));
+      expect(adapter.requests, 7);
     },
   );
 
@@ -9521,18 +12630,40 @@ void main() {
             actualMet: null,
             remoteMet: null,
           ),
+          ReadCreditPartProgress(
+            kind: ReadCreditKind.ordinary,
+            requirementText: '普通阅读 10 册',
+            remoteMet: true,
+          ),
+          ReadCreditPartProgress(
+            kind: ReadCreditKind.infoLiteracy,
+            requirementText: '信息素养 20 个视频',
+            actualMet: false,
+            remoteMet: true,
+          ),
+          ReadCreditPartProgress(
+            kind: ReadCreditKind.culture,
+            requirementText: '蛟湖文化活动',
+            remoteMet: true,
+          ),
         ],
         actualMetCount: 1,
-        remoteMetCount: 0,
-        completedCount: 1,
+        remoteMetCount: 3,
+        completedCount: 2,
         creditGranted: false,
         creditText: '未获得学分',
       );
 
       final json = readCreditProgressJson(bundle);
       expect(json['actualMetCount'], 1);
-      expect(json['remoteMetCount'], 0);
+      expect(json['remoteMetCount'], 3);
+      expect(json['completedCount'], 2);
+      expect(json['creditPartCount'], 4);
+      expect(json['creditStatus'], '未获得学分');
+      expect(json['creditStatusLabel'], '未获得学分');
+      expect(json['cultureStatusLabel'], '通过');
       final parts = (json['parts'] as List).cast<Map>();
+      expect(parts.map((part) => part['completed']), [true, false, true, false, null]);
       expect(parts.first['actualMet'], isTrue);
       expect(parts.first['remoteMet'], isFalse);
       expect(parts.first['remoteStatus'], contains('2026年11月01日'));
@@ -9540,10 +12671,34 @@ void main() {
       expect(parts.first['bars'].single, containsPair('actual', 12));
       expect(parts.first['bars'].single, containsPair('remote', 8));
       expect(parts.first['bars'].single, containsPair('target', 10));
-      expect(parts.last['actualMet'], isNull);
-      expect(parts.last['bars'], isEmpty);
+      expect(parts[1]['actualMet'], isNull);
+      expect(parts[1]['bars'], isEmpty);
     },
   );
+
+  test('read-credit progress preserves raw status and labels missing results', () {
+    for (final (granted, text, met, creditLabel, cultureLabel) in [
+      (true, '', false, '获得学分', '未通过'),
+      (false, '', null, '未获得学分', '未提供'),
+      (true, '平台已登记', true, '平台已登记', '通过'),
+    ]) {
+      final json = readCreditProgressJson(ReadCreditProgressBundle(
+        creditGranted: granted,
+        creditText: text,
+        parts: [ReadCreditPartProgress(
+          kind: ReadCreditKind.culture,
+          requirementText: '蛟湖文化活动',
+          remoteMet: met,
+        )],
+      ));
+      expect(json['creditGranted'], granted);
+      expect(json['creditStatus'], text);
+      expect(json['creditStatusLabel'], creditLabel);
+      expect(json['cultureStatusLabel'], cultureLabel);
+      expect((json['parts'] as List).single['remoteMet'], met);
+    }
+    expect(readCreditProgressJson(const ReadCreditProgressBundle())['cultureStatusLabel'], isNull);
+  });
 
   test(
     'network billing shares account verification and includes the last billing day',
@@ -9564,12 +12719,14 @@ void main() {
       final year = jsonDecode(bills.out)['data'];
       expect(year['summary']['totalYuan'], 15);
       expect(year['items'].single['cycleEndDay'], '2026-09-30');
+      expect(year['items'].single['planName'], '示例学生套餐');
 
       await install(own);
       final payments = await run(['network', 'payments']);
       expect(payments.code, 0, reason: payments.out);
       final paid = jsonDecode(payments.out)['data'];
       expect(paid['items'].single['amountYuan'], 20);
+      expect(paid['summary'], {'totalYuan': 20});
 
       final wrong = await install('2202500002');
       final mismatch = await run(['network', 'payments']);
@@ -9585,6 +12742,58 @@ void main() {
       final offline = await run(['network', 'bills', '--cached']);
       expect(jsonDecode(offline.out)['error']['code'], 'cache_miss');
       expect(wrong.paths, hasLength(requestCount));
+    },
+  );
+
+  test(
+    'network bills separates malformed or failed responses from empty bills',
+    () async {
+      await seedAccount();
+      final adapter = _CampusNetworkAdapter('2202500001');
+      Future<({int code, String out, String err})> query(List<String> args) => run(
+        ['network', 'bills', ...args], now: DateTime(2026, 11, 4),
+        kernelOpener: ({dataDir, account}) async {
+          final kernel = await AppKernel.open(dataDir: tmp.path, account: account);
+          await (await kernel.box('wxPlatform')).put('guid', 'synthetic-guid');
+          kernel.wxCourseDio.httpClientAdapter = adapter;
+          return kernel;
+        },
+      );
+      for (final reply in [
+        (status: 503, body: '{"rows":[]}'),
+        (status: 200, body: '{}'),
+        (status: 200, body: '{"rows":"synthetic-error"}'),
+        (status: 200, body: '{"rows":["synthetic-error"]}'),
+        (status: 200, body: '{"rows":[[]]}'),
+        (status: 200, body: '{"rows":[],"total":1}'),
+      ]) {
+        adapter.billsOverride = reply;
+        final failed = await query([]);
+        expect(failed.code, isNot(0), reason: 'Unexpected success for $reply');
+        expect(jsonDecode(failed.out)['error']['code'], 'network_failed');
+        expect(failed.out, isNot(contains('synthetic-error')));
+        expect(failed.err, isNot(contains('synthetic-error')));
+      }
+
+      adapter.billsOverride = (status: 200, body: '{"rows":[],"total":0}');
+      final result = await query([]);
+      expect(result.code, 0, reason: result.out);
+      final data = jsonDecode(result.out)['data'];
+      expect(data['year'], 2026);
+      expect(data['items'], isEmpty);
+      expect(data['summary']['totalYuan'], 0);
+      expect(data['availableYears'], [2026, 2025, 2024, 2023]);
+      expect(data['emptyReason'], 'no_records');
+      expect(data['emptyText'], '2026 年没有出账记录。');
+      expect(adapter.billYears, everyElement(2026));
+
+      final older = await query(['--year', '2018']);
+      expect(older.code, 0, reason: older.out);
+      final olderData = jsonDecode(older.out)['data'];
+      expect(olderData['year'], 2018);
+      expect(olderData['availableYears'], [2026, 2025, 2024, 2023]);
+      expect(olderData['emptyText'], '2018 年没有出账记录。');
+      expect(adapter.billYears.last, 2018);
     },
   );
 
@@ -9630,7 +12839,14 @@ void main() {
         '2026-11-29',
       ]);
       expect(records.code, 0, reason: records.out);
-      expect(jsonDecode(records.out)['data']['items'].single['costYuan'], 0.2);
+      final usage = jsonDecode(records.out)['data'];
+      expect(usage['from'], '2026-11-01');
+      expect(usage['to'], '2026-11-29');
+      expect(usage['range'], 'custom');
+      expect(usage['items'].single['costYuan'], 0.2);
+      expect(usage['summary'], {
+        'count': 1, 'minutes': 60, 'flowMb': 12.5, 'costYuan': 0.2,
+      });
       for (final privateValue in ['AA:BB:CC:DD:EE:FF', '192.0.2.10', '同学甲']) {
         expect(records.out, isNot(contains(privateValue)));
       }
@@ -9666,6 +12882,446 @@ void main() {
       expect(jsonDecode(invalid.out)['error']['code'], 'usage');
     },
   );
+
+  test('network operations reveals GUI terminal and memo only for the confirmed owner', () async {
+    const own = '2202500001';
+    const other = '2202500002';
+    await seedAccount(cardNumber: other);
+    await seedAccount(cardNumber: own);
+    await (await AppKernel.instance.box('wxPlatform')).put('guid', 'synthetic-guid');
+    final adapter = _CampusNetworkAdapter(own);
+    Future<({int code, String out, String err})> operations(List<String> args) => run(
+      ['network', 'operations', ...args],
+      kernelOpener: ({dataDir, account}) async {
+        final kernel = await opener()(dataDir: dataDir, account: account);
+        kernel.wxCourseDio.httpClientAdapter = adapter;
+        return kernel;
+      },
+    );
+
+    for (final args in [
+      ['--show-sensitive'],
+      ['--force'],
+      ['--show-sensitive', '--force', '--cached'],
+    ]) {
+      final invalid = await operations(args);
+      expect(jsonDecode(invalid.out)['error']['code'], 'usage');
+    }
+    expect(adapter.paths, isEmpty);
+    final safe = await operations(['--account', own]);
+    expect(safe.code, 0, reason: safe.out);
+    final safeRow = jsonDecode(safe.out)['data']['items'].single;
+    expect(safeRow['operatedAt'], '2026-11-29T10:00:00.000');
+    expect(safeRow['operatedAtText'], '2026-11-29 10:00:00');
+    expect(safeRow, isNot(contains('terminal')));
+    expect(safeRow, isNot(contains('memo')));
+
+    final revealed = await operations(['--account', own, '--show-sensitive', '--force']);
+    expect(revealed.code, 0, reason: revealed.out);
+    expect(jsonDecode(revealed.out)['data']['items'].single, {
+      ...safeRow as Map<String, dynamic>,
+      'terminal': 'private-terminal',
+      'memo': 'private-memo',
+    });
+
+    final count = adapter.paths.where((path) => path.endsWith('/bill/getOperatorLog')).length;
+    final mismatch = await operations(['--account', other, '--show-sensitive', '--force']);
+    expect(jsonDecode(mismatch.out)['error']['code'], 'unavailable');
+    expect(adapter.paths.where((path) => path.endsWith('/bill/getOperatorLog')), hasLength(count));
+    for (final secret in ['private-terminal', 'private-memo']) {
+      expect(safe.out + safe.err + revealed.err + mismatch.out + mismatch.err,
+          isNot(contains(secret)));
+    }
+  });
+
+  test('network service logs show GUI details only for the confirmed owner', () async {
+    const own = '2202500001';
+    const other = '2202500002';
+    await seedAccount(cardNumber: other);
+    await seedAccount(cardNumber: own);
+    await (await AppKernel.instance.box('wxPlatform')).put('guid', 'synthetic-guid');
+    final adapter = _CampusNetworkAdapter(own);
+    Future<({int code, String out, String err})> query(
+      String view, List<String> args,
+    ) => run(['network', view, ...args], kernelOpener: ({dataDir, account}) async {
+      final kernel = await opener()(dataDir: dataDir, account: account);
+      kernel.wxCourseDio.httpClientAdapter = adapter;
+      return kernel;
+    });
+
+    for (final (view, endpoint, field, value) in [
+      ('stop-logs', '/service/getStopLog', 'memo', 'private-stop-memo'),
+      ('reopen-logs', '/service/goReopenLog', 'description', '状态变更 private-old → private-new'),
+      ('package-logs', '/service/packageLog', 'memo', 'private-package-memo'),
+    ]) {
+      int hits() => adapter.paths.where((path) => path.endsWith(endpoint)).length;
+      final before = adapter.paths.length;
+      for (final args in [
+        ['--show-sensitive'],
+        ['--force'],
+        ['--show-sensitive', '--force', '--cached'],
+      ]) {
+        final invalid = await query(view, args);
+        expect(jsonDecode(invalid.out)['error']['code'], 'usage');
+      }
+      expect(adapter.paths, hasLength(before));
+
+      final safe = await query(view, ['--account', own]);
+      expect(safe.code, 0, reason: safe.out);
+      final safeRow = jsonDecode(safe.out)['data']['items'].single as Map;
+      expect(safeRow, isNot(contains(field)));
+
+      const reveal = ['--show-sensitive', '--force'];
+      final revealed = await query(view, ['--account', own, ...reveal]);
+      expect(revealed.code, 0, reason: revealed.out);
+      expect(jsonDecode(revealed.out)['data']['items'].single, {...safeRow, field: value});
+
+      final count = hits();
+      final mismatch = await query(view, ['--account', other, ...reveal]);
+      expect(jsonDecode(mismatch.out)['error']['code'], 'unavailable');
+      expect(hits(), count);
+      final undisclosed = safe.out + safe.err + revealed.err + mismatch.out + mismatch.err;
+      expect(undisclosed, isNot(contains(value)));
+      for (final internal in ['private-admin', 'private-subject', 'private-reopen-memo']) {
+        expect(undisclosed + revealed.out, isNot(contains(internal)));
+      }
+    }
+  });
+
+  test('network service logs distinguish failed responses from empty records', () async {
+    const own = '2202500001';
+    await seedAccount(cardNumber: own);
+    await (await AppKernel.instance.box('wxPlatform')).put('guid', 'synthetic-guid');
+    final adapter = _CampusNetworkAdapter(own);
+    for (final (view, endpoint) in [
+      ('stop-logs', '/service/getStopLog'),
+      ('reopen-logs', '/service/goReopenLog'),
+      ('package-logs', '/service/packageLog'),
+    ]) {
+      for (final (status, body, expectedError) in [
+        (200, '<p>private-maintenance</p>', 'network_failed'),
+        (503, '{"rows":[],"total":0}', 'network_failed'),
+        (200, '{}', 'network_failed'),
+        (200, '{"rows":[],"total":"2"}', 'network_failed'),
+        (200, '{"rows":["private-invalid-row"]}', 'network_failed'),
+        (200, '{"rows":[{}]}', 'network_failed'),
+        (200, '{"rows":[],"total":0}', null),
+      ]) {
+        adapter.serviceLogReplies[endpoint] = (status: status, body: body);
+        final result = await run(['network', view], kernelOpener: ({dataDir, account}) async {
+          final kernel = await opener()(dataDir: dataDir, account: account);
+          kernel.wxCourseDio.httpClientAdapter = adapter;
+          return kernel;
+        });
+        final response = jsonDecode(result.out);
+        if (expectedError != null) {
+          expect(result.code, 4, reason: '$view: $body');
+          expect(response['error']['code'], expectedError);
+        } else {
+          expect(result.code, 0, reason: result.out);
+          expect(response['data']['items'], isEmpty);
+        }
+        expect(result.out + result.err, isNot(contains('private-')));
+      }
+    }
+  });
+
+  test('network services reads the account card without hiding service entries', () async {
+    const own = '2202500001';
+    const other = '2202500002';
+    const guid = 'synthetic-guid';
+    await seedAccount(cardNumber: own);
+    await seedAccount(cardNumber: other);
+    await (await AppKernel.instance.box('wxPlatform')).put('guid', guid);
+    final adapter = _CampusNetworkAdapter(own)
+      ..useFlag = 0
+      ..dashboardDetails.addAll({
+        'userRealName': '同学甲',
+        'stopDate': DateTime(2026, 12, 14).millisecondsSinceEpoch,
+        'userGroup': {'payStyle': 3},
+      });
+    Future<({int code, String out, String err})> query(List<String> args) => run(
+      ['network', 'services', ...args],
+      kernelOpener: ({dataDir, account}) async {
+        final kernel = await opener()(dataDir: dataDir, account: account);
+        kernel.wxCourseDio.httpClientAdapter = adapter;
+        return kernel;
+      },
+    );
+
+    final result = await query(['--account', own]);
+    expect(result.code, 0, reason: result.out);
+    final data = jsonDecode(result.out)['data'];
+    expect(data['account'], {
+      'status': 'ok',
+      'data': {
+        'active': false, 'statusLabel': '停机', 'balanceYuan': 42.5,
+        'planName': '示例学生套餐', 'billingModeLabel': '包月',
+        'billingCycleText': '至 2026-12-14',
+      },
+    });
+    final entries = data['actions'] as List<dynamic>;
+    expect(entries.map((item) => item['id']), [
+      'stop', 'reopen', 'reserve-package', 'bind-operator',
+    ]);
+    expect(entries.map((item) => item['enabled']), [true, true, true, false]);
+    expect(entries.last['description'], '学校未启用运营商对接功能，暂不可用');
+
+    final mismatch = await query(['--account', other]);
+    expect(jsonDecode(mismatch.out)['error']['code'], 'unavailable');
+    adapter.dashboardStatus = 503;
+    final failed = await query(['--account', own]);
+    expect(failed.code, 0, reason: failed.out);
+    final degraded = jsonDecode(failed.out)['data'];
+    expect(degraded['account']['status'], 'error');
+    expect(degraded['account']['error']['code'], 'network_failed');
+    expect(degraded['account'], isNot(contains('data')));
+    expect(degraded['actions'], entries);
+
+    final offset = adapter.paths.length;
+    final offline = await query(['--account', own, '--cached']);
+    expect(jsonDecode(offline.out)['error']['code'], 'cache_miss');
+    expect(adapter.paths, hasLength(offset));
+    expect(adapter.paths, isNot(anyElement(contains('/service/'))));
+    expect(await AppKernel.instance.cachedNetworkUsage(own, guid), isNull);
+    for (final secret in ['同学甲', 'Test123456', '110101200001010010', guid]) {
+      expect(result.out + result.err + mismatch.out + mismatch.err +
+          failed.out + failed.err, isNot(contains(secret)));
+    }
+  });
+
+  test('network service-logs returns the three GUI sections independently', () async {
+    const own = '2202500001';
+    const other = '2202500002';
+    await seedAccount(cardNumber: other);
+    await seedAccount(cardNumber: own);
+    await (await AppKernel.instance.box('wxPlatform')).put('guid', 'synthetic-guid');
+    final adapter = _CampusNetworkAdapter(own)
+      ..serviceLogReplies['/service/getStopLog'] = (status: 200, body: '{"rows":[]}')
+      ..serviceLogReplies['/service/goReopenLog'] = (status: 503, body: 'private-maintenance');
+    Future<({int code, String out, String err})> query(List<String> args) => run(
+      ['network', 'service-logs', ...args],
+      kernelOpener: ({dataDir, account}) async {
+        final kernel = await opener()(dataDir: dataDir, account: account);
+        kernel.wxCourseDio.httpClientAdapter = adapter;
+        return kernel;
+      },
+    );
+
+    const reveal = ['--show-sensitive', '--force'];
+    final invalid = await query(['--show-sensitive']);
+    expect(jsonDecode(invalid.out)['error']['code'], 'usage');
+    expect(adapter.paths, isEmpty);
+
+    final result = await query(['--account', own]);
+    expect(result.code, 0, reason: result.out);
+    final data = jsonDecode(result.out)['data'];
+    expect(data['stop'], {
+      'status': 'empty', 'items': [], 'emptyText': '暂无报停记录。',
+    });
+    expect(data['reopen']['status'], 'error');
+    expect(data['reopen']['error']['code'], 'network_failed');
+    expect(data['reopen'], isNot(contains('items')));
+    expect(data['package']['status'], 'ok');
+    final row = data['package']['items'].single as Map;
+    expect(row['toPlan'], '新套餐');
+    expect(row, isNot(contains('memo')));
+
+    final revealed = await query(['--account', own, ...reveal]);
+    expect(revealed.code, 0, reason: revealed.out);
+    expect(jsonDecode(revealed.out)['data']['package']['items'].single, {
+      ...row, 'memo': 'private-package-memo',
+    });
+    final offset = adapter.paths.length;
+    final mismatch = await query(['--account', other, ...reveal]);
+    expect(jsonDecode(mismatch.out)['error']['code'], 'unavailable');
+    expect(adapter.paths.skip(offset), isNot(anyElement(contains('/service/'))));
+    expect(result.out + result.err + revealed.err + mismatch.out + mismatch.err,
+        isNot(contains('private-')));
+  });
+
+  test('network payments shows GUI receipt details only when confirmed', () async {
+    const own = '2202500001';
+    await seedAccount(cardNumber: own);
+    await (await AppKernel.instance.box('wxPlatform')).put('guid', 'synthetic-guid');
+    final adapter = _CampusNetworkAdapter(own);
+    adapter.paymentRows.add(['2026年9月2日 10:00', '在线充值', 2.5]);
+    Future<({int code, String out, String err})> payments(List<String> args) => run(
+      ['network', 'payments', ...args],
+      kernelOpener: ({dataDir, account}) async {
+        final kernel = await opener()(dataDir: dataDir, account: account);
+        kernel.wxCourseDio.httpClientAdapter = adapter;
+        return kernel;
+      },
+    );
+
+    final safe = await payments([]);
+    expect(safe.code, 0, reason: safe.out);
+    final safeData = jsonDecode(safe.out)['data'];
+    final safeRows = safeData['items'] as List<dynamic>;
+    expect(safeRows, hasLength(2));
+    expect(safeRows[0]['paidAt'], '2026-09-01T10:00:00.000');
+    expect(safeRows[0]['paidAtText'], '2026-09-01 10:00:00');
+    expect(safeRows[1]['paidAt'], isNull);
+    expect(safeRows[1]['paidAtText'], '2026年9月2日 10:00');
+    for (final row in safeRows) {
+      expect(row, isNot(contains('terminal')));
+      expect(row, isNot(contains('memo')));
+    }
+
+    final revealed = await payments(['--show-sensitive', '--force']);
+    expect(revealed.code, 0, reason: revealed.out);
+    final revealedData = jsonDecode(revealed.out)['data'];
+    expect(revealedData['items'][0], {
+      ...safeRows[0] as Map<String, dynamic>,
+      'terminal': '示例终端',
+      'memo': '示例备注',
+    });
+    expect(revealedData['summary'], safeData['summary']);
+  });
+
+  test('network record presets and summaries use the displayed rows', () async {
+    await seedAccount();
+    final adapter = _CampusNetworkAdapter('2202500001');
+    final now = DateTime(2026, 11, 4, 10);
+    Future<({int code, String out, String err})> query(List<String> args) => run(
+      ['network', ...args], now: now,
+      kernelOpener: ({dataDir, account}) async {
+        final kernel = await AppKernel.open(dataDir: tmp.path, account: account);
+        await (await kernel.box('wxPlatform')).put('guid', 'synthetic-guid');
+        kernel.wxCourseDio.httpClientAdapter = adapter;
+        return kernel;
+      },
+    );
+    for (final reply in [
+      (status: 200, body: '<html>upstream-response</html>'),
+      (status: 200, body: '{"message":"upstream-response"}'),
+      (status: 200, body: '{"rows":["upstream-response"]}'),
+      (status: 503, body: '{"rows":[]}'),
+    ]) {
+      adapter.usageOverride = reply;
+      final failed = await query(['records']);
+      expect(failed.code, isNot(0), reason: failed.out);
+      expect(jsonDecode(failed.out)['error']['code'], 'network_failed');
+      expect(failed.out, isNot(contains('upstream-response')));
+    }
+    adapter.usageOverride = null;
+
+    adapter.extraUsageRows = [{'time': 30, 'flow': 2.5, 'costMoney': 0.3}];
+    for (final (preset, from, to) in [
+      (null, '2025-11-04', '2026-11-04'),
+      ('recent-year', '2025-11-04', '2026-11-04'),
+      ('this-year', '2026-01-01', '2026-12-31'),
+      ('last-year', '2025-01-01', '2025-12-31'),
+    ]) {
+      final result = await query(['records', if (preset != null) ...['--range', preset]]);
+      expect(result.code, 0, reason: '$preset: ${result.out}');
+      expect(adapter.usageRequests.last, {'startTime': from, 'endTime': to});
+      final data = jsonDecode(result.out)['data'];
+      expect(data['from'], from);
+      expect(data['to'], to);
+      expect(data['range'], preset ?? 'recent-year');
+      expect(data['emptyReason'], isNull);
+      expect(data['emptyText'], isNull);
+      expect(data['items'], hasLength(2));
+      expect(data['summary'], {
+        'count': 2, 'minutes': 90, 'flowMb': 15, 'costYuan': 0.5,
+      });
+    }
+
+    adapter.emptyUsage = true;
+    adapter.extraUsageRows = [];
+    final empty = await query(['records', '--range', 'last-year']);
+    expect(empty.code, 0, reason: empty.out);
+    final emptyData = jsonDecode(empty.out)['data'];
+    expect(emptyData['items'], isEmpty);
+    expect(emptyData['emptyReason'], 'no_records');
+    expect(emptyData['emptyText'], contains('该时间范围内没有上网记录。'));
+    expect(emptyData['summary'], {
+      'count': 0, 'minutes': 0, 'flowMb': 0, 'costYuan': 0,
+    });
+
+    adapter.extraUsageRows = [{'time': 30, 'flow': 'Infinity', 'costMoney': 'NaN'}];
+    final bad = await query(['records', '--range', 'last-year']);
+    expect(bad.code, 0, reason: bad.out);
+    expect(jsonDecode(bad.out)['data']['summary'], {
+      'count': 1, 'minutes': 30, 'flowMb': null, 'costYuan': null,
+    });
+
+    adapter.paymentRows.add(['2026-09-02 10:00:00', '在线充值', 2.5]);
+    final paid = await query(['payments']);
+    expect(paid.code, 0, reason: paid.out);
+    expect(jsonDecode(paid.out)['data']['summary'], {'totalYuan': 22.5});
+    expect(paid.out, isNot(contains('示例终端')));
+    expect(paid.out, isNot(contains('示例备注')));
+
+    final requestCount = adapter.paths.length;
+    for (final args in [
+      ['records', '--range', 'unknown'],
+      ['records', '--range'],
+      ['records', '--range', 'this-year', '--from', '2026-01-01', '--to', '2026-06-01'],
+      ['payments', '--range', 'this-year'],
+    ]) {
+      final result = await query(args);
+      expect(jsonDecode(result.out)['error']['code'], 'usage');
+    }
+    expect(adapter.paths, hasLength(requestCount));
+  });
+
+  test('GUI network records reject a platform account mismatch before reading rows', () async {
+    await seedAccount();
+    final kernel = await AppKernel.open(dataDir: tmp.path);
+    const own = '2202500001';
+    final adapter = _CampusNetworkAdapter('2202500002');
+    final dio = kernel.wxCourseDio..httpClientAdapter = adapter;
+    final gui = ProviderContainer(overrides: [
+      currentAccountProvider.overrideWith((ref) => own),
+      wxcourseDioProvider.overrideWithValue(dio),
+      networkServiceGuidProvider.overrideWith((ref) async => 'synthetic-guid'),
+    ]);
+    addTearDown(gui.dispose);
+    final range = NetworkUsageQuery.yearOf(2026);
+    await expectLater(
+      gui.read(networkUsageRecordsProvider(range).future),
+      throwsA(predicate((error) => error.toString().contains('校园网账号与当前登录账号不一致'))),
+    );
+    expect(adapter.usageRequests, isEmpty);
+  });
+
+  test('GUI network service tabs verify the selected account before reading data', () async {
+    await seedAccount();
+    final kernel = await AppKernel.open(dataDir: tmp.path);
+    final adapter = _CampusNetworkAdapter('2202500002');
+    final dio = kernel.wxCourseDio..httpClientAdapter = adapter;
+    final gui = ProviderContainer(overrides: [
+      currentAccountProvider.overrideWith((ref) => '2202500001'),
+      wxcourseDioProvider.overrideWithValue(dio),
+      networkServiceGuidProvider.overrideWith((ref) async => 'synthetic-guid'),
+    ]);
+    addTearDown(gui.dispose);
+
+    for (final provider in [
+      networkLoginHistoryProvider,
+      networkOperatorLogsProvider,
+      networkPlansProvider,
+      networkStopLogsProvider,
+      networkReopenLogsProvider,
+      networkPackageLogsProvider,
+      networkPackageOptionsProvider,
+    ]) {
+      final start = adapter.paths.length;
+      await expectLater(
+        gui.read(provider.future),
+        throwsA(predicate((error) => error.toString().contains('校园网账号与当前登录账号不一致'))),
+        reason: provider.toString(),
+      );
+      final paths = adapter.paths.skip(start);
+      expect(paths.last, endsWith('/dashboard'));
+      expect(paths, everyElement(anyOf(
+        endsWith('/checkAppAuth'), endsWith('/verifyByWeChat'), endsWith('/dashboard'),
+      )));
+    }
+  });
 
   group('network password change', () {
     const own = '2202500001';
@@ -9796,7 +13452,27 @@ void main() {
       expect(result.out + result.err, isNot(contains('synthetic address')));
     });
 
-    test('requires confirmation and valid non-empty JSON before network writes', () async {
+    test('submits an explicitly empty field without inferring missing values', () async {
+      await seedAccount();
+      final adapter = _CampusNetworkAdapter(own);
+      final result = await command(
+        adapter,
+        reader: () async => '{"phone":"13800000001","email":"student@example.test","address":"","company":"示例单位"}',
+      );
+      expect(result.code, 0, reason: result.out);
+      expect(jsonDecode(result.out)['data'], {'status': 'accepted'});
+      expect(adapter.profileWrites.single.data, {
+        'csrftoken': 'private-profile-token',
+        'checkCode': '',
+        'userCompany': '示例单位',
+        'userPhone': '13800000001',
+        'userEmail': 'student@example.test',
+        'userAddress': '',
+      });
+      expect(result.out + result.err, isNot(contains('student@example.test')));
+    });
+
+    test('requires confirmation and four explicit strings before network writes', () async {
       await seedAccount();
       final adapter = _CampusNetworkAdapter(own);
       for (final flags in [
@@ -9812,7 +13488,7 @@ void main() {
       }
       for (final value in [null, 'not-json', '[]', '{}',
         '{"email":""}', '{"email":"x","unknown":"y"}',
-        '{"email":42}',
+        '{"phone":"13800000001","email":"student@example.test","address":null,"company":"示例单位"}',
         '{"phone":"13800000001","email":"student@example.test","address":"synthetic address","company":" "}',
       ]) {
         final result = await command(adapter, reader: () async => value);
@@ -9852,6 +13528,206 @@ void main() {
       await (await kernel.box('wxPlatform')).put('guid', 'synthetic-guid');
       kernel.wxCourseDio.httpClientAdapter = adapter;
       return kernel;
+    });
+
+    const addressFields = {
+      'sessions': 'ip',
+      'history': 'ip',
+      'records': 'userIp',
+      'devices': 'lastLoginIp',
+    };
+
+    test('device-screen preserves independent online and bound device results', () async {
+      await seedAccount();
+      final adapter = _CampusNetworkAdapter(own);
+      final result = await command(adapter, ['device-screen']);
+      expect(result.code, 0, reason: result.out);
+      final data = jsonDecode(result.out)['data'] as Map;
+      for (final (section, action) in [('online', 'sessions'), ('bound', 'devices')]) {
+        final standalone = await command(adapter, [action]);
+        expect(data[section], {
+          'status': 'ok', 'items': jsonDecode(standalone.out)['data']['items'],
+        });
+      }
+      for (final value in ['secret-session', '192.0.2.10', 'AA:BB:CC:DD:EE:FF']) {
+        expect(result.out + result.err, isNot(contains(value)));
+      }
+      final confirmed = await command(adapter, ['device-screen', '--show-sensitive', '--force']);
+      expect(confirmed.code, 0, reason: confirmed.out);
+      final visible = jsonDecode(confirmed.out)['data'];
+      expect(visible['online']['items'].single['ip'], '192.0.2.10');
+      expect(visible['bound']['items'].single['mac'], 'AA:BB:CC:DD:EE:FF');
+      expect(confirmed.out + confirmed.err, isNot(contains('secret-session')));
+      expect(adapter.deviceWrites, isEmpty);
+
+      final wrong = _CampusNetworkAdapter('2202500002');
+      final denied = await command(wrong, ['device-screen', '--show-sensitive', '--force']);
+      expect(jsonDecode(denied.out)['error']['code'], 'unavailable');
+      expect(wrong.paths.last, endsWith('/dashboard'));
+    });
+
+    test('device-screen distinguishes successful empty lists from invalid replies', () async {
+      await seedAccount();
+      final adapter = _CampusNetworkAdapter(own)
+        ..sessionOnline = false
+        ..devicesOverride = (status: 503, body: '{"rows":[]}');
+      final result = await command(adapter, ['device-screen']);
+      expect(result.code, 0, reason: result.out);
+      final data = jsonDecode(result.out)['data'];
+      expect(data['online'], {
+        'status': 'empty', 'items': [], 'emptyText': '当前没有设备在线。',
+      });
+      expect(data['bound']['status'], 'error');
+      expect(data['bound']['error']['code'], 'network_failed');
+      expect(data['bound']['items'], isNull);
+      final invalidDevices = await command(adapter, ['devices']);
+      expect(jsonDecode(invalidDevices.out)['error']['code'], 'network_failed');
+
+      adapter
+        ..sessionsOverride = (status: 200, body: '["unexpected"]')
+        ..devicesOverride = null
+        ..deviceBound = false;
+      final reversed = await command(adapter, ['device-screen']);
+      expect(reversed.code, 0, reason: reversed.out);
+      final reverseData = jsonDecode(reversed.out)['data'];
+      expect(reverseData['online']['status'], 'error');
+      expect(reverseData['online']['error']['code'], 'network_failed');
+      expect(reverseData['bound'], {
+        'status': 'empty', 'items': [], 'emptyText': '没有已绑定的设备。',
+      });
+      final invalidSessions = await command(adapter, ['sessions']);
+      expect(jsonDecode(invalidSessions.out)['error']['code'], 'network_failed');
+    });
+
+    test('device addresses are omitted unless explicitly confirmed', () async {
+      await seedAccount();
+      for (final entry in addressFields.entries) {
+        final adapter = _CampusNetworkAdapter(own);
+        final defaultResult = await command(adapter, [entry.key]);
+        expect(defaultResult.code, 0, reason: defaultResult.out);
+        final defaultItem = jsonDecode(defaultResult.out)['data']['items'].single as Map;
+        expect(defaultItem.containsKey(entry.value), isFalse);
+        expect(defaultItem.containsKey('mac'), isFalse);
+
+        final confirmed = await command(adapter, [entry.key, '--show-sensitive', '--force']);
+        expect(confirmed.code, 0, reason: confirmed.out);
+        final item = jsonDecode(confirmed.out)['data']['items'].single as Map;
+        expect(item[entry.value], '192.0.2.10');
+        expect(item['mac'], 'AA:BB:CC:DD:EE:FF');
+        for (final privateValue in ['secret-session', 'private-host', '198.51.100.1', '同学甲']) {
+          expect(confirmed.out + confirmed.err, isNot(contains(privateValue)));
+        }
+        expect(item.keys, unorderedEquals([...defaultItem.keys, entry.value, 'mac']));
+        expect(adapter.deviceWrites, isEmpty);
+      }
+    });
+
+    test('address disclosure requires both switches and a verified online owner', () async {
+      await seedAccount();
+      final adapter = _CampusNetworkAdapter(own);
+      for (final args in [
+        ['sessions', '--show-sensitive'],
+        ['sessions', '--force'],
+        ['sessions', '--show-sensitive', '--force=false'],
+        ['sessions', '--show-sensitive=false', '--force'],
+        ['sessions', '--show-sensitive', '--force', '--cached'],
+        ['overview', '--show-sensitive', '--force'],
+        ['profile', '--show-password', '--show-sensitive', '--force'],
+      ]) {
+        final result = await command(adapter, args);
+        expect(result.code, 2, reason: result.out);
+      }
+      expect(adapter.paths, isEmpty);
+
+      for (final view in addressFields.keys) {
+        final foreign = _CampusNetworkAdapter('2202500002');
+        final result = await command(foreign, [view, '--show-sensitive', '--force']);
+        expect(jsonDecode(result.out)['error']['code'], 'unavailable');
+        expect(foreign.paths.last, endsWith('/dashboard'));
+        expect(result.out + result.err, isNot(contains('192.0.2.10')));
+        expect(result.out + result.err, isNot(contains('AA:BB:CC:DD:EE:FF')));
+      }
+    });
+
+    test('previews verified device actions without dispatch or private addresses', () async {
+      await seedAccount();
+      final adapter = _CampusNetworkAdapter(own);
+      for (final (list, action, title, button, effect) in [
+        ('sessions', 'disconnect', '强制下线', '强制下线', '该设备会立刻掉线，需要重新认证才能上网。'),
+        ('devices', 'unbind', '解绑设备', '解绑', '解绑后该设备需要重新认证才能上网。'),
+      ]) {
+        final listed = await command(adapter, [list]);
+        final item = jsonDecode(listed.out)['data']['items'].single as Map;
+        final key = item['key'] as String;
+        adapter.paths.clear();
+        final result = await command(adapter, ['$action-preview', key]);
+        expect(result.code, 0, reason: result.out);
+        expect(jsonDecode(result.out)['data'], {
+          'action': action,
+          'status': 'preview',
+          'title': title,
+          'confirmText': button,
+          'effect': effect,
+          'target': {
+            'key': key,
+            'terminalType': item['terminalType'],
+            'loginAtText': item[list == 'sessions' ? 'loginAtText' : 'lastLoginAt'],
+          },
+        });
+        for (final value in ['192.0.2.10', 'AA:BB:CC:DD:EE:FF', 'secret-session',
+          'private-device-token']) {
+          expect(result.out + result.err, isNot(contains(value)));
+        }
+        expect(adapter.paths, isNot(contains(endsWith('/service/myMac'))));
+        expect(adapter.deviceWrites, isEmpty);
+      }
+    });
+
+    test('device previews reject invalid selectors, stale targets and ambiguous writes', () async {
+      await seedAccount();
+      final adapter = _CampusNetworkAdapter(own);
+      final sessions = await command(adapter, ['sessions']);
+      final sessionKey = jsonDecode(sessions.out)['data']['items'].single['key'] as String;
+      final devices = await command(adapter, ['devices']);
+      final deviceKey = jsonDecode(devices.out)['data']['items'].single['key'] as String;
+      adapter.paths.clear();
+      for (final args in [
+        ['disconnect-preview'], ['disconnect-preview', sessionKey, '--force'],
+        ['unbind-preview', deviceKey, '--cached'], ['unbind-preview', sessionKey],
+        ['unbind-preview', deviceKey, '--show-sensitive', '--force'],
+      ]) {
+        expect(jsonDecode((await command(adapter, args)).out)['error']['code'], 'usage');
+      }
+      expect(adapter.paths, isEmpty);
+
+      adapter.sessionLoginTime = '2026-11-29 11:00:00';
+      adapter.deviceBound = false;
+      for (final (action, key) in [('disconnect', sessionKey), ('unbind', deviceKey)]) {
+        final preview = await command(adapter, ['$action-preview', key]);
+        expect(jsonDecode(preview.out)['error']['code'], 'unavailable');
+        final foreign = _CampusNetworkAdapter('2202500002');
+        final denied = await command(foreign, ['$action-preview', key]);
+        expect(jsonDecode(denied.out)['error']['message'], contains('账号不一致'));
+        expect(foreign.paths.last, endsWith('/dashboard'));
+        expect(foreign.deviceWrites, isEmpty);
+      }
+
+      adapter.sessionsOverride = (status: 200, body: jsonEncode([
+        {'sessionId': 'secret-session', 'loginTime': '2026-11-29 10:00:00'},
+        {'sessionId': 'secret-session', 'loginTime': '2026-11-29 11:00:00'},
+      ]));
+      final ambiguous = await command(adapter, ['disconnect-preview', sessionKey]);
+      expect(jsonDecode(ambiguous.out)['error']['code'], 'unavailable');
+
+      adapter.devicesOverride = (status: 200, body: jsonEncode({
+        'total': 2, 'rows': [[1, 'AA:BB:CC:DD:EE:FF'], [0, 'AA:BB:CC:DD:EE:FF'.toLowerCase().replaceAll(':', '-')]],
+      }));
+      final duplicate = await command(adapter, ['unbind-preview', deviceKey]);
+      expect(jsonDecode(duplicate.out)['error']['code'], 'unavailable');
+      adapter.devicesOverride = (status: 200, body: '{"total":1,"rows":[]}');
+      final incomplete = await command(adapter, ['unbind-preview', deviceKey]);
+      expect(jsonDecode(incomplete.out)['error']['code'], 'network_failed');
+      expect(adapter.deviceWrites, isEmpty);
     });
 
     test('disconnects a selected session once and confirms readback', () async {
@@ -9969,9 +13845,13 @@ void main() {
       await install();
       final options = await run(['network', 'package-options']);
       expect(options.code, 0, reason: options.out);
-      expect(jsonDecode(options.out)['data']['items'].single, {
+      final choices = jsonDecode(options.out)['data'];
+      expect(choices['effectiveTiming'], 'end_of_billing_cycle');
+      expect(choices['effectText'], '本计费周期结束后自动更换为新套餐');
+      expect(choices['items'].single, {
         'name': '可选套餐',
         'description': '可选说明',
+        'planRef': matches(RegExp(r'^plan_[0-9a-f]{64}$')),
       });
       for (final privateValue in [
         'private-admin',
@@ -9996,40 +13876,100 @@ void main() {
     const own = '2202500001';
     const args = ['network', 'reserve-package', '可选套餐'];
 
-    Future<({int code, String out, String err})> reserve(
-      _CampusNetworkAdapter adapter, List<String> flags,
+    Future<({int code, String out, String err})> command(
+      _CampusNetworkAdapter adapter, List<String> arguments,
     ) async {
-      return run([...args, ...flags], kernelOpener: ({dataDir, account}) async {
+      return run(arguments, kernelOpener: ({dataDir, account}) async {
         final kernel = await AppKernel.open(dataDir: tmp.path);
-        await (await kernel.box('wxPlatform')).put('guid', 'synthetic-guid');
+        await (await kernel.box('wxPlatform')).put('guid', adapter.guid);
         kernel.wxCourseDio.httpClientAdapter = adapter;
         return kernel;
       });
     }
 
-    test('requires confirmation and online mode before making requests', () async {
+    Future<String> confirmedRef(_CampusNetworkAdapter adapter) async {
+      final preview = await command(adapter, ['network', 'package-options']);
+      expect(preview.code, 0, reason: preview.out);
+      expect(adapter.packageWrites, isEmpty);
+      return jsonDecode(preview.out)['data']['items'].single['planRef'] as String;
+    }
+
+    Future<({int code, String out, String err})> reserve(
+      _CampusNetworkAdapter adapter, List<String> flags, {
+      String? planRef,
+    }) => command(adapter, [...args, if (planRef != null) ...['--plan-ref', planRef], ...flags],
+    );
+
+    test('rejects a same-name replacement after the user viewed the options', () async {
       await seedAccount();
       final adapter = _CampusNetworkAdapter(own);
+      final planRef = await confirmedRef(adapter);
+      adapter.packageHtml = adapter.packageHtml.replaceFirst('private-plan-id', 'private-new-id');
+      final result = await reserve(adapter, ['--force', '--verbose'], planRef: planRef);
+      expect(jsonDecode(result.out)['error']['code'], 'unavailable', reason: result.out);
+      expect(adapter.packageWrites, isEmpty);
+      expect(result.out + result.err, isNot(contains('private-')));
+      expect(await confirmedRef(adapter), isNot(planRef));
+    });
+
+    test('the reference cannot confirm changed terms or another platform identity', () async {
+      await seedAccount();
+      final adapter = _CampusNetworkAdapter(own);
+      final planRef = await confirmedRef(adapter);
+      final otherPlatform = _CampusNetworkAdapter(own, guid: 'other-guid');
+      final wrongGuid = await reserve(otherPlatform, ['--force'], planRef: planRef);
+      expect(jsonDecode(wrongGuid.out)['error']['code'], 'unavailable', reason: wrongGuid.out);
+      expect(otherPlatform.packageWrites, isEmpty);
+      adapter.packageHtml = adapter.packageHtml.replaceFirst('可选说明', '新的套餐说明');
+      final revised = await reserve(adapter, ['--force'], planRef: planRef);
+      expect(jsonDecode(revised.out)['error']['code'], 'unavailable', reason: revised.out);
+      expect(adapter.packageWrites, isEmpty);
+    });
+
+    test('lists ambiguous choices without a confirmation reference', () async {
+      await seedAccount();
+      for (final card in [
+        '<a data-package="other-id">套餐：可选套餐</a>',
+        '<a data-package="private-plan-id">套餐：不同套餐</a>',
+      ]) {
+        final adapter = _CampusNetworkAdapter(own)..packageHtml += card;
+        final result = await command(adapter, ['network', 'package-options']);
+        expect(result.code, 0, reason: result.out);
+        final choices = jsonDecode(result.out)['data']['items'] as List;
+        expect(choices, hasLength(2));
+        for (final choice in choices) {
+          expect(choice['planRef'], isNull);
+        }
+        expect(adapter.packageWrites, isEmpty);
+      }
+    });
+
+    test('requires confirmation and online mode before making requests', () async {
+      await seedAccount();
+      final planRef = await confirmedRef(_CampusNetworkAdapter(own));
+      final adapter = _CampusNetworkAdapter(own);
+      expect((await reserve(adapter, ['--force'])).code, 2);
       for (final flags in <List<String>>[[], ['--force=false'], ['--force', '--cached'],
         ['--force', '--no-refresh'], ['--force', '--year', '2026']]) {
-        expect((await reserve(adapter, flags)).code, 2);
+        expect((await reserve(adapter, flags, planRef: planRef)).code, 2);
       }
       expect(adapter.paths, isEmpty);
     });
 
     test('requires own account, unique current choice, token and baseline', () async {
       await seedAccount();
+      final planRef = await confirmedRef(_CampusNetworkAdapter(own));
       final foreign = _CampusNetworkAdapter('2202500002');
-      final wrong = await reserve(foreign, ['--force']);
+      final wrong = await reserve(foreign, ['--force'], planRef: planRef);
       expect(jsonDecode(wrong.out)['error']['code'], 'unavailable');
       expect(foreign.packageWrites, isEmpty);
       for (final adapter in [
         _CampusNetworkAdapter(own)..packageHtml = '<input name="csrftoken" value="private-csrf">',
         _CampusNetworkAdapter(own)..packageHtml += '<a data-package="other-id">套餐：可选套餐</a>',
-        _CampusNetworkAdapter(own)..packageHtml = '<a data-package="private-plan-id">套餐：可选套餐</a>',
+        _CampusNetworkAdapter(own)..packageHtml = '<a data-package="private-plan-id">套餐：可选套餐 描述：可选说明</a>',
         _CampusNetworkAdapter(own)..brokenPackageLog = true,
       ]) {
-        final result = await reserve(adapter, ['--force']);
+        final result = await reserve(adapter, ['--force'], planRef: planRef);
         expect(result.code, isIn([4, 6]), reason: result.out);
         expect(adapter.packageWrites, isEmpty);
       }
@@ -10038,7 +13978,8 @@ void main() {
     test('writes once and reports only the new matching log', () async {
       await seedAccount();
       final adapter = _CampusNetworkAdapter(own)..addsPackageLog = true;
-      final result = await reserve(adapter, ['--force', '--verbose']);
+      final planRef = await confirmedRef(adapter);
+      final result = await reserve(adapter, ['--force', '--verbose'], planRef: planRef);
       expect(result.code, 0, reason: result.out);
       expect(jsonDecode(result.out)['data']['toPlan'], '可选套餐');
       expect(adapter.packageWrites.single.data, {
@@ -10051,6 +13992,7 @@ void main() {
 
     test('does not count old logs or retry uncertain writes', () async {
       await seedAccount();
+      final planRef = await confirmedRef(_CampusNetworkAdapter(own));
       for (final (status, body, code) in [
         (200, '{"state":"success"}', 'outcome_unknown'),
         (302, '用户自助服务系统 <input name="password">', 'outcome_unknown'),
@@ -10059,7 +14001,7 @@ void main() {
         final adapter = _CampusNetworkAdapter(own)
           ..packageReply = (status: status, body: body)
           ..hasOldMatchingPackageLog = true;
-        final result = await reserve(adapter, ['--force', '--verbose']);
+        final result = await reserve(adapter, ['--force', '--verbose'], planRef: planRef);
         expect(jsonDecode(result.out)['error']['code'], code, reason: result.out);
         expect(adapter.packageWrites, hasLength(1));
         expect(result.out + result.err, isNot(contains('private-')));
@@ -10068,6 +14010,7 @@ void main() {
 
     test('a timeout prevents dispatch or reports an uncertain outcome', () async {
       await seedAccount();
+      final planRef = await confirmedRef(_CampusNetworkAdapter(own));
       for (final dispatched in [false, true]) {
         final entered = Completer<void>();
         final release = Completer<void>();
@@ -10081,7 +14024,7 @@ void main() {
         } else {
           adapter.beforePackagePage = pause;
         }
-        final pending = reserve(adapter, ['--force', '--timeout', '1']);
+        final pending = reserve(adapter, ['--force', '--timeout', '1'], planRef: planRef);
         try {
           await entered.future.timeout(const Duration(seconds: 3));
           final result = await pending;
@@ -10098,6 +14041,93 @@ void main() {
 
   group('campus network account status writes', () {
     const own = '2202500001';
+
+    test('lists the stop and reopen effects offline without an account', () async {
+      final adapter = _CampusNetworkAdapter(own);
+      final result = await run(['network', 'status-options', '--cached'],
+        kernelOpener: ({dataDir, account}) async {
+          final kernel = await AppKernel.open(dataDir: tmp.path);
+          kernel.wxCourseDio.httpClientAdapter = adapter;
+          return kernel;
+        },
+      );
+      expect(result.code, 0, reason: result.out);
+      final envelope = jsonDecode(result.out);
+      final options = envelope['data']['actions'] as List;
+      expect(envelope['meta']['source'], 'local');
+      expect(envelope['meta']['account'], isNull);
+      expect(options.map((option) => option['action']), ['stop', 'reopen']);
+      expect(options.first['effect'], contains('停止计费'));
+      expect(options.first['modes'], [
+        {'mode': 'now', 'label': '立即报停', 'effect': '提交后马上停机', 'requiresDate': false},
+        {'mode': 'scheduled', 'label': '预约报停', 'effect': '本计费周期结束后自动停机', 'requiresDate': false},
+      ]);
+      expect(options.last['effect'], contains('余额不足'));
+      expect(options.last['modes'], [
+        {'mode': 'now', 'label': '立即复通', 'effect': '提交后马上恢复', 'requiresDate': false},
+        {'mode': 'scheduled', 'label': '预约复通', 'effect': '选择未来某一天自动复通', 'requiresDate': true},
+      ]);
+      expect(adapter.paths, isEmpty);
+    });
+
+    test('lists the scheduled reopen date window offline without an account', () async {
+      final adapter = _CampusNetworkAdapter(own);
+      final result = await run(['network', 'reopen-options', '--cached'],
+        kernelOpener: ({dataDir, account}) async {
+          final kernel = await AppKernel.open(dataDir: tmp.path);
+          kernel.wxCourseDio.httpClientAdapter = adapter;
+          return kernel;
+        },
+      );
+      expect(result.code, 0, reason: result.out);
+      final envelope = jsonDecode(result.out);
+      expect(envelope['data'], {
+        'earliestDate': '2026-11-05', 'latestDate': '2027-02-02',
+      });
+      expect(envelope['meta']['source'], 'local');
+      expect(adapter.paths, isEmpty);
+    });
+
+    test('previews a chosen stop or reopen mode and validates the date without contacting campus', () async {
+      final adapter = _CampusNetworkAdapter(own);
+      Future<({int code, String out, String err})> preview(List<String> args) =>
+          run(['network', ...args, '--cached'], kernelOpener: ({dataDir, account}) async {
+            final kernel = await AppKernel.open(dataDir: tmp.path);
+            kernel.wxCourseDio.httpClientAdapter = adapter;
+            return kernel;
+          });
+
+      const reopen = ['reopen-preview', 'scheduled', '--date', '2027-02-02'];
+      final result = await preview(reopen);
+      expect(result.code, 0, reason: result.out);
+      final envelope = jsonDecode(result.out);
+      expect(envelope['meta'], containsPair('source', 'local'));
+      expect(envelope['data'], allOf(
+        containsPair('action', 'reopen'), containsPair('mode', 'scheduled'),
+        containsPair('date', '2027-02-02'), containsPair('status', 'preview'),
+        containsPair('label', '预约复通'),
+      ));
+      final human = await preview([...reopen, '--human']);
+      expect(human.code, 0, reason: human.out);
+      expect(human.out, allOf(contains('预约复通'), contains('余额不足'),
+          contains('2027-02-02'), contains('未提交')));
+
+      final stop = await preview(['stop-preview', 'scheduled']);
+      expect(stop.code, 0, reason: stop.out);
+      expect(jsonDecode(stop.out)['data'], allOf(containsPair('date', null),
+          containsPair('timingEffect', '本计费周期结束后自动停机')));
+
+      for (final args in [
+        ['reopen-preview', 'scheduled'],
+        ['reopen-preview', 'scheduled', '--date', '2027-02-03'],
+        ['stop-preview', 'scheduled', '--date', '2027-02-02'],
+        ['stop-preview', 'now', '--force'],
+      ]) {
+        final invalid = await preview(args);
+        expect(jsonDecode(invalid.out)['error']['code'], 'usage', reason: invalid.out);
+      }
+      expect(adapter.paths, isEmpty);
+    });
 
     Future<({int code, String out, String err})> execute(
       _CampusNetworkAdapter adapter, List<String> args,
@@ -10127,6 +14157,7 @@ void main() {
       for (final (action, mode, date, path, flag) in [
         ('reopen', 'now', null, 'reOpen', '1'),
         ('reopen', 'scheduled', '2026-11-05', 'reOpen', '2'),
+        ('reopen', 'scheduled', '2027-02-02', 'reOpen', '2'),
         ('stop', 'scheduled', null, 'stop', '2'),
       ]) {
         final adapter = _CampusNetworkAdapter(own)
@@ -10164,6 +14195,7 @@ void main() {
         ['reopen', 'scheduled', '--force'],
         ['reopen', 'scheduled', '--force', '--date', '2026-11-04'],
         ['reopen', 'scheduled', '--force', '--date', '2026-11-31'],
+        ['reopen', 'scheduled', '--force', '--date', '2027-02-03'],
       ]) {
         expect((await execute(adapter, args)).code, 2, reason: args.join(' '));
       }
@@ -11249,7 +15281,8 @@ void main() {
       var duplicateTarget = false;
       var dropWrongCourse = false;
       var writes = 0;
-      const target = '<tr><td>[DEMO101]示例课程</td><td>DEMO101-001</td></tr>';
+      const target = '<tr><td>[DEMO101]示例课程</td><td>教师甲</td><td>2.5</td>'
+          '<td>周一第1节 示例教室</td><td>DEMO101-001</td></tr>';
       const other = '<tr><td>[DEMO102]另一门示例课程</td><td>DEMO102-001</td></tr>';
       final adapter = _SspTestAdapter((request) {
         switch (request.uri.path) {
@@ -11291,11 +15324,13 @@ void main() {
         String label = term,
         bool force = true,
         bool preview = false,
+        bool human = false,
       }) => HttpOverrides.runZoned(
         () => run([
           'course-selection', preview ? 'drop-preview' : 'drop',
           '--item-code', 'DEMO101-001', '--course-name', name,
           if (!preview) ...['--term', label], if (force) '--force',
+          if (human) '--human',
         ], kernelOpener: ({dataDir, account}) async {
           final kernel = await AppKernel.open(
             dataDir: dataDir ?? tmp.path,
@@ -11316,6 +15351,29 @@ void main() {
       expect(previewData['course']['name'], '示例课程');
       expect(previewData['course']['itemCode'], 'DEMO101-001');
       expect(previewData['writeAttempted'], isFalse);
+      expect(previewData['confirmation'], {
+        'title': '退选这一门课？',
+        'courseLabel': '示例课程（DEMO101）',
+        'details': [
+          '学期：$term',
+          '任课教师：教师甲',
+          '学分：2.5',
+          '上课时间地点：周一第1节 示例教室',
+          '退选码（提交给教务）：DEMO101-001',
+        ],
+        'notices': ['以上信息取自刚刚重新读取的选课结果。', '退选后需要重新选课才能恢复。'],
+        'acknowledgement': '我已核对：要退选的是《示例课程》',
+      });
+      final humanPreview = await drop(preview: true, force: false, human: true);
+      expect(humanPreview.code, 0, reason: humanPreview.out);
+      for (final line in [
+        '示例课程（DEMO101）', '学期：$term', '任课教师：教师甲', '学分：2.5',
+        '上课时间地点：周一第1节 示例教室', '退选码（提交给教务）：DEMO101-001',
+        '以上信息取自刚刚重新读取的选课结果。', '退选后需要重新选课才能恢复。',
+        '未退选；正式操作仍会重新核对。',
+      ]) {
+        expect(humanPreview.out, contains(line));
+      }
       expect((await drop(preview: true)).code, CliErrorCode.usage.exitCode);
       expect((await drop(preview: true, force: false, name: '另一门示例课程')).code,
           CliErrorCode.unavailable.exitCode);
@@ -11363,7 +15421,7 @@ void main() {
     },
   );
 
-  test('course-selection submit confirms the exact teaching section', () async {
+  test('course-selection submit confirms the exact round and teaching section', () async {
     const account = '2202500001';
     const serial = '201600000000';
     const term = '2026-2027学年第一学期';
@@ -11380,13 +15438,15 @@ void main() {
     var echoClass = 'DEMO101-001';
     var allowed = true;
     var lostReceipt = true;
+    var reportBrokenAfterWrite = false;
     var preflights = 0;
+    var round = 'synthetic-round';
     final adapter = _SspTestAdapter((request) {
       switch (request.uri.path) {
         case '/jw/common/getWsxkTimeRange.action':
           return jsonEncode({'status': '200', 'result': {
             'xh': 'synthetic-template-id', 'xn': '2026', 'xqM': '0',
-            'xnxqDesc': term, 'lcid': 'synthetic-round',
+            'xnxqDesc': term, 'lcid': round, 'lcmc': '示例选课轮次',
             'isValidTimerange': '1', 'kcfw': 'zxbnj',
           }});
         case '/taglib/DataTable.jsp':
@@ -11397,6 +15457,7 @@ void main() {
 </tr></table>''',
             '6142' => '''<meta charset="utf-8"><table><tr id="tr0">
 <td name="skbjdm">DEMO101-001</td><td name="skbjmc">示例教学班</td>
+<td name="rkjs">教师甲</td><td name="sksj">周一第1节</td><td name="skdd">示例教室</td>
 <td name="skbzdm">DEMO101-011</td><td name="xqdm">3</td></tr></table>''',
             _ => fail('Unexpected synthetic table: ${request.uri}'),
           };
@@ -11405,6 +15466,9 @@ void main() {
           expect(Uri.splitQueryString(request.data as String)['xh'], serial);
           return allowed ? '{"status":"200"}' : '{"status":"500"}';
         case '/student/wsxk.zxjg.jsp':
+          if (reportBrokenAfterWrite && selectedClass.isNotEmpty) {
+            return '<p>教务暂不可用</p>';
+          }
           final row = selectedClass.isEmpty ? '' : '<tr><td>[DEMO101]示例课程</td>'
               '<td>$selectedClass</td><td>选中</td><td>DEMO101-011</td></tr>';
           return '<meta charset="utf-8"><p>学年学期：$term '
@@ -11425,17 +15489,23 @@ void main() {
       _ => utf8.encode(body),
     });
 
+    String? confirmedRound;
     Future<({int code, String out, String err})> submit({
       bool force = true,
       bool preview = false,
       String classCode = 'DEMO101-001',
+      bool human = false,
     }) =>
         HttpOverrides.runZoned(
           () => run([
             'course-selection', preview ? 'submit-preview' : 'submit', '--internal-code', 'D101',
             '--course-code', 'DEMO101', '--course-name', '示例课程',
             '--class-code', classCode, '--term', term, '--buy-book', 'false',
+            if (!preview && confirmedRound != null) ...[
+              '--round-ref', confirmedRound,
+            ],
             if (force) '--force',
+            if (human) '--human',
           ], kernelOpener: ({dataDir, account}) async {
             final kernel = await AppKernel.open(dataDir: dataDir ?? tmp.path, account: account);
             final session = await kernel.imsSession(account: '2202500001');
@@ -11451,18 +15521,54 @@ void main() {
     final preview = await submit(preview: true, force: false);
     expect(preview.code, 0, reason: preview.out);
     final data = jsonDecode(preview.out)['data'];
+    expect(data['round'], '示例选课轮次');
+    expect(data['roundRef'], isA<String>().having(
+      (ref) => ref.isNotEmpty, 'nonempty', true,
+    ));
     expect(data['course']['name'], '示例课程');
     expect(data['section']['classCode'], 'DEMO101-001');
     expect(data['term'], term);
     expect(data['options']['buyBook'], isFalse);
     expect(data['writeAttempted'], isFalse);
+    expect(data['confirmation'], {
+      'title': '确认选课',
+      'courseLabel': '示例课程（DEMO101）',
+      'details': [
+        '教学班：DEMO101-001',
+        '任课教师：教师甲',
+        '上课时间地点：周一第1节 示例教室',
+        '购买教材：否',
+      ],
+      'notices': [],
+      'acknowledgement': '我已核对：要选的是《示例课程》· 教学班 DEMO101-001',
+    });
     expect(preview.out, isNot(contains('synthetic-round')));
     expect(preview.out, isNot(contains(serial)));
+    final humanPreview = await submit(preview: true, force: false, human: true);
+    expect(humanPreview.code, 0, reason: humanPreview.out);
+    for (final line in [
+      '示例课程（DEMO101）', '教学班：DEMO101-001', '任课教师：教师甲',
+      '上课时间地点：周一第1节 示例教室', '购买教材：否', '学期：$term',
+      '选课轮次：示例选课轮次', '确认轮次引用：${data['roundRef']}', '未执行教务预检，未提交。',
+    ]) {
+      expect(humanPreview.out, contains(line));
+    }
+    expect(humanPreview.out, isNot(contains('synthetic-round')));
+    expect(humanPreview.out, isNot(contains(serial)));
     expect((await submit(preview: true, force: false, classCode: 'DEMO101-002')).code,
         CliErrorCode.unavailable.exitCode);
     expect((await submit(preview: true)).code, CliErrorCode.usage.exitCode);
     expect(preflights, 0);
     expect(writes, 0);
+
+    expect((await submit()).code, CliErrorCode.usage.exitCode);
+    confirmedRound = data['roundRef'] as String;
+    round = 'synthetic-new-round';
+    final changed = await submit();
+    expect(changed.code, CliErrorCode.unavailable.exitCode, reason: changed.out);
+    expect(preflights, 0, reason: '换轮次后不能进入选课预检');
+    expect(writes, 0);
+    round = 'synthetic-round';
 
     expect((await submit()).code, CliErrorCode.unavailable.exitCode);
     expect(preflights, 1);
@@ -11481,6 +15587,14 @@ void main() {
     final wrong = await submit();
     expect(wrong.code, CliErrorCode.outcomeUnknown.exitCode, reason: wrong.out);
     expect(writes, 2);
+
+    selectedClass = '';
+    echoClass = 'DEMO101-001';
+    reportBrokenAfterWrite = true;
+    final unknown = await submit();
+    expect(unknown.code, CliErrorCode.outcomeUnknown.exitCode);
+    expect(jsonDecode(unknown.out)['error']['message'], contains('无法核对结果'));
+    expect(writes, 3, reason: '对账读取失败后不得重复提交');
   });
 
   test(
@@ -11512,6 +15626,7 @@ void main() {
       expect(data['totalCredits'], 2.5);
       expect(data['totalCount'], 1);
       expect(data['categoryCredits'], {'已选': 2.5});
+      expect(data.containsKey('dropWindow'), isFalse);
       final course = (data['courses'] as List).single as Map;
       expect(course['courseCode'], 'EX001');
       expect(course['name'], '示例课程');
@@ -11523,6 +15638,143 @@ void main() {
       expect(adapter.requests, 1);
     },
   );
+
+  test(
+    'course-selection result optionally reports the plan drop menu without writing',
+    () async {
+      const account = '2202500001';
+      await seedAccount(cardNumber: account);
+      final kernel = AppKernel.instance;
+      final store = ImsAuthLocalDataSource(await kernel.box(imsAuthBoxName));
+      await store.write(account, 'synthetic-course-selection-session');
+      var response = 'open';
+      final adapter = _SspTestAdapter((request) {
+        expect(request.method, 'GET');
+        switch (request.uri.path) {
+          case '/student/wsxk.zxjg.jsp':
+          case '/student/wsxk.zxjg_all.jsp':
+            return '''<meta charset="utf-8">
+<p>学年学期：2026-2027学年第一学期 选课总门数：2</p>
+<table id="reportArea">
+<tr><td>[EX001]示例课程甲</td><td>2.5</td><td>选中</td><td>EX001-01</td></tr>
+<tr><td>[EX002]示例课程乙</td><td>1.5</td><td>选中</td><td>无退选码</td></tr>
+</table>''';
+          case '/jw/common/getWsxkTimeRange.action':
+            expect(request.uri.queryParameters['xktype'], '2');
+            if (response == 'network_error') {
+              throw const SocketException('synthetic private diagnostic');
+            }
+            if (response == 'unrecognized') {
+              return '{"status":"500","message":"synthetic private diagnostic"}';
+            }
+            if (response == 'outside') {
+              return '{"status":"500","message":"不在选课时间内。"}';
+            }
+            return jsonEncode({
+              'status': '200',
+              'result': {
+                'xh': 'synthetic-private-student-id',
+                'lcid': 'synthetic-private-round-id',
+                'qssj': '2026-09-01 09:00',
+                'jssj': '2026-09-03 17:00',
+                'isValidTimerange': response == 'open' ? '1' : '0',
+              },
+            });
+          default:
+            fail('Unexpected course selection request: ${request.uri.path}');
+        }
+      });
+
+      Future<Map> read([String mode = 'result']) async {
+        final current = await AppKernel.open(dataDir: tmp.path, account: account);
+        (await current.imsDio(account: account)).httpClientAdapter = adapter;
+        final result = await run([
+          'course-selection', mode, '--with-drop-status', '--json',
+        ]);
+        expect(result.code, 0, reason: result.out);
+        expect(result.out, isNot(contains('synthetic-private')));
+        expect(result.out, isNot(contains('synthetic private diagnostic')));
+        return jsonDecode(result.out)['data'] as Map;
+      }
+
+      final open = await read();
+      expect(open['dropWindow']['state'], 'open');
+      expect(open['dropWindow']['notice'], isNull);
+      expect(open['dropWindow']['label'], '2026-09-01 09:00 → 2026-09-03 17:00');
+      expect(open['courses'].map((course) => course['showsDropMenu']), [true, false]);
+      final history = await read('all');
+      expect(history['dropWindow']['state'], 'open');
+      expect(adapter.requests, 4, reason: 'history reuses its existing plan session');
+
+      for (final scenario in ['closed', 'outside', 'unrecognized', 'network_error']) {
+        response = scenario;
+        final data = await read();
+        final closed = scenario == 'closed' || scenario == 'outside';
+        expect(data['dropWindow']['state'], closed ? 'closed' : 'unknown');
+        expect(data['dropWindow']['notice'], closed
+            ? '当前不在选课时间，退选不可用'
+            : '未能确认当前选课时间，退选不可用');
+        expect(data['courses'].map((course) => course['showsDropMenu']), [false, false]);
+      }
+    },
+  );
+
+  test('GUI and CLI distinguish missing selection reports from zero courses', () async {
+    const account = '2202500001';
+    await seedAccount(cardNumber: account);
+    final store = ImsAuthLocalDataSource(await AppKernel.instance.box(imsAuthBoxName));
+    await store.write(account, 'synthetic-course-selection-session');
+    const term = '学年学期：2026-2027学年第一学期';
+    const message = '未能识别完整的教务选课结果，请稍后重试。';
+
+    for (final mode in ['result', 'all']) {
+      for (final (body, valid) in [
+        ('<p>synthetic private maintenance page</p>', false),
+        ('<p>$term 选课总门数：1</p><table id="reportArea"></table>', false),
+        ('<p>$term</p><table id="reportArea"></table>', false),
+        ('<p>$term 选课总门数：0</p><table id="reportArea"></table>', true),
+        ('<p>没有相关数据！</p>', true),
+      ]) {
+        final adapter = _SspTestAdapter((request) {
+          expect(request.method, 'GET');
+          if (request.uri.path == '/jw/common/getWsxkTimeRange.action') {
+            return '{"status":"200","result":{"xh":"201600000000"}}';
+          }
+          expect(request.uri.path, mode == 'all'
+              ? '/student/wsxk.zxjg_all.jsp' : '/student/wsxk.zxjg.jsp');
+          return '<meta charset="utf-8"><body>$body</body>';
+        });
+        final kernel = await AppKernel.open(dataDir: tmp.path, account: account);
+        (await kernel.imsDio(account: account)).httpClientAdapter = adapter;
+        final gui = ProviderContainer(
+          overrides: [currentAccountProvider.overrideWith((ref) => account)],
+        );
+        try {
+          final report = gui.read(mode == 'all'
+              ? allSelectionResultProvider.future : selectionResultProvider.future);
+          if (valid) {
+            expect((await report).courses, isEmpty);
+          } else {
+            await expectLater(report, throwsA(isA<Exception>().having(
+              (error) => error.toString(), 'message', message,
+            )));
+          }
+        } finally {
+          gui.dispose();
+        }
+        final result = await run(['course-selection', mode, '--json']);
+        expect(result.code, valid ? 0 : 4, reason: result.out);
+        expect(result.out, isNot(contains('synthetic private')));
+        final envelope = jsonDecode(result.out) as Map;
+        if (valid) {
+          expect(envelope['data']['courses'], isEmpty);
+        } else {
+          expect(envelope['error'], containsPair('code', 'network_failed'));
+          expect(envelope['error'], containsPair('message', message));
+        }
+      }
+    }
+  });
 
   test(
     'course-selection reads cancelled courses without raw report cells',
@@ -11554,19 +15806,62 @@ void main() {
     },
   );
 
+  test('course-selection cancelled distinguishes empty from an invalid report', () async {
+    const testAccount = '2202500001';
+    await seedAccount(cardNumber: testAccount);
+    var html = '';
+    final adapter = _SspTestAdapter((request) {
+      expect(request.uri.path, '/student/wsxk.qxbxkc.jsp');
+      return '<meta charset="utf-8">$html';
+    });
+    Future<({int code, String out, String err})> readCancelled() => run(
+      ['course-selection', 'cancelled'],
+      kernelOpener: ({dataDir, account}) async {
+        final kernel = await opener()(dataDir: dataDir, account: account);
+        final session = await kernel.imsSession(account: testAccount);
+        await session.adopt('synthetic-ims');
+        session.dio.httpClientAdapter = adapter;
+        return kernel;
+      },
+    );
+
+    html = '<h1>被取消课程</h1><table><tr><td id="theRptArea">'
+        '没有相关数据！</td></tr></table>';
+    final empty = await readCancelled();
+    expect(empty.code, 0, reason: empty.out);
+    expect(jsonDecode(empty.out)['data'], {
+      'count': 0,
+      'courses': [],
+      'emptyMessage': '没有被取消的选课',
+    });
+
+    for (final invalid in [
+      '<p>private-maintenance：暂时没有相关数据，请稍后再试</p>',
+      '<table><tr><td id="theRptArea">private-incomplete</td></tr></table>',
+      '<table><tr><td>private-wrong-column</td><td>[DEMO101]示例课程</td></tr></table>',
+    ]) {
+      html = invalid;
+      final result = await readCancelled();
+      expect(result.code, CliErrorCode.network.exitCode, reason: result.out);
+      expect(jsonDecode(result.out)['error']['code'], 'network_failed');
+      expect(result.out, isNot(contains('private-')));
+    }
+  });
+
   test(
     'course-selection exposes safe read-only session and filter metadata',
     () async {
       const account = '2202500001';
       const privateStudentId = 'synthetic-private-student-id';
       await seedAccount(cardNumber: account);
+      var crossGradeMessage = '不在选课时间内。';
       final adapter = _SspTestAdapter((request) {
         switch (request.uri.path) {
           case '/jw/common/getWsxkTimeRange.action':
             if (request.uri.queryParameters['xktype'] == '88') {
               return jsonEncode({
                 'status': '500',
-                'message': 'private-upstream-diagnostic',
+                'message': crossGradeMessage,
               });
             }
             return jsonEncode({
@@ -11638,6 +15933,7 @@ void main() {
       expect(sessionResult.code, 0, reason: sessionResult.out);
       final sessionEnvelope = jsonDecode(sessionResult.out) as Map;
       expect(sessionEnvelope['data']['round'], '示例第一轮');
+      expect(sessionEnvelope['data'], isNot(contains('availabilityNotice')));
       expect(sessionEnvelope['data']['window']['label'],
           '2026-09-01 09:00 → 2026-09-03 17:00');
       expect(sessionEnvelope['data']['window']['dailyLabel'], '09:00 → 17:00');
@@ -11659,7 +15955,21 @@ void main() {
       expect(jsonDecode(unavailable.out)['data']['ok'], false);
       expect(jsonDecode(unavailable.out)['data']['unavailableReason'],
           'session_not_available');
-      expect(unavailable.out, isNot(contains('private-upstream-diagnostic')));
+      expect(jsonDecode(unavailable.out)['data']['availabilityNotice'], {
+        'code': 'outside_selection_time',
+        'message': '不在选课时间内',
+      });
+
+      crossGradeMessage = '不在选课时间内：private-upstream-diagnostic';
+      final unknown = await runWithAdapter([
+        'course-selection', 'session', '--channel', 'cross-grade',
+      ]);
+      expect(unknown.code, 0, reason: unknown.out);
+      expect(jsonDecode(unknown.out)['data']['availabilityNotice'], {
+        'code': 'session_not_available',
+        'message': '未取得有效的选课轮次信息。',
+      });
+      expect(unknown.out, isNot(contains('private-upstream-diagnostic')));
 
       final quotaResult = await runWithAdapter(['course-selection', 'quota']);
       expect(quotaResult.code, 0, reason: quotaResult.out);
@@ -11719,6 +16029,9 @@ void main() {
       );
       await sessionStore.write(account, 'synthetic-course-selection-session');
       final requests = <RequestOptions>[];
+      var windowOpen = true;
+      var emptyCourses = false;
+      var hasCrossTermMajors = false;
       final adapter = _SspTestAdapter((request) {
         requests.add(request);
         if (request.uri.path == '/jw/common/getWsxkTimeRange.action') {
@@ -11733,7 +16046,7 @@ void main() {
               'lcid': 'private-selection-round',
               'qssj': '2026-09-01 09:00',
               'jssj': '2026-09-03 17:00',
-              'isValidTimerange': '1',
+              'isValidTimerange': windowOpen ? '1' : '0',
               'isValidRxksj': '1',
               'nj': '2025',
               'zydm': 'DEMO',
@@ -11745,7 +16058,10 @@ void main() {
         }
         if (request.uri.path == '/taglib/DroplistControl.jsp') {
           if (request.uri.queryParameters['kcfw'] == 'zxknj') {
-            return '<root></root>';
+            return hasCrossTermMajors
+                ? '<root><item><key>2025|DEMO</key><value>2025|示例专业</value></item>'
+                    '<item><key>2024|DEMO</key><value>2024|示例专业</value></item></root>'
+                : '<root></root>';
           }
           return '<root><item><key>2025|DEMO</key><value>2025|示例专业</value></item></root>';
         }
@@ -11757,12 +16073,26 @@ void main() {
           }
           expect(request.uri.queryParameters['tableId'], anyOf('2568', '6142'));
           if (request.uri.queryParameters['tableId'] == '2568') {
+            final form = Uri.splitQueryString(request.data.toString());
+            if (form['kcfw'] == 'zxknj') {
+              expect(hasCrossTermMajors, isTrue);
+              expect(form['kcmc'], '1004001943');
+              expect(form['njzy'], anyOf('2025|DEMO', '2024|DEMO'));
+              return '<html>没有检索到记录！</html>';
+            }
             expect(request.data.toString(), contains('kcfw=zxbnj'));
-            expect(request.data.toString(), contains('xwxmkc=on'));
             expect(request.data.toString(), contains('njzy=2025%7CDEMO'));
+            if (emptyCourses) return '<html>没有检索到记录！</html>';
+            expect(request.data.toString(), contains('xwxmkc=on'));
             return File(
               'test/fixtures/course_selection_optional.html',
-            ).readAsStringSync();
+            ).readAsStringSync().replaceFirst(
+              "id='tr0_xk_status' name='xk_status'  align='center' ></td>",
+              "id='tr0_xk_status' name='xk_status'  align='center' >已选</td>",
+            ).replaceFirst(
+              "id='tr1_xk_status' name='xk_status'  align='center' ></td>",
+              "id='tr1_xk_status' name='xk_status'  align='center' >未选中</td>",
+            );
           }
           expect(request.uri.queryParameters['kcdm'], '000160');
           expect(
@@ -11806,7 +16136,18 @@ void main() {
       expect(optionalData['scope'], 'zxbnj');
       expect(optionalData['njzy'], '2025|DEMO');
       expect(optionalData['onlyWithVacancy'], isTrue);
+      expect(optionalData, containsPair('windowOpen', true));
+      expect(optionalData, containsPair('emptyState', null));
       expect(optionalData['count'], greaterThan(0));
+      final optionalCourses = optionalData['courses'] as List<dynamic>;
+      for (final (code, status, alreadySelected) in [
+        ('000160', '已选', true),
+        ('000591', '未选中', false),
+      ]) {
+        final row = optionalCourses.singleWhere((row) => row['internalCode'] == code);
+        expect(row, containsPair('status', status));
+        expect(row, containsPair('alreadySelected', alreadySelected));
+      }
       expect(
         optionalData['courses'],
         everyElement(containsPair('categoryKey', '2302_04')),
@@ -11818,6 +16159,63 @@ void main() {
       expect(optional.out, isNot(contains(privateStudentId)));
       expect(optional.out, isNot(contains('private-selection-round')));
       expect(optional.out, isNot(contains('cells')));
+
+      final filteredOut = await runWithAdapter([
+        'course-selection', 'optional', '--category-key', '2302_04',
+        '--attribute', '理论课/体育课',
+      ]);
+      expect(filteredOut.code, 0, reason: filteredOut.out);
+      final filteredData = jsonDecode(filteredOut.out)['data'];
+      expect(filteredData['returnedCount'], greaterThan(0));
+      expect(filteredData['courses'], isEmpty);
+      expect(filteredData['emptyState'], {
+        'reason': 'filtered_out', 'suggestedAction': 'clear_category_attribute',
+      });
+
+      final strict = await runWithAdapter([
+        'course-selection', 'optional', '--category-key', '2302_04',
+        '--attribute', '旧查询的课程属性',
+      ]);
+      expect(jsonDecode(strict.out)['error']['code'], 'usage');
+      final reconciled = await runWithAdapter([
+        'course-selection', '--reconcile-filters', 'optional',
+        '--category-key', '2302_04', '--attribute', '旧查询的课程属性',
+      ]);
+      expect(reconciled.code, 0, reason: reconciled.out);
+      final reconciledData = jsonDecode(reconciled.out)['data'];
+      expect(reconciledData['appliedFilters'], {
+        'categoryKey': '2302_04', 'attribute': null,
+      });
+      expect(reconciledData['courses'], isNotEmpty);
+      expect(reconciledData['courses'], everyElement(containsPair('categoryKey', '2302_04')));
+
+      emptyCourses = true;
+      for (final (open, vacancy, reason, action) in [
+        (true, true, 'no_matches', 'include_full_courses'),
+        (true, false, 'no_matches', null),
+        (false, true, 'window_closed', null),
+      ]) {
+        windowOpen = open;
+        final empty = await runWithAdapter([
+          'course-selection', 'optional', '--vacancy', vacancy.toString(),
+        ]);
+        expect(empty.code, 0, reason: empty.out);
+        final data = jsonDecode(empty.out)['data'];
+        expect(data['windowOpen'], open);
+        expect(data['returnedCount'], 0);
+        expect(data['emptyState'], {'reason': reason, 'suggestedAction': action});
+        expect(requests.last.data.toString().contains('xwxmkc=on'), vacancy);
+      }
+      final emptyWithOldFilters = await runWithAdapter([
+        'course-selection', 'optional', '--reconcile-filters',
+        '--category-key', '2302_04', '--attribute', '理论课',
+      ]);
+      expect(emptyWithOldFilters.code, 0, reason: emptyWithOldFilters.out);
+      final emptyData = jsonDecode(emptyWithOldFilters.out)['data'];
+      expect(emptyData['appliedFilters'], {'categoryKey': null, 'attribute': null});
+      expect(emptyData['emptyState'], {'reason': 'window_closed', 'suggestedAction': null});
+      emptyCourses = false;
+      windowOpen = true;
 
       final annotated = await runWithAdapter([
         'course-selection', 'optional', '--with-credit-targets',
@@ -11886,9 +16284,12 @@ void main() {
       expect(courses.firstWhere((row) => row['courseCode'] == '1004001943')['creditTarget'], {
         'kind': 'compulsory', 'recognized': true, 'itemTitle': '必修课',
         'itemLabel': '必修课', 'itemSatisfied': false, 'itemRemaining': 4,
+        'displayText': '顶「必修课」· 该项还差 4 学分',
       });
       final unknown = courses.firstWhere((row) => row['creditTarget']['kind'] == 'unknown');
       expect(unknown['creditTarget']['recognized'], isFalse);
+      expect(unknown['creditTarget']['displayText'],
+        '认不出（既不在本专业培养方案、也不在通识课程库）');
       expect(unknown['creditTarget'], isNot(contains('itemRemaining')));
 
       final requestsBeforeCreditGap = requests.length;
@@ -11916,6 +16317,7 @@ void main() {
       final offlineOptional = await run(['course-selection', 'optional', '--cached']);
       expect(jsonDecode(offlineOptional.out)['error']['code'], 'cache_miss');
 
+      final beforeMissingMajor = requests.length;
       final missingCrossTermMajor = await runWithAdapter([
         'course-selection',
         'optional',
@@ -11924,6 +16326,9 @@ void main() {
       ]);
       expect(missingCrossTermMajor.code, 2, reason: missingCrossTermMajor.out);
       expect(jsonDecode(missingCrossTermMajor.out)['error']['code'], 'usage');
+      expect(requests.skip(beforeMissingMajor).where(
+        (request) => request.uri.queryParameters['tableId'] == '2568',
+      ), isEmpty);
 
       final sections = await runWithAdapter([
         'course-selection',
@@ -11936,17 +16341,55 @@ void main() {
       expect(sections.code, 0, reason: '${sections.out} ${sections.err}');
       final sectionData =
           jsonDecode(sections.out)['data'] as Map<String, dynamic>;
+      expect(sectionData['scope'], 'zxbnj');
       expect(sectionData['count'], greaterThan(0));
+      expect(sectionData['term'], '2026-2027学年第一学期');
+      expect(sectionData['round'], '示例第一轮');
+      expect(sectionData['windowOpen'], isTrue);
+      expect(sectionData['formDefaults'], {
+        'buyBook': null,
+        'retake': false,
+        'recommendSelection': false,
+        'allowTimeConflict': false,
+      });
       expect(sectionData['sections'].first, contains('classCode'));
       expect(sections.out, isNot(contains(privateStudentId)));
+      expect(sections.out, isNot(contains('private-selection-round')));
+      expect(sectionData, isNot(contains('roundRef')));
       expect(sections.out, isNot(contains('cells')));
+
+      windowOpen = false;
+      final crossTermSections = await runWithAdapter([
+        'course-selection', 'sections', '--internal-code', '000160',
+        '--scope', 'zxknj',
+      ]);
+      windowOpen = true;
+      expect(crossTermSections.code, 0, reason: crossTermSections.out);
+      final crossTermSectionData = jsonDecode(crossTermSections.out)['data'];
+      expect(crossTermSectionData['scope'], 'zxknj');
+      expect(crossTermSectionData['windowOpen'], isFalse);
+      expect(crossTermSectionData['count'], greaterThan(0));
+      expect(requests.last.uri.queryParameters['tableId'], '6142');
+      expect(requests.last.uri.queryParameters['kcfw'], 'zxknj');
+      expect(requests.last.data.toString(), contains('electiveCourseForm.kcfw=zxknj'));
       expect(
         requests.where(
           (request) => request.uri.path == '/taglib/DataTable.jsp' &&
               request.uri.queryParameters['tableId'] != '6033',
         ),
-        hasLength(4),
+        hasLength(12),
       );
+      hasCrossTermMajors = true;
+      for (final selected in <String?>[null, '2024|DEMO']) {
+        final result = await runWithAdapter([
+          'course-selection', 'optional', '--scope', 'zxknj', '--keyword', '1004001943',
+          if (selected != null) ...['--njzy', selected],
+        ]);
+        final expected = selected ?? '2025|DEMO';
+        expect(result.code, 0, reason: result.out + result.err);
+        expect(jsonDecode(result.out)['data']['njzy'], expected);
+        expect(Uri.splitQueryString(requests.last.data.toString())['njzy'], expected);
+      }
     },
   );
 
@@ -11957,6 +16400,7 @@ void main() {
     var status = '200';
     var hasStudentId = true;
     var empty = false;
+    String? invalidHtml;
     final tables = <String>[];
     final adapter = _SspTestAdapter((request) {
       if (request.uri.path == '/jw/common/getWsxkTimeRange.action') {
@@ -11986,8 +16430,8 @@ void main() {
         expect(body['xktype'], '88');
         expect(body['xh'], studentId);
       }
-      if (empty)
-        return "<script>parent.showTotalRecord('5327042','0')</script>";
+      if (invalidHtml != null) return invalidHtml!;
+      if (empty) return "<script>parent.showTotalRecord('$table','0')</script>";
       return '''
         <script>parent.showTotalRecord('$table','5')</script>
         <table><tr id="tr1">
@@ -12060,11 +16504,17 @@ void main() {
       'cross-grade',
     ]);
     expect(expansion.code, 0, reason: expansion.out);
+    const application = {
+      'channel': 'academic_portal',
+      'message': '这里列出可申请扩容的教学班；结果栏显示教务的审核状态与意见。'
+          '提交申请请在教务系统「申请扩容」页操作。',
+    };
     expect(jsonDecode(expansion.out)['data'], {
       'channel': 'cross-grade',
       'term': '示例学期',
       'total': 5,
       'count': 1,
+      'application': application,
       'rows': [
         {
           ...common,
@@ -12089,6 +16539,7 @@ void main() {
       'total': 0,
       'count': 0,
       'rows': [],
+      'emptyMessage': '没有检索到课程',
     });
     status = '400';
     final invalid = await runWithAdapter(['course-selection', 'timetable']);
@@ -12111,6 +16562,41 @@ void main() {
     expect(offline.code, CliErrorCode.cacheMiss.exitCode, reason: offline.out);
     expect(adapter.requests, beforeOffline);
     expect(tables, ['5327042', '5929098', '5327042']);
+
+    hasStudentId = true;
+    final emptyExpansion = await runWithAdapter([
+      'course-selection', 'expansion', '--channel', 'cross-grade',
+    ]);
+    expect(emptyExpansion.code, 0, reason: emptyExpansion.out);
+    expect(jsonDecode(emptyExpansion.out)['data'], {
+      'channel': 'cross-grade',
+      'term': '示例学期',
+      'total': 0,
+      'count': 0,
+      'rows': [],
+      'emptyMessage': '没有可申请扩容的教学班',
+      'application': application,
+    });
+
+    for (final (mode, html) in [
+      ('timetable', '<p>private-maintenance</p>'),
+      ('expansion', "<script>parent.showTotalRecord('5327042','0')</script>"),
+      ('timetable', "<script>parent.showTotalRecord('5327042','5')</script>"),
+      ('expansion', "<p>parent.showTotalRecord('5929098','0')</p>"),
+      ('expansion', "<script>parent.showTotalRecord('5929098','1')</script>"
+        '<table><tr id="tr0"><td name="hfyj">private-incomplete</td></tr></table>'),
+      ('timetable', "<script>parent.showTotalRecord('5327042','0')</script>"
+        '<table><tr id="tr0"><td name="kc">[DEMO101]示例课程</td></tr></table>'),
+    ]) {
+      invalidHtml = html;
+      final result = await runWithAdapter([
+        'course-selection', mode,
+        if (mode == 'expansion') ...['--channel', 'cross-grade'],
+      ]);
+      expect(result.code, CliErrorCode.network.exitCode, reason: result.out);
+      expect(jsonDecode(result.out)['error']['code'], 'network_failed');
+      expect(result.out, isNot(contains('private-')));
+    }
   });
 
   test(
@@ -12175,7 +16661,7 @@ void main() {
     final scenario = hasSessionId
         ? 'prefers the session ID'
         : 'rejects migrated data for another account';
-    test('course-selection all $scenario', () async {
+    test('GUI and CLI selection history $scenario', () async {
       const account = '2202500001';
       const otherAccount = '2202500002';
       const sessionId = '201600000000';
@@ -12207,15 +16693,34 @@ void main() {
       });
       (await kernel.imsDio(account: account)).httpClientAdapter = adapter;
 
+      final gui = ProviderContainer(
+        overrides: [currentAccountProvider.overrideWith((ref) => account)],
+      );
+      addTearDown(gui.dispose);
+      final history = gui.read(allSelectionResultProvider.future);
+      const missingIdMessage = '未找到本账号的教务学号，请先同步学籍信息。';
+      if (hasSessionId) {
+        expect((await history).courses, isEmpty);
+      } else {
+        await expectLater(history, throwsA(isA<Exception>().having(
+          (error) => error.toString(), 'message', missingIdMessage,
+        )));
+      }
+      expect(adapter.requests, hasSessionId ? 2 : 1);
+
       final result = await run(['course-selection', 'all']);
       expect(result.code, hasSessionId ? 0 : 6, reason: result.out);
       final envelope = jsonDecode(result.out) as Map;
       if (hasSessionId) {
         expect(envelope['data']['courses'], isEmpty);
       } else {
-        expect(envelope['error']['code'], 'unavailable');
+        expect(envelope['error'], containsPair('code', 'unavailable'));
+        expect(envelope['error'], containsPair('message', missingIdMessage));
+        expect(envelope['error'], containsPair(
+          'hint', '对同一账号运行 sjxufe student --refresh。',
+        ));
       }
-      expect(adapter.requests, hasSessionId ? 2 : 1);
+      expect(adapter.requests, hasSessionId ? 4 : 2);
     });
   }
 
@@ -12551,6 +17056,20 @@ void main() {
       expect(fromGuiData['estimates'].single['raw'], 24);
       expect(fromGuiData['estimates'].single['score'], 90);
 
+      final preview = await run([
+        'tice', 'estimate', 'preview', '--year', '2026', '--kind', 'bmi',
+        '--score', '120', '--account', firstAccount, '--cached',
+      ]);
+      expect(preview.code, 0, reason: preview.out + preview.err);
+      final previewData = jsonDecode(preview.out)['data'];
+      expect(previewData['previewOnly'], isTrue);
+      expect(previewData['score'], 100);
+      expect(previewData['raw'], closeTo(20.95, 0.001));
+      final afterPreview = await run([
+        'tice', 'estimate', 'list', '--year', '2026', '--account', firstAccount, '--cached',
+      ]);
+      expect(jsonDecode(afterPreview.out)['data']['estimates'], fromGuiData['estimates']);
+
       final putRaw = await run([
         'tice',
         'estimate',
@@ -12856,6 +17375,42 @@ void main() {
     expect(sensitive.out + sensitive.err, isNot(contains('110101200001010010')));
   });
 
+  test('student distinguishes the three GUI identifiers and shows basic profile rows in human output', () async {
+    const account = '2202500001';
+    const serialNo = '201600000000';
+    const registeredStudentId = '2500001';
+    await seedAccount();
+    for (final studentId in [registeredStudentId, '']) {
+      final kernel = await opener()();
+      final local = StudentInfoLocalDataSource(
+        await kernel.accountBox('studentInfo', account: account),
+      );
+      await local.saveStudentInfo(const StudentInfoXmlParser().parse(
+        '<data><yhxh>$account</yhxh><xm>同学甲</xm><xh>$serialNo</xh>'
+        '<bz>$studentId</bz><xb>女</xb><ssxx>示例宿舍信息</ssxx></data>',
+      ));
+      final result = await run(['student', '--cached']);
+      expect(result.code, 0, reason: result.out + result.err);
+      final data = jsonDecode(result.out)['data'];
+      expect(data['cardNumber'], account);
+      expect(data['serialNo'], serialNo);
+      expect(data['registeredStudentId'], studentId.isEmpty ? null : studentId);
+      expect(data['studentId'], studentId.isEmpty ? serialNo : studentId);
+
+      final human = await run(['student', '--cached', '--human']);
+      expect(human.code, 0, reason: human.out + human.err);
+      expect(human.out, contains('一卡通号：$account'));
+      expect(human.out, contains('序号：$serialNo'));
+      expect(human.out, contains('性别：女'));
+      expect(human.out, contains('宿舍信息：示例宿舍信息'));
+      if (studentId.isEmpty) {
+        expect(human.out, isNot(contains('学号：')));
+      } else {
+        expect(human.out, contains('学号：$studentId'));
+      }
+    }
+  });
+
   test('student --full exposes additional GUI-visible non-sensitive fields', () async {
     const account = '2202500001';
     await seedAccount();
@@ -12890,6 +17445,21 @@ void main() {
     expect(result.out, isNot(contains('同学乙')));
     expect(result.out, isNot(contains('100000')));
     expect(result.out, isNot(contains('600')));
+
+    final human = await run(['student', '--full', '--cached', '--human']);
+    expect(human.code, 0, reason: human.out + human.err);
+    expect(human.out, contains('拼音：Tongxue Jia'));
+    expect(human.out, contains('录取专业：示例录取专业'));
+    expect(human.out, isNot(contains('110101200001010010')));
+    expect(human.out, isNot(contains('同学乙')));
+
+    final confirmed = await run([
+      'student', '--cached', '--human', '--show-sensitive', '--force',
+    ]);
+    expect(confirmed.code, 0, reason: confirmed.out + confirmed.err);
+    expect(confirmed.out, contains('身份证号：110101200001010010'));
+    expect(confirmed.out, contains('家庭联系人：同学乙'));
+    expect(confirmed.out, isNot(contains('Tongxue Jia')));
   });
 
   test('student merges data-center fields without overwriting school data', () async {
@@ -12957,11 +17527,14 @@ void main() {
     expect(fields['所属专业'], {
       'value': '教务示例专业', 'local': '教务示例专业',
       'remote': '学工示例专业', 'source': '学工系统', 'state': 'conflict',
+      'valueSource': 'local',
     });
     expect(fields['姓名']['remote'], '表单示例姓名');
     expect(fields['姓名']['source'], '学工系统');
     expect(fields['性别']['state'], 'same');
+    expect(fields['性别']['valueSource'], 'local');
     expect(fields['学生类型']['state'], 'fromCenter');
+    expect(fields['学生类型']['valueSource'], 'dataCenter');
     expect(fields['班主任']['value'], '同学乙');
     expect(merged['unavailableSources'], isEmpty);
     expect(fields.containsKey('学制'), isFalse);
@@ -12992,6 +17565,8 @@ void main() {
     ], kernelOpener: openWithProfile);
     expect(human.code, 0);
     expect(human.out, contains('所属专业：教务示例专业（冲突：学工系统为 学工示例专业）'));
+    expect(human.out, contains('学生类型：示例类型（学工系统）'));
+    expect(human.out.split('\n').where((line) => line.startsWith('性别：')), ['性别：男']);
     expect(human.out, isNot(contains('示例录取成绩')));
     expect(human.out, isNot(contains('示例银行账号')));
     expect(human.out, isNot(contains('13800000001')));
@@ -13061,6 +17636,8 @@ void main() {
     expect(defaultResult.out, isNot(contains('同学乙')));
     expect(defaultResult.out, isNot(contains('示例年收入')));
     expect(defaultResult.out, isNot(contains('示例高考分')));
+    expect(jsonDecode(defaultResult.out)['data'], isNot(contains('documentPhotoStatus')));
+    expect(jsonDecode(defaultResult.out)['data'], isNot(contains('documentPhotos')));
 
     const extraSensitive = {
       'enrollNo': '示例入学号',
@@ -13073,6 +17650,7 @@ void main() {
     };
     final full = await run(['student', '--cached', '--full']);
     expect(full.code, 0, reason: full.out + full.err);
+    expect(jsonDecode(full.out)['data'], isNot(contains('documentPhotoStatus')));
     for (final entry in extraSensitive.entries) {
       expect(full.out, isNot(contains(entry.value)), reason: entry.key);
     }
@@ -13096,8 +17674,24 @@ void main() {
     for (final entry in extraSensitive.entries) {
       expect(data['sensitive'], containsPair(entry.key, entry.value));
     }
-    expect(confirmed.out, isNot(contains('示例证件照')));
-    expect(data['omittedFields'], contains(contains('照片')));
+    expect(data['documentPhotos'], {
+      'idPhotoPath': '示例证件照路径',
+      'idPhotoFront': '示例证件照正面',
+    });
+    expect(confirmed.out, contains('示例证件照路径'));
+    expect(confirmed.out, contains('示例证件照正面'));
+    expect(data['omittedFields'], isNot(contains(contains('证件照片'))));
+    expect(data['documentPhotoStatus'], {
+      'hasIdPhoto': true,
+      'hasIdPhotoFront': true,
+    });
+
+    final human = await run([
+      'student', '--cached', '--human', '--show-sensitive', '--force',
+    ]);
+    expect(human.code, 0, reason: human.out + human.err);
+    expect(human.out, contains('身份证照片：示例证件照路径'));
+    expect(human.out, contains('身份证正面：示例证件照正面'));
   });
 
   Future<_SspTestAdapter> seedSsp(
@@ -13312,6 +17906,31 @@ void main() {
     expect(jsonDecode(noApplicant.out)['error']['code'], 'usage');
     expect(paths, ['find_game.do', 'getCredit.do', 'find_student.do']);
 
+    final previewArgs = ['competition', 'apply-preview', '--values', draft.path];
+    paths.clear();
+    final forcedPreview = await run([...previewArgs, '--force']);
+    expect(jsonDecode(forcedPreview.out)['error']['code'], 'usage');
+    expect(paths, isEmpty);
+
+    await seedApplicant('2202500001');
+    final invalidPreview = await run(previewArgs);
+    expect(jsonDecode(invalidPreview.out)['error']['message'], '团队成员必须包含申请人本人。');
+    expect(paths, ['find_game.do', 'getCredit.do', 'find_student.do']);
+
+    paths.clear();
+    await setTeam([teammate, applicant]);
+    await seedApplicant('2202500001');
+    final preview = await run(previewArgs);
+    expect(preview.code, 0, reason: preview.out);
+    expect(jsonDecode(preview.out)['data'], {
+      'view': 'apply-preview', 'submitted': false,
+      'gameId': 7584, 'year': '2026', 'gameName': '示例比赛', 'type': 'team',
+      'award': '三等奖', 'awardLevel': '国赛', 'referenceScore': 5,
+      'memberStudentIds': [teammate, applicant], 'attachmentCount': 1,
+    });
+    expect(paths, ['find_game.do', 'getCredit.do', 'find_student.do',
+      'find_student.do', 'apply_list.html']);
+
     paths.clear();
     await setTeam([teammate, applicant]);
     await seedApplicant('2202500001');
@@ -13319,6 +17938,44 @@ void main() {
     expect(teamResult.code, 0, reason: teamResult.out);
     expect(jsonDecode(teamResult.out)['data'], containsPair('type', 'team'));
     expect(paths.where((path) => path == 'add.do'), hasLength(1));
+  });
+
+  test('competition delete-preview checks the exact personal target without deleting', () async {
+    const args = ['competition', 'delete-preview', '42', '--year', '2026', '--name', '示例比赛'];
+    var listedName = '示例比赛';
+    String response(RequestOptions request) {
+      expect(request.method, 'GET');
+      expect(request.uri.path.split('/').last, 'apply_list.html');
+      expect(request.uri.queryParameters['search_eq_parent.year'], '2026');
+      expect(request.uri.queryParameters['search_like_parent.gameName'], '示例比赛');
+      return competitionDeletePage(name: listedName);
+    }
+    final invalidAdapter = await seedSsp(response);
+    final invalid = await run([...args, '--force']);
+    expect(jsonDecode(invalid.out)['error']['code'], 'usage');
+    expect(invalidAdapter.requests, 0);
+
+    final previewAdapter = await seedSsp(response);
+    final preview = await run(args);
+    expect(preview.code, 0, reason: preview.out);
+    expect(jsonDecode(preview.out)['data'], {
+      'view': 'delete-preview',
+      'id': 42,
+      'year': '2026',
+      'gameName': '示例比赛',
+      'deleted': false,
+      'confirmation': {
+        'title': '删除这条申请？',
+        'text': '「示例比赛」的申请记录会被删除，删除后需要重新提交。',
+      },
+    });
+    expect(previewAdapter.requests, 1);
+
+    listedName = '示例比赛复赛';
+    final mismatchAdapter = await seedSsp(response);
+    final mismatch = await run(args);
+    expect(jsonDecode(mismatch.out)['error']['code'], 'unavailable');
+    expect(mismatchAdapter.requests, 1);
   });
 
   test('competition confirms deletion from the refreshed personal list', () async {
@@ -13445,6 +18102,164 @@ void main() {
     expect(data['score'], 5);
     expect(data['scored'], isFalse);
     expect(data['tiers'].map((item) => item['score']), [5, 8, 10, 15]);
+    expect(data['tiers'].map((item) => item['highlighted']), [true, false, false, false]);
+    expect(data['display'], {
+      'score': '5 分', 'status': '国赛 · 三等奖 · 未评定',
+      'submitted': '国赛 · 三等奖', 'granted': '待评定',
+      'personalScore': '0 分（待评定）',
+      'explanation': '分值取自官网「最终获得奖项」下拉（该赛别标准）；评定后以「个人得分」为准。',
+    });
+  });
+
+  test('competition opens the selected attachment from my application', () async {
+    final adapter = await seedSsp((request) {
+      final query = request.uri.queryParameters;
+      if (request.uri.path.endsWith('/apply_list.html')) {
+        expect(query['pageNumber'], '2');
+        return '''
+          <table id="listTable"><tr><th>比赛年份</th><th>审批状态</th></tr>
+          <tr><td>1</td><td>2026</td><td>2202500001</td><td>同学甲</td>
+          <td>示例比赛</td><td>个人</td><td>2026-09-01</td><td></td><td>通过</td>
+          <td><a onclick="showDetail(42)">查看</a></td></tr></table>''';
+      }
+      expect(request.uri.path, endsWith('/detail.html'));
+      expect(query['id'], '42');
+      expect(query['code'], 'look');
+      return '''<div onclick="openImg_lx('/upload/base/indexdownload/first.jpg')"></div>
+        <div onclick="openImg_lx('/upload/base/indexdownload/second.png')"></div>''';
+    });
+    final opened = <Uri>[];
+    final out = StringBuffer();
+    final code = await runCli(
+      ['competition', 'application-detail', '42', '--page', '2', '--open-attachment', '2'],
+      commands: [CompetitionCommand(openExternal: (uri) async => opened.add(uri))],
+      out: out, err: StringBuffer(), openKernel: opener(),
+    );
+
+    expect(code, 0, reason: out.toString());
+    expect(opened.map((uri) => uri.toString()), [
+      'http://ssp.jxufe.edu.cn/upload/base/indexdownload/second.png',
+    ]);
+    expect(jsonDecode(out.toString())['data'], {
+      'view': 'application-detail', 'id': 42, 'type': 'individual',
+      'attachmentIndex': 2, 'opened': true,
+    });
+    expect(adapter.requests, 2);
+  });
+
+  test('competition opens only verified publicity certificate links', () async {
+    const certificate = 'https://ssp.jxufe.edu.cn/upload/base/indexdownload/demo.jpg';
+    var href = certificate;
+    final paths = <String>[];
+    String response(RequestOptions request) {
+      paths.add(request.uri.path.split('/').last);
+      final query = request.uri.queryParameters;
+      if (request.uri.path.endsWith('/gs_list.html')) {
+        expect(query['pageNumber'], '2');
+        expect(query['search_like_applyStudent.name'], '同学甲');
+        return '''
+          <table id="listTable"><tr><th>申请人姓名</th><th>学院</th><th>班级</th></tr>
+          <tr><td>41</td><td>2202500001</td><td>同学甲</td><td>示例学院</td>
+          <td>示例班</td><td>示例比赛</td><td>团队</td><td>2026-11-01</td>
+          <td><a onclick="showDetail(41)">查看</a></td></tr></table>''';
+      }
+      expect(request.uri.path, endsWith('/xd_detail.html'));
+      expect(query['id'], '41');
+      expect(query['team'], '团队');
+      return '''<div onclick="openImg_lx('$href')"></div>''';
+    }
+    final opened = <Uri>[];
+    final command = CompetitionCommand(openExternal: (uri) async => opened.add(uri));
+    final out = StringBuffer();
+    Future<int> invoke({String id = '41', String index = '1', String? type}) async {
+      await seedSsp(response);
+      paths.clear();
+      out.clear();
+      return runCli([
+        'competition', 'publicity-detail', id, '--page', '2', '--name', '同学甲',
+        '--open-attachment', index, if (type != null) ...['--type', type],
+      ], commands: [command], out: out, err: StringBuffer(), openKernel: opener());
+    }
+
+    expect(await invoke(), 0, reason: out.toString());
+    expect(jsonDecode(out.toString())['data']['type'], 'team');
+    expect(out.toString(), isNot(contains(certificate)));
+    expect(opened, [Uri.parse(certificate)]);
+
+    expect(await invoke(id: '42'), CliErrorCode.unavailable.exitCode);
+    expect(paths, ['gs_list.html']);
+    expect(await invoke(type: 'individual'), CliErrorCode.unavailable.exitCode);
+    expect(paths, ['gs_list.html']);
+    expect(await invoke(index: '2'), CliErrorCode.usage.exitCode);
+    expect(paths, ['gs_list.html', 'xd_detail.html']);
+    expect(await invoke(index: certificate), CliErrorCode.usage.exitCode);
+    expect(paths, isEmpty, reason: '不接受调用方指定网址');
+
+    for (final untrusted in [
+      '//example.invalid/upload/base/indexdownload/demo.jpg',
+      'https://ssp.jxufe.edu.cn@example.invalid/upload/base/indexdownload/demo.jpg',
+      'https://ssp.jxufe.edu.cn:8443/upload/base/indexdownload/demo.jpg',
+      'https://ssp.jxufe.edu.cn/admin/demo.jpg',
+      '/upload/base/indexdownload/../indexdownload/demo.jpg',
+      '/upload/base/indexdownload/demo.jpg?next=https://example.invalid',
+    ]) {
+      href = untrusted;
+      expect(await invoke(), CliErrorCode.unavailable.exitCode, reason: untrusted);
+      expect(out.toString(), isNot(contains(untrusted)));
+    }
+    expect(opened, [Uri.parse(certificate)]);
+  });
+
+  test('competition applications optionally include the GUI row scores', () async {
+    final requested = <String>[];
+    String respond(RequestOptions request) {
+      final query = request.uri.queryParameters;
+      if (request.uri.path.endsWith('/apply_list.html')) {
+        expect(query['pageNumber'], '2');
+        return '''
+          <table id="listTable"><tr><th>比赛年份</th><th>审批状态</th></tr>
+          ${[for (final (id, type) in [(41, '个人'), (42, '团队'), (43, '个人'), (44, '个人')]) '''
+          <tr><td>1</td><td>2026</td><td>2202500001</td><td>同学甲</td>
+            <td>示例比赛</td><td>$type</td><td>2026-09-01</td><td></td><td>通过</td>
+            <td><a onclick="showDetail($id)">查看</a></td></tr>'''].join()}
+          </table>''';
+      }
+      expect(request.uri.path, endsWith('/xd_detail.html'));
+      final id = query['id'];
+      requested.add('$id:${query['team']}');
+      if (id == '43') {
+        throw DioException.connectionError(requestOptions: request, reason: 'offline');
+      }
+      if (id == '44') return '<form id="inputForm"></form>';
+      return '''
+        <form id="inputForm">
+          <div><label>学生提交的奖项</label><input value="【省赛】一等奖"></div>
+          <div><label>最终获得奖项</label><select>
+            <option ${id == '41' ? 'selected' : ''}>无</option><option>一等奖(3)分</option>
+            <option ${id == '42' ? 'selected' : ''}>二等奖(1.5)分</option>
+          </select></div>
+        </form>''';
+    }
+    const args = ['competition', 'applications', '--page', '2'];
+    await seedSsp(respond);
+    final plain = await run(args);
+    expect(plain.code, 0, reason: plain.out);
+    expect(jsonDecode(plain.out)['data']['items'].first, isNot(contains('award')));
+    expect(requested, isEmpty);
+
+    await seedSsp(respond);
+    final result = await run([...args, '--with-awards']);
+    expect(result.code, 0, reason: result.out);
+    final rows = jsonDecode(result.out)['data']['items'] as List;
+    expect(rows.map((r) => r['id']), [41, 42, 43, 44]);
+    expect(rows.map((r) => r['awardStatus']), ['ok', 'ok', 'unavailable', 'empty']);
+    expect(rows.map((r) => r['award']), [
+      {'score': 3, 'scored': false, 'label': '预计 3 分'},
+      {'score': 1.5, 'scored': true, 'label': '1.5 分'},
+      null,
+      null,
+    ]);
+    expect(requested, ['41:个人', '42:团队', '43:个人', '44:个人']);
   });
 
   test('competition lists awards available for a catalog game', () async {
@@ -13492,6 +18307,62 @@ void main() {
     });
   });
 
+  test('competition applicant resolves only the verified owner as a team member', () async {
+    const account = '2202500001';
+    const studentId = '201600000000';
+    var ambiguous = false;
+    String respond(RequestOptions request) {
+      expect(request.method, 'GET');
+      expect(request.uri.path, '/admin/tzz/dektSubjectGame/find_student.do');
+      expect(request.uri.queryParameters['search_like_studentId'], studentId);
+      return '''
+        <table id="listTable"><tr><th>姓名</th><th>成员排名</th></tr>
+        <tr><td><input name="ids" type="radio" value="48"></td>
+          <td>201600000001</td><td>同学乙</td><td>示例学院</td><td>示例班</td></tr>
+        <tr><td><input name="ids" type="radio" value="47"></td>
+          <td>$studentId</td><td>同学甲</td><td>示例学院</td><td>示例班</td></tr>
+        </table>
+        ${ambiguous ? '<a onclick="\$.pageSkip(2)">2</a>' : ''}''';
+    }
+    Future<_SspTestAdapter> seedOwner(String owner) async {
+      final adapter = await seedSsp(respond);
+      final local = StudentInfoLocalDataSource(
+        await AppKernel.instance.accountBox('studentInfo', account: account),
+      );
+      await local.saveStudentInfo(const StudentInfoXmlParser().parse(
+        '<data><yhxh>$owner</yhxh><xh>$studentId</xh></data>',
+      ));
+      return adapter;
+    }
+    const args = ['competition', 'applicant', '--account', account];
+
+    final rejectedAdapter = await seedOwner(account);
+    final rejected = await run([...args, '--student-id', studentId]);
+    expect(jsonDecode(rejected.out)['error']['code'], 'usage');
+    expect(rejectedAdapter.requests, 0);
+
+    final foreignAdapter = await seedOwner('2202500002');
+    final foreign = await run(args);
+    expect(jsonDecode(foreign.out)['error']['code'], 'unavailable');
+    expect(foreignAdapter.requests, 0);
+
+    final foundAdapter = await seedOwner(account);
+    final found = await run(args);
+    expect(found.code, 0, reason: found.out);
+    expect(jsonDecode(found.out)['data'], {
+      'view': 'applicant',
+      'member': {'memberId': 47, 'studentId': studentId, 'name': '同学甲',
+        'college': '示例学院', 'className': '示例班'},
+    });
+    expect(foundAdapter.requests, 1);
+
+    ambiguous = true;
+    final uncertainAdapter = await seedSsp(respond);
+    final uncertain = await run(args);
+    expect(jsonDecode(uncertain.out)['error']['code'], 'unavailable');
+    expect(uncertainAdapter.requests, 1);
+  });
+
   test('competition exposes filtered publicity and read-only detail', () async {
     final listAdapter = await seedSsp((request) {
       final query = request.uri.queryParameters;
@@ -13523,6 +18394,7 @@ void main() {
     expect(page['items'], isNotEmpty);
     expect((page['items'] as List).first['studentId'], '2202500003');
     expect((page['items'] as List).first['type'], 'team');
+    expect((page['items'] as List).first, isNot(contains('awardLevel')));
     expect(listAdapter.requests, 1);
 
     final detailAdapter = await seedSsp((request) {
@@ -13545,7 +18417,53 @@ void main() {
     expect(detailData['view'], 'publicity-detail');
     expect(detailData['type'], 'team');
     expect(detailData['fields'], isNotEmpty);
+    expect(detailData['awardLevel'], {
+      'level': '校赛', 'award': '参与未获奖', 'label': '校赛 · 参与未获奖',
+    });
     expect(detailAdapter.requests, 1);
+  });
+
+  test('competition publicity optionally reads each row award independently', () async {
+    final requested = <String>[];
+    final adapter = await seedSsp((request) {
+      if (request.uri.path.endsWith('/gs_list.html')) {
+        return '''
+          <table id="listTable"><tr><th>申请人姓名</th><th>学院</th><th>班级</th></tr>
+          ${[for (final (id, type) in [(41, '团队'), (42, '个人'), (43, '个人')]) '''
+          <tr><td>$id</td><td>2202500001</td><td>同学甲</td><td>示例学院</td>
+          <td>示例班</td><td>示例比赛</td><td>$type</td><td>2026-11-01</td>
+          <td><a onclick="showDetail($id)">查看</a></td></tr>'''].join()}
+          </table>''';
+      }
+      expect(request.uri.path, '/admin/tzz/dektSubjectGame/xd_detail.html');
+      final query = request.uri.queryParameters;
+      requested.add('${query['id']}:${query['team']}');
+      if (query['id'] == '42') {
+        throw DioException.connectionError(requestOptions: request, reason: 'offline');
+      }
+      final hasAward = query['id'] == '41';
+      return '''
+        <form id="inputForm">
+          <div><label>学生提交的奖项</label><input value="${hasAward ? '【省赛】一等奖' : ''}"></div>
+          <div><label>最终获得奖项</label><select>
+            <option selected>${hasAward ? '二等奖(1)分' : '无'}</option>
+          </select></div>
+          <div><label>个人得分</label><input value="3"></div>
+        </form>''';
+    });
+    final result = await run(['--with-awards', 'competition', 'publicity']);
+    expect(result.code, 0, reason: result.out);
+    final items = jsonDecode(result.out)['data']['items'] as List;
+    expect(items.map((row) => row['id']), [41, 42, 43]);
+    expect(items.map((row) => row['awardStatus']), ['ok', 'unavailable', 'empty']);
+    expect(items.map((row) => row['awardLevel']), [
+      {'level': '省赛', 'award': '二等奖', 'label': '省赛 · 二等奖'},
+      null,
+      null,
+    ]);
+    expect(result.out, isNot(contains('个人得分')));
+    expect(requested, unorderedEquals(['41:团队', '42:个人', '43:个人']));
+    expect(adapter.requests, 4);
   });
 
   test('overview reads the GUI volunteer snapshot without HTTP', () async {
@@ -13812,6 +18730,49 @@ void main() {
       },
     );
 
+    test('detach removes only the selected saved draft material without network', () async {
+      await seedAccount(cardNumber: other);
+      final store = await AppKernel.instance.leaveApplicationDraftStore();
+      final draft = LeaveSavedDraft(
+        type: LeaveApplicationType.classLeave,
+        leavesNanchang: true,
+        start: DateTime(2026, 11, 4),
+        end: DateTime(2026, 11, 5),
+        reason: '示例事由',
+        promised: true,
+        classHours: '1,2',
+        material: const LeaveMaterial(
+          fileName: '示例材料.png', filePath: 'synthetic-reference', sizeBytes: 42,
+        ),
+      );
+      await store.save(account, draft);
+      await store.save(other, draft);
+
+      const args = ['leave', 'draft', 'detach', '--account', account];
+      await HttpOverrides.runZoned(() async {
+        for (final extra in <List<String>>[[], ['--force', '--cached']]) {
+          final rejected = await run([...args, ...extra]);
+          expect(rejected.code, CliErrorCode.usage.exitCode, reason: rejected.out);
+        }
+        final before = await run(['leave', 'draft', 'show', '--account', account]);
+        final original = jsonDecode(before.out)['data'];
+        expect(original['attachment']['fileName'], '示例材料.png');
+
+        final removed = await run([...args, '--force']);
+        expect(removed.code, 0, reason: removed.out);
+        expect(jsonDecode(removed.out)['data'], {'removed': true});
+        expect(removed.out, isNot(contains('synthetic-reference')));
+        final after = await run(['leave', 'draft', 'show', '--account', account]);
+        expect(jsonDecode(after.out)['data'], {...original, 'attachment': null});
+        final unchanged = await run(['leave', 'draft', 'show', '--account', other]);
+        expect(jsonDecode(unchanged.out)['data'], original);
+
+        final again = await run([...args, '--force']);
+        expect(again.code, 0, reason: again.out);
+        expect(jsonDecode(again.out)['data'], {'removed': false});
+      }, createHttpClient: (_) => fail('本机材料移除不应创建 HTTP 客户端'));
+    });
+
     test('rejects invalid wire values and writes with --cached', () async {
       for (final invalid in <Map<String, Object?>>[
         {'start': '2026-02-31'},
@@ -14029,6 +18990,262 @@ void main() {
     });
   });
 
+  test('leave flowchart exposes the GUI approval graph without an account', () async {
+    final result = await run(['leave', 'flowchart', '--cached']);
+    expect(result.code, 0, reason: result.out);
+    expect(result.err, isEmpty);
+    final response = jsonDecode(result.out);
+    final data = response['data'] as Map;
+    expect(response['meta']['source'], 'bundled');
+    expect(data['title'], '请假流程图');
+    final nodes = {
+      for (final node in data['nodes'] as List) node['id']: node,
+    };
+    expect(nodes, hasLength(12));
+    expect(nodes['classTeacher']['label'], '班主任审核');
+    expect(nodes['studentAffairs']['label'], '学工部（处）审核');
+    expect(nodes['facultyRoute']['kind'], 'gateway');
+    final edges = {
+      for (final edge in data['edges'] as List)
+        (edge['from'], edge['to']): edge['label'],
+    };
+    expect(edges, hasLength(15));
+    expect(edges[('classTeacher', 'revise')], '退回修改');
+    expect(edges, containsPair(('revise', 'classTeacher'), null));
+    expect(edges[('facultyRoute', 'deputySecretary')], '条件分流');
+    expect(edges[('facultyRoute', 'partySecretary')], '条件分流');
+    expect(edges, containsPair(('studentAffairs', 'end'), null));
+    for (final (from, to) in edges.keys) {
+      expect(nodes, contains(from));
+      expect(nodes, contains(to));
+    }
+    final human = await run(['leave', 'flowchart', '--human']);
+    expect(human.code, 0, reason: human.out);
+    expect(human.out, contains('班主任审核 → 申请人修改（退回修改）'));
+    final invalid = await run(['leave', 'flowchart', 'unexpected', '--cached']);
+    expect(invalid.code, CliErrorCode.usage.exitCode);
+  });
+
+  test('leave list reads one requested page and checks response pagination', () async {
+    await seedAccount();
+    final page = <String, Object?>{
+      'pageNo': 2, 'pageSize': 10, 'totalCount': 11,
+      'result': [{
+        'instance_id': 'synthetic-page-two', 'status_flag': 100,
+        'def_description': '学生请假申请流程', 'sequence_name': '班主任审核',
+        'start_time': DateTime(2026, 11, 4, 8, 5, 42).millisecondsSinceEpoch,
+      }],
+    };
+    var requestedPage = 2;
+    final adapter = _LeaveProofAdapter(listResult: (request) {
+      expect(request.data, allOf(containsPair('pageNo', requestedPage), containsPair('pageSize', 10)));
+      return {'statusCode': 200, 'page': page};
+    });
+    Future<({int code, String out, String err})> invoke(List<String> args) => run(
+      ['leave', 'list', ...args],
+      kernelOpener: ({dataDir, account}) async {
+        final kernel = await opener()(dataDir: dataDir, account: account);
+        await writePlatformGuid(await openPlatformGuidBox(), 'synthetic-guid');
+        kernel.leaveDio.httpClientAdapter = adapter;
+        return kernel;
+      },
+    );
+    final bad = await invoke(['--page', '0']);
+    expect(bad.code, CliErrorCode.usage.exitCode);
+    expect(adapter.requests, isEmpty);
+    final result = await invoke(['--page', '2']);
+    expect(result.code, 0, reason: result.out + result.err);
+    final data = jsonDecode(result.out)['data'];
+    expect(data['items'].single['instanceId'], 'synthetic-page-two');
+    expect(data['items'].single['display'], {
+      'title': '学生请假申请流程',
+      'status': '已结束',
+      'subtitle': '2026-11-04 08:05 · 当前：班主任审核',
+    });
+    expect(data['pagination'], {
+      'page': 2, 'pageSize': 10, 'totalCount': 11, 'hasNext': false,
+    });
+    requestedPage = 3;
+    page['pageNo'] = 3;
+    page['result'] = <Object?>[];
+    final outOfRange = await invoke(['--page', '3']);
+    expect(jsonDecode(outOfRange.out)['error']['code'], 'network_failed');
+    requestedPage = 1;
+    page['pageNo'] = 1;
+    page['totalCount'] = 0;
+    final validEmpty = await invoke(['--page', '1']);
+    expect(validEmpty.code, 0, reason: validEmpty.out);
+    expect(jsonDecode(validEmpty.out)['data']['pagination'], {
+      'page': 1, 'pageSize': 10, 'totalCount': 0, 'hasNext': false,
+    });
+    requestedPage = 2;
+    page['totalCount'] = 11;
+    page['pageNo'] = 1;
+    final wrong = await invoke(['--page', '2']);
+    expect(jsonDecode(wrong.out)['error']['code'], 'network_failed');
+    page['pageNo'] = 2;
+    page.remove('result');
+    final missing = await invoke(['--page', '2']);
+    expect(jsonDecode(missing.out)['error']['code'], 'network_failed');
+  });
+
+  group('leave approval timeline', () {
+    Future<({int code, String out, String err})> query(
+      List<String> args,
+      _LeaveProofAdapter adapter,
+    ) => run(
+      ['leave', ...args],
+      kernelOpener: ({String? dataDir, String? account}) async {
+        final kernel = await opener()(dataDir: dataDir, account: account);
+        await writePlatformGuid(await openPlatformGuidBox(), 'synthetic-guid');
+        kernel.leaveDio.httpClientAdapter = adapter;
+        return kernel;
+      },
+    );
+
+    setUp(() async => seedAccount());
+
+    test('detail optionally includes the same next node as approvals', () async {
+      final adapter = _LeaveProofAdapter(approvalResult: {
+        'statusCode': 200,
+        'hiList': [
+          {'act_name': '班主任审核', 'sequence_name': ' 交学院分团委审核 ', 'oper_time': 1760003600000},
+          {'act_name': '学生申请请假', 'sequence_name': '交班主任审核', 'oper_time': 1760000000000},
+        ],
+      });
+
+      final basic = await query(['detail', 'synthetic-leave'], adapter);
+      expect(basic.code, 0, reason: basic.out);
+      expect(jsonDecode(basic.out)['data'], isNot(contains('approvals')));
+      expect(adapter.requests, isNot(contains(predicate<RequestOptions>(
+        (request) => request.path.endsWith('/getHiProcessCommentsFlow'),
+      ))));
+
+      final bundled = await query(['detail', '--with-approvals', 'synthetic-leave'], adapter);
+      expect(bundled.code, 0, reason: bundled.out);
+      final detail = jsonDecode(bundled.out)['data'];
+      expect(detail['detail']['instanceId'], 'synthetic-leave');
+      final approvals = detail['approvals'];
+      expect(approvals['status'], 'available');
+      expect(approvals['items'].map((item) => item['actName']), ['学生申请请假', '班主任审核']);
+      expect(approvals['trailingNode'], {
+        'kind': 'next', 'title': '下一步', 'operation': '交学院分团委审核',
+      });
+
+      final standalone = await query(['approvals', 'synthetic-leave'], adapter);
+      expect(standalone.code, 0, reason: standalone.out);
+      expect(jsonDecode(standalone.out)['data'], {'instanceId': 'synthetic-leave', ...approvals});
+    });
+
+    test('detail matches GUI fields but reveals personal fields only after dual confirmation', () async {
+      final adapter = _LeaveProofAdapter();
+      final normal = await query(['detail', 'synthetic-leave'], adapter);
+      expect(normal.code, 0, reason: normal.out);
+      final basic = jsonDecode(normal.out)['data']['detail'] as Map<String, dynamic>;
+      expect(basic['hasMaterial'], isTrue);
+      expect(basic['hasOfficialProof'], isTrue);
+      expect(basic, isNot(contains('buildingDormitory')));
+      expect(basic, isNot(contains('myPhone')));
+      expect(basic, isNot(contains('parentPhone')));
+      expect(basic, isNot(contains('appliedByUsername')));
+      expect(basic, isNot(contains('sex')));
+      expect(normal.out, isNot(contains('synthetic-private-file-reference')));
+
+      final confirmed = await query([
+        'detail', 'synthetic-leave', '--show-sensitive', '--force',
+      ], _LeaveProofAdapter(applicant: '2202500001'));
+      expect(confirmed.code, 0, reason: confirmed.out);
+      final sensitive = jsonDecode(confirmed.out)['data']['detail'];
+      expect(sensitive['buildingDormitory'], '综合楼A-101');
+      expect(sensitive['myPhone'], '13800000001');
+      expect(sensitive['parentPhone'], '13800000002');
+      expect(sensitive['appliedByUsername'], '2202500001');
+      expect(sensitive['sex'], '女');
+      expect(sensitive['hasMaterial'], isTrue);
+      expect(sensitive, isNot(contains('leaveFile')));
+      expect(confirmed.out, isNot(contains('synthetic-private-file-reference')));
+    });
+
+    test('detail requires both sensitive display and explicit force', () async {
+      for (final flags in [
+        ['--show-sensitive'],
+        ['--force'],
+      ]) {
+        final result = await query(['detail', 'synthetic-leave', ...flags], _LeaveProofAdapter());
+        expect(result.code, CliErrorCode.usage.exitCode, reason: result.out);
+        expect(jsonDecode(result.out)['error']['code'], 'usage');
+      }
+    });
+
+    test('detail rejects sensitive output for an unverified applicant or record', () async {
+      for (final adapter in [
+        _LeaveProofAdapter(applicant: '2202500002'),
+        _LeaveProofAdapter(applicant: ''),
+        _LeaveProofAdapter(applicant: '2202500001', detailId: 'synthetic-other-leave'),
+      ]) {
+        final result = await query([
+          'detail', 'synthetic-leave', '--with-approvals', '--show-sensitive', '--force',
+        ], adapter);
+        expect(result.code, CliErrorCode.unavailable.exitCode, reason: result.out);
+        expect(jsonDecode(result.out)['error']['code'], 'unavailable');
+        for (final sensitive in ['13800000001', '13800000002', '综合楼A-101', '2202500002']) {
+          expect(result.out, isNot(contains(sensitive)));
+          expect(result.err, isNot(contains(sensitive)));
+        }
+        expect(adapter.requests.map((request) => request.path),
+            isNot(contains(endsWith('/getHiProcessCommentsFlow'))));
+      }
+    });
+
+    test('detail preserves the application when approvals fail or are empty', () async {
+      final empty = _LeaveProofAdapter(approvalResult: {'statusCode': 200, 'hiList': []});
+      final result = await query(['detail', 'synthetic-leave', '--with-approvals'], empty);
+      expect(result.code, 0, reason: result.out);
+      expect(jsonDecode(result.out)['data']['approvals'], {
+        'status': 'empty', 'emptyText': '暂未返回审批记录',
+        'items': [], 'trailingNode': null,
+      });
+
+      for (final response in <Map<String, Object?>>[
+        {'statusCode': 503, 'message': 'synthetic-private-upstream-message'},
+        {'statusCode': 200},
+      ]) {
+        final failure = _LeaveProofAdapter(approvalResult: response);
+        final partial = await query(['detail', 'synthetic-leave', '--with-approvals'], failure);
+        expect(partial.code, 0, reason: partial.out);
+        final data = jsonDecode(partial.out)['data'];
+        expect(data['detail']['instanceId'], 'synthetic-leave');
+        expect(data['approvals'], {
+          'status': 'unavailable', 'emptyText': '未能读取审批记录',
+          'items': [], 'trailingNode': null,
+        });
+
+        final standalone = await query(['approvals', 'synthetic-leave'], failure);
+        expect(standalone.code, CliErrorCode.network.exitCode, reason: standalone.out);
+        expect(jsonDecode(standalone.out)['error']['code'], 'network_failed');
+        expect(standalone.out, isNot(contains('synthetic-private-upstream-message')));
+      }
+    });
+
+    test('approvals distinguishes end of process from an unreported transition', () async {
+      Future<Object?> transition(String operation) async {
+        final result = await query(['approvals', 'synthetic-leave'], _LeaveProofAdapter(
+          approvalResult: {
+            'statusCode': 200,
+            'hiList': [{'act_name': '班主任审核', 'sequence_name': operation}],
+          },
+        ));
+        expect(result.code, 0, reason: result.out);
+        return jsonDecode(result.out)['data']['trailingNode'];
+      }
+
+      expect(await transition('结束流程'), {
+        'kind': 'ended', 'title': '流程已结束', 'operation': '结束流程',
+      });
+      expect(await transition('  '), isNull);
+    });
+  });
+
   group('leave proof', () {
     Future<({int code, String out, String err})> download(
       File output,
@@ -14224,6 +19441,7 @@ void main() {
           <tr><td>性别</td><td>男</td><td>班级</td><td>班级甲</td><td>专业</td><td>专业甲</td></tr>
           <tr><td>获奖年份</td><td>项目</td><td>学分</td><td>平台</td></tr>
           <tr><td>2026</td><td>校园迎新</td><td>1.5</td><td>志愿服务</td></tr>
+          <tr><td></td><td>志愿服务总计24.0小时</td><td>0</td><td>志愿服务</td></tr>
           <tr><td>总学分</td><td>1.5</td><td>有效学分</td><td>1.25</td></tr>
         </table>''',
           '/admin/common/index.html' =>
@@ -14244,14 +19462,24 @@ void main() {
       final data = jsonDecode(result.out)['data'];
       expect(data['totalCredit'], 1.5);
       expect(data['validCredit'], 1.25);
-      expect((data['records'] as List).single['project'], '校园迎新');
+      final records = data['records'] as List;
+      expect(records.first, allOf(containsPair('project', '校园迎新'),
+          containsPair('yearText', '2026'), containsPair('creditText', '+1.5')));
+      expect(records.last, allOf(containsPair('year', ''),
+          containsPair('yearText', '累计'), containsPair('creditText', '+0')));
+      expect(data['recordsSummaryText'], '含志愿服务累计 24 小时');
       expect(data['board']['totalRequired'], 5);
       expect(data['board']['totalPassed'], isFalse);
       expect(data['board']['progressFraction'], 0.3);
+      expect(data['board']['progressText'], '累计 1.5 / 5 学分（30%）');
       final rows = data['board']['rows'] as List;
       expect(rows.first['earned'], 1.25);
       expect(rows.first['progressFraction'], 0.625);
+      expect(rows.first['requirementText'], '已获 1.3 · 应获 2 · 示例标准');
+      expect(rows.first['statusText'], '未达标');
       expect(rows.last, containsPair('progressFraction', null));
+      expect(rows.last['requirementText'], '已获 0.3 学分');
+      expect(rows.last['statusText'], isNull);
       expect(data, isNot(contains('student')));
       expect(result.out, isNot(contains('同学甲')));
       expect(result.out, isNot(contains('<REDACTED>')));
@@ -14301,16 +19529,17 @@ void main() {
       await kernel.setCurrentAccount(account);
       final sessions = SspAuthLocalDataSource(await kernel.box(sspAuthBoxName));
       await sessions.saveSessionId(account, '<REDACTED>');
-      String row(String id, String credit) =>
+      String row(String id, String credit, {bool missing = false}) =>
           '<tr><td></td><td>1</td>'
           '<td>$id</td><td>同学甲</td><td>学院甲</td><td>班级甲</td>'
-          '<td>蛟湖阅读学分</td><td>是</td><td>是</td><td>$credit</td><td></td></tr>';
+          '${missing ? '<td></td><td></td><td>否</td>' : '<td>蛟湖阅读学分</td><td>是</td><td>是</td>'}'
+          '<td>$credit</td><td><a onclick="showDetail(432109)">查看</a></td></tr>';
       final adapter = _SspTestAdapter((request) {
         expect(request.uri.path, '/admin/tzz/puVolunteer/read_list.html');
         expect(request.queryParameters['search_like_studentInfo.name'], '同学甲');
         expect(request.headers['Cookie'], 'JSESSIONID=<REDACTED>');
         return '<table id="listTable"><tbody>'
-            '${row(other, '0')}${row(account, '1')}</tbody></table>';
+            '${row(other, '0')}${row(account, '1', missing: true)}</tbody></table>';
       });
       Future<({int code, String out, String err})> jhRead(List<String> args) =>
           run(['jh-read', ...args], kernelOpener: ({dataDir, account}) async {
@@ -14323,14 +19552,23 @@ void main() {
       expect(result.code, 0, reason: result.out);
       final records = jsonDecode(result.out)['data']['records'] as List;
       expect(records, hasLength(1));
-      expect(records.single['credit'], '1');
-      expect(records.single.keys,
-          unorderedEquals(['bonusName', 'entryLearning', 'borrowQualified', 'credit']));
+      expect(records.single, {
+        'bonusName': '', 'entryLearning': '', 'borrowQualified': '否', 'credit': '1',
+        'bonusLabel': '蛟湖阅读', 'entryLearningLabel': '未录入',
+        'borrowQualifiedLabel': '否', 'hasDetail': true,
+      });
       expect(result.out, isNot(contains(other)));
       expect(result.out, isNot(contains('<REDACTED>')));
       expect(adapter.requests, 1);
 
-      final sensitive = await jhRead(['--show-sensitive']);
+      final beforeSensitive = adapter.requests;
+      final singleConfirmation = await jhRead(['--show-sensitive']);
+      expect(singleConfirmation.code, CliErrorCode.usage.exitCode);
+      expect(adapter.requests, beforeSensitive);
+      final mismatchedConfirmation = await jhRead(['--force']);
+      expect(mismatchedConfirmation.code, CliErrorCode.usage.exitCode);
+      expect(adapter.requests, beforeSensitive);
+      final sensitive = await jhRead(['--show-sensitive', '--force']);
       expect(sensitive.code, 0, reason: sensitive.out);
       final fullRecords = jsonDecode(sensitive.out)['data']['records'] as List;
       expect(fullRecords, [
@@ -14344,9 +19582,248 @@ void main() {
       ]);
       expect(sensitive.out, isNot(contains(other)));
       expect(sensitive.out, isNot(contains('<REDACTED>')));
+      expect(sensitive.out, isNot(contains('432109')));
       expect(adapter.requests, 2);
     },
   );
+
+  test('jh-read screen returns rules without networking offline or unsigned in', () async {
+    final noNetwork = _SspTestAdapter((_) => fail('unexpected network request'));
+    Future<AppKernel> local({String? dataDir, String? account}) async {
+      final opened = await opener()(dataDir: dataDir, account: account);
+      opened.loginDio.httpClientAdapter = noNetwork;
+      opened.readCreditDio.httpClientAdapter = noNetwork;
+      opened.sspDio.httpClientAdapter = noNetwork;
+      return opened;
+    }
+
+    final standalone = await run(['read-credit', 'rules', '--cached']);
+    final rules = jsonDecode(standalone.out)['data'];
+    Future<void> check(List<String> flags, String errorCode) async {
+      final result = await run(['jh-read', 'screen', ...flags], kernelOpener: local);
+      expect(result.code, 0, reason: result.out);
+      final data = jsonDecode(result.out)['data'];
+      expect(data['rules'], {'status': 'ok', 'data': rules});
+      for (final section in ['progress', 'ssp']) {
+        expect(data[section]['status'], 'unavailable');
+        expect(data[section]['error']['code'], errorCode);
+        expect(data[section].containsKey('data'), isFalse);
+      }
+    }
+
+    await check([], 'not_logged_in');
+    await seedAccount(displayName: '同学甲');
+    await check(['--cached'], 'cache_miss');
+    await check(['--account', '2202500002'], 'not_logged_in');
+    expect(noNetwork.requests, 0);
+  });
+
+  test('jh-read screen distinguishes empty SSP and independently failed sources', () async {
+    const account = '2202500001';
+    await seedAccount(cardNumber: account, displayName: '同学甲');
+    final kernel = await opener()();
+    await SspAuthLocalDataSource(await kernel.box(sspAuthBoxName))
+        .saveSessionId(account, '<REDACTED>');
+    await ReadCreditAuthLocalDataSource(
+      await kernel.box(ReadCreditAuthLocalDataSource.boxName),
+    ).saveCookie(account, 'uid=synthetic-reader; token=<REDACTED>');
+
+    var progressAvailable = true;
+    var sspAvailable = false;
+    String? sspBodyOverride;
+    String? scoreBodyOverride;
+    var detailAvailable = false;
+    final credit = _SspTestAdapter((request) {
+      if (request.uri.path == '/Web/ReadMain/Score') {
+        return scoreBodyOverride ??
+            '<div class="title">学分状态：<span class="titleTrue">获得学分</span></div>';
+      }
+      if (request.uri.path == '/Web/Read/Index/pt' && detailAvailable) {
+        return '<table><thead><tr><th>已读完图书书名</th><th>所属厂商</th></tr></thead>'
+            '<tbody><tr><td>示例图书</td><td>普通阅读-京东阅读</td></tr></tbody></table>';
+      }
+      return 'synthetic-private-server-error';
+    }, statusFor: (r) => switch (r.uri.path) {
+      '/Web/ReadMain/Score' when progressAvailable => 200,
+      '/Web/Read/Index/pt' when detailAvailable => 200,
+      _ => 503,
+    });
+    final ssp = _SspTestAdapter((request) {
+      expect(request.queryParameters['search_like_studentInfo.name'], '同学甲');
+      return sspAvailable
+          ? sspBodyOverride ?? '<table id="listTable"><tbody></tbody></table>'
+          : 'synthetic-private-server-error';
+    }, statusFor: (_) => sspAvailable ? 200 : 503);
+    final ancillary = _SspTestAdapter((_) => '<html></html>', statusCode: 503);
+    Future<({int code, String out, String err})> query(List<String> args) =>
+      run(args, kernelOpener: ({dataDir, account}) async {
+        final opened = await opener()(dataDir: dataDir, account: account);
+        opened.readCreditDio.httpClientAdapter = credit;
+        opened.sspDio.httpClientAdapter = ssp;
+        opened.loginDio.httpClientAdapter = ancillary;
+        opened.cxstarAuthDio.httpClientAdapter = ancillary;
+        opened.cxstarDio.httpClientAdapter = ancillary;
+        opened.dataCenterDio.httpClientAdapter = ancillary;
+        opened.tsgxsDio.httpClientAdapter = ancillary;
+        return opened;
+      });
+    Future<Map<String, dynamic>> screen() async {
+      final result = await query(['jh-read', 'screen']);
+      expect(result.code, 0, reason: result.out);
+      expect(result.out, isNot(contains('<REDACTED>')));
+      expect(result.out, isNot(contains('synthetic-private-server-error')));
+      final data = jsonDecode(result.out)['data'] as Map<String, dynamic>;
+      expect(data['rules']['status'], 'ok');
+      return data;
+    }
+
+    final beforeDisclosureAttempt = ssp.requests + credit.requests;
+    for (final flags in [
+      ['--show-sensitive'],
+      ['--force'],
+    ]) {
+      final rejected = await query(['jh-read', 'screen', ...flags]);
+      expect(rejected.code, CliErrorCode.usage.exitCode);
+    }
+    expect(ssp.requests + credit.requests, beforeDisclosureAttempt);
+
+    final sspFailed = await screen();
+    expect(sspFailed['progress']['status'], 'ok');
+    expect(sspFailed['progress']['data']['creditGranted'], isTrue);
+    expect(sspFailed['ssp']['status'], 'error');
+    expect(sspFailed['ssp']['error']['code'], 'network_failed');
+
+    progressAvailable = false;
+    sspAvailable = true;
+    final progressFailed = await screen();
+    expect(progressFailed['progress']['status'], 'error');
+    expect(progressFailed['progress']['error']['code'], 'network_failed');
+    expect(progressFailed['ssp'], {'status': 'empty', 'data': {'records': []}});
+    expect(ssp.requests, 2);
+
+    progressAvailable = true;
+    for (final invalidBody in [
+      '<html><body>synthetic-private-server-error</body></html>',
+      '<table id="listTable"><thead><tr><th>学号</th></tr></thead></table>',
+    ]) {
+      sspBodyOverride = invalidBody;
+      final invalidSsp = await screen();
+      expect(invalidSsp['progress']['status'], 'ok');
+      expect(invalidSsp['ssp']['status'], 'error');
+      expect(invalidSsp['ssp']['error']['code'], 'network_failed');
+      final invalidRecords = await query(['jh-read']);
+      expect(invalidRecords.code, 4, reason: invalidRecords.out);
+      expect(jsonDecode(invalidRecords.out)['error']['code'], 'network_failed');
+      expect(invalidRecords.out, isNot(contains('synthetic-private-server-error')));
+    }
+    sspBodyOverride = null;
+
+    scoreBodyOverride = '<html><body>synthetic-private-server-error</body></html>';
+    final invalidScore = await screen();
+    expect(invalidScore['progress']['status'], 'error');
+    expect(invalidScore['progress']['error']['code'], 'network_failed');
+    for (final view in ['score', 'progress']) {
+      final failed = await query(['read-credit', view]);
+      expect(failed.code, 4, reason: failed.out);
+      expect(jsonDecode(failed.out)['error']['code'], 'network_failed');
+      expect(failed.out, isNot(contains('synthetic-private-server-error')));
+    }
+
+    detailAvailable = true;
+    final partial = await screen();
+    expect(partial['progress']['status'], 'ok');
+    final progress = partial['progress']['data'] as Map<String, dynamic>;
+    expect(progress['creditStatusKnown'], isFalse);
+    expect(progress['creditStatusLabel'], '学分状态未取得');
+    final ordinary = (progress['parts'] as List)
+        .singleWhere((part) => part['kind'] == 'ordinary');
+    expect(ordinary['bars'], contains(containsPair('actual', 1)));
+
+    scoreBodyOverride = '<div class="title">学分状态：'
+        '<span class="titleFalse">未获得学分</span></div>';
+    final confirmed = (await screen())['progress']['data'];
+    expect(confirmed['creditGranted'], isFalse);
+    expect(confirmed['creditStatusKnown'], isTrue);
+    expect(confirmed['creditStatusLabel'], '未获得学分');
+  });
+
+  test('read-credit progress never opens exams to read library education progress', () async {
+    const account = '2202500001';
+    const theme = '5d037bb3-12c5-4554-a3c2-d128766dd025';
+    const chapters = [
+      '7f6d456b-2372-4b80-8e5a-0f6bf8c979c4',
+      '7f6d456b-2372-4b80-8e5a-0f6bf8e0ed82',
+      '7f6d456b-2372-4b80-8e5a-0f6bf8e0ed83',
+    ];
+    await seedAccount(cardNumber: account);
+    final kernel = AppKernel.instance;
+    await ReadCreditAuthLocalDataSource(
+      await kernel.box(ReadCreditAuthLocalDataSource.boxName),
+    ).saveCookie(account, 'uid=synthetic-reader; token=<REDACTED>');
+    await (await kernel.box('tsgxs')).put(
+      'tsgxs_ck_$account', 'uid=synthetic-education-session',
+    );
+    final credit = _SspTestAdapter((request) =>
+        request.uri.path == '/Web/ReadMain/Score'
+            ? '<div class="title">学分状态：<span class="titleTrue">获得学分</span></div>'
+            : '',
+      statusFor: (request) => request.uri.path == '/Web/ReadMain/Score' ? 200 : 503,
+    );
+    final ancillary = _SspTestAdapter((_) => '', statusCode: 503);
+    final home = chapters.map((id) => '<a href="/Web/Chapter/Index/$id?tid=$theme">章节</a>').join();
+    final map = await File('test/fixtures/tsgxs_chapter_0.html').readAsString();
+    var unlocked = 2;
+    var finalGrade = false;
+    final unexpected = <String>[];
+    final education = _SspTestAdapter((request) {
+      final path = request.uri.path;
+      if (request.method == 'GET') {
+        if (path == '/Web/User') return home;
+        if (chapters.any((id) => path == '/Web/Chapter/Index/$id')) return map;
+        if (path == '/Web/Center/MyGrades') {
+          final grade = '<table><tr><td>2026-01-02</td><td>5分钟</td><td>93分</td></tr></table>';
+          return '<div class="biaoge11">${finalGrade ? grade : ''}</div>'
+              '<div class="biaoge22">$grade</div>';
+        }
+      }
+      unexpected.add('${request.method} $path');
+      return '';
+    }, location: (request) => chapters.skip(unlocked)
+        .any((id) => request.uri.path == '/Web/Chapter/Index/$id')
+        ? '/html/401.html' : null,
+    );
+
+    Future<Map<String, dynamic>> libraryPart() async {
+      final result = await run(['read-credit', 'progress'], kernelOpener: ({dataDir, account}) async {
+        final opened = await opener()(dataDir: dataDir, account: account);
+        opened.readCreditDio.httpClientAdapter = credit;
+        opened.tsgxsDio.httpClientAdapter = education;
+        opened.loginDio.httpClientAdapter = ancillary;
+        opened.cxstarAuthDio.httpClientAdapter = ancillary;
+        opened.cxstarDio.httpClientAdapter = ancillary;
+        opened.dataCenterDio.httpClientAdapter = ancillary;
+        return opened;
+      });
+      expect(result.code, 0, reason: result.out);
+      expect(unexpected, isEmpty, reason: 'Progress queries must not start an exam or mark a clue read.');
+      final parts = jsonDecode(result.out)['data']['parts'] as List;
+      return parts.singleWhere((part) => part['kind'] == 'libraryEdu') as Map<String, dynamic>;
+    }
+
+    final partial = await libraryPart();
+    expect(partial['actualMet'], isFalse);
+    expect(partial['bars'], [allOf(containsPair('actual', 1), containsPair('target', 3))]);
+
+    unlocked = 3;
+    final unconfirmed = await libraryPart();
+    expect(unconfirmed['actualMet'], isNull);
+    expect(unconfirmed['bars'], isEmpty);
+
+    finalGrade = true;
+    final completed = await libraryPart();
+    expect(completed['actualMet'], isTrue);
+    expect(completed['bars'], [allOf(containsPair('actual', 3), containsPair('target', 3))]);
+  });
 
   test('cxstar session manages the shared fallback token offline without disclosure', () async {
     const token = 'synthetic-cxstar-manual-secret';
@@ -14496,6 +19973,11 @@ void main() {
     await box.put('cxstar_tk_$account', cached);
     await box.put('token', token);
     var shared = false;
+    var booksBody = '{"total":45,"data":['
+        '{"id":"book-1","title":"<em>测试词</em>","author":"作者甲","publishDate":"2025"},'
+        '{"id":"book-2","title":"示例书名","publishDate":"2024"}]}';
+    var expectedPage = '2';
+    var hotSearchBody = '{"data":["测试词"]}';
     final adapter = _SspTestAdapter((request) {
       expect(request.method, 'GET');
       final path = request.uri.path;
@@ -14514,13 +19996,13 @@ void main() {
         return '{"total":45,"collegeName":"示例书架","clc":['
             '{"id":"A","name":"分类甲","children":[{"id":"A1","name":"子分类"}]}]}';
       }
-      if (path == '/api/system/hotSearch') return '{"data":["测试词"]}';
-      expect(path, anyOf('/api/categories/0/books', '/api/categories/A1/books'));
+      if (path == '/api/system/hotSearch') return hotSearchBody;
+      expect(path, anyOf('/api/categories/0/books', '/api/categories/A/books', '/api/categories/A1/books'));
       expect(request.headers['Authorization'], 'Bearer $token');
-      expect(query['page'], '2');
+      expect(query['page'], expectedPage);
       expect(query['size'], '20');
       expect(query['keyword'], path.contains('/0/') ? '测试词' : '');
-      return '{"total":45,"data":[{"id":"book-1","title":"<em>测试词</em>"}]}';
+      return booksBody;
     });
     Future<({int code, String out, String err})> cxstar(List<String> args) =>
         run(['cxstar', ...args], kernelOpener: ({dataDir, account}) async {
@@ -14536,14 +20018,55 @@ void main() {
     final hot = await cxstar(['hot-search']);
     expect(hot.code, 0, reason: hot.out);
     expect(jsonDecode(hot.out)['data']['keywords'], ['测试词']);
+    hotSearchBody = '{"data":[]}';
+    final emptyHotSearch = await cxstar(['hot-search']);
+    expect(emptyHotSearch.code, 0, reason: emptyHotSearch.out);
+    expect(jsonDecode(emptyHotSearch.out)['data']['keywords'], isEmpty);
+    for (final malformed in ['{}', '{"data":{}}', '{"data":[{}]}']) {
+      hotSearchBody = malformed;
+      final rejected = await cxstar(['hot-search']);
+      expect(rejected.code, CliErrorCode.network.exitCode, reason: rejected.out);
+      expect(jsonDecode(rejected.out)['error']['code'], 'network_failed');
+    }
     for (final args in [['books', 'A1'], ['search', '测试词']]) {
       final page = await cxstar([...args, '--page', '2']);
       expect(page.code, 0, reason: page.out);
       final data = jsonDecode(page.out)['data'];
       expect(data['books'][0]['title'], '测试词');
+      expect(data['books'][0]['displaySubtitle'], '作者甲');
+      expect(data['books'][1]['displaySubtitle'], '2024');
       expect(data['page'], 2);
       expect(data['hasMore'], isTrue);
+      expect(data['emptyReason'], isNull);
       expect(page.out, isNot(contains(token)));
+    }
+    booksBody = '{"total":45,"data":[]}';
+    final empty = await cxstar(['books', 'A1', '--page', '2']);
+    expect(empty.code, 0, reason: empty.out);
+    final emptyLaterPage = jsonDecode(empty.out)['data'];
+    expect(emptyLaterPage['books'], isEmpty);
+    expect(emptyLaterPage['hasMore'], isFalse);
+    expect(emptyLaterPage['emptyReason'], isNull);
+    expect(emptyLaterPage['emptyText'], isNull);
+    booksBody = '{"total":0,"data":[]}';
+    expectedPage = '1';
+    for (final (args, category, reason, message) in [
+      (['books'], 'A', 'no_books_in_category', '该分类下暂无图书。'),
+      (['search', '测试词'], '0', 'no_search_matches', '没有匹配的图书，换个关键词试试。'),
+    ]) {
+      final result = await cxstar(args);
+      expect(result.code, 0, reason: result.out);
+      final data = jsonDecode(result.out)['data'];
+      expect(data['categoryId'], category);
+      expect(data['emptyReason'], reason);
+      expect(data['emptyText'], message);
+    }
+    expectedPage = '2';
+    for (final malformed in ['{}', '{"data":null}', '{"data":{}}', '{"data":["bad"]}']) {
+      booksBody = malformed;
+      final rejected = await cxstar(['books', 'A1', '--page', '2']);
+      expect(rejected.code, CliErrorCode.network.exitCode, reason: rejected.out);
+      expect(jsonDecode(rejected.out)['error']['code'], 'network_failed');
     }
     final requests = adapter.requests;
     expect((await cxstar(['books', 'A1', '--page', '0'])).code, 2);
@@ -14556,12 +20079,280 @@ void main() {
     expect(adapter.requests, requests + 2);
   });
 
+  test('cxstar overview can use the GUI completion rule without querying shared reports', () async {
+    const account = '2202500001';
+    const token = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJzeW50aGV0aWMtdGVzdC0xIn0'
+        '.synthetic_signature_only';
+    await seedAccount(cardNumber: account);
+    await (await AppKernel.instance.box('cxstar')).put('cxstar_tk_$account', token);
+    var shared = false;
+    final reports = <String>[];
+    final adapter = _SspTestAdapter((request) {
+      expect(request.method, 'GET');
+      expect(request.headers['Authorization'], 'Bearer $token');
+      final path = request.uri.path;
+      if (path.endsWith('/readreport')) reports.add(path);
+      return switch (path) {
+        '/api/user' => shared ? '{"userName":"IPUSER-test"}' : '{"userName":"同学甲"}',
+        '/api/user/readsummary' => '{}',
+        '/api/user/readings' => '{"data":['
+            '{"bookId":"book-1"},{"bookId":"book-1"},'
+            '{"bookId":"book-2","ifReadFinish":true},'
+            '{"bookId":"book-3","ifReadFinish":true},'
+            '{"bookId":"book-4"},{}]}',
+        '/api/books/book-1/readreport' => '{"data":{"finishReadTime":"2026年09月15日",'
+            '"readMinutes":"14","logId":"synthetic-private-log"}}',
+        '/api/books/book-2/readreport' => '{"data":[]}',
+        '/api/books/book-3/readreport' => '{"data":{"isFinish":false}}',
+        '/api/books/book-4/readreport' => '{"data":null}',
+        _ => fail('Unexpected request: $path'),
+      };
+    });
+    Future<({int code, String out, String err})> cxstar(List<String> args) =>
+        run(['cxstar', ...args], kernelOpener: ({dataDir, account}) async {
+          final kernel = await opener()(dataDir: dataDir, account: account);
+          kernel.cxstarDio.httpClientAdapter = adapter;
+          return kernel;
+        });
+
+    final plain = await cxstar(['overview']);
+    expect(plain.code, 0, reason: plain.out);
+    final plainData = jsonDecode(plain.out)['data'];
+    expect(plainData['source'], 'unifiedAuth');
+    expect(plainData['personal'], isTrue);
+    expect(plainData['sessionPanel'], {
+      'accountLabel': '个人账号',
+      'sourceDescription': '个人账号 · 你的阅读数据',
+      'sharedDataNotice': null,
+      'renewalNote': '个人会话由学校统一身份认证下发，有效期 24 小时，过期后自动重新换取。',
+      'actions': {
+        'renew': '重新获取个人会话',
+        'setToken': '手工令牌',
+        'clearToken': null,
+      },
+    });
+    final plainRows = plainData['records'] as List;
+    expect(plainRows[0]['finished'], isFalse);
+    expect(plainRows[0], isNot(contains('report')));
+    expect(reports, isEmpty);
+
+    final enriched = await cxstar(['overview', '--with-reports']);
+    expect(enriched.code, 0, reason: enriched.out);
+    final rows = jsonDecode(enriched.out)['data']['records'] as List;
+    expect(rows.map((r) => r['finished']), [true, true, true, false, false, false]);
+    expect(rows.map((r) => r['reportStatus']), [
+      'available', 'available', 'unavailable', 'available', 'no_report', 'not_applicable',
+    ]);
+    expect(rows[0]['report']['readMinutes'], 14);
+    expect(rows[0]['report']['display']['recordSummary'],
+        '累计 14 分 · 完成于 2026年09月15日');
+    expect(rows[0]['report'], rows[1]['report']);
+    expect(rows[2]['report'], isNull);
+    expect(rows[3]['report']['display'], {
+      'readDuration': '0 分',
+      'readDays': '—',
+      'readCount': '—',
+      'firstRead': '—',
+      'lastRead': '—',
+      'completion': '未读完',
+      'longestRead': null,
+      'noteCount': null,
+      'recordSummary': '累计 0 分 · 未读完',
+      'durationPrecision': 'minute',
+      'durationNote': '时长由畅想之星服务端累计，精度为分钟（平台不提供秒级数据）；'
+          '仅在 App 内在线阅读或网页端阅读才会计入。',
+    });
+    expect(enriched.out, isNot(contains('synthetic-private-log')));
+    expect(enriched.out, isNot(contains(token)));
+    expect(reports, [for (var i = 1; i <= 4; i++) '/api/books/book-$i/readreport']);
+
+    shared = true;
+    reports.clear();
+    final sharedOverview = await cxstar(['overview', '--with-reports']);
+    expect(sharedOverview.code, 0, reason: sharedOverview.out);
+    final sharedEnvelope = jsonDecode(sharedOverview.out);
+    final sharedData = sharedEnvelope['data'];
+    expect(sharedData['source'], 'unifiedAuth');
+    expect(sharedData['personal'], isFalse);
+    final panel = sharedData['sessionPanel'];
+    expect(panel['accountLabel'], '公用账号');
+    expect(panel['sourceDescription'], '公用账号 · 全校聚合数据');
+    expect(panel['sharedDataNotice'], contains('不代表你的个人进度'));
+    expect(panel['renewalNote'], isNull);
+    expect(panel['actions']['renew'], '使用统一身份认证登录');
+    expect(sharedOverview.out + sharedOverview.err, isNot(contains(token)));
+    expect(sharedEnvelope['meta']['personal'], isFalse);
+    final sharedRows = sharedData['records'] as List;
+    expect(sharedRows[0]['reportStatus'], 'not_personal');
+    expect(reports, isEmpty);
+    final requests = adapter.requests;
+    expect((await cxstar(['report', 'book-1', '--with-reports'])).code, 2);
+    expect(adapter.requests, requests);
+  });
+
+  test('cxstar screen separates live reading stats from academic credit', () async {
+    const account = '2202500001';
+    const token = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJzeW50aGV0aWMtdGVzdC0xIn0'
+        '.synthetic_signature_only';
+    const cookie = 'uid=synthetic-reader; token=<REDACTED>';
+    await seedAccount(cardNumber: account);
+    await (await AppKernel.instance.box('cxstar')).put('cxstar_tk_$account', token);
+    final box = await AppKernel.instance.box(ReadCreditAuthLocalDataSource.boxName);
+    await ReadCreditAuthLocalDataSource(box).saveCookie(account, cookie);
+    var failOverview = false;
+    var creditHtml = '<table><tr><th>读者学号</th><th>姓名</th>'
+        '<th>书名</th><th>总阅读时长(秒)</th></tr>'
+        '<tr><td>$account</td><td>同学甲</td><td>学分示例书</td><td>7201</td></tr></table>';
+    final cxstar = _SspTestAdapter((request) {
+      if (request.uri.path == '/api/auth/ip_login') {
+        expect(failOverview, isTrue);
+        expect(request.method, 'POST');
+        expect(request.headers['Authorization'], isNull);
+        return '{"code":0}';
+      }
+      expect(request.method, 'GET');
+      expect(request.headers['Authorization'], 'Bearer $token');
+      return switch (request.uri.path) {
+        '/api/user' => '{"userName":"阅读账号"}',
+        '/api/user/readsummary' => failOverview ? '<html>Unavailable</html>' : '{}',
+        '/api/user/readings' => '{"data":[{"bookId":"book-1"}]}',
+        '/api/books/book-1/readreport' => '{"data":{"isFinish":true}}',
+        final path => fail('Unexpected request: $path'),
+      };
+    });
+    final credit = _SspTestAdapter((request) {
+      expect(request.method, 'GET');
+      expect(request.uri.path, '/Web/Read/Index/jd');
+      expect(request.headers['Cookie'], cookie);
+      return creditHtml;
+    });
+    Future<({int code, String out, String err})> screen([List<String> flags = const []]) =>
+        run(['cxstar', 'screen', ...flags], kernelOpener: ({dataDir, account}) async {
+          final opened = await opener()(dataDir: dataDir, account: account);
+          opened.cxstarDio.httpClientAdapter = cxstar;
+          opened.readCreditDio.httpClientAdapter = credit;
+          opened.loginDio.httpClientAdapter = _SspTestAdapter((_) => '', statusCode: 503);
+          opened.cxstarAuthDio.httpClientAdapter = _SspTestAdapter((_) => '', statusCode: 503);
+          return opened;
+        });
+
+    final both = await screen();
+    expect(both.code, 0, reason: both.out);
+    final data = jsonDecode(both.out)['data'];
+    expect(data['overview']['status'], 'ok');
+    expect(data['overview']['data']['sessionPanel']['accountLabel'], '个人账号');
+    final records = data['overview']['data']['records'] as List;
+    expect(records.single['finished'], isTrue);
+    expect(records.single['reportStatus'], 'available');
+    expect(records.single['report']['display']['completion'], '已读完');
+    expect(records.single['report']['display']['recordSummary'], '累计 0 分 · 已读完');
+    expect(data['classicCredit']['status'], 'ok');
+    final detail = data['classicCredit']['data'];
+    expect(detail['summary'], {'recordCount': 1, 'booksRead': 1, 'readingSeconds': 7201});
+    expect(detail['records'], [
+      {'title': '学分示例书', 'fields': [{'label': '总阅读时长(秒)', 'value': '7201 秒（2.0 小时）'}]},
+    ]);
+    expect(detail['identity'], isNull);
+    expect(both.out, isNot(contains('同学甲')));
+    expect(both.out, isNot(contains(token)));
+    expect(both.out, isNot(contains(cookie)));
+    final singleConfirmation = await screen(['--show-sensitive']);
+    expect(singleConfirmation.code, CliErrorCode.usage.exitCode);
+    final visible = await screen(['--show-sensitive', '--force']);
+    expect(visible.code, 0, reason: visible.out);
+    expect(jsonDecode(visible.out)['data']['classicCredit']['data']['identity'], [
+      {'label': '读者学号', 'value': account},
+      {'label': '姓名', 'value': '同学甲'},
+    ]);
+
+    creditHtml = creditHtml.replaceAll(account, '2202500002');
+    final mismatchedIdentity = await screen(['--show-sensitive', '--force']);
+    final mismatchedCredit = jsonDecode(mismatchedIdentity.out)['data']['classicCredit'];
+    expect(mismatchedCredit['status'], 'unavailable');
+    expect(mismatchedCredit['error']['code'], 'unavailable');
+    expect(mismatchedIdentity.out, isNot(contains('同学甲')));
+    expect(mismatchedIdentity.out, isNot(contains('2202500002')));
+    creditHtml = creditHtml.replaceAll('2202500002', account);
+
+    creditHtml = '<table><tr><th>一卡通号</th><th>一卡通号</th><th>姓名</th>'
+        '<th>书名</th><th>总阅读时长(秒)</th></tr><tr><td>$account</td>'
+        '<td>2202500002</td><td>同学甲</td><td>学分示例书</td><td>7201</td></tr></table>';
+    final duplicateMismatch = await screen(['--show-sensitive', '--force']);
+    final duplicateCredit = jsonDecode(duplicateMismatch.out)['data']['classicCredit'];
+    expect(duplicateCredit['status'], 'unavailable');
+    expect(duplicateMismatch.out, isNot(contains('同学甲')));
+    expect(duplicateMismatch.out, isNot(contains('2202500002')));
+    creditHtml = '<table><tr><th>读者学号</th><th>姓名</th>'
+        '<th>书名</th><th>总阅读时长(秒)</th></tr>'
+        '<tr><td>$account</td><td>同学甲</td><td>学分示例书</td><td>7201</td></tr></table>';
+
+    failOverview = true;
+    final creditOnly = await screen();
+    expect(creditOnly.code, 0, reason: creditOnly.out);
+    final creditOnlyData = jsonDecode(creditOnly.out)['data'];
+    expect(creditOnlyData['overview']['error']['code'], 'network_failed');
+    expect(creditOnlyData['classicCredit']['data'], detail);
+
+    failOverview = false;
+    creditHtml = '';
+    final overviewOnly = await screen();
+    expect(overviewOnly.code, 0, reason: overviewOnly.out);
+    final overviewOnlyData = jsonDecode(overviewOnly.out)['data'];
+    expect(overviewOnlyData['overview']['status'], 'ok');
+    expect(overviewOnlyData['classicCredit']['error']['code'], 'network_failed');
+
+    for (final invalidHtml in [
+      '<html><p>synthetic-private-server-error</p></html>',
+      '<table><tr><th>系统消息</th></tr></table>',
+    ]) {
+      creditHtml = invalidHtml;
+      final invalid = await screen();
+      expect(invalid.code, 0, reason: invalid.out);
+      final invalidData = jsonDecode(invalid.out)['data'];
+      expect(invalidData['overview']['status'], 'ok');
+      expect(invalidData['classicCredit']['status'], 'error');
+      expect(invalidData['classicCredit']['error']['code'], 'network_failed');
+      expect(invalid.out, isNot(contains('synthetic-private-server-error')));
+    }
+
+    creditHtml = '<table><tr><th>书名</th></tr></table>';
+    final empty = await screen();
+    expect(empty.code, 0, reason: empty.out);
+    expect(jsonDecode(empty.out)['data']['classicCredit']['status'], 'empty');
+    final requestCount = cxstar.requests + credit.requests;
+    expect((await screen(['--cached'])).code, isNonZero);
+    expect((await screen(['--with-reports'])).code, 2);
+    expect(cxstar.requests + credit.requests, requestCount);
+
+    final sessions = await AppKernel.instance.box('cxstar');
+    await sessions.delete('cxstar_tk_$account');
+    await sessions.put('token', token);
+    final manual = await screen();
+    expect(manual.code, 0, reason: manual.out);
+    final manualOverview = jsonDecode(manual.out)['data']['overview']['data'];
+    expect(manualOverview['source'], 'manualToken');
+    expect(manualOverview['personal'], isTrue);
+    expect(manualOverview['sessionPanel'], {
+      'accountLabel': '个人账号',
+      'sourceDescription': '个人账号 · 手工配置的令牌',
+      'sharedDataNotice': null,
+      'renewalNote': null,
+      'actions': {
+        'renew': '使用统一身份认证登录',
+        'setToken': '手工令牌',
+        'clearToken': '清除令牌',
+      },
+    });
+    expect(manual.out + manual.err, isNot(contains(token)));
+  });
+
   test('cxstar book metadata never opens or updates a reading session', () async {
     const account = '2202500001';
     const cached = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJzeW50aGV0aWMtdGVzdC0xIn0'
         '.synthetic_signature_only';
     await seedAccount(cardNumber: account);
     await (await AppKernel.instance.box('cxstar')).put('cxstar_tk_$account', cached);
+    var catalogBody = '{"data":[{"title":"目录","children":[{"title":"第一章","page":5}]}]}';
     var progress = '{"page":"13"}';
     var failProgress = false;
     final paths = <String>[];
@@ -14575,13 +20366,16 @@ void main() {
           return '{"schoolId":"test-institution","userName":"同学甲"}';
         case '/api/books/book-1/catalog':
           expect(request.uri.queryParameters['filetype'], '0');
-          return '{"data":[{"title":"目录","children":[{"title":"第一章","page":5}]}]}';
+          return catalogBody;
         case '/api/books/book-1/read/progress':
           if (failProgress) return '<html>Unavailable</html>';
           return progress;
         case '/api/books/book-1/readreport':
           return '{"code":"0","data":{"bookRuid":"book-1","title":"示例书",'
-              '"readMinutes":"14","isFinish":false,"finishReadTime":"2026年09月15日",'
+              '"readMinutes":"74","isFinish":false,"finishReadTime":"2026年09月15日",'
+              '"startReadTime":"2026年09月14日","endReadTime":"2026年09月15日",'
+              '"readDays":"2","readNo":"3","longestTime":"63",'
+              '"longestDate":"2026年09月14日","noteCount":"1",'
               '"logId":"synthetic-private-log"}}';
         default:
           fail('Unexpected reader request: $path');
@@ -14618,7 +20412,21 @@ void main() {
     expect(result.code, 0, reason: result.out);
     final report = jsonDecode(result.out)['data']['report'];
     expect(report['finished'], isTrue);
-    expect(report['readMinutes'], 14);
+    expect(report['readMinutes'], 74);
+    expect(report['display'], {
+      'readDuration': '1 小时 14 分',
+      'readDays': '2 天',
+      'readCount': '3 次',
+      'firstRead': '2026年09月14日',
+      'lastRead': '2026年09月15日',
+      'completion': '2026年09月15日',
+      'longestRead': '1 小时 3 分（2026年09月14日）',
+      'noteCount': '1',
+      'recordSummary': '累计 1 小时 14 分 · 阅读 2 天 · 3 次 · 完成于 2026年09月15日',
+      'durationPrecision': 'minute',
+      'durationNote': '时长由畅想之星服务端累计，精度为分钟（平台不提供秒级数据）；'
+          '仅在 App 内在线阅读或网页端阅读才会计入。',
+    });
     expect(result.out, isNot(contains(cached)));
     expect(result.out, isNot(contains('synthetic-private-log')));
     expect(paths, [
@@ -14626,6 +20434,19 @@ void main() {
       for (var i = 0; i < 3; i++) ...['/api/user', '/api/books/book-1/read/progress'],
       '/api/user', '/api/books/book-1/readreport',
     ]);
+    catalogBody = '{"data":[]}';
+    final emptyCatalog = await cxstar(['catalog', 'book-1']);
+    expect(emptyCatalog.code, 0, reason: emptyCatalog.out);
+    expect(jsonDecode(emptyCatalog.out)['data']['entries'], isEmpty);
+    for (final malformed in [
+      '{}', '{"data":{}}', '{"data":[false]}',
+      '{"data":[{"title":"目录","children":{}}]}',
+    ]) {
+      catalogBody = malformed;
+      final rejected = await cxstar(['catalog', 'book-1']);
+      expect(rejected.code, CliErrorCode.network.exitCode, reason: rejected.out);
+      expect(jsonDecode(rejected.out)['error']['code'], 'network_failed');
+    }
     final requests = adapter.requests;
     expect((await cxstar(['report', '../example'])).code, 2);
     expect((await cxstar(['progress', 'book-1', '--page', '2'])).code, 2);
@@ -14811,7 +20632,7 @@ void main() {
     }, skip: !hasPdfium && pdfiumPath != null ? false : 'Set PDFIUM_PATH to a missing file.');
   });
 
-  test('cxstar foreground reader navigates, reports credited minutes and closes cleanly', () async {
+  Future<void> checkCxstarReader({required bool piped}) async {
     const account = '2202500001';
     const cached = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJzeW50aGV0aWMtdGVzdC0xIn0'
         '.synthetic_signature_only';
@@ -14824,6 +20645,7 @@ void main() {
     final recoveredStats = Completer<void>();
     var savedPage = 2;
     var summaryRequests = 0;
+    var readerRequests = 0;
     final adapter = _SspTestAdapter((request) {
       switch (request.uri.path) {
         case '/api/user':
@@ -14837,6 +20659,7 @@ void main() {
             _ => '{"todayReadMinutes":21}',
           };
         case '/api/books/book-1/read':
+          readerRequests++;
           return '{"title":"示例书","totalPage":24,"logId":"synthetic-log"}';
         case '/api/books/book-1/catalog':
           return '{"data":[{"title":"目录","children":[{"title":"示例章","page":8}]}]}';
@@ -14851,21 +20674,36 @@ void main() {
       }
     }, contentType: 'application/pdf');
     final outputDir = Directory(tmp.path + Platform.pathSeparator + 'reading');
+    Future<AppKernel> openReader({String? dataDir, String? account}) async {
+      final kernel = await opener()(dataDir: dataDir, account: account);
+      kernel.cxstarDio.httpClientAdapter = adapter;
+      return kernel;
+    }
+    final args = ['cxstar', 'read', 'book-1', '--output-dir', outputDir.path];
+    if (piped) {
+      for (final flags in [
+        ['--force'], ['--stdin'], ['--force', '--stdin=false'],
+      ]) {
+        final rejected = await run([...args, ...flags],
+          inputLines: const Stream<String>.empty(), kernelOpener: openReader,
+        );
+        expect(rejected.code, CliErrorCode.usage.exitCode,
+          reason: rejected.out + rejected.err,
+        );
+      }
+      expect(readerRequests, 0);
+      expect(await outputDir.exists(), isFalse);
+    }
     final pending = runZoned(
       () => run([
-        'cxstar', 'read', 'book-1', '--output-dir', outputDir.path, '--force',
-        '--verbose',
-      ], inputLines: input.stream, inputIsTerminal: true,
+        ...args, '--force', '--verbose', if (piped) '--stdin',
+      ], inputLines: input.stream, inputIsTerminal: !piped,
           onDiagnostic: (line) {
         final text = line.toString();
         if (text.contains('今日已计阅读 17 分钟')) initialStats.complete();
         if (text.contains('保留上次统计')) failedRefresh.complete();
         if (text.contains('今日已计阅读 21 分钟')) recoveredStats.complete();
-      }, kernelOpener: ({dataDir, account}) async {
-        final kernel = await opener()(dataDir: dataDir, account: account);
-        kernel.cxstarDio.httpClientAdapter = adapter;
-        return kernel;
-      }),
+      }, kernelOpener: openReader),
       zoneSpecification: ZoneSpecification(
         createPeriodicTimer: (self, parent, zone, duration, callback) {
           final timer = parent.createPeriodicTimer(zone, duration, callback);
@@ -14880,6 +20718,7 @@ void main() {
     try {
       final tick = await nextHeartbeat.future.timeout(testDeadline);
       await initialStats.future.timeout(testDeadline);
+      expect(readerRequests, 1, reason: 'one initial reader request');
       tick();
       await failedRefresh.future.timeout(testDeadline);
       input.add('next');
@@ -14893,11 +20732,13 @@ void main() {
       tick();
       await recoveredStats.future.timeout(testDeadline);
     } finally {
-      input.add('quit');
+      if (!piped) input.add('quit');
       unawaited(input.close());
     }
     final result = await pending;
     expect(result.code, 0, reason: result.out + result.err);
+    // The platform uses the same endpoint for setup and heartbeat requests.
+    expect(readerRequests, 3, reason: 'one initial request and two heartbeats');
     final data = jsonDecode(result.out)['data'] as Map;
     expect(data['pages'], [2, 3, 8, 1]);
     expect(data['lastPage'], 2);
@@ -14914,6 +20755,124 @@ void main() {
     for (final page in [2, 3, 8, 1]) {
       expect(await File(outputDir.path + Platform.pathSeparator + 'book-1-' + page.toString() + '.pdf').exists(), isTrue);
     }
+  }
+
+  test('cxstar foreground reader navigates, reports credited minutes and closes cleanly',
+      () => checkCxstarReader(piped: false));
+  test('cxstar piped reader opts in, navigates and closes on EOF',
+      () => checkCxstarReader(piped: true));
+
+  test('cxstar reader opens without a total page count, with or without saved progress', () async {
+    const account = '2202500001';
+    const cached = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJzeW50aGV0aWMtdGVzdC0xIn0'
+        '.synthetic_signature_only';
+    await seedAccount(cardNumber: account);
+    await (await AppKernel.instance.box('cxstar')).put('cxstar_tk_$account', cached);
+    for (final resume in [3, null, 'request-failed']) {
+      final pages = <int>[];
+      final saves = <int>[];
+      final adapter = _SspTestAdapter((request) {
+        switch (request.uri.path) {
+          case '/api/user':
+            return '{"schoolId":"test-institution","userName":"同学甲"}';
+          case '/api/user/readsummary':
+            return '{"todayReadMinutes":17}';
+          case '/api/books/book-1/read':
+            return '{"title":"示例书","logId":"synthetic-log"}';
+          case '/api/books/book-1/read/progress':
+            if (request.method == 'GET') {
+              return resume == 'request-failed'
+                  ? 'temporarily unavailable'
+                  : jsonEncode({'page': resume});
+            }
+            saves.add((request.data as Map)['page'] as int);
+            return '';
+          case '/api/books/book-1/pdfContent':
+            final page = int.parse(request.uri.queryParameters['pageno']!);
+            pages.add(page);
+            return 'synthetic-pdf-$page';
+          default:
+            fail('Unexpected reader request: ' + request.uri.path);
+        }
+      }, contentType: 'application/pdf');
+      final result = await run([
+        'cxstar', 'read', 'book-1', '--output-dir', p.join(tmp.path, 'unknown-total-$resume'),
+        '--force', '--stdin',
+      ], inputLines: Stream.fromIterable([
+        resume is int ? 'goto 3' : 'goto 1', 'next', 'goto 4', 'prev', 'quit',
+      ]),
+          kernelOpener: ({dataDir, account}) async {
+        final kernel = await opener()(dataDir: dataDir, account: account);
+        kernel.cxstarDio.httpClientAdapter = adapter;
+        return kernel;
+      });
+      expect(result.code, 0, reason: result.out + result.err);
+      final data = jsonDecode(result.out)['data'] as Map;
+      final expected = resume is int ? [3, 2] : [1];
+      expect(data, contains('totalPages'));
+      expect(data['totalPages'], isNull);
+      expect(data['navigationLastPage'], expected.first);
+      expect(data['pages'], expected);
+      expect(data['lastPage'], expected.last);
+      expect(data['progressSaved'], resume is int);
+      expect(pages, expected);
+      expect(saves, expected.skip(1));
+      expect(result.err, contains('总页数未知'));
+      expect(result.err, contains('页码超出本次可导航范围'));
+    }
+  });
+
+  test('cxstar reader retries the failed page without reopening the book', () async {
+    const account = '2202500001';
+    const cached = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJzeW50aGV0aWMtdGVzdC0xIn0'
+        '.synthetic_signature_only';
+    await seedAccount(cardNumber: account);
+    await (await AppKernel.instance.box('cxstar')).put('cxstar_tk_$account', cached);
+    final saves = <int>[];
+    final pages = <String>[];
+    var sessions = 0;
+    final adapter = _SspTestAdapter((request) {
+      switch (request.uri.path) {
+        case '/api/user':
+          return '{"schoolId":"test-institution","userName":"同学甲"}';
+        case '/api/user/readsummary':
+          return '{"todayReadMinutes":17}';
+        case '/api/books/book-1/read':
+          sessions++;
+          return '{"title":"示例书","totalPage":24,"logId":"synthetic-log"}';
+        case '/api/books/book-1/read/progress':
+          if (request.method == 'GET') return '{"page":2}';
+          saves.add((request.data as Map)['page'] as int);
+          return '';
+        case '/api/books/book-1/pdfContent':
+          final page = request.uri.queryParameters['pageno']!;
+          pages.add(page);
+          return pages.where((attempt) => attempt == page).length == 1
+              ? '' : 'synthetic-pdf-$page';
+        default:
+          fail('Unexpected reader request: ' + request.uri.path);
+      }
+    }, contentType: 'application/pdf');
+    final outputDir = Directory(p.join(tmp.path, 'retry-reading'));
+    final result = await run([
+      'cxstar', 'read', 'book-1', '--output-dir', outputDir.path, '--force', '--stdin',
+    ], inputLines: Stream.fromIterable(['retry', 'next', 'retry', 'quit']),
+        kernelOpener: ({dataDir, account}) async {
+      final kernel = await opener()(dataDir: dataDir, account: account);
+      kernel.cxstarDio.httpClientAdapter = adapter;
+      return kernel;
+    });
+    expect(result.code, 0, reason: result.out + result.err);
+    final data = jsonDecode(result.out)['data'] as Map;
+    expect(data['pages'], [2, 3]);
+    expect(data['lastPage'], 3);
+    expect(result.err, contains('第 3 页未取到'));
+    expect(result.err, contains('第 2 页未取到'));
+    expect(pages, ['2', '2', '3', '3']);
+    expect(saves, [3]);
+    expect(sessions, 1);
+    expect(await File(p.join(outputDir.path, 'book-1-3.pdf')).readAsString(),
+      'synthetic-pdf-3');
   });
 
   test('cxstar cannot set progress using an unscoped manual token', () async {
@@ -15729,6 +21688,8 @@ void main() {
     var loseAnswer = false;
     var incompleteAnswer = false;
     var loseFinish = false;
+    var unknownFirstQuestionType = false;
+    var omitOptionsForUnknownFirstQuestionType = false;
     String? offerRetryFor;
     final adapter = _SspTestAdapter((request) {
       final path = request.uri.path;
@@ -15745,13 +21706,19 @@ void main() {
         return jsonEncode({
           'examQuestion': {
             'id': id, 'cid': chapter, 'content': '示例题',
-            'tid': id == first ? '883881FA-6BC4-48C8-B5A8-DD84255F411D'
+            'tid': id == first
+                ? (unknownFirstQuestionType
+                    ? 'synthetic-unknown-question-type'
+                    : '883881FA-6BC4-48C8-B5A8-DD84255F411D')
                 : 'C478855E-31EC-4E5B-9692-B9CFF77EDB8D',
             'answer': 'synthetic-hidden-answer',
           },
-          'examQuestionOptions': [
-            {'id': option, 'code': 'A', 'optioncontent': '示例选项'},
-          ],
+          'examQuestionOptions': unknownFirstQuestionType &&
+                  omitOptionsForUnknownFirstQuestionType
+              ? <Map<String, Object?>>[]
+              : [
+                  {'id': option, 'code': 'A', 'optioncontent': '示例选项'},
+                ],
         });
       }
       if (path.toLowerCase() == '/web/exam/getanswer') {
@@ -15938,6 +21905,30 @@ void main() {
     expect((await retryWith(second, lastKey, 'true')).code, 7);
     expect((await finish()).code, 7);
     expect(posts(), beforeLostRetry + 1);
+
+    // The GUI accepts option-based questions even when the server introduces
+    // a new, unrecognized question type. CLI must preserve that same fallback.
+    expect((await exam(['exam-forget', chapter, '--force'])).code, 0);
+    incompleteAnswer = false;
+    unknownFirstQuestionType = true;
+    final unknownStart = await exam(['exam-start', chapter, '--force']);
+    expect(unknownStart.code, 0, reason: unknownStart.out);
+    expect(jsonDecode(unknownStart.out)['data']['question']['kind'], 'unknown');
+    final beforeUnknownAnswer = posts();
+    expect((await answer(first, 'Z')).code, 2);
+    expect(posts(), beforeUnknownAnswer, reason: 'invalid choices must not be submitted');
+    final unknownAnswer = await answer(first, 'A');
+    expect(unknownAnswer.code, 0, reason: unknownAnswer.out);
+    expect(posts(), beforeUnknownAnswer + 1);
+
+    expect((await exam(['exam-forget', chapter, '--force'])).code, 0);
+    omitOptionsForUnknownFirstQuestionType = true;
+    expect((await exam(['exam-start', chapter, '--force'])).code, 0);
+    final beforeUnsupported = posts();
+    final unsupported = await answer(first, 'A');
+    expect(unsupported.code, 6);
+    expect(jsonDecode(unsupported.out)['error']['code'], 'unavailable');
+    expect(posts(), beforeUnsupported, reason: 'unknown questions without options must not be submitted');
   });
 
   test('library-edu summary retains independently available GUI panels', () async {
@@ -15985,7 +21976,15 @@ void main() {
     expect(all['unavailableSources'], isEmpty);
     expect(all['grades'], [grade, pastGrade]);
     expect(all['currentGrade'], grade);
-    expect(all['chapters'], isNotEmpty);
+    final chapterList = all['chapters'] as List;
+    expect(chapterList[0], allOf(
+      containsPair('statusLabel', '可闯关'),
+      containsPair('previousChapterId', null),
+    ));
+    expect(chapterList[1], allOf(
+      containsPair('statusLabel', '未解锁'),
+      containsPair('previousChapterId', chapter),
+    ));
 
     failedPaths = {chapterPath};
     final gradesOnly = await read('summary');
@@ -16015,6 +22014,97 @@ void main() {
     final emptyGrades = await read('grades');
     expect(emptyGrades.code, 0, reason: emptyGrades.out);
     expect(jsonDecode(emptyGrades.out)['data'], {'grades': [], 'currentGrade': null});
+  });
+
+  test('library-edu screen preserves independent GUI panels without launching exams', () async {
+    const account = '2202500001';
+    await seedAccount(cardNumber: account);
+    final kernel = AppKernel.instance;
+    await ReadCreditAuthLocalDataSource(
+      await kernel.box(ReadCreditAuthLocalDataSource.boxName),
+    ).saveCookie(account, 'uid=synthetic-reader; token=<REDACTED>');
+    await (await kernel.box('tsgxs')).put(
+      'tsgxs_ck_$account', 'uid=synthetic-education-session',
+    );
+    final maps = await File('test/fixtures/tsgxs_home.html').readAsString();
+    final chapter = await File('test/fixtures/tsgxs_chapter_0.html').readAsString();
+    var gradesAvailable = false;
+    var creditAvailable = true;
+    var chaptersAvailable = true;
+    final education = _SspTestAdapter((request) {
+      expect(request.method, 'GET');
+      final path = request.uri.path;
+      if (path == '/Web/User') return maps;
+      if (path == '/Web/Center/MyGrades') return '<p>暂无成绩记录</p>';
+      expect(path, startsWith('/Web/Chapter/Index/'));
+      return chapter;
+    }, statusFor: (request) =>
+        (!gradesAvailable && request.uri.path == '/Web/Center/MyGrades') ||
+        (!chaptersAvailable && request.uri.path.startsWith('/Web/Chapter/Index/'))
+            ? 503 : 200,
+    );
+    final credit = _SspTestAdapter((request) =>
+        request.uri.path == '/Web/ReadMain/Score'
+            ? '<div class="title">学分状态：<span class="titleTrue">获得学分</span></div>'
+            : 'synthetic-private-server-error',
+      statusFor: (request) =>
+          creditAvailable && request.uri.path == '/Web/ReadMain/Score' ? 200 : 503,
+    );
+    final ancillary = _SspTestAdapter((_) => '', statusCode: 503);
+    Future<Map> screen() async {
+      final result = await run(['library-edu', 'screen', '--account', account],
+        kernelOpener: ({dataDir, account}) async {
+          final opened = await opener()(dataDir: dataDir, account: account);
+          opened.tsgxsDio.httpClientAdapter = education;
+          opened.readCreditDio.httpClientAdapter = credit;
+          opened.loginDio.httpClientAdapter = ancillary;
+          opened.cxstarAuthDio.httpClientAdapter = ancillary;
+          opened.cxstarDio.httpClientAdapter = ancillary;
+          opened.dataCenterDio.httpClientAdapter = ancillary;
+          return opened;
+        });
+      expect(result.code, 0, reason: result.out);
+      expect(result.out, isNot(contains('synthetic-private-server-error')));
+      expect(result.out, isNot(contains('synthetic-education-session')));
+      return jsonDecode(result.out)['data'] as Map;
+    }
+
+    final withCredit = await screen();
+    expect(withCredit['readCredit']['status'], 'ok');
+    expect(withCredit['readCredit']['data']['kind'], 'libraryEdu');
+    expect(withCredit['grades']['status'], 'error');
+    expect(withCredit['grades']['error']['code'], 'network_failed');
+    expect(withCredit['chapters']['status'], 'ok');
+    expect(withCredit['chapters']['data']['chapters'], isNotEmpty);
+    expect(withCredit['batchPass'], {'visible': false, 'enabled': false});
+
+    gradesAvailable = true;
+    creditAvailable = false;
+    Future<void> setAnswerMode(String value) async {
+      await AppKernel.open(dataDir: tmp.path);
+      await (await AppKernel.instance.box('tsgxsPrefs')).put('answerMode', value);
+    }
+    await setAnswerMode('backdoor');
+    final withoutCredit = await screen();
+    expect(withoutCredit['readCredit']['status'], 'error');
+    expect(withoutCredit['readCredit']['error']['code'], 'network_failed');
+    expect(withoutCredit['grades'], {
+      'status': 'empty', 'data': {'grades': [], 'currentGrade': null},
+    });
+    final normalChapters = withCredit['chapters']['data']['chapters'] as List;
+    final backdoorChapters = withoutCredit['chapters']['data']['chapters'] as List;
+    expect(backdoorChapters.map((c) => c['id']), normalChapters.map((c) => c['id']));
+    expect(normalChapters.first['entryPoints']['showClues'], isTrue);
+    expect(backdoorChapters.first['entryPoints']['showClues'], isFalse);
+    expect(withoutCredit['batchPass'], {'visible': true, 'enabled': true});
+
+    chaptersAvailable = false;
+    final withoutChapters = await screen();
+    expect(withoutChapters['chapters']['status'], 'error');
+    expect(withoutChapters['batchPass'], {'visible': true, 'enabled': false});
+
+    await setAnswerMode('unknown');
+    expect((await screen())['batchPass'], {'visible': false, 'enabled': false});
   });
 
   test('library-edu ranking exposes the same top rank as the GUI header', () async {
@@ -16064,12 +22154,13 @@ void main() {
     await visited.markVisited(node);
     final home = await File('test/fixtures/tsgxs_home.html').readAsString();
     final page = await File('test/fixtures/tsgxs_chapter_0.html').readAsString();
+    var mapHtml = page;
     final adapter = _SspTestAdapter((request) {
       expect(request.method, 'GET');
       if (request.uri.path == '/Web/User') return home;
       expect(request.uri.path, '/Web/Chapter/Index/$chapter');
       expect(request.uri.queryParameters['tid'], '5d037bb3-12c5-4554-a3c2-d128766dd025');
-      return page;
+      return mapHtml;
     });
     Future<({int code, String out, String err})> chapterMap(List<String> args) =>
         run(['library-edu', 'chapter', ...args, '--account', account],
@@ -16090,12 +22181,41 @@ void main() {
     expect(data['locked'], isFalse);
     expect(data['previousChapterId'], isNull);
     expect(data['canStartExam'], isTrue);
+    expect(data['entryPoints'], {
+      'showClues': true,
+      'showPassChapter': false,
+      'canOpenExamIfNotPassed': true,
+    });
     expect(data['visitedNodeCount'], 1);
     expect(data['nodes'], hasLength(4));
     expect(data['nodes'][0]['id'], node);
     expect(data['nodes'][0]['visitedLocally'], isTrue);
     expect(data['nodes'][1]['visitedLocally'], isFalse);
     expect(adapter.requests, 2);
+
+    Future<Map> readIncompleteMap() async {
+      final result = await chapterMap([chapter]);
+      expect(result.code, 0, reason: result.out);
+      final map = jsonDecode(result.out)['data'] as Map;
+      expect(map['canStartExam'], isFalse);
+      return map;
+    }
+
+    mapHtml = page.replaceFirst("exam('true',", "exam('false',");
+    expect((await readIncompleteMap())['entryPoints'], {
+      'showClues': true,
+      'showPassChapter': false,
+      'canOpenExamIfNotPassed': false,
+    });
+    await (await AppKernel.instance.box('tsgxsPrefs')).put('answerMode', 'backdoor');
+    final incomplete = await readIncompleteMap();
+    expect(incomplete['entryPoints'], {
+      'showClues': false,
+      'showPassChapter': true,
+      'canOpenExamIfNotPassed': true,
+    });
+    expect(incomplete['nodes'], data['nodes']);
+    expect(adapter.requests, 6);
     expect((await AppKernel.instance.tsgxsVisitedStore(account: account)).load(), {node});
   });
 
@@ -16131,6 +22251,7 @@ void main() {
     expect(jsonDecode(absent.out)['error']['code'], 'unavailable');
     expect(paths, ['/Web/User']);
     paths.clear();
+    await (await AppKernel.instance.box('tsgxsPrefs')).put('answerMode', 'backdoor');
     final result = await chapterMap(locked);
     expect(result.code, 0, reason: result.out);
     final data = jsonDecode(result.out)['data'];
@@ -16138,6 +22259,11 @@ void main() {
     expect(data['title'], '第 2 章');
     expect(data['locked'], isTrue);
     expect(data['previousChapterId'], previous);
+    expect(data['entryPoints'], {
+      'showClues': false,
+      'showPassChapter': false,
+      'canOpenExamIfNotPassed': false,
+    });
     expect(data['nodes'], isEmpty);
     expect(paths, ['/Web/User', '/Web/Chapter/Index/$locked']);
   });
@@ -16467,6 +22593,12 @@ void main() {
     expect((await campusRun(['sync', '--cached'])).code, CliErrorCode.usage.exitCode);
     expect((await campusRun(['sync', '--account', '2202500002'])).code,
         CliErrorCode.usage.exitCode);
+    for (final option in ['--cached', '--no-refresh']) {
+      final offline = await campusRun(['hint', option]);
+      expect(offline.code, CliErrorCode.cacheMiss.exitCode, reason: offline.out);
+    }
+    final other = await campusRun(['hint', '--account', '2202500002']);
+    expect(other.code, CliErrorCode.usage.exitCode, reason: other.out);
     expect(adapter.requests, 0);
 
     final unknown = await campusRun(['sync']);
@@ -16475,10 +22607,23 @@ void main() {
     expect(jsonDecode(unknown.out)['data']['myCampus'], isNull);
 
     campus = '麦庐园校区';
+    final hint = await campusRun(['hint']);
+    expect(hint.code, 0, reason: hint.out + hint.err);
+    expect(jsonDecode(hint.out)['data'], {
+      'myCampus': null,
+      'source': null,
+      'centerCampus': 'mailu',
+      'conflict': false,
+    });
+    expect(hint.out, isNot(contains('同学甲')));
+    final afterHint = await campusRun(['list', '--cached']);
+    expect(jsonDecode(afterHint.out)['data']['myCampus'], isNull);
+
     final filled = await campusRun(['sync']);
     expect(filled.code, 0, reason: filled.out + filled.err);
     final data = jsonDecode(filled.out)['data'];
     expect(data['centerCampus'], 'mailu');
+    expect(data['conflict'], isFalse);
     expect(data['filledFromCenter'], isTrue);
     expect(data['myCampus'], 'mailu');
     expect(data['source'], 'center');
@@ -16490,10 +22635,19 @@ void main() {
     expect(jsonDecode(reread.out)['data']['myCampusSource'], 'center');
 
     expect((await campusRun(['set', 'fenglin'])).code, 0);
+    final conflict = await campusRun(['hint']);
+    expect(conflict.code, 0, reason: conflict.out + conflict.err);
+    expect(jsonDecode(conflict.out)['data'], {
+      'myCampus': 'fenglin',
+      'source': 'manual',
+      'centerCampus': 'mailu',
+      'conflict': true,
+    });
     final kept = await campusRun(['sync']);
     expect(kept.code, 0, reason: kept.out + kept.err);
     final keptData = jsonDecode(kept.out)['data'];
     expect(keptData['centerCampus'], 'mailu');
+    expect(keptData['conflict'], isTrue);
     expect(keptData['filledFromCenter'], isFalse);
     expect(keptData['myCampus'], 'fenglin');
     expect(keptData['source'], 'manual');
@@ -16516,7 +22670,7 @@ void main() {
           );
           await student.saveStudentInfo(
             const StudentInfoXmlParser().parse(
-              '<data><xh>$serial</xh><rxnj>2025</rxnj></data>',
+              '<data><yhxh>$own</yhxh><xh>$serial</xh><rxnj>2025</rxnj></data>',
             ),
           );
           const prefix = 'schedule|2026|0|';
@@ -16734,7 +22888,7 @@ void main() {
                       {
                         'id': 1,
                         'term': '261',
-                        'start_date': '2026-09-07',
+                        'start_date': '2026-09-14',
                         'end_date': '2027-01-16',
                         'remark': '<p>10月1日 国庆节放假</p>',
                       },
@@ -16763,11 +22917,12 @@ void main() {
       var attemptedExternalHttp = 0;
       await HttpOverrides.runZoned(
         () async {
-          const args = ['schedule', '--week', '4'];
+          const args = ['schedule', '--date', '10-02'];
           final live = await runFixture(args);
           expect(live.code, 0, reason: live.out);
           final liveEnvelope = jsonDecode(live.out);
           final liveData = liveEnvelope['data'];
+          expect(liveData['week'], 4);
           expect(liveData['lastWeek'], 17);
           expect(liveEnvelope['meta']['lastWeekSource'], 'school-calendar');
           expect(liveData['days'][3], containsPair('effect', 'holiday'));
@@ -16794,6 +22949,15 @@ void main() {
           expect(imsAdapter.requests, 4);
           expect(periodAdapter.requests, 4);
 
+          final preferCache = await runFixture(['--prefer-cache', 'live-class']);
+          expect(preferCache.code, 0, reason: preferCache.out);
+          final preferCacheEnvelope = jsonDecode(preferCache.out);
+          expect(preferCacheEnvelope['meta']['source'], 'cache');
+          expect(preferCacheEnvelope['meta']['calendar'], 'live');
+          expect(preferCacheEnvelope['data']['status'], 'upcoming');
+          expect(imsAdapter.requests, 4, reason: 'a warm cache skips IMS');
+          expect(wxCalendar.requests, 4);
+
           final outOfRange = await runFixture(['schedule', '--week', '18']);
           expect(outOfRange.code, 2, reason: outOfRange.out);
           expect(jsonDecode(outOfRange.out)['error']['details'], {
@@ -16816,6 +22980,13 @@ void main() {
           final fallbackLive = await runFixture(['live-class']);
           expect(fallbackLive.code, 0, reason: fallbackLive.out);
           expect(jsonDecode(fallbackLive.out)['data']['status'], 'idle');
+
+          await (await kernel.box(scheduleCacheBoxName)).delete('schedule|2026|0|$account');
+          final requestsBeforeMiss = imsAdapter.requests;
+          final cold = await runFixture(['live-class', '--prefer-cache']);
+          expect(cold.code, 0, reason: cold.out);
+          expect(jsonDecode(cold.out)['meta']['source'], 'network');
+          expect(imsAdapter.requests, requestsBeforeMiss + 1);
         },
         createHttpClient: (_) {
           attemptedExternalHttp++;
@@ -16824,9 +22995,65 @@ void main() {
       );
       // All HTTP is handled by in-memory adapters; never open a socket.
       expect(attemptedExternalHttp, 0);
-      expect(wxCalendar.requests, 6);
+      expect(wxCalendar.requests, 8);
     },
   );
+
+  test('schedule --date selects a week within the current term offline', () async {
+    const account = '2202500001';
+    await seedAccount(cardNumber: account);
+    final schedules = await AppKernel.instance.box(scheduleCacheBoxName);
+    await schedules.put('schedule|2026|0|$account', jsonEncode({
+      'entries': [
+        {
+          'courseCode': 'SYNTHETIC-DATE',
+          'courseName': '示例课程',
+          'classTimes': [
+            {
+              'dayOfWeek': 'wednesday',
+              'startWeek': 1,
+              'endWeek': 20,
+              'startPeriod': 1,
+              'endPeriod': 2,
+            },
+          ],
+        },
+      ],
+    }));
+    final now = DateTime(2026, 11, 4, 10);
+    var httpClients = 0;
+    await HttpOverrides.runZoned(() async {
+      Future<Map<String, dynamic>> invoke(List<String> args, int exitCode) async {
+        final result = await run(['schedule', '--cached', ...args], now: now);
+        expect(result.code, exitCode, reason: result.out);
+        return jsonDecode(result.out) as Map<String, dynamic>;
+      }
+
+      final byWeek = await invoke(['--week', '20'], 0);
+      expect(byWeek['data']['week'], 20);
+      for (final date in ['01-20', '2027年1月20日', '20270124']) {
+        final byDate = await invoke(['--date', date], 0);
+        expect(byDate['data'], byWeek['data']);
+      }
+      final before = await invoke(['--date', '2026-09-06'], 2);
+      expect(before['error']['details']['reason'], 'outside_term');
+      expect(before['error']['details']['termRange'], '09-07 ~ 01-24');
+      final after = await invoke(['--date', '2027-01-25'], 2);
+      expect(after['error']['details']['reason'], 'outside_term');
+      final invalid = await invoke(['--date', '2027-02-30'], 2);
+      expect(invalid['error']['details']['reason'], 'invalid_date');
+      final history = await invoke(['--year', '2025', '--date', '10-02'], 6);
+      expect(history['error']['details']['reason'], 'term_dates_unavailable');
+      for (final extra in [['--week', '4'], ['--template']]) {
+        final conflict = await invoke(['--date', '10-02', ...extra], 2);
+        expect(conflict['error']['code'], 'usage');
+      }
+    }, createHttpClient: (_) {
+      httpClients++;
+      throw StateError('Offline schedule must not use HTTP');
+    });
+    expect(httpClients, 0);
+  });
 
   test(
     'schedule overlays account-scoped reschedules on a holiday and separates records by term',
@@ -17247,6 +23474,43 @@ void main() {
     },
   );
 
+  test('reschedules list groups current and expired records like the GUI', () async {
+    const account = '2202500001';
+    await seedAccount(cardNumber: account);
+    final kernel = AppKernel.instance;
+    final repo = await kernel.rescheduleRepository(account: account);
+    Reschedule record(String id, int week, {RescheduleScope scope = RescheduleScope.once}) =>
+        Reschedule(
+          id: id, week: week, kind: RescheduleKind.extra, scope: scope,
+          courseCode: '', courseName: '示例补课', targetDay: DayOfWeek.friday,
+          targetStartPeriod: 5, targetEndPeriod: 6,
+          createdAt: DateTime(2026, 9, 7), updatedAt: DateTime(2026, 9, 7),
+        );
+    await repo.save(year: '2026', semester: '0', records: [
+      record('future', 12), record('expired-early', 3),
+      record('current', 9), record('expired-late', 5),
+      record('recurring', 2, scope: RescheduleScope.recurring),
+    ]);
+    const args = ['reschedules', 'list', '--year', '2026', '--term', '0', '--cached'];
+    final current = await run(args, now: DateTime(2026, 11, 4));
+    expect(current.code, 0, reason: current.out + current.err);
+    final data = jsonDecode(current.out)['data'];
+    expect(data['currentWeek'], 9);
+    expect(data['records'].map((row) => row['id']), [
+      'future', 'expired-early', 'current', 'expired-late', 'recurring',
+    ]);
+    expect(data['groups'], {
+      'activeOrUpcoming': ['recurring', 'current', 'future'],
+      'expired': ['expired-late', 'expired-early'],
+    });
+    final historical = await run(args, now: DateTime(2026, 5, 1));
+    expect(historical.code, 0, reason: historical.out + historical.err);
+    final historicalData = jsonDecode(historical.out)['data'];
+    expect(historicalData['currentWeek'], isNull);
+    expect(historicalData['groups']['expired'], isEmpty);
+    expect(historicalData['groups']['activeOrUpcoming'], hasLength(5));
+  });
+
   test('reschedules clear requires confirmation and only clears the named account and term', () async {
     const first = '2202500001';
     const second = '2202500002';
@@ -17286,6 +23550,33 @@ void main() {
     }
 
     const clear = ['reschedules', 'clear'];
+    final targetScope = scope(first, '2');
+    final singlePreview = await run([
+      'reschedules', 'delete-preview', record.id, ...targetScope, '--cached',
+    ]);
+    expect(singlePreview.code, 0, reason: singlePreview.out);
+    final impact = jsonDecode(singlePreview.out)['data'];
+    expect(impact['previewOnly'], isTrue);
+    expect(impact['record']['id'], record.id);
+    expect(impact['term']['xq'], 2);
+    expect(impact['confirmationText'], contains('额外补课将从本地课表移除'));
+
+    final clearPreview = await run([
+      'reschedules', 'clear-preview', ...targetScope, '--cached',
+    ]);
+    expect(clearPreview.code, 0, reason: clearPreview.out);
+    final allImpact = jsonDecode(clearPreview.out)['data'];
+    expect(allImpact['previewOnly'], isTrue);
+    expect(allImpact['affectedCount'], 1);
+    expect(allImpact['confirmationText'], contains('2026 · 第二阶段 的 1 条记录'));
+
+    final missingPreview = await run([
+      'reschedules', 'delete-preview', 'missing-id', ...targetScope,
+    ]);
+    expect(jsonDecode(missingPreview.out)['error']['code'], 'unavailable');
+    final noScope = await run(['reschedules', 'clear-preview', '--cached']);
+    expect(noScope.code, CliErrorCode.usage.exitCode, reason: noScope.out);
+
     for (final flags in [
       scope(first, '2'),
       [...scope(first, '2'), '--force', '--cached'],
@@ -17305,6 +23596,31 @@ void main() {
     expect(await records(first, '1'), hasLength(1));
     expect(await records(second, '2'), hasLength(1));
     expect(noNetwork.requests, 0);
+  });
+
+  test('removal previews do not claim unassigned legacy records', () async {
+    const account = '2202500001';
+    await seedAccount(cardNumber: account);
+    for (final base in [zcBoxName, rescheduleBoxName]) {
+      final legacy = await Hive.openBox<String>(base);
+      await legacy.put('synthetic-legacy-data', 'unassigned');
+    }
+
+    final material = await run(['materials', 'delete-preview', 'missing', '--cached']);
+    expect(jsonDecode(material.out)['error']['code'], 'unavailable');
+    final schedule = await run([
+      'reschedules', 'clear-preview', '--account', account,
+      '--year', '2026', '--term', '2', '--cached',
+    ]);
+    expect(schedule.code, 0, reason: schedule.out);
+    expect(jsonDecode(schedule.out)['data']['affectedCount'], 0);
+
+    await AppKernel.open(dataDir: tmp.path);
+    for (final base in [zcBoxName, rescheduleBoxName]) {
+      final legacy = await Hive.openBox<String>(base);
+      expect(legacy.get(claimedKey), isNull);
+      expect(await Hive.boxExists(accountScopedBoxName(base, account)), isFalse);
+    }
   });
 
   test('help --json 列出全部命令与版本', () async {
@@ -17388,6 +23704,46 @@ void main() {
   );
 
   test(
+    'sites reports filter counts and distinguishes the two empty states',
+    () async {
+      const jwc = 'https://jwc.jxufe.edu.cn/';
+      Future<Map<String, dynamic>> list(List<String> args) async {
+        final result = await run(['sites', '--cached', ...args]);
+        expect(result.code, 0, reason: result.out);
+        return jsonDecode(result.out)['data'] as Map<String, dynamic>;
+      }
+
+      final empty = await list(['--favorites']);
+      expect(empty['emptyReason'], 'no_favorites');
+      expect(empty['emptyMessage'], '还没有收藏 · 点行尾的星标即可收藏');
+      expect(empty['summary']['favoriteCount'], 0);
+      expect(empty['summary']['hotCount'], 16);
+      expect((empty['categories'] as List).singleWhere(
+        (c) => c['id'] == 'service',
+      )['count'], 22);
+
+      final add = await run(['sites', 'favorite', jwc]);
+      expect(add.code, 0, reason: add.out);
+      final matched = await list(['--query', 'JWC']);
+      expect(matched['summary'], {
+        'totalCount': 137,
+        'favoriteCount': 1,
+        'hotCount': 16,
+        'matchCount': 1,
+        'filtering': true,
+      });
+      expect(matched['sections'], hasLength(2));
+      expect(matched['emptyReason'], isNull);
+      expect(matched['emptyMessage'], isNull);
+
+      final missed = await list(['--favorites', '--query', 'no-match-zz']);
+      expect(missed['summary']['matchCount'], 0);
+      expect(missed['emptyReason'], 'no_match');
+      expect(missed['emptyMessage'], '未找到匹配的站点');
+    },
+  );
+
+  test(
     'campus-map exposes offline vector data and official map assets',
     () async {
       final list = await run(['--cached', 'campus-map']);
@@ -17397,6 +23753,8 @@ void main() {
       expect(catalog['officialMaps'], hasLength(7));
       expect(catalog['myCampus'], isNull);
       expect(catalog['defaultVectorCampus'], 'jiaoqiao');
+      expect(catalog['vectorMaps'].first['cardOriginalMapId'], 'jqbq');
+      expect(catalog['vectorMaps'].first['officialMapIds'], ['jqbq', 'jqnq']);
 
       final set = await run(['campus', 'set', 'mailu']);
       expect(set.code, 0, reason: set.out);
@@ -17426,6 +23784,8 @@ void main() {
       expect(geometry['id'], 'jiaoqiao');
       expect(geometry['building'], isNotEmpty);
       expect(geometry['attribution'], contains('OpenStreetMap'));
+      expect(geometry['coverage']['status'], 'available');
+      expect(geometry['coverage']['statusText'], isNull);
 
       final original = await run(['campus-map', 'official', 'jqbq']);
       expect(original.code, 0, reason: original.out);
@@ -17444,6 +23804,73 @@ void main() {
       expect(missing.code, 6);
     },
   );
+
+  test('campus-map building-at reads the smallest matching bundled footprint offline', () async {
+    final file = File('${tmp.path}/campus_map/jiaoqiao.json');
+    await file.parent.create(recursive: true);
+    await file.writeAsString(jsonEncode({
+      'origin': [115.8, 28.7],
+      'building': [
+        {'n': '示例大楼', 'a': 900, 'p': [[115.800, 28.700], [115.801, 28.700], [115.801, 28.701], [115.800, 28.701]]},
+        {'n': '示例图书室', 'k': 'teaching', 'p': [[115.8001, 28.7001], [115.8002, 28.7001], [115.8002, 28.7002], [115.8001, 28.7002]]},
+        {'n': '坏数据', 'p': [[115.8001, 28.7001]]},
+      ],
+      'attribution': '示例地图署名',
+    }));
+    final args = ['campus-map', 'building-at', 'jiaoqiao', '--cached', '--assets-dir', tmp.path];
+    final hit = await run([...args, '--lon=115.80015', '--lat=28.70015']);
+    expect(hit.code, 0, reason: hit.out);
+    expect(jsonDecode(hit.out)['data'], {
+      'campusId': 'jiaoqiao', 'lon': 115.80015, 'lat': 28.70015,
+      'building': {'name': '示例图书室', 'kind': 'teaching'},
+      'attribution': '示例地图署名',
+    });
+    final outside = await run([...args, '--lon=115.81', '--lat=28.71']);
+    expect(outside.code, 0, reason: outside.out);
+    expect(jsonDecode(outside.out)['data']['building'], isNull);
+    final bad = await run([...args, '--lon=181', '--lat=28.71']);
+    expect(bad.code, CliErrorCode.usage.exitCode);
+  });
+
+  test('campus-map vector distinguishes sparse coverage from unreadable data', () async {
+    final file = File('${tmp.path}/campus_map/jiaoqiao.json');
+    final args = ['campus-map', 'vector', 'jiaoqiao', '--cached', '--assets-dir', tmp.path];
+    await file.parent.create(recursive: true);
+    await file.writeAsString(jsonEncode({
+      'building': [
+        {'p': [[1, 1], [1, 2], [2, 2], [1, 1]]},
+        {'p': [[1, 1], [1, 'bad'], [2, 2]]},
+      ],
+      'road': [
+        {'p': [[1, 1], [2, 2]]},
+        {'p': [[1, 1]]},
+      ],
+      'label': [
+        {'n': '图书馆', 'x': 1, 'y': 1, 'pri': 3},
+        {'n': '周边小店', 'x': 1, 'y': 1, 'pri': 1},
+        {'n': '  ', 'x': 1, 'y': 1},
+      ],
+      'attribution': '测试署名',
+    }));
+
+    final result = await run(args);
+    expect(result.code, 0, reason: result.out);
+    final data = jsonDecode(result.out)['data'];
+    expect(data['building'], hasLength(2), reason: '原始图层仍按旧契约返回');
+    final coverage = data['coverage'];
+    expect(coverage['buildingCount'], 1);
+    expect(coverage['roadCount'], 1);
+    expect(coverage['labelCount'], 2, reason: '统计标注数，不受绘图门槛影响');
+    expect(coverage['status'], 'sparse');
+    expect(coverage['statusText'], contains('不是加载失败'));
+    expect(coverage['summaryText'], '1 栋建筑 · 1 条路 · 2 个标注 · 测试署名');
+    expect(coverage['cardOriginalMapId'], 'jqbq');
+
+    await file.writeAsString('[]');
+    final invalid = await run(args);
+    expect(invalid.code, 6);
+    expect(jsonDecode(invalid.out)['error']['code'], 'unavailable');
+  });
 
   test(
     'wiki searches and reads the bundled campus wiki without an account',
@@ -17467,6 +23894,134 @@ void main() {
       expect(missing.code, 2, reason: missing.out);
     },
   );
+
+  test('wiki distinguishes incomplete body search from no matches', () async {
+    final wiki = Directory('${tmp.path}/campus_wiki');
+    final catalog = File('${wiki.path}/meta/catalog.json');
+    await catalog.parent.create(recursive: true);
+    await catalog.writeAsString(jsonEncode({
+      'root': {
+        'id': 'root', 'title': '校园百科', 'children': [
+          {'id': 'readable', 'title': '可读页', 'content': 'content/readable.md'},
+          {'id': 'missing', 'title': '缺失页', 'content': 'content/missing.md'},
+          {'id': 'folder', 'title': '目录页'},
+        ],
+      },
+    }));
+    final readable = File('${wiki.path}/content/readable.md');
+    await readable.parent.create(recursive: true);
+    await readable.writeAsString('正文关键词');
+
+    Future<dynamic> search(String query, [List<String> flags = const []]) async {
+      final r = await run(['wiki', 'search', query, '--assets-dir', tmp.path, ...flags]);
+      expect(r.code, 0, reason: r.out);
+      return jsonDecode(r.out)['data'];
+    }
+
+    final partial = await search('正文关键词');
+    expect(partial['bodyHits'].single['id'], 'readable');
+    expect(partial['bodySearch'], {
+      'status': 'partial', 'unavailablePageIds': ['missing'],
+    });
+    final noHit = await search('未匹配的关键词');
+    expect(noHit['bodyHits'], isEmpty);
+    expect(noHit['bodySearch']['status'], 'partial');
+    final titles = await search('缺失页', ['--titles-only']);
+    expect(titles['titleHits'].single['id'], 'missing');
+    expect(titles['bodySearch'], {'status': 'not_requested', 'unavailablePageIds': []});
+
+    final missing = File('${wiki.path}/content/missing.md');
+    await missing.writeAsString('');
+    final complete = await search('未匹配的关键词');
+    expect(complete['bodyHits'], isEmpty);
+    expect(complete['bodySearch'], {'status': 'complete', 'unavailablePageIds': []});
+
+    await readable.delete();
+    await missing.delete();
+    final unavailable = await search('缺失页');
+    expect(unavailable['titleHits'].single['id'], 'missing');
+    expect(unavailable['bodySearch'], {
+      'status': 'unavailable', 'unavailablePageIds': ['readable', 'missing'],
+    });
+  });
+
+  test('wiki reads the same ordered article blocks as the GUI', () async {
+    final wiki = Directory('${tmp.path}/campus_wiki');
+    final catalog = File('${wiki.path}/meta/catalog.json');
+    await catalog.parent.create(recursive: true);
+    await catalog.writeAsString(jsonEncode({
+      'source': {'title': '校园百科', 'platform': '腾讯文档', 'capturedAt': '2026-10-11'},
+      'root': {
+        'id': 'root', 'title': '目录页', 'children': [
+          {'id': 'article', 'title': '示例页', 'content': 'content/article.md'},
+        ],
+      },
+    }));
+    const markdown = '#### 导览\n**说明**\n- 条目\n| 标题 |\n| --- |\n| 内容 |\n![地图](img/example.webp)';
+    final article = File('${wiki.path}/content/article.md');
+    await article.parent.create(recursive: true);
+    await article.writeAsString(markdown);
+
+    Future<dynamic> read(String id) async {
+      final r = await run(['wiki', 'read', id, '--cached', '--assets-dir', tmp.path]);
+      expect(r.code, 0, reason: r.out);
+      return jsonDecode(r.out)['data'];
+    }
+
+    final result = await read('article');
+    expect(result['markdown'], markdown);
+    expect(result['source']['capturedAt'], '2026-10-11');
+    expect(result['blocks'], [
+      {'kind': 'heading', 'text': '导览', 'level': 4},
+      {'kind': 'para', 'text': '说明'},
+      {'kind': 'bullet', 'text': '条目'},
+      {'kind': 'table', 'headers': ['标题'], 'rows': [['内容']]},
+      {'kind': 'image', 'asset': 'assets/campus_wiki/img/example.webp', 'caption': '地图', 'imageIndex': 1},
+    ]);
+    final folder = await read('root');
+    expect(folder['markdown'], isNull);
+    expect(folder['blocks'], isEmpty);
+  });
+
+  test('wiki image locates only the selected bundled article image', () async {
+    final search = await run(['wiki', 'search', '吃在江财', '--titles-only']);
+    expect(search.code, 0, reason: search.out);
+    final page = (jsonDecode(search.out)['data']['titleHits'] as List)
+        .firstWhere((hit) => hit['title'] == '吃在江财');
+    final id = page['id'] as String;
+    final article = await run(['wiki', 'read', id]);
+    expect(article.code, 0, reason: article.out);
+    final image = (jsonDecode(article.out)['data']['blocks'] as List)
+        .firstWhere((block) => block['kind'] == 'image');
+    final result = await run(['wiki', 'image', id, '1', '--cached']);
+    expect(result.code, 0, reason: result.out);
+    final data = jsonDecode(result.out)['data'];
+    expect(data['pageId'], id);
+    expect(data['imageIndex'], 1);
+    expect(data['asset'], image['asset']);
+    expect(data['caption'], image['caption']);
+    expect(await File(data['path'] as String).exists(), isTrue);
+    expect((await run(['wiki', 'image', id, '0'])).code, CliErrorCode.usage.exitCode);
+    expect((await run(['wiki', 'image', id, '9999'])).code, CliErrorCode.usage.exitCode);
+
+    final wiki = Directory('${tmp.path}/campus_wiki');
+    final catalog = File('${wiki.path}/meta/catalog.json');
+    await catalog.parent.create(recursive: true);
+    await catalog.writeAsString(jsonEncode({
+      'root': {'id': 'example', 'title': '示例页', 'content': 'content/example.md'},
+    }));
+    final markdown = File('${wiki.path}/content/example.md');
+    await markdown.parent.create(recursive: true);
+    await markdown.writeAsString('![缺图](img/missing.webp)\n![路径越界](img/../private.webp)');
+    await File('${wiki.path}/private.webp').writeAsString('not a bundled wiki image');
+    await Directory('${wiki.path}/img').create();
+
+    for (final index in ['1', '2']) {
+      final missing = await run(['wiki', 'image', 'example', index, '--assets-dir', tmp.path]);
+      expect(missing.code, CliErrorCode.unavailable.exitCode, reason: missing.out);
+      expect(missing.out, isNot(contains('private.webp')));
+    }
+  });
 
   test('无参数：非终端（agent）默认 JSON 帮助', () async {
     final r = await run([]);
@@ -17498,6 +24053,37 @@ void main() {
     final r = await run(['grades']);
     expect(r.code, CliErrorCode.notLoggedIn.exitCode);
     expect(r.out, contains('"code": "not_logged_in"'));
+  });
+
+  test('ehall open hands off only the portal home without app login', () async {
+    final opened = <Uri>[];
+    final command = EhallCommand(openExternal: (uri) async => opened.add(uri));
+    final out = StringBuffer();
+    Future<int> invoke(List<String> args) {
+      out.clear();
+      return runCli(
+        ['ehall', 'open', ...args],
+        commands: [command],
+        out: out,
+        err: StringBuffer(),
+        openKernel: opener(),
+      );
+    }
+
+    expect(await invoke([]), 0);
+    final result = jsonDecode(out.toString());
+    expect(result['data'], {
+      'url': 'http://ehall.jxufe.edu.cn/',
+      'launchRequested': true,
+      'sharesAppSession': false,
+    });
+    expect(result['meta']['account'], isNull);
+    expect(opened.single.toString(), 'http://ehall.jxufe.edu.cn/');
+
+    expect(await invoke(['--cached']), CliErrorCode.cacheMiss.exitCode);
+    expect(await invoke(['https://example.invalid/']), CliErrorCode.usage.exitCode);
+    expect(await invoke(['--url', 'https://example.invalid/']), CliErrorCode.usage.exitCode);
+    expect(opened, hasLength(1));
   });
 
   group('ehall request', () {
@@ -17540,7 +24126,10 @@ void main() {
       await seedAccount();
       final r = await run(['ehall', 'request', '--verbose']);
       expect(r.code, CliErrorCode.auth.exitCode);
-      expect(r.out, contains('"code": "auth_failed"'));
+      final error = jsonDecode(r.out)['error'];
+      expect(error['code'], 'auth_failed');
+      expect(error['details'], {'reason': 'missing_session'});
+      expect(error['hint'], contains('login --saved'));
       expect(r.err, isEmpty);
     });
   });
@@ -17550,6 +24139,27 @@ void main() {
     final r = await run(['today', '--cached']);
     expect(r.code, CliErrorCode.cacheMiss.exitCode);
     expect(r.out, contains('"code": "cache_miss"'));
+  });
+
+  test('class reminder test preview shows the GUI sample without an account', () async {
+    final result = await HttpOverrides.runZoned(
+      () => run(['settings', 'class-reminder-test-preview', '--cached'],
+          now: DateTime(2026, 11, 4, 10)),
+      createHttpClient: (_) => fail('test reminder preview must be offline'),
+    );
+    expect(result.code, 0, reason: result.out);
+    final envelope = jsonDecode(result.out);
+    expect(envelope['meta']['account'], isNull);
+    expect(envelope['data'], {
+      'previewOnly': true, 'platform': 'android',
+      'title': '即将上课 · 测试课程', 'body': '测试教室 · 第1-2节 08:00-08:45',
+      'delaySeconds': 5, 'dismissAfterSeconds': 15,
+      'triggerAt': '2026-11-04T10:00:05.000',
+      'dismissAt': '2026-11-04T10:00:20.000',
+      'ongoing': true, 'countdown': true, 'preferExact': true,
+    });
+    final invalid = await run(['settings', 'class-reminder-test-preview', '--force']);
+    expect(invalid.code, CliErrorCode.usage.exitCode, reason: invalid.out);
   });
 
   test('class reminder preview distinguishes a plan from unavailable inputs', () async {
@@ -17631,6 +24241,69 @@ void main() {
     expect(networkAttempts, 0);
   });
 
+  test('live-class --cached keeps context when the teaching week is unknown', () async {
+    await seedAccount();
+    const account = '2202500001';
+    final kernel = AppKernel.instance;
+    final noNetwork = _SspTestAdapter((_) => fail('cached live class went online'));
+    kernel.schoolCalendarDio.httpClientAdapter = noNetwork;
+    (await kernel.imsDio(account: account)).httpClientAdapter = noNetwork;
+    await (await kernel.box(scheduleCacheBoxName)).put(
+      'schedule|2098|1|$account',
+      jsonEncode({
+        'entries': [
+          {
+            'courseCode': 'SYNTHETIC-UNKNOWN-WEEK',
+            'courseName': '示例未来课程',
+            'teacherName': '示例教师',
+            'classTimes': [
+              {
+                'startWeek': 1,
+                'endWeek': 18,
+                'startPeriod': 3,
+                'endPeriod': 3,
+                'dayOfWeek': 'wednesday',
+                'classroom': '合成教室',
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    final now = DateTime(2099, 3, 4, 10);
+    final result = await run(['live-class', '--cached'], now: now);
+    expect(result.code, 0, reason: result.out);
+    final envelope = jsonDecode(result.out);
+    expect(envelope['data'], allOf([
+      containsPair('term', {'xn': 2098, 'xq': 1}),
+      containsPair('teachingWeek', null),
+      containsPair('teachingWeekContext', {
+        'label': '未知', 'parity': null, 'termCode': null, 'firstMonday': null,
+      }),
+      containsPair('status', 'unknown'),
+      containsPair('current', null),
+      containsPair('next', null),
+      containsPair('todaySessions', null),
+      containsPair('todayEmptyText', '未匹配到教学周，无法判定今日课程'),
+      containsPair('noClassReason', null),
+      containsPair('countdownSeconds', null),
+      containsPair('preview', {
+        'title': '实况未知',
+        'body': '未匹配到教学周，无法判定今日课程',
+        'countdownLabel': null,
+      }),
+    ]));
+    expect(envelope['meta']['source'], 'cache');
+    expect(envelope['meta']['periodTable']['label'], isNotEmpty);
+
+    final human = await run(['live-class', '--cached', '--human'], now: now);
+    expect(human.code, 0, reason: human.err);
+    expect(human.out, contains('未匹配到教学周，无法判定今日课程'));
+    expect(human.out, isNot(contains('今日课程（0 节）')));
+    expect(noNetwork.requests, 0);
+  });
+
   test('live-class --cached shows current and next class without network', () async {
     await seedAccount();
     const account = '2202500001';
@@ -17645,6 +24318,7 @@ void main() {
           for (final (code, name, period) in [
             ('SYNTHETIC-A', '示例课程甲', 3),
             ('SYNTHETIC-B', '示例课程乙', 6),
+            ('SYNTHETIC-C', '示例停课', 3),
           ])
             {
               'courseCode': code,
@@ -17658,6 +24332,7 @@ void main() {
                   'endPeriod': period,
                   'dayOfWeek': 'wednesday',
                   'classroom': '合成教室',
+                  if (code != 'SYNTHETIC-B') 'campus': '示例校区',
                 },
               ],
             },
@@ -17665,6 +24340,28 @@ void main() {
       }),
     );
 
+    final date = DateTime(2026, 11, 4);
+    await (await kernel.rescheduleRepository(account: account)).save(
+      year: '2026', semester: '0', records: [
+        Reschedule(
+          id: 'synthetic-live-move', kind: RescheduleKind.move,
+          scope: RescheduleScope.once, week: 9,
+          courseCode: 'SYNTHETIC-A', courseName: '示例课程甲',
+          originDay: DayOfWeek.wednesday, originStartPeriod: 3,
+          originEndPeriod: 3, originClassroom: '合成教室',
+          targetDay: DayOfWeek.wednesday, targetStartPeriod: 3,
+          targetEndPeriod: 3, newTeacher: '示例代课教师',
+          createdAt: date, updatedAt: date,
+        ),
+        Reschedule(
+          id: 'synthetic-live-cancel', kind: RescheduleKind.cancel,
+          scope: RescheduleScope.once, week: 9,
+          courseCode: 'SYNTHETIC-C', courseName: '示例停课',
+          originDay: DayOfWeek.wednesday, originStartPeriod: 3,
+          originEndPeriod: 3, createdAt: date, updatedAt: date,
+        ),
+      ],
+    );
     final result = await run(['live-class', '--cached']);
     expect(result.code, 0, reason: result.out);
     final envelope = jsonDecode(result.out);
@@ -17677,9 +24374,52 @@ void main() {
     expect(data['countdownSeconds'], 40 * 60);
     expect(data['next'], containsPair('courseCode', 'SYNTHETIC-B'));
     expect(data['next']['startAt'], '2026-11-04T14:00:00.000');
-    expect(data['todaySessions'], [data['current'], data['next']]);
+    final sessions = data['todaySessions'] as List;
+    Map<String, dynamic> session(List rows, String code) =>
+        rows.cast<Map<String, dynamic>>().singleWhere((row) => row['courseCode'] == code);
+    expect(sessions, hasLength(3));
+    expect(session(sessions, 'SYNTHETIC-A'), data['current']);
+    expect(session(sessions, 'SYNTHETIC-B'), data['next']);
+    expect(data['current'], allOf(
+      containsPair('status', 'in_class'),
+      containsPair('markText', '调'),
+      containsPair('teacherOverride', '示例代课教师'),
+      containsPair('teacher', '示例代课教师'),
+      containsPair('periodLabel', '第3节'),
+      containsPair('clockLabel', '09:55-10:40'),
+      containsPair('display', {
+        'startLabel': '09:55',
+        'detailText': '第3节 09:55-10:40 · 合成教室 · 示例校区 · 示例代课教师',
+        'statusLabel': '上课中',
+      }),
+    ));
+    expect(data['next'], allOf(
+      containsPair('status', 'upcoming'),
+      containsPair('markText', null),
+      containsPair('teacherOverride', null),
+      containsPair('display', {
+        'startLabel': '14:00',
+        'detailText': '第6节 14:00-14:45 · 合成教室',
+        'statusLabel': null,
+      }),
+    ));
+    expect(session(sessions, 'SYNTHETIC-C'), allOf(
+      containsPair('status', 'cancelled'),
+      containsPair('mark', 'cancelled'),
+      containsPair('markText', '停'),
+      containsPair('display', {
+        'startLabel': '09:55',
+        'detailText': '第3节 09:55-10:40 · 本次停课',
+        'statusLabel': null,
+      }),
+    ));
     expect(data['countdownTo'], data['current']['endAt']);
     expect(data['progress'], {'elapsedMinutes': 5, 'totalMinutes': 45});
+    expect(data['preview'], {
+      'title': '示例课程甲 · 合成教室（调课）',
+      'body': '上课中 · 第3节 09:55-10:40 · 距下课 40 分钟',
+      'countdownLabel': '40 分钟',
+    });
     expect(data['teachingWeekContext'], {
       'label': '第 9 教学周',
       'parity': 'odd',
@@ -17696,15 +24436,55 @@ void main() {
       expect(other.code, 0, reason: other.out);
       final otherData = jsonDecode(other.out)['data'];
       expect(otherData['status'], status);
-      expect(otherData['todaySessions'], data['todaySessions']);
+      expect(otherData, containsPair('todayEmptyText', null));
+      final rows = otherData['todaySessions'] as List;
+      expect(rows, hasLength(3));
+      final activeStatus = status == 'upcoming' ? 'upcoming' : 'ended';
+      expect(session(rows, 'SYNTHETIC-A')['status'], activeStatus);
+      expect(session(rows, 'SYNTHETIC-A')['display']['statusLabel'], isNull);
+      expect(session(rows, 'SYNTHETIC-B')['status'], activeStatus);
+      expect(session(rows, 'SYNTHETIC-C')['status'], 'cancelled');
       expect(otherData['progress'], isNull);
       expect(otherData['countdownTo'],
           status == 'upcoming' ? data['current']['startAt'] : null);
+      expect(otherData['preview'], status == 'upcoming'
+          ? {
+              'title': '下一节 09:55 · 示例课程甲（调课）',
+              'body': '合成教室 · 示例校区 · 第3节 · 2 小时 55 分钟后开始',
+              'countdownLabel': '2 小时 55 分钟',
+            }
+          : {
+              'title': '今日无课',
+              'body': '实况窗已收起，有新课时会自动出现',
+              'countdownLabel': null,
+            });
     }
     final human = await run(['live-class', '--cached', '--human']);
     expect(human.code, 0, reason: human.err);
-    expect(human.out, contains('今日课程（2 节）'));
+    expect(human.out, contains('今日课程（3 节）'));
     expect(human.out, contains('示例课程乙'));
+    expect(human.out, contains('示例代课教师'));
+    expect(human.out, contains('示例课程甲 · 调 · 上课中'));
+    expect(human.out, contains('合成教室 · 示例校区 · 示例代课教师'));
+
+    for (final (day, emptyText) in [(5, '今天没有课'), (7, '周末')]) {
+      final now = DateTime(2026, 11, day, 17);
+      final empty = await run(['live-class', '--cached'], now: now);
+      expect(empty.code, 0, reason: empty.out);
+      final emptyData = jsonDecode(empty.out)['data'];
+      expect(emptyData['status'], 'idle');
+      expect(emptyData['todaySessions'], isEmpty);
+      expect(emptyData['todayEmptyText'], emptyText);
+      final emptyHuman = await run(['live-class', '--cached', '--human'], now: now);
+      expect(emptyHuman.code, 0, reason: emptyHuman.err);
+      expect(emptyHuman.out, contains(emptyText));
+      expect(emptyHuman.out, isNot(contains('今天已无后续课程')));
+    }
+    final ended = await run(
+      ['live-class', '--cached', '--human'], now: DateTime(2026, 11, 4, 23),
+    );
+    expect(ended.code, 0, reason: ended.err);
+    expect(ended.out, contains('今天已无后续课程'));
     expect(noNetwork.requests, 0);
   });
 
@@ -17861,6 +24641,23 @@ void main() {
     expect(r.out, contains('绑定'));
   });
 
+  test('mail info exposes the GUI guidance offline without an account', () async {
+    final kernel = await AppKernel.open(dataDir: tmp.path);
+    final adapter = _SspTestAdapter((_) => fail('offline mailbox guidance requested HTTP'));
+    kernel.myMailDio.httpClientAdapter = adapter;
+
+    final result = await run(['mail', 'info', '--cached']);
+    expect(result.code, 0, reason: result.out);
+    final data = jsonDecode(result.out)['data'];
+    expect(data['webHost'], 'mail.jxufe.edu.cn');
+    expect(data['campusNetworkOnly'], isTrue);
+    expect(data['passwordKind'], 'initial');
+    expect(data['text'], contains('若你已自行改过邮箱密码，这里显示的仍是初始密码'));
+    expect(data, isNot(contains('email')));
+    expect(data, isNot(contains('password')));
+    expect(adapter.requests, 0);
+  });
+
   test('mail requires a saved account and platform GUID', () async {
     final noAccount = await run(['mail']);
     expect(noAccount.code, CliErrorCode.notLoggedIn.exitCode);
@@ -17894,6 +24691,54 @@ void main() {
       expect(adapter.requests, 1);
     },
   );
+
+  test('mail and GUI reject mailbox details from another selected account', () async {
+    const selected = '2202500002';
+    await seedAccount();
+    await seedAccount(cardNumber: selected);
+    final kernel = AppKernel.instance;
+    await (await kernel.box('wxPlatform')).put('guid', 'synthetic-guid');
+    final adapter = _MyMailAdapter();
+    kernel.myMailDio.httpClientAdapter = adapter;
+
+    final gui = ProviderContainer(overrides: [
+      currentAccountProvider.overrideWith((ref) => '2202500001'),
+    ]);
+    addTearDown(gui.dispose);
+    expect((await gui.read(myMailboxProvider.future)).maskedPassword, '**********');
+    gui.read(currentAccountProvider.notifier).state = selected;
+    await expectLater(
+      gui.read(myMailboxProvider.future),
+      throwsA(isA<MyMailAccountMismatchException>().having(
+        (error) => error.message,
+        'message',
+        contains('与当前账号不一致'),
+      )),
+    );
+
+    final result = await run(['mail', '--account', selected, '--show-password']);
+    expect(result.code, CliErrorCode.unavailable.exitCode);
+    final error = jsonDecode(result.out)['error'];
+    expect(error['details']['reason'], 'account_mismatch');
+    for (final value in ['2202500001@stu.jxufe.edu.cn', 'Test123456', 'synthetic-guid']) {
+      expect(result.out + result.err, isNot(contains(value)));
+    }
+    expect(adapter.requests, 3);
+  });
+
+  test('mail does not expose upstream error text or classify it as missing GUID', () async {
+    await seedAccount();
+    final kernel = AppKernel.instance;
+    await (await kernel.box('wxPlatform')).put('guid', 'synthetic-guid');
+    kernel.myMailDio.httpClientAdapter = _MyMailAdapter(rejected: true);
+
+    final result = await run(['mail', '--verbose']);
+    expect(result.code, CliErrorCode.network.exitCode);
+    expect(jsonDecode(result.out)['error']['code'], 'network_failed');
+    for (final value in ['synthetic-guid', '2202500001@stu.jxufe.edu.cn']) {
+      expect(result.out + result.err, isNot(contains(value)));
+    }
+  });
 
   test('mail only reveals the initial password with --show-password', () async {
     await seedAccount();
@@ -17942,6 +24787,7 @@ void main() {
     expect(data['electiveRequired'], isNull);
     expect(data['electiveRemaining'], isNull);
     expect(data['electiveSummary'], isNull);
+    expect(data['requirementsStatus'], 'cache_miss');
     for (final section in ['compulsory', 'practice']) {
       final card = data[section] as Map<String, dynamic>;
       expect(card['available'], isFalse);
@@ -18414,6 +25260,10 @@ void main() {
     final failed = await (await kernel.weightedGradeRepository(account: account))
         .getWeightedGrade(typeId: 1);
     expect(failed.isLeft(), isTrue);
+    final onlineWidget = await run(['settings', 'home-widgets', 'grades'],
+      kernelOpener: ({dataDir, account}) async => kernel);
+    expect(onlineWidget.code, 0, reason: onlineWidget.out + onlineWidget.err);
+    expect(jsonDecode(onlineWidget.out)['data'], containsPair('state', 'error'));
 
     final noHttp = _SspTestAdapter((_) => throw StateError('unexpected HTTP'));
     Future<AppKernel> openOffline({String? dataDir, String? account}) async {
@@ -18435,6 +25285,21 @@ void main() {
     expect(card['meta']['fetchedAt'], isA<String>());
 
     final weighted = await run(['weighted', '--cached'], kernelOpener: openOffline);
+    final widget = await run(['settings', 'home-widgets', 'grades', '--cached'],
+      kernelOpener: openOffline);
+    expect(widget.code, 0, reason: widget.out + widget.err);
+    final widgetData = jsonDecode(widget.out)['data'];
+    expect(widgetData, containsPair('state', 'ok'));
+    expect(widgetData, containsPair('valueShort', '86.00'));
+    expect(widgetData, containsPair('unit', '分'));
+    expect(widgetData, containsPair('sub1', '专业排名 第 6 名'));
+    final otherWidget = await run(
+      ['settings', 'home-widgets', 'grades', '--cached', '--account', other],
+      kernelOpener: openOffline,
+    );
+    expect(otherWidget.code, 0, reason: otherWidget.out + otherWidget.err);
+    expect(jsonDecode(otherWidget.out)['data'], containsPair('state', 'error'));
+    expect(jsonDecode(otherWidget.out)['data'], containsPair('sub1', ''));
     expect(weighted.code, 0, reason: weighted.out + weighted.err);
     final data = jsonDecode(weighted.out)['data'];
     expect(data['grade'], '86');
@@ -18618,6 +25483,13 @@ void main() {
           tertiaryCategory: '', requirement: CourseRequirement.compulsory,
           nature: CourseNature.theory, importance: CourseImportance.core,
           assessmentMethod: AssessmentMethod.exam, identification: '',
+        ), Course(
+          code: 'DEMO-PENDING', name: '示例待修课', credit: 2,
+          creditHour: CreditHour(total: 32, lecture: 32, weekly: 2),
+          mainCategory: '学科基础课', subCategory: '学科基础课',
+          tertiaryCategory: '', requirement: CourseRequirement.compulsory,
+          nature: CourseNature.theory, importance: CourseImportance.core,
+          assessmentMethod: AssessmentMethod.exam, identification: '',
         )],
       ),
     );
@@ -18675,28 +25547,43 @@ void main() {
     expect(rows.first.credit, 2);
 
     await kernel.close();
-    final reopened = await AppKernel.open(dataDir: tmp.path);
-    reopened.assetsDir = tmp.path;
     final denyNetwork = _SspTestAdapter((request) {
       fail('unexpected offline request: ${request.uri.path}');
     });
-    for (final account in [first, second]) {
-      reopened.imsSessionForAccount(account).dio.httpClientAdapter = denyNetwork;
+    Future<AppKernel> openOffline({String? dataDir, String? account}) async {
+      final opened = await opener()(dataDir: dataDir, account: account);
+      opened.assetsDir = tmp.path;
+      for (final id in [first, second]) {
+        opened.imsSessionForAccount(id).dio.httpClientAdapter = denyNetwork;
+      }
+      return opened;
     }
+    Future<({int code, String out, String err})> graduation(String account) =>
+        run(['graduation', '--cached', '--account', account], kernelOpener: openOffline);
+    requirementsCache() async => (await openOffline()).box(
+      accountScopedBoxName(graduationRequirementsBoxName, first),
+    );
 
-    final own = await run(['graduation', '--cached', '--account', first]);
+    final own = await graduation(first);
     expect(own.code, 0, reason: own.out);
     final data = jsonDecode(own.out)['data'];
+    expect(data['requirementsStatus'], 'available');
+    expect(data, containsPair('requirementsNotice', null));
     expect(data['missing'], isNot(contains('requirements')));
     expect(data['electives'].first['title'], '2024公共外语选修课');
     expect(data['electives'].first['required'], 2);
     expect(data['electiveRequired'], 4);
     expect(data['compulsory'], allOf(
-      containsPair('doneCount', 1), containsPair('totalCount', 1),
-      containsPair('remaining', 0), containsPair('satisfied', true),
-      containsPair('ratio', 1), containsPair('inProgressRatio', 0),
+      containsPair('doneCount', 1), containsPair('totalCount', 2),
+      containsPair('remaining', 2), containsPair('satisfied', false),
+      containsPair('ratio', 0.6), containsPair('inProgressRatio', 0),
     ));
-    expect(data['compulsory']['courses'].single['done'], isTrue);
+    expect(data['compulsory']['courses'].map((row) => row['done']), [true, false]);
+    final pending = data['compulsory']['pending'];
+    expect(pending, {
+      'count': 1, 'credits': 2, 'message': '还差 2 学分',
+      'courses': [allOf(containsPair('code', 'DEMO-PENDING'), containsPair('statusText', '未修'))],
+    });
     expect(data['practice'], allOf(
       containsPair('label', '2025 · $college · $major'),
       containsPair('doneCount', 0), containsPair('totalCount', 1),
@@ -18715,34 +25602,114 @@ void main() {
     ));
     expect(data['hasFailed'], isTrue);
     expect(data['failedCredits'], 1.5);
+    expect(data['failedWarning']['title'], '有 1 门挂科，未获得学分');
+    expect(data['failedWarning']['message'], contains('合计 1.5 学分。'));
     expect(data['failedCourses'].single, {
       'code': 'DEMO-ART', 'name': '示例美育选修课', 'credit': 1.5,
       'earned': 0, 'semester': '251', 'score': 55,
     });
-    expect(data['remaining'], 5);
+    expect(data['remaining'], 7);
 
-    final other = await run(['graduation', '--cached', '--account', second]);
+    final other = await graduation(second);
     expect(other.code, 0, reason: other.out);
     final otherData = jsonDecode(other.out)['data'];
+    expect(otherData['compulsory'], containsPair('pending', null));
+    expect(otherData['requirementsStatus'], 'cache_miss');
+    expect(otherData['requirementsNotice'], {
+      'severity': 'error', 'title': '本地「毕业学分要求」不可用',
+      'message': '本账号没有毕业学分要求快照，请联网读取。',
+    });
+    expect(otherData, containsPair('failedWarning', null));
     expect(otherData['missing'], contains('requirements'));
     expect(otherData['electives'], isEmpty);
     expect(otherData['failedCourses'], isEmpty);
 
-    final cache = await reopened.box(
-      accountScopedBoxName(graduationRequirementsBoxName, first),
-    );
+    final cache = await requirementsCache();
     final key = cache.keys.single;
     final snapshot = jsonDecode(cache.get(key)!) as List;
     expect(snapshot.last, containsPair('isTotal', true));
-    await cache.put(key, jsonEncode([snapshot.first, {'item': '合计'}]));
 
-    final corrupt = await run(['graduation', '--cached', '--account', first]);
+    await cache.put(key, '[]');
+    final empty = await graduation(first);
+    expect(empty.code, 0, reason: empty.out);
+    final emptyData = jsonDecode(empty.out)['data'];
+    expect(emptyData['requirementsStatus'], 'empty');
+    expect(emptyData['requirementsNotice'], {
+      'severity': 'informational', 'title': null,
+      'message': '教务未返回毕业学分要求数据，可稍后重试。',
+    });
+    expect(emptyData['remaining'], isNull);
+
+    await (await requirementsCache()).put(
+      key, jsonEncode([snapshot.first, {'item': '合计'}]),
+    );
+
+    final corrupt = await graduation(first);
     expect(corrupt.code, 0, reason: corrupt.out);
     final corruptData = jsonDecode(corrupt.out)['data'];
+    expect(corruptData['requirementsStatus'], 'cache_unreadable');
+    expect(corruptData['requirementsNotice']['message'],
+        '本账号的毕业学分要求快照无法读取，请联网重新获取。');
     expect(corruptData['missing'], contains('requirements'));
     expect(corruptData['electives'], isEmpty);
     expect(corruptData['remaining'], isNull);
+    expect(corruptData['compulsory']['doneCount'], 1);
+    expect(corruptData['practice']['totalCount'], 1);
     expect(denyNetwork.requests, 0);
+  });
+
+  test('毕业学分在线区分空表和读取失败，不暴露异常详情', () async {
+    const account = '2202500001';
+    await seedAccount(cardNumber: account);
+    final kernel = AppKernel.current!;
+    await (await kernel.imsSessionStore()).write(account, '<REDACTED>');
+    var statusCode = 200;
+    var transportFailure = false;
+    var requirementsRequests = 0;
+    const diagnostic = 'synthetic-upstream-error-detail';
+    final adapter = _SspTestAdapter((request) {
+      if (request.uri.queryParameters['tableId'] != '6033') return '';
+      requirementsRequests++;
+      if (transportFailure) throw StateError(diagnostic);
+      return '<table><tbody id="sdTable_tbody"></tbody></table>';
+    }, statusFor: (_) => statusCode);
+    Future<AppKernel> openOnline({String? dataDir, String? account}) async {
+      final opened = await opener()(dataDir: dataDir, account: account);
+      (await opened.imsDio(account: account)).httpClientAdapter = adapter;
+      return opened;
+    }
+    Future<({int code, String out, String err})> graduation({bool cached = false}) =>
+        run(['graduation', '--account', account, if (cached) '--cached'],
+            kernelOpener: openOnline);
+    await HttpOverrides.runZoned(() async {
+      final empty = await graduation();
+      expect(empty.code, 0, reason: empty.out);
+      expect(jsonDecode(empty.out)['data']['requirementsStatus'], 'empty');
+
+      statusCode = 503;
+      final httpFailure = await graduation();
+      expect(httpFailure.code, 0, reason: httpFailure.out);
+      expect(jsonDecode(httpFailure.out)['data']['requirementsStatus'], 'fetch_failed');
+
+      transportFailure = true;
+      final failed = await graduation();
+      expect(failed.code, 0, reason: failed.out);
+      expect(failed.out, isNot(contains(diagnostic)));
+      expect(failed.err, isNot(contains(diagnostic)));
+      final data = jsonDecode(failed.out)['data'];
+      expect(data['requirementsStatus'], 'fetch_failed');
+      expect(data['requirementsNotice'], {
+        'severity': 'error', 'title': '教务「毕业学分要求」表读取失败',
+        'message': '请检查教务会话是否有效，或稍后重试。',
+      });
+      expect(data['missing'], contains('requirements'));
+      expect(data['remaining'], isNull);
+
+      final cached = await graduation(cached: true);
+      expect(cached.code, 0, reason: cached.out);
+      expect(jsonDecode(cached.out)['data']['requirementsStatus'], 'empty');
+      expect(requirementsRequests, 3);
+    }, createHttpClient: (_) => throw StateError('unexpected graduation network request'));
   });
 
   test('curriculum selector reads another cohort and major entirely offline', () async {
@@ -18902,6 +25869,9 @@ void main() {
       contains('zongce tice save'), contains('--refresh-curriculum'),
     ));
     expect(commands['ehall-browser']['protocol'], 'jsonl');
+    expect(commands['chaoxing-browser']['protocol'], 'jsonl');
+    expect(commands['chaoxing-browser']['needsLogin'], isTrue);
+    expect(commands['chaoxing-browser']['supportsCached'], isFalse);
     expect(commands['competition-award']['supportsCached'], isTrue);
     expect(commands['recommendation']['supportsCached'], isTrue);
     expect(commands['mail']['supportsCached'], isFalse);
@@ -18930,6 +25900,11 @@ void main() {
     expect(features['read-credit']['commands'], contains('cxstar'));
     expect(features['leave']['status'], 'supported');
     expect(features['schedule']['status'], 'supported');
+    expect(
+      features['settings']['note'],
+      contains('dashboard 支持按所选尺寸返回可见格与隐藏项数量'),
+    );
+    expect(features['chaoxing']['commands'], contains('chaoxing-browser'));
     expect(features['grades']['status'], 'supported');
     expect(commands['avatar']['usage'], contains('avatar export'));
     expect(features['grades']['commands'], contains('transcript'));
@@ -18951,6 +25926,21 @@ void main() {
     for (final feature in features.values) {
       expect(commands.keys, containsAll(feature['commands'] as List));
     }
+  });
+
+  test('chaoxing-browser help is discoverable without opening the kernel', () async {
+    final out = StringBuffer();
+    final code = await runCli(
+      ['help', 'chaoxing-browser', '--json'],
+      out: out,
+      err: StringBuffer(),
+      openKernel: ({dataDir, account}) async => fail('help opened data'),
+    );
+
+    expect(code, 0);
+    final envelope = jsonDecode(out.toString()) as Map;
+    expect(envelope['data']['protocol'], 'jsonl');
+    expect(envelope['data']['usage'], contains('--allow-actions'));
   });
 
   test('avatar CLI shares the account application and never projects private paths', () async {
@@ -18984,6 +25974,89 @@ void main() {
     final cleared = await run(['avatar', 'clear', '--force']);
     expect(cleared.code, 0, reason: cleared.out);
     expect(jsonDecode(cleared.out)['data'], containsPair('hasImage', false));
+  });
+
+  test('transcript info is available offline without an account or platform GUID', () async {
+    await HttpOverrides.runZoned(() async {
+      final result = await run(['transcript', 'info', '--cached']);
+      expect(result.code, 0, reason: result.out);
+      final envelope = jsonDecode(result.out);
+      expect(envelope['data'], {
+        'delivery': {'channel': 'email', 'format': 'PDF', 'electronicallySigned': true},
+        'makeup': {'score': 60, 'label': '补考'},
+        'retake': {'scoreRule': 'highest', 'label': '重修'},
+        'verifyUrl': kTranscriptVerifyUrl,
+        'description': allOf(contains('加盖电子签章'), contains('补考按 60 分'), contains('重修取最高分')),
+      });
+      expect(envelope['meta']['source'], 'built-in');
+
+      final bad = await run(['transcript', 'info', '--email', 'student@example.com']);
+      expect(bad.code, CliErrorCode.usage.exitCode);
+    }, createHttpClient: (_) => fail('transcript info attempted network'));
+  });
+
+  test('transcript open-verify is not an offline read', () async {
+    final result = await run(['transcript', 'open-verify', '--cached']);
+    expect(result.code, CliErrorCode.cacheMiss.exitCode, reason: result.out);
+  });
+
+  test('transcript open-verify hands off only the public verification page', () async {
+    const verifyUrl = 'https://www.chsi.com.cn/cjdyz/index';
+    final opened = <Uri>[];
+    final command = TranscriptCommand(openExternal: (uri) async => opened.add(uri));
+    final out = StringBuffer();
+    Future<int> invoke(List<String> args) {
+      out.clear();
+      return runCli(
+        ['transcript', ...args], commands: [command], out: out,
+        err: StringBuffer(), openKernel: opener(),
+      );
+    }
+
+    await HttpOverrides.runZoned(() async {
+      expect(await invoke(['info', '--cached']), 0);
+      expect(opened, isEmpty);
+      expect(await invoke(['open-verify']), 0, reason: out.toString());
+      final result = jsonDecode(out.toString());
+      expect(result['data'], {
+        'url': verifyUrl, 'launchRequested': true, 'sharesAppSession': false,
+      });
+      expect(result['meta']['account'], isNull);
+      expect(opened, [Uri.parse(verifyUrl)]);
+      for (final args in [
+        ['https://example.invalid/'], ['--url', 'https://example.invalid/'],
+        ['--account', '2202500001'], ['--email', 'student@example.com'],
+        ['--type', 'example'],
+      ]) {
+        expect(await invoke(['open-verify', ...args]), CliErrorCode.usage.exitCode);
+      }
+      expect(opened, hasLength(1));
+    }, createHttpClient: (_) => fail('opening the public URL attempted an app request'));
+  });
+
+  test('transcript prefill matches the GUI without contacting the mailbox service', () async {
+    const selected = '2202500002';
+    final noAccount = await run(['transcript', 'prefill', '--cached']);
+    expect(noAccount.code, 0, reason: noAccount.out);
+    expect(jsonDecode(noAccount.out)['data']['defaultEmail'], isNull);
+
+    await seedAccount();
+    await seedAccount(cardNumber: selected);
+    final gui = ProviderContainer(overrides: [
+      currentAccountProvider.overrideWith((ref) => selected),
+    ]);
+    addTearDown(gui.dispose);
+
+    await HttpOverrides.runZoned(() async {
+      final actual = await run(['transcript', 'prefill', '--account', selected, '--cached']);
+      expect(actual.code, 0, reason: actual.out);
+      final data = jsonDecode(actual.out)['data'];
+      expect(data['defaultEmail'], '$selected@stu.jxufe.edu.cn');
+      expect(data['defaultEmail'], await gui.read(transcriptDefaultEmailProvider.future));
+
+      final unsaved = await run(['transcript', 'prefill', '--account', '2202500003']);
+      expect(unsaved.code, CliErrorCode.notLoggedIn.exitCode);
+    }, createHttpClient: (_) => fail('transcript prefill attempted network'));
   });
 
   test(
@@ -20037,6 +27110,24 @@ void main() {
     },
   );
 
+  test('competition-award ranges lists the GUI date options without login', () async {
+    final result = await HttpOverrides.runZoned(
+      () => run(['competition-award', 'ranges', '--cached'], now: DateTime(2026, 11, 4)),
+      createHttpClient: (_) => fail('range discovery attempted network'),
+    );
+    expect(result.code, 0, reason: result.out + result.err);
+    final envelope = jsonDecode(result.out);
+    expect(envelope['meta']['account'], isNull);
+    expect(envelope['data']['ranges'], [
+      {'id': 'current-term', 'label': '本学期', 'range': {'from': '2026-09-07', 'to': '2027-01-16'}},
+      {'id': 'current-year', 'label': '本学年', 'range': {'from': '2026-09-01', 'to': '2027-08-31'}},
+      {'id': 'recent-year', 'label': '近一年', 'range': {'from': '2025-11-04', 'to': '2026-11-04'}},
+      {'id': 'all', 'label': '全部', 'range': null},
+    ]);
+    final bad = await run(['competition-award', 'ranges', '--range', 'all']);
+    expect(bad.code, CliErrorCode.usage.exitCode, reason: bad.out);
+  });
+
   test(
     'competition-award date presets use the GUI offline school calendar',
     () async {
@@ -20223,6 +27314,66 @@ void main() {
     final r = await run(['accounts']);
     expect(r.code, 0);
     expect(r.out, contains('"count": 0'));
+  });
+
+  for (final scenario in ['verified', 'different-owner', 'missing-owner', 'blank-name']) {
+    test('accounts sync-name updates only a verified saved profile: $scenario', () async {
+      const current = '2202500001';
+      const target = '2202500002';
+      await seedAccount(cardNumber: target, displayName: '同学乙');
+      await seedAccount(cardNumber: current, displayName: '同学甲');
+      final owner = switch (scenario) {
+        'different-owner' => current,
+        'missing-owner' => '',
+        _ => target,
+      };
+      final name = scenario == 'blank-name' ? ' ' : '同学丙';
+      final adapter = _SspTestAdapter((request) {
+        expect(request.uri.path, '/STU_BaseInfoAction.do');
+        return '<data><yhxh>$owner</yhxh><xm>$name</xm></data>';
+      });
+      final args = ['accounts', 'sync-name', '--account', target];
+      final offline = await HttpOverrides.runZoned(
+        () => run([...args, '--cached']),
+        createHttpClient: (_) => throw StateError('Offline sync must not query IMS'),
+      );
+      expect(offline.code, CliErrorCode.usage.exitCode, reason: offline.out);
+      expect(adapter.requests, 0);
+
+      final result = await HttpOverrides.runZoned(
+        () => run(args, kernelOpener: ({dataDir, account}) async {
+          final kernel = await opener()(dataDir: dataDir, account: account);
+          final sessions = ImsAuthLocalDataSource(await kernel.box(imsAuthBoxName));
+          await sessions.write(target, '<REDACTED>');
+          (await kernel.imsDio(account: target)).httpClientAdapter = adapter;
+          return kernel;
+        }),
+        createHttpClient: (_) => throw StateError('Unexpected HTTP during name sync'),
+      );
+      final success = scenario == 'verified';
+      expect(result.code, success ? 0 : CliErrorCode.unavailable.exitCode,
+          reason: result.out + result.err);
+      expect(adapter.requests, 1);
+      expect(result.out + result.err, isNot(contains('同学丙')));
+      if (success) {
+        expect(jsonDecode(result.out)['data'], {'updated': true, 'account': target});
+      }
+      final local = jsonDecode((await run(['accounts', '--cached'])).out)['data'];
+      expect(local['currentAccount'], current);
+      expect(local['accounts'], unorderedEquals([
+        {'cardNumber': current, 'displayName': '同学甲', 'isCurrent': true},
+        {'cardNumber': target, 'displayName': success ? '同学丙' : '同学乙', 'isCurrent': false},
+      ]));
+    });
+  }
+
+  test('accounts sync-name requires a saved account before querying IMS', () async {
+    await seedAccount();
+    final result = await HttpOverrides.runZoned(
+      () => run(['accounts', 'sync-name', '--account', '2202500002']),
+      createHttpClient: (_) => throw StateError('Unknown account must not query IMS'),
+    );
+    expect(result.code, CliErrorCode.notLoggedIn.exitCode, reason: result.out);
   });
 
   test('login 缺 --user → usage', () async {
@@ -20577,6 +27728,142 @@ void main() {
     expect(r.out, contains('关键词'));
   });
 
+  test('rules read returns reader blocks, table spans and linked documents', () async {
+    final rules = '${tmp.path}/rules';
+    await Directory('$rules/meta').create(recursive: true);
+    await Directory('$rules/text').create();
+    Map<String, Object?> doc(String id, String kind) => {
+      'id': id, 'file': '$id.md', 'pdf': 'notice.pdf', 'title': id,
+      'group': '教学培养', 'kind': kind,
+      if (kind == 'attachment') 'parent': 'notice',
+    };
+    await File('$rules/meta/rules_catalog.json').writeAsString(jsonEncode({
+      'groups': ['教学培养'],
+      'docs': [doc('notice', 'notice'), doc('rule', 'attachment')],
+      'families': [
+        {
+          'name': '示例规定', 'group': '教学培养', 'default': 'rule',
+          'members': [
+            {'id': 'rule', 'label': '现行正文'}, {'id': 'notice', 'label': '印发通知'},
+          ],
+        },
+      ],
+    }));
+    const markdown = '## 第一章总则\n\n### 第一条\n\n示例正文。\n\n'
+        '<table><tr><td colspan="2">要求</td></tr>'
+        '<tr><td>项目</td><td>标准</td></tr></table>\n';
+    await File('$rules/text/rule.md').writeAsString(markdown);
+    await File('$rules/text/notice.md').writeAsString('印发示例规定。');
+
+    final result = await run(['rules', 'read', 'rule', '--assets-dir', tmp.path, '--cached']);
+    expect(result.code, 0, reason: result.out);
+    final data = jsonDecode(result.out)['data'] as Map;
+    expect(data['markdown'], markdown);
+    expect(data['originalAsset'], 'assets/rules/pdf/notice.pdf');
+    expect(data['parentNotice']['id'], 'notice');
+    expect(data['family']['defaultId'], 'rule');
+    expect((data['family']['members'] as List).first['label'], '现行正文');
+    expect(data['chapters'], [containsPair('blockIndex', 0)]);
+    final blocks = data['blocks'] as List;
+    expect(blocks[1], {'kind': 'heading', 'text': '第一条', 'level': 3});
+    expect(blocks[2], {'kind': 'para', 'text': '示例正文。'});
+    expect(blocks[3], {
+      'kind': 'table',
+      'headers': ['要求', ''],
+      'rows': [['项目', '标准']],
+      'spans': [{'row': 0, 'column': 0, 'rowSpan': 1, 'colSpan': 2}],
+    });
+
+    final notice = await run(['rules', 'read', 'notice', '--assets-dir', tmp.path]);
+    expect(notice.code, 0, reason: notice.out);
+    expect(jsonDecode(notice.out)['data']['attachments'], [containsPair('id', 'rule')]);
+
+    final originalArgs = ['rules', 'original', 'rule', '--assets-dir', tmp.path];
+    final opened = <String>[];
+    final command = RulesCommand(openPdf: (path) async => opened.add(path));
+    final output = StringBuffer();
+    Future<int> originalCommand(List<String> args) {
+      output.clear();
+      return runCli(args, commands: [command], out: output,
+        err: StringBuffer(), openKernel: opener());
+    }
+    final missing = await run(originalArgs);
+    expect(missing.code, CliErrorCode.unavailable.exitCode, reason: missing.out);
+    expect(jsonDecode(missing.out)['error']['code'], 'unavailable');
+    final pdf = File('$rules/pdf/notice.pdf');
+    await pdf.parent.create();
+    await pdf.writeAsString('不是 PDF');
+    expect(await originalCommand([...originalArgs, '--open']),
+        CliErrorCode.unavailable.exitCode, reason: output.toString());
+    expect(opened, isEmpty);
+    await pdf.writeAsString('%PDF-1.4');
+    expect(await originalCommand(originalArgs), 0, reason: output.toString());
+    final original = jsonDecode(output.toString())['data'];
+    final path = original['path'] as String;
+    expect(await File(path).readAsString(), '%PDF-1.4');
+    expect(original, isNot(contains('launchRequested')));
+    expect(opened, isEmpty);
+    expect(await originalCommand([...originalArgs, '--open', '--path', pdf.path]),
+        CliErrorCode.usage.exitCode);
+    expect(opened, isEmpty);
+    expect(await originalCommand([...originalArgs, '--open', '--cached']),
+        0, reason: output.toString());
+    final handoff = jsonDecode(output.toString())['data'];
+    expect(handoff['launchRequested'], isTrue);
+    expect(opened, [await pdf.resolveSymbolicLinks()]);
+    expect(handoff['path'], opened.single);
+
+    final directory = await run(['rules', 'list', '--query', '现行正文', '--assets-dir', tmp.path]);
+    expect(directory.code, 0, reason: directory.out);
+    expect(jsonDecode(directory.out)['data']['families'], [containsPair('defaultId', 'rule')]);
+  });
+
+  test('rules search distinguishes incomplete scans from an exhaustive no-match', () async {
+    final rules = '${tmp.path}/rules';
+    await Directory('$rules/meta').create(recursive: true);
+    await Directory('$rules/text').create();
+    await File('$rules/meta/rules_catalog.json').writeAsString(jsonEncode({
+      'groups': ['教学培养'],
+      'docs': [
+        for (final id in ['first', 'missing', 'last'])
+          {'id': id, 'title': id, 'group': '教学培养', 'file': '$id.md', 'pdf': '$id.pdf'},
+      ],
+    }));
+    await File('$rules/text/first.md').writeAsString('包含示例关键词');
+    await File('$rules/text/last.md').writeAsString('也包含示例关键词');
+    Future<Map> search(String query, [List<String> flags = const []]) async {
+      final result = await run(['rules', 'search', query, '--assets-dir', tmp.path, ...flags]);
+      expect(result.code, 0, reason: result.out);
+      return jsonDecode(result.out) as Map;
+    }
+
+    final limited = await search('关键词', ['--limit', '1']);
+    expect(limited['meta']['scanned'], 1);
+    expect(limited['data']['coverage'], {
+      'status': 'partial', 'unavailableDocIds': [], 'unscannedCount': 2,
+    });
+    final partial = (await search('关键词'))['data'];
+    expect(partial['hits'], [containsPair('id', 'first'), containsPair('id', 'last')]);
+    expect(partial['coverage'], {
+      'status': 'partial', 'unavailableDocIds': ['missing'], 'unscannedCount': 0,
+    });
+    final noMatchWithMissing = (await search('没有的词'))['data'];
+    expect(noMatchWithMissing['hits'], isEmpty);
+    expect(noMatchWithMissing['coverage']['status'], 'partial');
+    await File('$rules/text/missing.md').writeAsString('');
+    final complete = (await search('没有的词'))['data'];
+    expect(complete['hits'], isEmpty);
+    expect(complete['coverage']['status'], 'complete');
+
+    for (final id in ['first', 'missing', 'last']) {
+      await File('$rules/text/$id.md').delete();
+    }
+    final unavailable = await run(['rules', 'search', '关键词', '--assets-dir', tmp.path]);
+    expect(unavailable.code, CliErrorCode.unavailable.exitCode, reason: unavailable.out);
+    final invalid = await run(['rules', 'search', '关键词', '--limit', '0', '--assets-dir', tmp.path]);
+    expect(invalid.code, CliErrorCode.usage.exitCode, reason: invalid.out);
+  });
+
   test('calendar --no-fetch 只用内置快照（离线可跑）', () async {
     final kernel = await AppKernel.open(dataDir: tmp.path);
     final noNetwork = _SspTestAdapter((_) => fail('offline calendar went online'));
@@ -20594,9 +27881,193 @@ void main() {
       expect(data, containsPair('schoolYear', null));
       expect(data, isNot(contains('calendar')));
       expect(result['meta']['source'], 'snapshot');
+      expect(result['meta']['arrangementSource'], 'snapshot');
     }
     // The calendar fallback can catch a request failure, so count attempts too.
     expect(noNetwork.requests, 0);
+  });
+
+  test('calendar day reads bundled holiday details without inventing coverage', () async {
+    Future<Map<String, dynamic>> day(String date) async {
+      final result = await run(['calendar', 'day', date, '--cached']);
+      expect(result.code, 0, reason: result.out + result.err);
+      return jsonDecode(result.out) as Map<String, dynamic>;
+    }
+
+    await HttpOverrides.runZoned(() async {
+      final holiday = await day('2026-10-04');
+      expect(holiday['meta']['arrangementSource'], 'snapshot');
+      final data = holiday['data'];
+      expect(data['date'], '2026-10-04');
+      expect(data['calendarCoverage'], 'not_requested');
+      expect(data['dayMark']['badge'], '假');
+      expect(data['dayMark']['reason'], '官方放假：国庆节放假');
+      expect(data['dayMark']['calendarKind'], isNull);
+      expect(data['dayMark']['events'], isNotEmpty);
+      expect((await day('2099-04-14'))['data']['dayMark'], isNull);
+
+      final badDate = await run(['calendar', 'day', '2026-02-30']);
+      expect(badDate.code, CliErrorCode.usage.exitCode, reason: badDate.out);
+    }, createHttpClient: (_) => fail('cached calendar day attempted network'));
+  });
+
+  test('calendar keeps GUI term and week anchors while reading live events', () async {
+    final kernel = await AppKernel.open(dataDir: tmp.path);
+    expect(await kernel.setPlatformGuid('00000000-0000-4000-8000-000000000001'), isTrue);
+    final wxCalendar = _SspTestAdapter(
+      (_) => jsonEncode({
+        'code': 1,
+        'result': {
+          'result': {
+            'result': [
+              {
+                'id': 1,
+                'term': '261',
+                'start_date': '2026-09-14',
+                'end_date': '2027-01-10',
+                'remark': '<p>9月18日 示例放假</p>',
+              },
+              {
+                'id': 2,
+                'term': '262',
+                'start_date': '2027-03-01',
+                'end_date': '2027-07-04',
+                'remark': '<p>3月1日 示例开学</p>',
+              },
+            ],
+          },
+        },
+      }),
+      contentType: Headers.jsonContentType,
+    );
+    kernel.wxcalDio.httpClientAdapter = wxCalendar;
+    final imsCalendar = _SspTestAdapter(
+      (request) {
+        if (request.method != 'POST' ||
+            Uri.splitQueryString(request.data as String)['sel_xn_xq'] != '2026-0') {
+          return '<html></html>';
+        }
+        return '''<table>
+<tr><td>月份</td><td>2026-09</td></tr>
+<tr><td>周次</td><td>一</td></tr>
+<tr><td>2</td><td><span class="workday">18</span></td></tr>
+</table>''';
+      },
+      setCookie: (_) => 'JSESSIONID=synthetic-calendar-session; Path=/',
+    );
+    kernel.schoolCalendarDio.httpClientAdapter = imsCalendar;
+
+    // Live puts this day in the winter break, but the bundled term is still on.
+    final now = DateTime(2027, 1, 15);
+    final result = await run(['calendar'], now: now);
+    expect(result.code, 0, reason: result.out);
+    final envelope = jsonDecode(result.out);
+    final data = envelope['data'];
+    expect(envelope['meta']['source'], 'network');
+    expect(envelope['meta']['arrangementSource'], 'network');
+    expect(data['currentTerm'], containsPair('code', '261'));
+    expect(data['queriedTerm'], data['currentTerm']);
+    expect(data['teachingWeek'], containsPair('week', 19));
+    expect(data['teachingWeek'], containsPair('firstMonday', '2026-09-07'));
+    expect(data['arrangement']['start'], '2026-09-14');
+    expect(data['arrangement']['events'], contains(containsPair('text', '示例放假')));
+    expect(data['calendar']['months'][0]['dayMarks'], contains(allOf(
+      containsPair('date', '2026-09-18'),
+      containsPair('label', '示例放假'),
+    )));
+
+    final selected = await run(['calendar', '--year', '2026', '--term', '1'],
+        now: now, kernelOpener: ({dataDir, account}) async {
+      final opened = await opener()(dataDir: dataDir, account: account);
+      opened.wxcalDio.httpClientAdapter = wxCalendar;
+      opened.schoolCalendarDio.httpClientAdapter = _SspTestAdapter((_) => '<html></html>');
+      return opened;
+    });
+    expect(selected.code, 0, reason: selected.out);
+    final explicitEnvelope = jsonDecode(selected.out);
+    final explicit = explicitEnvelope['data'];
+    expect(explicitEnvelope['meta']['source'], 'snapshot');
+    expect(explicitEnvelope['meta']['arrangementSource'], 'network');
+    expect(explicit['currentTerm'], data['currentTerm']);
+    expect(explicit['teachingWeek'], data['teachingWeek']);
+    expect(explicit['queriedTerm'], containsPair('code', '262'));
+    expect(explicit['arrangement']['events'], contains(containsPair('text', '示例开学')));
+    expect(wxCalendar.requests, 2);
+
+    final single = await run(['calendar', 'day', '2026-09-18'],
+        kernelOpener: ({dataDir, account}) async {
+      final opened = await opener()(dataDir: dataDir, account: account);
+      opened.wxcalDio.httpClientAdapter = wxCalendar;
+      opened.schoolCalendarDio.httpClientAdapter = imsCalendar;
+      return opened;
+    });
+    expect(single.code, 0, reason: single.out + single.err);
+    final singleData = jsonDecode(single.out)['data'];
+    expect(singleData['calendarCoverage'], 'month_available');
+    expect(singleData['weekNo'], '2');
+    expect(singleData['dayMark'], (data['calendar']['months'][0]['dayMarks'] as List)
+        .singleWhere((mark) => mark['date'] == '2026-09-18'));
+    expect(singleData['dayMark']['calendarKind'], 'workday');
+  });
+
+  test('calendar separates the monthly source from official arrangement fallback', () async {
+    final kernel = await AppKernel.open(dataDir: tmp.path);
+    expect(await kernel.setPlatformGuid('00000000-0000-4000-8000-000000000001'), isTrue);
+    final wxCalendar = _SspTestAdapter(
+      (_) => '{}',
+      statusCode: 503,
+      contentType: Headers.jsonContentType,
+    );
+    kernel.wxcalDio.httpClientAdapter = wxCalendar;
+    kernel.schoolCalendarDio.httpClientAdapter = _SspTestAdapter(
+      (_) => '''<table>
+<tr><td>月份</td><td>2026-09</td></tr>
+<tr><td>周次</td><td>一</td></tr>
+<tr><td>1</td><td><span class="workday">10</span></td></tr>
+</table>''',
+      setCookie: (_) => 'JSESSIONID=synthetic-calendar-session; Path=/',
+    );
+
+    final result = await run(['calendar', '--year', '2026', '--term', '0']);
+    expect(result.code, 0, reason: result.out);
+    final envelope = jsonDecode(result.out);
+    expect(envelope['meta']['source'], 'network');
+    expect(envelope['data']['arrangement'], isNotNull);
+    expect(wxCalendar.requests, 1);
+    expect(envelope['meta']['arrangementSource'], 'snapshot');
+  });
+
+  test('calendar distinguishes official arrangement formats and empty states', () async {
+    Future<Map> read(int year, int term) async {
+      final result = await run(['calendar', '--cached', '--year', '$year', '--term', '$term']);
+      expect(result.code, 0, reason: result.out);
+      return jsonDecode(result.out)['data'] as Map;
+    }
+
+    final paragraph = await read(2019, 0);
+    expect(paragraph['arrangement']['style'], 'paragraph');
+    expect(paragraph['arrangementEmptyReason'], isNull);
+    final notes = paragraph['arrangement']['notes'] as List;
+    expect(notes.length, greaterThan(1));
+    final human = await run(['calendar', '--cached', '--year', '2019', '--term', '0', '--human']);
+    expect(human.code, 0, reason: human.out);
+    expect(human.out, contains(notes.join('\n')));
+
+    final noText = await read(2017, 0);
+    expect(noText['arrangement']['style'], 'empty');
+    expect(noText['arrangementEmptyReason'], 'noText');
+    final summer = await read(2026, 2);
+    expect(summer['arrangement'], isNull);
+    expect(summer['arrangementEmptyReason'], 'summerNotProvided');
+    final missing = await read(2026, 1);
+    expect(missing['arrangement'], isNull);
+    expect(missing['arrangementEmptyReason'], 'termNotFound');
+    final table = await read(2026, 0);
+    expect(table['arrangement']['style'], 'table');
+    expect(table['arrangementEmptyReason'], isNull);
+    final eventList = await run(['calendar', '--cached', '--year', '2026', '--term', '0', '--human']);
+    expect(eventList.code, 0, reason: eventList.out);
+    expect(eventList.out, contains('2027-01-16~2027-01-16 寒假开始（研 究 生）'));
   });
 
   test('calendar exposes school-year slots without repeating the selected page', () async {
@@ -20738,6 +28209,7 @@ void main() {
     expect(codes['network_failed'], 4);
     expect(codes['cache_miss'], 5);
     expect(codes['unavailable'], 6);
+    expect(codes['cancelled'], 130);
     expect(codes['internal'], 1);
   });
 
@@ -20782,6 +28254,12 @@ void main() {
         StateError('DioException: connection timeout'),
       );
       expect(e.code, CliErrorCode.network);
+    });
+
+    test('内核风控冷却错误 → network_failed', () {
+      final e = classifyCliError(KernelChallengeError());
+      expect(e.code, CliErrorCode.network);
+      expect(e.message, contains('冷却'));
     });
 
     test('其余 → internal，且提示 --verbose', () {

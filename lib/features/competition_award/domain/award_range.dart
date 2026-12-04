@@ -5,7 +5,17 @@ import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_semester.dar
 
 import 'award_calc.dart';
 
-enum AwardRangePreset { currentTerm, currentYear, recentYear, all }
+enum AwardRangePreset {
+  currentTerm('current-term', '本学期'),
+  currentYear('current-year', '本学年'),
+  recentYear('recent-year', '近一年'),
+  all('all', '全部');
+
+  const AwardRangePreset(this.id, this.label);
+
+  final String id;
+  final String label;
+}
 
 /// 预设 → 手选区间；`null` = 不设区间（全部计入）。
 ///

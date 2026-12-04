@@ -107,6 +107,7 @@ class AiClient {
     bool? stream,
     bool includeStreamOptions = true,
     String? modelOverride,
+    CancelToken? cancelToken,
   }) async* {
     final url = config.chatCompletionsUrl;
     if (url.isEmpty) {
@@ -128,6 +129,7 @@ class AiClient {
       response = await dio.post<ResponseBody>(
         url,
         data: body,
+        cancelToken: cancelToken,
         options: Options(
           responseType: ResponseType.stream,
           headers: {
@@ -252,6 +254,9 @@ class AiClient {
       accumulator.apply(chunk);
       if (chunk.content != null && chunk.content!.isNotEmpty) {
         yield AiTextEvent(chunk.content!);
+      }
+      if (chunk.reasoning != null && chunk.reasoning!.isNotEmpty) {
+        yield AiReasoningEvent(chunk.reasoning!);
       }
     }
 

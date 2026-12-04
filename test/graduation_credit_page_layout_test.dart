@@ -6,6 +6,7 @@ import 'package:smarter_jxufe/design/fluent/fluent.dart';
 import 'package:smarter_jxufe/features/ims/graduation_requirements/data/providers/credit_progress_provider.dart';
 import 'package:smarter_jxufe/features/ims/graduation_requirements/domain/credit_progress.dart';
 import 'package:smarter_jxufe/features/ims/graduation_requirements/domain/general_education_catalog.dart';
+import 'package:smarter_jxufe/features/ims/graduation_requirements/domain/graduation_requirement.dart';
 import 'package:smarter_jxufe/features/ims/graduation_requirements/presentation/graduation_requirements_screen.dart';
 
 /// 毕业学分页的**纯渲染**冒烟守卫（2026-10-08 立）。
@@ -22,7 +23,7 @@ GraduationCreditReport _report({
   bool withFailed = false,
 }) =>
     GraduationCreditReport(
-      requirementsError: requirementsError ? 'Exception: 凭证已失效，请重新登录!' : null,
+      requirementsFailure: requirementsError ? GraduationRequirementsStatus.fetchFailed : null,
       progress: GraduationCreditProgress(
         compulsory: CompulsoryCreditProgress(
           required: 113,
@@ -308,6 +309,7 @@ void main() {
     expect(find.text('实践环节进度'), findsOneWidget);
     await _scrollTo(tester, find.text('教务「毕业学分要求」表读取失败'));
     expect(find.text('教务「毕业学分要求」表读取失败'), findsOneWidget);
+    expect(find.text('请检查教务会话是否有效，或稍后重试。'), findsOneWidget);
     await _scrollTo(tester, find.text('未归类课程（2 门）'));
     expect(find.text('未归类课程（2 门）'), findsOneWidget);
   });

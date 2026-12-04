@@ -10,6 +10,15 @@ String accountScopedBoxName(String base, String? account) {
   return key.isEmpty ? '${base}__none' : '${base}_$key';
 }
 
+/// 已存在的账号级 box。供预览使用：不创建空 box，也不认领旧数据。
+Future<Box<String>?> openExistingAccountScopedBox(String base, String account) async {
+  if (account.trim().isEmpty) return null;
+  final name = accountScopedBoxName(base, account);
+  if (Hive.isBoxOpen(name)) return Hive.box<String>(name);
+  if (!await Hive.boxExists(name)) return null;
+  return Hive.openBox<String>(name);
+}
+
 /// 打开账号级个人数据 box，并在**首次**打开时把历史版本的无账号 box 迁移过来。
 ///
 /// 为什么按 box 隔离而不是给 key 加前缀：成绩缓存同时存在多份「不同查询参数」

@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/features/auth/data/providers/account_repository_provider.dart';
 import 'package:smarter_jxufe/features/auth/data/providers/auth_repository_for_account_provider.dart';
-import 'package:smarter_jxufe/features/ims/student_info/data/providers/student_info_repository_provider.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 enum HomeStartupPhase { restoring, guest, ready, failed }
 
@@ -74,13 +74,7 @@ class HomeStartupController extends Notifier<HomeStartupState> {
       if (state.phase != HomeStartupPhase.ready) return;
       // 显示名属于非关键数据；刷新失败不改变已恢复会话。
       try {
-        final infoRepo = await ref.read(studentInfoRepositoryProvider.future);
-        if (!current()) return;
-        final info = await infoRepo.getStudentInfo(forceRefresh: true);
-        if (!current()) return;
-        info.fold((_) {}, (value) {
-          accounts.updateDisplayName(owner, value.name);
-        });
+        await AppKernel.instance.syncAccountDisplayName(owner, shouldApply: current);
       } catch (_) {}
     } catch (error) {
       if (!current()) return;

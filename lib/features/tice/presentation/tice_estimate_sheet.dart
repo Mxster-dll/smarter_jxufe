@@ -124,15 +124,11 @@ class _TiceEstimateSheetState extends State<_TiceEstimateSheet> {
 
   // ---------- 换算 ----------
 
-  double? _scoreForRaw(double raw) {
-    if (_isBmi) return ticeBmiScore(widget.sex, raw);
-    return _standard?.scoreForValue(raw);
-  }
+  double? _scoreForRaw(double raw) =>
+      ticeEstimateScoreForRaw(widget.kind, widget.sex, widget.level, raw);
 
-  double? _rawForScore(double score) {
-    if (_isBmi) return ticeBmiValueForScore(widget.sex, score);
-    return _standard?.rawForScore(score);
-  }
+  double? _rawForScore(double score) =>
+      ticeEstimateRawForScore(widget.kind, widget.sex, widget.level, score);
 
   String _rawText(double? value) {
     if (value == null) return '';
@@ -175,7 +171,7 @@ class _TiceEstimateSheetState extends State<_TiceEstimateSheet> {
       setState(() => _score = null);
       return;
     }
-    final clamped = score.clamp(0.0, 100.0);
+    final clamped = clampTiceEstimateScore(score);
     final raw = _rawForScore(clamped);
     _syncing = true;
     if (raw != null) _rawCtrl.text = _rawText(raw);

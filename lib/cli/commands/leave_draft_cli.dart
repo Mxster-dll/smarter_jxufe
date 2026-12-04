@@ -20,6 +20,7 @@ const leaveDraftUsage =
     'sjxufe leave draft clear --force\n'
     'sjxufe leave draft preview [--values FILE] [--prefill FILE] [--show-sensitive]\n'
     'sjxufe leave draft upload --file PATH --force\n'
+    'sjxufe leave draft detach --force [--account ID]\n'
     'sjxufe leave draft attachment --output PATH';
 
 Future<CliCommandResult> runLeaveDraft(CliRunContext ctx) async {
@@ -48,7 +49,8 @@ Future<CliCommandResult> runLeaveDraft(CliRunContext ctx) async {
     if (action == 'save' || usesForm) 'values',
     if (usesForm) 'prefill',
     if (action == 'preview') 'show-sensitive',
-    if (action == 'clear' || action == 'upload' || isSubmit) 'force',
+    if (action == 'clear' || action == 'upload' || action == 'detach' || isSubmit)
+      'force',
     if (action == 'upload') 'file',
     if (action == 'attachment') 'output',
     if (isSubmit) 'approver',
@@ -58,7 +60,7 @@ Future<CliCommandResult> runLeaveDraft(CliRunContext ctx) async {
   final valid = switch (action) {
     'show' => true,
     'save' => path != null,
-    'clear' => confirmed,
+    'clear' || 'detach' => confirmed,
     'preview' =>
       validFormPaths &&
           (!ctx.options.has('show-sensitive') ||
@@ -79,8 +81,17 @@ Future<CliCommandResult> runLeaveDraft(CliRunContext ctx) async {
 
   final account = await ctx.ensureAccount();
   final store = await ctx.kernel.leaveApplicationDraftStore();
-  final saved = store.read(account);
   const local = {'source': 'local-draft'};
+  if (action == 'detach') {
+    ctx.ensureActive();
+    final removed = await store.detachMaterial(account);
+    return CliCommandResult(
+      {'removed': removed},
+      meta: local,
+      human: removed ? '已从本机草稿移除材料；未删除校方文件。' : '本机草稿没有可移除的材料。',
+    );
+  }
+  final saved = store.read(account);
   if (action == 'show') {
     return CliCommandResult(_draftJson(saved), meta: local);
   }

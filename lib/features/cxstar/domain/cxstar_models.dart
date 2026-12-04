@@ -10,7 +10,15 @@ library;
 
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 
+import 'cxstar_book_report.dart';
 import 'cxstar_json.dart';
+
+export 'cxstar_duration.dart' show cxstarDurationText;
+
+final _cxstarResourceId = RegExp(r'^[A-Za-z0-9_-]+$');
+
+bool isCxstarResourceId(String value) => _cxstarResourceId.hasMatch(value);
+
 /// 畅想之星接口异常（message 直接可展示）。
 class CxstarApiException extends AppException {
 
@@ -136,6 +144,9 @@ class CxstarReadRecord {
   final String readingTime;
   final bool ifReadFinish;
 
+  /// 逐书报告优先；报告没取到时才回退到列表字段。
+  bool finishedWith(CxstarBookReport? report) => report?.finished ?? ifReadFinish;
+
   const CxstarReadRecord({
     this.id = '',
     this.bookId = '',
@@ -180,18 +191,42 @@ class CxstarOverview {
     this.fallbackNote,
   });
 
-  /// true = 个人数据（统一认证或手工令牌）；false = 校园网公用账号。
-  bool get personal => source.isPersonal;
-}
+  /// 会话来源和服务端账号身份均须指向个人，才能将数据视为个人数据。
+  bool get personal => source.isPersonal && !user.isSharedIpAccount;
 
-/// 分钟 → 「X 小时 Y 分」/「Y 分」。
-String cxstarDurationText(int minutes) {
-  if (minutes <= 0) return '0 分';
-  final h = minutes ~/ 60;
-  final m = minutes % 60;
-  if (h <= 0) return '$m 分';
-  if (m == 0) return '$h 小时';
-  return '$h 小时 $m 分';
+  bool get canReadPersonalReports => personal;
+
+  /// 阅读会话弹窗的展示口径；凭据来源与平台返回的账号身份独立。
+  ({
+    String accountLabel,
+    String sourceDescription,
+    String? sharedDataNotice,
+    String? renewalNote,
+    String renewLabel,
+    String setTokenLabel,
+    String? clearTokenLabel,
+  }) get sessionPanel {
+    final personal = this.personal;
+    final unifiedPersonal = source == CxstarSessionSource.unifiedAuth && personal;
+    return (
+      accountLabel: personal ? '个人账号' : '公用账号',
+      sourceDescription: !personal && source.isPersonal
+          ? '公用账号 · 全校聚合数据'
+          : source.description,
+      sharedDataNotice: personal
+          ? null
+          : '当前使用公用账号，阅读本数与时长是全校汇总值，不代表你的个人进度。'
+              '可通过统一身份认证切换为个人数据。',
+      renewalNote: unifiedPersonal
+          ? '个人会话由学校统一身份认证下发，有效期 24 小时，过期后自动重新换取。'
+          : null,
+      renewLabel:
+          unifiedPersonal ? '重新获取个人会话' : '使用统一身份认证登录',
+      setTokenLabel: '手工令牌',
+      clearTokenLabel:
+          source == CxstarSessionSource.manualToken ? '清除令牌' : null,
+    );
+  }
 }
 
 /// 分钟 → 小时（一位小数，用于紧凑展示）。

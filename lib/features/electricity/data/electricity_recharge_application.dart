@@ -20,10 +20,8 @@ class ElectricityRechargeApplication {
     return ElectricityRechargeAccount._(account, identity, _source);
   }
 
-  Future<List<ElectricityPayType>> availablePayTypes() async => [
-    for (final type in await _source.fetchRechargeTypes())
-      if (type.key == 'card') type,
-  ];
+  Future<ElectricityRechargeChannels> rechargeChannels() async =>
+      ElectricityRechargeChannels.fromPayTypes(await _source.fetchRechargeTypes());
 }
 
 class ElectricityRechargeAccount {

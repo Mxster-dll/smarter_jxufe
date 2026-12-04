@@ -270,6 +270,7 @@ void main() {
     testWidgets('两档口径都出现，且无布局异常', (tester) async {
       final bundle = buildReadCreditProgress(
         score: ReadCreditScore(
+          creditText: '未获得学分',
           items: [
             _item(
               ReadCreditKind.ordinary,
@@ -368,6 +369,32 @@ void main() {
       await tester.tap(eduTitle);
       await tester.pump();
       expect(openedEdu, isTrue);
+    });
+
+    testWidgets('总学分未知时仍显示已取到的分项进度', (tester) async {
+      final bundle = buildReadCreditProgress(
+        score: null,
+        libraryEdu: (passed: 5, total: 5),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [readCreditProgressProvider.overrideWith((ref) => bundle)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: ReadCreditProgressSection(onOpenLibraryEdu: () {}),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('学分状态未取得'), findsOneWidget);
+      expect(find.text('未获得学分'), findsNothing);
+      expect(find.text('1/4'), findsOneWidget);
+      expect(find.textContaining('实际 5 / 5 章'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('服务端已标记完成 → 红条拉满并显示「服务端 已完成」', (tester) async {

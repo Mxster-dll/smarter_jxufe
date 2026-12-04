@@ -123,18 +123,6 @@ Future<void> cancelClassStartReminders({NotificationService? service}) async {
   }
 }
 
-/// 测试提醒的固定 id。
-///
-/// 刻意落在本模块区间内（`classStartNotifyIdBase + 999`）→ 关开关 / 整段重排时会
-/// 跟真提醒一起被清掉，不会留下一条撤不掉的常驻通知。
-const int classStartTestNotifyId = classStartNotifyIdBase + 999;
-
-/// 测试提醒：多久之后出现。
-const Duration classTestReminderDelay = Duration(seconds: 5);
-
-/// 测试提醒：出现后常驻多久（到点由系统自动撤下）。
-const Duration classTestReminderLifetime = Duration(seconds: 15);
-
 /// 排一条**测试**提醒：5 秒后出现、15 秒后由系统自动撤下。
 ///
 /// 用途（2026-09-23）：让用户在自己手机上**当场**确认「常驻通知会出现、到点会自动
@@ -144,29 +132,22 @@ Future<bool> sendTestClassReminder({
   NotificationService? service,
   DateTime? now,
 }) async {
-  final at = now ?? DateTime.now();
+  final plan = ClassReminderTestPlan(now ?? DateTime.now());
   final svc = service ?? NotificationService.instance;
-  final when = at.add(classTestReminderDelay);
-  const dismissAfter = classTestReminderLifetime;
   return svc.scheduleAt(
     id: classStartTestNotifyId,
-    title: '即将上课 · 测试课程',
-    body: '测试教室 · 第1-2节 08:00-08:45',
-    when: when,
-    payload: classStartReminderPayload(
-      when: when,
-      courseName: '测试课程',
-      classroom: '测试教室',
-      dismissAfter: dismissAfter,
-    ),
-    ongoing: true,
-    autoDismissAfter: dismissAfter,
-    countdown: true,
+    title: plan.title,
+    body: plan.body,
+    when: plan.when,
+    payload: plan.payload,
+    ongoing: plan.ongoing,
+    autoDismissAfter: classTestReminderLifetime,
+    countdown: plan.countdown,
     // 2026-09-23 真机实测（华为 Mate 30 Pro / Android 12）：**必须**走精确闹钟 ——
     // 非精确（inexactAllowWhileIdle）会把 5 秒后的闹钟交给系统批处理，实测 10 秒内
     // 通知根本没出现（用户会以为功能坏了）；改精确后 12 秒时通知已在系统里、
     // 40 秒时已被 timeoutAfter 撤下。拿不到精确权限时仍自动退回非精确。
-    preferExact: true,
+    preferExact: plan.preferExact,
   );
 }
 
@@ -204,7 +185,7 @@ class ClassReminderSync {
         preferences: prefs,
         // Use a calendar already loaded by the GUI; do not start a refresh here.
         calendarEffects: () => _ref.exists(wxArrangementsProvider) &&
-                _ref.read(wxArrangementsProvider).valueOrNull?.isNotEmpty == true
+                _ref.read(wxArrangementsProvider).valueOrNull?.terms.isNotEmpty == true
             ? _ref.read(calendarDayEffectIndexProvider)
             : null,
       );

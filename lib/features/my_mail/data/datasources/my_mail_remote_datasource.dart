@@ -14,6 +14,15 @@ class MyMailApiException extends AppException {
   const MyMailApiException(super.message);
 }
 
+class MyMailGuidRequiredException extends MyMailApiException {
+  const MyMailGuidRequiredException() : super(kMyMailNeedGuid);
+}
+
+class MyMailAccountMismatchException extends MyMailApiException {
+  const MyMailAccountMismatchException()
+    : super('平台标识返回的学生邮箱与当前账号不一致，未显示账号或初始密码。');
+}
+
 /// 智慧江财「我的邮箱」数据源（门户 `platForm` 域的邮箱接口）。
 ///
 /// 认证链比网费更短：**平台 GUID 直接当 `username`**（无需 `checkAppAuth` 换 enc）。

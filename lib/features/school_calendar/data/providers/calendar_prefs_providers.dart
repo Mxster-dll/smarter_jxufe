@@ -39,7 +39,7 @@ final calendarViewerProvider = FutureProvider<CalendarViewer>((ref) {
 final calendarMarkIndexProvider = Provider<CalendarMarkIndex>((ref) {
   final prefs = ref.watch(calendarPrefsStoreProvider).prefs;
   final terms =
-      ref.watch(wxArrangementsProvider).valueOrNull ??
+      ref.watch(wxArrangementsProvider).valueOrNull?.terms ??
       const <WxSemesterArrangement>[];
   final viewer =
       ref.watch(calendarViewerProvider).valueOrNull ?? CalendarViewer.unknown;

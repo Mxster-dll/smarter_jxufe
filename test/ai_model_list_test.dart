@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:smarter_jxufe/features/ai/data/ai_providers.dart';
+import 'package:smarter_jxufe/features/ai/data/ai_settings_store.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_config.dart';
 import 'package:smarter_jxufe/features/ai/presentation/widgets/ai_settings_section.dart';
 
@@ -119,6 +120,56 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('删除确认使用已保存的名称和实际后继档，取消不写入', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final primary = AiConfig.fromPreset(aiPresetOf('deepseek'), id: 'p1')
+        .copyWith(name: '示例主配置');
+    final secondary = primary.copyWith(id: 'p2', name: '示例备用配置');
+    final initial = AiSettings(profiles: [primary, secondary], activeId: 'stale');
+    final store = AiSettingsStore(persist: false);
+    await store.save(initial);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [aiSettingsStoreProvider.overrideWith((ref) => store)],
+      child: MaterialApp(home: Scaffold(body: _OpenButton(existing: primary))),
+    ));
+    await tester.tap(find.text('打开配置'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, '名称'), '未保存的草稿名称');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    final button = find.byTooltip('删除这套配置');
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+
+    final dialog = find.byType(AlertDialog);
+    expect(find.descendant(of: dialog, matching: find.text(
+      initial.previewProfileDeletion(primary.id)!.confirmation,
+    )), findsOneWidget);
+    final cancel = find.descendant(of: dialog, matching: find.text('取消'));
+    final confirm = find.descendant(of: dialog, matching: find.text('删除'));
+    await tester.tap(cancel);
+    await tester.pumpAndSettle();
+    expect(store.settings.toJson(), initial.toJson());
+
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    await store.activate(secondary.id);
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(find.text('AI 配置档已变化，请重新确认删除。'), findsOneWidget);
+    expect(store.settings.profiles.map((profile) => profile.id), [primary.id, secondary.id]);
+    await tester.pump(const Duration(seconds: 6));
+
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(store.settings.profiles.map((profile) => profile.id), [secondary.id]);
+  });
+
   group('设置页：模型名从官网动态获取', () {
     testWidgets('打开已填 Key 的配置 → 自动打 /models，胶囊是官网当天的模型名', (tester) async {
       final adapter = _ModelsAdapter(

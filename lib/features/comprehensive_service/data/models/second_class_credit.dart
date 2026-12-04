@@ -31,6 +31,10 @@ class SecondClassRecord {
   /// 所属平台（思想引领 / 学术讲座 / 校园文化 / 志愿服务 等）。
   final String platform;
 
+  bool get isVolunteerSummary => year.isEmpty;
+  String get yearText => isVolunteerSummary ? '累计' : year;
+  String get creditText => '+${secondClassNumberText(credit)}';
+
   const SecondClassRecord({
     required this.year,
     required this.projectName,
@@ -54,6 +58,10 @@ class SecondClassCreditReport {
 
   /// 志愿服务累计小时数（从「志愿服务总计xx小时」行解析）。
   final double volunteerHours;
+
+  String? get recordsSummaryText => records.isEmpty ? null : volunteerHours > 0
+      ? '含志愿服务累计 ${secondClassNumberText(volunteerHours)} 小时'
+      : '按获奖年份排序';
 
   const SecondClassCreditReport({
     required this.student,
@@ -88,6 +96,14 @@ class CreditBoardRow {
   /// 是否达标（仅当 [hasRequirement] 时有效）。
   bool get passed => hasRequirement && status == '已达标';
 
+  String? get statusText => !hasRequirement ? null : passed ? '达标' : '未达标';
+
+  String get requirementText => hasRequirement ? [
+    '已获 ${secondClassNumberText(earned)}',
+    '应获 ${secondClassNumberText(required!)}',
+    if (standard case final text? when text.isNotEmpty) text,
+  ].join(' · ') : '已获 ${secondClassNumberText(earned)} 学分';
+
   /// 与预警板的进度条同口径；没有明确的正数学分要求时不可计算。
   double? get progressFraction =>
       hasRequirement ? _creditProgress(earned, required!) : null;
@@ -121,6 +137,13 @@ class SecondClassOverview {
   double? get progressFraction =>
       _creditProgress(report.totalCredit, totalRequired);
 
+  String get progressText {
+    final progress = progressFraction;
+    final percent = progress == null ? '' : '（${(progress * 100).toStringAsFixed(0)}%）';
+    return '累计 ${secondClassNumberText(report.totalCredit)} / '
+        '${secondClassNumberText(totalRequired)} 学分$percent';
+  }
+
   const SecondClassOverview({
     required this.report,
     required this.boardRows,
@@ -129,6 +152,9 @@ class SecondClassOverview {
     required this.totalPassed,
   });
 }
+
+String secondClassNumberText(double value) =>
+    value.toStringAsFixed(value == value.roundToDouble() ? 0 : 1);
 
 double? _creditProgress(double earned, double required) {
   if (!earned.isFinite || !required.isFinite || required <= 0) return null;

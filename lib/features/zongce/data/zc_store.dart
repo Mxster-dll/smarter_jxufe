@@ -30,6 +30,31 @@ class ZcMaterialNotFoundException extends AppException {
   const ZcMaterialNotFoundException() : super('没有找到指定的本地材料记录。');
 }
 
+/// Read-only impact of removing a record, based on its stored references.
+class ZcMaterialDeletion {
+  const ZcMaterialDeletion._(
+    this.material,
+    this.cleanupCandidateCount,
+    this.retainedAttachmentCount,
+  );
+
+  final ZcMaterial material;
+  final int cleanupCandidateCount;
+  final int retainedAttachmentCount;
+
+  int get attachmentCount => material.files.length;
+  String get title => '删除材料';
+
+  String get message => [
+    '确定删除「${material.displayName}」？',
+    if (attachmentCount == 0) '这条材料没有附件。',
+    if (cleanupCandidateCount > 0)
+      '不再被引用的 $cleanupCandidateCount 个本地附件将尝试一并删除。',
+    if (retainedAttachmentCount > 0)
+      '仍由其他材料引用的 $retainedAttachmentCount 个附件会保留。',
+  ].join();
+}
+
 class ZcStore {
   final Box<String> box;
 
@@ -217,15 +242,36 @@ class ZcStore {
     if (await f.exists()) await f.delete();
   }
 
-  Future<void> _cleanAttachments(Iterable<String> names, List<ZcMaterial> kept) async {
+  Set<String> _unreferencedAttachments(
+    Iterable<String> names,
+    List<ZcMaterial> kept,
+  ) {
     final retained = {for (final item in kept) ...item.files};
-    for (final rel in names.toSet().difference(retained)) {
+    return names.toSet().difference(retained);
+  }
+
+  Future<void> _cleanAttachments(Iterable<String> names, List<ZcMaterial> kept) async {
+    for (final rel in _unreferencedAttachments(names, kept)) {
       try {
         await deleteFile(rel);
       } on Object {
         appLog('材料附件清理失败。');
       }
     }
+  }
+
+  /// Does not touch the attachment directory or save the ledger.
+  Future<ZcMaterialDeletion> previewMaterialDeletion(String id) async {
+    final all = await loadMaterials();
+    final material = _findMaterial(all, id);
+    final kept = all.where((item) => item.id != id).toList();
+    final files = material.files.toSet();
+    final cleanupCount = _unreferencedAttachments(files, kept).length;
+    return ZcMaterialDeletion._(
+      material,
+      cleanupCount,
+      files.length - cleanupCount,
+    );
   }
 
   /// 删除材料，账本保存成功后再清理它不再使用的附件。

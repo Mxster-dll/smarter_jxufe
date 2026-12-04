@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
+import 'package:smarter_jxufe/features/network_service/domain/network_reopen_date_window.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
 
 /// 网络服务接口异常（message 面向 UI 直显）。
@@ -31,8 +32,6 @@ enum NetworkStatusWriteFailure { alreadyEffective, rejected, outcomeUnknown }
 
 enum NetworkStatusAction { stop, reopen }
 
-enum NetworkDeviceAction { disconnect, unbind }
-
 enum NetworkDeviceWriteFailure { targetUnavailable, outcomeUnknown }
 
 enum NetworkPasswordWriteFailure { invalidInput, rejected, outcomeUnknown }
@@ -56,11 +55,6 @@ class NetworkDeviceWriteException extends AppException {
 
   final NetworkDeviceWriteFailure failure;
 }
-
-bool isFutureNetworkDay(DateTime date, DateTime now) =>
-    DateTime(date.year, date.month, date.day).isAfter(
-      DateTime(now.year, now.month, now.day),
-    );
 
 class NetworkStatusWriteException extends AppException {
   const NetworkStatusWriteException(this.failure, super.message);
@@ -201,6 +195,7 @@ class NetworkServiceRemoteDataSource {
     String guid,
     String path, {
     Map<String, dynamic>? query,
+    bool requireSuccess = false,
   }) async {
     await ensureSession(guid);
     var resp = await _rawGet(path, query);
@@ -211,6 +206,10 @@ class NetworkServiceRemoteDataSource {
       if (_isLoginPage(resp)) {
         throw const NetworkServiceException('网络服务会话已失效，请稍后重试');
       }
+    }
+    final status = resp.statusCode;
+    if (requireSuccess && (status == null || status < 200 || status >= 300)) {
+      throw const NetworkServiceException('校园网服务请求失败，请稍后重试');
     }
     return _decodeJson(resp.data);
   }
@@ -369,10 +368,12 @@ class NetworkServiceRemoteDataSource {
 
   /// 当前在线会话（可强制下线）。
   Future<List<NetworkOnlineSession>> fetchOnlineSessions(String guid) async {
-    final data = await _getJson(guid, 'dashboard/getOnlineList');
+    final data = await _getJson(guid, 'dashboard/getOnlineList', requireSuccess: true);
+    if (data is! List || data.any((item) => item is! Map || item.isEmpty)) {
+      throw const NetworkServiceException('校园网在线会话响应格式异常');
+    }
     return [
-      for (final item in networkList(data))
-        if (item is Map) NetworkOnlineSession.fromJson(networkMap(item)),
+      for (final item in data) NetworkOnlineSession.fromJson(networkMap(item)),
     ];
   }
 
@@ -394,15 +395,18 @@ class NetworkServiceRemoteDataSource {
     final data = await _getJson(
       guid,
       'bill/getUserOnlineLog',
+      requireSuccess: true,
       query: <String, dynamic>{
         'startTime': formatDate(from),
         'endTime': formatDate(to),
       },
     );
-    final map = networkMap(data);
+    final rows = networkMap(data)['rows'];
+    if (rows is! List || rows.any((row) => row is! Map || row.isEmpty)) {
+      throw const NetworkServiceException('校园网上网记录响应格式异常');
+    }
     return [
-      for (final item in networkList(map['rows']))
-        if (item is Map) NetworkUsageRecord.fromJson(networkMap(item)),
+      for (final row in rows) NetworkUsageRecord.fromJson(networkMap(row)),
     ];
   }
 
@@ -412,14 +416,20 @@ class NetworkServiceRemoteDataSource {
       await _getJson(
         guid,
         'bill/getMonthPay',
+        requireSuccess: true,
         query: <String, dynamic>{'year': year},
       ),
     );
+    final rows = data['rows'];
+    final total = int.tryParse(networkStr(data['total']));
+    if (rows is! List || rows.any((row) => row is! List || row.length < 8) ||
+        (rows.isEmpty && total != null && total > 0)) {
+      throw const NetworkServiceException('校园网历史账单响应格式异常');
+    }
     return NetworkMonthBills(
       year: year,
       items: [
-        for (final row in networkList(data['rows']))
-          if (row is List) NetworkMonthBill.fromRow(row),
+        for (final row in rows) NetworkMonthBill.fromRow(row as List),
       ],
       summary: NetworkMonthBillSummary.fromJson(networkMap(data['summary'])),
     );
@@ -445,17 +455,19 @@ class NetworkServiceRemoteDataSource {
 
   /// 我的设备（`service/getMacList`）。
   Future<List<NetworkDevice>> fetchDevices(String guid) async {
-    final data = networkMap(
-      await _getJson(
-        guid,
-        'service/getMacList',
-        query: <String, dynamic>{'pageSize': 100, 'pageNumber': 1},
-      ),
+    final data = await _getJson(
+      guid,
+      'service/getMacList',
+      requireSuccess: true,
+      query: <String, dynamic>{'pageSize': 100, 'pageNumber': 1},
     );
-    return [
-      for (final row in networkList(data['rows']))
-        if (row is List) NetworkDevice.fromRow(row),
-    ];
+    final rows = networkMap(data)['rows'];
+    final total = int.tryParse(networkStr(networkMap(data)['total']));
+    if (rows is! List || rows.any((row) => row is! List || row.length < 2) ||
+        (rows.isEmpty && total != null && total > 0)) {
+      throw const NetworkServiceException('校园网绑定设备响应格式异常');
+    }
+    return [for (final row in rows) NetworkDevice.fromRow(row as List)];
   }
 
   /// 资费介绍（`service/getUserGroups`）。
@@ -479,38 +491,59 @@ class NetworkServiceRemoteDataSource {
     String guid,
     String path,
   ) async {
-    final data = networkMap(
-      await _getJson(
-        guid,
-        path,
-        query: <String, dynamic>{'pageSize': 50, 'pageNumber': 1},
-      ),
+    final data = await _getJson(
+      guid,
+      path,
+      requireSuccess: true,
+      query: _serviceLogPage,
     );
     return [
-      for (final item in networkList(data['rows']))
-        if (item is Map) NetworkOperationLog.fromJson(networkMap(item)),
+      for (final row in _serviceLogRows(
+        data, const {'fldoperatedate', 'fldmemo', 'fldoldvalue', 'fldnewvalue'},
+        '无法读取报停或复通记录。',
+      ))
+        NetworkOperationLog.fromJson(row),
     ];
   }
 
   /// 预约套餐日志。
   Future<List<NetworkPackageLog>> fetchPackageLogs(String guid) async {
     return _parsePackageLogs(await _getJson(
-      guid, 'service/packageLog', query: _packageLogPage,
+      guid, 'service/packageLog', requireSuccess: true, query: _serviceLogPage,
     ));
   }
 
-  static const _packageLogPage = {'pageSize': 50, 'pageNumber': 1};
+  static const _serviceLogPage = {'pageSize': 50, 'pageNumber': 1};
 
-  List<NetworkPackageLog> _parsePackageLogs(dynamic data, {bool strict = false}) {
-    final rows = networkMap(data)['rows'];
-    if (strict && (rows is! List || rows.any((item) => item is! Map))) {
-      throw const NetworkServiceException('无法读取套餐变更记录。');
+  static List<Map<String, dynamic>> _serviceLogRows(
+    dynamic data, Set<String> rowFields, String errorMessage,
+  ) {
+    final page = networkMap(data);
+    final rows = page['rows'];
+    final total = int.tryParse(networkStr(page['total']));
+    // First page only: total can exceed the page size, but not for an empty page.
+    if (rows is! List || (rows.isEmpty && total != null && total > 0)) {
+      throw NetworkServiceException(errorMessage);
     }
-    return [
-      for (final item in networkList(rows))
-        if (item is Map) NetworkPackageLog.fromJson(networkMap(item)),
-    ];
+    final records = <Map<String, dynamic>>[];
+    for (final row in rows) {
+      final record = networkMap(row);
+      if (!record.keys.any(rowFields.contains)) {
+        throw NetworkServiceException(errorMessage);
+      }
+      records.add(record);
+    }
+    return records;
   }
+
+  List<NetworkPackageLog> _parsePackageLogs(dynamic data) => [
+    for (final row in _serviceLogRows(
+      data, const {'fldchangedate', 'fldexcutedate', 'flddefaultname1',
+        'flddefaultname2', 'fldstate', 'fldextend'},
+      '无法读取套餐变更记录。',
+    ))
+      NetworkPackageLog.fromJson(row),
+  ];
 
   /// 预约套餐页可选套餐 + 下单 csrftoken（页面卡片是**唯一权威的可选项**）。
   Future<NetworkPackageOptions> fetchPackageOptions(String guid) async {
@@ -521,19 +554,46 @@ class NetworkServiceRemoteDataSource {
     );
   }
 
+  Future<List<NetworkPackageChoice>> fetchPackageChoicesFor(String guid, String account) async {
+    await fetchAccountFor(guid, account);
+    final plans = (await fetchPackageOptions(guid)).options;
+    final refs = _packageRefs(guid, account, plans);
+    return [
+      for (final plan in plans) NetworkPackageChoice(
+        name: plan.name, description: plan.description, planRef: refs[plan],
+      ),
+    ];
+  }
+
+  static Map<NetworkPlan, String> _packageRefs(
+    String guid, String account, List<NetworkPlan> plans,
+  ) {
+    final names = <String, int>{};
+    final ids = <String, int>{};
+    for (final plan in plans) {
+      names.update(plan.name, (count) => count + 1, ifAbsent: () => 1);
+      ids.update(plan.id, (count) => count + 1, ifAbsent: () => 1);
+    }
+    return {
+      for (final plan in plans)
+        if (plan.name.isNotEmpty && names[plan.name] == 1 && ids[plan.id] == 1)
+          plan: _scopedReference('plan', account, guid, [plan.id, plan.name, plan.description]),
+    };
+  }
+
   // ---------- 写操作 ----------
 
   static String? sessionKey(String account, String guid, NetworkOnlineSession row) {
     if (row.sessionId.trim().isEmpty || row.loginAt == null) return null;
-    return _deviceKey('session', account, guid, [row.sessionId, row.loginAtText]);
+    return _scopedReference('session', account, guid, [row.sessionId, row.loginAtText]);
   }
 
   static String? deviceKey(String account, String guid, NetworkDevice row) {
     final mac = _macIdentity(row.mac);
-    return mac == null ? null : _deviceKey('device', account, guid, [mac]);
+    return mac == null ? null : _scopedReference('device', account, guid, [mac]);
   }
 
-  static String _deviceKey(String kind, String account, String guid, List<String> identity) {
+  static String _scopedReference(String kind, String account, String guid, List<String> identity) {
     final digest = sha256.convert(utf8.encode(jsonEncode([kind, account.trim(), guid, ...identity])));
     return '${kind}_$digest';
   }
@@ -541,6 +601,21 @@ class NetworkServiceRemoteDataSource {
   static String? _macIdentity(String raw) {
     final value = raw.trim().replaceAll(RegExp('[:-]'), '').toLowerCase();
     return RegExp(r'^[0-9a-f]{12}$').hasMatch(value) ? value : null;
+  }
+
+  /// Verify a target without acquiring a form token or dispatching a write.
+  Future<NetworkDeviceActionPreview> previewDeviceTargetFor(
+    String guid, String account, NetworkDeviceAction action, String key,
+  ) async {
+    final (session, _) = await _openVerifiedWriteSession(guid, account);
+    switch (action) {
+      case NetworkDeviceAction.disconnect:
+        final row = await session._resolveDisconnectTarget(guid, account, key);
+        return (terminalType: row.terminalLabel, loginAtText: row.loginAtText);
+      case NetworkDeviceAction.unbind:
+        final row = await session._resolveUnbindTarget(guid, account, key);
+        return (terminalType: row.terminalLabel, loginAtText: row.lastLoginText);
+    }
   }
 
   /// A selector is not an upstream parameter. Resolve it in the verified session,
@@ -554,13 +629,8 @@ class NetworkServiceRemoteDataSource {
     final Map<String, dynamic> query;
     final Future<bool> Function() stillPresent;
     if (action == NetworkDeviceAction.disconnect) {
-      final rows = await session._verifiedOnlineSessions();
-      final targets = rows.where((row) => sessionKey(account, guid, row) == key);
-      if (targets.length != 1) throw _deviceTargetUnavailable;
-      final id = targets.single.sessionId;
-      if (rows.where((row) => row.sessionId == id).length != 1) {
-        throw _deviceTargetUnavailable;
-      }
+      final target = await session._resolveDisconnectTarget(guid, account, key);
+      final id = target.sessionId;
       path = 'dashboard/tooffline';
       query = {'sessionid': id};
       stillPresent = () async => (await session._verifiedOnlineSessions())
@@ -571,10 +641,8 @@ class NetworkServiceRemoteDataSource {
       if (token.isEmpty) {
         throw const NetworkServiceException('无法获取解绑设备的办理凭据。');
       }
-      final targets = (await session._verifiedBoundDevices())
-          .where((row) => deviceKey(account, guid, row) == key);
-      if (targets.length != 1) throw _deviceTargetUnavailable;
-      final mac = targets.single.mac;
+      final target = await session._resolveUnbindTarget(guid, account, key);
+      final mac = target.mac;
       path = 'service/unbindmac';
       query = {'mac': mac, 'ajaxCsrfToken': token};
       stillPresent = () async => (await session._verifiedBoundDevices())
@@ -593,6 +661,29 @@ class NetworkServiceRemoteDataSource {
     } on UnsupportedError {
       throw uncertain;
     }
+  }
+
+  Future<NetworkOnlineSession> _resolveDisconnectTarget(
+    String guid, String account, String key,
+  ) async {
+    final rows = await _verifiedOnlineSessions();
+    final targets = rows.where((row) => sessionKey(account, guid, row) == key);
+    if (targets.length != 1) throw _deviceTargetUnavailable;
+    final target = targets.single;
+    // The upstream write uses only session ID, not the key's login time.
+    if (rows.where((row) => row.sessionId == target.sessionId).length != 1) {
+      throw _deviceTargetUnavailable;
+    }
+    return target;
+  }
+
+  Future<NetworkDevice> _resolveUnbindTarget(
+    String guid, String account, String key,
+  ) async {
+    final targets = (await _verifiedBoundDevices())
+        .where((row) => deviceKey(account, guid, row) == key);
+    if (targets.length != 1) throw _deviceTargetUnavailable;
+    return targets.single;
   }
 
   static const _deviceTargetUnavailable = NetworkDeviceWriteException(
@@ -645,9 +736,9 @@ class NetworkServiceRemoteDataSource {
   }) async {
     final reopen = action == NetworkStatusAction.reopen;
     if (reopen && !immediate
-        ? date == null || !isFutureNetworkDay(date, now ?? DateTime.now())
+        ? date == null || !NetworkReopenDateWindow(now ?? DateTime.now()).contains(date)
         : date != null) {
-      throw const NetworkServiceException('只有预约复通需要日期，且必须为明天或以后。');
+      throw const NetworkServiceException('只有预约复通需要日期，且必须在明天至未来第 90 天之间。');
     }
     final (session, dashboard) = await _openVerifiedWriteSession(guid, account);
     if (immediate && _readExplicitActive(dashboard) == reopen) {
@@ -730,20 +821,18 @@ class NetworkServiceRemoteDataSource {
     String guid,
     String account,
     String planName, {
-    String? expectedId,
+    required String planRef,
     void Function()? beforeWrite,
   }) async {
     final (session, _) = await _openVerifiedWriteSession(guid, account);
     final before = await session._reservationLogs();
     final packagePage = await session._verifiedWritePage('service/package', acceptJson: false);
     final name = planName.trim();
-    final options = extractPackageOptions(packagePage);
-    final matches = options.where((plan) => name.isNotEmpty && plan.name == name).toList();
-    if (matches.length != 1 ||
-        (expectedId != null && matches.single.id != expectedId) ||
-        options.where((plan) => plan.id == matches.single.id).length != 1) {
+    final refs = _packageRefs(guid, account, extractPackageOptions(packagePage));
+    final matches = refs.entries.where((entry) => entry.key.name == name && entry.value == planRef);
+    if (matches.length != 1) {
       throw const NetworkPackageWriteException(
-        NetworkPackageWriteFailure.choiceUnavailable, '套餐已不可选或名称不唯一，请重新查看可选套餐。',
+        NetworkPackageWriteFailure.choiceUnavailable, '套餐已变更、不可选或无法唯一核对，请重新查看可选套餐。',
       );
     }
     final token = extractCsrfToken(packagePage).trim();
@@ -752,7 +841,7 @@ class NetworkServiceRemoteDataSource {
     }
     final state = await session._submitServiceFormOnce('service/doPackage', {
       'csrftoken': token,
-      'serid': matches.single.id,
+      'serid': matches.single.key.id,
     }, beforeWrite: beforeWrite);
     if (state == 'fail' || state == 'error') {
       throw const NetworkPackageWriteException(
@@ -782,8 +871,7 @@ class NetworkServiceRemoteDataSource {
       (log.changedAt, log.effectiveAt, log.fromPlan.trim(), log.toPlan.trim());
 
   Future<List<NetworkPackageLog>> _reservationLogs() async => _parsePackageLogs(
-    _decodeJson(await _verifiedWritePage('service/packageLog', query: _packageLogPage)),
-    strict: true,
+    _decodeJson(await _verifiedWritePage('service/packageLog', query: _serviceLogPage)),
   );
 
   Future<(NetworkServiceRemoteDataSource, String)> _openVerifiedWriteSession(

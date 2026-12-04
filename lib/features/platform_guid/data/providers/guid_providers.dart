@@ -17,6 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive/hive.dart';
 
 import 'package:smarter_jxufe/features/platform_guid/data/platform_guid_store.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 平台标识存储 box（key `guid`）。
 final platformGuidBoxProvider = FutureProvider<Box<String>>(
@@ -35,19 +36,23 @@ final platformGuidProvider = FutureProvider<String?>((ref) async {
 
 /// 保存 / 清除平台标识的**唯一写入动作**（各页面都调它，别再去直接 `box.put`）。
 ///
-/// 两件事一次做完：
-/// 1. 「空白 = 未配置」的归一（`trim` 后为空就 `delete`）—— 从前这条口径在 5 个
-///    页面里各写一遍，很容易漏掉 trim；
-/// 2. 落盘后**喊一次镜像钩子**（[platformGuidMirrorHook]）。
+/// 校验、提取及持久化与 CLI 共用内核；GUI 把留空保存转换为显式清除。
+/// 只有落盘成功后才**喊一次镜像钩子**（[platformGuidMirrorHook]）。
 ///
 /// ⚠ 镜像钩子存在的理由见 `home_widget_sync.dart` 的长注释：GUID 要**多存一份**
 /// 进后台那趟的认证快照（用户 2026-10-11 拍板的例外），否则「网费预警」在后台
 /// 就是瞎的。钩子本身由组装根（`main.dart`）接到 `HomeWidgetSync.pushAuthSnapshot`
 /// 上 —— 与本目录无关，免得 platform_guid 反向依赖 home_widget。
-Future<void> savePlatformGuid(Box<String> box, String? guid) async {
-  await writePlatformGuid(box, guid);
-  platformGuidMirrorHook?.call();
+Future<bool> savePlatformGuid(Box<String> box, String? guid) async {
+  final saved = await AppKernel.instance.setPlatformGuid(
+    normalizePlatformGuid(guid),
+    box: box,
+  );
+  if (saved) platformGuidMirrorHook?.call();
+  return saved;
 }
+
+const platformGuidInvalidText = '无法识别有效的平台 GUID';
 
 /// 平台标识落盘后的镜像钩子（组装根安装；未安装时什么都不做）。
 void Function()? platformGuidMirrorHook;

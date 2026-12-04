@@ -71,15 +71,22 @@ class TeachingWeek {
 /// 由 [now] 定位所在学期与教学周。
 ///
 /// [terms] 为校历学期列表（通常传 `wxcalOfflineToDomain()` 的结果或实时校历）。
-/// 找不到任何可用学期时返回 null。
+/// 已选定课表学期时，传 [forTerm]：假期也只按这个学期推算。
+/// 找不到符合条件的学期时返回 null。
 TeachingWeek? resolveTeachingWeek(
   DateTime now, {
   required List<WxSemesterArrangement> terms,
+  ({int xn, int xq})? forTerm,
 }) {
   if (terms.isEmpty) return null;
 
   final day = DateTime(now.year, now.month, now.day);
-  final term = _pickTerm(day, terms);
+  final term = _pickTerm(
+    day,
+    forTerm == null
+        ? terms
+        : terms.where((t) => t.matches(xn: forTerm.xn, xq: forTerm.xq)),
+  );
   if (term == null) return null;
 
   final firstMonday = firstTeachingMondayOf(term.start);
@@ -99,7 +106,7 @@ TeachingWeek? resolveTeachingWeek(
 /// （学期刚结束、数据未及时更新时仍能给出合理周次）；再否则取最早的一个。
 WxSemesterArrangement? _pickTerm(
   DateTime day,
-  List<WxSemesterArrangement> terms,
+  Iterable<WxSemesterArrangement> terms,
 ) {
   WxSemesterArrangement? exact;
   WxSemesterArrangement? lastPast;

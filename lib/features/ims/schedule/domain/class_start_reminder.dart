@@ -38,6 +38,31 @@ const int classStartNotifyIdBase = 940000;
 /// id 区间长度（同时也是一次重排最多占用的 id 数）。
 const int classStartNotifyIdSpan = 1000;
 
+/// Keep the test in the same ID range so normal reconciliation can cancel it.
+const int classStartTestNotifyId = classStartNotifyIdBase + 999;
+const Duration classTestReminderDelay = Duration(seconds: 5);
+const Duration classTestReminderLifetime = Duration(seconds: 15);
+
+/// The Android sample schedule, shared by GUI delivery and CLI preview.
+class ClassReminderTestPlan {
+  ClassReminderTestPlan(DateTime now) : when = now.add(classTestReminderDelay);
+
+  final DateTime when;
+  DateTime get dismissAt => when.add(classTestReminderLifetime);
+  String get title => '即将上课 · 测试课程';
+  String get body => '测试教室 · 第1-2节 08:00-08:45';
+  bool get ongoing => true;
+  bool get countdown => true;
+  bool get preferExact => true;
+
+  String get payload => classStartReminderPayload(
+    when: when,
+    courseName: '测试课程',
+    classroom: '测试教室',
+    dismissAfter: classTestReminderLifetime,
+  );
+}
+
 /// 单次最多排期条数（一周的课远小于它；防脏数据刷爆系统闹钟）。
 const int classReminderMaxScheduled = 60;
 

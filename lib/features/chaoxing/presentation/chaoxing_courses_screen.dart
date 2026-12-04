@@ -30,8 +30,7 @@ class _ChaoxingCoursesScreenState extends ConsumerState<ChaoxingCoursesScreen> {
   @override
   Widget build(BuildContext context) {
     final snapshot = ref.watch(chaoxingControllerProvider).valueOrNull ?? ChaoxingSnapshot.empty;
-    final terms = <String>{for (final c in snapshot.courses)
-      if (c.termLabel.isNotEmpty) c.termLabel}.toList()..sort((a, b) => b.compareTo(a));
+    final terms = chaoxingCourseTerms(snapshot.courses);
     final selectedTerm = terms.contains(_term) ? _term : null;
     final courses = chaoxingFilteredCourses(
       snapshot.courses, term: selectedTerm, query: _query,
@@ -61,7 +60,7 @@ class _ChaoxingCoursesScreenState extends ConsumerState<ChaoxingCoursesScreen> {
             itemCount: courses.length,
             separatorBuilder: (_, _) => const SizedBox(height: FluentSpacing.md),
             itemBuilder: (context, i) => _courseTile(courses[i], byCourse[courses[i].key] ?? const [],
-              DateTime.now(), chaoxingCourseScanNote(snapshot, courses[i].key)),
+              DateTime.now(), chaoxingWorkScanStatus(snapshot, courses[i].key)),
           )),
     ]);
     if (widget.embedded) {
@@ -74,9 +73,10 @@ class _ChaoxingCoursesScreenState extends ConsumerState<ChaoxingCoursesScreen> {
       body: FluentPageBackground(maxContentWidth: 1000, child: body));
   }
 
-  Widget _courseTile(ChaoxingCourse course, List<ChaoxingWork> works, DateTime now, String note) {
+  Widget _courseTile(ChaoxingCourse course, List<ChaoxingWork> works, DateTime now,
+      ChaoxingWorkScanStatus scan) {
     final p = fluent(context);
-    final todo = works.where((w) => w.status.isOpen).length;
+    final note = scan.note;
     final expanded = _expandedCourses.contains(course.key);
     return FluentCard(
       padding: EdgeInsets.zero,
@@ -95,9 +95,7 @@ class _ChaoxingCoursesScreenState extends ConsumerState<ChaoxingCoursesScreen> {
                 Text(course.displayName,
                   style: FluentType.bodyStrong.copyWith(color: p.textPrimary)),
                 const SizedBox(height: FluentSpacing.xs),
-                Text(works.isEmpty
-                  ? note.isEmpty ? '无作业记录' : '暂无已获取的作业记录'
-                  : todo > 0 ? '待做 $todo 条' : '章节、资料与学习记录',
+                Text(scan.previewText(works),
                   style: FluentType.caption.copyWith(color: p.textSecondary)),
                 if (note.isNotEmpty) Text(note,
                   style: FluentType.caption.copyWith(color: p.textTertiary)),

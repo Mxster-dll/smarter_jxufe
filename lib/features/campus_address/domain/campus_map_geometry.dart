@@ -11,30 +11,13 @@
 ///    **不让旧 asset 把页面打崩**（本仓 §3「模型」约定）。
 library;
 
-import 'dart:math' as math;
 import 'dart:ui' show Offset, Rect;
 
-/// 建筑分类（决定填充色深浅）。与生成脚本 `classify_building` 的键一一对应。
-enum CampusBuildingKind {
-  /// 教学楼 / 院系楼 / 图书馆等公共建筑。
-  teaching,
+import 'package:smarter_jxufe/features/campus_address/domain/campus_building_hit.dart';
+import 'package:smarter_jxufe/features/campus_address/domain/campus_map_coverage.dart';
 
-  /// 宿舍 / 公寓。
-  dorm,
-
-  /// 体育馆 / 健身房 / 看台。
-  sport,
-
-  /// 食堂、商业、后勤、厂房等。
-  service;
-
-  static CampusBuildingKind parse(String? raw) {
-    for (final k in CampusBuildingKind.values) {
-      if (k.name == raw) return k;
-    }
-    return CampusBuildingKind.service;
-  }
-}
+export 'package:smarter_jxufe/features/campus_address/domain/campus_building_hit.dart'
+    show CampusBuildingKind;
 
 /// 一条多边形要素（建筑 / 水体 / 绿地 / 运动场）。
 class CampusPolygon {
@@ -169,10 +152,17 @@ class CampusMapGeometry {
   /// 是否是一张「几乎空白」的图（OSM 在该校区缺测绘）。
   ///
   /// 用于界面上**如实提示用户**，而不是给一张看着像出错的空图。
-  bool get isSparse => buildings.length < 8;
+  bool get isSparse => coverage.isSparse;
 
   /// 建筑总数（散点统计等用）。
   int get buildingCount => buildings.length;
+
+  CampusMapCoverage get coverage => CampusMapCoverage(
+    buildingCount: buildingCount,
+    roadCount: roads.length,
+    labelCount: labels.length,
+    attribution: attribution,
+  );
 }
 
 /// Web Mercator 投影（与 `tool/jxufe_map/build_geometry.py` 的局部平面一致）。
@@ -191,13 +181,9 @@ class CampusProjection {
   final double originLat;
 
   /// 每度纬度对应的米数（WGS84 子午线弧长的局部近似）。
-  static const double metersPerDegLat = 110574.0;
+  static const double metersPerDegLat = campusMetersPerDegreeLat;
 
-  /// 每度经度对应的米数（随纬度收缩）。
-  static const double _metersPerDegLonAtEquator = 111320.0;
-
-  double get metersPerDegLon =>
-      _metersPerDegLonAtEquator * math.cos(originLat * math.pi / 180.0);
+  double get metersPerDegLon => campusMetersPerDegreeLon(originLat);
 
   /// 经纬度 → 平面米制坐标。**y 轴向上**（北为正），与 SVG / 屏幕的 y 向下相反，
   /// 翻转换算放在渲染端（[CampusProjection.toScreen] 之外），保持领域模型与地理直觉一致。

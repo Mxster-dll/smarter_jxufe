@@ -8,10 +8,12 @@ import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart'
-    show KernelAuthError, KernelNetworkError;
+    show AppKernel, KernelAuthError, KernelNetworkError;
 import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_course_material_parser.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_course_study_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_endpoints.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_repository.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_store.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_teaching_material_export.dart'
     show TeachingMaterialPageOutOfRange;
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_attachment.dart';
@@ -22,8 +24,10 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_blocks.da
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_links.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_push.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_query.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_scan.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_space.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_paper.dart';
@@ -45,21 +49,36 @@ class ChaoxingCommand extends CliCommand {
       '       sjxufe chaoxing courses [--term TERM] [--query TEXT] [--account ID] [--cached]\n'
       '       sjxufe chaoxing refresh [--account ID]\n'
       '       sjxufe chaoxing refresh-signs --force [--all] [--account ID]\n'
+      '       sjxufe chaoxing refresh-signs-preview [--all] [--account ID] [--cached]\n'
+      '       sjxufe chaoxing clear-cache-preview --account ID [--cached]\n'
       '       sjxufe chaoxing clear-cache --account ID --force\n'
       '       sjxufe chaoxing check-now [--push-preview] [--account ID]\n'
-      '       sjxufe chaoxing space [inbox|courses] [--account ID]\n'
+      '       sjxufe chaoxing space [--account ID]\n'
+      '       sjxufe chaoxing space courses [--term TERM] [--query TEXT] [--account ID]\n'
+      '       sjxufe chaoxing space inbox [--filter all|unread|pinned] [--query TEXT] [--account ID]\n'
+      '       sjxufe chaoxing space inbox NOTICE_ID [--show-sensitive] [--account ID]\n'
+      '       sjxufe chaoxing space inbox NOTICE_ID (attachment NAME_OR_KEY | media ENTRY_KEY) --output FILE [--account ID]\n'
       '       sjxufe chaoxing detail COURSE_KEY --section overview [--account ID] [--cached]\n'
-      '       sjxufe chaoxing detail COURSE_KEY --section progress|signs [--account ID]\n'
-      '       sjxufe chaoxing detail COURSE_KEY --section study [--show-sensitive --force] [--account ID]\n'
+      '       sjxufe chaoxing detail COURSE_KEY --section progress [--live] [--account ID]\n'
+      '       sjxufe chaoxing detail COURSE_KEY --section signs [--live] [--account ID]\n'
+      '       sjxufe chaoxing detail COURSE_KEY --section works --live [--account ID]\n'
+      '       sjxufe chaoxing detail COURSE_KEY --section notices --live [--account ID]\n'
+      '       sjxufe chaoxing detail COURSE_KEY --section study [--live] [--show-sensitive --force] [--account ID]\n'
       '       sjxufe chaoxing sign SIGN_KEY [--class-id ID] [--account ID] [--cached]\n'
-      '       sjxufe chaoxing slides COURSE_KEY SECTION_KEY [--output FILE [--page N]] [--account ID]\n'
-      '       sjxufe chaoxing detail COURSE_KEY [FOLDER_NAME_OR_KEY ...] --section materials [--file NAME_OR_KEY --output FILE] [--account ID]\n'
+      '       sjxufe chaoxing sign SIGN_KEY --live --course-key COURSE_KEY [--account ID]\n'
+      '       sjxufe chaoxing slides COURSE_KEY SECTION_KEY [--live] [--output FILE [--page N]] [--account ID]\n'
+      '       sjxufe chaoxing detail COURSE_KEY [FOLDER_NAME_OR_KEY ...] --section materials [--live] [--file NAME_OR_KEY --output FILE] [--account ID]\n'
       '       sjxufe chaoxing notice NOTICE_ID [--account ID] [--cached]\n'
       '       sjxufe chaoxing notice NOTICE_ID attachment NAME_OR_KEY --output FILE [--account ID]\n'
       '       sjxufe chaoxing notice NOTICE_ID media ENTRY_KEY --output FILE [--account ID]\n'
       '       sjxufe chaoxing work WORK_KEY [--account ID]\n'
       '       sjxufe chaoxing work WORK_KEY attachment NAME_OR_KEY --output FILE [--account ID]\n'
-      '       sjxufe chaoxing work WORK_KEY draft|submit --values FILE --force [--account ID]\n'
+      '       sjxufe chaoxing work WORK_KEY --live --course-key COURSE_KEY [attachment NAME_OR_KEY --output FILE] [--account ID]\n'
+      '       sjxufe chaoxing work WORK_KEY draft-preview|submit-preview --live --course-key COURSE_KEY --values FILE [--account ID]\n'
+      '       sjxufe chaoxing work WORK_KEY draft-preview|submit-preview --values FILE [--account ID]\n'
+      '       sjxufe chaoxing work WORK_KEY draft|submit --values FILE --force [--live --course-key COURSE_KEY] [--account ID]\n'
+      '  --live 从同账号实时课程列表核对教学班，不读取或更新学习通快照。\n'
+      '  work 仅在题页开放、有题目且作答可见时返回 answerProgress（平台回填的作答统计）。\n'
       '  --push-preview 按本机桌面账本预览新通知，不写账本、不发送系统通知。';
 
   @override
@@ -71,7 +90,58 @@ class ChaoxingCommand extends CliCommand {
 
   @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
+    final result = await _run(ctx);
+    if (!ctx.options.boolOf('live')) return result;
+    return CliCommandResult(result.data, human: result.human,
+      meta: {...result.meta, 'source': 'live', 'courseSource': 'live-list'});
+  }
+
+  Future<CliCommandResult> _run(CliRunContext ctx) async {
     final args = ctx.options.rest;
+    final liveCourse = ctx.options.has('live');
+    final liveWork = liveCourse && args.firstOrNull == 'work';
+    final liveSign = liveCourse && args.firstOrNull == 'sign';
+    final workAction = args.firstOrNull == 'work' && args.length == 3 ? args[2] : null;
+    final write = const {'draft', 'submit'}.contains(workAction);
+    final workPreview = const {'draft-preview', 'submit-preview'}.contains(workAction);
+    if (liveCourse && (!ctx.options.boolOf('live') ||
+        !(liveWork || liveSign || args.firstOrNull == 'slides' || (args.firstOrNull == 'detail' &&
+            const {'progress', 'study', 'materials', 'signs', 'works', 'notices'}.contains(ctx.options.opt('section')))))) {
+      throw CliUsageException('--live 仅用于课程详情、课件、作业及签到查询。');
+    }
+    final liveCourseKey = ctx.options.opt('course-key');
+    if (liveWork) {
+      final flags = {'live', 'course-key', 'output', 'account', 'data-dir',
+        'assets-dir', 'timeout', 'json', 'human', 'verbose', 'cached', 'no-refresh',
+        if (workPreview || write) 'values', if (write) 'force'};
+      final workKey = args.elementAtOrNull(1);
+      final keyPattern = RegExp(r'^[^/\s]+/[^/\s]+$');
+      if (liveCourseKey == null || !keyPattern.hasMatch(liveCourseKey) ||
+          workKey == null || !keyPattern.hasMatch(workKey) ||
+          liveCourseKey.split('/').first != workKey.split('/').first ||
+          !(args.length == 2 || workPreview || write ||
+              (args.length == 4 && args[2] == 'attachment')) ||
+          ctx.options.flags.keys.any((key) => !flags.contains(key))) {
+        throw CliUsageException('实时作业命令须指定同一课程的 --course-key COURSE_KEY，并提供操作所需参数。');
+      }
+    } else if (liveSign) {
+      const flags = {'live', 'course-key', 'account', 'data-dir', 'assets-dir',
+        'timeout', 'json', 'human', 'verbose', 'cached', 'no-refresh'};
+      final signKey = args.elementAtOrNull(1);
+      final keyPattern = RegExp(r'^[^/\s]+/[^/\s]+$');
+      if (args.length != 2 || liveCourseKey == null ||
+          !keyPattern.hasMatch(liveCourseKey) || signKey == null ||
+          !keyPattern.hasMatch(signKey) ||
+          liveCourseKey.split('/').first != signKey.split('/').first ||
+          ctx.options.flags.keys.any((key) => !flags.contains(key))) {
+        throw CliUsageException('实时签到详情须指定同一课程的 --course-key COURSE_KEY。');
+      }
+      if (ctx.offline) {
+        throw CliException(CliErrorCode.cacheMiss, '实时签到详情需要联网。');
+      }
+    } else if (ctx.options.has('course-key')) {
+      throw CliUsageException('--course-key 仅用于 chaoxing work 或 sign 的 --live 模式。');
+    }
     final checkNow = args.firstOrNull == 'check-now';
     final signDetail = args.firstOrNull == 'sign';
     final signClassId = ctx.options.opt('class-id')?.trim();
@@ -83,9 +153,11 @@ class ChaoxingCommand extends CliCommand {
     if (preview != null && (!checkNow || !const {'true', 'false'}.contains(preview))) {
       throw CliUsageException('--push-preview 仅用于 chaoxing check-now。');
     }
-    if (args.firstOrNull == 'clear-cache') return _clearCache(ctx);
+    if (args.firstOrNull == 'clear-cache-preview') return _clearCache(ctx, preview: true);
+    if (args.firstOrNull == 'clear-cache') return _clearCache(ctx, preview: false);
     if (args.firstOrNull == 'space') return _learningSpace(ctx);
     if (args.firstOrNull == 'today') return _today(ctx);
+    if (args.firstOrNull == 'refresh-signs-preview') return _refreshSignsPreview(ctx);
     final detail = args.isNotEmpty && args.first == 'detail';
     final refresh = args.isNotEmpty && args.first == 'refresh';
     final refreshSigns = args.isNotEmpty && args.first == 'refresh-signs';
@@ -112,7 +184,6 @@ class ChaoxingCommand extends CliCommand {
     final exportNoticeImage = notice && args.length == 4 && args[2] == 'media';
     final exportMaterial = materials && ctx.options.has('file');
     final exportSlides = slides && ctx.options.has('output');
-    final write = work && args.length == 3 && const {'draft', 'submit'}.contains(args[2]);
     if ((!detail && !refresh && !refreshSigns && !checkNow && !signDetail && !work && !notice && !slides && !list && args.isNotEmpty) ||
         (detail && (args.length < 2 || (!materials && args.length != 2))) ||
         (signDetail && (args.length != 2 || args[1].trim().isEmpty)) ||
@@ -135,12 +206,7 @@ class ChaoxingCommand extends CliCommand {
       'done' => ChaoxingWorkFilter.done,
       _ => null,
     };
-    final noticeFilter = switch (filterName) {
-      'all' => ChaoxingNoticeFilter.all,
-      'unread' => ChaoxingNoticeFilter.unread,
-      'pinned' => ChaoxingNoticeFilter.pinned,
-      _ => null,
-    };
+    final noticeFilter = _noticeFilterOf(filterName);
     final signFilter = ChaoxingSignFilter.values
         .where((filter) => filter.name == filterName).firstOrNull;
     if (list) {
@@ -167,7 +233,7 @@ class ChaoxingCommand extends CliCommand {
     } else if (ctx.options.has('filter') || ctx.options.has('query')) {
       throw CliUsageException(usage);
     }
-    if (work && ((args.length != 2 && !exportAttachment && !write) ||
+    if (work && ((args.length != 2 && !exportAttachment && !write && !workPreview) ||
         !RegExp(r'^[^/\s]+/[^/\s]+$').hasMatch(args[1]))) {
       throw CliUsageException(usage);
     }
@@ -184,7 +250,11 @@ class ChaoxingCommand extends CliCommand {
         (exportMaterial && (fileName == null || fileName.trim().isEmpty))) {
       throw CliUsageException(usage);
     }
-    if (write) {
+    if (workPreview) {
+      if (ctx.options.has('force') || valuesPath == null || valuesPath.trim().isEmpty) {
+        throw CliUsageException('作业预览必须指定 --values FILE，不接受 --force。');
+      }
+    } else if (write) {
       if (!ctx.options.boolOf('force') || valuesPath == null || valuesPath.trim().isEmpty) {
         throw CliUsageException('作业暂存或正式提交必须指定 --values FILE 和 --force；正式提交不可撤回。');
       }
@@ -199,7 +269,9 @@ class ChaoxingCommand extends CliCommand {
     } else if (ctx.options.has('output')) {
       throw CliUsageException(usage);
     }
-    if (detail && !const {'overview', 'progress', 'study', 'materials', 'signs'}.contains(section)) {
+    if (detail && !{'overview', 'progress', 'study', 'materials', 'signs',
+      if (liveCourse) ...['works', 'notices'],
+    }.contains(section)) {
       throw CliUsageException(usage);
     }
     if (!detail && section != null) throw CliUsageException(usage);
@@ -234,8 +306,34 @@ class ChaoxingCommand extends CliCommand {
     final output = (exportAttachment || exportNoticeImage || exportMaterial || exportSlides)
         ? File(outputPath!).absolute : null;
     if (output != null) await _checkOutputPath(output);
-    final values = write ? await _loadWorkValues(valuesPath!) : null;
+    final values = write || workPreview ? await _loadWorkValues(valuesPath!) : null;
+    final submission = values == null ? null : (
+      values: values,
+      draft: workAction == 'draft' || workAction == 'draft-preview',
+      preview: workPreview,
+    );
     final account = await _savedAccount(ctx);
+    if (liveSign) {
+      final repository = await ctx.kernel.chaoxingRepository(account: account);
+      ctx.ensureActive();
+      final sign = await requestChaoxingData(
+        () => repository.learningSpaceSign(liveCourseKey!, args[1]),
+        subject: '签到详情',
+      );
+      return _signDetailResult(sign, ctx.now, source: 'live',
+        refreshStatus: sign.statusLoaded && sign.status.isKnown ? 'ok' : 'unconfirmed');
+    }
+    if (liveWork) {
+      final repository = await ctx.kernel.chaoxingRepository(account: account);
+      ctx.ensureActive();
+      final selected = await requestChaoxingData(
+        () => repository.learningSpaceWork(liveCourseKey!, args[1]),
+        subject: '指定教学班的作业',
+      );
+      return _renderWorkPaper(ctx, account, repository, selected.course, selected.work,
+        export: output == null ? null : (output: output, name: args[3]),
+        submission: submission);
+    }
     if (checkNow) {
       final repository = await ctx.kernel.chaoxingRepository(account: account);
       ctx.ensureActive();
@@ -257,12 +355,65 @@ class ChaoxingCommand extends CliCommand {
           'pushPreview': await _noticePushPreview(ctx, account, notices),
       }, meta: {'source': 'live', 'scope': 'notice-check'});
     }
-    final store = await ctx.kernel.chaoxingStore(account);
-    final snapshot = await store.load();
+    final ChaoxingRepository? liveRepository;
+    final ChaoxingSnapshot? sourceSnapshot;
+    if (liveCourse) {
+      if (!RegExp(r'^[^/\s]+/[^/\s]+$').hasMatch(args[1])) {
+        throw CliUsageException('请从 chaoxing space courses 复制课程键。');
+      }
+      final repository = await ctx.kernel.chaoxingRepository(account: account);
+      ctx.ensureActive();
+      if (section == 'notices') {
+        final result = await requestChaoxingData(
+          () => repository.learningSpaceCourseNotices(args[1]), subject: '课程通知',
+        );
+        return CliCommandResult({
+          'course': _courseJson(result.course),
+          'section': section,
+          'coverage': 'current_inbox_page',
+          'pageNoticeCount': result.pageNoticeCount,
+          'noticeCount': result.notices.length,
+          'notices': [for (final notice in result.notices) _noticeJson(notice)],
+        }, meta: const {'scope': 'course-notices'});
+      }
+      if (section == 'signs') {
+        final result = await requestChaoxingData(
+          () => repository.learningSpaceCourseSigns(args[1]), subject: '签到统计',
+        );
+        return CliCommandResult({
+          'course': _courseJson(result.course),
+          'section': section,
+          'refreshStatus': 'ok',
+          'signs': [for (final sign in result.signs) {...sign.toJson(), 'key': sign.key}],
+        }, meta: const {'scope': 'single-course'});
+      }
+      if (section == 'works') {
+        final result = await requestChaoxingData(
+          () => repository.learningSpaceCourseWorks(args[1]), subject: '课程作业',
+        );
+        final works = chaoxingOrderedCourseWorks(result.works, result.course);
+        return CliCommandResult({
+          'course': _courseJson(result.course),
+          'section': section,
+          'workCount': works.length,
+          'openWorkCount': works.where((work) => work.status.isOpen).length,
+          'works': [for (final work in works) _workJson(work)],
+        }, meta: const {'scope': 'single-course'});
+      }
+      final course = await requestChaoxingData(
+        () => repository.learningSpaceCourse(args[1]), subject: '教学班',
+      );
+      liveRepository = repository;
+      // Reuse the detail adapters with only the verified course in memory.
+      sourceSnapshot = ChaoxingSnapshot(courses: [course]);
+    } else {
+      liveRepository = null;
+      sourceSnapshot = await (await ctx.kernel.chaoxingStore(account)).load();
+    }
     if (refresh) {
       final repository = await ctx.kernel.chaoxingRepository(account: account);
       final updated = await repository.refresh(
-        previous: snapshot,
+        previous: sourceSnapshot,
         force: true,
         onProgress: ctx.verbose
             ? (progress) => ctx.log('学习通刷新 ${progress.phase.name} ${progress.done}/${progress.total}')
@@ -274,7 +425,7 @@ class ChaoxingCommand extends CliCommand {
         'throttled': updated.throttled,
       });
     }
-    if (snapshot == null) _missingSnapshot();
+    final snapshot = sourceSnapshot ?? _missingSnapshot();
     if (refreshSigns) {
       final allCourses = ctx.options.boolOf('all');
       final repository = await ctx.kernel.chaoxingRepository(account: account);
@@ -293,7 +444,7 @@ class ChaoxingCommand extends CliCommand {
           : failed.isNotEmpty ? (updated.isEmpty ? 'failed' : 'partial')
           : updated.isEmpty ? 'no-targets' : 'ok';
       return CliCommandResult({
-        'scope': allCourses ? 'all-terms' : 'current-term',
+        'scope': ChaoxingSignRefreshScope.fromAllCourses(allCourses).code,
         'status': status,
         'updatedCourseKeys': updated,
         'failedCourseKeys': failed,
@@ -308,10 +459,12 @@ class ChaoxingCommand extends CliCommand {
         final course = args.length == 2 ? _selectCourse(snapshot, args[1]) : null;
         final result = chaoxingSignList(snapshot, course: course, query: query,
           filter: signFilter!, now: ctx.now);
-        final pendingKeys = snapshot.pendingCourseKeys.where((key) =>
-            course == null || key == course.key).toList();
-        final skippedKeys = snapshot.skippedCourseKeys.where((key) =>
-            course == null || key == course.key).toList();
+        final warning = result.coverageWarning;
+        Map<String, Object?> signItem(ChaoxingSign sign) => {
+          ...sign.toJson(),
+          'key': sign.key,
+          'ongoing': sign.isOpenAt(ctx.now),
+        };
         return CliCommandResult({
           'courseKey': course?.key,
           'filter': filterName,
@@ -321,12 +474,21 @@ class ChaoxingCommand extends CliCommand {
           'matchedCount': result.signs.length,
           'unknownCount': result.unknownCount,
           'failedSignCourseKeys': result.failedKeys,
-          'pendingCourseKeys': pendingKeys,
-          'skippedCourseKeys': skippedKeys,
-          'signs': [for (final sign in result.signs) {
-            ...sign.toJson(),
-            'key': sign.key,
-            'ongoing': sign.isOpenAt(ctx.now),
+          'pendingCourseKeys': result.pendingKeys,
+          'skippedCourseKeys': result.skippedKeys,
+          'emptyReason': result.empty?.reason,
+          'emptyText': result.empty?.text,
+          'coverageWarning': warning == null ? null : {
+            'reason': warning.reason,
+            'title': warning.title,
+            'message': warning.message,
+          },
+          'signs': result.signs.map(signItem).toList(),
+          'ongoingSigns': result.ongoingSigns.map(signItem).toList(),
+          'historyGroups': [for (final group in result.historyGroups) {
+            'courseTitle': group.courseTitle,
+            'summary': group.summary,
+            'signs': group.signs.map(signItem).toList(),
           }],
         }, meta: {
           'source': 'cache',
@@ -340,10 +502,7 @@ class ChaoxingCommand extends CliCommand {
           snapshot.courses, term: term, query: query,
         );
         final worksByCourse = chaoxingWorksByCourse(snapshot);
-        final availableTerms = {
-          for (final course in snapshot.courses)
-            if (course.termLabel.isNotEmpty) course.termLabel,
-        }.toList()..sort((a, b) => b.compareTo(a));
+        final availableTerms = chaoxingCourseTerms(snapshot.courses);
         return CliCommandResult({
           'term': term,
           'query': query,
@@ -351,13 +510,7 @@ class ChaoxingCommand extends CliCommand {
           'totalCount': snapshot.courses.length,
           'courses': [
             for (final course in courses)
-              {
-                ..._courseJson(course),
-                'works': [
-                  for (final item in worksByCourse[course.key] ?? const [])
-                    _workJson(item),
-                ],
-              },
+              _coursePreviewJson(snapshot, course, worksByCourse[course.key] ?? const []),
           ],
         }, meta: {
           'source': 'cache',
@@ -373,7 +526,7 @@ class ChaoxingCommand extends CliCommand {
           'unscannedCourseKeys': snapshot.unscannedCourseKeys.toList(),
           'skippedCourseKeys': snapshot.skippedCourseKeys,
         } else ...{
-          'notices': [for (final item in chaoxingFilteredNotices(snapshot,
+          'notices': [for (final item in chaoxingFilteredNotices(snapshot.notices,
             filter: noticeFilter!, query: query)) _noticeJson(item)],
           'noticesAvailable': snapshot.noticesAvailable,
           'unreadNoticeCount': snapshot.unreadNoticeCount,
@@ -418,7 +571,7 @@ class ChaoxingCommand extends CliCommand {
     if (work) {
       return _workPaper(ctx, account, snapshot, args[1],
         export: output == null ? null : (output: output, name: args[3]),
-        write: values == null ? null : (values: values, draft: args[2] == 'draft'));
+        submission: submission);
     }
     if (notice) {
       return _noticeDetail(ctx, account, snapshot, args[1],
@@ -428,7 +581,7 @@ class ChaoxingCommand extends CliCommand {
     if (slides) {
       final course = _selectCourse(snapshot, args[1]);
       ctx.ensureActive();
-      final repository = await ctx.kernel.chaoxingRepository(account: account);
+      final repository = liveRepository ?? await ctx.kernel.chaoxingRepository(account: account);
       ctx.ensureActive();
       final progress = await requestChaoxingData(
         () => repository.courseProgress(course), subject: '课程进度',
@@ -441,7 +594,8 @@ class ChaoxingCommand extends CliCommand {
       ].where((item) => item.key == args[2]).toList();
       if (selected.length != 1) {
         throw CliException(CliErrorCode.unavailable, '无法从当前课程进度中唯一确认该课件小节。',
-          hint: '先运行 sjxufe chaoxing detail ${args[1]} --section progress，再复制目标小节的 entryKey。');
+          hint: '先运行 sjxufe chaoxing detail ${args[1]} --section progress'
+              '${liveCourse ? ' --live' : ''}，再复制目标小节的 entryKey。');
       }
       ctx.ensureActive();
       final slide = selected.single.section;
@@ -530,17 +684,21 @@ class ChaoxingCommand extends CliCommand {
         });
       }
       ctx.ensureActive();
-      final repository = await ctx.kernel.chaoxingRepository(account: account);
+      final repository = liveRepository ?? await ctx.kernel.chaoxingRepository(account: account);
       ctx.ensureActive();
       switch (section) {
         case 'progress':
           final value = await requestChaoxingData(
             () => repository.courseProgress(course), subject: '课程进度',
           );
+          final progressLabel = value.progressLabel;
           return CliCommandResult({
             'course': _courseJson(course),
             'section': section,
             'hasData': value.hasData,
+            'coverage': value.hasData ? 'returned_chapters' : 'no_chapters',
+            'notice': value.coverageNotice,
+            'progressLabel': progressLabel,
             'chapterCount': value.chapterCount,
             'donePoints': value.donePoints,
             'totalPoints': value.totalPoints,
@@ -564,16 +722,27 @@ class ChaoxingCommand extends CliCommand {
                 'complete': item.cleared,
               }],
             }],
-          }, meta: {'source': 'live', 'scope': 'single-course'});
+          }, meta: {'source': 'live', 'scope': 'single-course'}, human: [
+            '${course.displayName} · 任务点进度',
+            if (progressLabel != null) '$progressLabel（${value.percent}%）',
+            value.coverageNotice,
+            for (final chapter in value.chapters) ...[
+              chapter.display,
+              for (final item in chapter.sections)
+                '  ${item.display}${item.cleared ? '' : ' · ${item.pendingPoints} 个待完成'}',
+            ],
+          ].join('\n'));
         case 'study':
           final value = await requestChaoxingData(
             () => repository.courseStudy(course), subject: '课程学习统计',
           );
+          final header = showStudyHeader && value.headerText.isNotEmpty
+              ? value.headerText : null;
           return CliCommandResult({
             'course': _courseJson(course),
             'section': section,
             'reminder': value.remindText,
-            if (showStudyHeader) 'headerText': value.headerText.isEmpty ? null : value.headerText,
+            if (showStudyHeader) 'headerText': header,
             'requests': value.requests,
             'unavailableCards': [for (final card in value.unavailableCards) {
               'id': card.id,
@@ -590,11 +759,36 @@ class ChaoxingCommand extends CliCommand {
                 'unit': metric.unit,
                 'label': metric.label,
                 'raw': metric.raw,
+                'display': metric.display,
               }],
               'series': card.series,
               'seriesLabels': card.seriesLabels,
+              'dailyActivity': [for (var i = 0; i < card.series.length; i++) {
+                'label': card.seriesDisplayLabel(i),
+                'count': card.series[i],
+              }],
             }],
-          }, meta: {'source': 'live', 'scope': 'single-course'});
+          }, meta: {'source': 'live', 'scope': 'single-course'}, human: [
+            '${course.displayName} · 学习记录',
+            ?header,
+            if (value.remindText.isNotEmpty) '智能提醒：${value.remindText}',
+            for (final card in value.cards) ...[
+              card.title,
+              if (card.detailText.isNotEmpty) '  ${card.detailText}',
+              if (card.chartValue.isNotEmpty)
+                card.chartLabel.isEmpty ? '  ${card.chartValue}'
+                    : '  ${card.chartLabel}：${card.chartValue}',
+              for (final metric in card.metrics)
+                '  ${metric.label}${metric.raw ? '（原始）' : ''}：${metric.display}',
+              for (var i = 0; i < card.series.length; i++)
+                '  ${card.seriesDisplayLabel(i)}：${card.series[i]} 次',
+              if (card.rankText.isNotEmpty) '  ${card.rankText}',
+            ],
+            if (value.unavailableCards.isNotEmpty)
+              '${ChaoxingCourseStudy.unavailableTitle}：'
+              '${value.unavailableCards.map((card) => card.title).join('、')}',
+            ChaoxingCourseStudy.coverageNote,
+          ].join('\n'));
         case 'materials':
           return _courseMaterials(ctx, account, repository, course, args.sublist(2),
             export: output == null ? null : (output: output, name: fileName!));
@@ -657,10 +851,55 @@ class ChaoxingCommand extends CliCommand {
     return account;
   }
 
+  Future<CliCommandResult> _refreshSignsPreview(CliRunContext ctx) async {
+    final options = ctx.options;
+    const flags = {'account', 'data-dir', 'assets-dir', 'timeout', 'json',
+      'human', 'verbose', 'cached', 'no-refresh', 'all'};
+    if (options.rest.length != 1 ||
+        options.flags.keys.any((key) => !flags.contains(key)) ||
+        (options.has('all') && !const {'true', 'false'}.contains(options.flags['all']))) {
+      throw CliUsageException(usage);
+    }
+    final account = await _savedAccount(ctx);
+    final snapshot = await (await ctx.kernel.chaoxingStore(account)).load();
+    if (snapshot == null) _missingSnapshot();
+    final scope = ChaoxingSignRefreshScope.fromAllCourses(options.boolOf('all'));
+    final term = AppKernel.chaoxingCurrentTermCode(ctx.now);
+    final targets = scope.targets(snapshot.courses, currentTermCode: term);
+    return CliCommandResult({
+      'scope': scope.code,
+      'currentTermCode': term,
+      'targetCount': targets.length,
+      'targetCourseKeys': [for (final course in targets) course.key],
+      'confirmation': {
+        'title': scope.title,
+        'message': scope.message,
+        'cancelLabel': scope.cancelLabel,
+        'confirmLabel': scope.confirmLabel,
+      },
+    }, meta: {'account': account, 'source': 'cache'}, human: [
+      scope.title,
+      scope.message,
+      '按本机快照预计更新 ${targets.length} 门课，本次未联网或更新。',
+    ].join('\n'));
+  }
+
   Never _missingSnapshot() => throw CliException(
     CliErrorCode.cacheMiss, '没有当前账号的学习通快照。',
     hint: '请先在 GUI 学习通页面刷新数据。',
   );
+
+  Map<String, Object?> _coursePreviewJson(ChaoxingSnapshot snapshot,
+      ChaoxingCourse course, List<ChaoxingWork> works) {
+    final scan = chaoxingWorkScanStatus(snapshot, course.key);
+    return {
+      ..._courseJson(course),
+      'workScanStatus': scan.name,
+      'workScanNote': scan.note,
+      'workPreviewText': scan.previewText(works),
+      'works': [for (final item in works) _workJson(item)],
+    };
+  }
 
   Future<CliCommandResult> _today(CliRunContext ctx) async {
     const flags = {
@@ -675,6 +914,7 @@ class ChaoxingCommand extends CliCommand {
     final snapshot = await store.load();
     if (snapshot == null) _missingSnapshot();
     final today = chaoxingToday(snapshot, ctx.now);
+    final coverage = today.workScanCoverage;
     return CliCommandResult({
       'asOf': ctx.now.toIso8601String(),
       'immediateCount': today.openSignCount + today.todoCount,
@@ -684,6 +924,14 @@ class ChaoxingCommand extends CliCommand {
       'todoCount': today.todoCount,
       'finishedWorkCount': today.finishedWorkCount,
       'courseCount': today.courseCount,
+      'workScanCoverage': {
+        'currentTermScopeCount': coverage.currentTermScopeCount,
+        'pendingCount': coverage.pendingCount,
+        'failedCount': coverage.failedCount,
+        'skippedCount': coverage.skippedCount,
+        'summary': coverage.summary,
+        'description': coverage.description,
+      },
       'noticesAvailable': today.noticesAvailable,
       'unreadNoticeCount': today.noticesAvailable ? today.cachedUnreadNoticeCount : null,
       'cachedUnreadNoticeCount': today.cachedUnreadNoticeCount,
@@ -767,7 +1015,16 @@ class ChaoxingCommand extends CliCommand {
     if (notices.length != 1) {
       throw CliException(CliErrorCode.unavailable, '快照中通知 ID 不唯一。');
     }
-    final notice = notices.single;
+    return _renderNotice(ctx, account, notices.single, snapshot,
+      export: export, exportImage: exportImage);
+  }
+
+  Future<CliCommandResult> _renderNotice(
+    CliRunContext ctx, String account, ChaoxingNotice notice, ChaoxingSnapshot context, {
+    ({File output, String name})? export,
+    bool exportImage = false,
+    ChaoxingRepository? liveRepository,
+  }) async {
     final blocks = chaoxingNoticeBlocks(notice.rtfContent);
     String? imageKeyOf(ChaoxingNoticeImage image) {
       final uri = ChaoxingRepository.noticeImageUri(image);
@@ -777,7 +1034,7 @@ class ChaoxingCommand extends CliCommand {
       'notice', [account, notice.id, item.cloudObjectId, item.cloudResid, item.title],
     ) : null;
     final attachments = [for (final item in notice.attachments)
-      (item: item, key: keyOf(item), work: chaoxingNoticeAttachmentWork(snapshot, item, notice)),
+      (item: item, key: keyOf(item), work: chaoxingNoticeAttachmentWork(context, item, notice)),
     ];
     if (export != null) {
       if (exportImage) {
@@ -790,7 +1047,7 @@ class ChaoxingCommand extends CliCommand {
           throw CliException(CliErrorCode.unavailable, '该通知图片不存在或不可安全下载。');
         }
         ctx.ensureActive();
-        final repository = await ctx.kernel.chaoxingRepository(account: account);
+        final repository = liveRepository ?? await ctx.kernel.chaoxingRepository(account: account);
         ctx.ensureActive();
         final file = await requestChaoxingData(
           () => repository.downloadNoticeImage(notice, image),
@@ -800,13 +1057,14 @@ class ChaoxingCommand extends CliCommand {
       }
       final matches = attachments.where((entry) =>
           _matchesEntry(export.name, entry.item.title, entry.key, 'notice')).toList();
-      if (matches.length != 1 || matches.single.work != null || !matches.single.item.canDownloadFile) {
+      if (matches.length != 1 || matches.single.work != null ||
+          matches.single.item.isWorkLike || !matches.single.item.canDownloadFile) {
         throw CliException(CliErrorCode.unavailable, '该附件不存在、无法唯一确认，或平台未开放下载。',
           hint: '重名时请从该通知的 attachments 中复制目标条目的 entryKey。');
       }
       final attachment = matches.single.item;
       ctx.ensureActive();
-      final repository = await ctx.kernel.chaoxingRepository(account: account);
+      final repository = liveRepository ?? await ctx.kernel.chaoxingRepository(account: account);
       ctx.ensureActive();
       final file = await requestChaoxingData(() => repository.downloadNoticeAttachment(notice, attachment),
         subject: '通知附件');
@@ -814,7 +1072,7 @@ class ChaoxingCommand extends CliCommand {
       return _saveAttachment(export.output, attachment.title, file, scope: 'notice-attachment');
     }
     final showSensitive = ctx.options.boolOf('show-sensitive');
-    final courseName = chaoxingCourseNameOf(snapshot, notice.courseId);
+    final courseName = chaoxingCourseNameOf(context, notice.courseId);
     return CliCommandResult({
       ..._noticeJson(notice),
       'senderDisplay': chaoxingNoticeSenderText(notice),
@@ -839,15 +1097,16 @@ class ChaoxingCommand extends CliCommand {
         'kind': entry.item.kind,
         'summary': entry.item.summary,
         'size': entry.item.cloudSize,
-        'downloadAllowed': entry.work == null && entry.item.canDownloadFile,
+        'downloadAllowed': entry.work == null && !entry.item.isWorkLike && entry.item.canDownloadFile,
         'senderForbidsDownload': entry.item.cloudDownloadForbidden,
         if (entry.work != null) 'workKey': entry.work!.key,
       }],
       if (attachments.isEmpty) 'relatedWorkKeys': [
-        for (final work in chaoxingNoticeRelatedWorks(snapshot, notice)) work.key,
+        for (final work in chaoxingNoticeRelatedWorks(context, notice)) work.key,
       ],
-    }, meta: {'source': 'cache', 'scope': 'single-notice',
-      'fetchedAt': snapshot.fetchedAt?.toIso8601String()});
+    }, meta: liveRepository == null
+        ? {'source': 'cache', 'scope': 'single-notice', 'fetchedAt': context.fetchedAt?.toIso8601String()}
+        : const {'source': 'live', 'scope': 'learning-space-notice'});
   }
 
   Future<CliCommandResult> _courseMaterials(
@@ -958,7 +1217,7 @@ class ChaoxingCommand extends CliCommand {
   Future<CliCommandResult> _workPaper(
     CliRunContext ctx, String account, ChaoxingSnapshot snapshot, String key, {
     ({File output, String name})? export,
-    ({Map<String, String> values, bool draft})? write,
+    ({Map<String, String> values, bool draft, bool preview})? submission,
   }) async {
     final works = snapshot.works.where((work) => work.key == key).toList();
     if (works.isEmpty) {
@@ -976,10 +1235,61 @@ class ChaoxingCommand extends CliCommand {
     ctx.ensureActive();
     final course = courses.single;
     final repository = await ctx.kernel.chaoxingRepository(account: account);
+    return _renderWorkPaper(ctx, account, repository, course, work,
+      export: export, submission: submission);
+  }
+
+  Future<CliCommandResult> _renderWorkPaper(
+    CliRunContext ctx, String account, ChaoxingRepository repository,
+    ChaoxingCourse course, ChaoxingWork work, {
+    ({File output, String name})? export,
+    ({Map<String, String> values, bool draft, bool preview})? submission,
+  }) async {
+    final key = work.key;
     ctx.ensureActive();
     final paper = await _requestWorkData(() => repository.workPaper(course, work));
-    if (write != null) {
-      final request = _buildWorkWrite(course, work, paper, write.values, draft: write.draft);
+    final submissionBlock = paper.submissionBlock(
+      courseId: course.courseId, classId: course.classId, workId: work.workId,
+    );
+    if (submission != null) {
+      if (submissionBlock != null) {
+        throw CliException(CliErrorCode.unavailable,
+          submissionBlock == ChaoxingWorkSubmissionBlock.gateBlocked
+              ? paper.gate.blockedMessage
+              : '${submissionBlock.message}，未发送写入请求。');
+      }
+      final answers = _workAnswers(paper, submission.values);
+      final action = submission.draft ? 'draft' : 'submit';
+      if (submission.preview) {
+        final courseName = course.displayName;
+        final confirmation = ChaoxingWorkConfirmation(
+          draft: submission.draft,
+          workTitle: work.title,
+          courseName: courseName.isEmpty ? work.courseName.trim() : courseName,
+          questionCount: paper.questionCount,
+          answeredCount: countChaoxingWorkAnswers(answers.map((answer) => answer.text)),
+        );
+        return CliCommandResult({
+          'workKey': key,
+          'action': action,
+          'confirmation': {
+            'title': confirmation.title,
+            'workTitle': confirmation.workLabel,
+            'courseName': confirmation.courseName,
+            'questionCount': confirmation.questionCount,
+            'answeredCount': confirmation.answeredCount,
+            'unansweredCount': confirmation.unansweredCount,
+            'progressText': confirmation.progressText,
+            'consequence': confirmation.consequence,
+            'cancelLabel': confirmation.cancelLabel,
+            'confirmLabel': confirmation.confirmLabel,
+            'irreversible': confirmation.irreversible,
+          },
+        }, meta: const {'source': 'live', 'scope': 'single-work-preview'});
+      }
+      final request = buildChaoxingWorkSubmitRequest(
+        formFields: paper.formFields, answers: answers, draft: submission.draft,
+      );
       final uncertain = CliException(
         CliErrorCode.outcomeUnknown, '作业写入可能已发出，但没有收到明确回执。',
         hint: '请先重新读取这份作业并核对平台状态，再决定是否重试。',
@@ -1006,7 +1316,7 @@ class ChaoxingCommand extends CliCommand {
       }
       return CliCommandResult({
         'workKey': key,
-        'action': write.draft ? 'draft' : 'submit',
+        'action': action,
         'studentStatus': result.stuStatus,
       }, meta: {'source': 'live', 'scope': 'single-work'});
     }
@@ -1032,11 +1342,23 @@ class ChaoxingCommand extends CliCommand {
       ctx.ensureActive();
       return _saveAttachment(export.output, attachment.name, file);
     }
+    final showAnswers = paper.gate.open && !paper.gate.notShowLastAnswer;
+    final answered = showAnswers && paper.hasQuestions ? paper.answeredCount : null;
     return CliCommandResult({
       'course': _courseJson(course),
       'work': _workJson(work),
       'title': paper.title,
       'scoreText': paper.scoreText,
+      if (answered != null) 'answerProgress': {
+        'questionCount': paper.questionCount,
+        'answeredCount': answered,
+        'unansweredCount': paper.questionCount - answered,
+      },
+      'submission': {
+        'canDraft': submissionBlock == null,
+        'canSubmit': submissionBlock == null,
+        if (submissionBlock != null) 'reason': submissionBlock.code,
+      },
       'gate': {
         'open': paper.gate.open,
         'finishStandard': paper.gate.finishStandard,
@@ -1049,7 +1371,11 @@ class ChaoxingCommand extends CliCommand {
         'typeName': question.typeName,
         'stems': question.stems,
         'options': question.options,
-        if (!paper.gate.notShowLastAnswer) 'myAnswer': question.myAnswer,
+        if (showAnswers) ...{
+          'myAnswer': question.myAnswer,
+          'myAnswerPlainText': question.answerPlainText,
+          'answered': question.answered,
+        },
       }],
       'attachments': [
         for (final name in paper.attachments)
@@ -1078,41 +1404,19 @@ class ChaoxingCommand extends CliCommand {
     return {for (final entry in json.entries) entry.key: entry.value as String};
   }
 
-  ChaoxingWorkSubmitRequest _buildWorkWrite(
-    ChaoxingCourse course, ChaoxingWork work, ChaoxingWorkPaper paper,
-    Map<String, String> values, {required bool draft,
-  }) {
-    if (!paper.gate.open) {
-      throw CliException(CliErrorCode.unavailable, paper.gate.blockedMessage);
-    }
+  List<ChaoxingWorkAnswer> _workAnswers(
+    ChaoxingWorkPaper paper, Map<String, String> values,
+  ) {
     final fields = paper.formFields;
-    if (!paper.canBuildSubmission || paper.pageUrl.isEmpty ||
-        const ['courseId', 'classId', 'workRelationId', 'enc_work', 'totalQuestionNum']
-            .any((key) => (fields[key] ?? '').trim().isEmpty)) {
-      throw CliException(CliErrorCode.unavailable, '作答表单不完整，未发送写入请求。');
-    }
-    if (fields['courseId'] != course.courseId || fields['classId'] != course.classId ||
-        fields['workRelationId'] != work.workId) {
-      throw CliException(CliErrorCode.unavailable, '作答表单与指定作业不一致，未发送写入请求。');
-    }
-    final ids = {for (final question in paper.questions) question.id};
-    final idPattern = RegExp(r'^[a-zA-Z0-9_-]+$');
-    if (ids.isEmpty || ids.length != paper.questions.length ||
-        ids.any((id) => !idPattern.hasMatch(id) || (fields['answertype$id'] ?? '').isEmpty) ||
-        fields.keys.any((key) => key.startsWith('answertype') &&
-            !ids.contains(key.substring('answertype'.length)))) {
-      throw CliException(CliErrorCode.unavailable, '无法确认全部题号和作答类型，未发送写入请求。');
-    }
+    final ids = paper.questions.map((question) => question.id);
     if (values.length != ids.length || !ids.every(values.containsKey)) {
       throw CliUsageException('答案必须与当前题页的题号完全匹配；留空也须显式填写空字符串。');
     }
-    return buildChaoxingWorkSubmitRequest(
-      formFields: fields,
-      answers: [for (final id in ids) ChaoxingWorkAnswer(
+    return [
+      for (final id in ids) ChaoxingWorkAnswer(
         questionId: id, type: fields['answertype$id']!, text: values[id]!, plainText: true,
-      )],
-      draft: draft,
-    );
+      ),
+    ];
   }
 
   Future<void> _checkOutputPath(File output) async {
@@ -1156,40 +1460,81 @@ class ChaoxingCommand extends CliCommand {
       requestChaoxingData(read, subject: '作业');
 
   Future<CliCommandResult> _learningSpace(CliRunContext ctx) async {
-    const usage = 'sjxufe chaoxing space [inbox|courses] [--account ID]';
-    const allowed = {
+    final args = ctx.options.rest;
+    final destination = args.elementAtOrNull(1);
+    final inboxList = destination == 'inbox' && args.length == 2;
+    final courseList = destination == 'courses' && args.length == 2;
+    final detail = destination == 'inbox' && args.length >= 3 && args[2].trim().isNotEmpty;
+    final export = detail && args.length == 5 &&
+        const {'attachment', 'media'}.contains(args[3]) && args[4].trim().isNotEmpty;
+    final allowed = {
       'account', 'data-dir', 'assets-dir', 'timeout', 'json', 'human',
       'verbose', 'cached', 'no-refresh',
+      if (inboxList) ...['filter', 'query'],
+      if (courseList) ...['term', 'query'],
+      if (detail && !export) 'show-sensitive',
+      if (export) 'output',
     };
-    final args = ctx.options.rest;
-    final destination = args.length == 2 ? args[1] : null;
-    if ((args.length != 1 && !const {'inbox', 'courses'}.contains(destination)) ||
+    final outputPath = ctx.options.opt('output')?.trim();
+    final valid = args.length == 1 ||
+        (args.length == 2 && const {'inbox', 'courses'}.contains(destination)) ||
+        (detail && args.length == 3) ||
+        (export && outputPath != null && outputPath.isNotEmpty);
+    final filterName = ctx.options.has('filter') ? ctx.options.opt('filter') : 'all';
+    final noticeFilter = _noticeFilterOf(filterName);
+    final query = ctx.options.opt('query');
+    final term = ctx.options.opt('term')?.trim();
+    if (!valid || (inboxList && noticeFilter == null) ||
+        ((inboxList || courseList) && ctx.options.has('query') && query == null) ||
+        (courseList && ctx.options.has('term') && (term?.isEmpty ?? true)) ||
         ctx.options.flags.keys.any((key) => !allowed.contains(key))) {
       throw CliUsageException(usage);
     }
     if (ctx.offline) {
       throw CliException(CliErrorCode.cacheMiss, '学习空间需要在线认证。');
     }
+    final output = export ? File(outputPath!).absolute : null;
+    if (output != null) await _checkOutputPath(output);
     final account = await _savedAccount(ctx);
     final repository = await ctx.kernel.chaoxingRepository(account: account);
     ctx.ensureActive();
+    if (detail) {
+      final notice = await requestChaoxingData(
+        () => repository.learningSpaceNotice(args[2].trim()),
+        subject: '收件箱通知',
+      );
+      return _renderNotice(ctx, account, notice, ChaoxingSnapshot.empty,
+        liveRepository: repository,
+        export: output == null ? null : (output: output, name: args[4]),
+        exportImage: export && args[3] == 'media');
+    }
     if (destination == 'inbox') {
       final data = await requestChaoxingData(
         repository.learningSpaceInbox,
         subject: '收件箱',
       );
+      final notices = chaoxingFilteredNotices(
+        data.notices, filter: noticeFilter!, query: query ?? '',
+      );
       return CliCommandResult({
         'hasNew': data.hasNew,
-        'noticeCount': data.notices.length,
-        'notices': [for (final notice in data.notices) _noticeJson(notice)],
+        'coverage': 'current_page',
+        'pageNoticeCount': data.notices.length,
+        'noticeCount': notices.length,
+        'notices': [for (final notice in notices) _noticeJson(notice)],
       }, meta: {'source': 'live', 'scope': 'learning-space-inbox'});
     }
     if (destination == 'courses') {
-      final courses = await requestChaoxingData(
+      final allCourses = await requestChaoxingData(
         repository.learningSpaceCourses,
         subject: '课程列表',
       );
+      final courses = chaoxingFilteredCourses(allCourses, term: term, query: query ?? '');
       return CliCommandResult({
+        'term': term,
+        'query': query ?? '',
+        'availableTerms': chaoxingCourseTerms(allCourses),
+        'totalCount': allCourses.length,
         'courses': [for (final course in courses) _courseJson(course)],
       }, meta: {'source': 'live', 'scope': 'learning-space-courses'});
     }
@@ -1201,30 +1546,54 @@ class ChaoxingCommand extends CliCommand {
       'title': space.title,
       'url': ChaoxingEndpoints.spaceBase,
       'menu': space.menu,
+      'menuEntries': [for (final entry in space.entries) {
+        'label': entry.label,
+        'relatedCommand': switch (entry.destination) {
+          ChaoxingSpaceDestination.inbox => 'chaoxing space inbox',
+          ChaoxingSpaceDestination.courses => 'chaoxing space courses',
+          null => null,
+        },
+        if (entry.destination == null) 'browserCommand': 'chaoxing-browser',
+      }],
     }, meta: {'source': 'live'}, human: [space.title, ...space.menu].join('\n'));
   }
 
-  Future<CliCommandResult> _clearCache(CliRunContext ctx) async {
+  ChaoxingNoticeFilter? _noticeFilterOf(String? name) =>
+      ChaoxingNoticeFilter.values.where((filter) => filter.name == name).firstOrNull;
+
+  Future<CliCommandResult> _clearCache(CliRunContext ctx, {required bool preview}) async {
     final options = ctx.options;
-    const flags = {'account', 'force', 'data-dir', 'assets-dir', 'timeout', 'json', 'human', 'verbose'};
-    if (options.rest.length != 1 || !options.boolOf('force') ||
+    final flags = {'account', if (preview) 'cached' else 'force', 'data-dir',
+      'assets-dir', 'timeout', 'json', 'human', 'verbose'};
+    if (options.rest.length != 1 || (!preview && !options.boolOf('force')) ||
         (options.opt('account')?.trim().isEmpty ?? true) ||
         options.flags.keys.any((key) => !flags.contains(key))) {
-      throw CliUsageException('用法：sjxufe chaoxing clear-cache --account ID --force。只清除指定账号的学习通本地快照。');
+      throw CliUsageException(preview
+          ? '用法：sjxufe chaoxing clear-cache-preview --account ID [--cached]。'
+          : '用法：sjxufe chaoxing clear-cache --account ID --force。');
     }
     final account = await ctx.ensureAccount();
     if (await ctx.kernel.savedAccount(account) == null) {
       throw CliException(CliErrorCode.notLoggedIn, '指定账号未保存在本机。');
     }
-    final store = await ctx.kernel.chaoxingStore(account);
-    ctx.ensureActive();
+    const meta = {'source': 'local', 'scope': 'chaoxing-cache'};
+    if (preview) {
+      final store = await ctx.kernel.chaoxingStore(account);
+      final hasSnapshot = store.hasSnapshot;
+      final status = hasSnapshot ? '有本地快照' : '暂无本地快照';
+      return CliCommandResult({
+        'account': account,
+        'hasSnapshot': hasSnapshot,
+        'impact': chaoxingCacheClearImpact,
+      }, meta: meta, human: '$account：$status\n$chaoxingCacheClearImpact');
+    }
     try {
-      await store.clear();
-    } catch (_) {
+      await ctx.kernel.clearChaoxingCache(account, beforeWrite: ctx.ensureActive);
+    } on ChaoxingCacheClearException {
       throw CliException(CliErrorCode.unavailable, '未能清除指定账号的学习通本地快照。');
     }
     return CliCommandResult({'account': account, 'cleared': true},
-      meta: {'source': 'local', 'scope': 'chaoxing-cache'},
+      meta: meta,
       human: '已清除 $account 的学习通本地快照，未改动线上数据。');
   }
 

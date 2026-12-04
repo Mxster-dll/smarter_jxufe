@@ -47,7 +47,8 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
   String? _error;
   bool _loading = true;
   int _currentPage = 1;
-  int _totalPage = 0;
+  int _navigationLastPage = 1;
+  int? _totalPages;
   int? _todayMinutes;
 
   /// 最近一次「今日已计分钟」取回的时刻（底部栏显示，让用户看到确实在刷）。
@@ -95,26 +96,18 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
     try {
       final context = await ref.read(cxstarReaderContextProvider.future);
       final dataSource = ref.read(cxstarReaderDataSourceProvider);
-      final session = await dataSource.fetchSession(
-        token: context.token,
-        bookId: widget.bookId,
-        pinst: context.pinst,
-      );
-      final progress = await dataSource.fetchProgress(
-        token: context.token,
+      final (:session, :paging) = await dataSource.openReading(
+        context: context,
         bookId: widget.bookId,
       );
       if (!mounted) return;
-      final total = session.totalPage <= 0
-          ? (progress ?? 1)
-          : session.totalPage;
-      final initial = (progress ?? 1).clamp(1, total <= 0 ? 1 : total);
       setState(() {
         _context = context;
         _session = session;
-        _totalPage = total;
-        _currentPage = initial;
-        _controller = PageController(initialPage: initial - 1);
+        _navigationLastPage = paging.navigationLastPage;
+        _totalPages = paging.totalPages;
+        _currentPage = paging.initialPage;
+        _controller = PageController(initialPage: paging.initialPage - 1);
         _loading = false;
       });
       unawaited(_refreshTodayMinutes());
@@ -220,8 +213,7 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
   /// 不依赖 `onPageChanged` 回调更新状态：`jumpToPage` 在部分版本/平台上不派发
   /// 滚动通知，这里直接落状态，保证页码与上一页/下一页按钮立刻正确。
   void _jumpTo(int page) {
-    final total = _totalPage <= 0 ? 1 : _totalPage;
-    final target = page.clamp(1, total);
+    final target = page.clamp(1, _navigationLastPage);
     final controller = _controller;
     if (controller == null) return;
     if (controller.hasClients) controller.jumpToPage(target - 1);
@@ -310,7 +302,7 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
           autofocus: true,
           keyboardType: TextInputType.number,
           decoration: InputDecoration(
-            labelText: '页码（1 - $_totalPage）',
+            labelText: '页码（1 - $_navigationLastPage）',
             border: const OutlineInputBorder(),
             isDense: true,
           ),
@@ -357,7 +349,7 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
           ),
           IconButton(
             tooltip: '跳页',
-            onPressed: _totalPage > 0
+            onPressed: _controller != null
                 ? () => unawaited(_showJumpDialog())
                 : null,
             icon: const Icon(Icons.find_in_page_outlined),
@@ -421,7 +413,7 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
                 children: [
                   PageView.builder(
                     controller: controller,
-                    itemCount: _totalPage <= 0 ? 1 : _totalPage,
+                    itemCount: _navigationLastPage,
                     // 放大态把翻页手势让给 InteractiveViewer，否则两者互抢，
                     // 表现为拖不动 / 翻页乱跳。
                     physics: _zoomed
@@ -464,12 +456,12 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
             ),
             _BottomBar(
               page: _currentPage,
-              totalPage: _totalPage,
+              totalPage: _totalPages ?? 0,
               todayMinutes: _todayMinutes,
               todayUpdatedAt: _todayUpdatedAt,
               accent: scheme.primary,
               onPrev: _currentPage > 1 ? () => _step(-1) : null,
-              onNext: _currentPage < _totalPage ? () => _step(1) : null,
+              onNext: _currentPage < _navigationLastPage ? () => _step(1) : null,
             ),
           ],
         ),

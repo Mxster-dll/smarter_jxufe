@@ -8,7 +8,36 @@
 /// 完全可接受，页面在首次搜索时预取一次即可（见 `campus_wiki_repository.dart`）。
 library;
 
-import '../domain/campus_wiki_page.dart';
+import 'campus_wiki_page.dart';
+
+enum WikiBodySearchStatus { complete, partial, unavailable }
+
+/// An unreadable article is different from a readable article with no hits.
+({
+  List<CampusWikiHit> hits,
+  WikiBodySearchStatus status,
+  List<String> unavailablePageIds,
+}) searchBodyIndex(
+  CampusWikiCatalog catalog,
+  String query,
+  Map<String, String> bodies, {
+  int limit = 60,
+}) {
+  final pages = catalog.pagesWithContent;
+  final unavailable = [
+    for (final page in pages)
+      if (!bodies.containsKey(page.id)) page.id,
+  ];
+  return (
+    hits: searchBodies(catalog, query, bodies, limit: limit),
+    status: unavailable.isEmpty
+        ? WikiBodySearchStatus.complete
+        : unavailable.length == pages.length
+        ? WikiBodySearchStatus.unavailable
+        : WikiBodySearchStatus.partial,
+    unavailablePageIds: unavailable,
+  );
+}
 
 /// 目录检索：命中页标题。空查询返回空表（由调用方决定「不显示结果区」）。
 List<CampusWikiHit> searchTitles(

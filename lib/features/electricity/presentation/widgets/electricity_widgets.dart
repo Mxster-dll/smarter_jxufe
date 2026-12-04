@@ -2,8 +2,7 @@
 ///
 /// 拆分自 `electricity_screen.dart`（2026-10-08 架构审计第三轮）：那个 State 1146 行、
 /// 55 个成员（19 个是字段）。这里放的两类东西**都不碰字段 / `widget` / `setState`**：
-/// ① 纯函数（`elMessageOf` / `elBuildingGroupKey` / `elBuildingShortName` /
-/// `elCompareBuildingNames` / `elSortBuildingGroup`）；
+/// ① 错误文案辅助函数（`elMessageOf`）；
 /// ② 渲染件（`elDialogGroupHeader` / `elDialogChip` / `elBuildRecordRow` / `elCampusPill` /
 /// `elSelectCard`）—— 它们的 `BuildContext` **本来就是显式参数**，所以能整块搬。
 ///
@@ -18,48 +17,6 @@ import 'package:smarter_jxufe/features/electricity/data/models/electricity_model
 
 String elMessageOf(Object e) =>
     e is ElectricityApiException ? e.message : e.toString();
-
-// ---------- 楼栋聚合分组 ----------
-
-String elBuildingGroupKey(String name) {
-  final match = RegExp(r'^(.*?)([0-9]+|[A-Za-z])栋$').firstMatch(name);
-  if (match == null) return name;
-  final prefix = match.group(1)!;
-  return prefix.isEmpty ? name : prefix;
-}
-
-String elBuildingShortName(String name) {
-  final match = RegExp(r'^.*?([0-9]+|[A-Za-z])栋$').firstMatch(name);
-  if (match == null) return name;
-  return '${match.group(1)}栋';
-}
-
-List<RoomNode> elSortBuildingGroup(List<RoomNode> group) {
-  final sorted = [...group];
-  sorted.sort((a, b) => elCompareBuildingNames(a.name, b.name));
-  return sorted;
-}
-
-int elCompareBuildingNames(String a, String b) {
-  String? tailOf(String name) {
-    final m = RegExp(r'^.*?([0-9]+|[A-Za-z])栋$').firstMatch(name);
-    return m?.group(1);
-  }
-
-  final at = tailOf(a);
-  final bt = tailOf(b);
-  if (at == null || bt == null) {
-    if (at != null) return -1;
-    if (bt != null) return 1;
-    return a.compareTo(b);
-  }
-  final an = int.tryParse(at);
-  final bn = int.tryParse(bt);
-  if (an != null && bn != null) return an - bn;
-  if (an != null) return -1;
-  if (bn != null) return 1;
-  return at.compareTo(bt);
-}
 
 Widget elDialogGroupHeader(BuildContext context, String label) {
   final scheme = Theme.of(context).colorScheme;
@@ -112,13 +69,6 @@ Widget elDialogChip({
 
 Widget elBuildRecordRow(BuildContext context, ChargingRecord record) {
   final scheme = Theme.of(context).colorScheme;
-  final time = record.paidAt;
-  final timeText = time == null
-      ? ''
-      : '${time.year}-${time.month.toString().padLeft(2, '0')}-'
-            '${time.day.toString().padLeft(2, '0')} '
-            '${time.hour.toString().padLeft(2, '0')}:'
-            '${time.minute.toString().padLeft(2, '0')}';
   return Padding(
     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
     child: Row(
@@ -142,7 +92,7 @@ Widget elBuildRecordRow(BuildContext context, ChargingRecord record) {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                record.remark.isEmpty ? '电费充值' : record.remark,
+                record.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 13.5),
@@ -151,7 +101,7 @@ Widget elBuildRecordRow(BuildContext context, ChargingRecord record) {
               Text(
                 [
                   if (record.payTypeName.isNotEmpty) record.payTypeName,
-                  if (timeText.isNotEmpty) timeText,
+                  ?record.paidAtText,
                 ].join(' · '),
                 style: TextStyle(
                   fontSize: 11.5,

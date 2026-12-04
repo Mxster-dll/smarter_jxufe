@@ -7,6 +7,8 @@ library;
 
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/core/web/web_session.dart';
+import 'package:smarter_jxufe/features/auth/data/auth_repository.dart'
+    show AuthSessionProblem;
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_cookie_jar.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_space.dart';
 
@@ -70,6 +72,14 @@ class ChaoxingSession {
 /// 学习通会话建立/使用失败。
 class ChaoxingSessionException extends AppException {
   ChaoxingSessionException(super.message);
+}
+
+/// CAS told us why it could not issue a ticket; no remote payload is retained.
+class ChaoxingCasSessionException extends ChaoxingSessionException {
+  ChaoxingCasSessionException(this.sessionProblem)
+    : super('统一认证换票失败：${sessionProblem.message}。');
+
+  final AuthSessionProblem sessionProblem;
 }
 
 /// 会话过期（目标域把请求踢回登录页）—— 适配器据此**只重换一次**再重试。

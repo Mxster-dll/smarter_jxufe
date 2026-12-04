@@ -60,13 +60,11 @@ class _SiteNavScreenState extends ConsumerState<SiteNavScreen> {
     super.dispose();
   }
 
-  bool get _filtering => _q.isNotEmpty || _category != null || _hotOnly || _favOnly;
-
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final favorites = ref.watch(siteFavoritesProvider);
-    final sections = campusSiteSections(
+    final browse = CampusSiteBrowse(
       all: campusSites,
       favorites: favorites.keys,
       query: _q,
@@ -74,7 +72,7 @@ class _SiteNavScreenState extends ConsumerState<SiteNavScreen> {
       hotOnly: _hotOnly,
       favoritesOnly: _favOnly,
     );
-    final hit = sections.fold<int>(0, (sum, s) => sum + s.sites.length);
+    final empty = browse.emptyReason;
 
     return Scaffold(
       appBar: paneAppBar(
@@ -113,22 +111,22 @@ class _SiteNavScreenState extends ConsumerState<SiteNavScreen> {
               ),
             ),
           ),
-          _filterBar(favorites),
+          _filterBar(browse),
           Padding(
             padding: const EdgeInsets.fromLTRB(22, 2, 22, 6),
             child: Row(
               children: [
                 Text(
-                  _filtering
-                      ? '共 ${campusSites.length} 个站点 · 命中 $hit 个'
-                      : '共 ${campusSites.length} 个站点 · 已收藏 ${favorites.length} 个',
+                  browse.filtering
+                      ? '共 ${browse.totalCount} 个站点 · 命中 ${browse.matchCount} 个'
+                      : '共 ${browse.totalCount} 个站点 · 已收藏 ${browse.favoriteCount} 个',
                   style: TextStyle(
                     fontSize: 11.5,
                     color: scheme.onSurfaceVariant,
                   ),
                 ),
                 const Spacer(),
-                if (_filtering)
+                if (browse.filtering)
                   Text(
                     '点「全部」还原',
                     style: TextStyle(
@@ -140,12 +138,10 @@ class _SiteNavScreenState extends ConsumerState<SiteNavScreen> {
             ),
           ),
           Expanded(
-            child: hit == 0
+            child: empty != null
                 ? Center(
                     child: Text(
-                      _favOnly && favorites.isEmpty
-                          ? '还没有收藏 · 点行尾的星标即可收藏'
-                          : '未找到匹配的站点',
+                      empty.message,
                       style: TextStyle(
                         fontSize: 13.5,
                         color: scheme.onSurfaceVariant,
@@ -155,12 +151,12 @@ class _SiteNavScreenState extends ConsumerState<SiteNavScreen> {
                 : ListView(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 48),
                     children: [
-                      for (final section in sections) ...[
+                      for (final section in browse.sections) ...[
                         _sectionHeader(context, section),
                         for (final site in section.sites)
                           _siteTile(
                             site,
-                            favorite: favorites.contains(site.key),
+                            favorite: browse.favorites.contains(site.key),
                           ),
                         const SizedBox(height: 10),
                       ],
@@ -173,7 +169,7 @@ class _SiteNavScreenState extends ConsumerState<SiteNavScreen> {
   }
 
   /// 筛选条：全部 / 常用 / 五个分类（单行横向滚动，带条数）。
-  Widget _filterBar(SiteFavoritesStore favorites) {
+  Widget _filterBar(CampusSiteBrowse browse) {
     final all = _category == null && !_hotOnly;
     return SizedBox(
       height: 38,
@@ -183,7 +179,7 @@ class _SiteNavScreenState extends ConsumerState<SiteNavScreen> {
         children: [
           _chip(
             '全部',
-            campusSites.length,
+            browse.totalCount,
             all,
             () => setState(() {
               _category = null;
@@ -193,13 +189,13 @@ class _SiteNavScreenState extends ConsumerState<SiteNavScreen> {
           ),
           _chip(
             '常用',
-            campusSites.where((s) => s.hot).length,
+            browse.hotCount,
             _hotOnly,
             () => setState(() => _hotOnly = !_hotOnly),
           ),
           _chip(
             '我的收藏',
-            favorites.length,
+            browse.favoriteCount,
             _favOnly,
             () => setState(() => _favOnly = !_favOnly),
             star: true,
@@ -207,7 +203,7 @@ class _SiteNavScreenState extends ConsumerState<SiteNavScreen> {
           for (final c in CampusSiteCategory.values)
             _chip(
               c.title,
-              campusSites.where((s) => s.category == c).length,
+              browse.categoryCounts[c]!,
               _category == c,
               () => setState(() => _category = _category == c ? null : c),
             ),

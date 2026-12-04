@@ -102,7 +102,7 @@ class AccountLocalDataSource {
   Future<void> updateDisplayName(String cardNumber, String displayName) async {
     final accounts = getAccounts();
     final idx = accounts.indexWhere((a) => a.cardNumber == cardNumber);
-    if (idx == -1) return;
+    if (idx == -1) throw StateError('本地没有该账号。');
     accounts[idx] = accounts[idx].copyWith(displayName: displayName);
     await _saveList(accounts);
   }

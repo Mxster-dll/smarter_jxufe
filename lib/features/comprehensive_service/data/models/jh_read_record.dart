@@ -32,6 +32,15 @@ class JhReadRecord {
   /// 详单查看 id（read_detail.html?id=），空表示无可查看详情
   final String detailId;
 
+  /// 学工平台已生成详单；前端只需知道是否存在，无需暴露内部 ID。
+  bool get hasDetail => detailId.isNotEmpty;
+
+  String get bonusLabel => bonusName.isEmpty ? '蛟湖阅读' : bonusName;
+  String get entryLearningLabel => _statusLabel(entryLearning);
+  String get borrowQualifiedLabel => _statusLabel(borrowQualified);
+
+  static String _statusLabel(String value) => value.isEmpty ? '未录入' : value;
+
   const JhReadRecord({
     required this.index,
     required this.studentId,

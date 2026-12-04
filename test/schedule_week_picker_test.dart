@@ -10,6 +10,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_week_dates.dart';
 import 'package:smarter_jxufe/features/ims/schedule/presentation/schedule_week_picker.dart';
 
 /// 261 学期口径：第 1 教学周周一 = 2026-09-07（见 `teaching_week.dart`）。
@@ -141,7 +142,7 @@ void main() {
                         week: week,
                         lastWeek: 20,
                         currentWeek: currentWeek,
-                        mondayOf: withDates ? _mondayOf261 : null,
+                        mondayOf: withDates ? _mondayOf261 : (_) => null,
                       ),
                     );
                   },

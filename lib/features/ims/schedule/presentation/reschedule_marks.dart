@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
+import 'package:smarter_jxufe/features/ims/schedule/domain/effective_mark_display.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/reschedule.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/reschedule_engine.dart';
 
@@ -18,13 +19,8 @@ Color rescheduleMarkColor(BuildContext context, EffectiveMark mark) =>
     };
 
 /// 标记对应的角标文案；[EffectiveMark.normal] 返回 null（无角标）。
-String? rescheduleBadgeText(EffectiveMark mark) => switch (mark) {
-  EffectiveMark.moved => '调',
-  EffectiveMark.movedAway => '调',
-  EffectiveMark.cancelled => '停',
-  EffectiveMark.extra => '补',
-  EffectiveMark.normal => null,
-};
+String? rescheduleBadgeText(EffectiveMark mark) =>
+    effectiveMarkBadgeText(mark);
 
 /// 角标组件；[EffectiveMark.normal] 返回 null。
 Widget? rescheduleBadge(BuildContext context, EffectiveMark mark) {

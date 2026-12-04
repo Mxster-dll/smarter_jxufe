@@ -31,7 +31,7 @@ class ReadCreditDetailView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final highlights = _highlights(detail);
+    final highlights = detail.summary.highlights;
     final identity = detail.identity;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -40,7 +40,7 @@ class ReadCreditDetailView extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                '共 ${detail.rows.length} 条记录',
+                detail.recordCountText,
                 style: const TextStyle(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w600,
@@ -125,8 +125,8 @@ class ReadCreditDetailView extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 12),
-        for (final row in detail.rows) ...[
-          _rowCard(context, detail, row),
+        for (final record in detail.records) ...[
+          _rowCard(context, record),
           const SizedBox(height: 10),
         ],
       ],
@@ -135,21 +135,9 @@ class ReadCreditDetailView extends StatelessWidget {
 
   Widget _rowCard(
     BuildContext context,
-    ReadCreditDetail detail,
-    List<String> row,
+    ReadCreditDetailRecord record,
   ) {
     final scheme = Theme.of(context).colorScheme;
-    final titleIndex = _titleIndex(detail, row);
-    final entries = <({String label, String value})>[];
-    for (var i = 0; i < detail.headers.length && i < row.length; i++) {
-      if (i == titleIndex) continue;
-      final header = detail.headers[i];
-      if (kReadCreditIdentityHeaders.contains(header)) continue;
-      final value = row[i].trim();
-      if (value.isEmpty) continue;
-      entries.add((label: header, value: readCreditCellText(header, value)));
-    }
-    final title = titleIndex >= 0 ? row[titleIndex].trim() : '记录';
     return _card(
       context,
       child: Column(
@@ -165,7 +153,7 @@ class ReadCreditDetailView extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  title.isEmpty ? '记录' : title,
+                  record.title,
                   style: const TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -175,9 +163,9 @@ class ReadCreditDetailView extends StatelessWidget {
               ),
             ],
           ),
-          if (entries.isNotEmpty) ...[
+          if (record.fields.isNotEmpty) ...[
             const SizedBox(height: 8),
-            for (final entry in entries)
+            for (final entry in record.fields)
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Row(
@@ -207,48 +195,6 @@ class ReadCreditDetailView extends StatelessWidget {
       ),
     );
   }
-}
-
-/// 明细行标题列：优先「书名」，其次「所属厂商」，最后取首个非空非身份列。
-int _titleIndex(ReadCreditDetail detail, List<String> row) {
-  for (final keyword in ['书名', '所属厂商', '厂商']) {
-    final i = detail.indexOfHeader(keyword);
-    if (i >= 0 && i < row.length && row[i].trim().isNotEmpty) return i;
-  }
-  for (var i = 0; i < detail.headers.length && i < row.length; i++) {
-    if (kReadCreditIdentityHeaders.contains(detail.headers[i])) continue;
-    if (row[i].trim().isNotEmpty) return i;
-  }
-  return -1;
-}
-
-/// 页首统计（册数 / 累计时长 / 视频数 / 通过次数）。
-List<String> _highlights(ReadCreditDetail detail) {
-  final out = <String>[];
-  if (detail.indexOfHeader('书名') >= 0) {
-    final books = detail.columnValues('书名').where((v) => v.isNotEmpty).length;
-    out.add('已读 $books 册');
-    final seconds = detail.sumColumn('时长');
-    if (seconds > 0) out.add('累计阅读 ${readCreditHoursText(seconds)}');
-  }
-  if (detail.indexOfHeader('视频数量') >= 0) {
-    out.add('视频 ${detail.sumColumn('视频数量')} 个');
-    final seconds = detail.sumColumn('时长');
-    if (seconds > 0) out.add('累计学习 ${readCreditHoursText(seconds)}');
-  }
-  if (detail.indexOfHeader('是否通过') >= 0) {
-    final passed = detail.columnValues('是否通过').where((v) => v == '是').length;
-    out.add('通过 $passed 次');
-  }
-  return out;
-}
-
-/// 秒 → 「N 小时」（≥10 小时取整，否则一位小数）。
-String readCreditHoursText(int seconds) {
-  final hours = seconds / 3600;
-  return hours >= 10
-      ? '${hours.toStringAsFixed(0)} 小时'
-      : '${hours.toStringAsFixed(1)} 小时';
 }
 
 Widget _card(BuildContext context, {required Widget child}) {

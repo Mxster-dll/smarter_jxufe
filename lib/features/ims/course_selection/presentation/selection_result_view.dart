@@ -13,6 +13,7 @@ import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/ims/auth/data/providers/ims_session_provider.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/datasources/course_selection_remote_datasource.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/providers/course_selection_providers.dart';
+import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_confirmation.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_models.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_write_check.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
@@ -42,7 +43,9 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
     final sessionAsync = ref.watch(
       selectionSessionProvider(SelectionChannel.plan),
     );
-    final session = sessionAsync.valueOrNull ?? SelectionSession.unknown;
+    final dropWindow = SelectionDropWindowState.fromSession(
+      sessionAsync.valueOrNull,
+    );
 
     return RefreshIndicator(
       onRefresh: () async {
@@ -88,7 +91,7 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
             data: (result) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _summaryCard(context, result, session),
+                _summaryCard(context, result, dropWindow.notice),
                 const SizedBox(height: 12),
                 if (result.courses.isEmpty)
                   AppCard(
@@ -105,7 +108,7 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
                     ),
                   )
                 else
-                  _courseCard(context, result, session),
+                  _courseCard(context, result, dropWindow),
               ],
             ),
           ),
@@ -117,7 +120,7 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
   Widget _summaryCard(
     BuildContext context,
     SelectionResult result,
-    SelectionSession session,
+    String? dropNotice,
   ) {
     final scheme = Theme.of(context).colorScheme;
     final remaining = result.remainingCredits;
@@ -193,11 +196,11 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
                 ],
               ),
             ],
-            if (!session.open)
+            if (dropNotice != null)
               Padding(
                 padding: const EdgeInsets.only(top: 10),
                 child: Text(
-                  '当前不在选课时间，退选不可用',
+                  dropNotice,
                   style: TextStyle(fontSize: 12, color: scheme.outline),
                 ),
               ),
@@ -226,7 +229,7 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
   Widget _courseCard(
     BuildContext context,
     SelectionResult result,
-    SelectionSession session,
+    SelectionDropWindowState dropWindow,
   ) {
     final scheme = Theme.of(context).colorScheme;
     return AppCard(
@@ -286,7 +289,7 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
               // ⚠ 行内**不再直接放「退选」按钮**（2026-09-15 事故）：相邻行的小按钮上下
               // 紧贴、长相一致，手指一偏就退掉另一门课。破坏性动作先进「更多」菜单
               //（菜单本身是个模态弹层，误触无害），退选还要再点一次 + 弹窗里勾选核对。
-              trailing: (!session.open || course.itemCode.isEmpty || _busy)
+              trailing: (_busy || !dropWindow.showsDropMenu(course))
                   ? null
                   : PopupMenuButton<_CourseAction>(
                       tooltip: '更多',
@@ -367,6 +370,9 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
     }
     // 确认弹窗展示**刚刚重读**的那一行，而不是界面手上那份可能过期的数据。
     final target = prep.course ?? course;
+    final confirmation = SelectionConfirmation.drop(
+      course: target, termLabel: prep.termLabel,
+    );
     final scheme = Theme.of(context).colorScheme;
     var acknowledged = false;
     final confirmed = await showDialog<bool>(
@@ -374,29 +380,23 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(
           icon: Icon(Icons.remove_circle_outline, color: scheme.error),
-          title: const Text('退选这一门课？'),
+          title: Text(confirmation.title),
           scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '${target.name}（${target.courseCode}）',
+                confirmation.courseLabel,
                 style: const TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
                 ),
               ),
               const SizedBox(height: 6),
-              Text('学期：${prep.termLabel}'),
-              if (target.teacher.isNotEmpty) Text('任课教师：${target.teacher}'),
-              if (target.credits != null) Text('学分：${geFmt(target.credits!)}'),
-              if (target.timePlace.isNotEmpty)
-                Text('上课时间地点：${target.timePlace}'),
-              Text('退选码（提交给教务）：${target.itemCode}'),
+              for (final line in confirmation.details) Text(line),
               const SizedBox(height: 6),
-              const Text('以上信息取自刚刚重新读取的选课结果。'),
-              const Text('退选后需要重新选课才能恢复。'),
+              for (final line in confirmation.notices) Text(line),
               const Divider(height: 20),
               // ⚠ 强制核对：不勾选就不能确认 —— 事故当天正是「顺手点确认」退错了课。
               InkWell(
@@ -410,7 +410,7 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
                     ),
                     Expanded(
                       child: Text(
-                        '我已核对：要退选的是《${target.name}》',
+                        confirmation.acknowledgement,
                         style: const TextStyle(fontSize: 13),
                       ),
                     ),

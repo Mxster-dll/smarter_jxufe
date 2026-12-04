@@ -57,30 +57,6 @@ class _RescheduleListScreenState extends ConsumerState<RescheduleListScreen> {
     setState(() => _records = _store.recordsOf(widget.term));
   }
 
-  // ─── 分组 ─────────────────────────────────────────────────────
-
-  bool _isExpired(Reschedule r) {
-    final w = widget.currentWeek;
-    if (w == null) return false;
-    return r.isOnce && r.week < w;
-  }
-
-  List<Reschedule> get _active {
-    final list = _records.where((r) => !_isExpired(r)).toList();
-    list.sort((a, b) {
-      if (a.week != b.week) return a.week.compareTo(b.week);
-      if (a.kind != b.kind) return a.kind.index.compareTo(b.kind.index);
-      return a.courseName.compareTo(b.courseName);
-    });
-    return list;
-  }
-
-  List<Reschedule> get _expired {
-    final list = _records.where(_isExpired).toList();
-    list.sort((a, b) => b.week.compareTo(a.week));
-    return list;
-  }
-
   // ─── 动作 ─────────────────────────────────────────────────────
 
   Future<void> _openEditor({Reschedule? existing, bool asExtra = false}) async {
@@ -97,12 +73,15 @@ class _RescheduleListScreenState extends ConsumerState<RescheduleListScreen> {
   }
 
   Future<void> _confirmDelete(Reschedule r) async {
+    final account = _store.account;
+    final term = widget.term;
+    final preview = RescheduleRemovalPreview.single(r);
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.delete_outline),
-        title: const Text('删除这条调课记录？'),
-        content: Text('「${r.courseName}」${r.scopeText} 将恢复成教务课表的原始安排。'),
+        title: Text(preview.title),
+        content: Text(preview.message),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -115,19 +94,24 @@ class _RescheduleListScreenState extends ConsumerState<RescheduleListScreen> {
         ],
       ),
     );
-    if (ok != true) return;
-    await _store.remove(widget.term, r.id);
+    if (ok != true || !mounted || _store.account != account || widget.term != term) {
+      return;
+    }
+    await _store.remove(term, r.id);
   }
 
   Future<void> _confirmClear() async {
     final account = _store.account;
     final term = widget.term;
+    final preview = RescheduleRemovalPreview.clear(
+      term.year, term.semester, _records.length,
+    );
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.delete_sweep_outlined),
-        title: const Text('清空本学期调课记录？'),
-        content: Text('${term.label} 的 ${_records.length} 条记录将被删除。'),
+        title: Text(preview.title),
+        content: Text(preview.message),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -151,8 +135,9 @@ class _RescheduleListScreenState extends ConsumerState<RescheduleListScreen> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final active = _active;
-    final expired = _expired;
+    final (activeOrUpcoming: active, :expired) = groupReschedules(
+      _records, currentWeek: widget.currentWeek,
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -183,7 +168,7 @@ class _RescheduleListScreenState extends ConsumerState<RescheduleListScreen> {
             if (active.isNotEmpty) ...[
               geCardTitle(
                 context,
-                text: '生效中 / 将来',
+                text: rescheduleActiveOrUpcomingLabel,
                 accent: fp(context).cardAccent,
                 trailing: Text(
                   '${active.length} 条',
@@ -200,7 +185,7 @@ class _RescheduleListScreenState extends ConsumerState<RescheduleListScreen> {
             if (expired.isNotEmpty) ...[
               geCardTitle(
                 context,
-                text: '已过期',
+                text: rescheduleExpiredLabel,
                 accent: fp(context).classCancelled,
                 trailing: Text(
                   '${expired.length} 条',

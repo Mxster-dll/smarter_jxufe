@@ -37,20 +37,37 @@ final dataCenterOverviewProvider = FutureProvider<DataCenterOverview>((
 ///
 /// 刻意不并进 [dataCenterOverviewProvider]：同年级上千人，把五个维度都塞进首屏
 /// 等于每次进页面多打 5 个请求。名单只在「点人数看名单」与「AA 从数据中心导入」
-/// 时取；刷新用 `ref.invalidate(dzjPeersProvider(维度))`。账号切换经
-/// [currentAccountProvider] 自动重取。
+/// 时取；账号切换经 [currentAccountProvider] 自动重取。
 final dzjPeersProvider =
-    FutureProvider.family<List<DzjPeer>, DzjPeerDimension>((
+    FutureProvider.autoDispose.family<List<DzjPeer>, DzjPeerDimension>((
       ref,
       dimension,
-    ) async {
+    ) {
       final account = ref.watch(currentAccountProvider);
-      if (account.isEmpty) {
-        throw DzjApiException('请先登录后再查看个人数据中心');
-      }
-      final repository = await ref.watch(dataCenterRepositoryProvider.future);
-      return repository.fetchPeers(account, dimension);
+      return ref.watch(dzjAccountPeersProvider((account, dimension)).future);
     });
+
+/// AA 与数据中心共用当前账号的名单缓存。切号不重定向已发出的请求；
+/// 旧账号的请求完成后不再保留缓存。
+final dzjAccountPeersProvider = FutureProvider.autoDispose.family<
+  List<DzjPeer>,
+  (String, DzjPeerDimension)
+>((ref, key) async {
+  final (account, dimension) = key;
+  final lease = ref.keepAlive();
+  var loading = true;
+  var isCurrent = ref.read(currentAccountProvider) == account;
+  ref.listen(currentAccountProvider, (_, next) {
+    isCurrent = next == account;
+    if (!loading && !isCurrent) lease.close();
+  });
+  try {
+    return await AppKernel.instance.dataCenterPeers(account, dimension);
+  } finally {
+    loading = false;
+    if (!isCurrent) lease.close();
+  }
+});
 
 /// **同义关系的合并名单**（同班 / 舍友：两份名单并成一份，去重 + 字段取并集）。
 ///
@@ -64,7 +81,10 @@ final dzjPeersProvider =
 /// 只有 [DzjPeerRelation.merges] 的关系目该用它；其余维度仍走 [dzjPeersProvider] 按需拉。
 /// 刷新用 `ref.invalidate(dzjPeerMergedProvider(关系目))`。
 final dzjPeerMergedProvider =
-    FutureProvider.family<DzjPeerMerged, DzjPeerRelation>((ref, relation) async {
+    FutureProvider.autoDispose.family<DzjPeerMerged, DzjPeerRelation>((
+      ref,
+      relation,
+    ) async {
       final twin = relation.twin;
       if (twin == null) {
         // 只有一份名单的关系目：合并 = 原样（调用点本不该用它，兜一下不抛）。

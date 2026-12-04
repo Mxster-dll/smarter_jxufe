@@ -1,13 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/breakpoints.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
 import 'package:smarter_jxufe/features/platform_guid/presentation/guid_guide_screen.dart';
-import 'package:smarter_jxufe/features/school_calendar/data/datasources/wxcal_remote_datasource.dart'
-    show canUseLiveSource;
 import 'package:smarter_jxufe/features/school_calendar/data/providers/calendar_prefs_providers.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/school_calendar_providers.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/school_time_providers.dart';
@@ -195,7 +194,7 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
   Widget _buildCalendar(
     BuildContext context,
     SchoolCalendar calendar,
-    AsyncValue<List<WxSemesterArrangement>> wxArrangements,
+    AsyncValue<WxArrangementSnapshot> wxArrangements,
     String? guid,
     CalendarMarkIndex markIndex,
     CalendarBadgeStyle badgeStyle,
@@ -334,7 +333,7 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
   Widget _buildSchoolYearCard(
     BuildContext context,
     SchoolCalendar calendar,
-    AsyncValue<List<WxSemesterArrangement>> wxArrangements,
+    AsyncValue<WxArrangementSnapshot> wxArrangements,
   ) {
     final xn = calendar.xn;
     final table = ref.watch(schoolTimeTableProvider(xn)).valueOrNull;
@@ -349,7 +348,7 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
     // 大事：当前学段的小程序官方安排（同一份数据也渲染在下面的「官方安排」卡里），
     // 按看客的培养层次过滤（本科 / 研究生 / 未知 → 不过滤）+ 去重。
     final term = WxcalRepository.findByTerm(
-      wxArrangements.valueOrNull ?? const [],
+      wxArrangements.valueOrNull?.terms ?? const [],
       xn: xn,
       xq: _xq,
     );
@@ -406,13 +405,12 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
   /// 否则用内置离线快照（抓取于 2026-09，新学年数据请更新快照）。
   Widget _buildOfficialCard(
     BuildContext context,
-    AsyncValue<List<WxSemesterArrangement>> wxArrangements,
+    AsyncValue<WxArrangementSnapshot> wxArrangements,
     String? guid,
   ) {
     final textTheme = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
-    // 实时源要求用户 GUID 与构建期注入的共享密钥同时存在。
-    final live = canUseLiveSource(guid);
+    final live = wxArrangements.valueOrNull?.isLive;
 
     return _WhiteCard(
       child: Column(
@@ -426,7 +424,7 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
                   title: '官方安排',
                 ),
               ),
-              Tooltip(
+              if (live != null) Tooltip(
                 message: live ? '实时（智慧江财）' : '内置数据（2026-09 快照）',
                 child: InkWell(
                   borderRadius: BorderRadius.circular(6),
@@ -468,7 +466,7 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
             ],
           ),
           const SizedBox(height: 6),
-          ..._officialBody(context, wxArrangements, guid),
+          ..._officialBody(context, wxArrangements),
         ],
       ),
     );
@@ -476,8 +474,7 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
 
   List<Widget> _officialBody(
     BuildContext context,
-    AsyncValue<List<WxSemesterArrangement>> wxArrangements,
-    String? guid,
+    AsyncValue<WxArrangementSnapshot> wxArrangements,
   ) {
     final textTheme = Theme.of(context).textTheme;
     return wxArrangements.when(
@@ -500,37 +497,27 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
       error: (e, _) => wxArrangements.hasValue
           ? _officialBody(
               context,
-              AsyncData<List<WxSemesterArrangement>>(wxArrangements.value!),
-              guid,
+              AsyncData(wxArrangements.value!),
             )
-          : [Text('学期安排加载失败：$e', style: textTheme.bodySmall)],
-      data: (all) {
-        final arrangement = WxcalRepository.findByTerm(all, xn: _xn, xq: _xq);
-        if (arrangement == null) {
-          final note = _xq == 2 ? '暑期段小程序校历无对应数据' : '所选学段暂无官方安排数据';
+          : [Text(friendlyErrorText(e), style: textTheme.bodySmall)],
+      data: (snapshot) {
+        final arrangement = WxcalRepository.findByTerm(
+          snapshot.terms, xn: _xn, xq: _xq,
+        );
+        final emptyReason = WxArrangementEmptyReason.forTerm(arrangement, xq: _xq);
+        if (emptyReason != null) {
           return [
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Text(note, style: textTheme.bodySmall),
+              child: Text(emptyReason.message, style: textTheme.bodySmall),
             ),
           ];
         }
-        switch (arrangement.style) {
-          case WxArrangementStyle.paragraph:
-            return _paragraphBody(context, arrangement);
-          case WxArrangementStyle.empty:
-            return [
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Text('该学期无文字安排', style: textTheme.bodySmall),
-              ),
-            ];
-          case WxArrangementStyle.lines:
-          case WxArrangementStyle.table:
-            final events = [...arrangement.events]
-              ..sort((a, b) => a.from.compareTo(b.from));
-            return [for (final e in events) _buildEventRow(context, e)];
+        if (arrangement == null) return const [];
+        if (arrangement.style == WxArrangementStyle.paragraph) {
+          return _paragraphBody(context, arrangement);
         }
+        return [for (final e in arrangement.eventsByDate) _buildEventRow(context, e)];
       },
     );
   }
@@ -610,7 +597,10 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
 
   /// 数据源说明 / 设置弹窗（填平台 GUID 后走实时）。
   void _showSourceDialog(BuildContext context, String? current) {
-    final controller = TextEditingController(text: current ?? '');
+    final field = GlobalKey<FormFieldState<String>>();
+    var value = current ?? '';
+    String? error;
+    var saving = false;
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -627,15 +617,24 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
                   '（放假 / 补课 / 运动会 / 期中 / 军训等）。\n'
                   '该校历接口需平台用户标识（GUID，仅微信授权可得），'
                   '因此未配置时使用内置快照；填入你自己的 GUID 后每次打开'
-                  '自动实时拉取最新学期，无需等待快照更新。',
+                  '优先尝试实时拉取；缺少构建密钥或请求失败时仍使用内置快照。',
                   style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                     height: 1.6,
                     color: AppColors.textBase(context),
                   ),
                 ),
                 const SizedBox(height: 12),
-                TextField(
-                  controller: controller,
+                TextFormField(
+                  key: field,
+                  initialValue: value,
+                  validator: (_) => error,
+                  onChanged: (input) {
+                    value = input;
+                    if (error != null) {
+                      error = null;
+                      field.currentState?.validate();
+                    }
+                  },
                   decoration: const InputDecoration(
                     labelText: '智慧江财平台 GUID',
                     hintText: '如 00000000-0000-4000-8000-000000000000',
@@ -678,13 +677,28 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
           ),
           FilledButton(
             onPressed: () async {
-              final value = controller.text.trim();
-              final box = await ref.read(platformGuidBoxProvider.future);
-              await savePlatformGuid(box, value);
-              ref.invalidate(platformGuidProvider);
-              ref.invalidate(wxArrangementsProvider);
-              if (ctx.mounted) Navigator.of(ctx).pop();
-              _toast(value.isEmpty ? '已使用内置快照' : '已启用实时数据源');
+              if (saving || !mounted) return;
+              saving = true;
+              final input = value.trim();
+              try {
+                final box = await ref.read(platformGuidBoxProvider.future);
+                if (!mounted || !ctx.mounted) return;
+                final saved = await savePlatformGuid(box, input);
+                if (saved && mounted) {
+                  ref.invalidate(platformGuidProvider);
+                  if (ctx.mounted) {
+                    Navigator.of(ctx).pop();
+                    _toast(input.isEmpty ? '已使用内置快照' : '已保存平台标识，正在刷新校历');
+                  }
+                  return;
+                }
+                if (input == value.trim()) error = platformGuidInvalidText;
+              } catch (e) {
+                error = friendlyErrorText(e);
+              } finally {
+                saving = false;
+              }
+              if (ctx.mounted) field.currentState?.validate();
             },
             child: const Text('保存'),
           ),

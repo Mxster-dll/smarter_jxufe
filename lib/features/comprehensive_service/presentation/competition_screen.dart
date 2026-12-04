@@ -18,6 +18,7 @@ import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/models/competition.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/providers/competition_providers.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/ssp_exception.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/domain/competition_delete_confirmation.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/presentation/competition_apply_form_screen.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/presentation/competition_detail_screen.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/presentation/competition_widgets.dart';
@@ -140,8 +141,8 @@ class _CompetitionScreenState extends ConsumerState<CompetitionScreen>
       context: context,
       builder: (context) => AlertDialog(
         icon: const Icon(Icons.delete_outline),
-        title: const Text('删除这条申请？'),
-        content: Text('「${apply.gameName}」的申请记录会被删除，删除后需要重新提交。'),
+        title: const Text(CompetitionDeleteConfirmation.title),
+        content: Text(CompetitionDeleteConfirmation.text(apply.gameName)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),

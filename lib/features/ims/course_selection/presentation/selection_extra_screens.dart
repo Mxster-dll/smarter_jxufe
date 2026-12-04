@@ -4,9 +4,9 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:smarter_jxufe/features/ims/course_selection/data/datasources/course_selection_remote_datasource.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/providers/course_selection_providers.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_extra_row.dart';
+import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_models.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
@@ -24,15 +24,10 @@ class SelectionTimetableScreen extends ConsumerWidget {
       appBar: AppBar(title: const Text('查询课表')),
       body: async.when(
         loading: () => const AppLoadingState(),
-        error: (error, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text('加载失败：$error'),
-          ),
-        ),
+        error: (error, _) => AppErrorState(error: error),
         data: (data) => _DataTableList(
           rows: data.rows,
-          emptyText: '没有检索到课程',
+          emptyText: SelectionExtraPage.timetable.emptyMessage,
           trailingOf: (row) => [
             if (row.creditsText case final String text when text.isNotEmpty)
               '$text 学分',
@@ -73,26 +68,20 @@ class SelectionExpandScreen extends ConsumerWidget {
       appBar: AppBar(title: const Text('申请扩容')),
       body: async.when(
         loading: () => const AppLoadingState(),
-        error: (error, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text('加载失败：$error'),
-          ),
-        ),
+        error: (error, _) => AppErrorState(error: error),
         data: (data) => Column(
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 12, 24, 4),
               child: Text(
-                '这里列出可申请扩容的教学班；结果栏显示教务的审核状态与意见。'
-                '提交申请请在教务系统「申请扩容」页操作。',
+                SelectionExtraPage.expansionApplicationMessage,
                 style: TextStyle(fontSize: 12, color: scheme.outline),
               ),
             ),
             Expanded(
               child: _DataTableList(
                 rows: data.rows,
-                emptyText: '没有可申请扩容的教学班',
+                emptyText: SelectionExtraPage.expansion.emptyMessage,
                 trailingOf: (row) => [
                   if (row.limitText case final String text when text.isNotEmpty)
                     '限选 $text',
@@ -126,16 +115,11 @@ class SelectionCancelledScreen extends ConsumerWidget {
       appBar: AppBar(title: const Text('被取消课程')),
       body: async.when(
         loading: () => const AppLoadingState(),
-        error: (error, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text('加载失败：$error'),
-          ),
-        ),
+        error: (error, _) => AppErrorState(error: error),
         data: (courses) => courses.isEmpty
             ? Center(
                 child: Text(
-                  '没有被取消的选课',
+                  SelectionExtraPage.cancelled.emptyMessage,
                   style: TextStyle(fontSize: 13, color: scheme.outline),
                 ),
               )

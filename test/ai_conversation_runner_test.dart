@@ -84,7 +84,7 @@ void main() {
       ),
       history: history,
       maxToolRounds: 1,
-      isCancelled: () => false,
+      cancellation: AiTurnCancellation(),
       availableTools: () => const [AiToolSpec(name: 'sample_tool', description: 'test tool')],
       buildDataPack: () async => '',
       buildSystemMessage: ({required toolsEnabled, required dataPack}) async =>

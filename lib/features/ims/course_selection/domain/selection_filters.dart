@@ -19,6 +19,29 @@ library;
 
 import 'selection_models.dart';
 
+/// 教务没有给出范围时，网上选课默认查询本年级。
+const kSelectionDefaultScope = 'zxbnj';
+
+/// 只有「本专业跨学期」范围才查询院系。
+const kSelectionScopeCrossTerm = 'zxknj';
+
+/// 原页面在这两个范围内隐藏年级/专业，也不提交该条件。
+bool selectionScopeUsesGradeMajor(String scope) =>
+    scope != 'zxggrx' && scope != 'tspyggrx';
+
+/// 默认选中教务返回的第一项；调用方先处理无效的显式选择。
+String selectionGradeMajorForQuery({
+  required String scope,
+  required String selected,
+  required List<CourseScope> options,
+}) {
+  if (!selectionScopeUsesGradeMajor(scope)) return '';
+  return selected.isNotEmpty ? selected : options.firstOrNull?.code ?? '';
+}
+
+bool selectionSearchNeedsGradeMajor(String scope, String gradeMajor) =>
+    scope == kSelectionScopeCrossTerm && gradeMajor.isEmpty;
+
 /// 一个客户端过滤项（`key` 用于比较，`label` 用于显示）。
 class SelectionFilterOption {
   const SelectionFilterOption({required this.key, required this.label});
@@ -82,6 +105,50 @@ List<OptionalCourse> filterOptionalCourses(
             (attribute.isEmpty || course.attribute == attribute),
       )
       .toList(growable: false);
+}
+
+enum OptionalCourseEmptyReason {
+  filteredOut('filtered_out'),
+  noMatches('no_matches'),
+  windowClosed('window_closed');
+
+  const OptionalCourseEmptyReason(this.wire);
+  final String wire;
+}
+
+enum OptionalCourseSearchAction {
+  clearCategoryAttribute('clear_category_attribute'),
+  includeFullCourses('include_full_courses');
+
+  const OptionalCourseSearchAction(this.wire);
+  final String wire;
+}
+
+/// Distinguish an empty server list from a nonempty list hidden by filters.
+/// The vacancy suggestion is an option to try, not proof full courses exist.
+({OptionalCourseEmptyReason reason, OptionalCourseSearchAction? suggestedAction})?
+optionalCourseEmptyState({
+  required List<OptionalCourse> returned,
+  required List<OptionalCourse> filtered,
+  required bool windowOpen,
+  required bool onlyWithVacancy,
+}) {
+  if (filtered.isNotEmpty) return null;
+  if (returned.isNotEmpty) {
+    return (
+      reason: OptionalCourseEmptyReason.filteredOut,
+      suggestedAction: OptionalCourseSearchAction.clearCategoryAttribute,
+    );
+  }
+  if (!windowOpen) {
+    return (reason: OptionalCourseEmptyReason.windowClosed, suggestedAction: null);
+  }
+  return (
+    reason: OptionalCourseEmptyReason.noMatches,
+    suggestedAction: onlyWithVacancy
+        ? OptionalCourseSearchAction.includeFullCourses
+        : null,
+  );
 }
 
 /// 结果集换了一批之后校正已选过滤项。

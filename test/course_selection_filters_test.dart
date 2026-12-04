@@ -296,13 +296,15 @@ void main() {
       ]) {
         expect(code.contains(keyword), isTrue, reason: '界面缺少「$keyword」');
       }
-      expect(
-        code.contains(
-          "kSelectionScopesWithoutGradeMajor = {'zxggrx', 'tspyggrx'}",
-        ),
-        isTrue,
-      );
-      expect(code.contains("kSelectionScopeCrossTerm = 'zxknj'"), isTrue);
+    });
+
+    test('课程范围共用年级/专业显隐、跨学期代码和默认值', () {
+      expect(kSelectionDefaultScope, 'zxbnj');
+      expect(kSelectionScopeCrossTerm, 'zxknj');
+      expect(selectionScopeUsesGradeMajor('zxggrx'), isFalse);
+      expect(selectionScopeUsesGradeMajor('tspyggrx'), isFalse);
+      expect(selectionScopeUsesGradeMajor(kSelectionDefaultScope), isTrue);
+      expect(selectionScopeUsesGradeMajor(kSelectionScopeCrossTerm), isTrue);
     });
 
     test('课程范围用教务下发的 kcfw/kcfwmc（原页面最终形态），不是只靠 MsKcfw', () {

@@ -134,7 +134,11 @@ List<AaShare> aaSplitExpense(AaExpense e, {required Set<String> known}) {
     for (final id in e.participantIds)
       if (known.contains(id)) id,
   ];
-  final cents = e.amountCents;
+  return aaSplitCents(e.amountCents, ids);
+}
+
+/// Exact split for an already validated set of participants in ledger order.
+List<AaShare> aaSplitCents(int cents, List<String> ids) {
   if (ids.isEmpty || cents <= 0) return const <AaShare>[];
   final base = cents ~/ ids.length;
   final rem = cents % ids.length;
@@ -142,6 +146,14 @@ List<AaShare> aaSplitExpense(AaExpense e, {required Set<String> known}) {
     for (var i = 0; i < ids.length; i++)
       AaShare(ids[i], i < rem ? base + 1 : base),
   ];
+}
+
+/// The GUI and CLI show the rounded average separately from exact shares.
+String aaExpenseShareText(int cents, int count) {
+  if (cents <= 0 || count <= 0) return '选好金额与参与人后，这里会显示每人分摊多少';
+  final remainder = cents % count;
+  final average = cents ~/ count + (remainder >= count - remainder ? 1 : 0);
+  return '$count 人平分 · 每人约 ${aaMoney(average)}';
 }
 
 /// 贪心配对：最大债权人 ↔ 最大债务人，一次抹平较小的一方。

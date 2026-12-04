@@ -182,6 +182,31 @@ void main() {
     expect(controller.refreshes, 0, reason: '讨论说明和课程分类导航不能暗发扫描或写操作');
   });
 
+  testWidgets('课程作业待做优先，同组按截止时间排序，最后显示无截止日期', (tester) async {
+    ChaoxingWork work(String id, String title, {int? day, bool done = false}) =>
+      ChaoxingWork(workId: id, title: title, courseId: _course.courseId,
+        courseName: _course.name, dueAt: day == null ? null : DateTime(2026, 11, day),
+        status: done ? ChaoxingWorkStatus.done : ChaoxingWorkStatus.todo);
+    final controller = _Controller(ChaoxingSnapshot(courses: const [_course], works: [
+      work('done', '已完成示例', day: 1, done: true),
+      work('undated', '无截止时间示例'),
+      work('later', '稍晚截止示例', day: 8),
+      work('earlier', '较早截止示例', day: 5),
+    ]));
+    final reads = _Reads();
+    await _mount(tester, controller, reads);
+    await tester.tap(_mainRow);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('作业').first);
+    await tester.pumpAndSettle();
+    final positions = [for (final title in ['较早截止示例', '稍晚截止示例', '无截止时间示例', '已完成示例'])
+      tester.getTopLeft(find.text(title)).dy];
+    expect(positions, orderedEquals([...positions]..sort()));
+    expect(positions.toSet(), hasLength(4));
+    expect(reads.courseReads, 0);
+    expect(controller.refreshes, 0);
+  });
+
   testWidgets('课程学习记录保留真实零值并单独说明缺项', (tester) async {
     final reads = _Reads()
       ..studyData = const ChaoxingCourseStudy(
@@ -189,10 +214,11 @@ void main() {
           ChaoxingStudyCard(title: '章节任务点', metrics: [
             ChaoxingStudyMetric(value: '0', unit: '个', label: '已完成任务点'),
           ]),
+          ChaoxingStudyCard(title: '在线学习', series: [1, 0]),
         ],
         unavailableCards: [
-          ChaoxingUnavailableStudyCard('online-study', '在线学习'),
           ChaoxingUnavailableStudyCard('course-points', '课程积分'),
+          ChaoxingUnavailableStudyCard('attendance', '签到'),
         ],
       );
     final controller = _controller();
@@ -206,7 +232,11 @@ void main() {
     expect(find.text('0 个'), findsOneWidget);
     expect(find.text('已完成任务点'), findsOneWidget);
     expect(find.text('部分统计没取到'), findsOneWidget);
-    expect(find.text('在线学习、课程积分'), findsOneWidget);
+    expect(find.text('课程积分、签到'), findsOneWidget);
+    await tester.tap(find.text('查看每日数据'));
+    await tester.pumpAndSettle();
+    expect(find.text('第 1 天：1 次'), findsOneWidget);
+    expect(find.text('第 2 天：0 次'), findsOneWidget);
     expect(find.text('学习记录页里没有可解析的统计卡。'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -371,6 +401,17 @@ void main() {
       expect(controller.refreshes, 0);
     });
   }
+
+  testWidgets('快照没有取数完成时间时，不把空预览当成没有作业', (tester) async {
+    final controller = _Controller(const ChaoxingSnapshot(courses: [_course]));
+    await _mount(tester, controller, _Reads());
+    expect(find.text('暂无已获取的作业记录'), findsOneWidget);
+    expect(find.text('无作业记录'), findsNothing);
+    await tester.tap(_toggle);
+    await tester.pumpAndSettle();
+    expect(find.text('尚未确认作业扫描结果'), findsNWidgets(2));
+    expect(find.text('这门课没有作业记录'), findsNothing);
+  });
 
   testWidgets('320宽双倍字号课程主行与作业开关都能显示和操作', (tester) async {
     await _mount(tester, _controller(), _Reads(), width: 320, scale: 2);

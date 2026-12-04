@@ -160,14 +160,10 @@ class _ChaoxingCourseDetailScreenState extends ConsumerState<ChaoxingCourseDetai
     if (works.isEmpty) {
       return chaoxingDetailPlain(context, note.isEmpty ? '这门课没有作业记录。' : note);
     }
-    final sorted = [...works]..sort((a, b) {
-      if (a.status.isOpen != b.status.isOpen) return a.status.isOpen ? -1 : 1;
-      return (a.dueAt ?? DateTime(9999)).compareTo(b.dueAt ?? DateTime(9999));
-    });
     return ChaoxingDetailSection(title: '课程作业', description: note.isEmpty
         ? '点开作业查看题目、编辑与提交' : note,
       child: Column(children: [
-        for (final work in sorted) ChaoxingWorkRow(work: work, now: now,
+        for (final work in works) ChaoxingWorkRow(work: work, now: now,
           showCourse: false, onTap: () => openChaoxingWorkDetail(context, work,
             now: now, courseName: course.displayName)),
       ]));

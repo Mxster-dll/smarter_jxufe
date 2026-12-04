@@ -526,25 +526,27 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
     if (result == null || !mounted) return false;
     if (result is MaterialEditDelete) {
       final target = existing!;
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('删除材料'),
-          content: Text('确定删除「${target.displayName}」？附件文件将一并删除。'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('删除'),
-            ),
-          ],
-        ),
-      );
-      if (ok != true || !mounted) return false;
       try {
+        final plan = await store.previewMaterialDeletion(target.id);
+        if (!mounted) return false;
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(plan.title),
+            content: Text(plan.message),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('删除'),
+              ),
+            ],
+          ),
+        );
+        if (ok != true || !mounted) return false;
         await store.deleteMaterial(target.id);
         if (!mounted) return false;
         ref.invalidate(zcMaterialsProvider);

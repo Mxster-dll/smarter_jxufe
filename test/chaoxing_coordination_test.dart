@@ -57,6 +57,31 @@ void main() {
       expect(attempts, 2);
     });
 
+    test('清除会话后不共享未完成的换票，旧换票不得覆盖新会话', () async {
+      final oldSession = _alive();
+      final freshSession = _alive();
+      final started = Completer<void>();
+      final pending = Completer<ChaoxingSession>();
+      var exchanges = 0;
+      final coordinator = _session((_) async {
+        if (++exchanges != 1) return freshSession;
+        started.complete();
+        return pending.future;
+      });
+      final old = coordinator.getSession();
+      await started.future;
+      coordinator.invalidate();
+      final fresh = coordinator.getSession();
+      try {
+        expect(await fresh.timeout(const Duration(seconds: 1)), same(freshSession));
+      } finally {
+        pending.complete(oldSession);
+        await old;
+      }
+      expect(await coordinator.getSession(), same(freshSession));
+      expect(exchanges, 2);
+    });
+
     test('会话过期恰好重试一次，第二次过期不再递归', () async {
       var tickets = 0;
       var calls = 0;

@@ -26,6 +26,10 @@ const String kChaoxingBoxName = 'chaoxing';
 /// 整表 JSON 的 key。
 const String kChaoxingSnapshotKey = 'snapshot';
 
+const chaoxingCacheClearImpact =
+    '删除此账号的本机学习通快照（课程、作业、通知与签到），并丢弃当前进程的学习通会话。'
+    '不影响其他进程、统一认证凭据或线上数据；下次联网需重新取数。';
+
 class ChaoxingCacheClearException extends AppException {
   const ChaoxingCacheClearException() : super('未能清除学习通本地快照。');
 }
@@ -35,6 +39,9 @@ class ChaoxingStore {
   const ChaoxingStore(this._box);
 
   final Box<String> _box;
+
+  /// 即使快照已损坏，预览也要显示正式清除将删除这条记录。
+  bool get hasSnapshot => _box.containsKey(kChaoxingSnapshotKey);
 
   /// 读缓存；无缓存/损坏 → null。
   Future<ChaoxingSnapshot?> load() async {

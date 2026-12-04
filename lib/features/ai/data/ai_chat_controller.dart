@@ -23,6 +23,7 @@ import 'package:smarter_jxufe/features/ai/data/ai_settings_store.dart';
 import 'package:smarter_jxufe/features/ai/data/ai_snapshot.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_config.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_message.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
 import 'package:smarter_jxufe/features/ai/tools/ai_tool.dart';
 import 'package:smarter_jxufe/features/ai/tools/tool_registry.dart';
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
@@ -72,39 +73,16 @@ class AiToolTrace {
   );
 }
 
-/// 工具名 → 给用户看的中文动作说明。
-const Map<String, String> kAiToolLabels = {
-  'search_rules': '检索规章制度',
-  'read_rule': '查规章原文',
-  'get_my_schedule': '查我的课表',
-  'find_free_time': '算无课时间',
-  'query_timetable': '查课表',
-  'get_grades': '查成绩',
-  'get_score_estimate': '查分数估计',
-  'get_deadlines': '查截止日期',
-  'get_curriculum': '查培养方案',
-  'get_graduation_credits': '查毕业学分',
-  'get_volunteer_hours': '查志愿时长',
-  'get_zongce': '查综测',
-  'list_materials': '查材料库',
-  'get_school_calendar': '查校历',
-  'get_energy': '查电费网费',
-  'get_student_info': '查学籍信息',
-  'get_app_settings': '读设置',
-  'update_app_setting': '修改设置',
-  'open_page': '准备页面入口',
-};
-
-String aiToolLabel(String name) => kAiToolLabels[name] ?? name;
-
 /// 对话控制器。
 class AiChatController extends ChangeNotifier {
   final Ref _ref;
+  final String _account;
   final DateTime Function() clock;
   final AiConversationRunner _runner;
 
   AiChatController(this._ref, {DateTime Function()? clock})
-    : clock = clock ?? DateTime.now,
+    : _account = _ref.read(currentAccountProvider),
+      clock = clock ?? DateTime.now,
       _runner = AiConversationRunner(
         _ref.read(aiClientProvider),
         clock: clock ?? DateTime.now,
@@ -115,7 +93,7 @@ class AiChatController extends ChangeNotifier {
 
   bool _busy = false;
   bool _clearing = false;
-  bool _cancelRequested = false;
+  AiTurnCancellation? _cancellation;
   bool _disposed = false;
   String _streamText = '';
   String _streamReasoning = '';
@@ -139,12 +117,13 @@ class AiChatController extends ChangeNotifier {
   /// 是否还没有任何消息（首次进入引导页用）。
   bool get isEmpty => _messages.isEmpty && !_busy;
 
+  bool get _scopeIsActive => !_disposed && _ref.read(currentAccountProvider) == _account;
+
   /// 载入历史（界面 initState 调用；失败静默）。
   Future<void> restore() async {
     try {
-      final account = _ref.read(currentAccountProvider);
-      final saved = await loadAiChat(account);
-      if (saved.isEmpty || _disposed) return;
+      final saved = await loadAiChat(_account);
+      if (saved.isEmpty || !_scopeIsActive) return;
       _messages
         ..clear()
         ..addAll(saved);
@@ -156,12 +135,11 @@ class AiChatController extends ChangeNotifier {
 
   /// 清空对话。
   Future<void> clear() async {
-    if (busy || _disposed) return;
-    final account = _ref.read(currentAccountProvider);
+    if (busy || !_scopeIsActive) return;
     _clearing = true;
     _safeNotify();
     try {
-      await clearAiChat(account);
+      await clearAiChat(_account);
       _messages.clear();
       _traces.clear();
       _streamText = '';
@@ -178,8 +156,7 @@ class AiChatController extends ChangeNotifier {
 
   /// 停止当前生成。
   void cancel() {
-    if (!_busy) return;
-    _cancelRequested = true;
+    _cancellation?.cancel();
   }
 
   /// 关掉错误条。
@@ -192,7 +169,7 @@ class AiChatController extends ChangeNotifier {
   /// 发一条用户消息并跑到「最终回答」为止。
   Future<void> send(String text) async {
     final input = text.trim();
-    if (input.isEmpty || busy) return;
+    if (input.isEmpty || busy || !_scopeIsActive) return;
 
     final config = _ref.read(aiSettingsStoreProvider).settings.active;
     if (config == null || !config.ready) {
@@ -203,7 +180,7 @@ class AiChatController extends ChangeNotifier {
 
     _error = null;
     _traces.clear();
-    _cancelRequested = false;
+    final cancellation = _cancellation = AiTurnCancellation();
     _busy = true;
     _messages.add(
       AiChatMessage(
@@ -216,33 +193,34 @@ class AiChatController extends ChangeNotifier {
     _safeNotify();
 
     try {
-      await _runLoop(config);
+      await _runLoop(config, cancellation);
     } catch (e) {
       _error = '对话出错：$e';
     } finally {
+      _cancellation = null;
       _busy = false;
       _streamText = '';
       _streamReasoning = '';
       _safeNotify();
-      unawaited(_persist());
+      if (_scopeIsActive) unawaited(saveAiChat(_account, _messages));
     }
   }
 
   /// 工具循环本体。
-  Future<void> _runLoop(AiConfig config) async {
+  Future<void> _runLoop(AiConfig config, AiTurnCancellation cancellation) async {
     final settings = _ref.read(aiSettingsStoreProvider).settings;
     final traceIndexes = <String, int>{};
     final outcome = await _runner.runTurn(
       config: config,
       history: _messages,
       maxToolRounds: settings.maxToolRounds,
-      isCancelled: () => _cancelRequested,
-      availableTools: () => [
-        for (final tool in availableAiTools(_toolContext())) tool.spec,
-      ],
-      buildDataPack: () => buildAiDataPack(_toolContext()),
+      cancellation: cancellation,
+      availableTools: () => _scopeIsActive
+          ? [for (final tool in availableAiTools(_toolContext())) tool.spec]
+          : const [],
+      buildDataPack: () async => _scopeIsActive ? buildAiDataPack(_toolContext()) : '',
       buildSystemMessage: ({required toolsEnabled, required dataPack}) async {
-        final snapshot = config.includeSnapshot
+        final snapshot = config.includeSnapshot && _scopeIsActive
             ? await buildAiSnapshot(_ref, now: clock())
             : '';
         return AiChatMessage(
@@ -258,6 +236,7 @@ class AiChatController extends ChangeNotifier {
         );
       },
       executeTool: (call) async {
+        if (!_scopeIsActive) return AiToolResult.fail('账号已切换。');
         final tool = aiToolByName(call.name);
         if (tool == null) return AiToolResult.fail('工具不存在。');
         return tool.run(_toolContext(), call.args);
@@ -314,7 +293,10 @@ class AiChatController extends ChangeNotifier {
 
   AiToolContext _toolContext() => AiToolContext(
     ref: _ref,
-    gate: _GateAdapter(onConfirmWrite),
+    gate: _GateAdapter((request) async {
+      final confirm = onConfirmWrite;
+      return _scopeIsActive && confirm != null && await confirm(request) && _scopeIsActive;
+    }),
     now: clock(),
   );
 
@@ -331,15 +313,6 @@ class AiChatController extends ChangeNotifier {
     _safeNotify();
   }
 
-  Future<void> _persist() async {
-    try {
-      final account = _ref.read(currentAccountProvider);
-      await saveAiChat(account, _messages);
-    } catch (_) {
-      // 落盘失败不影响本次会话
-    }
-  }
-
   void _safeNotify() {
     if (_disposed) return;
     notifyListeners();
@@ -348,6 +321,7 @@ class AiChatController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    cancel();
     super.dispose();
   }
 }
@@ -377,6 +351,8 @@ String _preview(String content) {
 
 /// 对话控制器（**非 autoDispose**：对话页与悬浮球共用同一份历史）。
 final aiChatControllerProvider = ChangeNotifierProvider<AiChatController>((ref) {
+  // Account changes must discard in-memory messages and stop any pending turn.
+  ref.watch(currentAccountProvider);
   final controller = AiChatController(ref);
   unawaited(controller.restore());
   return controller;

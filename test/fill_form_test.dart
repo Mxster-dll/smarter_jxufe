@@ -1122,6 +1122,36 @@ void main() {
 }
 
 void _cliTests() {
+  test('填表 CLI 离线列出学年选择器候选与默认值', () async {
+    final dir = await Directory.systemTemp.createTemp('sjxufe-fill-form-years');
+    addTearDown(() async {
+      await AppKernel.current?.close();
+      await dir.delete(recursive: true);
+    });
+
+    Future<Map<String, dynamic>> years(DateTime now) async {
+      final out = StringBuffer();
+      final code = await runCli(
+        ['fill-form', 'years', '--cached', '--data-dir', dir.path],
+        out: out, err: StringBuffer(), now: now,
+      );
+      expect(code, 0, reason: out.toString());
+      return jsonDecode(out.toString())['data'] as Map<String, dynamic>;
+    }
+
+    final before = await years(DateTime(2026, 8, 31));
+    expect(before['defaultYearEnd'], 2025);
+    expect((before['years'] as List).map((row) => row['yearEnd']),
+        [2021, 2022, 2023, 2024, 2025, 2026]);
+    final after = await years(DateTime(2026, 9, 1));
+    expect(after['defaultYearEnd'], 2026);
+    expect((after['years'] as List).map((row) => row['yearEnd']),
+        [2022, 2023, 2024, 2025, 2026, 2027]);
+    expect(after['years'].last, {
+      'yearStart': 2026, 'yearEnd': 2027, 'label': '2026-2027 学年',
+    });
+  });
+
   test('填表 CLI 按官方学年刷新志愿建议并保留可用快照', () async {
     final dir = await Directory.systemTemp.createTemp('sjxufe-fill-form-live');
     addTearDown(() async {
@@ -1325,6 +1355,10 @@ void _cliTests() {
       '姓名', '最低单科成绩', '是否有挂科', '志愿时长',
     ]);
     expect(fields.map((f) => f['suggestedValue']), everyElement(isNull));
+    expect(inspected.envelope['data']['sections'], [
+      {'title': '表 1', 'tableIndex': 0, 'fieldCount': 4, 'filledCount': 0,
+        'fieldIds': [for (final field in fields) field['id']]},
+    ]);
     final id = fields.first['id'] as String;
 
     final preview = await run(['inspect', '--cached', '--year', '2026', '--account', account]);
@@ -1334,9 +1368,11 @@ void _cliTests() {
     expect(suggestions[1]['suggestedValue'], isNull);
     expect(suggestions[2]['suggestedValue'], isNull);
     expect(suggestions[3]['suggestedValue'], '12.5');
+    expect(preview.envelope['data']['sections'].single['filledCount'], 2);
     final otherPreview = await run(['inspect', '--cached', '--year', '2026', '--account', other]);
     expect(otherPreview.code, 0, reason: '${otherPreview.envelope}');
     expect(otherPreview.envelope['data']['fields'][3]['suggestedValue'], isNull);
+    expect(otherPreview.envelope['data']['sections'].single['filledCount'], 0);
     final priorYear = await run(['inspect', '--cached', '--year', '2025', '--account', account]);
     expect(priorYear.code, 0);
     expect(priorYear.envelope['data']['fields'][3]['suggestedValue'], isNull);
@@ -1352,6 +1388,22 @@ void _cliTests() {
     expect(await output.exists(), isFalse);
 
     final cleared = File('${dir.path}/cleared.docx');
+    final manualArgs = ['--values', values.path, '--year', '2026', '--account', account];
+    await values.writeAsString(jsonEncode({id: '同学乙', fields[3]['id'] as String: ''}));
+    final manualPreview = await run(['preview', '--cached', ...manualArgs]);
+    expect(manualPreview.code, 0, reason: '${manualPreview.envelope}');
+    final reviewed = manualPreview.envelope['data'];
+    expect(reviewed['previewOnly'], isTrue);
+    expect(reviewed['fields'][0], containsPair('effectiveValue', '同学乙'));
+    expect(reviewed['fields'][3], allOf(
+      containsPair('suggestedValue', '12.5'), containsPair('effectiveValue', ''),
+    ));
+    expect(reviewed['filledFieldIds'], [id]);
+    expect(reviewed['sections'].single['filledCount'], 1);
+    expect(await source.readAsBytes(), input);
+    expect(await output.exists(), isFalse);
+    expect((await run(['preview', '--output', output.path, ...manualArgs])).code, 2);
+
     await values.writeAsString(jsonEncode({id: '', fields[3]['id'] as String: ''}));
     final clearedResult = await run(['export', '--output', cleared.path,
       '--values', values.path, '--year', '2026', '--account', account]);

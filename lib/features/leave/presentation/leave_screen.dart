@@ -333,9 +333,7 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
                       children: [
                         Expanded(
                           child: Text(
-                            record.formTitle.isEmpty
-                                ? record.defDescription
-                                : record.formTitle,
+                            record.displayTitle,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -360,7 +358,7 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      _subtitle(record),
+                      record.displaySubtitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -387,15 +385,12 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
   ) {
     final Color bg;
     final Color fg;
-    final String label;
     if (record.inProgress) {
       bg = AppColors.tint(context, scheme.primary, 0.10);
       fg = scheme.primary;
-      label = '审批中';
     } else {
       bg = scheme.surfaceContainerHighest;
       fg = scheme.onSurfaceVariant;
-      label = '已结束';
     }
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -404,7 +399,7 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
         borderRadius: BorderRadius.circular(999),
       ),
       child: Text(
-        label,
+        record.displayStatus,
         style: TextStyle(
           fontSize: 10.5,
           fontWeight: FontWeight.w600,
@@ -412,19 +407,6 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
         ),
       ),
     );
-  }
-
-  String _subtitle(LeaveListRecord record) {
-    final buf = <String>[
-      if (record.startedAt != null) _fmtTime(record.startedAt!),
-      if (record.sequenceName.isNotEmpty) '当前：${record.sequenceName}',
-    ];
-    return buf.join(' · ');
-  }
-
-  String _fmtTime(DateTime t) {
-    String two(int v) => v.toString().padLeft(2, '0');
-    return '${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
   }
 
   String _fmtClock(DateTime t) {
@@ -512,11 +494,26 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
       ),
     );
 
-    if (action == null || action is _GuidActionCancel) return;
-    if (action is _GuidActionClear) {
-      await savePlatformGuid(box, null);
-    } else if (action is _GuidActionSave) {
-      await savePlatformGuid(box, action.guid);
+    if (!mounted || action == null || action is _GuidActionCancel) return;
+    try {
+      final saved = await savePlatformGuid(
+        box,
+        action is _GuidActionSave ? action.guid : null,
+      );
+      if (!mounted) return;
+      if (!saved) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text(platformGuidInvalidText)),
+        );
+        return;
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(friendlyErrorText(e))),
+        );
+      }
+      return;
     }
     ref.invalidate(platformGuidProvider);
     ref.invalidate(leaveListProvider);

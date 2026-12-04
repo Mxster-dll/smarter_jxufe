@@ -119,13 +119,65 @@ class ReadCreditDetail {
 
   bool get isEmpty => rows.isEmpty;
 
+  String get recordCountText => '共 ${rows.length} 条记录';
+
+  ({String title, String message})? get emptyState => isEmpty ? (
+    title: '平台暂无明细记录',
+    message: '该账号在「${kind.label}」下还没有可展示的明细。',
+  ) : null;
+
+  /// 明细页首统计。缺少对应列时不报零；有列但没有记录时计数为零。
+  ReadCreditDetailSummary get summary {
+    final hasBooks = indexOfHeader('书名') >= 0;
+    final hasVideos = indexOfHeader('视频数量') >= 0;
+    final seconds = hasBooks || hasVideos ? sumColumn('时长') : 0;
+    return (
+      booksRead: hasBooks
+          ? columnValues('书名').where((v) => v.isNotEmpty).length
+          : null,
+      readingSeconds: hasBooks && seconds > 0 ? seconds : null,
+      videosWatched: hasVideos ? sumColumn('视频数量') : null,
+      learningSeconds: hasVideos && seconds > 0 ? seconds : null,
+      passedAttempts: indexOfHeader('是否通过') >= 0
+          ? columnValues('是否通过').where((v) => v == '是').length
+          : null,
+    );
+  }
+
+  /// GUI 与 CLI 共用的明细卡片。原始秒数仍可从 [rows] 读取。
+  Iterable<ReadCreditDetailRecord> get records => rows.map(_recordFor);
+
+  ReadCreditDetailRecord _recordFor(List<String> row) {
+    final columns = [
+      for (var i = 0; i < headers.length && i < row.length; i++)
+        if (!isReadCreditIdentityHeader(headers[i]) && row[i].trim().isNotEmpty)
+          i,
+    ];
+    if (columns.isEmpty) return (title: '记录', fields: const []);
+    var titleIndex = columns.first;
+    for (final keyword in ['书名', '所属厂商', '厂商']) {
+      final match = columns.indexWhere((i) => headers[i].contains(keyword));
+      if (match < 0) continue;
+      titleIndex = columns[match];
+      break;
+    }
+    return (
+      title: row[titleIndex].trim(),
+      fields: [
+        for (final i in columns)
+          if (i != titleIndex)
+            (label: headers[i], value: readCreditCellText(headers[i], row[i])),
+      ],
+    );
+  }
+
   /// 平台在明细行重复返回的本人身份，只取首行供页首展示。
   List<({String label, String value})> get identity {
     if (rows.isEmpty) return const [];
     final first = rows.first;
     return [
       for (var i = 0; i < headers.length && i < first.length; i++)
-        if (kReadCreditIdentityHeaders.contains(headers[i]) &&
+        if (isReadCreditIdentityHeader(headers[i]) &&
             first[i].trim().isNotEmpty)
           (label: headers[i], value: first[i].trim()),
     ];
@@ -155,6 +207,32 @@ class ReadCreditDetail {
   }
 }
 
+typedef ReadCreditDetailSummary = ({
+  int? booksRead,
+  int? readingSeconds,
+  int? videosWatched,
+  int? learningSeconds,
+  int? passedAttempts,
+});
+
+extension ReadCreditDetailHighlights on ReadCreditDetailSummary {
+  /// 明细页首统计文案；数值仍由 summary 保持原单位。
+  List<String> get highlights => [
+    if (booksRead case final books?) '已读 $books 册',
+    if (readingSeconds case final seconds?)
+      '累计阅读 ${_readCreditHoursText(seconds)}',
+    if (videosWatched case final videos?) '视频 $videos 个',
+    if (learningSeconds case final seconds?)
+      '累计学习 ${_readCreditHoursText(seconds)}',
+    if (passedAttempts case final passed?) '通过 $passed 次',
+  ];
+}
+
+typedef ReadCreditDetailRecord = ({
+  String title,
+  List<({String label, String value})> fields,
+});
+
 /// 明细单元格展示文案：时长列（秒）补一个「小时」换算，空值显示 `—`。
 ///
 /// 纯函数，供界面层统一调用（不重算口径，只做展示换算）。
@@ -164,23 +242,28 @@ String readCreditCellText(String header, String raw) {
   final seconds = int.tryParse(value);
   if (seconds != null && header.contains('时长')) {
     if (seconds <= 0) return '0 秒';
-    final hours = seconds / 3600;
-    final text = hours >= 10
-        ? hours.toStringAsFixed(0)
-        : hours.toStringAsFixed(1);
-    return '$value 秒（$text 小时）';
+    return '$value 秒（${_readCreditHoursText(seconds)}）';
   }
   return value;
+}
+
+String _readCreditHoursText(int seconds) {
+  final hours = seconds / 3600;
+  return '${hours.toStringAsFixed(hours >= 10 ? 0 : 1)} 小时';
 }
 
 /// 明细行里不必逐行重复展示的本人身份列。
 const List<String> kReadCreditIdentityHeaders = [
   '一卡通号',
+  '学号',
   '姓名',
   '学院',
   '专业',
   '班级',
 ];
+
+bool isReadCreditIdentityHeader(String header) =>
+    kReadCreditIdentityHeaders.any(header.contains);
 
 /// 学分构成说明的一条。
 class ReadCreditRule {

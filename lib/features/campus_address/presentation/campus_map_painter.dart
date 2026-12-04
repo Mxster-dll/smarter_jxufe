@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'package:smarter_jxufe/design/breakpoints.dart';
+import 'package:smarter_jxufe/features/campus_address/domain/campus_building_hit.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/campus_map_geometry.dart';
 
 /// 一套地图配色（浅色 / 深色），由 `lib/design/status_palette.dart` 的
@@ -367,42 +368,12 @@ class CampusMapPainter extends CustomPainter {
   /// 把里面的小建筑全遮住）。
   CampusPolygon? buildingAt(Offset screenPoint, Size size) {
     final f = fit(size);
-    final world = Offset(
-      (screenPoint.dx - f.dx) / f.scale,
-      (f.dy - screenPoint.dy) / f.scale,
+    final world = (x: (screenPoint.dx - f.dx) / f.scale,
+        y: (f.dy - screenPoint.dy) / f.scale);
+    return campusBuildingAt(world, geometry.buildings,
+      pointsOf: (b) => [for (final p in b.points) (x: p.dx, y: p.dy)],
+      areaOf: (b) => b.areaM2,
     );
-    CampusPolygon? best;
-    var bestArea = double.infinity;
-    for (final b in geometry.buildings) {
-      final area = b.areaM2 > 0 ? b.areaM2 : _approxArea(b.points);
-      if (area >= bestArea) continue;
-      if (!_pointInPolygon(world, b.points)) continue;
-      best = b;
-      bestArea = area;
-    }
-    return best;
-  }
-
-  static double _approxArea(List<Offset> pts) {
-    if (pts.length < 3) return 0;
-    var s = 0.0;
-    for (var i = 0; i < pts.length - 1; i++) {
-      s += pts[i].dx * pts[i + 1].dy - pts[i + 1].dx * pts[i].dy;
-    }
-    return s.abs() / 2;
-  }
-
-  static bool _pointInPolygon(Offset p, List<Offset> ring) {
-    if (ring.length < 3) return false;
-    var inside = false;
-    for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      final a = ring[i], b = ring[j];
-      if ((a.dy > p.dy) != (b.dy > p.dy) &&
-          p.dx < (b.dx - a.dx) * (p.dy - a.dy) / (b.dy - a.dy) + a.dx) {
-        inside = !inside;
-      }
-    }
-    return inside;
   }
 
   @override

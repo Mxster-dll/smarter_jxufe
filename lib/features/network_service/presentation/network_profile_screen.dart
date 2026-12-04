@@ -227,18 +227,35 @@ class _NetworkProfileScreenState extends ConsumerState<NetworkProfileScreen> {
   );
 
   Future<void> _save() async {
+    final account = ref.read(currentAccountProvider);
+    final dio = ref.read(wxcourseDioProvider);
+    final phone = _phoneCtrl.text.trim();
+    final email = _emailCtrl.text.trim();
+    final address = _addressCtrl.text.trim();
+    final company = _companyCtrl.text.trim();
+
+    bool stillCurrent() => mounted && ref.read(currentAccountProvider) == account;
+    void requireCurrent() {
+      if (!stillCurrent()) {
+        throw const NetworkServiceException('账号已切换，未提交办理。');
+      }
+    }
+
     await runNetworkAction(
       context,
       ref,
-      action: (guid) => networkSourceOf(ref).updateProfile(
-        guid,
-        phone: _phoneCtrl.text.trim(),
-        email: _emailCtrl.text.trim(),
-        address: _addressCtrl.text.trim(),
-        company: _companyCtrl.text.trim(),
-      ),
+      action: (guid) async {
+        requireCurrent();
+        return AppKernel.instance.updateNetworkProfile(
+          account, guid,
+          phone: phone, email: email, address: address, company: company,
+          dio: dio, beforeWrite: requireCurrent,
+        );
+      },
       successFallback: '资料已保存',
-      invalidate: () => ref.invalidate(networkAccountProvider),
+      invalidate: () {
+        if (stillCurrent()) ref.invalidate(networkAccountProvider);
+      },
     );
   }
 

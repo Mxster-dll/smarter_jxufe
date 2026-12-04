@@ -47,7 +47,7 @@ class _ChaoxingNoticesScreenState extends ConsumerState<ChaoxingNoticesScreen> {
       2 => ChaoxingNoticeFilter.pinned,
       _ => ChaoxingNoticeFilter.all,
     };
-    final notices = chaoxingFilteredNotices(all, filter: filter, query: _query);
+    final notices = chaoxingFilteredNotices(all.notices, filter: filter, query: _query);
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

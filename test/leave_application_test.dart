@@ -15,6 +15,7 @@ import 'package:smarter_jxufe/features/leave/data/leave_proof_image.dart';
 import 'package:smarter_jxufe/features/leave/domain/leave_application.dart';
 import 'package:smarter_jxufe/features/leave/domain/leave_models.dart';
 import 'package:smarter_jxufe/features/leave/presentation/leave_date_range_dialog.dart';
+import 'package:smarter_jxufe/features/leave/presentation/leave_flowchart_screen.dart';
 import 'package:smarter_jxufe/features/leave/presentation/leave_process_lineage.dart';
 
 class _QueueAdapter implements HttpClientAdapter {
@@ -489,7 +490,9 @@ void main() {
       ];
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(body: LeaveProcessLineage(approvals: approvals)),
+          home: Scaffold(body: LeaveProcessLineage(
+            timeline: LeaveApprovalTimeline.loaded(approvals),
+          )),
         ),
       );
 
@@ -500,28 +503,34 @@ void main() {
       expect(find.text('交班主任审核'), findsOneWidget);
     });
 
-    test('详情页只保留合并时间线，时间线显示操作并生成下一步', () {
-      final detail = File(
-        'lib/features/leave/presentation/leave_detail_screen.dart',
-      ).readAsStringSync();
-      final lineage = File(
-        'lib/features/leave/presentation/leave_process_lineage.dart',
-      ).readAsStringSync();
-      expect(
-        detail,
-        contains('LeaveProcessLineage(approvals: bundle.approvals)'),
+    testWidgets('审批时间线区分流程结束、空记录和审批读取失败', (tester) async {
+      Future<void> render(LeaveApprovalTimeline timeline) => tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: LeaveProcessLineage(timeline: timeline))),
       );
-      expect(detail, isNot(contains('_buildApprovalCard')));
-      expect(lineage, contains("'操作：\${step.sequenceName}'"));
-      expect(lineage, contains("ended ? '流程已结束' : '下一步'"));
+      await render(LeaveApprovalTimeline.loaded(const [
+        LeaveApprovalStep(
+          actName: '班主任审核', sequenceName: '结束流程', comment: '',
+          assignName: '', assignDept: '', operTime: null,
+        ),
+      ]));
+      expect(find.text('流程已结束'), findsOneWidget);
+      expect(find.text('下一步'), findsNothing);
+
+      await render(LeaveApprovalTimeline.loaded(const []));
+      expect(find.text('暂未返回审批记录'), findsOneWidget);
+      expect(find.text('流程已结束'), findsNothing);
+
+      await render(const LeaveApprovalTimeline.unavailable());
+      expect(find.text('未能读取审批记录'), findsOneWidget);
+      expect(find.text('暂未返回审批记录'), findsNothing);
     });
   });
 
-  test('独立多分支流程图保留原图主要节点、网关和缩放交互', () {
-    final source = File(
-      'lib/features/leave/presentation/leave_flowchart_screen.dart',
-    ).readAsStringSync();
-    for (final node in <String>[
+  testWidgets('独立多分支流程图保留原图主要节点、网关和缩放交互', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: LeaveFlowchartScreen()));
+    expect(tester.takeException(), isNull);
+    for (final label in <String>[
+      '请假流程图',
       '学生申请请假',
       '班主任审核',
       '申请人修改',
@@ -529,14 +538,21 @@ void main() {
       '学院副书记审核',
       '学院党委书记审核',
       '学工部（处）审核',
+      '退回修改',
     ]) {
-      expect(source, contains(node));
+      expect(find.text(label), findsOneWidget);
     }
-    expect(source, contains('InteractiveViewer('));
+    expect(find.text('条件分流'), findsNWidgets(3));
+    final viewer = find.byType(InteractiveViewer);
     expect(
-      RegExp(r'_GatewayNode\(').allMatches(source).length,
-      greaterThanOrEqualTo(3),
+      find.descendant(of: viewer, matching: find.byIcon(Icons.close)),
+      findsNWidgets(3),
     );
+    final interactive = tester.widget<InteractiveViewer>(viewer);
+    expect(interactive.panEnabled, isTrue);
+    expect(interactive.scaleEnabled, isTrue);
+    expect(interactive.minScale, lessThan(1));
+    expect(interactive.maxScale, greaterThan(1));
   });
 
   group('日期范围与草稿', () {

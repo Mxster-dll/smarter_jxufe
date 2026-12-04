@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/features/ims/auth/data/providers/ims_session_provider.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/course_selection_application.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/course_selection_repository.dart';
-import 'package:smarter_jxufe/features/ims/course_selection/data/datasources/course_selection_remote_datasource.dart' show SelectionChannel;
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_extra_row.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_models.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_parsers.dart';
@@ -180,9 +179,10 @@ final allSelectionResultProvider = FutureProvider<SelectionResult>((ref) async {
   final session = await ref.watch(
     selectionSessionProvider(SelectionChannel.plan).future,
   );
-  return await (await AppKernel.instance.courseSelectionApplication(
+  return AppKernel.instance.courseSelectionHistory(
     account: account,
-  )).history(planSession: session) ?? SelectionResult.empty;
+    planSession: session,
+  );
 });
 
 /// 被取消课程。
@@ -252,7 +252,7 @@ class CourseSelectionActions {
       return await application.submitChecked(
         query: query,
         expectedTerm: confirmedSession.xnxqDesc.trim(),
-        expectedRound: confirmedSession.lcid,
+        expectedRoundRef: confirmedSession.roundRef ?? '',
         internalCode: course.internalCode,
         courseCode: course.courseCode,
         courseName: course.name,

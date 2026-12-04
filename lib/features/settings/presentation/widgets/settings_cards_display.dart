@@ -114,21 +114,28 @@ class SettingsEffectCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 先落到局部变量：公开字段无法参与空提升（non-promo public field）。
-    final mine = this.mine;
+    final effects = CampusPreferenceEffects(mine);
+    final address = effects.pinnedAddress;
+    final maps = effects.pinnedMapEntries;
     final lines = <String>[
-      if (mine == null) ...[
-        '电费绑定：进入更换面板时自动预选该校区，仍可手动更改',
+      switch (effects.electricityStatus) {
+        CampusElectricityDefaultStatus.unset =>
+          '电费绑定：所选校区有宿舍电费服务时，可作为默认校区',
+        CampusElectricityDefaultStatus.unsupported =>
+          '电费绑定：${effects.campusLabel}无宿舍电费服务，不作为默认校区',
+        CampusElectricityDefaultStatus.available =>
+          '电费绑定：默认预选「${effects.electricityDefaultCampusLabel}」，仍可手动更改',
+      },
+      if (!effects.configured) ...[
         '学校地址：该校区条目置顶',
         '校区地图：该校区相关地图置顶',
       ] else ...[
-        mine.supportsElectricity
-            ? '电费绑定：自动预选「${mine.shortLabel}」，仍可手动更改'
-            : '电费绑定：青山园校区无宿舍电费服务，绑定需手动选校区',
-        '学校地址：「${mine.label}」已置顶',
-        mine.mapEntryNames.isEmpty
+        address == null
+            ? '学校地址：无对应地址条目'
+            : '学校地址：「$address」已置顶',
+        maps.isEmpty
             ? '校区地图：无对应地图条目'
-            : '校区地图：「${mine.mapEntryNames.join('、')}」已置顶',
+            : '校区地图：「${maps.join('、')}」已置顶',
       ],
     ];
 
@@ -142,7 +149,7 @@ class SettingsEffectCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              mine == null ? '设置后将在三处生效：' : '当前已生效：',
+              effects.configured ? '当前已生效：' : '设置后将在三处生效：',
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w500,
@@ -1277,7 +1284,10 @@ class SettingsHomeLayoutCard extends ConsumerWidget {
     ColorScheme scheme,
     HomeLayoutStore store,
   ) {
-    final enabled = store.sidebarCardGlass || store.contentCardGlass;
+    final enabled = canAdjustHomeCardGlassBlur(
+      sidebar: store.sidebarCardGlass,
+      content: store.contentCardGlass,
+    );
     final label = TextStyle(
       fontSize: 12.5,
       height: 1.3,
@@ -1400,7 +1410,7 @@ class SettingsHomeLayoutCard extends ConsumerWidget {
             // 集合内"的保险。
             // ⚠ **别只改这里不改 `kCardGapStops`**：上一版的 bug 就是"滑杆每格 1、
             // 档位表却很稀"，拖到 5 被吸附回 4/6，看起来像步长 2。
-            divisions: (kCardGapMax - kCardGapMin).round(),
+            divisions: kCardGapStops.length - 1,
             label: _num(store.cardGap),
             onChanged: enabled
                 ? (next) => unawaited(store.saveCardGap(snapCardGap(next)))
@@ -1455,7 +1465,7 @@ class SettingsHomeLayoutCard extends ConsumerWidget {
             // 每 1 像素一档：`divisions` 是**段数**（28 段 → 29 个刻度 0..28），
             // 与 `kCardRadiusStops`（0..28 每个整数，29 格）同口径 ——
             // 与间距那条同一教训（十四轮），别让两处口径不一致。
-            divisions: (kCardRadiusMax - kCardRadiusMin).round(),
+            divisions: kCardRadiusStops.length - 1,
             label: _num(store.cardRadius),
             onChanged: enabled
                 ? (next) => unawaited(store.saveCardRadius(snapCardRadius(next)))

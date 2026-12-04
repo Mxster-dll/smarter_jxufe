@@ -1,7 +1,6 @@
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
-import 'package:smarter_jxufe/features/school_calendar/data/wxcal_repository.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/school_term.dart';
 import 'package:smarter_jxufe/features/tice/data/models/tice_models.dart';
 import 'package:smarter_jxufe/features/tice/data/tice_estimate_storage.dart';
@@ -12,6 +11,7 @@ import 'package:smarter_jxufe/features/tice/data/tice_overall_application_servic
 import 'package:smarter_jxufe/features/tice/domain/tice_overall.dart';
 import 'package:smarter_jxufe/features/tice/domain/tice_standard.dart';
 import 'package:smarter_jxufe/features/tice/domain/tice_student_profile.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 class TiceCommand extends CliCommand {
   @override
@@ -26,6 +26,7 @@ class TiceCommand extends CliCommand {
       'sjxufe tice standard --sex male|female [--kind KIND] [--cached]\n'
       'sjxufe tice original [--section intro|weights|scoring|appendix] [--cached] [--assets-dir PATH]\n'
       'sjxufe tice estimate list [--year YYYY] [--account ID] [--cached]\n'
+      'sjxufe tice estimate preview [--year YYYY] --kind KIND (--raw NUMBER_OR_TIME | --score NUMBER) [--account ID] [--cached]\n'
       'sjxufe tice estimate put --year YYYY --kind KIND --raw NUMBER_OR_TIME\n'
       'sjxufe tice estimate put --year YYYY --kind KIND --score NUMBER\n'
       'sjxufe tice estimate remove --year YYYY --kind KIND\n'
@@ -42,7 +43,7 @@ class TiceCommand extends CliCommand {
     }
     return rest.length == 2 &&
             rest[0] == 'estimate' &&
-            rest[1] == 'list'
+            const {'list', 'preview'}.contains(rest[1])
         ? CliCachedMode.readOnly
         : CliCachedMode.unavailable;
   }
@@ -66,7 +67,10 @@ class TiceCommand extends CliCommand {
         (opts.has('account') && (opts.opt('account')?.trim().isEmpty ?? true))) {
       throw CliUsageException(usage);
     }
-    final currentYear = currentSchoolTerm(ctx.now, terms: wxcalOfflineToDomain()).xn;
+    final currentYear = currentSchoolTerm(
+      ctx.now,
+      terms: AppKernel.offlineSemesterTerms(),
+    ).xn;
     if (estimateMode) return _runEstimate(ctx, currentYear);
     final year = opts.has('year') ? opts.intOpt('year') : currentYear;
 
@@ -209,7 +213,7 @@ class TiceCommand extends CliCommand {
       'year', 'account', 'data-dir', 'assets-dir', 'json', 'human', 'verbose',
       'cached', 'no-refresh', 'kind', 'raw', 'score',
     };
-    if (!const {'list', 'put', 'remove', 'remove-year'}.contains(action) ||
+    if (!const {'list', 'preview', 'put', 'remove', 'remove-year'}.contains(action) ||
         opts.flags.keys.any((key) => !common.contains(key))) {
       throw CliUsageException(usage);
     }
@@ -283,6 +287,9 @@ class TiceCommand extends CliCommand {
     }
     final hasRaw = opts.has('raw');
     final hasScore = opts.has('score');
+    if (action == 'preview' && hasRaw == hasScore) {
+      throw CliUsageException('preview 需要在 --raw 与 --score 中恰好选一项。');
+    }
     if (!hasRaw && !hasScore) {
       throw CliUsageException('put 至少需要 --raw 或 --score。');
     }
@@ -298,6 +305,14 @@ class TiceCommand extends CliCommand {
       raw: raw,
       score: score,
     );
+    if (action == 'preview') {
+      return CliCommandResult({
+        'previewOnly': true,
+        'year': year,
+        ..._estimateJson(kind, estimate),
+      }, meta: const {'source': 'local'});
+    }
+    ctx.ensureActive();
     await ctx.kernel.putTiceEstimate(
       account,
       year: year,
@@ -486,27 +501,24 @@ TiceEstimate _completeEstimate(
   required double? raw,
   required double? score,
 }) {
-  if (raw != null && score != null) {
-    return TiceEstimate(raw: raw, score: score);
+  final boundedScore = score == null ? null : clampTiceEstimateScore(score);
+  if (raw != null && boundedScore != null) {
+    return TiceEstimate(raw: raw, score: boundedScore);
   }
   final sex = profile.sex;
   if (sex == null) {
     throw CliException(CliErrorCode.unavailable, '学籍缓存缺少性别，无法按标准表换算估分。');
   }
   if (raw != null) {
-    final computed = kind == TiceItemKind.bmi
-        ? ticeBmiScore(sex, raw)
-        : ticeItemStandardOf(kind, sex, level)?.scoreForValue(raw);
+    final computed = ticeEstimateScoreForRaw(kind, sex, level, raw);
     if (computed == null) {
       throw CliException(CliErrorCode.unavailable, '找不到该项目对应的体测标准表。');
     }
     return TiceEstimate(raw: raw, score: computed);
   }
-  final rawValue = kind == TiceItemKind.bmi
-      ? ticeBmiValueForScore(sex, score!)
-      : ticeItemStandardOf(kind, sex, level)?.rawForScore(score!);
+  final rawValue = ticeEstimateRawForScore(kind, sex, level, boundedScore!);
   if (rawValue == null) {
     throw CliException(CliErrorCode.unavailable, '找不到该项目对应的体测标准表。');
   }
-  return TiceEstimate(raw: rawValue, score: score);
+  return TiceEstimate(raw: rawValue, score: boundedScore);
 }

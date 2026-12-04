@@ -4,6 +4,7 @@ import '../../ims/schedule/data/schedule_application.dart';
 import '../../ims/schedule/domain/schedule_entry.dart';
 import '../../school_calendar/data/wxcal_repository.dart';
 import '../../school_calendar/domain/school_term.dart';
+import '../domain/ge_change_confirmation.dart';
 import '../domain/ge_format.dart';
 import '../domain/ge_models.dart';
 import 'ge_store.dart';
@@ -43,6 +44,20 @@ class GeScheduleImportPreview {
     required this.skipped,
     required this.fromCache,
   }) : candidates = List.unmodifiable(candidates);
+
+  GeChangeConfirmation? get confirmation {
+    if (candidates.isEmpty) return null;
+    final termLabel = '${term.xn}-${term.xn + 1} 学年 · 第${term.xq + 1}学期';
+    const daily = GeCourse.defaultDailyPercent;
+    return GeChangeConfirmation(
+      title: '从课表导入',
+      summary: '将添加 $termLabel 课表中的 ${candidates.length} 门课程'
+          '${skipped > 0 ? '（已跳过 $skipped 门已存在）' : ''}：',
+      impact: '导入后默认平时 ${geFmt(daily)}% / 期末 ${geFmt(100 - daily)}%，'
+          '点入课程即可设置分项开始计分。',
+      confirmLabel: '导入 ${candidates.length} 门',
+    );
+  }
 }
 
 /// 从本账号当前学期课表导入。前端可只预览，也可明确提交预览中的课程。

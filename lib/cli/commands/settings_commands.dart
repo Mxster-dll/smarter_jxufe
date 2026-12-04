@@ -10,23 +10,98 @@ import 'package:smarter_jxufe/core/navigation/bottom_nav_catalog.dart';
 import 'package:smarter_jxufe/design/glass_values.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_state.dart';
+import 'package:smarter_jxufe/features/alerts/domain/alert_prefs.dart'
+    show alertTestNotificationBody, alertTestNotificationTitle;
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_push.dart';
 import 'package:smarter_jxufe/features/home/data/homework_deadline_prefs_storage.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_gap.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_radius.dart';
 import 'package:smarter_jxufe/features/home/domain/home_grid_layout.dart';
+import 'package:smarter_jxufe/features/home_widget/domain/home_widget_snapshot.dart';
 import 'package:smarter_jxufe/features/ims/auth/domain/ims_token_refresh.dart';
 import 'package:smarter_jxufe/features/ims/public_query/data/public_query_prefs_storage.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_reminder_lead.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_start_reminder.dart'
-    show ClassReminderPlanStatus, classReminderHorizonDays;
-import 'package:smarter_jxufe/features/platform_guid/data/platform_guid_store.dart';
+    show ClassReminderPlanStatus, ClassReminderTestPlan, classReminderHorizonDays,
+        classTestReminderDelay, classTestReminderLifetime;
+import 'package:smarter_jxufe/features/platform_guid/domain/platform_guid_guide.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/calendar_prefs_storage.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_mark.dart';
 import 'package:smarter_jxufe/features/settings/domain/background_prefs.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart' show KernelAuthError;
 
 class SettingsCommand extends CliCommand {
+  Future<CliCommandResult> _homeWidgets(CliRunContext ctx) async {
+    final args = ctx.options.rest;
+    if (args.length > 2 || ctx.options.has('force') || ctx.options.has('stdin')) {
+      throw CliUsageException(usage);
+    }
+    final action = args.length == 1 ? 'catalog' : args[1];
+    if (action == 'catalog') {
+      if (ctx.options.has('account')) throw CliUsageException(usage);
+      return CliCommandResult({
+        'metrics': [
+          for (final metric in HomeWidgetMetric.values)
+            {'id': metric.key, 'label': metric.defaultLabel, 'sizes': homeWidgetSizes},
+        ],
+        'pinnedCounts': null,
+        'pinnedCountsStatus': 'platform_only',
+      }, meta: const {'source': 'built-in'}, human: [
+        for (final metric in HomeWidgetMetric.values)
+          '${metric.defaultLabel}：${homeWidgetSizes.join('、')}',
+        '已放置数量由 Android 启动器提供。',
+      ].join('\n'));
+    }
+    final metric = HomeWidgetMetric.fromKey(action);
+    if (metric == null) throw CliUsageException(usage);
+    final size = ctx.options.opt('size');
+    if (ctx.options.has('size') &&
+        (size == null ||
+            metric != HomeWidgetMetric.dashboard ||
+            !homeWidgetDashboardCellLimits.containsKey(size))) {
+      throw CliUsageException(usage);
+    }
+    final account = await ctx.ensureAccount();
+    if (await ctx.kernel.savedAccount(account) == null) {
+      throw CliException(CliErrorCode.notLoggedIn, '没有该账号的本地登录记录。');
+    }
+    final snapshot = await ctx.kernel.homeWidgetPreview(
+      metric: metric,
+      account: account,
+      now: ctx.now,
+      cachedOnly: ctx.offline,
+      onReadFailure: (label, error) =>
+          ctx.log('小组件「$label」读取失败（${error.runtimeType}）'),
+    );
+    final data = snapshot.toJson()..remove('accent');
+    final isDashboard = metric == HomeWidgetMetric.dashboard;
+    final projection = size == null
+        ? null
+        : HomeWidgetDashboardProjection.forSize(snapshot, size);
+    if (projection != null) data['display'] = projection.toJson();
+    final String human;
+    if (snapshot.state != HomeWidgetState.ok) {
+      human = isDashboard ? '没有可用的小组件数据。' : snapshot.message;
+    } else if (isDashboard) {
+      final cells = projection?.visibleCells ?? snapshot.cells;
+      human = [
+        for (final cell in cells) '${cell.label}：${cell.value}',
+        if (projection != null && projection.hiddenCellCount > 0)
+          '另有 ${projection.hiddenCellCount} 项未显示',
+      ].join('\n');
+    } else {
+      human = [
+        '${snapshot.label}：${snapshot.value} ${snapshot.unit}'.trimRight(),
+        if (snapshot.sub1.isNotEmpty) snapshot.sub1,
+      ].join('\n');
+    }
+    return CliCommandResult(
+      data,
+      meta: {'source': ctx.offline ? 'cache-and-bundled' : 'mixed', 'preview': true},
+      human: human,
+    );
+  }
+
   @override
   CliAiToolDescriptor? get aiToolDescriptor => const CliAiToolDescriptor(
     spec: AiToolSpec(
@@ -48,21 +123,38 @@ class SettingsCommand extends CliCommand {
   @override
   String get usage =>
       'sjxufe settings [show|background|set KEY VALUE]\n'
+      'sjxufe settings home-widgets [catalog]\n'
+      'sjxufe settings home-widgets (dashboard|electricity|grades) [--size TAG] [--account ID] [--cached]\n'
       'sjxufe settings home-grid [show [--cols N]|apply --stdin|reset --force]\n'
-      'sjxufe settings guid [status|set --stdin|clear --force]\n'
+      'sjxufe settings guid [guide|status|set --stdin|clear --force]\n'
       'sjxufe settings alerts-status [--account ID] [--cached]\n'
       'sjxufe settings alerts-check [--account ID]\n'
+      'sjxufe settings alerts-test-preview\n'
+      'sjxufe settings notice-push-test-preview [--cached]\n'
+      'sjxufe settings calendar-display [--account ID] [--cached]\n'
+      'sjxufe settings schedule-display [--account ID] [--cached]\n'
+      'sjxufe settings default-building [--campus CODE] [--account ID]\n'
+      'sjxufe settings default-building set CAMPUS_CODE BUILDING_CODE [--account ID]\n'
+      'sjxufe settings default-building clear\n'
       'sjxufe settings class-reminder-plan [--account ID] [--cached]\n'
+      'sjxufe settings class-reminder-test-preview [--cached]\n'
       'sjxufe settings notice-push-status [--account ID] [--cached]\n'
       'sjxufe settings ims-session [status|refresh] [--account ID]\n'
       '  alerts-status / notice-push-status 只读本机桌面账本，不执行检查或发送通知\n'
       '  alerts-check 在线预览已开启的预警；全关闭时跳过，不发送通知或更新预警账本\n'
+      '  alerts-test-preview 离线查看 GUI 测试通知内容，不发送通知\n'
+      '  notice-push-test-preview 离线查看 Android / Windows 学习通测试通知内容，不发送通知\n'
+      '  calendar-display 离线查看校历偏好及基于已缓存学籍的实际分节过滤\n'
+      '  schedule-display 离线查看课表显示偏好及本学期周末课程门数\n'
+      '  default-building 使用实时教务目录；离线用 settings show 查看已存设置，clear 只修改本地偏好\n'
       '  class-reminder-plan 离线预览课前提醒，不读取或修改系统排期\n'
       '  ims-session 默认只读本地状态；refresh 先探活，非健康才换票\n'
       '  background 显式查看本地图片路径；show 不输出路径\n'
+      '  「我的校区」：campus hint 在线查看数据中心提示；campus sync 只补齐空设置\n'
       '  home-grid show 返回已保存的布局和服务目录；--cols 1..$kHomeGridMaxColumns 另返回按该列数排出的布局\n'
       '  home-grid apply 从 stdin 读一行 v1 布局 JSON（cols 与 tiles）；reset 删除自定义布局\n'
-      '  guid status 仅返回配置状态和前 8 位掩码；set 从 stdin 读取 {"guid":"..."}，clear 需 --force\n'
+      '  guid guide 离线查看配置说明和清除影响；status 仅返回配置状态和前 8 位掩码\n'
+      '  guid set 从 stdin 读取 {"guid":"..."}，clear 需 --force\n'
       '  keys: theme_mode, theme_accent, home_layout, my_campus, public_query_default_building, ai_floating_ball, ai_max_tool_rounds\n'
       '        window_buttons_style, window_swap_sides, window_close_to_tray\n'
       '        campus_map_style\n'
@@ -79,7 +171,7 @@ class SettingsCommand extends CliCommand {
       '        alerts_grade_enabled, alerts_grade_score_enabled, alerts_rank_enabled, alerts_tice_enabled, alerts_volunteer_enabled\n'
       '        chaoxing_notice_push_enabled, chaoxing_notice_push_interval_minutes\n'
       '        library_edu_answer_mode\n'
-      '  values: theme_accent campusRed|blue|purple|stoneBlue|graphite; booleans true|false; campus jiaoqiao|mailu|fenglin|shenzhen|none; electricity mode a|b|c|d; push interval 15|30|60\n'
+      '  values: theme_accent campusRed|blue|purple|stoneBlue|graphite; booleans true|false; campus jiaoqiao|mailu|fenglin|shenzhen|none; electricity mode a|b|c|d; push interval ${chaoxingNoticePushIntervals.join('|')}\n'
       '          window_buttons_style windows|mac; desktop applies stored window/tray preferences on startup\n'
       '          campus_map_style light|dark|follow-theme\n'
       '          library_edu_answer_mode normal|backdoor\n'
@@ -89,7 +181,8 @@ class SettingsCommand extends CliCommand {
       '          net-fee manual date YYYY-MM-DD|none; thresholds electricity 0.1..100000 degrees / 0.5..60 days; net-fee days 1..60\n'
       '          homework deadline threshold $kHomeworkDeadlineMinDays..$kHomeworkDeadlineMaxDays; formats days|hours|daysAndHours\n'
       '          class reminder lead minutes ${classReminderLeadOptions.join('|')}\n'
-      '          bottom navigation IDs: ${kBottomNavDestinations.map((d) => d.id).join('|')}\n'
+      '          bottom navigation GUI center choices: ${bottomNavCenterOptions.map((d) => d.id).join('|')}\n'
+      '          side choices / compatible stored IDs: ${kBottomNavDestinations.map((d) => d.id).join('|')}\n'
       '          bottom_nav_items: ordered comma-separated IDs (up to $kBottomNavMaxItems), or none; each side: one ID or none\n'
       '          calendar badge style ${CalendarBadgeStyle.values.map((style) => style.name).join('|')}\n'
       '          public-query default building: {"campusCode":"CODE","buildingCode":"CODE"} (optional campusName/buildingName), or none\n'
@@ -103,28 +196,29 @@ class SettingsCommand extends CliCommand {
   CliCachedMode get cachedMode => CliCachedMode.readOnly;
 
   @override
-  CliCachedMode cachedModeFor(CliOptions options) =>
-      (options.rest.length == 2 &&
-              options.rest[0] == 'guid' &&
-              options.rest[1] == 'set' ||
-          options.rest.length == 2 &&
-              options.rest[0] == 'guid' &&
-              options.rest[1] == 'clear' ||
-          options.rest.length == 2 &&
-              options.rest.first == 'home-grid' &&
-              const {'apply', 'reset'}.contains(options.rest.last) ||
-          options.rest.length == 2 &&
-          options.rest.first == 'ims-session' &&
-          options.rest.last == 'refresh')
-      ? CliCachedMode.writes
-      : cachedMode;
+  CliCachedMode cachedModeFor(CliOptions options) {
+    final rest = options.rest;
+    if (rest.isNotEmpty && rest.first == 'default-building') {
+      if (rest.length == 1) return CliCachedMode.unavailable;
+      if (rest[1] == 'set' || rest[1] == 'clear') return CliCachedMode.writes;
+    }
+    if (rest.length == 2) {
+      switch ((rest.first, rest.last)) {
+        case ('guid', 'set' || 'clear'):
+        case ('home-grid', 'apply' || 'reset'):
+        case ('ims-session', 'refresh'):
+          return CliCachedMode.writes;
+      }
+    }
+    return cachedMode;
+  }
 
   @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
     const acceptedFlags = {
       'account', 'data-dir', 'assets-dir', 'timeout', 'json', 'human',
       'verbose', 'cached', 'no-refresh',
-      'stdin', 'force', 'cols',
+      'stdin', 'force', 'cols', 'campus', 'size',
     };
     if (ctx.options.flags.keys.any((key) => !acceptedFlags.contains(key))) {
       throw CliUsageException(usage);
@@ -132,14 +226,23 @@ class SettingsCommand extends CliCommand {
 
     final rest = ctx.options.rest;
     final action = rest.isEmpty ? 'show' : rest.first;
-    if (ctx.options.has('cols') && action != 'home-grid') {
+    if ((ctx.options.has('cols') && action != 'home-grid') ||
+        (ctx.options.has('campus') && action != 'default-building') ||
+        (ctx.options.has('size') && action != 'home-widgets')) {
       throw CliUsageException(usage);
     }
     if (action == 'ims-session') return _imsSession(ctx);
     if (action == 'alerts-status') return _alertsStatus(ctx);
     if (action == 'alerts-check') return _alertsCheck(ctx);
+    if (action == 'alerts-test-preview') return _alertsTestPreview(ctx);
+    if (action == 'notice-push-test-preview') return _noticePushTestPreview(ctx);
+    if (action == 'calendar-display') return _calendarDisplay(ctx);
+    if (action == 'schedule-display') return _scheduleDisplay(ctx);
+    if (action == 'default-building') return _defaultBuilding(ctx);
     if (action == 'class-reminder-plan') return _classReminderPlan(ctx);
+    if (action == 'class-reminder-test-preview') return _classReminderTestPreview(ctx);
     if (action == 'notice-push-status') return _noticePushStatus(ctx);
+    if (action == 'home-widgets') return _homeWidgets(ctx);
     if (action == 'guid') return _guid(ctx, rest.skip(1).toList());
     if (ctx.options.has('account')) throw CliUsageException(usage);
     if (action == 'home-grid') return _homeGrid(ctx);
@@ -212,6 +315,172 @@ class SettingsCommand extends CliCommand {
           'AI 悬浮球 ${((settings['ai'] as Map)['floatingBall'] as bool) ? '开启' : '关闭'}；'
           '通知预警 ${settings['alertsAnyEnabled'] == true ? '开启' : '关闭'}；'
           '学习通推送 ${((settings['chaoxingNoticePush'] as Map)['enabled'] == true) ? '开启' : '关闭'}',
+    );
+  }
+
+  Future<CliCommandResult> _defaultBuilding(CliRunContext ctx) async {
+    final options = ctx.options;
+    final rest = options.rest;
+    final campusCode = options.opt('campus')?.trim();
+    final accountOption = options.opt('account')?.trim();
+    if (options.has('stdin') || options.has('force') ||
+        (options.has('campus') && (campusCode?.isEmpty ?? true)) ||
+        (options.has('account') && (accountOption?.isEmpty ?? true))) {
+      throw CliUsageException(usage);
+    }
+    if (rest.length > 1) {
+      if (options.has('campus')) throw CliUsageException(usage);
+      if (rest.length == 2 && rest[1] == 'clear' && !options.has('account')) {
+        await ctx.kernel.saveDefaultPublicQueryBuilding(
+          null, beforeWrite: ctx.ensureActive,
+        );
+        return CliCommandResult(
+          const {'saved': null},
+          meta: const {'source': 'local-settings'},
+          human: '已清除默认教学楼',
+        );
+      }
+      if (rest.length != 4 || rest[1] != 'set' ||
+          rest[2].trim().isEmpty || rest[3].trim().isEmpty) {
+        throw CliUsageException(usage);
+      }
+      final building = await ctx.kernel.setDefaultPublicQueryBuilding(
+        account: await ctx.ensureAccount(),
+        campusCode: rest[2].trim(),
+        buildingCode: rest[3].trim(),
+        beforeWrite: ctx.ensureActive,
+      );
+      return CliCommandResult(
+        {'saved': building.toJson()},
+        meta: const {'source': 'local-settings'},
+        human: '已保存默认教学楼：${building.label}',
+      );
+    }
+
+    final picker = await ctx.kernel.defaultPublicQueryBuildingPicker(
+      account: await ctx.ensureAccount(),
+      campusCode: campusCode,
+    );
+    final campus = picker.campus;
+    final saved = picker.saved;
+    final buildingCode = campus == null
+        ? null
+        : saved?.codeInCampus(campus.code, picker.buildings.map((b) => b.code));
+    return CliCommandResult(
+      {
+        'saved': saved?.toJson(),
+        'campusCode': campus?.code,
+        'buildingCode': buildingCode,
+        'campuses': [
+          for (final c in picker.campuses) {'code': c.code, 'displayName': c.displayName},
+        ],
+        'buildings': [
+          for (final b in picker.buildings) {'code': b.code, 'displayName': b.displayName},
+        ],
+      },
+      meta: const {'source': 'ims-directory'},
+      human: [
+        '已保存：${saved?.label ?? '无'}',
+        if (campus == null) ...[
+          '尚未选中校区，可用 --campus CODE 指定：',
+          for (final c in picker.campuses) '${c.code}  ${c.displayName}',
+        ] else ...[
+          '${campus.displayName}（${campus.code}）：',
+          if (picker.buildings.isEmpty) '没有可选楼房',
+          for (final b in picker.buildings) '${b.code}  ${b.displayName}',
+        ],
+      ].join('\n'),
+    );
+  }
+
+  Future<CliCommandResult> _calendarDisplay(CliRunContext ctx) async {
+    if (ctx.options.rest.length != 1 || ctx.options.has('stdin') ||
+        ctx.options.has('force')) {
+      throw CliUsageException(usage);
+    }
+    final account = await ctx.kernel.resolveAccount(
+      explicit: ctx.options.opt('account'),
+    );
+    final viewer = await ctx.kernel.calendarViewer(account: account);
+    final prefs = await ctx.kernel.calendarDisplayPrefs();
+    final options = prefs.markOptions(viewer);
+    return CliCommandResult(
+      {
+        'preferences': prefs.toJson(),
+        'viewer': {
+          'enrollYear': viewer.enrollYear,
+          'trainLevel': viewer.trainLevel,
+          'label': viewer.label,
+        },
+        'categoryFilter': {
+          'studentGroup': options.activeViewerGroup,
+          'excludesStaffEvents': options.excludesStaffEvents,
+          'label': options.categoryFilterLabel,
+        },
+      },
+      meta: const {'source': 'local'},
+      human: [prefs.badgeStyle.label, viewer.label, options.categoryFilterLabel]
+          .join('；'),
+    );
+  }
+
+  Future<CliCommandResult> _scheduleDisplay(CliRunContext ctx) async {
+    if (ctx.options.rest.length != 1 || ctx.options.has('stdin') ||
+        ctx.options.has('force')) {
+      throw CliUsageException(usage);
+    }
+    final account = await ctx.kernel.resolveAccount(
+      explicit: ctx.options.opt('account'),
+    );
+    final prefs = await ctx.kernel.scheduleDisplayPrefs();
+    final summary = await ctx.kernel.scheduleWeekendSummary(
+      account: account,
+      now: ctx.now,
+    );
+    final counts = summary.counts;
+    final (status, human) = counts != null
+        ? ('ready', '本学期周六 ${counts.saturday} 门课，周日 ${counts.sunday} 门课')
+        : account.isEmpty
+        ? ('no_account', '没有选中的账号')
+        : ('schedule_unavailable', '未取得该账号的本学期课表缓存');
+    return CliCommandResult(
+      {
+        'status': status,
+        'term': {'xn': summary.term.xn, 'xq': summary.term.xq},
+        'preferences': prefs.toJson(),
+        'weekendCourseCounts': counts == null ? null : {
+          'saturday': counts.saturday, 'sunday': counts.sunday,
+        },
+      },
+      meta: const {'source': 'local'},
+      human: human,
+    );
+  }
+
+  CliCommandResult _classReminderTestPreview(CliRunContext ctx) {
+    const allowed = {'data-dir', 'assets-dir', 'timeout', 'json', 'human',
+      'verbose', 'cached', 'no-refresh'};
+    if (ctx.options.rest.length != 1 ||
+        ctx.options.flags.keys.any((flag) => !allowed.contains(flag))) {
+      throw CliUsageException('测试提醒预览不接受账号或发送参数。', hint: usage);
+    }
+    final plan = ClassReminderTestPlan(ctx.now);
+    final delay = classTestReminderDelay.inSeconds;
+    final duration = classTestReminderLifetime.inSeconds;
+    return CliCommandResult({
+      'previewOnly': true,
+      'platform': 'android',
+      'title': plan.title,
+      'body': plan.body,
+      'delaySeconds': delay,
+      'dismissAfterSeconds': duration,
+      'triggerAt': plan.when.toIso8601String(),
+      'dismissAt': plan.dismissAt.toIso8601String(),
+      'ongoing': plan.ongoing,
+      'countdown': plan.countdown,
+      'preferExact': plan.preferExact,
+    }, meta: const {'account': null, 'source': 'built-in'},
+      human: '${plan.title}\n${plan.body}\n预计 $delay 秒后出现，显示 $duration 秒（仅预览，未排期）。',
     );
   }
 
@@ -349,6 +618,34 @@ class SettingsCommand extends CliCommand {
     if (ctx.offline && (action == 'set' || action == 'clear')) {
       throw CliUsageException('平台 GUID 设置不能与 --cached 一起使用。');
     }
+    if (action == 'guide' && args.length == 1 &&
+        !ctx.options.has('stdin') && !ctx.options.has('force')) {
+      const guide = platformGuidGuide;
+      const setCommand = 'sjxufe settings guid set --stdin';
+      const clearCommand = 'sjxufe settings guid clear --force';
+      const manualInput = 'CLI 不自动获取标识。已有标识时，通过标准输入提供'
+          '一行 UTF-8 JSON：{"guid":"..."}；不要把原值放进命令参数。';
+      return CliCommandResult(
+        {
+          'title': guide.title,
+          'description': guide.description,
+          'privacyNotice': guide.privacyNotice,
+          'automaticCaptureAvailableInCli': false,
+          'manualInput': manualInput,
+          'setCommand': setCommand,
+          'clearCommand': clearCommand,
+          'clearConfirmation': {
+            'title': guide.clearConfirmation.title,
+            'message': guide.clearConfirmation.message,
+            'confirmLabel': guide.clearConfirmation.confirmLabel,
+          },
+        },
+        meta: const {'source': 'built-in', 'account': null},
+        human: [guide.title, guide.description, guide.privacyNotice,
+          manualInput, setCommand, guide.clearConfirmation.message,
+          clearCommand].join('\n'),
+      );
+    }
     if (action == 'status' && args.length <= 1 && !stdin && !force) {
       final guid = await ctx.kernel.platformGuid();
       final masked = guid == null
@@ -373,7 +670,7 @@ class SettingsCommand extends CliCommand {
         if (decoded is Map<String, dynamic> &&
             decoded.length == 1 &&
             decoded['guid'] is String) {
-          guid = extractPlatformGuid(decoded['guid'] as String);
+          guid = decoded['guid'] as String;
         }
       } catch (_) {
         // Input may contain the account-level identifier; never echo parse errors.
@@ -458,6 +755,53 @@ class SettingsCommand extends CliCommand {
     );
   }
 
+  CliCommandResult _alertsTestPreview(CliRunContext ctx) {
+    if (ctx.options.has('account') || ctx.options.has('cached') ||
+        ctx.options.has('no-refresh') || ctx.options.has('force') ||
+        ctx.options.rest.length != 1) {
+      throw CliUsageException(usage);
+    }
+    return CliCommandResult(
+      {
+        'title': alertTestNotificationTitle,
+        'body': alertTestNotificationBody,
+        'sent': false,
+      },
+      meta: const {'source': 'shared-alert-test-notification'},
+      human: '$alertTestNotificationTitle\n$alertTestNotificationBody\n（仅预览，未发送）',
+    );
+  }
+
+  CliCommandResult _noticePushTestPreview(CliRunContext ctx) {
+    if (ctx.options.has('account') || ctx.options.has('force') ||
+        ctx.options.has('no-refresh') || ctx.options.rest.length != 1) {
+      throw CliUsageException(usage);
+    }
+    return CliCommandResult(
+      {
+        'sent': false,
+        'notifications': {
+          'android': {
+            'title': chaoxingNoticePushTestTitle,
+            'body': chaoxingNoticePushAndroidTestBody,
+          },
+          'windows': {
+            'title': chaoxingNoticePushTestTitle,
+            'body': chaoxingNoticePushWindowsTestBody,
+          },
+        },
+      },
+      meta: const {'source': 'shared-chaoxing-test-notification'},
+      human: [
+        'Android：$chaoxingNoticePushTestTitle',
+        chaoxingNoticePushAndroidTestBody,
+        'Windows：$chaoxingNoticePushTestTitle',
+        chaoxingNoticePushWindowsTestBody,
+        '（仅预览，未发送）',
+      ].join('\n'),
+    );
+  }
+
   Future<CliCommandResult> _alertsStatus(CliRunContext ctx) async {
     final account = await _desktopStatusAccount(ctx);
     final stored = await ctx.kernel.desktopAlertStateStore().read();
@@ -484,25 +828,23 @@ class SettingsCommand extends CliCommand {
 
   Future<CliCommandResult> _noticePushStatus(CliRunContext ctx) async {
     final account = await _desktopStatusAccount(ctx);
+    final config = await ctx.kernel.chaoxingNoticePushConfig();
     final stored = await ctx.kernel.desktopNoticePushStateStore().read();
     final state = chaoxingNoticePushStateForAccount(stored, account);
+    final status = chaoxingNoticePushStatus(
+      config: config, state: state, now: ctx.now, background: false,
+    );
     final checkedAt = state.lastCheckAt?.toIso8601String();
     final lastResult = _nonEmptyStatus(state.lastResult);
     final challengeUntil = state.challengeUntil;
     final sessionBlockedUntil = state.sessionBlockedUntil;
-    final String human;
-    if (challengeUntil != null && challengeUntil.isAfter(ctx.now)) {
-      human = '学习通安全验证冷却至 ${challengeUntil.toIso8601String()}';
-    } else if (sessionBlockedUntil != null && sessionBlockedUntil.isAfter(ctx.now)) {
-      human = '${lastResult ?? '登录态需要刷新'}；${sessionBlockedUntil.toIso8601String()} 之后重试';
-    } else {
-      human = checkedAt == null
-          ? '没有此账号的本机桌面学习通推送检查记录'
-          : '上次检查：$checkedAt · ${lastResult ?? '检查完成'}';
-    }
     return CliCommandResult(
       {
         'account': account,
+        'enabled': config.enabled,
+        'intervalMinutes': config.safeIntervalMinutes,
+        'status': status.code,
+        'statusText': status.text,
         'lastCheckAt': checkedAt,
         'lastResult': lastResult,
         'lastNewCount': checkedAt == null ? null : state.lastNewCount,
@@ -510,7 +852,7 @@ class SettingsCommand extends CliCommand {
         'sessionBlockedUntil': sessionBlockedUntil?.toIso8601String(),
       },
       meta: {'account': account, 'source': 'desktop-notice-push-ledger'},
-      human: human,
+      human: status.text,
     );
   }
 

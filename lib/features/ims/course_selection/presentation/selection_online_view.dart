@@ -29,12 +29,6 @@ import 'package:smarter_jxufe/design/app_card.dart';
 /// 原页面 `QryData()` 里那句 `alert("需选定年级/专业！")` 的原文。
 const String kSelectionNeedGradeMajorText = '需选定年级/专业！';
 
-/// 原页面里会隐藏「年级/专业」的两个课程范围码（`changeCourseRange()`）。
-const Set<String> kSelectionScopesWithoutGradeMajor = {'zxggrx', 'tspyggrx'};
-
-/// 只有这个范围才显示「院(系)/部」。
-const String kSelectionScopeCrossTerm = 'zxknj';
-
 class SelectionOnlineView extends ConsumerStatefulWidget {
   const SelectionOnlineView({
     super.key,
@@ -70,14 +64,13 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
     super.dispose();
   }
 
-  bool _showsGradeMajor(String scope) =>
-      !kSelectionScopesWithoutGradeMajor.contains(scope);
+  bool _showsGradeMajor(String scope) => selectionScopeUsesGradeMajor(scope);
 
   bool _showsDepartment(String scope) => scope == kSelectionScopeCrossTerm;
 
   /// 点「检索」（原页面 `btnQry` → `initQry=0` → `QryData()`）。
-  void _search(String scope) {
-    if (scope == kSelectionScopeCrossTerm && _njzy.isEmpty) {
+  void _search(String scope, String njzy) {
+    if (selectionSearchNeedsGradeMajor(scope, njzy)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text(kSelectionNeedGradeMajorText)),
       );
@@ -97,15 +90,15 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
         ? sessionScopes
         : ref.watch(selectionScopeOptionsProvider(channel)).valueOrNull ?? const [];
     final scope = _scope ?? (scopes.isNotEmpty ? scopes.first.code : '');
-    final effectiveScope = scope.isEmpty ? 'zxbnj' : scope;
+    final effectiveScope = scope.isEmpty ? kSelectionDefaultScope : scope;
     final gradeMajorOptions = _gradeMajorOptions(channel, effectiveScope);
     final gradeMajorLoading = _gradeMajorLoading(channel, effectiveScope);
-    // 原页面 `njzy` 默认就是**本专业那一项**（下拉里唯一一项，等于已选）——
-    // 教务接口在非跨学期范围只回这一条（实测 `2025|4405`）→ 我们也默认选中它，
-    // 让「提交的 njzy」与「界面显示的年级/专业」一致。
-    final njzy = (_njzy.isEmpty && gradeMajorOptions.isNotEmpty)
-        ? gradeMajorOptions.first.code
-        : _njzy;
+    final njzy = selectionGradeMajorForQuery(
+      scope: effectiveScope,
+      selected: gradeMajorOptions.any((item) => item.code == _njzy) ? _njzy : '',
+      options: gradeMajorOptions,
+    );
+    final needsGradeMajor = selectionSearchNeedsGradeMajor(effectiveScope, njzy);
     final query = OptionalCourseQuery(
       channel: channel,
       scope: effectiveScope,
@@ -114,7 +107,9 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
       department: _department,
       onlyWithVacancy: _onlyWithVacancy,
     );
-    final coursesAsync = ref.watch(optionalCoursesProvider(query));
+    final coursesAsync = needsGradeMajor
+        ? null
+        : ref.watch(optionalCoursesProvider(query));
     final quotaAsync = ref.watch(selectionQuotaProvider(channel));
     // B 标签（「这门课顶哪一项要求」）的依据：与毕业学分页**同一个 provider**
     // （同一份培养方案 + 通识课程库 + 教务要求表 + 成绩缓存）。
@@ -125,7 +120,7 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
     final gap = credit?.gap;
     final targets = credit?.targets;
 
-    final all = coursesAsync.valueOrNull?.courses ?? const <OptionalCourse>[];
+    final all = coursesAsync?.valueOrNull?.courses ?? const <OptionalCourse>[];
     final filters = reconcileOptionalCourseFilters(
       all,
       categoryKey: _categoryKey,
@@ -145,7 +140,9 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
         ref.invalidate(selectionGradeMajorOptionsProvider);
         ref.invalidate(selectionQuotaProvider(channel));
         ref.invalidate(optionalCoursesProvider);
-        await ref.read(optionalCoursesProvider(query).future);
+        if (!needsGradeMajor) {
+          await ref.read(optionalCoursesProvider(query).future);
+        }
       },
       child: ListView(
         padding: const EdgeInsets.fromLTRB(24, 16, 24, 72),
@@ -166,7 +163,7 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
             scheme: scheme,
           ),
           const SizedBox(height: 12),
-          coursesAsync.when(
+          if (coursesAsync != null) coursesAsync.when(
             loading: () => const Padding(
               padding: EdgeInsets.symmetric(vertical: 32),
               child: Center(child: CircularProgressIndicator()),
@@ -241,6 +238,7 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
     final scheme = Theme.of(context).colorScheme;
     final accent = fp(context).cardAccent;
     final creditSummary = quota?.creditSummary;
+    final notice = sessionAsync.hasValue ? session.availabilityNotice : null;
     return AppCard(
       elevation: 0,
       shape: geCardShape(context),
@@ -300,11 +298,11 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
                   style: TextStyle(fontSize: 12, color: scheme.outline),
                 ),
               ),
-            if (!session.ok && session.message.isNotEmpty)
+            if (notice != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
-                  session.message,
+                  notice.message,
                   style: TextStyle(fontSize: 12.5, color: scheme.error),
                 ),
               ),
@@ -554,14 +552,14 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
                         hintText: '课程代码（前缀匹配）或课程名称（模糊匹配）',
                         border: const OutlineInputBorder(),
                       ),
-                      onSubmitted: (_) => _search(scope),
+                      onSubmitted: (_) => _search(scope, njzy),
                     ),
                   ),
                   const SizedBox(width: 8),
                   SizedBox(
                     height: 44,
                     child: FilledButton(
-                      onPressed: () => _search(scope),
+                      onPressed: () => _search(scope, njzy),
                       style: FilledButton.styleFrom(
                         backgroundColor: fp(context).cardAccent,
                         padding: const EdgeInsets.symmetric(horizontal: 18),
@@ -701,8 +699,13 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
     required String tagsUnavailableReason,
   }) {
     final scheme = Theme.of(context).colorScheme;
-    if (filtered.isEmpty) {
-      final filteredOut = result.courses.isNotEmpty;
+    final empty = optionalCourseEmptyState(
+      returned: result.courses,
+      filtered: filtered,
+      windowOpen: session.open,
+      onlyWithVacancy: query.onlyWithVacancy,
+    );
+    if (empty != null) {
       return AppCard(
         elevation: 0,
         shape: geCardShape(context),
@@ -711,12 +714,14 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
           child: Column(
             children: [
               Text(
-                filteredOut
-                    ? '当前「课程类别 / 课程属性」筛选下没有课程'
-                    : (session.open ? '没有检索到记录！' : '不在选课时间，暂无可选课程'),
+                switch (empty.reason) {
+                  OptionalCourseEmptyReason.filteredOut => '当前「课程类别 / 课程属性」筛选下没有课程',
+                  OptionalCourseEmptyReason.noMatches => '没有检索到记录！',
+                  OptionalCourseEmptyReason.windowClosed => '不在选课时间，暂无可选课程',
+                },
                 style: TextStyle(fontSize: 13, color: scheme.outline),
               ),
-              if (filteredOut)
+              if (empty.suggestedAction == OptionalCourseSearchAction.clearCategoryAttribute)
                 TextButton(
                   onPressed: () => setState(() {
                     _categoryKey = '';
@@ -724,7 +729,7 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
                   }),
                   child: const Text('清除类别/属性筛选'),
                 )
-              else if (session.open && _onlyWithVacancy)
+              else if (empty.suggestedAction == OptionalCourseSearchAction.includeFullCourses)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(

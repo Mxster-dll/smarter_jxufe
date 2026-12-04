@@ -41,6 +41,33 @@ List<ChaoxingCourse> chaoxingScanTargets(
     if (chaoxingCourseScannable(c, currentTermCode: currentTermCode)) c,
 ];
 
+/// Scope shown before refreshing sign statistics (not a sign-in action).
+enum ChaoxingSignRefreshScope {
+  currentTerm('current-term', '补全全部签到状态？', '当下学期和学期未知的课程'),
+  allTerms('all-terms', '含往期课程更新？', '全部课程（含往期学期）');
+
+  const ChaoxingSignRefreshScope(this.code, this.title, this.courseScope);
+
+  static ChaoxingSignRefreshScope fromAllCourses(bool allCourses) =>
+      allCourses ? allTerms : currentTerm;
+
+  final String code;
+  final String title;
+  final String courseScope;
+
+  String get message => '会读取$courseScope的签到记录与个人状态，每门课 1 个请求。'
+      '\n\n遇到学习通安全验证会停止，保留已获取和上次结果。';
+  String get cancelLabel => '取消';
+  String get confirmLabel => '开始更新';
+
+  List<ChaoxingCourse> targets(
+    List<ChaoxingCourse> courses, {
+    required String currentTermCode,
+  }) => this == allTerms
+      ? courses
+      : chaoxingScanTargets(courses, currentTermCode: currentTermCode);
+}
+
 /// 本轮**不扫**的课（非当下学期）——界面要如实说明，别让它看起来像「没有作业」。
 List<ChaoxingCourse> chaoxingSkippedCourses(
   List<ChaoxingCourse> courses, {

@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smarter_jxufe/core/web/cdp_get_reload.dart';
 import 'package:smarter_jxufe/features/ehall/data/ehall_browser_navigation.dart';
-import 'package:smarter_jxufe/features/ehall/data/ehall_browser_reload.dart';
 import 'package:smarter_jxufe/features/ehall/data/ehall_browser_session.dart';
+import 'package:smarter_jxufe/features/ehall/data/ehall_page_snapshot.dart';
+import 'package:smarter_jxufe/features/ehall/data/ehall_portal_entries.dart';
 
 void main() {
   group('EhallBrowserSession navigation boundary', () {
@@ -76,6 +79,17 @@ void main() {
       expect(await session.screenshot(), [1, 2, 3]);
     });
 
+    test('reads portal entries without enabling page actions', () async {
+      final driver = _FakeDriver();
+      final session = EhallBrowserSession(driver: driver);
+      final result = await session.portalEntries();
+      expect(result['entries'], hasLength(3));
+      expect(driver.evaluated, isEmpty);
+      expect(driver.clicked, isEmpty);
+      await session.close();
+      expect(session.portalEntries, throwsStateError);
+    });
+
     test('forwards browser-native history navigation without action opt-in', () async {
       final driver = _FakeDriver();
       final session = EhallBrowserSession(driver: driver);
@@ -84,6 +98,130 @@ void main() {
       expect(await session.forward(), isTrue);
       expect(await session.reload(), isTrue);
       expect(driver.historyMoves, ['back', 'forward', 'reload']);
+    });
+  });
+
+  test('portal entry projection reports observations and does not echo raw inputs', () {
+    final result = projectEhallPortalEntries({
+      'matches': [[0, 'portal_link'], [0, 'portal_link'], [1, 'control'], [2, 'other_link']],
+      'truncated': true,
+      'url': 'https://example.invalid/?ticket=synthetic-private-value',
+    });
+    expect(result, {
+      'entries': [
+        {'label': '网上办事大厅', 'observed': true,
+          'matchesByKind': {'portal_link': 2, 'other_link': 0, 'control': 0}},
+        {'label': '个人中心', 'observed': true,
+          'matchesByKind': {'portal_link': 0, 'other_link': 0, 'control': 1}},
+        {'label': '网络教学', 'observed': true,
+          'matchesByKind': {'portal_link': 0, 'other_link': 1, 'control': 0}},
+      ],
+      'truncated': true,
+    });
+    final missing = projectEhallPortalEntries({'matches': [], 'truncated': false});
+    expect((missing['entries'] as List).map((entry) => entry['observed']),
+        [false, false, false]);
+    expect(() => projectEhallPortalEntries({'matches': [[0, 'synthetic-secret']],
+      'truncated': false}), throwsStateError);
+    expect(() => projectEhallPortalEntries({'matches': [[3, 'portal_link']],
+      'truncated': false}), throwsStateError);
+  });
+
+  test('page snapshot projection keeps semantic fields and drops private fields', () {
+    final result = projectEhallPageSnapshot({
+      'title': '办事大厅',
+      'text': '办理事项',
+      'headings': ['服务目录'],
+      'links': [
+        {
+          'label': '学生服务',
+          'sameOrigin': true,
+          'href': 'https://ehall.example.invalid/?ticket=synthetic-secret',
+        },
+      ],
+      'controls': [
+        {
+          'role': 'input',
+          'label': '学号',
+          'disabled': false,
+          'value': 'synthetic-private-value',
+        },
+      ],
+      'truncated': {
+        'text': false,
+        'headings': false,
+        'links': false,
+        'controls': false,
+      },
+      'url': 'https://ehall.example.invalid/?ticket=synthetic-secret',
+    });
+
+    final json = jsonEncode(result);
+    expect(json, contains('学生服务'));
+    expect(json, isNot(contains('ehall.example.invalid')));
+    expect(json, isNot(contains('synthetic-secret')));
+    expect(json, isNot(contains('synthetic-private-value')));
+    expect(result['links'], [
+      {'label': '学生服务', 'sameOrigin': true},
+    ]);
+    expect(result['controls'], [
+      {'role': 'input', 'label': '学号', 'disabled': false},
+    ]);
+  });
+
+  group('portal entry browser read', () {
+    const document = (
+      frameId: 'main', loaderId: 'before', url: 'https://ehall.jxufe.edu.cn/',
+    );
+    const replacement = (
+      frameId: 'main', loaderId: 'after', url: 'https://ehall.jxufe.edu.cn/',
+    );
+
+    test('evaluates the fixed probe only in the isolated main-frame context', () async {
+      final results = await readEhallPortalEntries(
+        currentDocument: () async => document,
+        send: (method, params) async {
+          if (method == 'Page.createIsolatedWorld') {
+            expect(params['frameId'], 'main');
+            expect(params.containsKey('grantUniveralAccess'), isFalse);
+            return {'executionContextId': 12};
+          }
+          expect(method, 'Runtime.evaluate');
+          expect(params, containsPair('contextId', 12));
+          expect(params, containsPair('userGesture', false));
+          expect(params, containsPair('expression', ehallPortalEntriesProbe));
+          return {'result': {'value': {'matches': [[1, 'control']], 'truncated': false}}};
+        },
+      );
+      expect((results['entries'] as List)[1], containsPair('observed', true));
+    });
+
+    for (final when in ['Page.createIsolatedWorld', 'Runtime.evaluate']) {
+      test('discards results if the same URL reloads during $when', () async {
+        var current = document;
+        var evaluated = false;
+        final read = readEhallPortalEntries(
+          currentDocument: () async => current,
+          send: (method, _) async {
+            if (method == when) current = replacement;
+            if (method == 'Page.createIsolatedWorld') return {'executionContextId': 12};
+            evaluated = true;
+            return {'result': {'value': {'matches': [[1, 'control']], 'truncated': false}}};
+          },
+        );
+        await expectLater(read, throwsStateError);
+        expect(evaluated, when == 'Runtime.evaluate');
+      });
+    }
+
+    test('never falls back to the page context when isolation fails', () async {
+      await expectLater(readEhallPortalEntries(
+        currentDocument: () async => document,
+        send: (method, _) async {
+          expect(method, 'Page.createIsolatedWorld');
+          return {};
+        },
+      ), throwsStateError);
     });
   });
 
@@ -176,13 +314,13 @@ void main() {
     });
   });
 
-  group('EhallBrowserReload', () {
-    late EhallBrowserReload reload;
+  group('CdpGetReload', () {
+    late CdpGetReload reload;
     late List<(String, Map<String, Object?>)> calls;
     late Map<String, Object?> frame;
 
     setUp(() {
-      reload = EhallBrowserReload(
+      reload = CdpGetReload(
         isAllowedTarget: EhallBrowserSession.isAllowedTarget,
       );
       calls = [];
@@ -264,6 +402,26 @@ class _FakeDriver implements EhallBrowserDriver {
 
   @override
   Future<Map<String, Object?>> dom() async => {'title': 'test'};
+
+  @override
+  Future<Map<String, Object?>> portalEntries() async =>
+      projectEhallPortalEntries({'matches': [], 'truncated': false});
+
+  @override
+  Future<Map<String, Object?>> snapshot() async =>
+      projectEhallPageSnapshot({
+        'title': 'test',
+        'text': '',
+        'headings': [],
+        'links': [],
+        'controls': [],
+        'truncated': {
+          'text': false,
+          'headings': false,
+          'links': false,
+          'controls': false,
+        },
+      });
 
   @override
   Future<Uint8List> screenshot() async => Uint8List.fromList([1, 2, 3]);

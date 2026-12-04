@@ -236,13 +236,18 @@ class ChaoxingHttpClient {
   /// ⚠ 顺序要紧：挑战页先判 —— 它既不是登录页也不是业务页，落到任何一个
   /// 「空结果」分支都会变成静默丢数据。
   static void ensureUsable(Response<dynamic> response, [String? body]) {
+    ensureNotChallenged(response, body);
+    ensureAlive(response);
+  }
+
+  /// The authentication chain must stop on a challenge before following any hop.
+  static void ensureNotChallenged(Response<dynamic> response, [String? body]) {
     if (isChallengePage(response, body)) {
       throw ChaoxingChallengedException(
         '学习通触发了安全验证（${response.statusCode} · '
         '操作异常，请输入图片中的验证码），本次取数已中止',
       );
     }
-    ensureAlive(response);
   }
 
   /// 会话失效则抛 [ChaoxingSessionExpiredException]。

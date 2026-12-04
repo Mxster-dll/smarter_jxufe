@@ -30,9 +30,12 @@ class RescheduleRepository {
   Future<List<Reschedule>> load({
     required String year,
     required String semester,
+    bool previewOnly = false,
   }) async {
-    final box = await _box();
-    return decode(box.get(storageKey(year: year, semester: semester)));
+    final box = previewOnly
+        ? await openExistingAccountScopedBox(rescheduleBoxName, account)
+        : await _box();
+    return decode(box?.get(storageKey(year: year, semester: semester)));
   }
 
   /// 整表写入（单 key JSON，与课表缓存同风格）。

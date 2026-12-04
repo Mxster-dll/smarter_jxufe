@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/network/dio_providers.dart';
+import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/design/section_title.dart';
 import 'package:smarter_jxufe/features/campus_address/data/my_campus_prefs.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
@@ -9,6 +10,7 @@ import 'package:smarter_jxufe/features/electricity/data/datasources/electricity_
 import 'package:smarter_jxufe/features/electricity/data/electricity_recharge_application.dart';
 import 'package:smarter_jxufe/features/electricity/data/models/electricity_models.dart';
 import 'package:smarter_jxufe/features/electricity/data/providers/electricity_providers.dart';
+import 'package:smarter_jxufe/features/electricity/domain/electricity_building_directory.dart';
 import 'package:smarter_jxufe/features/electricity/domain/electricity_recharge.dart';
 import 'package:smarter_jxufe/features/electricity/presentation/electricity_recharge_sheet.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
@@ -64,11 +66,12 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
   String? _error;
   bool _needBind = false;
 
-  /// 当前绑定房间的充值记录。
-  List<ChargingRecord> _records = [];
-  List<ElectricityPayType> _payTypes = [];
+  /// 电量与充值记录共用同一查询目标；换房后丢弃旧请求的结果。
+  int _queryId = 0;
+  ({String account, int roomId})? _queryTarget;
+  AsyncValue<List<ChargingRecord>>? _records;
+  ElectricityRechargeChannels? _rechargeChannels;
   bool _loadingPayTypes = false;
-  bool _loadingRecords = false;
 
   ElectricityRemoteDataSource get _dataSource =>
       ref.read(electricityRemoteDataSourceProvider);
@@ -117,41 +120,40 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
   }
 
   Future<void> _restoreBinding() async {
+    final queryId = _queryId;
     final ({String account, ElectricityRechargeAccount? recharge}) serviceContext;
     try {
       serviceContext = await _resolveServiceContext();
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || queryId != _queryId) return;
       setState(() => _error = elMessageOf(e));
       return;
     }
     final username = serviceContext.account;
-    if (username.isEmpty || !mounted) return;
+    if (username.isEmpty || !mounted || queryId != _queryId) return;
     try {
       final room = await AppKernel.instance.electricityScreenRoom(
         username,
         fallbackAccount: _originalUsername,
         recharge: serviceContext.recharge,
       );
-      if (room == null || !mounted) return;
+      if (room == null || !mounted || queryId != _queryId) return;
       setState(() {
         _binding = room.remembered;
         _picking = false;
         _balance = null;
         _error = null;
         _needBind = false;
-        _records = [];
       });
       await _autoQuery(
         roomId: room.roomId,
         usernameOverride: username,
       );
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || queryId != _queryId) return;
       setState(() {
         _error = elMessageOf(e);
-        _needBind = e is ElectricityApiException &&
-            elMessageOf(e).contains('未绑定');
+        _needBind = e is ElectricityApiException && e.needsRoomBinding;
       });
     }
   }
@@ -246,57 +248,64 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
       _showError('请输入学号');
       return;
     }
+    final queryId = ++_queryId;
+    final target = (account: username, roomId: roomId);
     setState(() {
       _busy = true;
       _error = null;
       _needBind = false;
       _balance = null;
+      _queryTarget = target;
+      _records = const AsyncLoading();
     });
     try {
       final balance = await _dataSource.fetchBalance(
         username: username,
         roomId: roomId,
       );
-      if (!mounted) return;
+      if (!mounted || queryId != _queryId) return;
       setState(() {
         _balance = balance;
         _busy = false;
       });
-      await _loadRecords(roomId);
+      await _loadRecords(target, queryId);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || queryId != _queryId) return;
       final message = elMessageOf(e);
       setState(() {
         _busy = false;
         _error = message;
-        _needBind = e is ElectricityApiException && message.contains('未绑定');
+        _needBind = e is ElectricityApiException && e.needsRoomBinding;
       });
     }
   }
 
-  /// 拉取当前绑定房间的充值记录（成功后调用；失败静默，不打断查询结果）。
-  Future<void> _loadPayTypes() async {
+  Future<void> _loadRechargeChannels() async {
     if (_loadingPayTypes) return;
     setState(() => _loadingPayTypes = true);
     try {
-      final types = await _rechargeApplication.availablePayTypes();
+      final channels = await _rechargeApplication.rechargeChannels();
       if (!mounted) return;
       setState(() {
-        _payTypes = types;
+        _rechargeChannels = channels;
         _loadingPayTypes = false;
       });
     } catch (_) {
       if (!mounted) return;
-      setState(() => _loadingPayTypes = false);
+      setState(() {
+        _rechargeChannels = null;
+        _loadingPayTypes = false;
+      });
     }
   }
 
   Future<void> _startRecharge() async {
-    if (_binding == null || _balance == null) return;
-    await _loadPayTypes();
+    if (_binding == null || _balance == null || _loadingPayTypes) return;
+    await _loadRechargeChannels();
     if (!mounted) return;
-    if (_payTypes.isEmpty) {
-      _showError('校方当前未返回可用的电费充值方式');
+    final channels = _rechargeChannels;
+    if (channels == null || channels.displayed.isEmpty) {
+      _showError('校方当前未返回电费充值渠道');
       return;
     }
     final ElectricityRechargeAccount recharge;
@@ -316,29 +325,29 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
       return;
     }
     if (!mounted) return;
-    final roomName = rechargeRoom.displayName.isEmpty
-        ? _binding!.display
-        : rechargeRoom.displayName;
+    final roomName = rechargeRoom.paymentTargetLabel;
     final request = await showElectricityRechargeSheet(
       context,
       account: serviceAccount,
       room: roomName,
       minAmount: rechargeRoom.minAmount,
-      payTypes: _payTypes,
+      channels: channels,
     );
     if (request == null || !mounted) return;
-    if (request.payType.key != 'card') {
-      _showError('微信支付需要原生支付 SDK，当前版本暂不能发起');
+    if (!channels.isAvailable(request.payType)) {
+      _showError('校方当前未提供唯一可用的校园卡充值渠道');
       return;
     }
+    final confirmation = ElectricityCampusCardConfirmation(
+      room: roomName, amount: request.amount,
+    );
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         icon: const Icon(Icons.credit_card_outlined),
-        title: const Text('确认校园卡充值？'),
+        title: Text(confirmation.title),
         content: Text(
-          '将从校园卡余额扣除 ${electricityAmountText(request.amount)} 元，\n'
-          '为 $roomName 充值电费。提交后由校方直接处理，请确认金额无误。',
+          confirmation.message,
           style: const TextStyle(fontSize: 13, height: 1.6),
         ),
         actions: [
@@ -349,7 +358,7 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
           FilledButton(
             key: const Key('electricityCardPayConfirm'),
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text('确认扣款 ${electricityAmountText(request.amount)} 元'),
+            child: Text(confirmation.confirmLabel),
           ),
         ],
       ),
@@ -389,7 +398,6 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
         roomId: rechargeRoom.id,
         usernameOverride: serviceAccount,
       );
-      await _loadRecords(rechargeRoom.id, usernameOverride: serviceAccount);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -399,26 +407,22 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
     }
   }
 
-  Future<void> _loadRecords(int roomId, {String? usernameOverride}) async {
-    final username = usernameOverride ?? _username();
-    if (username.isEmpty || _loadingRecords) return;
-    setState(() => _loadingRecords = true);
-    try {
-      final (records, _) = await _dataSource.fetchChargingRecords(
-        username: username,
-        roomId: roomId,
+  Future<void> _loadRecords(
+    ({String account, int roomId}) target,
+    int queryId,
+  ) async {
+    if (!mounted || queryId != _queryId) return;
+    setState(() => _records = const AsyncLoading());
+    final result = await AsyncValue.guard(() async {
+      final history = await AppKernel.instance.readElectricityChargingRecords(
+        account: target.account,
+        roomId: target.roomId,
+        source: _dataSource,
       );
-      if (!mounted) return;
-      setState(() {
-        _records = records;
-        _loadingRecords = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _loadingRecords = false;
-      });
-    }
+      return history.records;
+    });
+    if (!mounted || queryId != _queryId) return;
+    setState(() => _records = result);
   }
 
   /// 「绑定到当前房间并查询」：把当前学号绑定到目标房间后重查。
@@ -435,14 +439,16 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
         username, targetRoomId, source: _dataSource,
       );
       final serviceContext = await _resolveServiceContext();
-      final rechargeRoom = await serviceContext.recharge?.boundRoom();
+      final target = await AppKernel.instance.electricityReadbackRoom(
+        targetRoomId, recharge: serviceContext.recharge,
+      );
       if (!mounted) return;
       setState(() => _busy = false);
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('绑定成功，正在查询电量...')));
       await _autoQuery(
-        roomId: rechargeRoom?.id ?? targetRoomId,
+        roomId: target.roomId,
         usernameOverride: serviceContext.account,
       );
     } catch (e) {
@@ -472,6 +478,10 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
   /// 但仍可点别的校区胶囊手动更改。
   void _startPicking() {
     setState(() {
+      _queryId++;
+      _queryTarget = null;
+      _records = null;
+      _busy = false;
       _picking = true;
       _balance = null;
       _error = null;
@@ -552,9 +562,9 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
       _balance = null;
       _error = null;
       _needBind = false;
-      _records = [];
     });
     await _saveBinding(record);
+    if (!mounted || !identical(_binding, record) || _picking) return;
     await _autoQuery(roomId: roomId);
   }
 
@@ -566,38 +576,22 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
     return null;
   }
 
-  List<MapEntry<String, List<RoomNode>>> _groupedBuildings() {
-    final order = <String>[];
-    final map = <String, List<RoomNode>>{};
-    for (final b in _buildings) {
-      final key = elBuildingGroupKey(b.name);
-      if (!map.containsKey(key)) {
-        map[key] = [];
-        order.add(key);
-      }
-      map[key]!.add(b);
-    }
-    return [
-      for (final key in order) MapEntry(key, elSortBuildingGroup(map[key]!)),
-    ];
-  }
-
   List<Widget> _buildingBlocks() {
     return [
-      for (final group in _groupedBuildings()) ...[
-        elDialogGroupHeader(context, group.key),
+      for (final group in electricityBuildingGroups(_buildings)) ...[
+        elDialogGroupHeader(context, group.label),
         AppSegmentedControl<int>(
           axis: Axis.vertical,
           emptySelectionAllowed: true,
           segments: [
-            for (final building in group.value)
+            for (final building in group.buildings)
               ButtonSegment(
-                value: building.id,
-                label: Text(elBuildingShortName(building.name)),
+                value: building.node.id,
+                label: Text(building.displayName),
               ),
           ],
           selected: {
-            if (group.value.any((building) => building.id == _buildingId))
+            if (group.buildings.any((building) => building.node.id == _buildingId))
               _buildingId!,
           },
           onSelectionChanged: (selection) => Navigator.of(context).pop(
@@ -714,41 +708,34 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
 
   /// 充值记录区块：余额下的小卡列表（金额 + 支付方式/备注 + 时间）。
   Widget _buildRecords(BuildContext context) {
+    final queryId = _queryId;
+    final target = _queryTarget;
+    final result = _records;
+    if (target == null || result == null) return const SizedBox.shrink();
+    return result.when(
+      loading: () => const AppLoadingState(
+        compact: true, message: '正在查询充值记录…',
+      ),
+      error: (error, _) => AppErrorState(
+        compact: true,
+        title: '未能查询充值记录',
+        error: error is ElectricityChargingRecordsException
+            ? error : '充值记录暂时不可用。',
+        onRetry: () {
+          if (_records?.hasError ?? false) _loadRecords(target, queryId);
+        },
+      ),
+      data: (records) => _buildRecordList(context, records),
+    );
+  }
+
+  Widget _buildRecordList(BuildContext context, List<ChargingRecord> records) {
     final scheme = Theme.of(context).colorScheme;
-    if (_loadingRecords && _records.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 16),
-        child: Center(
-          child: SizedBox(
-            width: 20,
-            height: 20,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-        ),
-      );
-    }
-    if (_records.isEmpty) {
-      return Container(
-        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 14),
-        decoration: BoxDecoration(
-          color: scheme.surface,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: scheme.outlineVariant),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              Icons.receipt_long_outlined,
-              size: 16,
-              color: scheme.onSurfaceVariant,
-            ),
-            const SizedBox(width: 8),
-            Text(
-              '暂无充值记录',
-              style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
-            ),
-          ],
-        ),
+    if (records.isEmpty) {
+      return const AppEmptyState(
+        compact: true,
+        icon: Icons.receipt_long_outlined,
+        message: '暂无充值记录',
       );
     }
     return Container(
@@ -759,10 +746,10 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
       ),
       child: Column(
         children: [
-          for (var i = 0; i < _records.length; i++) ...[
+          for (var i = 0; i < records.length; i++) ...[
             if (i > 0)
               Divider(height: 1, thickness: 0.6, color: scheme.outlineVariant),
-            elBuildRecordRow(context, _records[i]),
+            elBuildRecordRow(context, records[i]),
           ],
         ],
       ),

@@ -1,44 +1,157 @@
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
+import 'package:smarter_jxufe/features/read_credit/data/datasources/read_credit_api_remote_datasource.dart';
 import 'package:smarter_jxufe/features/read_credit/domain/read_credit_models.dart';
 import 'package:smarter_jxufe/features/read_credit/domain/read_credit_progress.dart';
+
+class ReadCreditIdentityMismatchException extends AppException {
+  const ReadCreditIdentityMismatchException()
+      : super('无法核实阅读学分明细属于当前账号，未输出身份信息。');
+}
+
+bool readCreditIdentityMatches(ReadCreditDetail detail, String account) {
+  final expected = account.trim();
+  if (expected.isEmpty) return false;
+  final identity = detail.identity;
+  // Prefer the platform reader/account number when both it and the academic
+  // student number are displayed. If a selected identifier is duplicated,
+  // every returned value must match; first-row-only checking can leak a
+  // conflicting second identity column.
+  for (final label in const ['一卡通号', '读者学号', '学号']) {
+    final candidates = identity.where((field) => field.label.trim() == label).toList();
+    if (candidates.isNotEmpty) {
+      return candidates.every((field) => field.value.trim() == expected);
+    }
+  }
+  return false;
+}
 
 /// Stable JSON projection for the GUI-shared real-time progress aggregate.
 Map<String, Object?> readCreditProgressJson(ReadCreditProgressBundle bundle) => {
   'actualMetCount': bundle.actualMetCount,
   'remoteMetCount': bundle.remoteMetCount,
   'completedCount': bundle.completedCount,
+  'creditPartCount': bundle.creditParts.length,
   'creditGranted': bundle.creditGranted,
+  'creditStatusKnown': bundle.creditStatusKnown,
   'creditStatus': bundle.creditText,
-  'parts': [
-    for (final part in bundle.parts)
+  'creditStatusLabel': bundle.creditStatusLabel,
+  'cultureStatusLabel': bundle.partOf(ReadCreditKind.culture)?.remoteOutcomeLabel,
+  'parts': bundle.parts.map(readCreditPartJson).toList(),
+};
+
+Map<String, Object?> readCreditPartJson(ReadCreditPartProgress part) => {
+  'kind': part.kind.name,
+  'label': part.kind.label,
+  'requirement': part.requirementText,
+  'actualMet': part.actualMet,
+  'remoteMet': part.remoteMet,
+  'completed': part.kind == ReadCreditKind.culture
+      ? null
+      : readCreditPartCompleted(part),
+  'remoteStatus': part.remoteStatusText,
+  'actualSource': part.actualSourceNote,
+  'lines': part.lines,
+  'bars': [
+    for (final bar in part.bars)
       {
-        'kind': part.kind.name,
-        'label': part.kind.label,
-        'requirement': part.requirementText,
-        'actualMet': part.actualMet,
-        'remoteMet': part.remoteMet,
-        'remoteStatus': part.remoteStatusText,
-        'actualSource': part.actualSourceNote,
-        'lines': part.lines,
-        'bars': [
-          for (final bar in part.bars)
-            {
-              'label': bar.label,
-              'actual': bar.actual,
-              'remote': bar.remote,
-              'target': bar.target,
-              'unit': bar.unit,
-              'actualNote': bar.actualNote,
-              'remoteNote': bar.remoteNote,
-              'actualReached': bar.actualReached,
-              'remoteReached': bar.remoteReached,
-            },
-        ],
+        'label': bar.label,
+        'actual': bar.actual,
+        'remote': bar.remote,
+        'target': bar.target,
+        'unit': bar.unit,
+        'actualNote': bar.actualNote,
+        'remoteNote': bar.remoteNote,
+        'actualReached': bar.actualReached,
+        'remoteReached': bar.remoteReached,
+        'actualRatio': bar.actualRatio,
+        'actualText': bar.actualText,
+        'effectiveRemoteRatio': bar.effectiveRemoteRatio(remoteMet: part.remoteMet),
+        'effectiveRemoteText': bar.effectiveRemoteText(remoteMet: part.remoteMet),
       },
   ],
 };
+
+Map<String, Object?> readCreditRulesJson() => {
+  'rules': [
+    for (final rule in readCreditRules) {'title': rule.title, 'body': rule.body},
+  ],
+  'notice': readCreditNotice,
+  'updateHint': readCreditUpdateHint,
+};
+
+/// Same record and summary projection for standalone and embedded detail views.
+Map<String, Object?> readCreditDetailJson(
+  ReadCreditDetail value, {
+  required bool showSensitive,
+}) {
+  final summary = value.summary;
+  final identityColumns = <int>{
+    for (var i = 0; i < value.headers.length; i++)
+      if (isReadCreditIdentityHeader(value.headers[i])) i,
+  };
+  return {
+    'kind': value.kind.name,
+    'label': value.kind.label,
+    'summary': {
+      'recordCount': value.rows.length,
+      'booksRead': ?summary.booksRead,
+      'readingSeconds': ?summary.readingSeconds,
+      'videosWatched': ?summary.videosWatched,
+      'learningSeconds': ?summary.learningSeconds,
+      'passedAttempts': ?summary.passedAttempts,
+    },
+    'highlights': summary.highlights,
+    if (value.emptyState case final empty?)
+      'emptyState': {'title': empty.title, 'message': empty.message},
+    'records': [
+      for (final record in value.records)
+        {
+          'title': record.title,
+          'fields': [
+            for (final field in record.fields)
+              {'label': field.label, 'value': field.value},
+          ],
+        },
+    ],
+    'headers': [
+      for (var i = 0; i < value.headers.length; i++)
+        if (!identityColumns.contains(i)) value.headers[i],
+    ],
+    'rows': [
+      for (final row in value.rows)
+        [
+          for (var i = 0; i < row.length && i < value.headers.length; i++)
+            if (!identityColumns.contains(i)) row[i],
+        ],
+    ],
+    if (showSensitive)
+      'identity': [
+        for (final field in value.identity)
+          {'label': field.label, 'value': field.value},
+      ],
+  };
+}
+
+String _readCreditDetailText(ReadCreditDetail detail, {required bool showSensitive}) {
+  final empty = detail.emptyState;
+  return [
+    '${detail.kind.label}明细',
+    if (empty != null) ...[empty.title, empty.message] else ...[
+      detail.recordCountText,
+      ...detail.summary.highlights,
+      if (showSensitive)
+        for (final field in detail.identity) '${field.label}：${field.value}',
+      for (final record in detail.records) ...[
+        '',
+        record.title,
+        for (final field in record.fields) '  ${field.label}：${field.value}',
+      ],
+    ],
+  ].join('\n');
+}
 
 class ReadCreditCommand extends CliCommand {
   @override
@@ -50,7 +163,7 @@ class ReadCreditCommand extends CliCommand {
   @override
   String get usage =>
       'sjxufe read-credit [score|progress] [--account ID]\n'
-      '  sjxufe read-credit detail KIND [--account ID] [--show-sensitive]\n'
+      '  sjxufe read-credit detail KIND [--account ID] [--show-sensitive --force]\n'
       '  sjxufe read-credit rules [--cached]   查看学分说明，无需登录。';
 
   @override
@@ -64,14 +177,7 @@ class ReadCreditCommand extends CliCommand {
   Future<CliCommandResult> run(CliRunContext ctx) async {
     final rest = ctx.options.rest;
     if (_isRules(rest)) {
-      return CliCommandResult({
-        'rules': [
-          for (final rule in readCreditRules)
-            {'title': rule.title, 'body': rule.body},
-        ],
-        'notice': readCreditNotice,
-        'updateHint': readCreditUpdateHint,
-      }, meta: {'source': 'built-in'});
+      return CliCommandResult(readCreditRulesJson(), meta: {'source': 'built-in'});
     }
     final detail = rest.isNotEmpty && rest.first == 'detail';
     final progress = rest.length == 1 && rest.single == 'progress';
@@ -83,7 +189,31 @@ class ReadCreditCommand extends CliCommand {
     if (detail && (kind == null || !kind.hasDetail)) {
       throw CliUsageException('KIND 须为 ordinary、classic、libraryEdu 或 infoLiteracy。');
     }
+    if (ctx.options.boolOf('show-sensitive') && !detail) {
+      throw CliUsageException('--show-sensitive 仅用于 read-credit detail。');
+    }
+    if (ctx.options.has('show-sensitive') != ctx.options.boolOf('show-sensitive') ||
+        ctx.options.has('force') != ctx.options.boolOf('force') ||
+        ctx.options.boolOf('show-sensitive') != ctx.options.boolOf('force') ||
+        (ctx.options.has('force') && !detail)) {
+      throw CliUsageException('阅读学分身份信息须在 detail 中同时指定 --show-sensitive 与 --force。');
+    }
 
+    try {
+      return await _readOnline(ctx, progress: progress, detailKind: kind);
+    } on ReadCreditApiException {
+      throw CliException(CliErrorCode.network, '阅读学分平台读取失败，请稍后重试。');
+    } on ReadCreditIdentityMismatchException catch (error) {
+      throw CliException(CliErrorCode.unavailable, error.message,
+          details: const {'reason': 'identity_mismatch'});
+    }
+  }
+
+  Future<CliCommandResult> _readOnline(
+    CliRunContext ctx, {
+    required bool progress,
+    required ReadCreditKind? detailKind,
+  }) async {
     final accountId = await ctx.ensureAccount();
     final account = await ctx.kernel.savedAccount(accountId);
     if (account == null) {
@@ -101,37 +231,23 @@ class ReadCreditCommand extends CliCommand {
     final repository = await ctx.kernel.readCreditRepository(
       account: account.cardNumber,
     );
-    if (detail) {
-      final value = await repository.fetchDetail(account.cardNumber, kind!);
-      final identityColumns = <int>{
-        for (var i = 0; i < value.headers.length; i++)
-          if (kReadCreditIdentityHeaders.any(value.headers[i].contains)) i,
-      };
-      return CliCommandResult({
-        'kind': kind.name,
-        'label': kind.label,
-        'headers': [
-          for (var i = 0; i < value.headers.length; i++)
-            if (!identityColumns.contains(i)) value.headers[i],
-        ],
-        'rows': [
-          for (final row in value.rows)
-            [
-              for (var i = 0; i < row.length && i < value.headers.length; i++)
-                if (!identityColumns.contains(i)) row[i],
-            ],
-        ],
-        if (ctx.options.boolOf('show-sensitive'))
-          'identity': [
-            for (final field in value.identity)
-              {'label': field.label, 'value': field.value},
-          ],
-      }, meta: {'source': 'network', 'scope': 'single-section'});
+    if (detailKind != null) {
+      final value = await repository.fetchDetail(account.cardNumber, detailKind);
+      final showSensitive = ctx.options.boolOf('show-sensitive');
+      if (showSensitive && !readCreditIdentityMatches(value, account.cardNumber)) {
+        throw const ReadCreditIdentityMismatchException();
+      }
+      return CliCommandResult(
+        readCreditDetailJson(value, showSensitive: showSensitive),
+        meta: {'source': 'network', 'scope': 'single-section'},
+        human: _readCreditDetailText(value, showSensitive: showSensitive),
+      );
     }
 
     final value = await repository.fetchScore(account.cardNumber);
     return CliCommandResult({
       'creditGranted': value.creditGranted,
+      'creditStatusKnown': value.creditText.isNotEmpty,
       'creditStatus': value.creditText,
       'passedCount': value.passedCount,
       'items': [

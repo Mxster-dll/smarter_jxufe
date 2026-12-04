@@ -22,6 +22,37 @@
 /// （源码守卫 + 界面守卫双钉，见 `test/chaoxing_screen_test.dart`）。
 library;
 
+int countChaoxingWorkAnswers(Iterable<String> answers) =>
+    answers.where((answer) => answer.trim().isNotEmpty).length;
+
+/// GUI 确认框和 CLI 预览共用的摘要；不持有答案或表单签名。
+class ChaoxingWorkConfirmation {
+  const ChaoxingWorkConfirmation({
+    required this.draft,
+    required this.workTitle,
+    required this.courseName,
+    required this.questionCount,
+    required this.answeredCount,
+  });
+
+  final bool draft;
+  final String workTitle;
+  final String courseName;
+  final int questionCount;
+  final int answeredCount;
+
+  int get unansweredCount => questionCount - answeredCount;
+  bool get irreversible => !draft;
+  String get title => draft ? '暂存到学习通？' : '确认提交这份作业？';
+  String get workLabel => workTitle.isEmpty ? '（无标题）' : workTitle;
+  String get progressText => '已答 $answeredCount / $questionCount 题 · 未答 $unansweredCount 题';
+  String get consequence => draft
+      ? '答案会保存到学习通，但这一步不会正式提交；之后仍可继续修改。'
+      : '这份作业会正式提交给学习通，提交后不可撤回。请确认答案都填好了再继续。';
+  String get cancelLabel => '取消';
+  String get confirmLabel => draft ? '确认暂存' : '确认提交';
+}
+
 /// 一题的作答（提交时按 `answer<qid>` / `answertype<qid>` 落到请求体）。
 class ChaoxingWorkAnswer {
   const ChaoxingWorkAnswer({
