@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/features/alerts/domain/desktop_alert_check_receipt.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/desktop_chaoxing_check_receipt.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 import 'package:uuid/uuid.dart';
 
@@ -31,6 +32,7 @@ class DesktopThemeHost {
     this._applyCloseToTray,
     this._testPresenters,
     this._checkAlerts,
+    this._checkNoticePush,
   );
 
   static const _closeToTray = 'window_close_to_tray';
@@ -44,12 +46,14 @@ class DesktopThemeHost {
   static const unconfirmedWrite = '无法确认运行中的桌面应用是否已应用该设置。';
   static const unconfirmedAlertTest = '无法确认 Windows 是否接受了测试通知，请勿直接重试。';
   static const alertCheckOperation = 'alerts-check-send';
+  static const noticePushCheckOperation = 'notice-push-check-send';
+  static const unconfirmedNoticePushCheck = '学习通检查可能仍在运行，无法确认投递或写账结果；请先查看桌面应用，不要直接重试。';
   static const unconfirmedAlertCheck = '预警检查可能仍在运行，无法确认投递或写账结果；请先查看桌面应用，不要直接重试。';
   static final _notificationByOperation = {
     for (final kind in DesktopTestNotification.values) kind.operation: kind,
   };
   static const _wait = Duration(seconds: 5);
-  static const _alertCheckWait = Duration(seconds: 65);
+  static const _checkWait = Duration(seconds: 65);
   static final _idPattern = RegExp(r'^[0-9a-f-]{36}$');
   static final _requestPattern = RegExp(r'^([0-9a-f-]{36})[.]request$');
   static final _messagePattern = RegExp(
@@ -63,6 +67,7 @@ class DesktopThemeHost {
   final Future<bool> Function(bool)? _applyCloseToTray;
   final Map<DesktopTestNotification, Future<bool> Function()> _testPresenters;
   final Future<DesktopAlertCheckReceipt?> Function()? _checkAlerts;
+  final Future<DesktopChaoxingCheckReceipt?> Function()? _checkNoticePush;
   StreamSubscription<FileSystemEvent>? _watch;
   Future<void> _queue = Future.value();
   bool _closed = false;
@@ -92,6 +97,7 @@ class DesktopThemeHost {
     Map<DesktopTestNotification, Future<bool> Function()> testPresenters =
         const {},
     Future<DesktopAlertCheckReceipt?> Function()? checkAlerts,
+    Future<DesktopChaoxingCheckReceipt?> Function()? checkNoticePush,
   }) async {
     RandomAccessFile? owner;
     DesktopThemeHost? host;
@@ -126,6 +132,7 @@ class DesktopThemeHost {
         applyCloseToTray,
         Map.unmodifiable(testPresenters),
         checkAlerts,
+        checkNoticePush,
       );
       running._watch = inbox
           .watch(events: FileSystemEvent.create | FileSystemEvent.move)
@@ -205,7 +212,7 @@ class DesktopThemeHost {
       decode: _decodeAlertCheck,
       beforeDispatch: beforeDispatch,
       unconfirmedWrite: unconfirmedAlertCheck,
-      responseWait: _alertCheckWait,
+      responseWait: _checkWait,
     );
     return reply?.receipt;
   }
@@ -234,6 +241,60 @@ class DesktopThemeHost {
           ledgerRecorded: recorded as bool,
         ));
       }
+    }
+    return null;
+  }
+
+  static Future<DesktopChaoxingCheckReceipt?> tryCheckNoticePush({
+    required String dataDir,
+    required void Function() beforeDispatch,
+  }) async {
+    final reply = await _dispatch(
+      dataDir,
+      const {'op': noticePushCheckOperation},
+      decode: _decodeNoticePushCheck,
+      beforeDispatch: beforeDispatch,
+      unconfirmedWrite: unconfirmedNoticePushCheck,
+      responseWait: _checkWait,
+    );
+    return reply?.receipt;
+  }
+
+  static ({DesktopChaoxingCheckReceipt? receipt})? _decodeNoticePushCheck(Object? json) {
+    if (json is! Map) return null;
+    if (json.length == 1 && json['accepted'] == false) return (receipt: null);
+    if (json.length != 5) return null;
+    final candidates = json['candidateCount'];
+    final attempted = json['attemptedCount'];
+    final accepted = json['acceptedCount'];
+    final recorded = json['ledgerRecorded'];
+    if (candidates is! int || attempted is! int || accepted is! int ||
+        recorded is! bool || accepted < 0 || accepted > attempted ||
+        attempted > candidates) {
+      return null;
+    }
+    for (final status in DesktopChaoxingCheckStatus.values) {
+      if (status.name != json['checkStatus']) continue;
+      switch (status) {
+        case DesktopChaoxingCheckStatus.checked:
+          if (!recorded) return null;
+        case DesktopChaoxingCheckStatus.seeded:
+        case DesktopChaoxingCheckStatus.fetchFailed:
+          if (!recorded || candidates != 0) return null;
+        case DesktopChaoxingCheckStatus.accountChanged:
+          break;
+        case DesktopChaoxingCheckStatus.failed:
+          if (recorded) return null;
+        default:
+          if (recorded || candidates != 0) return null;
+      }
+      return (receipt: DesktopChaoxingCheckReceipt(
+        status: status,
+        candidateCount: candidates,
+        attemptedCount: attempted,
+        acceptedCount: accepted,
+        ledgerRecorded: recorded,
+      ));
     }
     return null;
   }
@@ -354,7 +415,11 @@ class DesktopThemeHost {
       if (json['op'] == alertCheckOperation && json.length == 2) {
         // A slow campus read must not block settings or another check's busy
         // receipt. Only the GUI runtime arbitrates concurrent checks.
-        unawaited(_checkAlertsAndReply(id, ttl));
+        unawaited(_checkAndReply(id, ttl, () async => (await _checkAlerts?.call())?.toJson()));
+        return;
+      }
+      if (json['op'] == noticePushCheckOperation && json.length == 2) {
+        unawaited(_checkAndReply(id, ttl, () async => (await _checkNoticePush?.call())?.toJson()));
         return;
       }
       final testKind = _notificationByOperation[json['op']];
@@ -403,17 +468,20 @@ class DesktopThemeHost {
     }
   }
 
-  Future<void> _checkAlertsAndReply(String id, int claimTimeLeftMs) async {
-    final remaining = _alertCheckWait - _wait +
+  Future<void> _checkAndReply(
+    String id,
+    int claimTimeLeftMs,
+    Future<Map<String, Object>?> Function() check,
+  ) async {
+    final remaining = _checkWait - _wait +
         Duration(milliseconds: claimTimeLeftMs);
     final elapsed = Stopwatch()..start();
     try {
-      final check = _checkAlerts;
-      final receipt = check == null ? null : await check().timeout(remaining);
+      final receipt = await check().timeout(remaining);
       if (_closed || elapsed.elapsed >= remaining) return;
       await _publish(
         File(p.join(_inbox.path, '$id.response')),
-        jsonEncode(receipt == null ? {'accepted': false} : receipt.toJson()),
+        jsonEncode(receipt ?? {'accepted': false}),
       );
     } catch (_) {
       // Timeout or failure while responding is not a cancellation or rejection.

@@ -22,9 +22,11 @@ import 'package:smarter_jxufe/core/desktop/tray_bridge.dart';
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_bridge.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_state_store.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_notice_push_providers.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_push.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/desktop_chaoxing_check_receipt.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 一条通知的投递件（两个平台共用同一份领域文案，只是出口不同）。
@@ -158,8 +160,7 @@ class ChaoxingNoticePushDesktopRuntime implements ChaoxingNoticePushRuntime {
 
   @override
   Future<bool> checkNow() async {
-    await tick(force: true);
-    return true;
+    return (await checkAndSend()).ledgerRecorded;
   }
 
   @override
@@ -176,93 +177,137 @@ class ChaoxingNoticePushDesktopRuntime implements ChaoxingNoticePushRuntime {
   /// 跑一趟：取通知（1 请求）→ 比对账本 → 投递 → 写回状态。
   ///
   /// [force] = true 时忽略防抖闸门（用户点「立即检查一次」）。
-  /// 返回本次推出去的条数；任何失败都不抛（推送坏了不该影响 App 其它功能）。
+  /// 此兼容返回值只数候选，不代表平台接受。
   Future<int> tick({bool force = false}) async {
-    if (_busy) return 0; // 上一趟还没跑完（网络慢 / 定时器与手动点重叠）
+    final receipt = await _runCheck(force: force);
+    return receipt.ledgerRecorded ? receipt.candidateCount : 0;
+  }
+
+  /// GUI「立即检查」与 Windows CLI 共用的正式投递入口。
+  Future<DesktopChaoxingCheckReceipt> checkAndSend() =>
+      _runCheck(force: true, requireEnabled: true);
+
+  Future<DesktopChaoxingCheckReceipt> _runCheck({
+    required bool force,
+    bool requireEnabled = false,
+  }) async {
+    if (_busy) {
+      return const DesktopChaoxingCheckReceipt(status: DesktopChaoxingCheckStatus.busy);
+    }
     _busy = true;
+    var candidateCount = 0;
+    var attemptedCount = 0;
+    var acceptedCount = 0;
+    var recorded = false;
+    var accountChanged = false;
+    ProviderSubscription<String>? accountSubscription;
+
+    DesktopChaoxingCheckReceipt result(DesktopChaoxingCheckStatus status) =>
+        DesktopChaoxingCheckReceipt(
+          status: accountChanged ? DesktopChaoxingCheckStatus.accountChanged : status,
+          candidateCount: candidateCount,
+          attemptedCount: attemptedCount,
+          acceptedCount: acceptedCount,
+          ledgerRecorded: recorded,
+        );
+
     try {
       final account = _ref.read(currentAccountProvider);
-      final state = chaoxingNoticePushStateForAccount(await readState(), account);
+      if (account.isEmpty) return result(DesktopChaoxingCheckStatus.noAccount);
+      // 比较首尾账号会漏掉 A → B → A；检查期间一旦换过账号，就不再投递或开新写入。
+      accountSubscription = _ref.listen(currentAccountProvider, (previous, next) {
+        if (previous != next) accountChanged = true;
+      });
+      if (requireEnabled) {
+        final prefs = _ref.read(chaoxingNoticePushPrefsStoreProvider);
+        await prefs.ensureLoaded();
+        if (accountChanged || !prefs.config.enabled) {
+          return result(DesktopChaoxingCheckStatus.disabled);
+        }
+      }
+      final state = chaoxingNoticePushStateForAccount(await _store.read(), account);
+      if (accountChanged) return result(DesktopChaoxingCheckStatus.accountChanged);
       final now = DateTime.now();
       if (!force &&
           !chaoxingNoticePollDue(state: state, now: now, interval: _interval)) {
-        return 0;
-      }
-      if (account.isEmpty) {
-        await _store.write(state);
-        return 0;
+        return result(DesktopChaoxingCheckStatus.notDue);
       }
 
       // 复用 App 内的会话：这一趟只有 **1 个请求**（`fetchNoticesOnly`）。
       final notices = await _ref.read(chaoxingNoticeFetcherProvider)();
+      if (accountChanged) return result(DesktopChaoxingCheckStatus.accountChanged);
       if (notices == null) {
-        await _store.write(
+        recorded = await _store.write(
           state.copyWith(
             lastCheckAt: now,
             lastResult: '本次没取到通知（网络或学习通限额），下一趟再试',
           ),
+          canWrite: () => !accountChanged,
         );
-        return 0;
+        return result(recorded ? DesktopChaoxingCheckStatus.fetchFailed
+            : DesktopChaoxingCheckStatus.failed);
       }
 
       final firstRun = !state.seeded;
       final plan = chaoxingNoticePushPlan(notices: notices, state: state);
+      candidateCount = plan.fresh.length + plan.overflow;
       // ⚠ **投递成功与「抓到几条」是两件事**：`Shell_NotifyIcon` 可能被系统拒
       // （托盘被策略挡住 / 沙箱化的进程给壳进程发消息会被判 ACCESS_DENIED）。
       // 那种情况下不许写「抓到 N 条新通知」——用户会以为通知发出来了。
-      var delivered = 0;
+      Future<void> present(ChaoxingNoticePushText text) async {
+        attemptedCount++;
+        if (await DesktopTrayBridge.notify(
+          title: text.title,
+          body: text.body,
+          // 点气泡 → 学习通主页。
+          route: 'chaoxing',
+        )) {
+          acceptedCount++;
+        }
+      }
       for (final notice in plan.fresh) {
-        final text = chaoxingNoticePushText(notice, now: now);
-        if (await DesktopTrayBridge.notify(
-          title: text.title,
-          body: text.body,
-          // 点气泡 → 学习通主页（通知、作业、签到都在这一页的区块里）。
-          route: 'chaoxing',
-        )) {
-          delivered++;
-        }
+        if (accountChanged) return result(DesktopChaoxingCheckStatus.accountChanged);
+        await present(chaoxingNoticePushText(notice, now: now));
       }
-      if (plan.overflow > 0) {
-        final text = chaoxingNoticePushOverflowText(plan.overflow);
-        if (await DesktopTrayBridge.notify(
-          title: text.title,
-          body: text.body,
-          route: 'chaoxing',
-        )) {
-          delivered++;
-        }
+      if (!accountChanged && plan.overflow > 0) {
+        await present(chaoxingNoticePushOverflowText(plan.overflow));
       }
+      if (accountChanged) return result(DesktopChaoxingCheckStatus.accountChanged);
 
-      final pushed = plan.fresh.length + plan.overflow;
-      final String result;
+      final pushed = candidateCount;
+      final String checkText;
       if (firstRun) {
-        result = '首次检查只记账（不补推历史通知）';
+        checkText = '首次检查只记账（不补推历史通知）';
       } else if (pushed == 0) {
-        result = '本次没有新通知';
-      } else if (delivered == 0) {
-        result = '抓到 $pushed 条新通知，但系统没接受桌面通知（检查托盘与通知设置）';
+        checkText = '本次没有新通知';
+      } else if (acceptedCount == 0) {
+        checkText = '抓到 $pushed 条新通知，但系统没接受桌面通知（检查托盘与通知设置）';
       } else {
-        result = '抓到 $pushed 条新通知';
+        checkText = '抓到 $pushed 条新通知';
       }
-      await _store.write(
+      recorded = await _store.write(
         state.copyWith(
           seenIds: plan.seenIds,
           seeded: plan.seeded,
           lastCheckAt: now,
           lastNewCount: pushed,
-          lastResult: result,
+          lastResult: checkText,
           clearChallenge: true,
           clearSessionBlock: true,
         ),
+        canWrite: () => !accountChanged,
       );
       debugPrint(
         '[chaoxing_push] 桌面检查完成：通知 ${notices.length} 条，新推 $pushed 条',
       );
-      return pushed;
+      if (!recorded) return result(DesktopChaoxingCheckStatus.failed);
+      return result(firstRun ? DesktopChaoxingCheckStatus.seeded
+          : DesktopChaoxingCheckStatus.checked);
     } catch (e) {
-      debugPrint('[chaoxing_push] 桌面检查失败: $e');
-      return 0;
+      debugPrint('[chaoxing_push] 桌面检查失败（${e.runtimeType}）');
+      return result(DesktopChaoxingCheckStatus.failed);
     } finally {
+      accountSubscription?.close();
       _busy = false;
     }
   }

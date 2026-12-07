@@ -10,6 +10,7 @@ import 'package:smarter_jxufe/design/theme_accent.dart';
 import 'package:smarter_jxufe/features/alerts/data/alerts_runtime.dart';
 import 'package:smarter_jxufe/features/alerts/domain/desktop_alert_check_receipt.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_runtime.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/desktop_chaoxing_check_receipt.dart';
 import 'package:smarter_jxufe/features/settings/data/theme_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/window_bar_prefs.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
@@ -90,10 +91,27 @@ void main() {
       final checkStarted = Completer<void>();
       final finishCheck = Completer<DesktopAlertCheckReceipt>();
       final finishLateCheck = Completer<DesktopAlertCheckReceipt>();
+      var noticeChecks = 0;
+      final finishNoticeCheck = Completer<DesktopChaoxingCheckReceipt>();
       final host = await DesktopThemeHost.start(
         kernel,
         localAppData: sandbox.path,
         applyCloseToTray: window.syncCloseToTray,
+        checkNoticePush: () async {
+          switch (++noticeChecks) {
+            case 1:
+              return const DesktopChaoxingCheckReceipt(
+                status: DesktopChaoxingCheckStatus.seeded,
+                ledgerRecorded: true,
+              );
+            case 2:
+              return finishNoticeCheck.future;
+            default:
+              return const DesktopChaoxingCheckReceipt(
+                status: DesktopChaoxingCheckStatus.disabled,
+              );
+          }
+        },
         checkAlerts: () async {
           checkCalls++;
           if (checkCalls == 1) {
@@ -270,6 +288,27 @@ void main() {
           'disabled');
       expect(checkCalls, 6); // The expired client never replayed its action.
 
+      const checkNotice = 'notice-push-check-send';
+      for (final flag in ['--cached', '--record', '--no-refresh', '--force']) {
+        final invalid = await cli([checkNotice, flag], code: 2);
+        expect((invalid['error'] as Map)['code'], 'usage');
+      }
+      final invalidNotice = await cli([checkNotice, '--account', '2202500001'], code: 2);
+      expect((invalidNotice['error'] as Map)['code'], 'usage');
+      expect(noticeChecks, 0);
+      expect((await cli([checkNotice]))['data'], {
+        'checkStatus': 'seeded', 'candidateCount': 0, 'attemptedCount': 0,
+        'acceptedCount': 0, 'ledgerRecorded': true, 'deliveryConfirmed': false,
+      });
+      final unknown = await cli([checkNotice, '--timeout', '2'], code: 7);
+      expect((unknown['error'] as Map)['code'], 'outcome_unknown');
+      expect(noticeChecks, 2);
+      finishNoticeCheck.complete(const DesktopChaoxingCheckReceipt(
+        status: DesktopChaoxingCheckStatus.accountChanged,
+      ));
+      expect(((await cli([checkNotice]))['data'] as Map)['checkStatus'], 'disabled');
+      expect(noticeChecks, 3);
+
       final invalid = await cli(['set', 'theme_mode', 'unknown'], code: 2);
       expect((invalid['error'] as Map)['code'], 'usage');
       expect(store.mode, ThemeMode.dark);
@@ -295,6 +334,8 @@ void main() {
       expect((noHost['error'] as Map)['code'], 'unavailable');
       final noCheckHost = await cli(['alerts-check-send'], code: 6);
       expect((noCheckHost['error'] as Map)['code'], 'unavailable');
+      final noNoticeHost = await cli([checkNotice], code: 6);
+      expect((noNoticeHost['error'] as Map)['code'], 'unavailable');
     },
     skip: !Platform.isWindows,
     timeout: const Timeout(Duration(minutes: 6)),

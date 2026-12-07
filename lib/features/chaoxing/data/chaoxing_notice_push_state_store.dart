@@ -28,12 +28,18 @@ class ChaoxingNoticePushStateStore {
     return const ChaoxingNoticePushState();
   }
 
-  Future<void> write(ChaoxingNoticePushState state) async {
+  Future<bool> write(
+    ChaoxingNoticePushState state, {
+    bool Function()? canWrite,
+  }) async {
     try {
       final box = await _box();
+      if (canWrite != null && !canWrite()) return false;
       await box.put(chaoxingNoticePushStateKey, jsonEncode(state.toJson()));
+      return true;
     } catch (error) {
       appLog('[chaoxing_push] 账本写入失败（${error.runtimeType}）');
+      return false;
     }
   }
 }

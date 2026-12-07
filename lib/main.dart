@@ -32,6 +32,8 @@ import 'package:smarter_jxufe/features/auth/data/auth_exception.dart';
 import 'package:smarter_jxufe/features/auth/data/mfa_relogin_service.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_poll_entry.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_runtime.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_notice_push_providers.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/desktop_chaoxing_check_receipt.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/presentation/comprehensive_service_home_screen.dart';
 import 'package:smarter_jxufe/features/data_center/presentation/data_center_screen.dart';
 import 'package:smarter_jxufe/features/ehall/presentation/ehall_screen.dart';
@@ -280,6 +282,7 @@ void main() async {
         kernel,
         applyCloseToTray: windowBarStore.syncCloseToTray,
         checkAlerts: _checkDesktopAlerts,
+        checkNoticePush: _checkDesktopNoticePush,
         testPresenters: {
           DesktopTestNotification.alerts: AlertsDesktopRuntime.presentTestOnWindows,
           DesktopTestNotification.noticePush:
@@ -316,6 +319,19 @@ void main() async {
   WidgetsBinding.instance.addPostFrameCallback((_) {
     unawaited(WindowSizeKeeper.restore());
   });
+}
+
+Future<DesktopChaoxingCheckReceipt?> _checkDesktopNoticePush() async {
+  final context = navigatorKey.currentContext;
+  if (context == null) return null;
+  final container = ProviderScope.containerOf(context);
+  final runtime = container.read(chaoxingNoticePushRuntimeProvider);
+  if (runtime is! ChaoxingNoticePushDesktopRuntime) return null;
+  final receipt = await runtime.checkAndSend();
+  if (receipt.ledgerRecorded && context.mounted) {
+    container.invalidate(chaoxingNoticePushStateProvider);
+  }
+  return receipt;
 }
 
 Future<DesktopAlertCheckReceipt?> _checkDesktopAlerts() async {

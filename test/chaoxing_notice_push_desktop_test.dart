@@ -8,6 +8,7 @@
 /// 这正好把「按平台分流」这条分支也测到了（Android 那份在真机上验）。
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -67,7 +68,7 @@ void main() {
         .setMockMethodCallHandler(DesktopTrayBridge.channel, null);
   });
 
-  ProviderContainer container() => ProviderContainer(
+  ProviderContainer container({ChaoxingNoticeFetcher? fetch}) => ProviderContainer(
     overrides: [
       currentAccountProvider.overrideWith((ref) => '2202500001'),
       chaoxingNoticePushPrefsStoreProvider.overrideWith(
@@ -75,7 +76,7 @@ void main() {
           initial: const ChaoxingNoticePushConfig(enabled: true),
         ),
       ),
-      chaoxingNoticeFetcherProvider.overrideWithValue(() async => notices),
+      chaoxingNoticeFetcherProvider.overrideWithValue(fetch ?? () async => notices),
     ],
   );
 
@@ -208,6 +209,86 @@ void main() {
     final state = await runtime.readState();
     expect(state.lastResult, contains('没取到'));
     expect(state.seeded, isFalse, reason: '没取到就不该播种（否则新通知会被静默吞掉）');
+  });
+
+  test('正式检查区分忙碌、无账号、首轮、候选和系统接受', () async {
+    final entered = Completer<void>();
+    final fetched = Completer<List<ChaoxingNotice>?>();
+    final c = container(fetch: () {
+      if (fetched.isCompleted) return Future.value(notices);
+      entered.complete();
+      return fetched.future;
+    });
+    addTearDown(c.dispose);
+    final runtime = c.read(chaoxingNoticePushRuntimeProvider)
+        as ChaoxingNoticePushDesktopRuntime;
+    final first = runtime.checkAndSend();
+    await entered.future;
+    expect((await runtime.checkAndSend()).status.name, 'busy');
+    fetched.complete([_notice('n1', '历史通知')]);
+    expect((await first).toJson(), {
+      'checkStatus': 'seeded', 'candidateCount': 0, 'attemptedCount': 0,
+      'acceptedCount': 0, 'ledgerRecorded': true,
+    });
+
+    notices = [_notice('n2', '新通知甲'), _notice('n3', '新通知乙')];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(DesktopTrayBridge.channel, (call) async {
+          toastCalls.add(call);
+          return toastCalls.length == 1;
+        });
+    expect((await runtime.checkAndSend()).toJson(), {
+      'checkStatus': 'checked', 'candidateCount': 2, 'attemptedCount': 2,
+      'acceptedCount': 1, 'ledgerRecorded': true,
+    });
+    expect((await runtime.checkAndSend()).attemptedCount, 0);
+    c.read(currentAccountProvider.notifier).state = '';
+    expect((await runtime.checkAndSend()).status.name, 'noAccount');
+  });
+
+  test('等待取数时切账号再切回，丢弃旧检查，不写账、不发通知', () async {
+    final entered = Completer<void>();
+    final fetched = Completer<List<ChaoxingNotice>?>();
+    final c = container(fetch: () {
+      entered.complete();
+      return fetched.future;
+    });
+    addTearDown(c.dispose);
+    final runtime = c.read(chaoxingNoticePushRuntimeProvider)
+        as ChaoxingNoticePushDesktopRuntime;
+    final checking = runtime.checkAndSend();
+    await entered.future;
+    final account = c.read(currentAccountProvider.notifier);
+    account.state = '2202500002';
+    account.state = '2202500001';
+    fetched.complete([_notice('n1', '旧账号通知')]);
+    final receipt = await checking;
+    expect(receipt.status.name, 'accountChanged');
+    expect(receipt.ledgerRecorded, isFalse);
+    expect(notifyCalls(), isEmpty);
+    expect((await runtime.readState()).seeded, isFalse);
+  });
+
+  test('等待系统接受时切账号，终止后续投递并保留已尝试数', () async {
+    final c = container();
+    addTearDown(c.dispose);
+    final runtime = c.read(chaoxingNoticePushRuntimeProvider)
+        as ChaoxingNoticePushDesktopRuntime;
+    notices = [_notice('n1', '种子')];
+    await runtime.checkAndSend();
+    notices = [_notice('n2', '新通知甲'), _notice('n3', '新通知乙')];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(DesktopTrayBridge.channel, (call) async {
+          toastCalls.add(call);
+          c.read(currentAccountProvider.notifier).state = '2202500002';
+          return true;
+        });
+    expect((await runtime.checkAndSend()).toJson(), {
+      'checkStatus': 'accountChanged', 'candidateCount': 2, 'attemptedCount': 1,
+      'acceptedCount': 1, 'ledgerRecorded': false,
+    });
+    expect(notifyCalls(), hasLength(1));
+    expect((await runtime.readState()).seenIds, ['n1']);
   });
 
   test('发送测试通知：弹一条、不改账本', () async {

@@ -412,6 +412,7 @@ stdout **只放结果**；诊断一律进 stderr（`--verbose` 才出）。
   不联网、不返回密钥或背景路径。通道不接受任意命令或其他偏好写入。
   `settings alerts-test-send` 和 `settings notice-push-test-send` 通过同一通道分别调用 Windows 设置页的预警与学习通测试通知；只发送固定文案，不登录、不读写账本或开关。
   `settings alerts-check-send` 则委托运行中的 Windows GUI 为当前账号执行「立即检查一次」，与 GUI 按钮共用运行时、账本及去重规则，不接受 `--account` 或 `--cached`；遇到认证更新可能需要在 GUI 完成 MFA。回执区分候选、尝试、Windows 接受和最终写账，不包含账号、通知内容或是否显示的推断。请求五秒内未认领即过期；认领后等待回执最多至发出后 65 秒，且不阻塞设置请求。已发出但未确认时返回 `outcome_unknown`（退出码 7），检查可能仍在运行，不自动重试。
+  `settings notice-push-check-send` 同样委托 Windows GUI，以当前账号并按学习通推送开关执行正式检查。首轮只播种，之后与定时轮询共用去重账本；候选数是新通知条数，尝试和接受数是托盘调用次数（超出上限的通知合成一次调用）。等待取数或投递期间如有切换账号，停止后续投递和新写账。回执与超时约定同上；无 GUI 不回退成独立发送。
   `accepted: true, deliveryConfirmed: false` 表示托盘接受了请求，不保证显示。无匹配宿主、拒绝或失去确认均返回 `unavailable`（退出码 6）；不自动重试。
   Windows 上经内核装配打开已有锁的 Hive box 时，先检查占用（不改锁文件）；
   `status --json` 等命令为此返回 `unavailable`（退出码 6），不在错误信封里暴露本机路径。

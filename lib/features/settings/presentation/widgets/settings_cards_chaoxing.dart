@@ -344,7 +344,7 @@ class _SettingsChaoxingNoticeCardState
           duration: const Duration(seconds: 4),
           content: Text(
             !ok
-                ? '本机发不出通知（平台不支持）'
+                ? '本次未完成检查，可以稍后再试'
                 : background
                 ? '已安排一次检查，几秒后看通知栏（结果也会写回这一行）'
                 : '检查完成，结果已写回下面这一行',

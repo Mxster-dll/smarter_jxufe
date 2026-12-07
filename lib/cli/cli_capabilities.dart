@@ -316,6 +316,7 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
     'class-reminder-test-preview 离线返回 Android 测试提醒的示例内容与预定时序，不发送或探测权限。alerts-test-preview 返回 GUI 系统通知测试按钮使用的标题和正文，不发送通知。'
     'settings alerts-test-send / notice-push-test-send 通过运行中的 Windows GUI 发一条与设置页相同的测试通知，只确认系统接受，不保证显示，不修改账本或开关。'
     'settings alerts-check-send 复用运行中 Windows GUI 当前账号的“立即检查一次”，提供候选、尝试、系统接受数量和写账回执，不确认通知显示。'
+    'settings notice-push-check-send 以同一方式复用 Windows 学习通正式检查；首轮只记账，后续检查按同一账本去重。'
     'homeworkDeadlineOptions 返回首页作业倒计时的阈值范围及阈值前后共用的格式候选。'
     'settings guid guide 离线读取 GUI 同源的平台标识用途、隐私提醒和清除确认，不读取任何标识。'
     'backgroundOptions 和 homeAppearanceOptions 返回 GUI 同源的背景遮罩、模糊、区域卡片样式及滑杆档位、默认值和当前可调状态；不返回图片路径，也不限制已有 CLI 写法。'

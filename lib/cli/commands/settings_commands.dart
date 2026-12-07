@@ -165,6 +165,7 @@ class SettingsCommand extends CliCommand {
       'sjxufe settings alerts-test-send\n'
       'sjxufe settings notice-push-test-preview [--cached]\n'
       'sjxufe settings notice-push-test-send\n'
+      'sjxufe settings notice-push-check-send\n'
       'sjxufe settings calendar-display [--account ID] [--cached]\n'
       'sjxufe settings schedule-display [--account ID] [--cached]\n'
       'sjxufe settings default-building [--campus CODE] [--account ID]\n'
@@ -181,6 +182,7 @@ class SettingsCommand extends CliCommand {
       '  alerts-test-send 由运行中的 Windows 应用发一条测试通知，只确认系统接受\n'
       '  notice-push-test-preview 离线查看 Android / Windows 学习通测试通知内容，不发送通知\n'
       '  notice-push-test-send 由运行中的 Windows 应用发一条学习通测试通知，只确认系统接受\n'
+      '  notice-push-check-send 由运行中的 Windows 应用为当前账号检查并按开关投递学习通通知\n'
       '  calendar-display 离线查看校历偏好及基于已缓存学籍的实际分节过滤\n'
       '  schedule-display 离线查看课表显示偏好及本学期周末课程门数\n'
       '  default-building 使用实时教务目录；离线用 settings show 查看已存设置，clear 只修改本地偏好\n'
@@ -237,6 +239,7 @@ class SettingsCommand extends CliCommand {
     final rest = options.rest;
     if (rest.length == 1 &&
         (rest.first == DesktopThemeHost.alertCheckOperation ||
+            rest.first == DesktopThemeHost.noticePushCheckOperation ||
             DesktopTestNotification.values.any((kind) => kind.operation == rest.first))) {
       return CliCachedMode.writes;
     }
@@ -278,7 +281,10 @@ class SettingsCommand extends CliCommand {
     if (action == 'alerts-status') return _alertsStatus(ctx);
     if (action == 'alerts-check') return _alertsCheck(ctx);
     if (action == DesktopThemeHost.alertCheckOperation) {
-      return _checkAndSendAlerts(ctx);
+      return _checkAndSend(ctx, noticePush: false);
+    }
+    if (action == DesktopThemeHost.noticePushCheckOperation) {
+      return _checkAndSend(ctx, noticePush: true);
     }
     if (action == 'alerts-test-preview') return _alertsTestPreview(ctx);
     for (final kind in DesktopTestNotification.values) {
@@ -849,7 +855,10 @@ class SettingsCommand extends CliCommand {
     );
   }
 
-  Future<CliCommandResult> _checkAndSendAlerts(CliRunContext ctx) async {
+  Future<CliCommandResult> _checkAndSend(
+    CliRunContext ctx, {
+    required bool noticePush,
+  }) async {
     const flags = {'data-dir', 'timeout', 'json', 'human', 'verbose'};
     if (ctx.options.rest.length != 1 ||
         ctx.options.flags.keys.any((key) => !flags.contains(key))) {
@@ -857,26 +866,35 @@ class SettingsCommand extends CliCommand {
     }
     final uncertain = CliException(
       CliErrorCode.outcomeUnknown,
-      DesktopThemeHost.unconfirmedAlertCheck,
+      noticePush ? DesktopThemeHost.unconfirmedNoticePushCheck
+          : DesktopThemeHost.unconfirmedAlertCheck,
     );
-    final receipt = await DesktopThemeHost.tryCheckAlerts(
-      dataDir: ctx.kernel.dataDir,
-      beforeDispatch: () => ctx.beginRemoteWrite(uncertain),
-    ).onError<LocalDataBusyException>((_, _) => throw uncertain);
+    final data = await (() async {
+      void beforeDispatch() => ctx.beginRemoteWrite(uncertain);
+      if (noticePush) {
+        return (await DesktopThemeHost.tryCheckNoticePush(
+          dataDir: ctx.kernel.dataDir, beforeDispatch: beforeDispatch,
+        ))?.toJson();
+      }
+      return (await DesktopThemeHost.tryCheckAlerts(
+        dataDir: ctx.kernel.dataDir, beforeDispatch: beforeDispatch,
+      ))?.toJson();
+    })().onError<LocalDataBusyException>((_, _) => throw uncertain);
     ctx.endRemoteWrite();
     ctx.ensureActive();
-    if (receipt == null) {
+    if (data == null) {
       throw CliException(
         CliErrorCode.unavailable,
-        '需要同一数据目录下支持预警检查且已就绪的 Windows GUI。',
+        noticePush ? '需要同一数据目录下支持学习通检查且已就绪的 Windows GUI。'
+            : '需要同一数据目录下支持预警检查且已就绪的 Windows GUI。',
       );
     }
     return CliCommandResult(
-      {...receipt.toJson(), 'deliveryConfirmed': false},
+      {...data, 'deliveryConfirmed': false},
       meta: const {'account': null, 'desktopHost': true},
-      human: '检查状态：${receipt.status.name}；候选 ${receipt.candidateCount} 条，'
-          '尝试 ${receipt.attemptedCount} 条，Windows 接受 ${receipt.acceptedCount} 条（不保证显示）；'
-          '本次结果${receipt.ledgerRecorded ? '已写账' : '未写账'}。',
+      human: '检查状态：${data['checkStatus']}；候选 ${data['candidateCount']} 条，'
+          '尝试 ${data['attemptedCount']} 条，Windows 接受 ${data['acceptedCount']} 条（不保证显示）；'
+          '本次结果${data['ledgerRecorded'] == true ? '已写账' : '未写账'}。',
     );
   }
 
