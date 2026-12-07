@@ -109,7 +109,29 @@ class CreditGapLine {
 
   /// 「还差 X 学分」（走唯一出处）。
   String get remainingText => creditGapText(remaining);
+
+  /// 选课缺口明细的解释；未识别时不把占位值展示为已修分数。
+  String get detailText => [
+    if (rule.isNotEmpty) rule,
+    if (poolCount > 0) '可选 $poolCount 门 · 共 ${creditTextOf(poolCredits)} 学分',
+    '要求 ${creditTextOf(required)}',
+    if (recognized) '已修 ${creditTextOf(earned)}',
+    if (recognized && inProgress > 0)
+      '另有 ${creditTextOf(inProgress)} 学分已选未考',
+  ].join(' · ');
+
+  String get detailStatusText => !recognized
+      ? '未识别该项口径'
+      : satisfied ? kCreditGapSatisfiedText : remainingText;
 }
+
+/// 选课「还没修的必修课」清单的逐课说明。重修时可同时显示在修和挂科。
+String selectionPendingCompulsoryDetailText(CompulsoryCourseState course) => [
+  if (course.category.isNotEmpty) course.category,
+  if (course.code.isNotEmpty) course.code,
+  if (course.inProgress) '在修',
+  if (course.failed) '挂科${course.score == null ? '' : ' ${course.scoreText} 分'}',
+].join(' · ');
 
 /// 整份缺口（**两页共用**）。
 class CreditGap {

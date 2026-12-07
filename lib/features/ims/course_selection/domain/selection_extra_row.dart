@@ -1,4 +1,6 @@
 import 'package:smarter_jxufe/features/ims/course_selection/domain/data_table_page.dart';
+import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_models.dart';
+import 'package:smarter_jxufe/features/score_estimate/domain/ge_format.dart';
 
 typedef SelectionExtraRows = ({List<SelectionExtraRow> rows, int? total});
 
@@ -24,7 +26,8 @@ class SelectionExtraRow {
     Map<String, String> cells, {
     required bool timetable,
   })
-    : course = splitCodedName(cells['kc'] ?? ''),
+    : _timetable = timetable,
+      course = splitCodedName(cells['kc'] ?? ''),
       classCode = cells['skbjdm'],
       teacher = cells['rkjs'],
       time = cells['sksj'],
@@ -41,9 +44,61 @@ class SelectionExtraRow {
       reviewStatus = timetable ? null : cells['shzt'],
       reviewOpinion = timetable ? null : cells['hfyj'];
 
+  final bool _timetable;
   final ({String code, String name}) course;
   final String? classCode, teacher, time, place, enrolledText;
   final String? creditsText, availableText, category, department, campus, weeks,
       totalHours;
   final String? limitText, reviewStatus, reviewOpinion;
+
+  SelectionExtraDisplay get display => SelectionExtraDisplay._(
+    title: course.name.isEmpty ? '课程' : course.name,
+    subtitle: [
+      for (final text in [classCode, teacher, time, place])
+        if (text != null && text.isNotEmpty) text,
+    ].join(' · '),
+    trailing: [
+      if (creditsText case final String text when text.isNotEmpty) '$text 学分',
+      if (limitText case final String text when text.isNotEmpty) '限选 $text',
+      if (enrolledText case final String text when text.isNotEmpty) '已选 $text',
+      if (availableText case final String text when text.isNotEmpty) '可选 $text',
+    ].join(' · '),
+    details: [
+      for (final (label, value) in _timetable ? [
+        ('课程类别', category),
+        ('承担单位', department),
+        ('开课校区', campus),
+        ('周次', weeks),
+        ('总学时', totalHours),
+      ] : [
+        ('审核状态', reviewStatus),
+        ('审核意见', reviewOpinion),
+      ])
+        if (value != null && value.isNotEmpty) (label: label, value: value),
+    ],
+  );
+}
+
+/// The card text shared by the Flutter and command-line report views.
+class SelectionExtraDisplay {
+  const SelectionExtraDisplay._({
+    required this.title,
+    required this.subtitle,
+    this.trailing = '',
+    this.details = const [],
+  });
+
+  factory SelectionExtraDisplay.cancelled(CancelledCourse course) =>
+      SelectionExtraDisplay._(
+        title: course.name,
+        subtitle: [
+          if (course.courseCode.isNotEmpty) course.courseCode,
+          if (course.credits case final credits?) '${geFmt(credits)} 学分',
+          if (course.teacher.isNotEmpty) course.teacher,
+          if (course.classCode.isNotEmpty) course.classCode,
+        ].join(' · '),
+      );
+
+  final String title, subtitle, trailing;
+  final List<({String label, String value})> details;
 }

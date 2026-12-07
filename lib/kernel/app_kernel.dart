@@ -294,6 +294,7 @@ import 'package:smarter_jxufe/features/recommendation/data/recommendation_librar
 import 'package:smarter_jxufe/features/recommendation/domain/recommendation_report.dart';
 import 'package:smarter_jxufe/features/recommendation/domain/bonus_catalog.dart';
 import 'package:smarter_jxufe/features/rules/data/rules_library.dart';
+import 'package:smarter_jxufe/features/rules/domain/doc_blocks.dart';
 import 'package:smarter_jxufe/features/rules/domain/rule_doc.dart';
 import 'package:smarter_jxufe/features/campus_wiki/data/campus_wiki_library.dart';
 import 'package:smarter_jxufe/features/campus_address/data/campus_map_assets.dart';
