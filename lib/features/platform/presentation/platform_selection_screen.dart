@@ -10,6 +10,7 @@ import 'package:smarter_jxufe/core/navigation/service_nav.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
+import 'package:smarter_jxufe/features/platform/domain/native_platform_catalog.dart';
 
 class PlatformSelectionScreen extends ConsumerWidget {
   const PlatformSelectionScreen({super.key});
@@ -21,7 +22,7 @@ class PlatformSelectionScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('智慧江财'),
+        title: const Text(NativePlatform.pickerTitle),
         centerTitle: true,
         automaticallyImplyLeading: false,
       ),
@@ -32,45 +33,43 @@ class PlatformSelectionScreen extends ConsumerWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(
-                '请选择服务平台',
+                NativePlatform.pickerPrompt,
                 style: theme.textTheme.headlineSmall?.copyWith(
                   fontWeight: FontWeight.bold,
                 ),
               ),
               const SizedBox(height: 48),
-              _buildPlatformButton(
-                context,
-                icon: Icons.school,
-                label: '教学信息服务',
-                subtitle: 'IMS 教务管理系统',
-                color: f.schedule,
-                onTap: () =>
-                    replaceServiceScreen(context, kServiceIms),
-              ),
-              const SizedBox(height: 24),
-              _buildPlatformButton(
-                context,
-                icon: Icons.manage_accounts,
-                label: '综合管理服务平台',
-                subtitle: '志愿服务时长等',
-                color: f.grade,
-                onTap: () =>
-                    replaceServiceScreen(context, kServiceComprehensive),
-              ),
-              const SizedBox(height: 24),
-              _buildPlatformButton(
-                context,
-                icon: Icons.insights,
-                label: '数据中心',
-                subtitle: '学业成绩 · 消费 · 图书 · 校园卡全景',
-                color: f.courseSelection,
-                onTap: () =>
-                    replaceServiceScreen(context, kServiceDataCenter),
-              ),
+              for (final platform in NativePlatform.values) ...[
+                if (platform != NativePlatform.values.first)
+                  const SizedBox(height: 24),
+                _buildEntry(context, platform, f),
+              ],
             ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildEntry(
+    BuildContext context,
+    NativePlatform platform,
+    FeatureColors f,
+  ) {
+    final (icon, color, service) = switch (platform) {
+      NativePlatform.ims => (Icons.school, f.schedule, kServiceIms),
+      NativePlatform.comprehensive =>
+        (Icons.manage_accounts, f.grade, kServiceComprehensive),
+      NativePlatform.dataCenter =>
+        (Icons.insights, f.courseSelection, kServiceDataCenter),
+    };
+    return _buildPlatformButton(
+      context,
+      icon: icon,
+      label: platform.title,
+      subtitle: platform.subtitle,
+      color: color,
+      onTap: () => replaceServiceScreen(context, service),
     );
   }
 

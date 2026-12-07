@@ -43,6 +43,7 @@ import 'package:smarter_jxufe/cli/commands/network_commands.dart';
 import 'package:smarter_jxufe/cli/commands/mail_commands.dart';
 import 'package:smarter_jxufe/cli/commands/net_fee_commands.dart';
 import 'package:smarter_jxufe/cli/commands/overview_commands.dart';
+import 'package:smarter_jxufe/cli/commands/platform_commands.dart';
 import 'package:smarter_jxufe/cli/commands/leave_commands.dart';
 import 'package:smarter_jxufe/cli/commands/library_edu_commands.dart';
 import 'package:smarter_jxufe/cli/commands/library_sync_commands.dart';
@@ -133,6 +134,7 @@ List<CliCommand> defaultCliCommands() => [
   ElectricityCommand(),
   NetFeeCommand(),
   OverviewCommand(),
+  PlatformsCommand(),
   NetworkCommand(),
   LeaveCommand(),
   MailCommand(),
