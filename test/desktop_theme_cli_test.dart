@@ -9,6 +9,7 @@ import 'package:smarter_jxufe/core/desktop/tray_bridge.dart';
 import 'package:smarter_jxufe/design/theme_accent.dart';
 import 'package:smarter_jxufe/features/alerts/data/alerts_runtime.dart';
 import 'package:smarter_jxufe/features/alerts/domain/desktop_alert_check_receipt.dart';
+import 'package:smarter_jxufe/features/campus_address/data/campus_map_prefs.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_runtime.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/desktop_chaoxing_check_receipt.dart';
 import 'package:smarter_jxufe/features/home/data/home_layout_prefs.dart';
@@ -82,6 +83,10 @@ void main() {
       final deadline = HomeworkDeadlinePrefsStore();
       addTearDown(deadline.dispose);
       await deadline.ensureLoaded();
+      final campusMap = CampusMapStore();
+      addTearDown(campusMap.dispose);
+      await campusMap.ensureLoaded();
+      expect(campusMap.followsTheme, isTrue);
 
       bool? nativeCloseToTray;
       var acknowledgeTray = true;
@@ -354,6 +359,22 @@ void main() {
         'afterThreshold': 'daysAndHours',
       });
 
+      for (final style in ['dark', 'light']) {
+        final reply = await cli(['set', 'campus_map_style', style]);
+        expect((reply['meta'] as Map)['desktopHost'], isTrue);
+        expect((reply['data'] as Map)['campusMapStyle'], style);
+        expect(campusMap.style?.name, style);
+      }
+      final invalidMapStyle = await cli(
+        ['set', 'campus_map_style', 'unknown'], code: 2,
+      );
+      expect((invalidMapStyle['error'] as Map)['code'], 'usage');
+      expect(campusMap.style?.name, 'light');
+      final followTheme = await cli(['set', 'campus_map_style', 'follow-theme']);
+      expect((followTheme['meta'] as Map)['desktopHost'], isTrue);
+      expect((followTheme['data'] as Map)['campusMapStyle'], isNull);
+      expect(campusMap.followsTheme, isTrue);
+
       final live = await cli(['show', '--cached']);
       expect((live['meta'] as Map)['desktopHost'], isTrue);
       expect(live['data'], await kernel.appSettingsSnapshot());
@@ -490,6 +511,7 @@ void main() {
       expect((persisted['data'] as Map)['scheduleDisplay'], schedule.prefs.toJson());
       expect((persisted['data'] as Map)['calendarDisplay'], calendar.prefs.toJson());
       expect((persisted['data'] as Map)['homeworkDeadline'], deadline.value.toJson());
+      expect((persisted['data'] as Map)['campusMapStyle'], isNull);
 
       await cli(['set', 'background_blur', '15']);
       final directReset = await cli(['reset', 'background_blur']);
