@@ -424,6 +424,29 @@ void main() {
       }
     });
 
+    test('单值卡预览的短值和副行与原生尺寸声明一致', () {
+      final kt = read('$_kt/MetricWidgetProviders.kt');
+      final declarations = RegExp(
+        r'R\.layout\.home_widget_metric_(\w+),\s*'
+        r'R\.layout\.home_widget_dashboard_\w+,\s*'
+        r'showSub1 = (true|false), showSub2 = (true|false),',
+      ).allMatches(kt);
+      final shortSize = RegExp(r'useShortValue: Boolean get\(\) = this == X(\w+)')
+          .firstMatch(kt)!.group(1)!;
+      expect(declarations.map((match) => match.group(1)).toSet(), _tags.toSet());
+      final snapshot = HomeWidgetSnapshot.decode('''
+        {"metric":"electricity","state":"ok","label":"电费余额",
+         "value":"12.50","valueShort":"12.5","sub1":"房间","sub2":"更新时间"}
+      ''')!;
+      for (final match in declarations) {
+        final size = match.group(1)!;
+        final display = HomeWidgetMetricProjection.forSize(snapshot, size)!;
+        expect(display.value, size == shortSize ? '12.5' : '12.50', reason: size);
+        expect(display.sub1, match.group(2) == 'true' ? '房间' : null, reason: size);
+        expect(display.sub2, match.group(3) == 'true' ? '更新时间' : null, reason: size);
+      }
+    });
+
     test('每档尺寸都有元数据文件，且指向对应布局', () {
       for (final metric in HomeWidgetMetric.values) {
         final res = resName(metric);

@@ -257,3 +257,60 @@ class HomeWidgetDashboardProjection {
     'hiddenCellCount': hiddenCellCount,
   };
 }
+
+/// Text slots rendered by Android's MetricWidgetRenderer. A null subline is
+/// hidden; an empty string denotes a visible slot with no text.
+class HomeWidgetMetricProjection {
+  final String size;
+  final String label;
+  final String value;
+  final String unit;
+  final String? sub1;
+  final String? sub2;
+
+  const HomeWidgetMetricProjection({
+    required this.size,
+    required this.label,
+    required this.value,
+    required this.unit,
+    required this.sub1,
+    required this.sub2,
+  });
+
+  static HomeWidgetMetricProjection? forSize(
+    HomeWidgetSnapshot snapshot,
+    String size,
+  ) {
+    if (snapshot.metric == HomeWidgetMetric.dashboard ||
+        !homeWidgetSizes.contains(size)) {
+      return null;
+    }
+    final short = size == '2x1';
+    final singleLine = size.endsWith('x1');
+    final ok = snapshot.state == HomeWidgetState.ok;
+    final message = snapshot.message.isEmpty ? '暂无数据' : snapshot.message;
+    final label = short
+        ? (snapshot.metric == HomeWidgetMetric.electricity ? '电费' : '成绩')
+        : (snapshot.label.isEmpty ? snapshot.metric.defaultLabel : snapshot.label);
+    final value = short && snapshot.valueShort.isNotEmpty
+        ? snapshot.valueShort
+        : snapshot.value;
+    return HomeWidgetMetricProjection(
+      size: size,
+      label: label,
+      value: ok ? value : (singleLine ? message : ''),
+      unit: ok ? snapshot.unit : '',
+      sub1: singleLine ? null : (ok ? snapshot.sub1 : message),
+      sub2: size == '4x2' || size == '5x2' ? snapshot.sub2 : null,
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'size': size,
+    'label': label,
+    'value': value,
+    'unit': unit,
+    'sub1': sub1,
+    'sub2': sub2,
+  };
+}
