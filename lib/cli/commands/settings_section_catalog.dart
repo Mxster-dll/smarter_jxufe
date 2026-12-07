@@ -142,6 +142,7 @@ List<_Entry> _entries(SettingsSection section) => switch (section) {
     _read('settings alerts-status [--account ID]'),
     _preview('settings alerts-check [--account ID]'),
     _preview('settings alerts-test-preview'),
+    _write('settings alerts-test-send'),
     _set('alerts_electricity_enabled'),
     _set('alerts_electricity_mode'),
     _set('alerts_electricity_threshold'),
@@ -171,8 +172,9 @@ List<String> _notInCli(SettingsSection section) => switch (section) {
   SettingsSection.liveClass => ['Android 通知栏常驻倒计时'],
   SettingsSection.cloudSync => ['变更后防抖及应用回前台时自动触发云同步'],
   SettingsSection.homeWidget => ['在 Android 启动器固定小组件及查看已放置数量'],
-  SettingsSection.chaoxingNotice || SettingsSection.alerts =>
+  SettingsSection.chaoxingNotice =>
     ['后台调度、系统通知权限与实际投递'],
+  SettingsSection.alerts => ['后台调度、系统通知权限、常规预警投递和 Android 测试通知'],
   _ => const [],
 };
 

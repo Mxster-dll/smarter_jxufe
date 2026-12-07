@@ -161,6 +161,7 @@ class SettingsCommand extends CliCommand {
       'sjxufe settings alerts-status [--account ID] [--cached]\n'
       'sjxufe settings alerts-check [--account ID]\n'
       'sjxufe settings alerts-test-preview\n'
+      'sjxufe settings alerts-test-send\n'
       'sjxufe settings notice-push-test-preview [--cached]\n'
       'sjxufe settings calendar-display [--account ID] [--cached]\n'
       'sjxufe settings schedule-display [--account ID] [--cached]\n'
@@ -174,6 +175,7 @@ class SettingsCommand extends CliCommand {
       '  alerts-status / notice-push-status 只读本机桌面账本，不执行检查或发送通知\n'
       '  alerts-check 在线预览已开启的预警；全关闭时跳过，不发送通知或更新预警账本\n'
       '  alerts-test-preview 离线查看 GUI 测试通知内容，不发送通知\n'
+      '  alerts-test-send 由运行中的 Windows 应用发一条测试通知，只确认系统接受\n'
       '  notice-push-test-preview 离线查看 Android / Windows 学习通测试通知内容，不发送通知\n'
       '  calendar-display 离线查看校历偏好及基于已缓存学籍的实际分节过滤\n'
       '  schedule-display 离线查看课表显示偏好及本学期周末课程门数\n'
@@ -229,6 +231,9 @@ class SettingsCommand extends CliCommand {
   @override
   CliCachedMode cachedModeFor(CliOptions options) {
     final rest = options.rest;
+    if (rest.length == 1 && rest.first == 'alerts-test-send') {
+      return CliCachedMode.writes;
+    }
     if (rest.isNotEmpty && rest.first == 'default-building') {
       if (rest.length == 1) return CliCachedMode.unavailable;
       if (rest[1] == 'set' || rest[1] == 'clear') return CliCachedMode.writes;
@@ -267,6 +272,7 @@ class SettingsCommand extends CliCommand {
     if (action == 'alerts-status') return _alertsStatus(ctx);
     if (action == 'alerts-check') return _alertsCheck(ctx);
     if (action == 'alerts-test-preview') return _alertsTestPreview(ctx);
+    if (action == 'alerts-test-send') return _alertsTestSend(ctx);
     if (action == 'notice-push-test-preview') return _noticePushTestPreview(ctx);
     if (action == 'calendar-display') return _calendarDisplay(ctx);
     if (action == 'schedule-display') return _scheduleDisplay(ctx);
@@ -829,6 +835,40 @@ class SettingsCommand extends CliCommand {
       },
       meta: const {'source': 'shared-alert-test-notification'},
       human: '$alertTestNotificationTitle\n$alertTestNotificationBody\n（仅预览，未发送）',
+    );
+  }
+
+  Future<CliCommandResult> _alertsTestSend(CliRunContext ctx) async {
+    const flags = {'data-dir', 'timeout', 'json', 'human', 'verbose'};
+    if (ctx.options.rest.length != 1 ||
+        ctx.options.flags.keys.any((key) => !flags.contains(key))) {
+      throw CliUsageException(usage);
+    }
+    final accepted = await DesktopThemeHost.tryPresentAlertTest(
+      dataDir: ctx.kernel.dataDir,
+      beforeDispatch: () => ctx.beginRemoteWrite(CliException(
+        CliErrorCode.unavailable,
+        DesktopThemeHost.unconfirmedAlertTest,
+      )),
+    );
+    ctx.endRemoteWrite();
+    ctx.ensureActive();
+    if (accepted == null) {
+      throw CliException(
+        CliErrorCode.unavailable,
+        '需要同一数据目录下运行中的 Windows GUI 才能发送测试通知。',
+      );
+    }
+    if (!accepted) {
+      throw CliException(
+        CliErrorCode.unavailable,
+        '未获得 Windows 托盘的接受确认，请检查应用版本与系统托盘。',
+      );
+    }
+    return CliCommandResult(
+      const {'accepted': true, 'deliveryConfirmed': false},
+      meta: const {'account': null, 'desktopHost': true},
+      human: 'Windows 已接受测试通知请求；不保证通知已显示。',
     );
   }
 

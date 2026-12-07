@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:smarter_jxufe/core/desktop/tray_bridge.dart';
 import 'package:smarter_jxufe/design/theme_accent.dart';
+import 'package:smarter_jxufe/features/alerts/data/alerts_runtime.dart';
 import 'package:smarter_jxufe/features/settings/data/theme_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/window_bar_prefs.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
@@ -51,11 +52,17 @@ void main() {
 
       bool? nativeCloseToTray;
       var acknowledgeTray = true;
+      var acceptNotification = true;
+      final notifications = <Map>[];
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(
         DesktopTrayBridge.channel,
         (call) async {
+          if (call.method == 'notify') {
+            notifications.add(call.arguments as Map);
+            return acceptNotification;
+          }
           expect(call.method, 'setCloseToTray');
           if (!acknowledgeTray) return null;
           return nativeCloseToTray = (call.arguments as Map)['enabled'] as bool;
@@ -76,6 +83,7 @@ void main() {
         kernel,
         localAppData: sandbox.path,
         applyCloseToTray: window.syncCloseToTray,
+        presentAlertTest: AlertsDesktopRuntime.presentTestOnWindows,
       );
       expect(host, isNotNull);
       addTearDown(host!.close);
@@ -155,6 +163,23 @@ void main() {
       expect((live['meta'] as Map)['desktopHost'], isTrue);
       expect(live['data'], await kernel.appSettingsSnapshot());
 
+      final preview = await cli(['alerts-test-preview']);
+      expect(notifications, isEmpty);
+      final cachedSend = await cli(['alerts-test-send', '--cached'], code: 2);
+      expect((cachedSend['error'] as Map)['code'], 'usage');
+      expect(notifications, isEmpty);
+      final sent = await cli(['alerts-test-send']);
+      expect(sent['data'], {'accepted': true, 'deliveryConfirmed': false});
+      expect(notifications.single, {
+        'title': (preview['data'] as Map)['title'],
+        'body': (preview['data'] as Map)['body'],
+      });
+      acceptNotification = false;
+      final rejected = await cli(['alerts-test-send'], code: 6);
+      expect((rejected['error'] as Map)['code'], 'unavailable');
+      expect(notifications, hasLength(2));
+      expect(await kernel.appSettingsSnapshot(), live['data']);
+
       final invalid = await cli(['set', 'theme_mode', 'unknown'], code: 2);
       expect((invalid['error'] as Map)['code'], 'usage');
       expect(store.mode, ThemeMode.dark);
@@ -175,6 +200,9 @@ void main() {
       expect((persisted['data'] as Map)['themeMode'], 'dark');
       expect((persisted['data'] as Map)['themeAccent'], 'purple');
       expect(((persisted['data'] as Map)['windowBar'] as Map)['closeToTray'], isFalse);
+
+      final noHost = await cli(['alerts-test-send'], code: 6);
+      expect((noHost['error'] as Map)['code'], 'unavailable');
     },
     skip: !Platform.isWindows,
     timeout: const Timeout(Duration(minutes: 3)),

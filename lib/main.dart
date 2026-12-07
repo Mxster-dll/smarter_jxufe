@@ -9,6 +9,7 @@ import 'package:pdfrx/pdfrx.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'package:smarter_jxufe/core/desktop/tray_bridge.dart';
+import 'package:smarter_jxufe/features/alerts/data/alerts_runtime.dart';
 import 'package:smarter_jxufe/core/logging/app_log.dart';
 import 'package:smarter_jxufe/core/navigation/bottom_nav_actions.dart';
 import 'package:smarter_jxufe/core/navigation/bottom_nav_claim.dart';
@@ -274,6 +275,7 @@ void main() async {
       DesktopThemeHost.start(
         kernel,
         applyCloseToTray: windowBarStore.syncCloseToTray,
+        presentAlertTest: AlertsDesktopRuntime.presentTestOnWindows,
       ),
     );
   } catch (_) {}

@@ -178,7 +178,11 @@ class AlertsDesktopRuntime implements AlertsRuntime {
   Future<AlertState> readState() => store.read();
 
   @override
-  Future<bool> presentTest() => DesktopTrayBridge.notify(
+  Future<bool> presentTest() => presentTestOnWindows();
+
+  /// Shared by the settings button and the desktop host. No polling, ledger
+  /// writes, preferences, or notification plugin initialization are involved.
+  static Future<bool> presentTestOnWindows() => DesktopTrayBridge.notify(
     title: alertTestNotificationTitle,
     body: alertTestNotificationBody,
   );

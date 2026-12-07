@@ -11,7 +11,7 @@ import 'package:uuid/uuid.dart';
 /// The Windows GUI remains the only Hive writer for its open preference box.
 /// This same-user mailbox lives under LocalAppData, never under --data-dir
 /// (which may be shared). The mailbox exposes the public settings snapshot and
-/// accepts writes only to the allowlisted theme and window preference keys.
+/// accepts allowlisted preference writes and a fixed test-notification action.
 class DesktopThemeHost {
   DesktopThemeHost._(
     this._kernel,
@@ -19,6 +19,7 @@ class DesktopThemeHost {
     this._inbox,
     this._owner,
     this._applyCloseToTray,
+    this._presentAlertTest,
   );
 
   static const _closeToTray = 'window_close_to_tray';
@@ -30,6 +31,8 @@ class DesktopThemeHost {
     _closeToTray,
   };
   static const unconfirmedWrite = '无法确认运行中的桌面应用是否已应用该设置。';
+  static const unconfirmedAlertTest = '无法确认 Windows 是否接受了测试通知，请勿直接重试。';
+  static const _alertTestOp = 'alerts-test-send';
   static const _wait = Duration(seconds: 5);
   static final _idPattern = RegExp(r'^[0-9a-f-]{36}$');
   static final _requestPattern = RegExp(r'^([0-9a-f-]{36})[.]request$');
@@ -42,6 +45,7 @@ class DesktopThemeHost {
   final Directory _inbox;
   final RandomAccessFile _owner;
   final Future<bool> Function(bool)? _applyCloseToTray;
+  final Future<bool> Function()? _presentAlertTest;
   StreamSubscription<FileSystemEvent>? _watch;
   Future<void> _queue = Future.value();
   bool _closed = false;
@@ -68,6 +72,7 @@ class DesktopThemeHost {
     AppKernel kernel, {
     String? localAppData,
     Future<bool> Function(bool)? applyCloseToTray,
+    Future<bool> Function()? presentAlertTest,
   }) async {
     RandomAccessFile? owner;
     DesktopThemeHost? host;
@@ -100,6 +105,7 @@ class DesktopThemeHost {
         inbox,
         owner,
         applyCloseToTray,
+        presentAlertTest,
       );
       running._watch = inbox
           .watch(events: FileSystemEvent.create | FileSystemEvent.move)
@@ -147,6 +153,21 @@ class DesktopThemeHost {
     return reply?.snapshot;
   }
 
+  /// Null means no matching live host. Once dispatched, a missing receipt is
+  /// ambiguous: never fall back to another sender or replay the request.
+  static Future<bool?> tryPresentAlertTest({
+    required String dataDir,
+    required void Function() beforeDispatch,
+  }) async {
+    final reply = await _dispatch(
+      dataDir,
+      const {'op': _alertTestOp},
+      beforeDispatch: beforeDispatch,
+      unconfirmedWrite: unconfirmedAlertTest,
+    );
+    return reply?.accepted;
+  }
+
   static Future<({bool accepted, Map<String, Object?>? snapshot})?> _dispatch(
     String dataDir,
     Map<String, String> message, {
@@ -182,6 +203,12 @@ class DesktopThemeHost {
       while (DateTime.now().isBefore(deadline)) {
         if (await response.exists()) {
           final json = jsonDecode(await _read(response, 256 * 1024));
+          if (message['op'] == _alertTestOp) {
+            if (json is Map && json.length == 1 && json['accepted'] is bool) {
+              return (accepted: json['accepted'] as bool, snapshot: null);
+            }
+            break;
+          }
           if (message['key'] == _closeToTray &&
               json is Map && json['nativeApplied'] == false) {
             throw const LocalDataBusyException(
@@ -254,6 +281,15 @@ class DesktopThemeHost {
       final ttl =
           (json['until'] as int) - DateTime.now().millisecondsSinceEpoch;
       if (ttl <= 0 || ttl > _wait.inMilliseconds || _closed) return;
+      if (json['op'] == _alertTestOp && json.length == 2) {
+        final present = _presentAlertTest;
+        final accepted = present != null && await present();
+        await _publish(
+          File(p.join(_inbox.path, '$id.response')),
+          jsonEncode({'accepted': accepted}),
+        );
+        return;
+      }
       final bool accepted;
       var syncTray = false;
       if (json['op'] == 'snapshot' && json.length == 2) {
