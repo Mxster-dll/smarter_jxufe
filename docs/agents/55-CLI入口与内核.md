@@ -401,6 +401,12 @@ stdout **只放结果**；诊断一律进 stderr（`--verbose` 才出）。
 - ⚠ **共用数据目录不等于跨进程同步**：GUI 与 CLI 各有内核实例，不能把 Hive 当作
   跨进程协调机制。需要两边使用同一份实际账号数据时，建议先退出 GUI，再运行 CLI；
   `capabilities --json` 不打开内核，不受数据目录占用影响。
+  **Windows 的主题写入例外**：同一 Windows 用户、同一数据目录下，
+  `settings set theme_mode VALUE` 和 `settings set theme_accent VALUE` 可交给运行中的
+  GUI 内核。GUI 仍是 Hive 唯一写入者，现有主题监听会应用变更，不需要重启。
+  委托成功时 `meta.desktopHost: true`；GUI 未运行时沿用 CLI 直写路径。
+  委托后无有效回执返回 `unavailable`，不会自动直写；请先确认当前主题值。
+  此通道只接受两个主题键，不支持任意命令、其他偏好或 `settings show`。
   Windows 上经内核装配打开已有锁的 Hive box 时，先检查占用（不改锁文件）；
   `status --json` 等命令为此返回 `unavailable`（退出码 6），不在错误信封里暴露本机路径。
   这是打开前的检查，不提供跨进程并发保证；仍直接打开 Hive 的旧数据路径不在此检查范围内。

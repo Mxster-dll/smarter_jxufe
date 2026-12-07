@@ -1,0 +1,281 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:path/path.dart' as p;
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
+import 'package:uuid/uuid.dart';
+
+/// The Windows GUI remains the only Hive writer for its open preference box.
+/// This same-user mailbox lives under LocalAppData, never under --data-dir
+/// (which may be shared). Wire v1 accepts only the two theme preference keys.
+class DesktopThemeHost {
+  DesktopThemeHost._(this._kernel, this._scope, this._inbox, this._owner);
+
+  static const _keys = {'theme_mode', 'theme_accent'};
+  static const _wait = Duration(seconds: 5);
+  static final _idPattern = RegExp(r'^[0-9a-f-]{36}$');
+  static final _requestPattern = RegExp(r'^([0-9a-f-]{36})[.]request$');
+  static final _messagePattern = RegExp(
+    r'^[0-9a-f-]{36}[.](request|response)([.]tmp)?$',
+  );
+
+  final AppKernel _kernel;
+  final Directory _scope;
+  final Directory _inbox;
+  final RandomAccessFile _owner;
+  StreamSubscription<FileSystemEvent>? _watch;
+  Future<void> _queue = Future.value();
+  bool _closed = false;
+
+  static bool supports(String key) => _keys.contains(key);
+
+  static Future<Directory?> _scopeFor(
+    String dataDir,
+    String? localAppData,
+  ) async {
+    if (!Platform.isWindows) return null;
+    final root = localAppData ?? Platform.environment['LOCALAPPDATA'];
+    if (root == null || !p.isAbsolute(root) || root.startsWith(r'\')) {
+      return null;
+    }
+    final target = await Directory(dataDir).resolveSymbolicLinks();
+    final scope = sha256.convert(utf8.encode(p.normalize(target)));
+    return Directory(p.join(root, 'SmarterJxUFE', 'theme-host-v1', '$scope'));
+  }
+
+  /// Start after the GUI has loaded its preference stores. Failure is optional
+  /// integration only; the GUI can still run without a mailbox.
+  static Future<DesktopThemeHost?> start(
+    AppKernel kernel, {
+    String? localAppData,
+  }) async {
+    RandomAccessFile? owner;
+    DesktopThemeHost? host;
+    try {
+      final scope = await _scopeFor(kernel.dataDir, localAppData);
+      if (scope == null) return null;
+      await scope.create(recursive: true);
+      owner = await File(
+        p.join(scope.path, 'owner.lock'),
+      ).open(mode: FileMode.append);
+      await owner.lock(FileLock.exclusive, 0, 1);
+      final current = File(p.join(scope.path, 'current'));
+      // A crashed GUI leaves the directory behind but never the OS lock.
+      // Retire its pending requests instead of replaying them in this session.
+      try {
+        final previous = await _read(current, 36);
+        if (_idPattern.hasMatch(previous)) {
+          await _cleanInbox(Directory(p.join(scope.path, previous)));
+        }
+      } on FileSystemException {
+        // No previous generation.
+      } on FormatException {
+        // A malformed marker is not a directory name.
+      }
+      final epoch = const Uuid().v4();
+      final inbox = await Directory(p.join(scope.path, epoch)).create();
+      final running = host = DesktopThemeHost._(kernel, scope, inbox, owner);
+      running._watch = inbox
+          .watch(events: FileSystemEvent.create | FileSystemEvent.move)
+          .listen(running._enqueue, onError: (Object _) {});
+      await _publish(current, epoch);
+      return running;
+    } on FileSystemException {
+      if (host != null) {
+        await host.close();
+      } else {
+        await owner?.close();
+      }
+      return null;
+    }
+  }
+
+  /// Returns null only when no request was sent. After publishing, a lost
+  /// acknowledgement does not fall back to a second write against Hive.
+  static Future<({bool accepted, Map<String, Object?>? snapshot})?> trySet({
+    required String dataDir,
+    required String key,
+    required String value,
+    required void Function() beforeDispatch,
+  }) async {
+    if (!supports(key) || value.length > 32) return null;
+    late final File request;
+    late final File response;
+    try {
+      final scope = await _scopeFor(dataDir, null);
+      if (scope == null || !await _hasOwner(scope)) return null;
+      final epoch = await _read(File(p.join(scope.path, 'current')), 36);
+      if (!_idPattern.hasMatch(epoch)) return null;
+      final prefix = p.join(scope.path, epoch, const Uuid().v4());
+      request = File('$prefix.request');
+      response = File('$prefix.response');
+    } on FileSystemException {
+      return null;
+    } on FormatException {
+      return null;
+    }
+
+    beforeDispatch();
+    final deadline = DateTime.now().add(_wait);
+    try {
+      await _publish(
+        request,
+        jsonEncode({
+          'key': key,
+          'value': value,
+          'until': deadline.millisecondsSinceEpoch,
+        }),
+      );
+      while (DateTime.now().isBefore(deadline)) {
+        if (await response.exists()) {
+          final json = jsonDecode(await _read(response, 256 * 1024));
+          if (json is Map && json['accepted'] == false) {
+            return (accepted: false, snapshot: null);
+          }
+          if (json is Map &&
+              json['accepted'] == true &&
+              json['snapshot'] is Map) {
+            return (
+              accepted: true,
+              snapshot: Map<String, Object?>.from(json['snapshot'] as Map),
+            );
+          }
+          break;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    } on FileSystemException {
+      // Another process may have exited after we located its mailbox.
+    } on FormatException {
+      // Invalid acknowledgement is not a confirmation of the write.
+    } finally {
+      await _discard(request);
+      await _discard(response);
+    }
+    throw const LocalDataBusyException('无法确认运行中的桌面应用是否已保存主题设置。');
+  }
+
+  static Future<bool> _hasOwner(Directory scope) async {
+    final file = File(p.join(scope.path, 'owner.lock'));
+    if (!await file.exists()) return false;
+    final handle = await file.open(mode: FileMode.append);
+    try {
+      await handle.lock(FileLock.exclusive, 0, 1);
+      return false;
+    } on FileSystemException catch (error) {
+      // ERROR_LOCK_VIOLATION: an OS lock is released even after a crash.
+      return error.osError?.errorCode == 33;
+    } finally {
+      await handle.close();
+    }
+  }
+
+  void _enqueue(FileSystemEvent event) {
+    final path = event is FileSystemMoveEvent ? event.destination : event.path;
+    if (_closed || path == null) return;
+    final id = _requestPattern.firstMatch(p.basename(path))?.group(1);
+    if (id != null) _queue = _queue.then((_) => _handle(id));
+  }
+
+  Future<void> _handle(String id) async {
+    if (_closed) return;
+    final request = File(p.join(_inbox.path, '$id.request'));
+    try {
+      if (await FileSystemEntity.type(request.path, followLinks: false) !=
+          FileSystemEntityType.file) {
+        return;
+      }
+      final json = jsonDecode(await _read(request, 512));
+      await request
+          .delete(); // Claim once; a duplicate watch event does nothing.
+      if (json is! Map ||
+          json['key'] is! String ||
+          json['value'] is! String ||
+          json['until'] is! int ||
+          !supports(json['key'] as String)) {
+        return;
+      }
+      final ttl =
+          (json['until'] as int) - DateTime.now().millisecondsSinceEpoch;
+      if (ttl <= 0 || ttl > _wait.inMilliseconds || _closed) return;
+      final value = json['value'] as String;
+      if (value.length > 32) return;
+      final accepted = await _kernel.updateAppSetting(
+        json['key'] as String,
+        value,
+      );
+      await _publish(
+        File(p.join(_inbox.path, '$id.response')),
+        jsonEncode({
+          'accepted': accepted,
+          if (accepted) 'snapshot': await _kernel.appSettingsSnapshot(),
+        }),
+      );
+    } on IOException {
+      // No acknowledgement on I/O failure, including a failed Hive write.
+    } catch (_) {
+      // Malformed local input must not poison subsequent requests.
+    }
+  }
+
+  static Future<String> _read(File file, int limit) async {
+    final handle = await file.open();
+    try {
+      final data = await handle.read(limit + 1);
+      if (data.length > limit) {
+        throw const FormatException('Oversized local message');
+      }
+      return utf8.decode(data);
+    } finally {
+      await handle.close();
+    }
+  }
+
+  static Future<void> _publish(File file, String value) async {
+    final staged = File('${file.path}.tmp');
+    try {
+      await staged.writeAsString(value, flush: true);
+      await staged.rename(file.path);
+    } finally {
+      await _discard(staged);
+    }
+  }
+
+  static Future<void> _discard(File file) async {
+    try {
+      await file.delete();
+    } on FileSystemException {
+      // Already claimed or the peer stopped.
+    }
+  }
+
+  static Future<void> _cleanInbox(Directory inbox) async {
+    try {
+      if (await FileSystemEntity.type(inbox.path, followLinks: false) !=
+          FileSystemEntityType.directory) {
+        return;
+      }
+      await for (final entry in inbox.list(followLinks: false)) {
+        if (entry is File && _messagePattern.hasMatch(p.basename(entry.path))) {
+          await _discard(entry);
+        }
+      }
+      await inbox.delete(); // Never recurse or touch unrelated files.
+    } on FileSystemException {
+      // An exiting client may still have a handle open.
+    }
+  }
+
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    await _watch?.cancel();
+    await _queue;
+    await _discard(File(p.join(_scope.path, 'current')));
+    await _cleanInbox(_inbox);
+    await _owner.close();
+  }
+}

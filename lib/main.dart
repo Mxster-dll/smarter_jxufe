@@ -47,6 +47,7 @@ import 'package:smarter_jxufe/features/settings/data/window_bar_prefs.dart';
 import 'package:smarter_jxufe/features/settings/presentation/settings_screen.dart';
 import 'package:smarter_jxufe/features/splash/presentation/home_startup_scope.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
+import 'package:smarter_jxufe/kernel/desktop_theme_host.dart';
 import 'package:smarter_jxufe/shared/services/notification_service.dart';
 
 /// 桌面小组件后台刷新入口（原生 headless FlutterEngine 用命名入口点调用）。
@@ -264,6 +265,9 @@ void main() async {
     await windowBarStore.ensureLoaded();
     await bottomNavStore.ensureLoaded();
     await backgroundStore.ensureLoaded();
+    // Optional Windows IPC: the GUI's live kernel writes its own Hive boxes.
+    // Do not wait on discovery I/O before painting the home screen.
+    unawaited(DesktopThemeHost.start(kernel));
   } catch (_) {}
 
   // 系统托盘（Windows）：把「点 ✕ 收进托盘还是直接退出」的选择推给原生。

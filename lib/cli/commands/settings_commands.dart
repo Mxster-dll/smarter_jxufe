@@ -31,6 +31,7 @@ import 'package:smarter_jxufe/features/school_calendar/data/calendar_prefs_stora
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_mark.dart';
 import 'package:smarter_jxufe/features/settings/domain/background_prefs.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart' show KernelAuthError;
+import 'package:smarter_jxufe/kernel/desktop_theme_host.dart';
 
 class SettingsCommand extends CliCommand {
   CliCommandResult _sections(CliOptions options) {
@@ -295,17 +296,30 @@ class SettingsCommand extends CliCommand {
       throw CliUsageException(usage);
     }
 
+    Map<String, Object?>? hostedSettings;
     if (action == 'set') {
       if (ctx.offline) {
         throw CliUsageException('`settings set` 会修改本地偏好，不能与 --cached 一起使用。');
       }
-      final changed = await ctx.kernel.updateAppSetting(rest[1], rest[2]);
+      final handoff = await DesktopThemeHost.trySet(
+        dataDir: ctx.kernel.dataDir,
+        key: rest[1],
+        value: rest[2],
+        beforeDispatch: () => ctx.beginRemoteWrite(CliException(
+          CliErrorCode.unavailable,
+          '无法确认运行中的桌面应用是否已保存主题设置。',
+        )),
+      );
+      if (handoff != null) ctx.endRemoteWrite();
+      ctx.ensureActive();
+      final changed = handoff?.accepted ?? await ctx.kernel.updateAppSetting(rest[1], rest[2]);
+      hostedSettings = handoff?.snapshot;
       if (!changed) {
         throw CliUsageException('设置项或取值无效。\n$usage');
       }
     }
 
-    final settings = await ctx.kernel.appSettingsSnapshot();
+    final settings = hostedSettings ?? await ctx.kernel.appSettingsSnapshot();
     final building = PublicQueryBuilding.fromJson(
       settings['publicQueryDefaultBuilding'],
     );
@@ -326,7 +340,11 @@ class SettingsCommand extends CliCommand {
     String onOff(Object? value) => value == true ? '开启' : '关闭';
     return CliCommandResult(
       settings,
-      meta: const {'source': 'local-settings'},
+      meta: {
+        'source': 'local-settings',
+        if (hostedSettings != null) 'desktopHost': true,
+        if (hostedSettings != null) 'account': null,
+      },
       human: '设置：外观 ${settings['themeMode']}（主题色 ${settings['themeAccent']}）；主页 ${settings['homeLayout']}；'
           '侧栏 ${home['sidebarSide']}，窄窗自动收起 ${onOff(home['autoCollapseSidebar'])}；'
           '区域卡片 ${home['cardStyle']}，间距 ${home['cardGap']}，圆角 ${home['cardRadius']}，'
