@@ -12,6 +12,7 @@ import 'package:smarter_jxufe/features/alerts/domain/desktop_alert_check_receipt
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_runtime.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/desktop_chaoxing_check_receipt.dart';
 import 'package:smarter_jxufe/features/home/data/home_layout_prefs.dart';
+import 'package:smarter_jxufe/features/settings/data/app_background_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/bottom_nav_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/theme_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/window_bar_prefs.dart';
@@ -66,6 +67,9 @@ void main() {
       final home = HomeLayoutStore();
       addTearDown(home.dispose);
       await home.ensureLoaded();
+      final background = AppBackgroundStore();
+      addTearDown(background.dispose);
+      await background.ensureLoaded();
 
       bool? nativeCloseToTray;
       var acknowledgeTray = true;
@@ -261,6 +265,21 @@ void main() {
       expect(home.contentCardGlass, isTrue);
       expect(home.cardGlassBlur, 20);
 
+      final overlay = await cli(['set', 'background_overlay_alpha', '0.7']);
+      expect((overlay['meta'] as Map)['desktopHost'], isTrue);
+      expect(background.overlayAlpha, 0.7);
+      final badOverlay = await cli(
+        ['set', 'background_overlay_alpha', 'Infinity'], code: 2,
+      );
+      expect((badOverlay['error'] as Map)['code'], 'usage');
+      expect(background.overlayAlpha, 0.7);
+      await cli(['set', 'background_overlay_alpha', 'default']);
+      expect(background.overlayAlpha, isNull);
+      final blur = await cli(['set', 'background_blur', '15']);
+      expect((blur['meta'] as Map)['desktopHost'], isTrue);
+      expect(background.blur, 15);
+      expect(background.hasAnyImage, isFalse);
+
       final live = await cli(['show', '--cached']);
       expect((live['meta'] as Map)['desktopHost'], isTrue);
       expect(live['data'], await kernel.appSettingsSnapshot());
@@ -389,6 +408,8 @@ void main() {
       expect((persisted['data'] as Map)['homeLayout'], home.layout.name);
       expect((persisted['data'] as Map)['homeAppearance'],
           (live['data'] as Map)['homeAppearance']);
+      expect((persisted['data'] as Map)['background'],
+          (live['data'] as Map)['background']);
 
       final noHost = await cli(['alerts-test-send'], code: 6);
       expect((noHost['error'] as Map)['code'], 'unavailable');

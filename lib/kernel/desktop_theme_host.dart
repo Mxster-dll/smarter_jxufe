@@ -57,6 +57,8 @@ class DesktopThemeHost {
     'home_sidebar_card_glass',
     'home_content_card_glass',
     'home_card_glass_blur',
+    'background_overlay_alpha',
+    'background_blur',
   };
   static const unconfirmedWrite = '无法确认运行中的桌面应用是否已应用该设置。';
   static const unconfirmedAlertTest = '无法确认 Windows 是否接受了测试通知，请勿直接重试。';
