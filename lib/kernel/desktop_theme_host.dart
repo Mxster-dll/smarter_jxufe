@@ -11,11 +11,25 @@ import 'package:uuid/uuid.dart';
 /// The Windows GUI remains the only Hive writer for its open preference box.
 /// This same-user mailbox lives under LocalAppData, never under --data-dir
 /// (which may be shared). The mailbox exposes the public settings snapshot and
-/// accepts writes only to the two theme preference keys.
+/// accepts writes only to the allowlisted theme and window preference keys.
 class DesktopThemeHost {
-  DesktopThemeHost._(this._kernel, this._scope, this._inbox, this._owner);
+  DesktopThemeHost._(
+    this._kernel,
+    this._scope,
+    this._inbox,
+    this._owner,
+    this._applyCloseToTray,
+  );
 
-  static const _keys = {'theme_mode', 'theme_accent'};
+  static const _closeToTray = 'window_close_to_tray';
+  static const _keys = {
+    'theme_mode',
+    'theme_accent',
+    'window_buttons_style',
+    'window_swap_sides',
+    _closeToTray,
+  };
+  static const unconfirmedWrite = '无法确认运行中的桌面应用是否已应用该设置。';
   static const _wait = Duration(seconds: 5);
   static final _idPattern = RegExp(r'^[0-9a-f-]{36}$');
   static final _requestPattern = RegExp(r'^([0-9a-f-]{36})[.]request$');
@@ -27,6 +41,7 @@ class DesktopThemeHost {
   final Directory _scope;
   final Directory _inbox;
   final RandomAccessFile _owner;
+  final Future<bool> Function(bool)? _applyCloseToTray;
   StreamSubscription<FileSystemEvent>? _watch;
   Future<void> _queue = Future.value();
   bool _closed = false;
@@ -52,6 +67,7 @@ class DesktopThemeHost {
   static Future<DesktopThemeHost?> start(
     AppKernel kernel, {
     String? localAppData,
+    Future<bool> Function(bool)? applyCloseToTray,
   }) async {
     RandomAccessFile? owner;
     DesktopThemeHost? host;
@@ -78,7 +94,13 @@ class DesktopThemeHost {
       }
       final epoch = const Uuid().v4();
       final inbox = await Directory(p.join(scope.path, epoch)).create();
-      final running = host = DesktopThemeHost._(kernel, scope, inbox, owner);
+      final running = host = DesktopThemeHost._(
+        kernel,
+        scope,
+        inbox,
+        owner,
+        applyCloseToTray,
+      );
       running._watch = inbox
           .watch(events: FileSystemEvent.create | FileSystemEvent.move)
           .listen(running._enqueue, onError: (Object _) {});
@@ -107,7 +129,7 @@ class DesktopThemeHost {
       dataDir,
       {'key': key, 'value': value},
       beforeDispatch: beforeDispatch,
-      unconfirmedWrite: '无法确认运行中的桌面应用是否已保存主题设置。',
+      unconfirmedWrite: unconfirmedWrite,
     );
   }
 
@@ -160,6 +182,12 @@ class DesktopThemeHost {
       while (DateTime.now().isBefore(deadline)) {
         if (await response.exists()) {
           final json = jsonDecode(await _read(response, 256 * 1024));
+          if (message['key'] == _closeToTray &&
+              json is Map && json['nativeApplied'] == false) {
+            throw const LocalDataBusyException(
+              '设置可能已保存，但未确认 Windows 已应用关闭窗口行为。',
+            );
+          }
           if (json is Map && json['accepted'] == false) {
             return (accepted: false, snapshot: null);
           }
@@ -227,6 +255,7 @@ class DesktopThemeHost {
           (json['until'] as int) - DateTime.now().millisecondsSinceEpoch;
       if (ttl <= 0 || ttl > _wait.inMilliseconds || _closed) return;
       final bool accepted;
+      var syncTray = false;
       if (json['op'] == 'snapshot' && json.length == 2) {
         accepted = true;
       } else {
@@ -236,13 +265,22 @@ class DesktopThemeHost {
             value is! String || value.length > 32) {
           return;
         }
+        syncTray = key == _closeToTray;
         accepted = await _kernel.updateAppSetting(key, value);
+      }
+      final snapshot = accepted ? await _kernel.appSettingsSnapshot() : null;
+      var nativeApplied = true;
+      if (snapshot != null && syncTray) {
+        final apply = _applyCloseToTray;
+        final enabled = (snapshot['windowBar'] as Map)['closeToTray'] as bool;
+        nativeApplied = apply != null && await apply(enabled);
       }
       await _publish(
         File(p.join(_inbox.path, '$id.response')),
         jsonEncode({
           'accepted': accepted,
-          if (accepted) 'snapshot': await _kernel.appSettingsSnapshot(),
+          if (snapshot != null && nativeApplied) 'snapshot': snapshot,
+          if (!nativeApplied) 'nativeApplied': false,
         }),
       );
     } on IOException {

@@ -5,14 +5,17 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:smarter_jxufe/core/desktop/tray_bridge.dart';
 import 'package:smarter_jxufe/design/theme_accent.dart';
 import 'package:smarter_jxufe/features/settings/data/theme_prefs.dart';
+import 'package:smarter_jxufe/features/settings/data/window_bar_prefs.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 import 'package:smarter_jxufe/kernel/desktop_theme_host.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   test(
-    'CLI theme writes are observed by the still-running desktop GUI',
+    'CLI settings update the running GUI and require native tray confirmation',
     () async {
       final config = File('.dart_tool/package_config.json').absolute;
       final packages =
@@ -46,9 +49,33 @@ void main() {
       await store.ensureLoaded();
       expect(store.mode, ThemeMode.light);
 
+      bool? nativeCloseToTray;
+      var acknowledgeTray = true;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        DesktopTrayBridge.channel,
+        (call) async {
+          expect(call.method, 'setCloseToTray');
+          if (!acknowledgeTray) return null;
+          return nativeCloseToTray = (call.arguments as Map)['enabled'] as bool;
+        },
+      );
+      addTearDown(() =>
+          messenger.setMockMethodCallHandler(DesktopTrayBridge.channel, null));
+      final window = WindowBarPrefsStore(
+        applyCloseToTray: (enabled) =>
+            DesktopTrayBridge.setCloseToTray(enabled: enabled),
+      );
+      addTearDown(window.dispose);
+      await window.ensureLoaded();
+      expect(await window.syncCloseToTray(window.closeToTray), isTrue);
+      expect(nativeCloseToTray, isTrue);
+
       final host = await DesktopThemeHost.start(
         kernel,
         localAppData: sandbox.path,
+        applyCloseToTray: window.syncCloseToTray,
       );
       expect(host, isNotNull);
       addTearDown(host!.close);
@@ -97,6 +124,33 @@ void main() {
       expect((accent['data'] as Map)['themeAccent'], 'purple');
       expect(store.accent, ThemeAccent.purple);
 
+      final style = await cli(['set', 'window_buttons_style', 'mac']);
+      expect((style['meta'] as Map)['desktopHost'], isTrue);
+      expect(window.style, WindowButtonsStyle.mac);
+      expect(window.buttonsOnLeft, isTrue);
+      await cli(['set', 'window_swap_sides', 'true']);
+      expect(window.buttonsOnLeft, isFalse);
+
+      final tray = await cli(['set', 'window_close_to_tray', 'false']);
+      expect((tray['meta'] as Map)['desktopHost'], isTrue);
+      expect(((tray['data'] as Map)['windowBar'] as Map)['closeToTray'], isFalse);
+      expect(window.closeToTray, isFalse);
+      expect(nativeCloseToTray, isFalse);
+
+      acknowledgeTray = false;
+      final failedTray = await cli(
+        ['set', 'window_close_to_tray', 'true'], code: 6,
+      );
+      expect((failedTray['error'] as Map)['code'], 'unavailable');
+      expect(nativeCloseToTray, isFalse);
+      acknowledgeTray = true;
+      await cli(['set', 'window_close_to_tray', 'true']);
+      expect(nativeCloseToTray, isTrue);
+
+      // The switch in the GUI uses the same live native synchronization.
+      await window.saveCloseToTray(false);
+      expect(nativeCloseToTray, isFalse);
+
       final live = await cli(['show', '--cached']);
       expect((live['meta'] as Map)['desktopHost'], isTrue);
       expect(live['data'], await kernel.appSettingsSnapshot());
@@ -120,8 +174,9 @@ void main() {
       expect((persisted['meta'] as Map)['desktopHost'], isNull);
       expect((persisted['data'] as Map)['themeMode'], 'dark');
       expect((persisted['data'] as Map)['themeAccent'], 'purple');
+      expect(((persisted['data'] as Map)['windowBar'] as Map)['closeToTray'], isFalse);
     },
     skip: !Platform.isWindows,
-    timeout: const Timeout(Duration(minutes: 2)),
+    timeout: const Timeout(Duration(minutes: 3)),
   );
 }

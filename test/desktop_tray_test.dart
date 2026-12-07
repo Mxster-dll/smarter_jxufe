@@ -34,6 +34,9 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(DesktopTrayBridge.channel, (call) async {
           trayCalls.add(call);
+          if (call.method == 'setCloseToTray') {
+            return (call.arguments as Map)['enabled'];
+          }
           return true;
         });
   });
@@ -53,7 +56,7 @@ void main() {
       expect(cpp.contains('"balloonClicked"'), isTrue);
     });
 
-    test('✕ 行为：把布尔值原样推给原生', () async {
+    test('✕ 行为：原生返回生效后的 false 也确认了请求', () async {
       expect(await DesktopTrayBridge.setCloseToTray(enabled: false), isTrue);
       expect(trayCalls.single.method, 'setCloseToTray');
       expect(trayCalls.single.arguments, {'enabled': false});
@@ -247,14 +250,14 @@ void main() {
       }
     });
 
-    test('拨开关的接线：落盘之外还要立刻推给原生（只写 Hive = 本次运行不生效）', () {
+    test('设置卡把关闭行为交给启动时装配的偏好 store', () {
       final card = _read(
         'lib/features/settings/presentation/widgets/settings_cards_window.dart',
       );
       expect(card.contains('store.saveCloseToTray(value)'), isTrue);
       expect(
         card.contains('DesktopTrayBridge.setCloseToTray(enabled: value)'),
-        isTrue,
+        isFalse,
       );
     });
   });

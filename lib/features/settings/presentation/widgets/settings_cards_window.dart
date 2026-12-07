@@ -17,7 +17,6 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:smarter_jxufe/core/desktop/tray_bridge.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/design/window_title_bar.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
@@ -136,11 +135,7 @@ class SettingsWindowBarCard extends ConsumerWidget {
             contentPadding: const EdgeInsets.symmetric(horizontal: 16),
             dense: true,
             value: store.closeToTray,
-            onChanged: (value) {
-              store.saveCloseToTray(value);
-              // 落盘之外还要立刻告诉原生：那才是决定 ✕ 行为的地方。
-              DesktopTrayBridge.setCloseToTray(enabled: value);
-            },
+            onChanged: (value) => store.saveCloseToTray(value),
             title: const Text(
               '关闭窗口时收进托盘',
               style: TextStyle(fontSize: 13.5),

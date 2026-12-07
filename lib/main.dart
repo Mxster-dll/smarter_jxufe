@@ -249,7 +249,10 @@ void main() async {
   // 底部导航栏的配置（哪几格 / 两颗圆钮放什么）也一样：底栏在第一帧就画。
   // 自定义背景（2026-10-11）同理：铺了背景的用户，第二帧才读到路径就会先闪一帧纯色。
   final themeModeStore = ThemeModeStore();
-  final windowBarStore = WindowBarPrefsStore();
+  final windowBarStore = WindowBarPrefsStore(
+    applyCloseToTray: (enabled) =>
+        DesktopTrayBridge.setCloseToTray(enabled: enabled),
+  );
   final bottomNavStore = BottomNavPrefsStore();
   final backgroundStore = AppBackgroundStore();
   try {
@@ -267,14 +270,19 @@ void main() async {
     await backgroundStore.ensureLoaded();
     // Optional Windows IPC: the GUI's live kernel writes its own Hive boxes.
     // Do not wait on discovery I/O before painting the home screen.
-    unawaited(DesktopThemeHost.start(kernel));
+    unawaited(
+      DesktopThemeHost.start(
+        kernel,
+        applyCloseToTray: windowBarStore.syncCloseToTray,
+      ),
+    );
   } catch (_) {}
 
   // 系统托盘（Windows）：把「点 ✕ 收进托盘还是直接退出」的选择推给原生。
   // 原生默认也是收进托盘，所以这条失败不影响默认行为；放在 `runApp` 之前是为了
   // 让窗口一出现就带着正确的关闭语义（用户可能第一件事就是点 ✕）。
   unawaited(
-    DesktopTrayBridge.setCloseToTray(enabled: windowBarStore.closeToTray),
+    windowBarStore.syncCloseToTray(windowBarStore.closeToTray),
   );
 
   runApp(

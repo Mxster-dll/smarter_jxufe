@@ -33,7 +33,7 @@ class DesktopTrayBridge {
 
   static bool get isSupported => !kIsWeb && Platform.isWindows;
 
-  /// 把「✕ 是否收进托盘」告诉原生（启动时推一次；设置页拨开关时再推）。
+  /// 把「✕ 是否收进托盘」告诉原生。返回是否确认应用了请求值。
   ///
   /// 原生默认也是 `true`（收进托盘），所以这条调用失败不影响默认行为 ——
   /// 只是把用户的选择带过去。
@@ -43,7 +43,8 @@ class DesktopTrayBridge {
       final ok = await channel
           .invokeMethod<bool>('setCloseToTray', {'enabled': enabled})
           .timeout(_timeout);
-      return ok ?? false;
+      // 原生返回生效后的值，false 也是有效确认（关闭收托盘）。
+      return ok == enabled;
     } catch (e) {
       debugPrint('[tray] 关闭行为同步失败: $e');
       return false;

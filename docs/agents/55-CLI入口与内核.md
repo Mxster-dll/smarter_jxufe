@@ -267,7 +267,7 @@ AI 配置档的 `--stdin` 只接受管道或重定向的一行 UTF-8 JSON；不�
 - `ai models` 与 GUI 一样把实时模型放在前面、供应商预设补在后面并去重。`connected` 为 `true`（请求成功）、`false`（请求失败，回落预设）或 `null`（离线或缺地址/密钥，未发请求）。
 - `ai test` 只请求该配置档的模型列表，不发送对话；连接成功即返回 `connected: true`，即使模型列表为空。缺配置返回 `unavailable`，连接失败返回 `network_failed`，离线参数返回 `cache_miss`。
 
-窗口与托盘偏好使用 GUI 原有的本地存储。`settings show` 的 `windowBar` 包含风格、交换开关、推导出的三键实际位置和关闭行为；`settings set` 支持 `window_buttons_style windows|mac`、`window_swap_sides true|false`、`window_close_to_tray true|false`。CLI 只落盘，不向正在运行的窗口发系统消息；桌面端启动时加载偏好，Windows 托盘行为在此时推给原生。
+窗口与托盘偏好使用 GUI 原有的本地存储。`settings show` 的 `windowBar` 包含风格、交换开关、推导出的三键实际位置和关闭行为；`settings set` 支持 `window_buttons_style windows|mac`、`window_swap_sides true|false`、`window_close_to_tray true|false`。Windows GUI 运行时可委托给 GUI 内核，见 §55.4 的运行中设置例外；GUI 未运行时只落盘，启动时加载。
 
 主页外观与 GUI 共用原有存储及读取口径。`settings show --json` 保留 `homeLayout`，并在 `homeAppearance` 下返回侧栏位置、窄窗自动收起、区域卡片形态、间距、圆角、各自的阴影与毛玻璃开关，以及两块共用的毛玻璃强度。通过 `settings set` 写入，完整键名和值域见 `settings --help`。例如 `settings set home_card_style both`。设置可在 GUI 下次加载偏好时读回；不要求 GUI 同时运行。
 
@@ -402,10 +402,12 @@ stdout **只放结果**；诊断一律进 stderr（`--verbose` 才出）。
   跨进程协调机制。需要两边使用同一份实际账号数据时，建议先退出 GUI，再运行 CLI；
   `capabilities --json` 不打开内核，不受数据目录占用影响。
   **Windows 的运行中设置例外**：同一 Windows 用户、同一数据目录下，
-  `settings set theme_mode VALUE` 和 `settings set theme_accent VALUE` 可交给运行中的
-  GUI 内核。GUI 仍是 Hive 唯一写入者，现有主题监听会应用变更，不需要重启。
+  `settings set` 可将 `theme_mode`、`theme_accent`、`window_buttons_style`、
+  `window_swap_sides`、`window_close_to_tray` 交给运行中的 GUI 内核。GUI 仍是 Hive 唯一
+  写入者，主题与标题栏从同一份偏好更新；关闭行为另须 Windows runner 确认（关闭收托盘时，runner 返回 `false` 即匹配）。
   委托成功时 `meta.desktopHost: true`；GUI 未运行时沿用 CLI 直写路径。
-  委托后无有效回执返回 `unavailable`，不会自动直写；请先确认当前主题值。
+  委托后无有效回执或未获原生确认返回 `unavailable`，不会自动直写。此时偏好可能已保存；
+  `settings show` 只能核对保存值，不能证明关闭行为已在原生侧应用。
   `settings show` 遇到数据被占用时可通过同一通道读内核的设置摘要（包括 `--cached`），
   不联网、不返回密钥或背景路径。通道不接受任意命令或其他偏好写入。
   Windows 上经内核装配打开已有锁的 Hive box 时，先检查占用（不改锁文件）；

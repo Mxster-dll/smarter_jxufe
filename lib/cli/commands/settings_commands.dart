@@ -308,7 +308,7 @@ class SettingsCommand extends CliCommand {
         value: rest[2],
         beforeDispatch: () => ctx.beginRemoteWrite(CliException(
           CliErrorCode.unavailable,
-          '无法确认运行中的桌面应用是否已保存主题设置。',
+          DesktopThemeHost.unconfirmedWrite,
         )),
       );
       if (handoff != null) ctx.endRemoteWrite();

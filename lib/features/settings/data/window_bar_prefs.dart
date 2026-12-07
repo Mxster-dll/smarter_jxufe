@@ -22,7 +22,13 @@ export 'package:smarter_jxufe/features/settings/data/window_bar_prefs_storage.da
 /// 绝不抛异常。与主题一样在 `main()` 里**预热**：标题栏是第一帧就画的东西，异步读盘
 /// 会让它先按默认值画一次再跳一下。
 class WindowBarPrefsStore extends HivePrefsStore {
-  WindowBarPrefsStore() : super(windowBarPrefsBoxName, openBox: _openPrefsBox);
+  WindowBarPrefsStore({Future<bool> Function(bool)? applyCloseToTray})
+    : _applyCloseToTray = applyCloseToTray,
+      super(windowBarPrefsBoxName, openBox: _openPrefsBox);
+
+  final Future<bool> Function(bool)? _applyCloseToTray;
+  Future<bool> _traySync = Future.value(false);
+  bool? _confirmedCloseToTray;
 
   // Standalone widgets/tests can still use Hive without a running app kernel.
   static Future<Box<String>> _openPrefsBox() =>
@@ -62,7 +68,9 @@ class WindowBarPrefsStore extends HivePrefsStore {
     }
     _style = next.style;
     _swapSides = next.swapSides;
+    final closeBehaviorChanged = _closeToTray != next.closeToTray;
     _closeToTray = next.closeToTray;
+    if (closeBehaviorChanged) unawaited(syncCloseToTray(_closeToTray));
     notifyListeners();
   }
 
@@ -86,14 +94,35 @@ class WindowBarPrefsStore extends HivePrefsStore {
 
   /// 改「点 ✕ 收进托盘」。
   ///
-  /// ⚠ 落盘之外还要**立刻推给原生**（`DesktopTrayBridge.setCloseToTray`）—— 那才是
-  /// 真正决定 ✕ 行为的地方；写进 Hive 只是给下次启动用。
   Future<void> saveCloseToTray(bool next) async {
     await ensureLoaded();
-    if (next == _closeToTray) return;
+    final applied = syncCloseToTray(next);
+    if (next == _closeToTray) {
+      await applied;
+      return;
+    }
     _closeToTray = next;
     notifyListeners();
     await writePref(windowCloseToTrayKey, next.toString());
+    await applied;
+  }
+
+  /// Synchronize the runner at startup and after preference changes. The live
+  /// settings host also awaits this before acknowledging a CLI write.
+  Future<bool> syncCloseToTray(bool enabled) {
+    final apply = _applyCloseToTray;
+    if (apply == null) return Future.value(false);
+    return _traySync = _traySync.then((_) async {
+      if (_confirmedCloseToTray == enabled) return true;
+      _confirmedCloseToTray = null;
+      try {
+        if (!await apply(enabled)) return false;
+      } catch (_) {
+        return false;
+      }
+      _confirmedCloseToTray = enabled;
+      return true;
+    });
   }
 }
 
