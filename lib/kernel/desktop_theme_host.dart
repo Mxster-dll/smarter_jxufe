@@ -36,12 +36,16 @@ class DesktopThemeHost {
   );
 
   static const _closeToTray = 'window_close_to_tray';
+  static const _bottomNavItems = 'bottom_nav_items';
   static const _keys = {
     'theme_mode',
     'theme_accent',
     'window_buttons_style',
     'window_swap_sides',
     _closeToTray,
+    _bottomNavItems,
+    'bottom_nav_left',
+    'bottom_nav_right',
   };
   static const unconfirmedWrite = '无法确认运行中的桌面应用是否已应用该设置。';
   static const unconfirmedAlertTest = '无法确认 Windows 是否接受了测试通知，请勿直接重试。';
@@ -73,6 +77,11 @@ class DesktopThemeHost {
   bool _closed = false;
 
   static bool supports(String key) => _keys.contains(key);
+
+  // The six comma-separated IDs can exceed the limit for scalar values.
+  // Even fully JSON-escaped, this still fits in the 512-byte request.
+  static bool _allowsValue(String key, String value) =>
+      supports(key) && value.length <= (key == _bottomNavItems ? 64 : 32);
 
   static Future<Directory?> _scopeFor(
     String dataDir,
@@ -157,7 +166,7 @@ class DesktopThemeHost {
     required String value,
     required void Function() beforeDispatch,
   }) async {
-    if (!supports(key) || value.length > 32) return null;
+    if (!_allowsValue(key, value)) return null;
     return _dispatch(
       dataDir,
       {'key': key, 'value': value},
@@ -439,8 +448,8 @@ class DesktopThemeHost {
       } else {
         final key = json['key'];
         final value = json['value'];
-        if (json.containsKey('op') || key is! String || !supports(key) ||
-            value is! String || value.length > 32) {
+        if (json.containsKey('op') || json.length != 3 || key is! String ||
+            value is! String || !_allowsValue(key, value)) {
           return;
         }
         syncTray = key == _closeToTray;

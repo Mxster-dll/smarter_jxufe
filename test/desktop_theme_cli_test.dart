@@ -11,6 +11,7 @@ import 'package:smarter_jxufe/features/alerts/data/alerts_runtime.dart';
 import 'package:smarter_jxufe/features/alerts/domain/desktop_alert_check_receipt.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_runtime.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/desktop_chaoxing_check_receipt.dart';
+import 'package:smarter_jxufe/features/settings/data/bottom_nav_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/theme_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/window_bar_prefs.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
@@ -57,6 +58,10 @@ void main() {
       addTearDown(store.dispose);
       await store.ensureLoaded();
       expect(store.mode, ThemeMode.light);
+      final bottomNav = BottomNavPrefsStore();
+      addTearDown(bottomNav.dispose);
+      await bottomNav.ensureLoaded();
+      expect(bottomNav.config, BottomNavConfig.defaults);
 
       bool? nativeCloseToTray;
       var acknowledgeTray = true;
@@ -206,9 +211,25 @@ void main() {
       await window.saveCloseToTray(false);
       expect(nativeCloseToTray, isFalse);
 
+      const navItems = ['studentInfo', 'materials', 'schedule', 'ehall', 'grades'];
+      expect(navItems.join(',').length, greaterThan(32));
+      final nav = await cli(['set', 'bottom_nav_items', navItems.join(',')]);
+      expect((nav['meta'] as Map)['desktopHost'], isTrue);
+      expect(bottomNav.config.items, navItems);
+      await cli(['set', 'bottom_nav_left', 'none']);
+      await cli(['set', 'bottom_nav_right', 'grades']);
+      expect(bottomNav.config.left, isNull);
+      expect(bottomNav.config.right, 'grades');
+      final invalidNav = await cli(
+        ['set', 'bottom_nav_items', 'schedule,schedule'], code: 2,
+      );
+      expect((invalidNav['error'] as Map)['code'], 'usage');
+      expect(bottomNav.config.items, navItems);
+
       final live = await cli(['show', '--cached']);
       expect((live['meta'] as Map)['desktopHost'], isTrue);
       expect(live['data'], await kernel.appSettingsSnapshot());
+      expect((live['data'] as Map)['bottomNav'], bottomNav.config.toJson());
 
       final preview = await cli(['alerts-test-preview']);
       expect(notifications, isEmpty);
@@ -329,6 +350,7 @@ void main() {
       expect((persisted['data'] as Map)['themeMode'], 'dark');
       expect((persisted['data'] as Map)['themeAccent'], 'purple');
       expect(((persisted['data'] as Map)['windowBar'] as Map)['closeToTray'], isFalse);
+      expect((persisted['data'] as Map)['bottomNav'], bottomNav.config.toJson());
 
       final noHost = await cli(['alerts-test-send'], code: 6);
       expect((noHost['error'] as Map)['code'], 'unavailable');

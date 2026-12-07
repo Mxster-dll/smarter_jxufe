@@ -403,8 +403,10 @@ stdout **只放结果**；诊断一律进 stderr（`--verbose` 才出）。
   `capabilities --json` 不打开内核，不受数据目录占用影响。
   **Windows 的运行中设置例外**：同一 Windows 用户、同一数据目录下，
   `settings set` 可将 `theme_mode`、`theme_accent`、`window_buttons_style`、
-  `window_swap_sides`、`window_close_to_tray` 交给运行中的 GUI 内核。GUI 仍是 Hive 唯一
-  写入者，主题与标题栏从同一份偏好更新；关闭行为另须 Windows runner 确认（关闭收托盘时，runner 返回 `false` 即匹配）。
+  `window_swap_sides`、`window_close_to_tray`、`bottom_nav_items`、
+  `bottom_nav_left`、`bottom_nav_right` 交给运行中的 GUI 内核。GUI 仍是 Hive 唯一
+  写入者，主题、标题栏和底部导航配置从同一份偏好更新；底栏是否显示仍由 GUI 决定。
+  关闭行为另须 Windows runner 确认（关闭收托盘时，runner 返回 `false` 即匹配）。
   委托成功时 `meta.desktopHost: true`；GUI 未运行时沿用 CLI 直写路径。
   委托后无有效回执或未获原生确认返回 `unavailable`，不会自动直写。此时偏好可能已保存；
   `settings show` 只能核对保存值，不能证明关闭行为已在原生侧应用。

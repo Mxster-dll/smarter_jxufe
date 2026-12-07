@@ -15,6 +15,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive/hive.dart';
 
+import 'package:smarter_jxufe/core/storage/box_reload_watcher.dart';
 import 'package:smarter_jxufe/core/storage/open_string_box_quietly.dart';
 import 'package:smarter_jxufe/core/navigation/bottom_nav_catalog.dart';
 import 'package:smarter_jxufe/features/settings/data/bottom_nav_prefs_storage.dart';
@@ -25,7 +26,7 @@ export 'package:smarter_jxufe/features/settings/data/bottom_nav_prefs_storage.da
 const Duration _boxOpenTimeout = Duration(seconds: 5);
 
 /// 底栏配置存储（落盘尽力而为：Hive 打不开也只影响本次会话的记忆）。
-class BottomNavPrefsStore extends ChangeNotifier {
+class BottomNavPrefsStore extends ChangeNotifier with BoxReloadWatcher {
   /// [skipPersistence] = 完全不碰 Hive（**只给测试用**）。
   ///
   /// 为什么要这个开关：纯 `test()`（非 `testWidgets`）跑在**假异步** zone 里，
@@ -51,6 +52,7 @@ class BottomNavPrefsStore extends ChangeNotifier {
   BottomNavConfig _config = BottomNavConfig.defaults;
   Box<String>? _box;
   Future<void>? _loading;
+  bool _disposed = false;
 
   BottomNavConfig get config => _config;
 
@@ -64,10 +66,13 @@ class BottomNavPrefsStore extends ChangeNotifier {
       timeout: _boxOpenTimeout,
       openBox: AppKernel.instance.openBottomNavPrefsBox,
     );
-    if (box == null) return;
+    if (box == null || _disposed) return;
     _box = box;
-    _apply(box.get(bottomNavItemsKey));
+    bindBoxReload(box, _readFromBox, key: bottomNavItemsKey);
+    _readFromBox(box);
   }
+
+  void _readFromBox(Box<String> box) => _apply(box.get(bottomNavItemsKey));
 
   /// 用整份配置覆盖（设置页改完调它）。
   Future<void> save(BottomNavConfig next) async {
@@ -80,7 +85,7 @@ class BottomNavPrefsStore extends ChangeNotifier {
       timeout: _boxOpenTimeout,
       openBox: AppKernel.instance.openBottomNavPrefsBox,
     );
-    if (box == null) return;
+    if (box == null || _disposed) return;
     _box = box;
     try {
       await box.put(bottomNavItemsKey, _config.encode());
@@ -106,6 +111,12 @@ class BottomNavPrefsStore extends ChangeNotifier {
     if (next == _config) return;
     _config = next;
     notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 }
 
