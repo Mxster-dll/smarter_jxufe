@@ -108,20 +108,22 @@ List<OptionalCourse> filterOptionalCourses(
 }
 
 enum OptionalCourseEmptyReason {
-  filteredOut('filtered_out'),
-  noMatches('no_matches'),
-  windowClosed('window_closed');
+  filteredOut('filtered_out', '当前「课程类别 / 课程属性」筛选下没有课程'),
+  noMatches('no_matches', '没有检索到记录！'),
+  windowClosed('window_closed', '不在选课时间，暂无可选课程');
 
-  const OptionalCourseEmptyReason(this.wire);
+  const OptionalCourseEmptyReason(this.wire, this.message);
   final String wire;
+  final String message;
 }
 
 enum OptionalCourseSearchAction {
-  clearCategoryAttribute('clear_category_attribute'),
-  includeFullCourses('include_full_courses');
+  clearCategoryAttribute('clear_category_attribute', '清除类别/属性筛选'),
+  includeFullCourses('include_full_courses', '已勾选「限未选满的课程」，取消勾选可看到已选满的课程');
 
-  const OptionalCourseSearchAction(this.wire);
+  const OptionalCourseSearchAction(this.wire, this.label);
   final String wire;
+  final String label;
 }
 
 /// Distinguish an empty server list from a nonempty list hidden by filters.

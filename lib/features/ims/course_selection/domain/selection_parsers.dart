@@ -101,6 +101,9 @@ class SelectionReportException extends AppException {
 
   const SelectionReportException.extraTable()
     : super('未能读取教务课程列表，请稍后重试。');
+
+  const SelectionReportException.sections()
+    : super('未能读取教务教学班列表，请稍后重试。');
 }
 
 /// 选课结果整页（本学期或入学以来）。
@@ -316,11 +319,16 @@ const List<String> _campusWords = [
 
 /// 教学班列表（`tableId=6142`）。
 List<CourseSection> parseSections(String html) {
-  final page = parseDataTablePage(html);
-  return page.rows
-      .map(CourseSection.fromRow)
-      .whereType<CourseSection>()
-      .toList(growable: false);
+  final page = parseDataTablePage(html, expectedTableId: 6142);
+  final total = page.total;
+  if (total == null || page.length > total || (total > 0 && page.isEmpty)) {
+    throw const SelectionReportException.sections();
+  }
+  return page.rows.map((row) {
+    final section = CourseSection.fromRow(row);
+    if (section == null) throw const SelectionReportException.sections();
+    return section;
+  }).toList(growable: false);
 }
 
 enum SelectionExtraTable {
@@ -377,6 +385,8 @@ DataTablePage parseSelectionExtraTable(String html, SelectionExtraTable table) {
 /// `skdd` / `ischk`(radio) / `skbzdm` / `skbjdm` / `xqdm` / `skfs_m` / `outnumber` /
 /// `yxsyxkb` / `zfx_m`。
 class CourseSection {
+  static const emptyMessage = '该课程暂无可选教学班';
+
   const CourseSection({
     required this.cells,
     this.classCode = '',
@@ -430,6 +440,20 @@ class CourseSection {
 
   /// 组合出的时间地点文案。
   String get timePlace => [time, place].where((e) => e.isNotEmpty).join(' ');
+
+  ({String title, String details}) get display => (
+    title: [
+      classCode.isEmpty ? '教学班' : classCode,
+      if (className.isNotEmpty) className,
+    ].join(' · '),
+    details: [
+      if (teacher.isNotEmpty) teacher,
+      if (timePlace.isNotEmpty) timePlace,
+      if (campus.isNotEmpty) campus,
+      if (enrolled.isNotEmpty) '已选 $enrolled',
+      if (limit.isNotEmpty) '限选 $limit',
+    ].join(' · '),
+  );
 
   static CourseSection? fromRow(Map<String, String> row) {
     final values = row.map((k, v) => MapEntry(k, normalizeTableCell(v)));

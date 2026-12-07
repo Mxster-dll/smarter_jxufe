@@ -7,6 +7,7 @@ library;
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:smarter_jxufe/features/score_estimate/domain/ge_format.dart';
 
 import 'data_table_page.dart';
 
@@ -577,6 +578,16 @@ class SelectedCourse {
 
   bool get dropped => status.contains('退') || status.contains('取消');
 
+  String get displaySubtitle => [
+    if (courseCode.isNotEmpty) courseCode,
+    if (credits case final value?) '${geFmt(value)} 学分',
+    if (teacher.isNotEmpty) teacher,
+    if (status.isNotEmpty) status,
+  ].join(' · ');
+
+  String? get displayClassLabel =>
+      classCode.isEmpty ? null : '上课班号 $classCode';
+
   Map<String, dynamic> toJson() => {
     'courseCode': courseCode,
     'name': name,
@@ -664,6 +675,21 @@ class SelectionResult {
   final bool fromCache;
 
   static const SelectionResult empty = SelectionResult();
+  static const emptyMessage = '该学期没有已选课程';
+
+  String get coursesTitle => '已选课程（${courses.length}）';
+
+  List<({String label, String value})> get displayMetrics => [
+    if (totalCredits case final value?) (label: '已选学分', value: geFmt(value)),
+    if (totalCount case final value?) (label: '已选门数', value: '$value'),
+    if (creditLimit case final value?) (label: '学分上限', value: geFmt(value)),
+    if (remainingCredits case final value?) (label: '剩余学分', value: geFmt(value)),
+  ];
+
+  List<String> get displayCategoryLabels => [
+    for (final entry in categoryCredits.entries)
+      '${entry.key} ${geFmt(entry.value)} 学分',
+  ];
 
   double get selectedCredits => totalCredits ?? 0;
 
