@@ -626,10 +626,39 @@ class AppKernel {
   }
 
   /// 供推免和竞赛等奖励规则计算共用默认资产库。
-  Future<RulesCatalog> rulesCatalog() =>
-      _repo('rulesCatalog', rulesLibrary().catalog);
+  Future<RulesCatalog> rulesCatalog({
+    String? assetsDirOverride,
+    Future<String> Function(String asset)? assetReader,
+  }) {
+    final library = rulesLibrary(
+      assetsDirOverride: assetsDirOverride,
+      assetReader: assetReader,
+    );
+    if (assetsDirOverride != null || assetReader != null) {
+      return library.catalog();
+    }
+    return _repo('rulesCatalog', library.catalog);
+  }
 
-  Future<String> ruleMarkdown(RuleDoc doc) async => rulesLibrary().markdown(doc);
+  Future<String> ruleMarkdown(
+    RuleDoc doc, {
+    String? assetsDirOverride,
+    Future<String> Function(String asset)? assetReader,
+  }) =>
+      rulesLibrary(
+        assetsDirOverride: assetsDirOverride,
+        assetReader: assetReader,
+      ).markdown(doc);
+
+  Future<({String markdown, DocArticle article})> ruleArticle(
+    RuleDoc doc, {
+    String? assetsDirOverride,
+    Future<String> Function(String asset)? assetReader,
+  }) =>
+      rulesLibrary(
+        assetsDirOverride: assetsDirOverride,
+        assetReader: assetReader,
+      ).article(doc);
 
   Future<void> close() async {
     _aiDio?.close(force: true);

@@ -41,4 +41,34 @@ void main() {
       'assets/rules/text/sample.md',
     ]);
   });
+
+  test('a failed article read does not poison other rule providers', () async {
+    const catalogJson = '{"groups":["教学培养"],"docs":['
+        '{"id":"broken","file":"broken.md","pdf":"broken.pdf","title":"损坏文档","group":"教学培养"},'
+        '{"id":"healthy","file":"healthy.md","pdf":"healthy.pdf","title":"正常文档","group":"教学培养"}]}';
+    Future<String> readAsset(String asset) async => switch (asset) {
+      kRulesMetaAsset => catalogJson,
+      'assets/rules/text/broken.md' => throw const FormatException('合成读取错误'),
+      'assets/rules/text/healthy.md' => '### 正常条款\n\n可以继续读取。',
+      _ => throw StateError('Unexpected asset: $asset'),
+    };
+
+    final container = ProviderContainer(overrides: [
+      rulesAssetReaderProvider.overrideWithValue(readAsset),
+    ]);
+    addTearDown(container.dispose);
+
+    final catalog = await container.read(rulesCatalogProvider.future);
+    final broken = catalog.docs.firstWhere((doc) => doc.id == 'broken');
+    final healthy = catalog.docs.firstWhere((doc) => doc.id == 'healthy');
+    await expectLater(
+      container.read(rulesArticleProvider(broken).future),
+      throwsA(isA<FormatException>()),
+    );
+    final healthyArticle = await container.read(
+      rulesArticleProvider(healthy).future,
+    );
+    expect(healthyArticle.blocks.map((block) => block.text), contains('可以继续读取。'));
+    expect((await container.read(rulesCatalogProvider.future)).docs, hasLength(2));
+  });
 }

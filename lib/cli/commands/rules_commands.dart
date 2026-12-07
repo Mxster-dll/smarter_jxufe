@@ -6,14 +6,14 @@
 /// - `sjxufe rules read <文档 id>`：返回 Markdown、结构化正文和相关文档。
 ///
 /// 与 GUI 的唯一差别是「字节怎么读」：GUI 走 `rootBundle`，CLI 读 `assets/` 里的文件
-/// （`AppKernel.rulesLibrary()`）。解析器 / 模型 / 目录格式完全共用，
+/// （`AppKernel.rulesCatalog()` / `ruleMarkdown()` / `ruleArticle()`）。
+/// 解析器 / 模型 / 目录格式完全共用，
 /// 不存在第二套校规实现。
 library;
 
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/external_url_opener.dart';
-import 'package:smarter_jxufe/features/rules/data/rules_library.dart';
 import 'package:smarter_jxufe/features/rules/domain/doc_blocks.dart';
 import 'package:smarter_jxufe/features/rules/domain/rule_doc.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
@@ -123,11 +123,11 @@ class RulesCommand extends CliCommand {
         throw CliUsageException('--open 仅用于按文档 ID 打开校规原件。', hint: usage);
       }
     }
-    final library = ctx.kernel.rulesLibrary(assetsDirOverride: ctx.options.opt('assets-dir'));
+    final assetsDir = ctx.options.opt('assets-dir');
 
     RulesCatalog catalog;
     try {
-      catalog = await library.catalog();
+      catalog = await ctx.kernel.rulesCatalog(assetsDirOverride: assetsDir);
     } catch (e) {
       throw CliException(
         CliErrorCode.unavailable,
@@ -139,11 +139,11 @@ class RulesCommand extends CliCommand {
 
     switch (sub) {
       case 'read':
-        return _read(ctx, catalog, library);
+        return _read(ctx, catalog, assetsDir);
       case 'original':
         return _original(ctx, catalog);
       case 'search':
-        return _search(ctx, catalog, library);
+        return _search(ctx, catalog, assetsDir);
       case 'list':
         return _list(ctx, catalog);
       default:
@@ -198,7 +198,7 @@ class RulesCommand extends CliCommand {
   Future<CliCommandResult> _search(
     CliRunContext ctx,
     RulesCatalog catalog,
-    RulesLibrary library,
+    String? assetsDir,
   ) async {
     final query = (ctx.options.rest.length > 1 ? ctx.options.rest[1] : '')
         .trim();
@@ -226,7 +226,10 @@ class RulesCommand extends CliCommand {
       } else {
         // 正文全文找：命中位置前后各截一段（agent 读这一句就知道要不要 read 全文）。
         try {
-          final md = await library.markdown(doc);
+          final md = await ctx.kernel.ruleMarkdown(
+            doc,
+            assetsDirOverride: assetsDir,
+          );
           final idx = md.indexOf(query);
           if (idx >= 0) {
             inBody = true;
@@ -280,13 +283,16 @@ class RulesCommand extends CliCommand {
   Future<CliCommandResult> _read(
     CliRunContext ctx,
     RulesCatalog catalog,
-    RulesLibrary library,
+    String? assetsDir,
   ) async {
     final doc = _document(ctx, catalog);
     final id = doc.id;
     final ({String markdown, DocArticle article}) result;
     try {
-      result = await library.article(doc);
+      result = await ctx.kernel.ruleArticle(
+        doc,
+        assetsDirOverride: assetsDir,
+      );
     } catch (e) {
       throw CliException(CliErrorCode.unavailable, '读正文失败：$e');
     }
