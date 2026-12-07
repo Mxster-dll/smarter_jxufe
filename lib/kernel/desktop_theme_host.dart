@@ -46,6 +46,17 @@ class DesktopThemeHost {
     _bottomNavItems,
     'bottom_nav_left',
     'bottom_nav_right',
+    'home_layout',
+    'home_sidebar_side',
+    'home_auto_collapse_sidebar',
+    'home_card_style',
+    'home_card_gap',
+    'home_card_radius',
+    'home_sidebar_card_shadow',
+    'home_content_card_shadow',
+    'home_sidebar_card_glass',
+    'home_content_card_glass',
+    'home_card_glass_blur',
   };
   static const unconfirmedWrite = '无法确认运行中的桌面应用是否已应用该设置。';
   static const unconfirmedAlertTest = '无法确认 Windows 是否接受了测试通知，请勿直接重试。';

@@ -662,3 +662,4 @@ CLI 与 GUI 周选择器共用学期上界：选中学期的教务校历周次 �
    `wiki` 与 `campus-map` 也依赖随包资产（`assets/campus_wiki/`、`assets/campus_map/`、
    `assets/images/campus_maps/`）。
    因此独立发行 CLI 时应随附 `assets/`，或为这些命令显式指定 `--assets-dir`。
+  主页布局、侧栏位置和自动收起、区域卡片样式/间距/圆角、各自的阴影和毛玻璃、共用模糊强度也支持运行中设置（仅 `set`）。

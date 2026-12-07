@@ -11,6 +11,7 @@ import 'package:smarter_jxufe/features/alerts/data/alerts_runtime.dart';
 import 'package:smarter_jxufe/features/alerts/domain/desktop_alert_check_receipt.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_runtime.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/desktop_chaoxing_check_receipt.dart';
+import 'package:smarter_jxufe/features/home/data/home_layout_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/bottom_nav_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/theme_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/window_bar_prefs.dart';
@@ -62,6 +63,9 @@ void main() {
       addTearDown(bottomNav.dispose);
       await bottomNav.ensureLoaded();
       expect(bottomNav.config, BottomNavConfig.defaults);
+      final home = HomeLayoutStore();
+      addTearDown(home.dispose);
+      await home.ensureLoaded();
 
       bool? nativeCloseToTray;
       var acknowledgeTray = true;
@@ -226,6 +230,37 @@ void main() {
       expect((invalidNav['error'] as Map)['code'], 'usage');
       expect(bottomNav.config.items, navItems);
 
+      const homeSettings = {
+        'home_layout': 'sidebar',
+        'home_sidebar_side': 'right',
+        'home_auto_collapse_sidebar': 'false',
+        'home_card_style': 'both',
+        'home_card_gap': '12',
+        'home_card_radius': '10',
+        'home_sidebar_card_shadow': 'true',
+        'home_content_card_shadow': 'true',
+        'home_sidebar_card_glass': 'true',
+        'home_content_card_glass': 'true',
+        'home_card_glass_blur': '20',
+      };
+      for (final entry in homeSettings.entries) {
+        final reply = await cli(['set', entry.key, entry.value]);
+        expect((reply['meta'] as Map)['desktopHost'], isTrue, reason: entry.key);
+      }
+      final invalidHome = await cli(['set', 'home_card_gap', 'NaN'], code: 2);
+      expect((invalidHome['error'] as Map)['code'], 'usage');
+      expect(home.layout.name, 'sidebar');
+      expect(home.sidebarSide.name, 'right');
+      expect(home.autoCollapseSidebar, isFalse);
+      expect(home.cardStyle.name, 'both');
+      expect(home.cardGap, 12);
+      expect(home.cardRadius, 10);
+      expect(home.sidebarCardShadow, isTrue);
+      expect(home.contentCardShadow, isTrue);
+      expect(home.sidebarCardGlass, isTrue);
+      expect(home.contentCardGlass, isTrue);
+      expect(home.cardGlassBlur, 20);
+
       final live = await cli(['show', '--cached']);
       expect((live['meta'] as Map)['desktopHost'], isTrue);
       expect(live['data'], await kernel.appSettingsSnapshot());
@@ -351,6 +386,9 @@ void main() {
       expect((persisted['data'] as Map)['themeAccent'], 'purple');
       expect(((persisted['data'] as Map)['windowBar'] as Map)['closeToTray'], isFalse);
       expect((persisted['data'] as Map)['bottomNav'], bottomNav.config.toJson());
+      expect((persisted['data'] as Map)['homeLayout'], home.layout.name);
+      expect((persisted['data'] as Map)['homeAppearance'],
+          (live['data'] as Map)['homeAppearance']);
 
       final noHost = await cli(['alerts-test-send'], code: 6);
       expect((noHost['error'] as Map)['code'], 'unavailable');
