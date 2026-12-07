@@ -6,7 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:smarter_jxufe/core/web/cdp_get_reload.dart';
 import 'package:smarter_jxufe/features/ehall/data/ehall_browser_navigation.dart';
 import 'package:smarter_jxufe/features/ehall/data/ehall_browser_session.dart';
-import 'package:smarter_jxufe/features/ehall/data/ehall_page_snapshot.dart';
+import 'package:smarter_jxufe/core/web/cdp_page_snapshot.dart';
+import 'package:smarter_jxufe/core/web/cdp_page_traversal.dart';
 import 'package:smarter_jxufe/features/ehall/data/ehall_portal_entries.dart';
 
 void main() {
@@ -94,6 +95,8 @@ void main() {
       final driver = _FakeDriver();
       final session = EhallBrowserSession(driver: driver);
 
+      expect(await session.historyState(), (canGoBack: true, canGoForward: false));
+      expect(driver.historyMoves, isEmpty);
       expect(await session.back(), isTrue);
       expect(await session.forward(), isTrue);
       expect(await session.reload(), isTrue);
@@ -104,6 +107,12 @@ void main() {
   test('portal entry projection reports observations and does not echo raw inputs', () {
     final result = projectEhallPortalEntries({
       'matches': [[0, 'portal_link'], [0, 'portal_link'], [1, 'control'], [2, 'other_link']],
+      'navigation': [
+        ['课程服务', 'portal_link'],
+        ['网上办事大厅', 'portal_link'],
+        ['个人空间', 'other_link'],
+      ],
+      'navigationTruncated': true,
       'truncated': true,
       'url': 'https://example.invalid/?ticket=synthetic-private-value',
     });
@@ -116,19 +125,48 @@ void main() {
         {'label': '网络教学', 'observed': true,
           'matchesByKind': {'portal_link': 0, 'other_link': 1, 'control': 0}},
       ],
+      'navigation': [
+        {'label': '课程服务', 'kind': 'portal_link'},
+        {'label': '网上办事大厅', 'kind': 'portal_link'},
+        {'label': '个人空间', 'kind': 'other_link'},
+      ],
+      'navigationTruncated': true,
       'truncated': true,
     });
-    final missing = projectEhallPortalEntries({'matches': [], 'truncated': false});
+    final missing = projectEhallPortalEntries({
+      'matches': [],
+      'truncated': false,
+      'navigation': [],
+      'navigationTruncated': false,
+    });
     expect((missing['entries'] as List).map((entry) => entry['observed']),
         [false, false, false]);
     expect(() => projectEhallPortalEntries({'matches': [[0, 'synthetic-secret']],
-      'truncated': false}), throwsStateError);
+      'truncated': false, 'navigation': [], 'navigationTruncated': false}), throwsStateError);
     expect(() => projectEhallPortalEntries({'matches': [[3, 'portal_link']],
-      'truncated': false}), throwsStateError);
+      'truncated': false, 'navigation': [], 'navigationTruncated': false}), throwsStateError);
+    expect(() => projectEhallPortalEntries({
+      'matches': [],
+      'navigation': [['课程服务', 'javascript_link']],
+      'navigationTruncated': false,
+      'truncated': false,
+    }), throwsStateError);
+    expect(() => projectEhallPortalEntries({
+      'matches': [],
+      'navigation': [[List.filled(201, '超长').join(), 'portal_link']],
+      'navigationTruncated': false,
+      'truncated': false,
+    }), throwsStateError);
+    expect(() => projectEhallPortalEntries({
+      'matches': [],
+      'navigation': List.generate(201, (_) => ['课程服务', 'portal_link']),
+      'navigationTruncated': true,
+      'truncated': false,
+    }), throwsStateError);
   });
 
   test('page snapshot projection keeps semantic fields and drops private fields', () {
-    final result = projectEhallPageSnapshot({
+    final result = projectCdpPageSnapshot({
       'title': '办事大厅',
       'text': '办理事项',
       'headings': ['服务目录'],
@@ -144,7 +182,37 @@ void main() {
           'role': 'input',
           'label': '学号',
           'disabled': false,
+          'checked': null,
+          'selectedOptions': <String>[],
+          'valueKind': 'text',
           'value': 'synthetic-private-value',
+        },
+        {
+          'role': 'select',
+          'label': '校区',
+          'disabled': false,
+          'checked': null,
+          'selectedOptions': ['麦庐园'],
+          'valueKind': null,
+          'value': 'synthetic-private-option-id',
+        },
+        {
+          'role': 'checkbox',
+          'label': '接收通知',
+          'disabled': false,
+          'checked': true,
+          'selectedOptions': <String>[],
+          'valueKind': null,
+          'value': 'synthetic-checkbox-value',
+        },
+        {
+          'role': 'input',
+          'label': '密码',
+          'disabled': false,
+          'checked': null,
+          'selectedOptions': <String>[],
+          'valueKind': null,
+          'value': 'synthetic-password',
         },
       ],
       'truncated': {
@@ -161,12 +229,85 @@ void main() {
     expect(json, isNot(contains('ehall.example.invalid')));
     expect(json, isNot(contains('synthetic-secret')));
     expect(json, isNot(contains('synthetic-private-value')));
+    expect(json, isNot(contains('synthetic-private-option-id')));
+    expect(json, isNot(contains('synthetic-checkbox-value')));
+    expect(json, isNot(contains('synthetic-password')));
     expect(result['links'], [
       {'label': '学生服务', 'sameOrigin': true},
     ]);
     expect(result['controls'], [
-      {'role': 'input', 'label': '学号', 'disabled': false},
+      {'role': 'input', 'label': '学号', 'disabled': false, 'checked': null,
+        'selectedOptions': <String>[], 'valueKind': 'text', 'value': null},
+      {'role': 'select', 'label': '校区', 'disabled': false, 'checked': null,
+        'selectedOptions': ['麦庐园'], 'valueKind': null, 'value': null},
+      {'role': 'checkbox', 'label': '接收通知', 'disabled': false, 'checked': true,
+        'selectedOptions': <String>[], 'valueKind': null, 'value': null},
+      {'role': 'input', 'label': '密码', 'disabled': false, 'checked': null,
+        'selectedOptions': <String>[], 'valueKind': null, 'value': null},
     ]);
+  });
+
+  test('page snapshot includes only bounded opted-in eligible control values', () {
+    final longValue = List<String>.filled(550, 'x').join();
+    final result = projectCdpPageSnapshot({
+      'title': '表单',
+      'text': '',
+      'headings': <String>[],
+      'links': <Map<String, Object?>>[],
+      'controls': [
+        {'role': 'input', 'label': '姓名', 'disabled': false, 'checked': null,
+          'selectedOptions': <String>[], 'valueKind': 'text', 'value': longValue},
+        {'role': 'textarea', 'label': '说明', 'disabled': false, 'checked': null,
+          'selectedOptions': <String>[], 'valueKind': 'textarea', 'value': '普通文本'},
+        {'role': 'input', 'label': '密码', 'disabled': false, 'checked': null,
+          'selectedOptions': <String>[], 'valueKind': null, 'value': 'secret'},
+        {'role': 'input', 'label': '隐藏', 'disabled': false, 'checked': null,
+          'selectedOptions': <String>[], 'valueKind': null, 'value': 'hidden'},
+        {'role': 'input', 'label': '文件', 'disabled': false, 'checked': null,
+          'selectedOptions': <String>[], 'valueKind': null, 'value': 'C:/private'},
+        {'role': 'input', 'label': '选择', 'disabled': false, 'checked': true,
+          'selectedOptions': <String>[], 'valueKind': null, 'value': 'private-option-id'},
+        {'role': 'select', 'label': '校区', 'disabled': false, 'checked': null,
+          'selectedOptions': ['麦庐园'], 'valueKind': null, 'value': 'private-campus-id'},
+      ],
+      'truncated': {'text': false, 'headings': false, 'links': false, 'controls': false},
+    }, includeValues: true);
+
+    final controls = result['controls'] as List;
+    expect((controls[0] as Map)['value'], hasLength(500));
+    expect((controls[1] as Map)['value'], '普通文本');
+    for (final index in [2, 3, 4, 5, 6]) {
+      expect((controls[index] as Map)['value'], isNull);
+    }
+    expect(jsonEncode(result), isNot(contains('private-option-id')));
+    expect(jsonEncode(result), isNot(contains('private-campus-id')));
+  });
+
+  test('page snapshot projection accepts an explicitly raised bounded item limit', () {
+    final value = {
+      'title': '目录',
+      'text': '',
+      'headings': List<String>.generate(350, (index) => '标题 $index'),
+      'links': List<Map<String, Object?>>.generate(
+        350,
+        (index) => {'label': '入口 $index', 'sameOrigin': true},
+      ),
+      'controls': <Map<String, Object?>>[],
+      'truncated': {
+        'text': false,
+        'headings': false,
+        'links': false,
+        'controls': false,
+      },
+    };
+
+    final result = projectCdpPageSnapshot(value, maxItems: 350);
+    expect((result['headings'] as List), hasLength(350));
+    expect((result['links'] as List), hasLength(350));
+    expect(
+      () => projectCdpPageSnapshot(value, maxItems: 501),
+      throwsRangeError,
+    );
   });
 
   group('portal entry browser read', () {
@@ -190,7 +331,12 @@ void main() {
           expect(params, containsPair('contextId', 12));
           expect(params, containsPair('userGesture', false));
           expect(params, containsPair('expression', ehallPortalEntriesProbe));
-          return {'result': {'value': {'matches': [[1, 'control']], 'truncated': false}}};
+          return {'result': {'value': {
+            'matches': [[1, 'control']],
+            'truncated': false,
+            'navigation': [['个人中心', 'control']],
+            'navigationTruncated': false,
+          }}};
         },
       );
       expect((results['entries'] as List)[1], containsPair('observed', true));
@@ -206,7 +352,12 @@ void main() {
             if (method == when) current = replacement;
             if (method == 'Page.createIsolatedWorld') return {'executionContextId': 12};
             evaluated = true;
-            return {'result': {'value': {'matches': [[1, 'control']], 'truncated': false}}};
+            return {'result': {'value': {
+              'matches': [[1, 'control']],
+              'truncated': false,
+              'navigation': [['个人中心', 'control']],
+              'navigationTruncated': false,
+            }}};
           },
         );
         await expectLater(read, throwsStateError);
@@ -395,6 +546,10 @@ class _FakeDriver implements EhallBrowserDriver {
   final historyMoves = <String>[];
 
   @override
+  Future<Map<String, Object?>> setFileInputFiles(String selector, List<String> files) async =>
+      {'ok': true, 'fileCount': files.length};
+
+  @override
   Future<String> navigate(String url) async => url;
 
   @override
@@ -405,11 +560,16 @@ class _FakeDriver implements EhallBrowserDriver {
 
   @override
   Future<Map<String, Object?>> portalEntries() async =>
-      projectEhallPortalEntries({'matches': [], 'truncated': false});
+      projectEhallPortalEntries({
+        'matches': [],
+        'truncated': false,
+        'navigation': [],
+        'navigationTruncated': false,
+      });
 
   @override
-  Future<Map<String, Object?>> snapshot() async =>
-      projectEhallPageSnapshot({
+  Future<Map<String, Object?>> snapshot({int limit = 200, bool includeValues = false}) async =>
+      projectCdpPageSnapshot({
         'title': 'test',
         'text': '',
         'headings': [],
@@ -421,10 +581,14 @@ class _FakeDriver implements EhallBrowserDriver {
           'links': false,
           'controls': false,
         },
-      });
+      }, includeValues: includeValues);
 
   @override
   Future<Uint8List> screenshot() async => Uint8List.fromList([1, 2, 3]);
+
+  @override
+  Future<BrowserHistoryState> historyState() async =>
+      (canGoBack: true, canGoForward: false);
 
   @override
   Future<bool> back() async {
@@ -455,6 +619,9 @@ class _FakeDriver implements EhallBrowserDriver {
     clicked.add(selector);
     return 'clicked:$selector';
   }
+
+  @override
+  Future<void> pressKey(String key) async {}
 
   @override
   Future<void> close() async {}

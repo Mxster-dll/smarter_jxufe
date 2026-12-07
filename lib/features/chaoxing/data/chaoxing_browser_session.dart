@@ -4,19 +4,25 @@ library;
 import 'dart:typed_data';
 
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
+import 'package:smarter_jxufe/core/web/cdp_page_traversal.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_browser_target.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_endpoints.dart';
 
 abstract interface class ChaoxingBrowserDriver {
   /// Navigates and returns the final main-frame URL.
   Future<String> navigate(String url);
   Future<String> source();
   Future<Map<String, Object?>> dom();
+  Future<Map<String, Object?>> snapshot({int limit = 200, bool includeValues = false});
   Future<Uint8List> screenshot();
+  Future<BrowserHistoryState> historyState();
   Future<bool> back();
   Future<bool> forward();
   Future<bool> reload();
   Future<Object?> evaluate(String expression);
   Future<Object?> click(String selector);
+  Future<void> pressKey(String key);
+  Future<Map<String, Object?>> setFileInputFiles(String selector, List<String> files);
   Future<void> close();
 }
 
@@ -39,6 +45,9 @@ class ChaoxingBrowserSession implements ChaoxingBrowserDriver {
   final ChaoxingBrowserDriver _driver;
   final bool _allowActions;
   bool _closed = false;
+
+  /// Opens the same learning-space entry point as the GUI.
+  Future<String> goHome() => navigate(ChaoxingEndpoints.spaceBase);
 
   @override
   Future<String> navigate(String url) async {
@@ -74,9 +83,21 @@ class ChaoxingBrowserSession implements ChaoxingBrowserDriver {
   }
 
   @override
+  Future<Map<String, Object?>> snapshot({int limit = 200, bool includeValues = false}) {
+    _ensureOpen();
+    return _driver.snapshot(limit: limit, includeValues: includeValues);
+  }
+
+  @override
   Future<Uint8List> screenshot() {
     _ensureOpen();
     return _driver.screenshot();
+  }
+
+  @override
+  Future<BrowserHistoryState> historyState() {
+    _ensureOpen();
+    return _driver.historyState();
   }
 
   @override
@@ -113,6 +134,20 @@ class ChaoxingBrowserSession implements ChaoxingBrowserDriver {
       throw const FormatException('CSS selector 不能为空。');
     }
     return _driver.click(selector);
+  }
+
+  @override
+  Future<void> pressKey(String key) {
+    _ensureOpen();
+    if (!_allowActions) throw const BrowserActionNotAllowed();
+    return _driver.pressKey(key);
+  }
+
+  @override
+  Future<Map<String, Object?>> setFileInputFiles(String selector, List<String> files) {
+    _ensureOpen();
+    if (!_allowActions) throw const BrowserActionNotAllowed();
+    return _driver.setFileInputFiles(selector, files);
   }
 
   @override

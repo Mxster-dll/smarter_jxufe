@@ -7,14 +7,14 @@
 在仓库根目录运行：
 
 ```powershell
-# 开发期：需要 Dart SDK
-dart run bin/sjxufe.dart ehall-browser
+# 开发期：需要 Dart SDK；压低启动器日志，避免构建钩子提示混入 JSONL stdout
+dart run --verbosity=error bin/sjxufe.dart ehall-browser
 
 # 显式选择账号或应用数据目录（通常不需要）
-dart run bin/sjxufe.dart ehall-browser --account <账号ID> --data-dir <目录>
+dart run --verbosity=error bin/sjxufe.dart ehall-browser --account <账号ID> --data-dir <目录>
 
 # 允许页面 JavaScript 与点击操作；默认关闭，见下文安全说明
-dart run bin/sjxufe.dart ehall-browser --allow-actions
+dart run --verbosity=error bin/sjxufe.dart ehall-browser --allow-actions
 ```
 
 也可以使用编译后的 `sjxufe` / `sjxufe.exe`，把 `dart run bin/sjxufe.dart` 替换成可执行文件路径。程序会优先查找系统已安装的 Edge 或 Chrome；如果没有自动找到，可设置 `SJXUFE_BROWSER_PATH` 为浏览器可执行文件的完整路径。
@@ -32,20 +32,45 @@ dart run bin/sjxufe.dart ehall-browser --allow-actions
 | 请求 | 作用 | 成功响应中的 `data` |
 |---|---|---|
 | `{"op":"navigate","url":"https://ehall.jxufe.edu.cn/..."}` | 导航到门户同源页面，等待本次主文档加载 | 实际落点 URL，不含查询参数与片段 |
+| `{"op":"home"}` | 在现有会话中重开 GUI 的首页入口；不接受额外字段，无需 `--allow-actions`，学习通浏览器同样支持 | 经核验的实际落点 URL，不含查询参数与片段 |
 | `{"op":"source"}` | 读取当前页面 `document.documentElement.outerHTML` | HTML 字符串，页面大时可能很长 |
 | `{"op":"dom"}` | 读取当前页面的 DOM 树快照 | 含 URL、标题和树的对象 |
-| `{"op":"back"}` / `{"op":"forward"}` | 浏览器历史后退 / 前进 | 是否已发起导航 |
+| `{"op":"snapshot"}` / `{"op":"snapshot","limit":350}` / `{"op":"snapshot","includeValues":true}` | 只读提取当前页面及可读的同源嵌入页的语义摘要；limit 可选，范围 1..500，默认 200；includeValues 可选布尔值，默认 false | 主文档标题、文本、标题项、链接标签/同源标记、控件标签/状态；另含最多 10 个嵌入页摘要（`frames`）及 `framesTruncated`；显式授权后才返回限定类型的输入值 |
+| `{"op":"portal-entries"}` | 只读核对当前门户主文档中的三个已知名称，并读取可见导航标签 | `entries`（固定名称、是否观察到及分类计数）、`navigation`（标签与粗分类）、`truncated`、`navigationTruncated` |
+| `{"op":"history-state"}` | 只读查询两侧相邻历史项是否可达；学习通浏览器同样支持 | 仅 `canGoBack`、`canGoForward` 两个布尔值 |
+| `{"op":"back"}` / `{"op":"forward"}` | 浏览器历史后退 / 前进 | 是否成功进入目标历史项；没有允许的相邻项时为 `false` |
 | `{"op":"reload"}` | 在同一会话中刷新当前门户页面；只刷新已确认由 GET 加载的文档 | `true` = 已发起刷新；`false` = 未刷新（站外、加载失败、非 GET 或请求方法不明） |
 | `{"op":"screenshot","path":"page.png"}` | 保存当前页面的 PNG 截图，不覆盖已有文件 | 文件路径、格式和字节数 |
 | `{"op":"eval","script":"document.title"}` | 在页面上下文执行 JavaScript | 可 JSON 序列化的返回值 |
 | `{"op":"click","selector":"button.submit"}` | 查找第一个匹配的 CSS 元素并调用其 `click()` | 如 `{"ok":true,"tag":"button","id":null}` |
+| `{"op":"click-text","label":"课程目录"}` | 按可见链接/按钮的规范化文案精确匹配；仅唯一匹配时点击 | `{"ok":true}`、`not_found`、`ambiguous` 或 `scan_limit` |
+| `{"op":"scroll","deltaY":500}` | 在视口内滚动；可加 `selector` 指定滚动容器，也可用 `deltaX` 横向滚动 | 当前滚动位置和最大滚动范围，或 `not_found` |
+| `{"op":"press-key","key":"Enter"}` | 向当前页面焦点发送白名单中的单键按下/释放 | `{"ok":true}` |
+| `{"op":"fill-text","label":"关键词","value":"课表"}` | 将值写入唯一匹配的可见文本、日期或时间输入框；不读取旧值、不提交表单 | `{"ok":true}` 或 `not_found`、`ambiguous`、`scan_limit`、`value_too_long`、`invalid_value` |
+| `{"op":"select-option","label":"校区","option":"麦庐园"}` | 在唯一匹配的可见单选下拉框中选择唯一同名启用选项 | `{"ok":true}` 或 `not_found`、`ambiguous`、`scan_limit`、`option_not_found`、`option_ambiguous` |
+| `{"op":"select-options","label":"课程类别","options":["必修课","通识教育"]}` | 整体替换唯一匹配的可见原生多选下拉框选项 | `{"ok":true}` 或 `not_found`、`ambiguous`、`scan_limit`、`invalid_options`、`selection_required`、`option_not_found`、`option_ambiguous` |
+| `{"op":"set-checkbox","label":"接收通知","checked":true}` | 将唯一匹配的可见原生复选框设为指定状态 | `{"ok":true}` 或 `not_found`、`ambiguous`、`scan_limit` |
+| `{"op":"select-radio","label":"微信支付"}` | 选择唯一匹配的可见原生单选项 | `{"ok":true}` 或 `not_found`、`ambiguous`、`scan_limit` |
+| `{"op":"set-file-input","selector":"input[type=file]","files":["/local/path"]}` | 将明确指定的本地文件交给唯一匹配的启用原生文件输入框；多文件只允许控件带 `multiple` | 仅 `{"ok":true,"fileCount":1}`，不返回路径 |
 | `{"op":"close"}` | 关闭浏览器并结束会话 | `null` |
 
 `navigate` 仅允许 `ehall.jxufe.edu.cn` 的同源 HTTP(S) 地址（标准端口）。浏览器自行处理门户的认证跳转；未落在门户页面、停在认证回调或无法确认加载时返回 `session_error`，不回显认证地址。新文档等待本次主文档的 `load`，同文档跳转不等待额外的加载事件；成功不代表单页应用的后续异步请求已完成。
 
 DOM 快照限制为最多 5,000 个节点、32 层深；超出时结果会标记 `truncated`。文本长度、属性数量和属性值长度也有限制。需要完整原始 HTML 时使用 `source`，但注意它可能返回大量内容。
 
+`portal-entries` 不需要 `--allow-actions`，不点击、不导航，也不返回原始地址、DOM 或票据。它在当前主文档中最多检查前 1,000 个候选控件，按规范化文字精确匹配三个固定名称；`matchesByKind` 分别计数 `portal_link`（同源 HTTP(S) 链接）、`other_link`（其他 HTTP(S) 链接）和 `control`（其余控件）。同时返回最多 200 个可见导航标签（单标签最长 200 字符）及其粗分类；超长标签会被略过并使 `navigationTruncated` 为 true，超过 200 项或扫描预算也会标记截断。读取时若主文档发生变化，丢弃结果。`observed: false` 仅表示本次未找到匹配控件；异步内容、子框架或扫描上限都可能影响结果。标签和计数不证明点击后的落点、权限或业务能力。
+
+`snapshot` 不需要 `--allow-actions`。一次隔离探针读取已核验的主文档，并通过浏览器原生 `contentDocument` 摘要最多 10 个可访问、在布局中显示的同源 HTTP(S) 嵌入页（含可达嵌套页）。跳过隐藏、跨源、沙箱不透明、未有可读文档或可识别为登录的嵌入页，不附失败占位。`frames` 为扁平列表，不输出 URL、frame ID 或 loader ID；超过 10 个可读嵌入页或超过 100 个候选的扫描上限时标记 `framesTruncated`。嵌入页文本最多 5,000 字符，每类最多 `min(limit, 50)` 项；主文档文本最多 20,000 字符、每类默认 200 项，最大 500 项。各文档的 `truncated` 分别提示文本或条目受限。读取前后核验主文档，发现导航则丢弃结果；不提供嵌入页专用动作。
+
+控件值默认不输出，可编辑正文也不会混入页面文本、标题或标签。仅显式传 `includeValues:true` 才在 `controls[].value` 返回普通文本、搜索、邮箱、URL、电话、数字、日期时间类输入、`textarea` 或 `contenteditable` 的文本，单值最多 500 字符；密码、隐藏、文件、复选框、单选框及下拉选项内部值仍不返回，下拉框只给已选文案。未授权或不适用时 `value` 为 `null`，`valuesIncluded` 说明本次是否请求返回控件值。非布尔 `includeValues` 返回 `invalid_request`。摘要不返回链接目标或属性转储；可见文案和显式读取的输入值仍可能含个人信息。这是通用网页摘要，不是门户各办事服务的结构化契约。
+
+学习通的 `chaoxing-browser` 也提供相同的只读 `snapshot` 操作，字段与限制一致，包括嵌入框架摘要和显式开启 `includeValues` 的安全限制；不扫描链接目标。`portal-entries` 仍是智慧江财专有操作。学习通的课程、通知等结构化数据由独立的 `chaoxing` 命令提供。
+
+固定探针在 Chromium 的隔离 JavaScript 环境中运行，不使用页面脚本替换过的 DOM 方法，也不赋予用户手势；无法建立隔离环境时返回 `session_error`，不会在页面脚本环境中重试。隔离环境仍读取当前 DOM，并不验证页面内容本身是否真实。
+
 `reload` 不需要 `--allow-actions`，也不会重发 POST 表单。成功响应仅表示浏览器已接受刷新，不代表页面已加载完成。门户里的具体办事流程仍没有逐项验收的结构化命令。
+
+`history-state` 不接受额外字段，无需 `--allow-actions`，不会导航，不返回历史地址或条目 ID。它与 `back`/`forward` 使用相同的站点和认证边界：缺少相邻项或相邻项不在允许范围内时，对应方向为 `false`，不会跳过该项找更远的历史。读取前后会核对主文档身份及 URL；发现变化或收到无效历史数据时返回 `session_error`。这是一次状态快照，后续操作仍会重新核对目标。
 
 ## JSONL 示例
 
@@ -53,6 +78,9 @@ DOM 快照限制为最多 5,000 个节点、32 层深；超出时结果会标记
 
 ```text
 {"op":"navigate","url":"https://ehall.jxufe.edu.cn/"}
+{"op":"portal-entries"}
+{"op":"snapshot"}
+{"op":"history-state"}
 {"op":"dom"}
 {"op":"source"}
 {"op":"close"}
@@ -69,14 +97,37 @@ DOM 快照限制为最多 5,000 个节点、32 层深；超出时结果会标记
 
 ## 页面脚本和点击
 
-`eval` 与 `click` 默认禁用。只有在启动命令明确加入 `--allow-actions` 后，两种操作才会执行；该开关对整个会话生效。
+`eval`、点击、填写、选择、滚动和键盘操作默认禁用。只有在启动命令明确加入 `--allow-actions` 后，这些操作才会执行；该开关对整个会话生效。
+
+`set-file-input` 同样需要 `--allow-actions`。请求必须由调用者显式提供 selector 和 1..20 个本地文件路径；CLI 会检查文件可读、selector 只匹配一个启用的原生 `input[type=file]`，且多文件需有 `multiple`。成功响应不回显本地路径，但文件内容会被浏览器交给当前网页，网页可能立即上传；只对可信页面使用，并仅传入本次确有必要的文件。GUI 的原生文件选择器与本 CLI 能力并不等于所有平台已实机验证。
 
 ```json
 {"op":"eval","script":"document.title"}
 {"op":"click","selector":"button.submit"}
+{"op":"click-text","label":"课程目录"}
+{"op":"fill-text","label":"关键词","value":"课表"}
+{"op":"select-option","label":"校区","option":"麦庐园"}
+{"op":"set-checkbox","label":"接收通知","checked":true}
+{"op":"select-radio","label":"微信支付"}
+{"op":"press-key","key":"Enter"}
+{"op":"set-file-input","selector":"input[type=file]","files":["/local/path"]}
 ```
 
+`scroll` 与 `press-key` 也要求 `--allow-actions`。滚动仅接受 `deltaX` / `deltaY` 范围 -2000..2000 的非零整数或小数，可选 CSS 容器选择器，结果只报告位置和范围。`press-key` 对当前焦点发送一次按下/释放，不提供文本输入或组合键；仅允许 `Enter`、`Tab`、`Escape`、方向键、`Home`、`End`、`PageUp`、`PageDown`、`Backspace`、`Delete`、`Space`。按键可能触发表单、快捷操作或页面脚本；它不会回报焦点内容或输入值。学习通浏览器使用同一协议。
+
 `eval` 的 `script` 是直接在当前页面上下文执行的 JavaScript 表达式，支持等待 Promise，但返回值需要可序列化。`click` 调用 DOM 的 `element.click()`，不是物理鼠标点击，不会生成真实坐标/指针事件。页面脚本和点击可能触发提交、写入或其他服务端副作用；只对可信页面启用，并先确认目标元素和动作。
+
+`click-text` 同样要求 `--allow-actions`。它只检查当前主文档中可见的链接、按钮及 `role=link/button` 控件，按空白归一后的完整文案匹配；重复文案返回 `ambiguous`，未找到返回 `not_found`，不会猜测或点击其中一个。它不返回链接地址、属性或控件值。该操作仍调用 DOM `click()`，可能触发页面或服务端副作用。学习通浏览器也支持此操作。
+
+`fill-text` 同样要求 `--allow-actions`。它只检查当前主文档中最多 2,000 个可见的 `input`/`textarea`，按关联的 `<label>`、`aria-label`、placeholder 或 title 精确匹配；重复文案返回 `ambiguous`，未找到返回 `not_found`，不会猜测。仅接受 text、search、email、url、tel、number、date、datetime-local、month、week、time 和 textarea；禁用、只读、隐藏、密码、文件、选择框、复选框及单选框都不处理。单次值最多 10,000 个字符。时间类字段接受浏览器机器格式，如 `2026-03-08`（date）、`2026-03-08T09:30`（datetime-local）、`2026-03`（month）、`2026-W10`（week）、`09:30`（time）；格式无效返回 `invalid_value`，不修改字段或派发事件；空字符串表示清空。格式通过不代表满足页面业务范围。操作触发 input/change 事件以兼容受控表单，但响应不回显标签或值，也不点击提交；页面自身的事件处理器仍可能产生副作用。学习通浏览器也支持此操作。
+
+`select-option` 同样要求 `--allow-actions`。它只检查当前主文档最多 2,000 个可见、启用且非 multiple 的 `<select>`，按关联 `<label>`、`aria-label` 或 title 唯一精确匹配控件，再按空白归一后的文案唯一匹配启用选项。控件未找到/重复分别返回 `not_found` / `ambiguous`；选项未找到/重复分别返回 `option_not_found` / `option_ambiguous`；超过扫描上限返回 `scan_limit`。操作只设置选项并触发 input/change，不回显选项值、不提交表单；页面事件处理器仍可能产生副作用。自定义弹层式下拉框不支持。学习通浏览器也支持此操作。
+
+`select-options` 同样要求 `--allow-actions`，只操作最多 2,000 个可见、启用且带 `multiple` 的原生 `<select>`。JSON 请求形如 `{"op":"select-options","label":"课程类别","options":["必修课","通识教育"]}`；`options` 是按可见文案整体替换选择集，最多 200 项，不接受空白项或归一后重复的文案。控件及每个选项都必须唯一匹配；空列表可清空非必选控件，但不会清空 `required` 控件。操作触发 input/change，不回传当前或新选中值，也不提交表单；页面事件处理器仍可能产生副作用。自定义弹层式多选框不支持。学习通浏览器也支持此操作。
+
+`set-checkbox` 同样要求 `--allow-actions`，且只操作当前主文档中最多 2,000 个可见、启用的原生 `input[type=checkbox]`。按关联 `<label>`、`aria-label` 或 title 精确匹配，必须唯一；不支持自定义复选框。`checked` 必须是 JSON 布尔值。已处于目标状态时不重复派发事件；否则设置状态并触发 input/change。响应不回传复选框状态、不主动提交表单；页面事件处理器仍可能产生副作用。未找到、重复或超出扫描上限分别返回 `not_found`、`ambiguous`、`scan_limit`。学习通浏览器也支持此操作。
+
+`select-radio` 同样要求 `--allow-actions`，只检查最多 2,000 个可见、启用的原生 `input[type=radio]`，按关联 `<label>`、`aria-label` 或 title 精确匹配唯一单选项。已选中时不重复触发点击；否则调用该原生控件的 click，以便浏览器按 radio 组规则更新选择并派发标准事件。响应不回传选中状态、不主动提交表单，但页面事件处理器仍可能产生副作用；不支持自定义单选控件。未找到、重复或超出扫描上限分别返回 `not_found`、`ambiguous`、`scan_limit`。学习通浏览器也支持此操作。
 
 ## 登录态、浏览器隔离与限制
 

@@ -7,11 +7,14 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/core/web/cdp_page_document.dart';
+import 'package:smarter_jxufe/core/web/cdp_page_file_input.dart';
+import 'package:smarter_jxufe/core/web/cdp_page_keyboard.dart';
+import 'package:smarter_jxufe/core/web/cdp_page_snapshot.dart';
 import 'package:smarter_jxufe/core/web/cdp_page_traversal.dart';
 import 'package:smarter_jxufe/core/web/web_session.dart';
 import 'package:smarter_jxufe/features/ehall/data/ehall_browser_navigation.dart';
+import 'package:smarter_jxufe/features/ehall/data/ehall_endpoints.dart';
 import 'package:smarter_jxufe/features/ehall/data/ehall_portal_entries.dart';
-import 'package:smarter_jxufe/features/ehall/data/ehall_page_snapshot.dart';
 
 const _portalHost = 'ehall.jxufe.edu.cn';
 
@@ -20,13 +23,16 @@ abstract interface class EhallBrowserDriver {
   Future<String> source();
   Future<Map<String, Object?>> dom();
   Future<Map<String, Object?>> portalEntries();
-  Future<Map<String, Object?>> snapshot();
+  Future<Map<String, Object?>> snapshot({int limit = 200, bool includeValues = false});
   Future<Uint8List> screenshot();
+  Future<BrowserHistoryState> historyState();
   Future<bool> back();
   Future<bool> forward();
   Future<bool> reload();
   Future<Object?> evaluate(String expression);
   Future<Object?> click(String selector);
+  Future<void> pressKey(String key);
+  Future<Map<String, Object?>> setFileInputFiles(String selector, List<String> files);
   Future<void> close();
 }
 
@@ -80,6 +86,9 @@ class EhallBrowserSession implements EhallBrowserDriver {
     return _driver.navigate(Uri.parse(url).removeFragment().toString());
   }
 
+  /// Opens the same portal entry as the GUI, using the existing browser session.
+  Future<String> goHome() => navigate(ehallLoginEntryUrl);
+
   @override
   Future<String> source() {
     _ensureOpen();
@@ -99,15 +108,21 @@ class EhallBrowserSession implements EhallBrowserDriver {
   }
 
   @override
-  Future<Map<String, Object?>> snapshot() {
+  Future<Map<String, Object?>> snapshot({int limit = 200, bool includeValues = false}) {
     _ensureOpen();
-    return _driver.snapshot();
+    return _driver.snapshot(limit: limit, includeValues: includeValues);
   }
 
   @override
   Future<Uint8List> screenshot() {
     _ensureOpen();
     return _driver.screenshot();
+  }
+
+  @override
+  Future<BrowserHistoryState> historyState() {
+    _ensureOpen();
+    return _driver.historyState();
   }
 
   @override
@@ -146,6 +161,20 @@ class EhallBrowserSession implements EhallBrowserDriver {
   }
 
   @override
+  Future<void> pressKey(String key) {
+    _ensureOpen();
+    if (!_allowActions) throw const BrowserActionNotAllowed();
+    return _driver.pressKey(key);
+  }
+
+  @override
+  Future<Map<String, Object?>> setFileInputFiles(String selector, List<String> files) {
+    _ensureOpen();
+    if (!_allowActions) throw const BrowserActionNotAllowed();
+    return _driver.setFileInputFiles(selector, files);
+  }
+
+  @override
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
@@ -171,6 +200,7 @@ class _CdpEhallBrowserDriver implements EhallBrowserDriver {
     currentDocument: _currentDocument,
     isAllowedTarget: _navigation.isPortalDocument,
   );
+  late final _keyboard = CdpPageKeyboard(send: _command);
   int _nextId = 0;
   bool _closed = false;
   static Future<({_CdpEhallBrowserDriver driver, String url})> launch({
@@ -350,9 +380,11 @@ class _CdpEhallBrowserDriver implements EhallBrowserDriver {
   );
 
   @override
-  Future<Map<String, Object?>> snapshot() => readEhallPageSnapshot(
+  Future<Map<String, Object?>> snapshot({int limit = 200, bool includeValues = false}) => readCdpPageSnapshot(
     currentDocument: _currentDocument,
     send: _command,
+    limit: limit,
+    includeValues: includeValues,
   );
 
   @override
@@ -368,6 +400,9 @@ class _CdpEhallBrowserDriver implements EhallBrowserDriver {
     }
     return Uint8List.fromList(base64Decode(data));
   });
+
+  @override
+  Future<BrowserHistoryState> historyState() => _traversal.historyState();
 
   @override
   Future<bool> back() => _traversal.back();
@@ -398,6 +433,21 @@ class _CdpEhallBrowserDriver implements EhallBrowserDriver {
         jsonEncode(selector) +
         ');if(!e)return {ok:false,error:"not_found"};e.click();return {ok:true,tag:e.tagName.toLowerCase(),id:e.id||null};})()',
   );
+
+  @override
+  Future<void> pressKey(String key) => _readDocument(() async {
+    await _keyboard.press(key);
+    return null;
+  });
+
+  @override
+  Future<Map<String, Object?>> setFileInputFiles(String selector, List<String> files) =>
+      setCdpPageFileInputFiles(
+        currentDocument: _currentDocument,
+        send: _command,
+        selector: selector,
+        files: files,
+      );
   Future<Map<String, Object?>> _command(
     String method, [
     Map<String, Object?> params = const {},

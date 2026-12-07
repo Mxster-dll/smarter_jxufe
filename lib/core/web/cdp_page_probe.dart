@@ -1,8 +1,8 @@
 import 'package:smarter_jxufe/core/web/cdp_page_document.dart';
 
 /// Runs a fixed read-only probe in an isolated JavaScript world on the
-/// verified portal document, and rejects results if the page changes.
-Future<Object?> readEhallPageProbe({
+/// verified main document, and rejects results if the page changes.
+Future<Object?> readCdpPageProbe({
   required Future<CdpPageDocument> Function() currentDocument,
   required Future<Map<String, Object?>> Function(
     String,
@@ -14,11 +14,11 @@ Future<Object?> readEhallPageProbe({
   final before = await currentDocument();
   final world = await send('Page.createIsolatedWorld', {
     'frameId': before.frameId,
-    'worldName': 'sjxufe-portal-inspection',
+    'worldName': 'sjxufe-page-inspection',
   });
   final context = world['executionContextId'];
   if (context is! int || context <= 0) {
-    throw StateError('无法建立门户只读检查环境。');
+    throw StateError('无法建立页面只读检查环境。');
   }
   if (before != await currentDocument()) {
     throw StateError('读取期间页面发生跳转。');
@@ -35,7 +35,7 @@ Future<Object?> readEhallPageProbe({
   }
   final result = response['result'];
   if (response['exceptionDetails'] != null || result is! Map) {
-    throw StateError('门户只读检查失败。');
+    throw StateError('页面只读检查失败。');
   }
   return result['value'];
 }

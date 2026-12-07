@@ -7,6 +7,8 @@ typedef _SendCommand = Future<Map<String, Object?>> Function(
   String method, Map<String, Object?> params,
 );
 
+typedef BrowserHistoryState = ({bool canGoBack, bool canGoForward});
+
 /// Traverses browser history and refreshes known GET documents. A successful
 /// CDP command acknowledgement is not enough to report a completed move.
 class CdpPageTraversal {
@@ -29,19 +31,24 @@ class CdpPageTraversal {
   Future<bool> back() => _moveHistory(-1);
   Future<bool> forward() => _moveHistory(1);
 
+  /// Reports traversable neighbors, without moving or exposing history URLs.
+  Future<BrowserHistoryState> historyState() => readFromCdpPageDocument(
+    _currentDocument,
+    () async {
+      final history = await _readHistory();
+      return (
+        canGoBack: _targetAt(history.entries, history.index - 1) != null,
+        canGoForward: _targetAt(history.entries, history.index + 1) != null,
+      );
+    },
+  );
+
   Future<bool> _moveHistory(int delta) async {
     final from = await _currentDocument();
     final history = await _readHistory();
-    final targetIndex = history.index + delta;
-    if (targetIndex < 0 || targetIndex >= history.entries.length) return false;
-    final target = history.entries[targetIndex];
-    if (target is! Map || target['id'] is! int || target['url'] is! String) {
-      throw StateError('浏览器历史条目无效。');
-    }
-    final entryId = target['id'] as int;
-    final url = target['url'] as String;
-    // Do not restore browser bootstrap, authentication, or off-site entries.
-    if (!_isAllowedTarget(url)) return false;
+    final target = _targetAt(history.entries, history.index + delta);
+    if (target == null) return false;
+    final (id: entryId, :url) = target;
     if (from != await _currentDocument()) {
       throw StateError('导航前页面已经发生跳转。');
     }
@@ -60,6 +67,16 @@ class CdpPageTraversal {
         }
       },
     );
+  }
+
+  ({int id, String url})? _targetAt(List<Object?> entries, int index) {
+    if (index < 0 || index >= entries.length) return null;
+    final entry = entries[index];
+    if (entry case {'id': final int id, 'url': final String url}) {
+      // Do not restore browser bootstrap, authentication, or off-site entries.
+      return _isAllowedTarget(url) ? (id: id, url: url) : null;
+    }
+    throw StateError('浏览器历史条目无效。');
   }
 
   Future<bool> reload() async {

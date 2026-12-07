@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/ehall_browser_cli.dart';
+import 'package:smarter_jxufe/core/web/visible_text_click.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 Future<int> runEhallBrowserCli(
@@ -12,6 +13,8 @@ Future<int> runEhallBrowserCli(
   required Stream<List<int>> input,
   required StringSink out,
   required StringSink err,
+  Future<AppKernel> Function({String? dataDir, String? account}) openKernel =
+      AppKernel.open,
 }) async {
   String? account;
   String? dataDir;
@@ -43,7 +46,7 @@ Future<int> runEhallBrowserCli(
   AppKernel? kernel;
   Future<void> Function()? closeSession;
   try {
-    kernel = await AppKernel.open(dataDir: dataDir, account: account);
+    kernel = await openKernel(dataDir: dataDir, account: account);
     final opened = await kernel.openEhallBrowserSession(
       account: account,
       allowActions: allowActions,
@@ -63,16 +66,37 @@ Future<int> runEhallBrowserCli(
     );
     await EhallBrowserJsonlProtocol(
       navigate: opened.session.navigate,
+      home: opened.session.goHome,
       source: opened.session.source,
       dom: opened.session.dom,
       portalEntries: opened.session.portalEntries,
-      snapshot: opened.session.snapshot,
+      snapshot: (limit, includeValues) => opened.session.snapshot(
+        limit: limit,
+        includeValues: includeValues,
+      ),
       screenshot: opened.session.screenshot,
+      historyState: opened.session.historyState,
       back: opened.session.back,
       forward: opened.session.forward,
       reload: opened.session.reload,
       evaluate: opened.session.evaluate,
       click: opened.session.click,
+      clickText: (label) => opened.session.evaluate(visibleTextClickScript(label)),
+      fillText: (label, value) => opened.session.evaluate(visibleTextFillScript(label, value)),
+      selectOption: (label, option) => opened.session.evaluate(
+        visibleTextSelectOptionScript(label, option),
+      ),
+      selectOptions: (label, options) => opened.session.evaluate(
+        visibleTextSelectOptionsScript(label, options),
+      ),
+      setCheckbox: (label, checked) => opened.session.evaluate(
+        visibleTextSetCheckboxScript(label, checked),
+      ),
+      selectRadio: (label) => opened.session.evaluate(
+        visibleTextSelectRadioScript(label),
+      ),
+      pressKey: opened.session.pressKey,
+      setFileInputFiles: opened.session.setFileInputFiles,
       close: opened.session.close,
       allowActions: allowActions,
     ).run(input.transform(utf8.decoder).transform(const LineSplitter()), out);

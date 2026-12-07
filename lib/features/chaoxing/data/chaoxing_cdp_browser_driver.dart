@@ -7,7 +7,10 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:smarter_jxufe/core/web/cdp_page_document.dart';
+import 'package:smarter_jxufe/core/web/cdp_page_file_input.dart';
+import 'package:smarter_jxufe/core/web/cdp_page_keyboard.dart';
 import 'package:smarter_jxufe/core/web/cdp_page_navigation.dart';
+import 'package:smarter_jxufe/core/web/cdp_page_snapshot.dart';
 import 'package:smarter_jxufe/core/web/cdp_page_traversal.dart';
 import 'package:smarter_jxufe/core/web/web_session.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_browser_session.dart';
@@ -28,6 +31,7 @@ class ChaoxingCdpBrowserDriver implements ChaoxingBrowserDriver {
     currentDocument: _currentDocument,
     isAllowedTarget: _isLearningPage,
   );
+  late final _keyboard = CdpPageKeyboard(send: _command);
   int _nextId = 0;
   bool _closed = false;
 
@@ -158,6 +162,14 @@ class ChaoxingCdpBrowserDriver implements ChaoxingBrowserDriver {
   });
 
   @override
+  Future<Map<String, Object?>> snapshot({int limit = 200, bool includeValues = false}) => readCdpPageSnapshot(
+    currentDocument: _currentDocument,
+    send: _command,
+    limit: limit,
+    includeValues: includeValues,
+  );
+
+  @override
   Future<Uint8List> screenshot() => _readDocument(() async {
     final result = await _command('Page.captureScreenshot', {'format': 'png', 'fromSurface': true, 'captureBeyondViewport': false});
     final data = result['data'];
@@ -183,6 +195,9 @@ class ChaoxingCdpBrowserDriver implements ChaoxingBrowserDriver {
       readFromCdpPageDocument(_currentDocument, read);
 
   @override
+  Future<BrowserHistoryState> historyState() => _traversal.historyState();
+
+  @override
   Future<bool> back() => _traversal.back();
   @override
   Future<bool> forward() => _traversal.forward();
@@ -204,6 +219,21 @@ class ChaoxingCdpBrowserDriver implements ChaoxingBrowserDriver {
 
   @override
   Future<Object?> click(String selector) => evaluate('(() => {const e=document.querySelector(' + jsonEncode(selector) + ');if(!e)return {ok:false,error:"not_found"};e.click();return {ok:true,tag:e.tagName.toLowerCase(),id:e.id||null};})()');
+
+  @override
+  Future<void> pressKey(String key) async {
+    await _currentDocument();
+    await _keyboard.press(key);
+  }
+
+  @override
+  Future<Map<String, Object?>> setFileInputFiles(String selector, List<String> files) =>
+      setCdpPageFileInputFiles(
+        currentDocument: _currentDocument,
+        send: _command,
+        selector: selector,
+        files: files,
+      );
 
   Future<Map<String, Object?>> _command(String method, [Map<String, Object?> params = const {}]) {
     _ensureOpen();
