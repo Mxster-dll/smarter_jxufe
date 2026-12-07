@@ -301,6 +301,7 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
     'settings',
     'partial',
     ['settings', 'campus'],
+    'settings sections 离线按 GUI 分节顺序列出 CLI 入口及未开放的操作；提供单节查询，不代表控件逐项等价。'
     'settings show 返回「生效范围」：校区偏好对电费默认校区、学校地址置顶及地图条目置顶的影响。'
     'campus hint 在线只读校区提示和冲突状态，campus sync 只补空。'
     'settings calendar-display 离线读取指定账号的入学年、培养层次及实际分节过滤；与 GUI 共用学籍归属核验和过滤规则。'

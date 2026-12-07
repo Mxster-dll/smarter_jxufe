@@ -1,0 +1,193 @@
+/// CLI entry points for the shared settings sections. Listing them does not
+/// run the commands or imply that every control has a CLI equivalent.
+library;
+
+import 'package:smarter_jxufe/design/settings_section.dart';
+
+typedef _Entry = ({String kind, String usage});
+
+_Entry _read(String usage) => (kind: 'read', usage: 'sjxufe $usage');
+_Entry _write(String usage) => (kind: 'write', usage: 'sjxufe $usage');
+_Entry _preview(String usage) => (kind: 'preview', usage: 'sjxufe $usage');
+_Entry _set(String key) => _write('settings set $key VALUE');
+
+List<_Entry> _entries(SettingsSection section) => switch (section) {
+  SettingsSection.appearance => [
+    _read('settings show'),
+    _read('settings background'),
+    _set('theme_mode'),
+    _set('theme_accent'),
+    _set('background_app_image'),
+    _set('background_splash_image'),
+    _set('background_overlay_alpha'),
+    _set('background_blur'),
+    _set('window_buttons_style'),
+    _set('window_swap_sides'),
+    _set('window_close_to_tray'),
+  ],
+  SettingsSection.aiAssistant => [
+    _read('ai profiles'),
+    _read('ai presets'),
+    _write('ai create --stdin'),
+    _write('ai edit PROFILE_ID --stdin'),
+    _write('ai use PROFILE_ID'),
+    _preview('ai delete-preview PROFILE_ID'),
+    _write('ai delete PROFILE_ID --force'),
+    _read('ai models [PROFILE_ID|--stdin]'),
+    _read('ai test [PROFILE_ID|--stdin]'),
+    _set('ai_floating_ball'),
+    _set('ai_max_tool_rounds'),
+  ],
+  SettingsSection.campus => [
+    _read('campus list'),
+    _read('campus hint'),
+    _set('my_campus'),
+    _set('campus_map_style'),
+    _write('campus set ID'),
+    _write('campus clear'),
+    _write('campus sync'),
+  ],
+  SettingsSection.scope => [_read('settings show')],
+  SettingsSection.homeLayout => [
+    _read('settings show'),
+    _set('home_layout'),
+    _set('home_sidebar_side'),
+    _set('home_auto_collapse_sidebar'),
+    _set('home_card_style'),
+    _set('home_card_gap'),
+    _set('home_card_radius'),
+    _set('home_sidebar_card_shadow'),
+    _set('home_content_card_shadow'),
+    _set('home_sidebar_card_glass'),
+    _set('home_content_card_glass'),
+    _set('home_card_glass_blur'),
+    _read('settings home-grid show [--cols N]'),
+    _write('settings home-grid apply --stdin'),
+    _write('settings home-grid reset --force'),
+  ],
+  SettingsSection.bottomNav => [
+    _read('settings show'),
+    _set('bottom_nav_items'),
+    _set('bottom_nav_left'),
+    _set('bottom_nav_right'),
+  ],
+  SettingsSection.calendar => [
+    _read('settings calendar-display [--account ID]'),
+    _set('calendar_badge_style'),
+    _set('calendar_always_show_military'),
+    _set('calendar_filter_by_category'),
+  ],
+  SettingsSection.schedule => [
+    _read('settings schedule-display [--account ID]'),
+    _set('schedule_show_saturday'),
+    _set('schedule_show_sunday'),
+    _set('schedule_show_grid_lines'),
+  ],
+  SettingsSection.classReminder => [
+    _read('settings show'),
+    _set('class_reminder_enabled'),
+    _set('class_reminder_lead_minutes'),
+    _preview('settings class-reminder-plan [--account ID]'),
+    _preview('settings class-reminder-test-preview'),
+  ],
+  SettingsSection.libraryEdu => [
+    _read('settings show'),
+    _set('library_edu_answer_mode'),
+  ],
+  SettingsSection.platformGuid => [
+    _read('settings guid guide'),
+    _read('settings guid status'),
+    _write('settings guid set --stdin'),
+    _write('settings guid clear --force'),
+  ],
+  SettingsSection.liveClass => [_read('live-class [--cached|--prefer-cache]')],
+  SettingsSection.imsSession => [
+    _read('settings ims-session status [--account ID]'),
+    _write('settings ims-session refresh [--account ID]'),
+  ],
+  SettingsSection.publicQuery => [
+    _read('settings default-building [--campus CODE] [--account ID]'),
+    _write('settings default-building set CAMPUS_CODE BUILDING_CODE [--account ID]'),
+    _write('settings default-building clear'),
+  ],
+  SettingsSection.cloudSync => [
+    _read('library-sync local-status [--account ID]'),
+    _read('library-sync status [--account ID]'),
+    _preview('library-sync upload [--account ID]'),
+    _preview('library-sync restore [--account ID]'),
+    _preview('library-sync auto-upload --cached [--account ID]'),
+    _preview('library-sync enable --cached'),
+    _preview('library-sync clear --cached'),
+    _write('library-sync enable --confirm-disclosure [--account ID]'),
+    _write('library-sync disable [--account ID]'),
+    _write('library-sync upload --force [--account ID]'),
+    _write('library-sync auto-upload --force [--account ID]'),
+    _write('library-sync restore --force --snapshot-id ID [--account ID]'),
+    _write('library-sync clear --account ID --force'),
+  ],
+  SettingsSection.homeWidget => [
+    _read('settings home-widgets catalog'),
+    _preview('settings home-widgets dashboard [--size TAG] [--account ID] [--cached]'),
+    _preview('settings home-widgets (electricity|grades) [--account ID] [--cached]'),
+  ],
+  SettingsSection.chaoxingNotice => [
+    _read('settings notice-push-status [--account ID]'),
+    _preview('chaoxing check-now --push-preview [--account ID]'),
+    _set('chaoxing_notice_push_enabled'),
+    _set('chaoxing_notice_push_interval_minutes'),
+    _preview('settings notice-push-test-preview'),
+  ],
+  SettingsSection.alerts => [
+    _read('settings show'),
+    _read('settings alerts-status [--account ID]'),
+    _preview('settings alerts-check [--account ID]'),
+    _preview('settings alerts-test-preview'),
+    _set('alerts_electricity_enabled'),
+    _set('alerts_electricity_mode'),
+    _set('alerts_electricity_threshold'),
+    _set('alerts_electricity_days_threshold'),
+    _set('alerts_net_fee_enabled'),
+    _set('alerts_net_fee_days'),
+    _set('alerts_net_fee_manual_expire_on'),
+    _set('alerts_grade_enabled'),
+    _set('alerts_grade_score_enabled'),
+    _set('alerts_rank_enabled'),
+    _set('alerts_tice_enabled'),
+    _set('alerts_volunteer_enabled'),
+  ],
+  SettingsSection.homeworkDeadline => [
+    _read('settings show'),
+    _set('homework_deadline_threshold_days'),
+    _set('homework_deadline_before_threshold'),
+    _set('homework_deadline_after_threshold'),
+  ],
+};
+
+List<String> _notInCli(SettingsSection section) => switch (section) {
+  SettingsSection.appearance => ['系统文件选择器、即时更新打开的 GUI 窗口'],
+  SettingsSection.aiAssistant => ['显示或拖动 GUI 悬浮球（可修改开关）'],
+  SettingsSection.bottomNav => ['渲染底栏（当前版本在 GUI 中也停用）'],
+  SettingsSection.classReminder => ['系统通知权限、实际排期与测试投递'],
+  SettingsSection.liveClass => ['Android 通知栏常驻倒计时'],
+  SettingsSection.cloudSync => ['变更后防抖及应用回前台时自动触发云同步'],
+  SettingsSection.homeWidget => ['在 Android 启动器固定小组件及查看已放置数量'],
+  SettingsSection.chaoxingNotice || SettingsSection.alerts =>
+    ['后台调度、系统通知权限与实际投递'],
+  _ => const [],
+};
+
+Map<String, Object> settingsSectionJson(SettingsSection section) => {
+  'id': section.name,
+  'label': section.label,
+  'entries': [
+    for (final entry in _entries(section))
+      {'kind': entry.kind, 'usage': entry.usage},
+  ],
+  'notInCli': _notInCli(section),
+};
+
+String settingsSectionHuman(SettingsSection section) => [
+  '${section.label}（${section.name}）',
+  for (final entry in _entries(section)) '  ${entry.usage}',
+  for (final operation in _notInCli(section)) '  CLI 不提供：$operation',
+].join('\n');

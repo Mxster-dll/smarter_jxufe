@@ -27,7 +27,7 @@ import 'package:smarter_jxufe/features/ai/presentation/widgets/ai_settings_secti
 // 2026-09-16 深色适配起**改为随主题解析**（`fp(context).cardAccent`：
 // 浅色校红 #C3282E / 深色亮红 #F2555A），不再用 const。
 
-/// 设置页的分节（定义在 `domain/settings_section.dart`，页面只引那个小文件）。
+/// 设置页的分节（与 CLI 共用 `design/settings_section.dart`）。
 ///
 /// 用户 2026-09-16 裁定：**每个服务主页的标题栏右上角都显示设置按钮**，从主页
 /// 进入 = 完整设置页；从某个功能页进入 = **只显示该页相关的这一节**。页面把
@@ -48,163 +48,72 @@ class SettingsScreen extends ConsumerWidget {
     // `myCampusStoreProvider` 自动写进 store（见 `my_campus_center.dart`），
     // 手选过的以手选为准，这里只把它当提示显示。
     final centerCampus = ref.watch(myCampusHintProvider);
-    // 全部分节（顺序 = 完整设置页里的顺序）。
-    final blocks = <({SettingsSection section, Widget title, Widget card})>[
+    // 分节身份、标题和顺序与 CLI 共用；这里只绑定各节的卡片。
+    Widget cardFor(SettingsSection section) => switch (section) {
       // 外观（跟随系统 / 浅色 / 深色）：2026-09-16 深色模式适配新增。
       // 用户裁定「全局偏好入口 = 设置页」，故不另开弹层；排在第一节。
       // 2026-10-09 同一节再加一张「窗口标题栏」（三键风格 / logo 与三键左右互换）：
       // 两者都是外观，分成两节会让「外观」这一节只剩主题、看着像漏了东西。
-      (
-        section: SettingsSection.appearance,
-        title: geCardTitle(
-          context,
-          text: '外观',
-          accent: fp(context).cardAccent,
-        ),
-        card: const Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SettingsAppearanceCard(),
-            // 卡片自带 12 的上边距（非 Windows 平台它整块是 shrink，不留空）。
-            SettingsWindowBarCard(),
-          ],
-        ),
+      SettingsSection.appearance => const Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SettingsAppearanceCard(),
+          // 卡片自带 12 的上边距（非 Windows 平台它整块是 shrink，不留空）。
+          SettingsWindowBarCard(),
+        ],
       ),
       // 内置 AI 助手（用户 2026-09-19 立项）：供应商预设 / 多套配置 / 悬浮球开关。
       // 整块的实现放在 `features/ai/presentation/widgets/ai_settings_section.dart`，
       // 设置页只挂一个入口（避免 1600 行的设置页再涨）。
-      (
-        section: SettingsSection.aiAssistant,
-        title: geCardTitle(context, text: 'AI助手', accent: fp(context).cardAccent),
-        card: const AiAssistantSettingsCard(),
+      SettingsSection.aiAssistant => const AiAssistantSettingsCard(),
+      SettingsSection.campus => SettingsMyCampusTile(
+        mine: mine,
+        source: store.source,
+        center: centerCampus,
+        onTap: () => _pickCampus(context, ref, mine),
       ),
-      (
-        section: SettingsSection.campus,
-        title: geCardTitle(context, text: '校区', accent: fp(context).cardAccent),
-        card: SettingsMyCampusTile(
-          mine: mine,
-          source: store.source,
-          center: centerCampus,
-          onTap: () => _pickCampus(context, ref, mine),
-        ),
-      ),      (
-        section: SettingsSection.scope,
-        title: geCardTitle(context, text: '生效范围', accent: fp(context).cardAccent),
-        card: SettingsEffectCard(mine: mine),
-      ),
+      SettingsSection.scope => SettingsEffectCard(mine: mine),
       // 主页布局（宫格 / 左侧导航栏）：用户 2026-09-15 裁定「只在设置页切换 + 记住」。
-      (
-        section: SettingsSection.homeLayout,
-        title: geCardTitle(context, text: '主页布局', accent: fp(context).cardAccent),
-        card: const SettingsHomeLayoutCard(),
-      ),
+      SettingsSection.homeLayout => const SettingsHomeLayoutCard(),
       // 底部导航栏（窄屏那条悬浮胶囊 + 左右两颗圆钮）：2026-10-11 立，见 §47。
       // ⚠ 紧挨「主页布局」：两者都是「导航长什么样」（枚举顺序也是这么排的）。
       // 页面侧声明清单 = `bottomNavSettingsSections`（底部导航那几页的齿轮只显示本节）；
       // 这里补上的是**完整设置页里那一块** —— 从前只声明了节、没挂卡片，
       // 于是「每个节的标题都在」那条守卫一直红着（2026-10-16 补）。
-      (
-        section: SettingsSection.bottomNav,
-        title: geCardTitle(context, text: '底部导航', accent: fp(context).cardAccent),
-        card: const SettingsBottomNavCard(),
-      ),
-      (
-        section: SettingsSection.calendar,
-        title: geCardTitle(context, text: '校历', accent: fp(context).cardAccent),
-        card: const SettingsCalendarDisplayCard(),
-      ),
+      SettingsSection.bottomNav => const SettingsBottomNavCard(),
+      SettingsSection.calendar => const SettingsCalendarDisplayCard(),
       // 课表显示（是否显示周六 / 周日）：用户 2026-09-17 要求，入口按铁律收拢在设置页
       // （课表页齿轮进本节，页面上不另开弹层）。
-      (
-        section: SettingsSection.schedule,
-        title: geCardTitle(context, text: '课表', accent: fp(context).cardAccent),
-        card: const SettingsScheduleDisplayCard(),
-      ),
+      SettingsSection.schedule => const SettingsScheduleDisplayCard(),
       // 课前提醒（上课前 X 分钟起的常驻通知）：2026-09-22 用户立项，
       // 偏好与排期口径见 `docs/agents/35-上课提醒（课前常驻通知）.md`。
-      (
-        section: SettingsSection.classReminder,
-        title: geCardTitle(
-          context,
-          text: '上课提醒',
-          accent: fp(context).cardAccent,
-        ),
-        card: const SettingsClassReminderCard(),
-      ),
-      (
-        section: SettingsSection.libraryEdu,
-        title: geCardTitle(context, text: '入馆教育', accent: fp(context).cardAccent),
-        card: const SettingsLibraryEduModeCard(),
-      ),
+      SettingsSection.classReminder => const SettingsClassReminderCard(),
+      SettingsSection.libraryEdu => const SettingsLibraryEduModeCard(),
       // 入口 2026-09-11 从首页宫格迁到设置页（用户裁定）。
-      (
-        section: SettingsSection.platformGuid,
-        title: geCardTitle(context, text: '平台标识', accent: fp(context).cardAccent),
-        card: const SettingsPlatformGuidCard(),
-      ),
+      SettingsSection.platformGuid => const SettingsPlatformGuidCard(),
       // 「上课实况窗」入口 2026-09-15 从首页宫格迁到设置页（用户裁定：主页不要显示）。
-      (
-        section: SettingsSection.liveClass,
-        title: geCardTitle(context, text: '上课实况窗', accent: fp(context).cardAccent),
-        card: const SettingsLiveClassCard(),
-      ),
+      SettingsSection.liveClass => const SettingsLiveClassCard(),
       // 教务登录令牌（JSESSIONID）的探活 / 手动换票入口（用户 2026-09-15 要求）。
-      (
-        section: SettingsSection.imsSession,
-        title: geCardTitle(context, text: '教务会话', accent: fp(context).cardAccent),
-        card: const SettingsImsSessionCard(),
-      ),
+      SettingsSection.imsSession => const SettingsImsSessionCard(),
       // 公共查询（找空闲教室 / 找无课时间）的默认值入口 —— 默认教学楼在这里设
       // （用户 2026-09-19 要求）。
-      (
-        section: SettingsSection.publicQuery,
-        title: geCardTitle(context, text: '公共查询', accent: fp(context).cardAccent),
-        card: const SettingsPublicQueryCard(),
-      ),
+      SettingsSection.publicQuery => const SettingsPublicQueryCard(),
       // 云同步（用图书馆「我的订阅」当存储面；协议见
       // `reverse_engineering/图书馆订阅词云同步方案.md`）。用户 2026-09-17 裁定
       // 做成正式功能（所有装了 App 的同学都能同步），故入口收拢在设置页。
-      (
-        section: SettingsSection.cloudSync,
-        title: geCardTitle(context, text: '云同步', accent: fp(context).cardAccent),
-        card: const LibspSyncCard(),
-      ),
-      (
-        section: SettingsSection.homeWidget,
-        title: geCardTitle(context, text: '桌面小组件', accent: fp(context).cardAccent),
-        card: const SettingsHomeWidgetCard(),
-      ),
+      SettingsSection.cloudSync => const LibspSyncCard(),
+      SettingsSection.homeWidget => const SettingsHomeWidgetCard(),
       // 学习通消息推送（后台轮询 + 本地通知 · 2026-10-11 立 · 详见 §46）。
       // ⚠ 排在最后：它是「后台常驻」类偏好，与桌面小组件同族。
-      (
-        section: SettingsSection.chaoxingNotice,
-        title: geCardTitle(
-          context,
-          text: '学习通推送',
-          accent: fp(context).cardAccent,
-        ),
-        card: const SettingsChaoxingNoticeCard(),
-      ),
+      SettingsSection.chaoxingNotice => const SettingsChaoxingNoticeCard(),
       // 通知与预警（电费余量 / 网费计费周期 / 出成绩了 · 2026-10-11 立 · 详见 §51）。
       // ⚠ 追加在枚举末尾（`test/ai_ui_test.dart` 钉着前两个成员的位置）。
-      (
-        section: SettingsSection.alerts,
-        title: geCardTitle(
-          context,
-          text: '通知与预警',
-          accent: fp(context).cardAccent,
-        ),
-        card: const SettingsAlertsCard(),
-      ),
-      (
-        section: SettingsSection.homeworkDeadline,
-        title: geCardTitle(context, text: '作业截止显示', accent: fp(context).cardAccent),
-        card: const SettingsHomeworkDeadlineCard(),
-      ),
-    ];
+      SettingsSection.alerts => const SettingsAlertsCard(),
+      SettingsSection.homeworkDeadline => const SettingsHomeworkDeadlineCard(),
+    };
     final visible = [
-      for (final b in blocks)
-        if (sections.isEmpty || sections.contains(b.section)) b,
+      for (final section in SettingsSection.values)
+        if (sections.isEmpty || sections.contains(section)) section,
     ];
     return Scaffold(
       // ⚠ 用 `paneAppBar` 而不是裸 `AppBar`（2026-10-09 五轮）：侧栏视图下设置页是
@@ -236,9 +145,13 @@ class SettingsScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 26),
           for (var i = 0; i < visible.length; i++) ...[
-            visible[i].title,
+            geCardTitle(
+              context,
+              text: visible[i].label,
+              accent: fp(context).cardAccent,
+            ),
             const SizedBox(height: 12),
-            visible[i].card,
+            cardFor(visible[i]),
             if (i != visible.length - 1) const SizedBox(height: 26),
           ],
         ],

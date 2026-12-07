@@ -4417,6 +4417,62 @@ void main() {
     expect(jsonDecode(invalid.out)['error']['code'], 'usage');
   });
 
+  test('settings sections discovers GUI settings offline in display order', () async {
+    await HttpOverrides.runZoned(() async {
+      final result = await run(['settings', 'sections', '--cached']);
+      expect(result.code, 0, reason: result.out);
+      final sections = jsonDecode(result.out)['data']['sections'] as List;
+      expect(sections.map((section) => section['id']), [
+        'appearance', 'aiAssistant', 'campus', 'scope', 'homeLayout',
+        'bottomNav', 'calendar', 'schedule', 'classReminder', 'libraryEdu',
+        'platformGuid', 'liveClass', 'imsSession', 'publicQuery', 'cloudSync',
+        'homeWidget', 'chaoxingNotice', 'alerts', 'homeworkDeadline',
+      ]);
+      expect(sections.first['label'], '外观');
+      expect(sections.last['label'], '作业截止显示');
+      expect(sections.every((section) => (section['entries'] as List).isNotEmpty), isTrue);
+    }, createHttpClient: (_) => fail('settings catalog attempted network'));
+  });
+
+  test('settings sections describes the Android widget boundary', () async {
+    const args = ['settings', 'sections', 'homeWidget', '--cached'];
+    final result = await run(args);
+    expect(result.code, 0, reason: result.out);
+    final data = jsonDecode(result.out)['data'];
+    expect(data['id'], 'homeWidget');
+    expect(data['label'], '桌面小组件');
+    expect(data['entries'], contains(equals({
+      'kind': 'read',
+      'usage': 'sjxufe settings home-widgets catalog',
+    })));
+    expect(data['notInCli'], contains('在 Android 启动器固定小组件及查看已放置数量'));
+    final human = await run([...args, '--human']);
+    expect(human.out, contains('sjxufe settings home-widgets catalog'));
+    expect(human.out, contains('CLI 不提供'));
+  });
+
+  test('settings sections distinguishes upload preview from cloud writes', () async {
+    final result = await run(['settings', 'sections', 'cloudSync', '--cached']);
+    expect(result.code, 0, reason: result.out);
+    final entries = jsonDecode(result.out)['data']['entries'] as List;
+    expect(entries.where((entry) =>
+        (entry['usage'] as String).startsWith('sjxufe library-sync upload ')), [
+      {'kind': 'preview', 'usage': 'sjxufe library-sync upload [--account ID]'},
+      {'kind': 'write', 'usage': 'sjxufe library-sync upload --force [--account ID]'},
+    ]);
+  });
+
+  test('settings sections rejects unknown sections and irrelevant options', () async {
+    for (final tail in [
+      ['not-a-section'], ['appearance', 'extra'], ['--account', '2202500001'],
+      ['--force'], ['--stdin'], ['--size', '2x2'],
+    ]) {
+      final invalid = await run(['settings', 'sections', ...tail]);
+      expect(invalid.code, isNot(0), reason: tail.toString());
+      expect(jsonDecode(invalid.out)['error']['code'], 'usage');
+    }
+  });
+
   test('settings notice-push-test-preview describes both GUI notifications offline', () async {
     await HttpOverrides.runZoned(() async {
       const args = ['settings', 'notice-push-test-preview', '--cached'];

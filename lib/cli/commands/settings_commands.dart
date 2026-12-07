@@ -6,8 +6,10 @@ import 'dart:convert';
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
+import 'package:smarter_jxufe/cli/commands/settings_section_catalog.dart';
 import 'package:smarter_jxufe/core/navigation/bottom_nav_catalog.dart';
 import 'package:smarter_jxufe/design/glass_values.dart';
+import 'package:smarter_jxufe/design/settings_section.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_state.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_prefs.dart'
@@ -31,6 +33,32 @@ import 'package:smarter_jxufe/features/settings/domain/background_prefs.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart' show KernelAuthError;
 
 class SettingsCommand extends CliCommand {
+  CliCommandResult _sections(CliOptions options) {
+    final args = options.rest;
+    if (args.length > 2 || options.has('account') || options.has('stdin') ||
+        options.has('force')) {
+      throw CliUsageException(usage);
+    }
+    const resultMeta = {'source': 'built-in', 'account': null};
+    if (args.length == 1) {
+      return CliCommandResult(
+        {'sections': SettingsSection.values.map(settingsSectionJson).toList()},
+        meta: resultMeta,
+        human: SettingsSection.values.map(settingsSectionHuman).join('\n\n'),
+      );
+    }
+    for (final section in SettingsSection.values) {
+      if (section.name == args[1]) {
+        return CliCommandResult(
+          settingsSectionJson(section),
+          meta: resultMeta,
+          human: settingsSectionHuman(section),
+        );
+      }
+    }
+    throw CliUsageException('未知的设置分节。请先运行 sjxufe settings sections。');
+  }
+
   Future<CliCommandResult> _homeWidgets(CliRunContext ctx) async {
     final args = ctx.options.rest;
     if (args.length > 2 || ctx.options.has('force') || ctx.options.has('stdin')) {
@@ -123,6 +151,7 @@ class SettingsCommand extends CliCommand {
   @override
   String get usage =>
       'sjxufe settings [show|background|set KEY VALUE]\n'
+      'sjxufe settings sections [SECTION_ID] [--cached]\n'
       'sjxufe settings home-widgets [catalog]\n'
       'sjxufe settings home-widgets (dashboard|electricity|grades) [--size TAG] [--account ID] [--cached]\n'
       'sjxufe settings home-grid [show [--cols N]|apply --stdin|reset --force]\n'
@@ -231,6 +260,7 @@ class SettingsCommand extends CliCommand {
         (ctx.options.has('size') && action != 'home-widgets')) {
       throw CliUsageException(usage);
     }
+    if (action == 'sections') return _sections(ctx.options);
     if (action == 'ims-session') return _imsSession(ctx);
     if (action == 'alerts-status') return _alertsStatus(ctx);
     if (action == 'alerts-check') return _alertsCheck(ctx);
