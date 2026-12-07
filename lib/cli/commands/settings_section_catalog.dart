@@ -128,7 +128,7 @@ List<_Entry> _entries(SettingsSection section) => switch (section) {
   SettingsSection.homeWidget => [
     _read('settings home-widgets catalog'),
     _preview('settings home-widgets dashboard [--size TAG] [--account ID] [--cached]'),
-    _preview('settings home-widgets (electricity|grades) [--account ID] [--cached]'),
+    _preview('settings home-widgets (electricity|grades) [--size TAG] [--account ID] [--cached]'),
   ],
   SettingsSection.chaoxingNotice => [
     _read('settings notice-push-status [--account ID]'),

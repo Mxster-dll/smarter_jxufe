@@ -4056,7 +4056,7 @@ void main() {
     expect(networkAttempts, 0);
     for (final invalidArgs in [
       ['settings', 'home-widgets', 'dashboard', '--cached', '--size', '1x1'],
-      ['settings', 'home-widgets', 'grades', '--cached', '--size', '2x1'],
+      ['settings', 'home-widgets', 'grades', '--cached', '--size', '6x2'],
     ]) {
       final invalid = await run(invalidArgs);
       expect(invalid.code, CliErrorCode.usage.exitCode);
@@ -4077,9 +4077,12 @@ void main() {
       floorName: '合成楼层', roomName: '合成房间',
     );
     var networkAttempts = 0;
-    Future<Map> preview(String account) async {
+    Future<Map> preview(String account, [String? size]) async {
       final result = await HttpOverrides.runZoned(
-        () => run(['settings', 'home-widgets', 'electricity', '--cached', '--account', account]),
+        () => run([
+          'settings', 'home-widgets', 'electricity', '--cached', '--account', account,
+          if (size != null) ...['--size', size],
+        ]),
         createHttpClient: (_) {
           networkAttempts++;
           throw StateError('cached widget preview went online');
@@ -4091,6 +4094,10 @@ void main() {
     final unbound = await preview(second);
     expect(unbound, containsPair('state', 'empty'));
     expect(unbound, containsPair('message', '未绑定宿舍'));
+    expect((await preview(second, '2x1'))['display'], {
+      'size': '2x1', 'label': '电费', 'value': '未绑定宿舍', 'unit': '',
+      'sub1': null, 'sub2': null,
+    });
 
     for (final account in [first, second]) {
       await kernel.rememberElectricityRoom(account, room);
@@ -4105,11 +4112,25 @@ void main() {
     expect(own, containsPair('valueShort', '0.0'));
     expect(own, containsPair('unit', 'kWh'));
     expect(own, containsPair('sub1', '房间 4321'));
+    expect(own.containsKey('display'), isFalse);
+    expect((await preview(first, '2x1'))['display'], {
+      'size': '2x1', 'label': '电费', 'value': '0.0', 'unit': 'kWh',
+      'sub1': null, 'sub2': null,
+    });
+    expect((await preview(first, '2x2'))['display'], {
+      'size': '2x2', 'label': '电费余额', 'value': '0.00', 'unit': 'kWh',
+      'sub1': '房间 4321', 'sub2': null,
+    });
+    expect((await preview(first, '4x2'))['display']['sub2'], own['sub2']);
     final missing = await preview(second);
     expect(missing, containsPair('state', 'error'));
     expect(missing, containsPair('message', '电费获取失败'));
     expect(missing, containsPair('value', ''));
     expect(missing, containsPair('sub1', ''));
+    expect((await preview(second, '3x2'))['display'], {
+      'size': '3x2', 'label': '电费余额', 'value': '', 'unit': '',
+      'sub1': '电费获取失败', 'sub2': null,
+    });
     expect(networkAttempts, 0);
   });
 
@@ -25349,6 +25370,15 @@ void main() {
     expect(widgetData, containsPair('valueShort', '86.00'));
     expect(widgetData, containsPair('unit', '分'));
     expect(widgetData, containsPair('sub1', '专业排名 第 6 名'));
+    final narrowWidget = await run(
+      ['settings', 'home-widgets', 'grades', '--cached', '--size', '2x1'],
+      kernelOpener: openOffline,
+    );
+    expect(narrowWidget.code, 0, reason: narrowWidget.out + narrowWidget.err);
+    expect(jsonDecode(narrowWidget.out)['data']['display'], {
+      'size': '2x1', 'label': '成绩', 'value': '86.00', 'unit': '分',
+      'sub1': null, 'sub2': null,
+    });
     final otherWidget = await run(
       ['settings', 'home-widgets', 'grades', '--cached', '--account', other],
       kernelOpener: openOffline,

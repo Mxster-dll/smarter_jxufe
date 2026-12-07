@@ -86,9 +86,7 @@ class SettingsCommand extends CliCommand {
     if (metric == null) throw CliUsageException(usage);
     final size = ctx.options.opt('size');
     if (ctx.options.has('size') &&
-        (size == null ||
-            metric != HomeWidgetMetric.dashboard ||
-            !homeWidgetDashboardCellLimits.containsKey(size))) {
+        !homeWidgetSizes.contains(size)) {
       throw CliUsageException(usage);
     }
     final account = await ctx.ensureAccount();
@@ -108,9 +106,22 @@ class SettingsCommand extends CliCommand {
     final projection = size == null
         ? null
         : HomeWidgetDashboardProjection.forSize(snapshot, size);
+    final metricDisplay = size == null
+        ? null
+        : HomeWidgetMetricProjection.forSize(snapshot, size);
     if (projection != null) data['display'] = projection.toJson();
     final String human;
-    if (snapshot.state != HomeWidgetState.ok) {
+    if (metricDisplay != null) {
+      data['display'] = metricDisplay.toJson();
+      human = [
+        if (metricDisplay.value.isEmpty)
+          metricDisplay.label
+        else
+          '${metricDisplay.label}：${metricDisplay.value} ${metricDisplay.unit}'.trimRight(),
+        if (metricDisplay.sub1 case final String text when text.isNotEmpty) text,
+        if (metricDisplay.sub2 case final String text when text.isNotEmpty) text,
+      ].join('\n');
+    } else if (snapshot.state != HomeWidgetState.ok) {
       human = isDashboard ? '没有可用的小组件数据。' : snapshot.message;
     } else if (isDashboard) {
       final cells = projection?.visibleCells ?? snapshot.cells;
