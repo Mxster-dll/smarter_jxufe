@@ -15,6 +15,7 @@ import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_runtim
 import 'package:smarter_jxufe/features/chaoxing/domain/desktop_chaoxing_check_receipt.dart';
 import 'package:smarter_jxufe/features/home/data/home_layout_prefs.dart';
 import 'package:smarter_jxufe/features/home/data/homework_deadline_prefs.dart';
+import 'package:smarter_jxufe/features/ims/schedule/data/class_reminder_prefs.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/schedule_display_prefs.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/calendar_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/app_background_prefs.dart';
@@ -78,6 +79,11 @@ void main() {
       final schedule = ScheduleDisplayPrefsStore();
       addTearDown(schedule.dispose);
       await schedule.ensureLoaded();
+      final classReminder = ClassReminderPrefsStore(
+        openBox: kernel.openSchedulePrefsBox,
+      );
+      addTearDown(classReminder.dispose);
+      await classReminder.ensureLoaded();
       final calendar = CalendarPrefsStore(openBox: kernel.openCalendarPrefsBox);
       addTearDown(calendar.dispose);
       await calendar.ensureLoaded();
@@ -392,6 +398,17 @@ void main() {
       expect(myCampus.campus, isNull);
       expect(myCampus.source, isNull);
 
+      final reminderEnabled = await cli([
+        'set', 'class_reminder_enabled', 'false',
+      ]);
+      expect((reminderEnabled['meta'] as Map)['desktopHost'], isTrue);
+      expect(classReminder.prefs.enabled, isFalse);
+      final reminderLead = await cli([
+        'set', 'class_reminder_lead_minutes', '45',
+      ]);
+      expect((reminderLead['meta'] as Map)['desktopHost'], isTrue);
+      expect(classReminder.prefs.leadMinutes, 45);
+
       final live = await cli(['show', '--cached']);
       expect((live['meta'] as Map)['desktopHost'], isTrue);
       expect(live['data'], await kernel.appSettingsSnapshot());
@@ -531,6 +548,10 @@ void main() {
       expect((persisted['data'] as Map)['campusMapStyle'], isNull);
       expect((persisted['data'] as Map)['myCampus'], isNull);
       expect((persisted['data'] as Map)['myCampusSource'], isNull);
+      expect((persisted['data'] as Map)['classReminder'], {
+        'enabled': false,
+        'leadMinutes': 45,
+      });
 
       await cli(['set', 'background_blur', '15']);
       final directReset = await cli(['reset', 'background_blur']);
