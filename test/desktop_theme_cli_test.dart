@@ -10,6 +10,7 @@ import 'package:smarter_jxufe/design/theme_accent.dart';
 import 'package:smarter_jxufe/features/alerts/data/alerts_runtime.dart';
 import 'package:smarter_jxufe/features/alerts/domain/desktop_alert_check_receipt.dart';
 import 'package:smarter_jxufe/features/campus_address/data/campus_map_prefs.dart';
+import 'package:smarter_jxufe/features/campus_address/data/my_campus_prefs.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_runtime.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/desktop_chaoxing_check_receipt.dart';
 import 'package:smarter_jxufe/features/home/data/home_layout_prefs.dart';
@@ -87,6 +88,9 @@ void main() {
       addTearDown(campusMap.dispose);
       await campusMap.ensureLoaded();
       expect(campusMap.followsTheme, isTrue);
+      final myCampus = MyCampusStore();
+      addTearDown(myCampus.dispose);
+      await myCampus.ensureLoaded();
 
       bool? nativeCloseToTray;
       var acknowledgeTray = true;
@@ -193,7 +197,7 @@ void main() {
         expect(
           result.exitCode,
           code,
-          reason: [result.stdout, result.stderr].join('\n'),
+          reason: [args.join(' '), result.stdout, result.stderr].join('\n'),
         );
         expect(result.stderr, isEmpty);
         return jsonDecode(result.stdout as String) as Map;
@@ -375,6 +379,19 @@ void main() {
       expect((followTheme['data'] as Map)['campusMapStyle'], isNull);
       expect(campusMap.followsTheme, isTrue);
 
+      final setCampus = await cli(['set', 'my_campus', 'mailu']);
+      expect((setCampus['meta'] as Map)['desktopHost'], isTrue);
+      expect((setCampus['data'] as Map)['myCampus'], 'mailu');
+      expect((setCampus['data'] as Map)['myCampusSource'], 'manual');
+      expect(myCampus.campus?.name, 'mailu');
+      expect(myCampus.source?.name, 'manual');
+      final clearCampus = await cli(['set', 'my_campus', 'none']);
+      expect((clearCampus['meta'] as Map)['desktopHost'], isTrue);
+      expect((clearCampus['data'] as Map)['myCampus'], isNull);
+      expect((clearCampus['data'] as Map)['myCampusSource'], isNull);
+      expect(myCampus.campus, isNull);
+      expect(myCampus.source, isNull);
+
       final live = await cli(['show', '--cached']);
       expect((live['meta'] as Map)['desktopHost'], isTrue);
       expect(live['data'], await kernel.appSettingsSnapshot());
@@ -512,6 +529,8 @@ void main() {
       expect((persisted['data'] as Map)['calendarDisplay'], calendar.prefs.toJson());
       expect((persisted['data'] as Map)['homeworkDeadline'], deadline.value.toJson());
       expect((persisted['data'] as Map)['campusMapStyle'], isNull);
+      expect((persisted['data'] as Map)['myCampus'], isNull);
+      expect((persisted['data'] as Map)['myCampusSource'], isNull);
 
       await cli(['set', 'background_blur', '15']);
       final directReset = await cli(['reset', 'background_blur']);
