@@ -12,6 +12,7 @@ import 'package:smarter_jxufe/features/alerts/domain/desktop_alert_check_receipt
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_runtime.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/desktop_chaoxing_check_receipt.dart';
 import 'package:smarter_jxufe/features/home/data/home_layout_prefs.dart';
+import 'package:smarter_jxufe/features/home/data/homework_deadline_prefs.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/schedule_display_prefs.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/calendar_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/app_background_prefs.dart';
@@ -78,6 +79,9 @@ void main() {
       final calendar = CalendarPrefsStore(openBox: kernel.openCalendarPrefsBox);
       addTearDown(calendar.dispose);
       await calendar.ensureLoaded();
+      final deadline = HomeworkDeadlinePrefsStore();
+      addTearDown(deadline.dispose);
+      await deadline.ensureLoaded();
 
       bool? nativeCloseToTray;
       var acknowledgeTray = true;
@@ -331,12 +335,32 @@ void main() {
         'badgeStyle': 'cornerTag', 'alwaysShowMilitary': true, 'filterByCategory': false,
       });
 
+      const deadlineSettings = {
+        'homework_deadline_threshold_days': '7',
+        'homework_deadline_before_threshold': 'hours',
+        'homework_deadline_after_threshold': 'daysAndHours',
+      };
+      for (final entry in deadlineSettings.entries) {
+        final reply = await cli(['set', entry.key, entry.value]);
+        expect((reply['meta'] as Map)['desktopHost'], isTrue, reason: entry.key);
+      }
+      final invalidDays = await cli(
+        ['set', 'homework_deadline_threshold_days', '31'], code: 2,
+      );
+      expect((invalidDays['error'] as Map)['code'], 'usage');
+      expect(deadline.value.toJson(), {
+        'thresholdDays': 7,
+        'beforeThreshold': 'hours',
+        'afterThreshold': 'daysAndHours',
+      });
+
       final live = await cli(['show', '--cached']);
       expect((live['meta'] as Map)['desktopHost'], isTrue);
       expect(live['data'], await kernel.appSettingsSnapshot());
       expect((live['data'] as Map)['bottomNav'], bottomNav.config.toJson());
       expect((live['data'] as Map)['scheduleDisplay'], schedule.prefs.toJson());
       expect((live['data'] as Map)['calendarDisplay'], calendar.prefs.toJson());
+      expect((live['data'] as Map)['homeworkDeadline'], deadline.value.toJson());
 
       final preview = await cli(['alerts-test-preview']);
       expect(notifications, isEmpty);
@@ -465,6 +489,7 @@ void main() {
           (live['data'] as Map)['background']);
       expect((persisted['data'] as Map)['scheduleDisplay'], schedule.prefs.toJson());
       expect((persisted['data'] as Map)['calendarDisplay'], calendar.prefs.toJson());
+      expect((persisted['data'] as Map)['homeworkDeadline'], deadline.value.toJson());
 
       await cli(['set', 'background_blur', '15']);
       final directReset = await cli(['reset', 'background_blur']);
