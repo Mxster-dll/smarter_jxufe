@@ -348,6 +348,12 @@ void main() {
     test('portal-entries is read-only and requires an explicitly supplied adapter', () async {
       final out = StringBuffer();
       var calls = 0;
+      const frame = {
+        'entries': [],
+        'truncated': false,
+        'navigation': [{'label': '嵌入服务', 'kind': 'control'}],
+        'navigationTruncated': false,
+      };
       await _protocol(allowActions: false, portalEntries: () async {
         calls++;
         return {
@@ -357,6 +363,8 @@ void main() {
             {'label': '课程服务', 'kind': 'portal_link'},
           ],
           'navigationTruncated': false,
+          'frames': [frame],
+          'framesTruncated': true,
         };
       }).run(Stream.fromIterable([
         '{"op":"portal-entries","script":"synthetic"}',
@@ -372,6 +380,8 @@ void main() {
             {'label': '课程服务', 'kind': 'portal_link'},
           ],
           'navigationTruncated': false,
+          'frames': [frame],
+          'framesTruncated': true,
         }});
       expect(calls, 1);
 

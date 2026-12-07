@@ -115,6 +115,16 @@ void main() {
       'navigationTruncated': true,
       'truncated': true,
       'url': 'https://example.invalid/?ticket=synthetic-private-value',
+      'frames': [
+        {
+          'matches': [[1, 'portal_link']],
+          'navigation': [['个人中心', 'portal_link']],
+          'navigationTruncated': false,
+          'truncated': false,
+          'url': 'https://example.invalid/?ticket=synthetic-private-frame',
+        },
+      ],
+      'framesTruncated': true,
     });
     expect(result, {
       'entries': [
@@ -132,36 +142,73 @@ void main() {
       ],
       'navigationTruncated': true,
       'truncated': true,
+      'frames': [
+        {
+          'entries': [
+            {'label': '网上办事大厅', 'observed': false,
+              'matchesByKind': {'portal_link': 0, 'other_link': 0, 'control': 0}},
+            {'label': '个人中心', 'observed': true,
+              'matchesByKind': {'portal_link': 1, 'other_link': 0, 'control': 0}},
+            {'label': '网络教学', 'observed': false,
+              'matchesByKind': {'portal_link': 0, 'other_link': 0, 'control': 0}},
+          ],
+          'navigation': [{'label': '个人中心', 'kind': 'portal_link'}],
+          'navigationTruncated': false,
+          'truncated': false,
+        },
+      ],
+      'framesTruncated': true,
     });
-    final missing = projectEhallPortalEntries({
+    const emptyDocument = {
       'matches': [],
       'truncated': false,
       'navigation': [],
       'navigationTruncated': false,
-    });
+    };
+    const emptyPage = {
+      ...emptyDocument,
+      'frames': [],
+      'framesTruncated': false,
+    };
+    final missing = projectEhallPortalEntries(emptyPage);
+    expect(missing, containsPair('frames', isEmpty));
     expect((missing['entries'] as List).map((entry) => entry['observed']),
         [false, false, false]);
-    expect(() => projectEhallPortalEntries({'matches': [[0, 'synthetic-secret']],
-      'truncated': false, 'navigation': [], 'navigationTruncated': false}), throwsStateError);
-    expect(() => projectEhallPortalEntries({'matches': [[3, 'portal_link']],
-      'truncated': false, 'navigation': [], 'navigationTruncated': false}), throwsStateError);
     expect(() => projectEhallPortalEntries({
-      'matches': [],
+      ...emptyPage,
+      'matches': [[0, 'synthetic-secret']],
+    }), throwsStateError);
+    expect(() => projectEhallPortalEntries({
+      ...emptyPage,
+      'matches': [[3, 'portal_link']],
+    }), throwsStateError);
+    expect(() => projectEhallPortalEntries({
+      ...emptyPage,
+      'frames': List.filled(11, emptyDocument),
+    }), throwsStateError);
+    expect(() => projectEhallPortalEntries({
+      ...emptyPage,
+      'frames': [{
+        ...emptyDocument,
+        'navigation': List.generate(51, (_) => ['课程服务', 'portal_link']),
+      }],
+    }), throwsStateError);
+    expect(() => projectEhallPortalEntries({
+      ...emptyPage,
+      'frames': [{...emptyDocument, 'truncated': 'false'}],
+    }), throwsStateError);
+    expect(() => projectEhallPortalEntries({
+      ...emptyPage,
       'navigation': [['课程服务', 'javascript_link']],
-      'navigationTruncated': false,
-      'truncated': false,
     }), throwsStateError);
     expect(() => projectEhallPortalEntries({
-      'matches': [],
+      ...emptyPage,
       'navigation': [[List.filled(201, '超长').join(), 'portal_link']],
-      'navigationTruncated': false,
-      'truncated': false,
     }), throwsStateError);
     expect(() => projectEhallPortalEntries({
-      'matches': [],
+      ...emptyPage,
       'navigation': List.generate(201, (_) => ['课程服务', 'portal_link']),
       'navigationTruncated': true,
-      'truncated': false,
     }), throwsStateError);
   });
 
@@ -336,6 +383,8 @@ void main() {
             'truncated': false,
             'navigation': [['个人中心', 'control']],
             'navigationTruncated': false,
+            'frames': [],
+            'framesTruncated': false,
           }}};
         },
       );
@@ -357,6 +406,8 @@ void main() {
               'truncated': false,
               'navigation': [['个人中心', 'control']],
               'navigationTruncated': false,
+              'frames': [],
+              'framesTruncated': false,
             }}};
           },
         );
@@ -565,6 +616,8 @@ class _FakeDriver implements EhallBrowserDriver {
         'truncated': false,
         'navigation': [],
         'navigationTruncated': false,
+        'frames': [],
+        'framesTruncated': false,
       });
 
   @override

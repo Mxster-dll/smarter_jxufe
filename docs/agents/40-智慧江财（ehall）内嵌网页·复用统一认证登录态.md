@@ -48,6 +48,8 @@ GET http://ehall.jxufe.edu.cn/amp-auth-adapter/login?service=http%3A%2F%2Fehall.
 **唯一的跳转缝** = `webViewScreenBuilderProvider`（`WebViewScreenBuilder = Widget Function(EmbeddedWebRequest)`）。
 2026-10-08 由 `(String title, String url)` 换成整个请求 —— 「带登录态的内嵌页」要**连同 Cookie 一起断言**，两个位置参数装不下。全仓一个实现、两个调用点（微信充值 / 智慧江财），仍是一个缝；widget 测试 override 它就能断言「开哪个 URL、先写了哪些 Cookie」，不必去建真的 WebView。
 
+CLI `ehall-browser` 的只读操作 `{"op":"portal-entries"}` 保留主页面的 `entries`、`navigation` 和截断标记，并在 `frames` 中单列嵌入页观察结果。它与 `snapshot` 共用嵌入页资格检查：只读布局中可见且浏览器允许访问的同源 HTTP(S) 文档，跳过可识别的登录页、密码表单和不透明沙箱。最多扫描 100 个嵌入位置、返回 10 个嵌入页；超限时 `framesTruncated` 为真。每个嵌入页独立扫描至多 200 个控件、返回 50 个导航标签；正文标签不采集编辑区文本，也不返回链接目标、文档地址或帧 ID。输出可能包含页面上本来就可见的个人文字；观察到某入口不证明它有独立业务命令或可完成办理。`test/ehall_portal_probe_browser_test.dart` 可通过 `SJXUFE_TEST_BROWSER` 指定 Chromium 可执行文件，用本地合成网页核对探针，不登录学校系统。
+
 ### 40.3 ⚠ Windows 侧的三条硬前置（踩过才知道）
 
 1. **`nuget` 必须在 PATH 里**：`flutter_inappwebview_windows` 的 `windows/CMakeLists.txt` 要 `nuget install` 三个包（`Microsoft.Windows.ImplementationLibrary` / `Microsoft.Web.WebView2` / `nlohmann.json`），`find_program(NUGET nuget)` 找不到就只能报 NOTICE 然后构建失败。本机装法：`https://dist.nuget.org/win-x86-commandline/latest/nuget.exe` → 放 `%USERPROFILE%\nuget\` 并加进 PATH。包会下到 `build\windows\x64\packages\`，之后增量构建很快。**发布脚本 / 新机器都要先有它。**

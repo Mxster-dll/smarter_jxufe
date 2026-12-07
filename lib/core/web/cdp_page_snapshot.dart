@@ -1,10 +1,11 @@
 import 'package:smarter_jxufe/core/web/cdp_page_document.dart';
 import 'package:smarter_jxufe/core/web/cdp_page_probe.dart';
+import 'package:smarter_jxufe/core/web/cdp_visible_documents.dart';
 
 const _defaultMaxItems = 200;
 const _maxItems = 500;
 const _maxTextLength = 20000;
-const _maxChildFrames = 10;
+const _maxChildFrames = cdpVisibleChildDocumentLimit;
 const _maxChildFrameItems = 50;
 const _maxChildFrameTextLength = 5000;
 
@@ -27,6 +28,7 @@ Future<Map<String, Object?>> readCdpPageSnapshot({
     currentDocument: currentDocument,
     send: send,
     expression: _snapshotProbe
+        .replaceFirst(r'$VISIBLE_DOCUMENTS', cdpVisibleDocumentsJs)
         .replaceAll(r'$ITEM_LIMIT', '$limit')
         .replaceAll(r'$INCLUDE_VALUES', '$includeValues')
         .replaceAll(r'$MAIN_TEXT_LIMIT', '$_maxTextLength')
@@ -41,34 +43,7 @@ const _snapshotProbe = r'''
 (() => {
   const maxItems = $ITEM_LIMIT;
   const includeValues = $INCLUDE_VALUES;
-  const concealed = '[hidden],[inert],[aria-hidden="true"]';
-  const visible = e => {
-    if (!e.getClientRects().length || e.closest(concealed)) return false;
-    for (let n = e; n; n = n.parentElement) {
-      const s = n.ownerDocument.defaultView.getComputedStyle(n);
-      if (s.display === 'none' || s.visibility !== 'visible' || s.opacity === '0') return false;
-    }
-    return true;
-  };
-  // An editor may be nested inside a heading or a button. Keep its contents
-  // out of all generic text channels, even when values were requested.
-  const protectedText = concealed + ',[contenteditable],textarea,select,script,style,noscript';
-  const renderedText = (root, limit) => {
-    if (!root || root.isContentEditable || root.closest(protectedText) || !visible(root)) return '';
-    if (!root.querySelector(protectedText)) return (root.innerText || '').trim();
-    const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
-      acceptNode: n => {
-        if (n.nodeType === Node.TEXT_NODE) return visible(n.parentElement) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
-        return n.matches(protectedText) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
-      }
-    });
-    let text = '';
-    for (let n; text.length <= limit && (n = walker.nextNode());) {
-      const part = n.data.trim();
-      if (part) text += (text ? '\n' : '') + part.slice(0, limit + 1 - text.length);
-    }
-    return text;
-  };
+  $VISIBLE_DOCUMENTS
   const label = e => (renderedText(e, 500) || e.getAttribute('aria-label') || e.getAttribute('title') || '')
     .trim().replace(/\s+/g, ' ').slice(0, 500);
   const summarize = (doc, maxItems, maxText) => {
@@ -119,34 +94,9 @@ const _snapshotProbe = r'''
       links: links.truncated, controls: controls.truncated}};
   };
   const frames = [];
-  let framesTruncated = false;
-  let scanned = 0;
-  const documents = [document];
-  const childDocument = frame => {
-    if (!visible(frame)) return null;
-    const rect = frame.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return null;
-    // A cross-origin or sandboxed opaque frame has no accessible document.
-    const doc = frame.contentDocument;
-    if (!doc?.body || !doc.defaultView) return null;
-    const url = new URL(doc.URL);
-    if (!['http:', 'https:'].includes(url.protocol) || url.origin !== location.origin ||
-        doc.defaultView.origin !== location.origin) return null;
-    const authPath = /(?:^|\/)(?:amp-auth-adapter|auth|cas|oauth2?|sso|login|signin|passport)(?:\/|\.|$)/i;
-    if (authPath.test(decodeURIComponent(url.pathname)) || doc.querySelector('input[type="password" i]')) return null;
-    return doc;
-  };
-  scan: for (const doc of documents) {
-    for (const frame of doc.querySelectorAll('iframe,frame')) {
-      if (++scanned > 100) { framesTruncated = true; break scan; }
-      let child;
-      try { child = childDocument(frame); } catch (_) { continue; }
-      if (!child) continue;
-      if (frames.length === $FRAME_LIMIT) { framesTruncated = true; break scan; }
-      documents.push(child);
-      frames.push(summarize(child, Math.min(maxItems, $FRAME_ITEM_LIMIT), $FRAME_TEXT_LIMIT));
-    }
-  }
+  const framesTruncated = inspectChildDocuments(child => {
+    frames.push(summarize(child, Math.min(maxItems, $FRAME_ITEM_LIMIT), $FRAME_TEXT_LIMIT));
+  }, $FRAME_LIMIT);
   return {...summarize(document, maxItems, $MAIN_TEXT_LIMIT), frames, framesTruncated};
 })()
 ''';

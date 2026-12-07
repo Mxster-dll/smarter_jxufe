@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:smarter_jxufe/core/web/cdp_page_document.dart';
 import 'package:smarter_jxufe/core/web/cdp_page_probe.dart';
+import 'package:smarter_jxufe/core/web/cdp_visible_documents.dart';
 
 /// Known portal labels, not a declaration of service routes or permissions.
 const _labels = ['网上办事大厅', '个人中心', '网络教学'];
@@ -9,6 +10,8 @@ const _kinds = {'portal_link', 'other_link', 'control'};
 const _budget = 1000;
 const _navigationLimit = 200;
 const _labelLimit = 200;
+const _frameBudget = 200;
+const _frameNavigationLimit = 50;
 
 /// Read with fresh JavaScript globals in the verified portal's main frame.
 /// The caller's document reader rejects non-portal and authentication pages.
@@ -24,65 +27,87 @@ Future<Map<String, Object?>> readEhallPortalEntries({
   return projectEhallPortalEntries(value);
 }
 
-/// Fixed, read-only probe of the current top-level document. It returns only
-/// visible labels and coarse classifications, never the controls' URLs or DOM.
+/// Fixed, read-only probe of the main document and eligible embedded documents.
+/// Returns visible labels and coarse classifications, never URLs or DOM.
 final ehallPortalEntriesProbe = '''
 (() => {
+  $cdpVisibleDocumentsJs
   const labels = ${jsonEncode(_labels)};
-  const controls = document.querySelectorAll(
-    'a[href],button,[role="link"],[role="button"],[role="menuitem"]');
-  const matches = [];
-  const navigation = [];
-  const budget = $_budget;
-  const navigationLimit = $_navigationLimit;
-  const labelLimit = $_labelLimit;
-  let navigationTruncated = false;
-  for (let i = 0; i < Math.min(controls.length, budget); i++) {
-    const element = controls[i];
-    if (!element.getClientRects().length ||
-        element.closest('[hidden],[inert],[aria-hidden="true"]')) continue;
-    let hidden = false;
-    for (let node = element; node; node = node.parentElement) {
-      const style = getComputedStyle(node);
-      if (style.display === 'none' || style.visibility !== 'visible' ||
-          style.opacity === '0') { hidden = true; break; }
+  const summarize = (doc, budget, navigationLimit) => {
+    const controls = doc.querySelectorAll(
+      'a[href],button,[role="link"],[role="button"],[role="menuitem"]');
+    const matches = [];
+    const navigation = [];
+    const labelLimit = $_labelLimit;
+    let navigationTruncated = false;
+    for (let i = 0; i < Math.min(controls.length, budget); i++) {
+      const element = controls[i];
+      if (!visible(element)) continue;
+      const text = renderedText(element, labelLimit);
+      const label = (text || element.getAttribute('aria-label') || '')
+        .trim().replace(/\\s+/g, ' ');
+      if (!label) continue;
+      if (label.length > labelLimit) { navigationTruncated = true; continue; }
+      const index = labels.indexOf(label);
+      let kind = 'control';
+      const href = element.matches('a[href]') && element.getAttribute('href');
+      if (href && href.trim() && !href.trim().startsWith('#')) {
+        try {
+          const url = new URL(href, doc.baseURI);
+          if (url.protocol === 'http:' || url.protocol === 'https:') {
+            kind = url.origin === location.origin && !url.username && !url.password
+              ? 'portal_link' : 'other_link';
+          }
+        } catch (_) {}
+      }
+      if (index !== -1) matches.push([index, kind]);
+      if (navigation.length < navigationLimit) {
+        navigation.push([label, kind]);
+      } else {
+        navigationTruncated = true;
+      }
     }
-    if (hidden) continue;
-    const text = (element.innerText || '').trim();
-    const label = (text || element.getAttribute('aria-label') || '')
-      .trim().replace(/\\s+/g, ' ');
-    if (!label) continue;
-    if (label.length > labelLimit) { navigationTruncated = true; continue; }
-    const index = labels.indexOf(label);
-    let kind = 'control';
-    const href = element.matches('a[href]') && element.getAttribute('href');
-    if (href && href.trim() && !href.trim().startsWith('#')) {
-      try {
-        const url = new URL(href, document.baseURI);
-        if (url.protocol === 'http:' || url.protocol === 'https:') {
-          kind = url.origin === location.origin && !url.username && !url.password
-            ? 'portal_link' : 'other_link';
-        }
-      } catch (_) {}
-    }
-    if (index !== -1) matches.push([index, kind]);
-    if (navigation.length < navigationLimit) {
-      navigation.push([label, kind]);
-    } else {
-      navigationTruncated = true;
-    }
-  }
-  return {
-    matches,
-    truncated: controls.length > budget,
-    navigation,
-    navigationTruncated: navigationTruncated || controls.length > budget
+    return {
+      matches,
+      truncated: controls.length > budget,
+      navigation,
+      navigationTruncated: navigationTruncated || controls.length > budget
+    };
   };
+  const frames = [];
+  const framesTruncated = inspectChildDocuments(child => {
+    frames.push(summarize(child, $_frameBudget, $_frameNavigationLimit));
+  }, $cdpVisibleChildDocumentLimit);
+  return {...summarize(document, $_budget, $_navigationLimit), frames, framesTruncated};
 })()
 ''';
 
 /// Fail closed on a malformed browser result and project only fixed fields.
 Map<String, Object?> projectEhallPortalEntries(Object? value) {
+  if (value is! Map ||
+      value['frames'] is! List ||
+      value['framesTruncated'] is! bool) {
+    throw StateError('浏览器未返回有效的门户文档列表。');
+  }
+  final frames = value['frames'] as List;
+  if (frames.length > cdpVisibleChildDocumentLimit) {
+    throw StateError('门户文档列表超出读取上限。');
+  }
+  return {
+    ..._projectDocument(value, _budget, _navigationLimit),
+    'frames': [
+      for (final frame in frames)
+        _projectDocument(frame, _frameBudget, _frameNavigationLimit),
+    ],
+    'framesTruncated': value['framesTruncated'],
+  };
+}
+
+Map<String, Object?> _projectDocument(
+  Object? value,
+  int budget,
+  int navigationLimit,
+) {
   if (value is! Map ||
       value['matches'] is! List ||
       value['truncated'] is! bool ||
@@ -91,9 +116,9 @@ Map<String, Object?> projectEhallPortalEntries(Object? value) {
     throw StateError('浏览器未返回有效的门户入口列表。');
   }
   final matches = value['matches'] as List;
-  if (matches.length > _budget) throw StateError('门户入口列表超出读取上限。');
+  if (matches.length > budget) throw StateError('门户入口列表超出读取上限。');
   final navigation = value['navigation'] as List;
-  if (navigation.length > _navigationLimit) {
+  if (navigation.length > navigationLimit) {
     throw StateError('门户导航列表超出读取上限。');
   }
   final projectedNavigation = <Map<String, String>>[];
