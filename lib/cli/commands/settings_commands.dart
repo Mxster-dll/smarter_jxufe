@@ -164,7 +164,7 @@ class SettingsCommand extends CliCommand {
   @override
   String get usage =>
       'sjxufe settings [show|background|set KEY VALUE|reset KEY]\n'
-      'sjxufe settings window [status|minimize|maximize|restore]\n'
+      'sjxufe settings window [status|minimize|maximize|restore|show]\n'
       'sjxufe settings sections [SECTION_ID] [--cached]\n'
       'sjxufe settings home-widgets [catalog]\n'
       'sjxufe settings home-widgets (dashboard|electricity|grades) [--size TAG] [--account ID] [--cached]\n'
@@ -444,7 +444,8 @@ class SettingsCommand extends CliCommand {
     final action = rest.length == 1 ? 'status' : rest[1];
     if (rest.length > 2 ||
         ctx.options.flags.keys.any((key) => !allowedFlags.contains(key)) ||
-        !const {'status', 'minimize', 'maximize', 'restore'}.contains(action)) {
+        (action != 'status' &&
+            !DesktopWindowAction.values.any((item) => item.name == action))) {
       throw CliUsageException(usage);
     }
     final mutating = action != 'status';
@@ -482,8 +483,8 @@ class SettingsCommand extends CliCommand {
               'minimize' => '最小化',
               'maximize' => '最大化',
               _ => '还原',
-            }}请求；当前状态：${minimized ? '最小化' : maximized ? '最大化' : '普通窗口'}。'
-          : '窗口状态：${minimized ? '最小化' : maximized ? '最大化' : '普通窗口'}。',
+            }}请求；当前状态：$statusText。'
+          : '窗口状态：$statusText。',
     );
   }
 
@@ -496,6 +497,12 @@ class SettingsCommand extends CliCommand {
         (options.has('campus') && (campusCode?.isEmpty ?? true)) ||
         (options.has('account') && (accountOption?.isEmpty ?? true))) {
       throw CliUsageException(usage);
+    final statusText = switch ((state['visible'], minimized, maximized)) {
+      (false, _, _) => '隐藏',
+      (_, true, _) => '最小化',
+      (_, _, true) => '最大化',
+      _ => '普通窗口',
+    };
     }
     if (rest.length > 1) {
       if (options.has('campus')) throw CliUsageException(usage);
@@ -503,6 +510,7 @@ class SettingsCommand extends CliCommand {
         await ctx.kernel.saveDefaultPublicQueryBuilding(
           null, beforeWrite: ctx.ensureActive,
         );
+              'show' => '显示',
         return CliCommandResult(
           const {'saved': null},
           meta: const {'source': 'local-settings'},

@@ -8,6 +8,7 @@
 #include <string>
 
 #include "resource.h"
+#include "window_chrome.h"
 
 namespace {
 
@@ -168,13 +169,7 @@ void TrayIcon::ShowFromTray() {
   if (top_level_ == nullptr) {
     return;
   }
-  if (IsIconic(top_level_)) {
-    // 最小化到任务栏的那种：先还原。
-    ShowWindow(top_level_, SW_RESTORE);
-  } else if (!IsWindowVisible(top_level_)) {
-    // 收进托盘的那种：按原来的最大化状态显示（`SW_SHOW` 会把最大化的窗口拉回普通大小）。
-    ShowWindow(top_level_, IsZoomed(top_level_) ? SW_SHOWMAXIMIZED : SW_SHOW);
-  }
+  RevealDesktopWindow(top_level_);
   // Windows 对 SetForegroundWindow 有前台锁限制，但「用户刚点了本应用的托盘图标」
   // 属于允许抢前台的场景。
   SetForegroundWindow(top_level_);

@@ -12,6 +12,9 @@
 #include <string>
 #include <vector>
 
+// 托盘与 CLI 共用：唤回隐藏或最小化的窗口，不主动请求前台焦点。
+void RevealDesktopWindow(HWND window);
+
 // 自绘窗口标题栏的**原生侧唯一实现**（Windows）。
 //
 // 目标（用户 2026-10-09 立项，原话：「把系统标题栏隐藏，然后让我们的顶部标题栏支持

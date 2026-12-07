@@ -74,6 +74,15 @@ double ValueAsDouble(const flutter::EncodableValue& value, double fallback) {
 
 }  // namespace
 
+void RevealDesktopWindow(HWND window) {
+  if (IsIconic(window)) {
+    ShowWindow(window, SW_RESTORE);
+  } else if (!IsWindowVisible(window)) {
+    // 唤回托盘隐藏窗口时保留原来的最大化状态。
+    ShowWindow(window, IsZoomed(window) ? SW_SHOWMAXIMIZED : SW_SHOW);
+  }
+}
+
 // Windows 11（build ≥ 22000）判定。
 //
 // 用 `RtlGetVersion` 而不是 `GetVersionEx` / `IsWindows11OrGreater` 之类：本进程带
@@ -198,18 +207,18 @@ void WindowChrome::OnMethodCall(
         result->Error("bad_args", "controlWindow 的 action 必须是字符串");
         return;
       }
-      int command = 0;
       if (*action == "minimize") {
-        command = SW_MINIMIZE;
+        ShowWindow(top_level_, SW_MINIMIZE);
       } else if (*action == "maximize") {
-        command = SW_MAXIMIZE;
+        ShowWindow(top_level_, SW_MAXIMIZE);
       } else if (*action == "restore") {
-        command = SW_RESTORE;
+        ShowWindow(top_level_, SW_RESTORE);
+      } else if (*action == "show") {
+        RevealDesktopWindow(top_level_);
       } else {
         result->Error("bad_action", "不支持的窗口操作");
         return;
       }
-      ShowWindow(top_level_, command);
     } else if (raw_args != nullptr && !raw_args->IsNull()) {
       result->Error("bad_args", "controlWindow 参数必须是 map 或 null");
       return;
@@ -347,6 +356,9 @@ flutter::EncodableMap WindowChrome::StateValue() const {
       flutter::EncodableValue(maximized);
   value[flutter::EncodableValue("minimized")] =
       flutter::EncodableValue(minimized);
+  value[flutter::EncodableValue("visible")] =
+      flutter::EncodableValue(top_level_ != nullptr &&
+                              IsWindowVisible(top_level_) != FALSE);
   value[flutter::EncodableValue("active")] = flutter::EncodableValue(active_);
   return value;
 }

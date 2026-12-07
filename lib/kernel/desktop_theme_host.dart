@@ -19,7 +19,7 @@ enum DesktopTestNotification {
   final String operation;
 }
 
-enum DesktopWindowAction { minimize, maximize, restore }
+enum DesktopWindowAction { minimize, maximize, restore, show }
 
 /// The Windows GUI remains the only Hive writer for its open preference box.
 /// This same-user mailbox lives under LocalAppData, never under --data-dir
@@ -348,7 +348,10 @@ class DesktopThemeHost {
         }
         final state = json['state'] as Map;
         if (state['maximized'] is! bool || state['minimized'] is! bool ||
-            state['active'] is! bool) return null;
+            state['active'] is! bool ||
+            (state.containsKey('visible') && state['visible'] is! bool)) {
+          return null;
+        }
         return (state: Map<String, Object?>.from(state));
       },
       beforeDispatch: beforeDispatch,
