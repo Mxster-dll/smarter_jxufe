@@ -160,6 +160,7 @@ class SettingsCommand extends CliCommand {
       'sjxufe settings guid [guide|status|set --stdin|clear --force]\n'
       'sjxufe settings alerts-status [--account ID] [--cached]\n'
       'sjxufe settings alerts-check [--account ID]\n'
+      'sjxufe settings alerts-check-send\n'
       'sjxufe settings alerts-test-preview\n'
       'sjxufe settings alerts-test-send\n'
       'sjxufe settings notice-push-test-preview [--cached]\n'
@@ -175,6 +176,7 @@ class SettingsCommand extends CliCommand {
       'sjxufe settings ims-session [status|refresh] [--account ID]\n'
       '  alerts-status / notice-push-status 只读本机桌面账本，不执行检查或发送通知\n'
       '  alerts-check 在线预览已开启的预警；全关闭时跳过，不发送通知或更新预警账本\n'
+      '  alerts-check-send 由运行中的 Windows 应用为当前账号立即检查、投递并写账；可能需要在 GUI 完成认证\n'
       '  alerts-test-preview 离线查看 GUI 测试通知内容，不发送通知\n'
       '  alerts-test-send 由运行中的 Windows 应用发一条测试通知，只确认系统接受\n'
       '  notice-push-test-preview 离线查看 Android / Windows 学习通测试通知内容，不发送通知\n'
@@ -234,7 +236,8 @@ class SettingsCommand extends CliCommand {
   CliCachedMode cachedModeFor(CliOptions options) {
     final rest = options.rest;
     if (rest.length == 1 &&
-        DesktopTestNotification.values.any((kind) => kind.operation == rest.first)) {
+        (rest.first == DesktopThemeHost.alertCheckOperation ||
+            DesktopTestNotification.values.any((kind) => kind.operation == rest.first))) {
       return CliCachedMode.writes;
     }
     if (rest.isNotEmpty && rest.first == 'default-building') {
@@ -274,6 +277,9 @@ class SettingsCommand extends CliCommand {
     if (action == 'ims-session') return _imsSession(ctx);
     if (action == 'alerts-status') return _alertsStatus(ctx);
     if (action == 'alerts-check') return _alertsCheck(ctx);
+    if (action == DesktopThemeHost.alertCheckOperation) {
+      return _checkAndSendAlerts(ctx);
+    }
     if (action == 'alerts-test-preview') return _alertsTestPreview(ctx);
     for (final kind in DesktopTestNotification.values) {
       if (action == kind.operation) return _sendDesktopTest(ctx, kind);
@@ -840,6 +846,37 @@ class SettingsCommand extends CliCommand {
       },
       meta: const {'source': 'shared-alert-test-notification'},
       human: '$alertTestNotificationTitle\n$alertTestNotificationBody\n（仅预览，未发送）',
+    );
+  }
+
+  Future<CliCommandResult> _checkAndSendAlerts(CliRunContext ctx) async {
+    const flags = {'data-dir', 'timeout', 'json', 'human', 'verbose'};
+    if (ctx.options.rest.length != 1 ||
+        ctx.options.flags.keys.any((key) => !flags.contains(key))) {
+      throw CliUsageException(usage);
+    }
+    final uncertain = CliException(
+      CliErrorCode.outcomeUnknown,
+      DesktopThemeHost.unconfirmedAlertCheck,
+    );
+    final receipt = await DesktopThemeHost.tryCheckAlerts(
+      dataDir: ctx.kernel.dataDir,
+      beforeDispatch: () => ctx.beginRemoteWrite(uncertain),
+    ).onError<LocalDataBusyException>((_, _) => throw uncertain);
+    ctx.endRemoteWrite();
+    ctx.ensureActive();
+    if (receipt == null) {
+      throw CliException(
+        CliErrorCode.unavailable,
+        '需要同一数据目录下支持预警检查且已就绪的 Windows GUI。',
+      );
+    }
+    return CliCommandResult(
+      {...receipt.toJson(), 'deliveryConfirmed': false},
+      meta: const {'account': null, 'desktopHost': true},
+      human: '检查状态：${receipt.status.name}；候选 ${receipt.candidateCount} 条，'
+          '尝试 ${receipt.attemptedCount} 条，Windows 接受 ${receipt.acceptedCount} 条（不保证显示）；'
+          '本次结果${receipt.ledgerRecorded ? '已写账' : '未写账'}。',
     );
   }
 

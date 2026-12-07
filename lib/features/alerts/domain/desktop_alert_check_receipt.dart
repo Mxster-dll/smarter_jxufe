@@ -28,4 +28,12 @@ class DesktopAlertCheckReceipt {
   /// Whether the completed check result was saved, not whether a skipped
   /// check ever normalized the account field in the ledger.
   final bool ledgerRecorded;
+
+  Map<String, Object> toJson() => {
+    'checkStatus': status.name,
+    'candidateCount': candidateCount,
+    'attemptedCount': attemptedCount,
+    'acceptedCount': acceptedCount,
+    'ledgerRecorded': ledgerRecorded,
+  };
 }

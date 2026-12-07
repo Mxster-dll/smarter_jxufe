@@ -142,6 +142,7 @@ List<_Entry> _entries(SettingsSection section) => switch (section) {
     _read('settings show'),
     _read('settings alerts-status [--account ID]'),
     _preview('settings alerts-check [--account ID]'),
+    _write('settings alerts-check-send'),
     _preview('settings alerts-test-preview'),
     _write('settings alerts-test-send'),
     _set('alerts_electricity_enabled'),
@@ -175,7 +176,7 @@ List<String> _notInCli(SettingsSection section) => switch (section) {
   SettingsSection.homeWidget => ['在 Android 启动器固定小组件及查看已放置数量'],
   SettingsSection.chaoxingNotice =>
     ['后台调度、系统通知权限与实际投递'],
-  SettingsSection.alerts => ['后台调度、系统通知权限、常规预警投递和 Android 测试通知'],
+  SettingsSection.alerts => ['后台调度、系统通知权限和 Android 通知投递'],
   _ => const [],
 };
 

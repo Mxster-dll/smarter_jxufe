@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:smarter_jxufe/core/desktop/tray_bridge.dart';
 import 'package:smarter_jxufe/design/theme_accent.dart';
 import 'package:smarter_jxufe/features/alerts/data/alerts_runtime.dart';
+import 'package:smarter_jxufe/features/alerts/domain/desktop_alert_check_receipt.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_runtime.dart';
 import 'package:smarter_jxufe/features/settings/data/theme_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/window_bar_prefs.dart';
@@ -41,6 +42,11 @@ void main() {
         'sjxufe-theme-test-',
       );
       addTearDown(() => sandbox.delete(recursive: true));
+      final cliSnapshot = p.join(sandbox.path, 'sjxufe.dill');
+      final build = await Process.run(dart, [
+        'compile', 'kernel', '-o', cliSnapshot, 'bin/sjxufe.dart',
+      ], stdoutEncoding: utf8, stderrEncoding: utf8);
+      expect(build.exitCode, 0, reason: '${build.stdout}\n${build.stderr}');
       final kernel = await AppKernel.open(
         dataDir: p.join(sandbox.path, 'data'),
       );
@@ -80,10 +86,28 @@ void main() {
       expect(await window.syncCloseToTray(window.closeToTray), isTrue);
       expect(nativeCloseToTray, isTrue);
 
+      var checkCalls = 0;
+      final checkStarted = Completer<void>();
+      final finishCheck = Completer<DesktopAlertCheckReceipt>();
+      final finishLateCheck = Completer<DesktopAlertCheckReceipt>();
       final host = await DesktopThemeHost.start(
         kernel,
         localAppData: sandbox.path,
         applyCloseToTray: window.syncCloseToTray,
+        checkAlerts: () async {
+          checkCalls++;
+          if (checkCalls == 1) {
+            checkStarted.complete();
+            return finishCheck.future;
+          }
+          if (checkCalls == 3) return null; // No GUI provider scope yet.
+          if (checkCalls == 4) return finishLateCheck.future;
+          return DesktopAlertCheckReceipt(status: switch (checkCalls) {
+            2 => DesktopAlertCheckStatus.busy,
+            5 => DesktopAlertCheckStatus.noAccount,
+            _ => DesktopAlertCheckStatus.disabled,
+          });
+        },
         testPresenters: {
           DesktopTestNotification.alerts: AlertsDesktopRuntime.presentTestOnWindows,
           DesktopTestNotification.noticePush:
@@ -107,7 +131,7 @@ void main() {
         final result = await Process.run(
           dart,
           [
-            'bin/sjxufe.dart',
+            cliSnapshot,
             'settings',
             ...args,
             '--data-dir',
@@ -199,6 +223,53 @@ void main() {
       expect(notifications.last, previews['windows']);
       expect(await kernel.appSettingsSnapshot(), live['data']);
 
+      for (final flag in ['--cached', '--record', '--no-refresh', '--force']) {
+        final invalidCheck = await cli(['alerts-check-send', flag], code: 2);
+        expect((invalidCheck['error'] as Map)['code'], 'usage');
+      }
+      final wrongAccount = await cli(
+        ['alerts-check-send', '--account', '2202500001'], code: 2,
+      );
+      expect((wrongAccount['error'] as Map)['code'], 'usage');
+      expect(checkCalls, 0);
+
+      final checking = cli(['alerts-check-send']);
+      await checkStarted.future.timeout(const Duration(seconds: 20));
+      final busy = await cli(['alerts-check-send']);
+      expect((busy['data'] as Map)['checkStatus'], 'busy');
+      final duringCheck = await cli(['show', '--cached']);
+      expect(duringCheck['data'], live['data']);
+      finishCheck.complete(const DesktopAlertCheckReceipt(
+        status: DesktopAlertCheckStatus.checked,
+        candidateCount: 2,
+        attemptedCount: 2,
+        acceptedCount: 1,
+        ledgerRecorded: true,
+      ));
+      expect((await checking)['data'], {
+        'checkStatus': 'checked',
+        'candidateCount': 2,
+        'attemptedCount': 2,
+        'acceptedCount': 1,
+        'ledgerRecorded': true,
+        'deliveryConfirmed': false,
+      });
+      expect(checkCalls, 2);
+
+      final rejectedCheck = await cli(['alerts-check-send'], code: 6);
+      expect((rejectedCheck['error'] as Map)['code'], 'unavailable');
+      final noReceipt = await cli(['alerts-check-send', '--timeout', '2'], code: 7);
+      expect((noReceipt['error'] as Map)['code'], 'outcome_unknown');
+      expect(checkCalls, 4);
+      finishLateCheck.complete(const DesktopAlertCheckReceipt(
+        status: DesktopAlertCheckStatus.accountChanged,
+      ));
+      expect(((await cli(['alerts-check-send']))['data'] as Map)['checkStatus'],
+          'noAccount');
+      expect(((await cli(['alerts-check-send']))['data'] as Map)['checkStatus'],
+          'disabled');
+      expect(checkCalls, 6); // The expired client never replayed its action.
+
       final invalid = await cli(['set', 'theme_mode', 'unknown'], code: 2);
       expect((invalid['error'] as Map)['code'], 'usage');
       expect(store.mode, ThemeMode.dark);
@@ -222,8 +293,10 @@ void main() {
 
       final noHost = await cli(['alerts-test-send'], code: 6);
       expect((noHost['error'] as Map)['code'], 'unavailable');
+      final noCheckHost = await cli(['alerts-check-send'], code: 6);
+      expect((noCheckHost['error'] as Map)['code'], 'unavailable');
     },
     skip: !Platform.isWindows,
-    timeout: const Timeout(Duration(minutes: 4)),
+    timeout: const Timeout(Duration(minutes: 6)),
   );
 }

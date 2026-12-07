@@ -10,6 +10,8 @@ import 'package:path_provider/path_provider.dart';
 
 import 'package:smarter_jxufe/core/desktop/tray_bridge.dart';
 import 'package:smarter_jxufe/features/alerts/data/alerts_runtime.dart';
+import 'package:smarter_jxufe/features/alerts/data/providers/alerts_providers.dart';
+import 'package:smarter_jxufe/features/alerts/domain/desktop_alert_check_receipt.dart';
 import 'package:smarter_jxufe/core/logging/app_log.dart';
 import 'package:smarter_jxufe/core/navigation/bottom_nav_actions.dart';
 import 'package:smarter_jxufe/core/navigation/bottom_nav_claim.dart';
@@ -18,6 +20,7 @@ import 'package:smarter_jxufe/core/navigation/navigator_key.dart';
 import 'package:smarter_jxufe/core/navigation/page_auto_refresh.dart';
 import 'package:smarter_jxufe/core/navigation/route_history.dart';
 import 'package:smarter_jxufe/core/navigation/service_nav.dart';
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/core/storage/hive_initializer.dart';
 import 'package:smarter_jxufe/design/app_background.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
@@ -276,6 +279,7 @@ void main() async {
       DesktopThemeHost.start(
         kernel,
         applyCloseToTray: windowBarStore.syncCloseToTray,
+        checkAlerts: _checkDesktopAlerts,
         testPresenters: {
           DesktopTestNotification.alerts: AlertsDesktopRuntime.presentTestOnWindows,
           DesktopTestNotification.noticePush:
@@ -312,6 +316,29 @@ void main() async {
   WidgetsBinding.instance.addPostFrameCallback((_) {
     unawaited(WindowSizeKeeper.restore());
   });
+}
+
+Future<DesktopAlertCheckReceipt?> _checkDesktopAlerts() async {
+  final context = navigatorKey.currentContext;
+  if (context == null) return null;
+  final container = ProviderScope.containerOf(context);
+  final runtime = container.read(alertsRuntimeProvider);
+  if (runtime is! AlertsDesktopRuntime) return null;
+  final account = container.read(currentAccountProvider);
+  if (account.isNotEmpty) {
+    await container.read(alertPrefsStoreProvider).ensureLoaded();
+  }
+  if (!context.mounted) return null;
+  if (container.read(currentAccountProvider) != account) {
+    return const DesktopAlertCheckReceipt(
+      status: DesktopAlertCheckStatus.accountChanged,
+    );
+  }
+  final receipt = await runtime.checkWithReceipt(force: true);
+  if (receipt.ledgerRecorded && context.mounted) {
+    container.invalidate(alertsStateProvider);
+  }
+  return receipt;
 }
 
 /// 顶部「路由历史」的接线（**组装根职责**，2026-10-09 · 用户要求「全局记录前进/后退」）。

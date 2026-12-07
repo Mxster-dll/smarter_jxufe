@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
+import 'package:smarter_jxufe/features/alerts/domain/desktop_alert_check_receipt.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 import 'package:uuid/uuid.dart';
 
@@ -20,7 +21,7 @@ enum DesktopTestNotification {
 /// The Windows GUI remains the only Hive writer for its open preference box.
 /// This same-user mailbox lives under LocalAppData, never under --data-dir
 /// (which may be shared). The mailbox exposes the public settings snapshot and
-/// accepts allowlisted preference writes and fixed test-notification actions.
+/// accepts allowlisted preference writes and Windows notification actions.
 class DesktopThemeHost {
   DesktopThemeHost._(
     this._kernel,
@@ -29,6 +30,7 @@ class DesktopThemeHost {
     this._owner,
     this._applyCloseToTray,
     this._testPresenters,
+    this._checkAlerts,
   );
 
   static const _closeToTray = 'window_close_to_tray';
@@ -41,10 +43,13 @@ class DesktopThemeHost {
   };
   static const unconfirmedWrite = '无法确认运行中的桌面应用是否已应用该设置。';
   static const unconfirmedAlertTest = '无法确认 Windows 是否接受了测试通知，请勿直接重试。';
+  static const alertCheckOperation = 'alerts-check-send';
+  static const unconfirmedAlertCheck = '预警检查可能仍在运行，无法确认投递或写账结果；请先查看桌面应用，不要直接重试。';
   static final _notificationByOperation = {
     for (final kind in DesktopTestNotification.values) kind.operation: kind,
   };
   static const _wait = Duration(seconds: 5);
+  static const _alertCheckWait = Duration(seconds: 65);
   static final _idPattern = RegExp(r'^[0-9a-f-]{36}$');
   static final _requestPattern = RegExp(r'^([0-9a-f-]{36})[.]request$');
   static final _messagePattern = RegExp(
@@ -57,6 +62,7 @@ class DesktopThemeHost {
   final RandomAccessFile _owner;
   final Future<bool> Function(bool)? _applyCloseToTray;
   final Map<DesktopTestNotification, Future<bool> Function()> _testPresenters;
+  final Future<DesktopAlertCheckReceipt?> Function()? _checkAlerts;
   StreamSubscription<FileSystemEvent>? _watch;
   Future<void> _queue = Future.value();
   bool _closed = false;
@@ -85,6 +91,7 @@ class DesktopThemeHost {
     Future<bool> Function(bool)? applyCloseToTray,
     Map<DesktopTestNotification, Future<bool> Function()> testPresenters =
         const {},
+    Future<DesktopAlertCheckReceipt?> Function()? checkAlerts,
   }) async {
     RandomAccessFile? owner;
     DesktopThemeHost? host;
@@ -118,6 +125,7 @@ class DesktopThemeHost {
         owner,
         applyCloseToTray,
         Map.unmodifiable(testPresenters),
+        checkAlerts,
       );
       running._watch = inbox
           .watch(events: FileSystemEvent.create | FileSystemEvent.move)
@@ -146,6 +154,7 @@ class DesktopThemeHost {
     return _dispatch(
       dataDir,
       {'key': key, 'value': value},
+      decode: (json) => _decodeSettingsReply(json, key: key),
       beforeDispatch: beforeDispatch,
       unconfirmedWrite: unconfirmedWrite,
     );
@@ -160,6 +169,7 @@ class DesktopThemeHost {
     final reply = await _dispatch(
       dataDir,
       const {'op': 'snapshot'},
+      decode: _decodeSettingsReply,
       beforeDispatch: beforeDispatch,
     );
     return reply?.snapshot;
@@ -175,17 +185,84 @@ class DesktopThemeHost {
     final reply = await _dispatch(
       dataDir,
       {'op': kind.operation},
+      decode: (json) => json is Map && json.length == 1 &&
+              json['accepted'] is bool ? json['accepted'] as bool : null,
       beforeDispatch: beforeDispatch,
       unconfirmedWrite: unconfirmedAlertTest,
     );
-    return reply?.accepted;
+    return reply;
   }
 
-  static Future<({bool accepted, Map<String, Object?>? snapshot})?> _dispatch(
+  /// Null means the action was not available. A sent request with an invalid
+  /// or missing reply is ambiguous, and must not be replayed by the client.
+  static Future<DesktopAlertCheckReceipt?> tryCheckAlerts({
+    required String dataDir,
+    required void Function() beforeDispatch,
+  }) async {
+    final reply = await _dispatch(
+      dataDir,
+      const {'op': alertCheckOperation},
+      decode: _decodeAlertCheck,
+      beforeDispatch: beforeDispatch,
+      unconfirmedWrite: unconfirmedAlertCheck,
+      responseWait: _alertCheckWait,
+    );
+    return reply?.receipt;
+  }
+
+  static ({DesktopAlertCheckReceipt? receipt})? _decodeAlertCheck(Object? json) {
+    if (json is! Map) return null;
+    if (json.length == 1 && json['accepted'] == false) return (receipt: null);
+    if (json.length != 5) return null;
+    final status = json['checkStatus'];
+    final candidates = json['candidateCount'];
+    final attempted = json['attemptedCount'];
+    final accepted = json['acceptedCount'];
+    final recorded = json['ledgerRecorded'];
+    if (candidates is! int || attempted is! int || accepted is! int ||
+        accepted < 0 || accepted > attempted || attempted > candidates ||
+        recorded != (status == DesktopAlertCheckStatus.checked.name)) {
+      return null;
+    }
+    for (final value in DesktopAlertCheckStatus.values) {
+      if (value.name == status) {
+        return (receipt: DesktopAlertCheckReceipt(
+          status: value,
+          candidateCount: candidates,
+          attemptedCount: attempted,
+          acceptedCount: accepted,
+          ledgerRecorded: recorded as bool,
+        ));
+      }
+    }
+    return null;
+  }
+
+  static ({bool accepted, Map<String, Object?>? snapshot})? _decodeSettingsReply(
+    Object? json, {
+    String? key,
+  }) {
+    if (json is! Map) return null;
+    if (key == _closeToTray && json['nativeApplied'] == false) {
+      throw const LocalDataBusyException(
+        '设置可能已保存，但未确认 Windows 已应用关闭窗口行为。',
+      );
+    }
+    if (json['accepted'] == false) return (accepted: false, snapshot: null);
+    if (json['accepted'] != true || json['snapshot'] is! Map) return null;
+    return (
+      accepted: true,
+      snapshot: Map<String, Object?>.from(json['snapshot'] as Map),
+    );
+  }
+
+  static Future<T?> _dispatch<T>(
     String dataDir,
     Map<String, String> message, {
+    required T? Function(Object?) decode,
     required void Function() beforeDispatch,
     String? unconfirmedWrite,
+    Duration responseWait = _wait,
   }) async {
     late final File request;
     late final File response;
@@ -204,41 +281,21 @@ class DesktopThemeHost {
     }
 
     beforeDispatch();
-    final deadline = DateTime.now().add(_wait);
+    final started = DateTime.now();
+    final deadline = started.add(responseWait);
     try {
       await _publish(
         request,
         jsonEncode({
           ...message,
-          'until': deadline.millisecondsSinceEpoch,
+          'until': started.add(_wait).millisecondsSinceEpoch,
         }),
       );
       while (DateTime.now().isBefore(deadline)) {
         if (await response.exists()) {
           final json = jsonDecode(await _read(response, 256 * 1024));
-          if (_notificationByOperation.containsKey(message['op'])) {
-            if (json is Map && json.length == 1 && json['accepted'] is bool) {
-              return (accepted: json['accepted'] as bool, snapshot: null);
-            }
-            break;
-          }
-          if (message['key'] == _closeToTray &&
-              json is Map && json['nativeApplied'] == false) {
-            throw const LocalDataBusyException(
-              '设置可能已保存，但未确认 Windows 已应用关闭窗口行为。',
-            );
-          }
-          if (json is Map && json['accepted'] == false) {
-            return (accepted: false, snapshot: null);
-          }
-          if (json is Map &&
-              json['accepted'] == true &&
-              json['snapshot'] is Map) {
-            return (
-              accepted: true,
-              snapshot: Map<String, Object?>.from(json['snapshot'] as Map),
-            );
-          }
+          final reply = decode(json);
+          if (reply != null) return reply;
           break;
         }
         await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -294,6 +351,12 @@ class DesktopThemeHost {
       final ttl =
           (json['until'] as int) - DateTime.now().millisecondsSinceEpoch;
       if (ttl <= 0 || ttl > _wait.inMilliseconds || _closed) return;
+      if (json['op'] == alertCheckOperation && json.length == 2) {
+        // A slow campus read must not block settings or another check's busy
+        // receipt. Only the GUI runtime arbitrates concurrent checks.
+        unawaited(_checkAlertsAndReply(id, ttl));
+        return;
+      }
       final testKind = _notificationByOperation[json['op']];
       if (testKind != null && json.length == 2) {
         final present = _testPresenters[testKind];
@@ -337,6 +400,23 @@ class DesktopThemeHost {
       // No acknowledgement on I/O failure, including a failed Hive write.
     } catch (_) {
       // Malformed local input must not poison subsequent requests.
+    }
+  }
+
+  Future<void> _checkAlertsAndReply(String id, int claimTimeLeftMs) async {
+    final remaining = _alertCheckWait - _wait +
+        Duration(milliseconds: claimTimeLeftMs);
+    final elapsed = Stopwatch()..start();
+    try {
+      final check = _checkAlerts;
+      final receipt = check == null ? null : await check().timeout(remaining);
+      if (_closed || elapsed.elapsed >= remaining) return;
+      await _publish(
+        File(p.join(_inbox.path, '$id.response')),
+        jsonEncode(receipt == null ? {'accepted': false} : receipt.toJson()),
+      );
+    } catch (_) {
+      // Timeout or failure while responding is not a cancellation or rejection.
     }
   }
 
