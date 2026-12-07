@@ -163,6 +163,7 @@ class SettingsCommand extends CliCommand {
       'sjxufe settings alerts-test-preview\n'
       'sjxufe settings alerts-test-send\n'
       'sjxufe settings notice-push-test-preview [--cached]\n'
+      'sjxufe settings notice-push-test-send\n'
       'sjxufe settings calendar-display [--account ID] [--cached]\n'
       'sjxufe settings schedule-display [--account ID] [--cached]\n'
       'sjxufe settings default-building [--campus CODE] [--account ID]\n'
@@ -177,6 +178,7 @@ class SettingsCommand extends CliCommand {
       '  alerts-test-preview 离线查看 GUI 测试通知内容，不发送通知\n'
       '  alerts-test-send 由运行中的 Windows 应用发一条测试通知，只确认系统接受\n'
       '  notice-push-test-preview 离线查看 Android / Windows 学习通测试通知内容，不发送通知\n'
+      '  notice-push-test-send 由运行中的 Windows 应用发一条学习通测试通知，只确认系统接受\n'
       '  calendar-display 离线查看校历偏好及基于已缓存学籍的实际分节过滤\n'
       '  schedule-display 离线查看课表显示偏好及本学期周末课程门数\n'
       '  default-building 使用实时教务目录；离线用 settings show 查看已存设置，clear 只修改本地偏好\n'
@@ -231,7 +233,8 @@ class SettingsCommand extends CliCommand {
   @override
   CliCachedMode cachedModeFor(CliOptions options) {
     final rest = options.rest;
-    if (rest.length == 1 && rest.first == 'alerts-test-send') {
+    if (rest.length == 1 &&
+        DesktopTestNotification.values.any((kind) => kind.operation == rest.first)) {
       return CliCachedMode.writes;
     }
     if (rest.isNotEmpty && rest.first == 'default-building') {
@@ -272,7 +275,9 @@ class SettingsCommand extends CliCommand {
     if (action == 'alerts-status') return _alertsStatus(ctx);
     if (action == 'alerts-check') return _alertsCheck(ctx);
     if (action == 'alerts-test-preview') return _alertsTestPreview(ctx);
-    if (action == 'alerts-test-send') return _alertsTestSend(ctx);
+    for (final kind in DesktopTestNotification.values) {
+      if (action == kind.operation) return _sendDesktopTest(ctx, kind);
+    }
     if (action == 'notice-push-test-preview') return _noticePushTestPreview(ctx);
     if (action == 'calendar-display') return _calendarDisplay(ctx);
     if (action == 'schedule-display') return _scheduleDisplay(ctx);
@@ -838,14 +843,18 @@ class SettingsCommand extends CliCommand {
     );
   }
 
-  Future<CliCommandResult> _alertsTestSend(CliRunContext ctx) async {
+  Future<CliCommandResult> _sendDesktopTest(
+    CliRunContext ctx,
+    DesktopTestNotification kind,
+  ) async {
     const flags = {'data-dir', 'timeout', 'json', 'human', 'verbose'};
     if (ctx.options.rest.length != 1 ||
         ctx.options.flags.keys.any((key) => !flags.contains(key))) {
       throw CliUsageException(usage);
     }
-    final accepted = await DesktopThemeHost.tryPresentAlertTest(
+    final accepted = await DesktopThemeHost.tryPresentTest(
       dataDir: ctx.kernel.dataDir,
+      kind: kind,
       beforeDispatch: () => ctx.beginRemoteWrite(CliException(
         CliErrorCode.unavailable,
         DesktopThemeHost.unconfirmedAlertTest,

@@ -166,7 +166,9 @@ class ChaoxingNoticePushDesktopRuntime implements ChaoxingNoticePushRuntime {
   Future<ChaoxingNoticePushState> readState() => _store.read();
 
   @override
-  Future<bool> presentTest() => DesktopTrayBridge.notify(
+  Future<bool> presentTest() => presentTestOnWindows();
+
+  static Future<bool> presentTestOnWindows() => DesktopTrayBridge.notify(
     title: chaoxingNoticePushTestTitle,
     body: chaoxingNoticePushWindowsTestBody,
   );

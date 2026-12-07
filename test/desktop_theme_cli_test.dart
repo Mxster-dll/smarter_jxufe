@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:smarter_jxufe/core/desktop/tray_bridge.dart';
 import 'package:smarter_jxufe/design/theme_accent.dart';
 import 'package:smarter_jxufe/features/alerts/data/alerts_runtime.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_runtime.dart';
 import 'package:smarter_jxufe/features/settings/data/theme_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/window_bar_prefs.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
@@ -83,7 +84,11 @@ void main() {
         kernel,
         localAppData: sandbox.path,
         applyCloseToTray: window.syncCloseToTray,
-        presentAlertTest: AlertsDesktopRuntime.presentTestOnWindows,
+        testPresenters: {
+          DesktopTestNotification.alerts: AlertsDesktopRuntime.presentTestOnWindows,
+          DesktopTestNotification.noticePush:
+              ChaoxingNoticePushDesktopRuntime.presentTestOnWindows,
+        },
       );
       expect(host, isNotNull);
       addTearDown(host!.close);
@@ -180,6 +185,20 @@ void main() {
       expect(notifications, hasLength(2));
       expect(await kernel.appSettingsSnapshot(), live['data']);
 
+      final noticePreview = await cli(['notice-push-test-preview', '--cached']);
+      final cachedNotice = await cli(
+        ['notice-push-test-send', '--cached'], code: 2,
+      );
+      expect((cachedNotice['error'] as Map)['code'], 'usage');
+      expect(notifications, hasLength(2));
+      acceptNotification = true;
+      final notice = await cli(['notice-push-test-send']);
+      expect(notice['data'], {'accepted': true, 'deliveryConfirmed': false});
+      expect(notifications, hasLength(3));
+      final previews = (noticePreview['data'] as Map)['notifications'] as Map;
+      expect(notifications.last, previews['windows']);
+      expect(await kernel.appSettingsSnapshot(), live['data']);
+
       final invalid = await cli(['set', 'theme_mode', 'unknown'], code: 2);
       expect((invalid['error'] as Map)['code'], 'usage');
       expect(store.mode, ThemeMode.dark);
@@ -205,6 +224,6 @@ void main() {
       expect((noHost['error'] as Map)['code'], 'unavailable');
     },
     skip: !Platform.isWindows,
-    timeout: const Timeout(Duration(minutes: 3)),
+    timeout: const Timeout(Duration(minutes: 4)),
   );
 }

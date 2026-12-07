@@ -410,7 +410,7 @@ stdout **只放结果**；诊断一律进 stderr（`--verbose` 才出）。
   `settings show` 只能核对保存值，不能证明关闭行为已在原生侧应用。
   `settings show` 遇到数据被占用时可通过同一通道读内核的设置摘要（包括 `--cached`），
   不联网、不返回密钥或背景路径。通道不接受任意命令或其他偏好写入。
-  `settings alerts-test-send` 通过同一通道调用 Windows 设置页的「发送测试通知」；只发送固定文案，不登录、不读写账本或开关。
+  `settings alerts-test-send` 和 `settings notice-push-test-send` 通过同一通道分别调用 Windows 设置页的预警与学习通测试通知；只发送固定文案，不登录、不读写账本或开关。
   `accepted: true, deliveryConfirmed: false` 表示托盘接受了请求，不保证显示。无匹配宿主、拒绝或失去确认均返回 `unavailable`（退出码 6）；不自动重试。
   Windows 上经内核装配打开已有锁的 Hive box 时，先检查占用（不改锁文件）；
   `status --json` 等命令为此返回 `unavailable`（退出码 6），不在错误信封里暴露本机路径。

@@ -28,6 +28,7 @@ import 'package:smarter_jxufe/features/ai/presentation/ai_floating_ball.dart';
 import 'package:smarter_jxufe/features/auth/data/auth_exception.dart';
 import 'package:smarter_jxufe/features/auth/data/mfa_relogin_service.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_poll_entry.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_runtime.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/presentation/comprehensive_service_home_screen.dart';
 import 'package:smarter_jxufe/features/data_center/presentation/data_center_screen.dart';
 import 'package:smarter_jxufe/features/ehall/presentation/ehall_screen.dart';
@@ -275,7 +276,11 @@ void main() async {
       DesktopThemeHost.start(
         kernel,
         applyCloseToTray: windowBarStore.syncCloseToTray,
-        presentAlertTest: AlertsDesktopRuntime.presentTestOnWindows,
+        testPresenters: {
+          DesktopTestNotification.alerts: AlertsDesktopRuntime.presentTestOnWindows,
+          DesktopTestNotification.noticePush:
+              ChaoxingNoticePushDesktopRuntime.presentTestOnWindows,
+        },
       ),
     );
   } catch (_) {}

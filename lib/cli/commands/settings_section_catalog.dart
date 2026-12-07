@@ -136,6 +136,7 @@ List<_Entry> _entries(SettingsSection section) => switch (section) {
     _set('chaoxing_notice_push_enabled'),
     _set('chaoxing_notice_push_interval_minutes'),
     _preview('settings notice-push-test-preview'),
+    _write('settings notice-push-test-send'),
   ],
   SettingsSection.alerts => [
     _read('settings show'),

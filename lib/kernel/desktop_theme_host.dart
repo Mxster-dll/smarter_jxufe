@@ -8,10 +8,19 @@ import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 import 'package:uuid/uuid.dart';
 
+/// The only fixed test notifications the Windows desktop host can dispatch.
+enum DesktopTestNotification {
+  alerts('alerts-test-send'),
+  noticePush('notice-push-test-send');
+
+  const DesktopTestNotification(this.operation);
+  final String operation;
+}
+
 /// The Windows GUI remains the only Hive writer for its open preference box.
 /// This same-user mailbox lives under LocalAppData, never under --data-dir
 /// (which may be shared). The mailbox exposes the public settings snapshot and
-/// accepts allowlisted preference writes and a fixed test-notification action.
+/// accepts allowlisted preference writes and fixed test-notification actions.
 class DesktopThemeHost {
   DesktopThemeHost._(
     this._kernel,
@@ -19,7 +28,7 @@ class DesktopThemeHost {
     this._inbox,
     this._owner,
     this._applyCloseToTray,
-    this._presentAlertTest,
+    this._testPresenters,
   );
 
   static const _closeToTray = 'window_close_to_tray';
@@ -32,7 +41,9 @@ class DesktopThemeHost {
   };
   static const unconfirmedWrite = '无法确认运行中的桌面应用是否已应用该设置。';
   static const unconfirmedAlertTest = '无法确认 Windows 是否接受了测试通知，请勿直接重试。';
-  static const _alertTestOp = 'alerts-test-send';
+  static final _notificationByOperation = {
+    for (final kind in DesktopTestNotification.values) kind.operation: kind,
+  };
   static const _wait = Duration(seconds: 5);
   static final _idPattern = RegExp(r'^[0-9a-f-]{36}$');
   static final _requestPattern = RegExp(r'^([0-9a-f-]{36})[.]request$');
@@ -45,7 +56,7 @@ class DesktopThemeHost {
   final Directory _inbox;
   final RandomAccessFile _owner;
   final Future<bool> Function(bool)? _applyCloseToTray;
-  final Future<bool> Function()? _presentAlertTest;
+  final Map<DesktopTestNotification, Future<bool> Function()> _testPresenters;
   StreamSubscription<FileSystemEvent>? _watch;
   Future<void> _queue = Future.value();
   bool _closed = false;
@@ -72,7 +83,8 @@ class DesktopThemeHost {
     AppKernel kernel, {
     String? localAppData,
     Future<bool> Function(bool)? applyCloseToTray,
-    Future<bool> Function()? presentAlertTest,
+    Map<DesktopTestNotification, Future<bool> Function()> testPresenters =
+        const {},
   }) async {
     RandomAccessFile? owner;
     DesktopThemeHost? host;
@@ -105,7 +117,7 @@ class DesktopThemeHost {
         inbox,
         owner,
         applyCloseToTray,
-        presentAlertTest,
+        Map.unmodifiable(testPresenters),
       );
       running._watch = inbox
           .watch(events: FileSystemEvent.create | FileSystemEvent.move)
@@ -155,13 +167,14 @@ class DesktopThemeHost {
 
   /// Null means no matching live host. Once dispatched, a missing receipt is
   /// ambiguous: never fall back to another sender or replay the request.
-  static Future<bool?> tryPresentAlertTest({
+  static Future<bool?> tryPresentTest({
     required String dataDir,
+    required DesktopTestNotification kind,
     required void Function() beforeDispatch,
   }) async {
     final reply = await _dispatch(
       dataDir,
-      const {'op': _alertTestOp},
+      {'op': kind.operation},
       beforeDispatch: beforeDispatch,
       unconfirmedWrite: unconfirmedAlertTest,
     );
@@ -203,7 +216,7 @@ class DesktopThemeHost {
       while (DateTime.now().isBefore(deadline)) {
         if (await response.exists()) {
           final json = jsonDecode(await _read(response, 256 * 1024));
-          if (message['op'] == _alertTestOp) {
+          if (_notificationByOperation.containsKey(message['op'])) {
             if (json is Map && json.length == 1 && json['accepted'] is bool) {
               return (accepted: json['accepted'] as bool, snapshot: null);
             }
@@ -281,8 +294,9 @@ class DesktopThemeHost {
       final ttl =
           (json['until'] as int) - DateTime.now().millisecondsSinceEpoch;
       if (ttl <= 0 || ttl > _wait.inMilliseconds || _closed) return;
-      if (json['op'] == _alertTestOp && json.length == 2) {
-        final present = _presentAlertTest;
+      final testKind = _notificationByOperation[json['op']];
+      if (testKind != null && json.length == 2) {
+        final present = _testPresenters[testKind];
         final accepted = present != null && await present();
         await _publish(
           File(p.join(_inbox.path, '$id.response')),
