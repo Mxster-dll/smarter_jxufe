@@ -180,6 +180,47 @@ void WindowChrome::OnMethodCall(
     result->Success(flutter::EncodableValue(StateValue()));
     return;
   }
+  if (call.method_name() == "controlWindow") {
+    if (top_level_ == nullptr) {
+      result->Error("window_unavailable", "桌面窗口尚未就绪");
+      return;
+    }
+    const auto* raw_args = call.arguments();
+    const auto* args = std::get_if<flutter::EncodableMap>(raw_args);
+    if (args != nullptr) {
+      const auto it = args->find(flutter::EncodableValue("action"));
+      if (it == args->end()) {
+        result->Error("bad_args", "controlWindow 的 action 缺失");
+        return;
+      }
+      const auto* action = std::get_if<std::string>(&it->second);
+      if (action == nullptr) {
+        result->Error("bad_args", "controlWindow 的 action 必须是字符串");
+        return;
+      }
+      int command = 0;
+      if (*action == "minimize") {
+        command = SW_MINIMIZE;
+      } else if (*action == "maximize") {
+        command = SW_MAXIMIZE;
+      } else if (*action == "restore") {
+        command = SW_RESTORE;
+      } else {
+        result->Error("bad_action", "不支持的窗口操作");
+        return;
+      }
+      ShowWindow(top_level_, command);
+    } else if (raw_args != nullptr && !raw_args->IsNull()) {
+      result->Error("bad_args", "controlWindow 参数必须是 map 或 null");
+      return;
+    }
+    flutter::EncodableMap reply;
+    reply[flutter::EncodableValue("accepted")] = flutter::EncodableValue(true);
+    reply[flutter::EncodableValue("state")] =
+        flutter::EncodableValue(StateValue());
+    result->Success(flutter::EncodableValue(reply));
+    return;
+  }
   // 还原上次的窗口大小（用户 2026-10-10：「我希望应用记住上次启动时的窗口大小」）。
   // 传进来的是**逻辑像素**的客户区尺寸：这里按窗口 DPI 换成物理，再把「外框 − 客户区」
   // 那圈加回去 —— 本工程保留了原生边框（只是被 WM_NCCALCSIZE 收进窗口内），不补就会越缩越小。
@@ -295,11 +336,17 @@ void WindowChrome::SetLayout(const flutter::EncodableMap& args) {
 }
 
 flutter::EncodableMap WindowChrome::StateValue() const {
+  const bool maximized = top_level_ != nullptr
+                             ? IsZoomed(top_level_) != FALSE
+                             : maximized_;
+  const bool minimized = top_level_ != nullptr
+                             ? IsIconic(top_level_) != FALSE
+                             : minimized_;
   flutter::EncodableMap value;
   value[flutter::EncodableValue("maximized")] =
-      flutter::EncodableValue(maximized_);
+      flutter::EncodableValue(maximized);
   value[flutter::EncodableValue("minimized")] =
-      flutter::EncodableValue(minimized_);
+      flutter::EncodableValue(minimized);
   value[flutter::EncodableValue("active")] = flutter::EncodableValue(active_);
   return value;
 }

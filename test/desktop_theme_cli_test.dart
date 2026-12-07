@@ -132,11 +132,28 @@ void main() {
       final finishCheck = Completer<DesktopAlertCheckReceipt>();
       final finishLateCheck = Completer<DesktopAlertCheckReceipt>();
       var noticeChecks = 0;
+      var windowState = <String, Object?>{
+        'maximized': false,
+        'minimized': false,
+        'active': true,
+      };
+      final windowActions = <String?>[];
       final finishNoticeCheck = Completer<DesktopChaoxingCheckReceipt>();
       final host = await DesktopThemeHost.start(
         kernel,
         localAppData: sandbox.path,
         applyCloseToTray: window.syncCloseToTray,
+        controlWindow: (action) async {
+          windowActions.add(action);
+          if (action == 'minimize') {
+            windowState = {...windowState, 'minimized': true, 'active': false};
+          } else if (action == 'maximize') {
+            windowState = {...windowState, 'maximized': true, 'minimized': false};
+          } else if (action == 'restore') {
+            windowState = {...windowState, 'maximized': false, 'minimized': false};
+          }
+          return windowState;
+        },
         checkNoticePush: () async {
           switch (++noticeChecks) {
             case 1:
@@ -208,6 +225,23 @@ void main() {
         expect(result.stderr, isEmpty);
         return jsonDecode(result.stdout as String) as Map;
       }
+
+      final windowStatus = await cli(['window', 'status']);
+      expect((windowStatus['data'] as Map)['active'], isTrue);
+      expect(windowActions, [null]);
+      final minimized = await cli(['window', 'minimize']);
+      expect((minimized['data'] as Map)['minimized'], isTrue);
+      expect(windowActions.last, 'minimize');
+      final maximized = await cli(['window', 'maximize']);
+      expect((maximized['data'] as Map)['maximized'], isTrue);
+      expect(windowActions.last, 'maximize');
+      final restored = await cli(['window', 'restore']);
+      expect((restored['data'] as Map)['maximized'], isFalse);
+      expect((restored['data'] as Map)['minimized'], isFalse);
+      expect(windowActions.last, 'restore');
+      final badWindowAction = await cli(['window', 'close'], code: 2);
+      expect((badWindowAction['error'] as Map)['code'], 'usage');
+      expect(windowActions, [null, 'minimize', 'maximize', 'restore']);
 
       final envelope = await cli(['set', 'theme_mode', 'dark']);
       expect(envelope['ok'], isTrue);
@@ -545,7 +579,22 @@ void main() {
       expect(store.mode, ThemeMode.dark);
 
       await host.close();
+      final hostWithoutWindow = await DesktopThemeHost.start(
+        kernel,
+        localAppData: sandbox.path,
+      );
+      expect(hostWithoutWindow, isNotNull);
+      try {
+        for (final action in ['status', 'minimize']) {
+          final unavailable = await cli(['window', action], code: 6);
+          expect((unavailable['error'] as Map)['code'], 'unavailable');
+        }
+      } finally {
+        await hostWithoutWindow?.close();
+      }
       await kernel.close();
+      final noWindowHost = await cli(['window', 'status'], code: 6);
+      expect((noWindowHost['error'] as Map)['code'], 'unavailable');
       final persisted = await cli(['show', '--cached']);
       expect((persisted['meta'] as Map)['desktopHost'], isNull);
       expect((persisted['data'] as Map)['themeMode'], 'dark');

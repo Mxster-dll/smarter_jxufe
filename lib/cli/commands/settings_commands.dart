@@ -153,6 +153,7 @@ class SettingsCommand extends CliCommand {
   @override
   String get usage =>
       'sjxufe settings [show|background|set KEY VALUE|reset KEY]\n'
+      'sjxufe settings window [status|minimize|maximize|restore]\n'
       'sjxufe settings sections [SECTION_ID] [--cached]\n'
       'sjxufe settings home-widgets [catalog]\n'
       'sjxufe settings home-widgets (dashboard|electricity|grades) [--size TAG] [--account ID] [--cached]\n'
@@ -239,6 +240,9 @@ class SettingsCommand extends CliCommand {
   @override
   CliCachedMode cachedModeFor(CliOptions options) {
     final rest = options.rest;
+    if (rest.length >= 1 && rest.first == 'window') {
+      return CliCachedMode.unavailable;
+    }
     if (rest.length == 1 &&
         (rest.first == DesktopThemeHost.alertCheckOperation ||
             rest.first == DesktopThemeHost.noticePushCheckOperation ||
@@ -280,6 +284,7 @@ class SettingsCommand extends CliCommand {
       throw CliUsageException(usage);
     }
     if (action == 'sections') return _sections(ctx.options);
+    if (action == 'window') return _window(ctx);
     if (action == 'ims-session') return _imsSession(ctx);
     if (action == 'alerts-status') return _alertsStatus(ctx);
     if (action == 'alerts-check') return _alertsCheck(ctx);
@@ -419,6 +424,55 @@ class SettingsCommand extends CliCommand {
           'AI 悬浮球 ${((settings['ai'] as Map)['floatingBall'] as bool) ? '开启' : '关闭'}；'
           '通知预警 ${settings['alertsAnyEnabled'] == true ? '开启' : '关闭'}；'
           '学习通推送 ${((settings['chaoxingNoticePush'] as Map)['enabled'] == true) ? '开启' : '关闭'}',
+    );
+  }
+
+  Future<CliCommandResult> _window(CliRunContext ctx) async {
+    const allowedFlags = {'data-dir', 'timeout', 'json', 'human', 'verbose'};
+    final rest = ctx.options.rest;
+    final action = rest.length == 1 ? 'status' : rest[1];
+    if (rest.length > 2 ||
+        ctx.options.flags.keys.any((key) => !allowedFlags.contains(key)) ||
+        !const {'status', 'minimize', 'maximize', 'restore'}.contains(action)) {
+      throw CliUsageException(usage);
+    }
+    final mutating = action != 'status';
+    final uncertain = CliException(
+      CliErrorCode.outcomeUnknown,
+      '窗口操作已发送，但未收到确认；请先检查窗口状态，不要直接重试。',
+    );
+    Map<String, Object?>? state;
+    try {
+      state = await DesktopThemeHost.tryControlWindow(
+        dataDir: ctx.kernel.dataDir,
+        action: mutating ? action : null,
+        beforeDispatch: mutating
+            ? () => ctx.beginRemoteWrite(uncertain)
+            : ctx.ensureActive,
+      );
+    } on LocalDataBusyException {
+      throw uncertain;
+    }
+    if (mutating) ctx.endRemoteWrite();
+    ctx.ensureActive();
+    if (state == null) {
+      throw CliException(
+        CliErrorCode.unavailable,
+        '需要同一数据目录下运行中的 Windows GUI 才能读取或控制窗口。',
+      );
+    }
+    final maximized = state['maximized'] == true;
+    final minimized = state['minimized'] == true;
+    return CliCommandResult(
+      {...state, 'action': action, 'accepted': true},
+      meta: const {'account': null, 'desktopHost': true},
+      human: mutating
+          ? 'Windows 已接受窗口${switch (action) {
+              'minimize' => '最小化',
+              'maximize' => '最大化',
+              _ => '还原',
+            }}请求；当前状态：${minimized ? '最小化' : maximized ? '最大化' : '普通窗口'}。'
+          : '窗口状态：${minimized ? '最小化' : maximized ? '最大化' : '普通窗口'}。',
     );
   }
 

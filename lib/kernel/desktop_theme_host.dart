@@ -19,6 +19,8 @@ enum DesktopTestNotification {
   final String operation;
 }
 
+enum DesktopWindowAction { minimize, maximize, restore }
+
 /// The Windows GUI remains the only Hive writer for its open preference box.
 /// This same-user mailbox lives under LocalAppData, never under --data-dir
 /// (which may be shared). The mailbox exposes the public settings snapshot and
@@ -33,6 +35,7 @@ class DesktopThemeHost {
     this._testPresenters,
     this._checkAlerts,
     this._checkNoticePush,
+    this._controlWindow,
   );
 
   static const _closeToTray = 'window_close_to_tray';
@@ -82,6 +85,8 @@ class DesktopThemeHost {
   static const unconfirmedAlertTest = '无法确认 Windows 是否接受了测试通知，请勿直接重试。';
   static const alertCheckOperation = 'alerts-check-send';
   static const noticePushCheckOperation = 'notice-push-check-send';
+  static const windowControlOperation = 'window-control';
+  static const unconfirmedWindowControl = '无法确认运行中的桌面窗口是否已执行该操作。';
   static const unconfirmedNoticePushCheck = '学习通检查可能仍在运行，无法确认投递或写账结果；请先查看桌面应用，不要直接重试。';
   static const unconfirmedAlertCheck = '预警检查可能仍在运行，无法确认投递或写账结果；请先查看桌面应用，不要直接重试。';
   static final _notificationByOperation = {
@@ -103,6 +108,7 @@ class DesktopThemeHost {
   final Map<DesktopTestNotification, Future<bool> Function()> _testPresenters;
   final Future<DesktopAlertCheckReceipt?> Function()? _checkAlerts;
   final Future<DesktopChaoxingCheckReceipt?> Function()? _checkNoticePush;
+  final Future<Map<String, Object?>?> Function(String?)? _controlWindow;
   StreamSubscription<FileSystemEvent>? _watch;
   Future<void> _queue = Future.value();
   bool _closed = false;
@@ -140,6 +146,7 @@ class DesktopThemeHost {
         const {},
     Future<DesktopAlertCheckReceipt?> Function()? checkAlerts,
     Future<DesktopChaoxingCheckReceipt?> Function()? checkNoticePush,
+    Future<Map<String, Object?>?> Function(String?)? controlWindow,
   }) async {
     RandomAccessFile? owner;
     DesktopThemeHost? host;
@@ -175,6 +182,7 @@ class DesktopThemeHost {
         Map.unmodifiable(testPresenters),
         checkAlerts,
         checkNoticePush,
+        controlWindow,
       );
       running._watch = inbox
           .watch(events: FileSystemEvent.create | FileSystemEvent.move)
@@ -319,6 +327,34 @@ class DesktopThemeHost {
       responseWait: _checkWait,
     );
     return reply?.receipt;
+  }
+
+  static Future<Map<String, Object?>?> tryControlWindow({
+    required String dataDir,
+    String? action,
+    required void Function() beforeDispatch,
+  }) async {
+    if (action != null && !DesktopWindowAction.values.any((item) => item.name == action)) {
+      return null;
+    }
+    final reply = await _dispatch<({Map<String, Object?>? state})>(
+      dataDir,
+      {'op': windowControlOperation, if (action != null) 'action': action},
+      decode: (json) {
+        if (json is! Map) return null;
+        if (json.length == 1 && json['accepted'] == false) return (state: null);
+        if (json['accepted'] != true || json['state'] is! Map) {
+          return null;
+        }
+        final state = json['state'] as Map;
+        if (state['maximized'] is! bool || state['minimized'] is! bool ||
+            state['active'] is! bool) return null;
+        return (state: Map<String, Object?>.from(state));
+      },
+      beforeDispatch: beforeDispatch,
+      unconfirmedWrite: action == null ? null : unconfirmedWindowControl,
+    );
+    return reply?.state;
   }
 
   static ({DesktopChaoxingCheckReceipt? receipt})? _decodeNoticePushCheck(Object? json) {
@@ -481,6 +517,22 @@ class DesktopThemeHost {
       }
       if (json['op'] == noticePushCheckOperation && json.length == 2) {
         unawaited(_checkAndReply(id, ttl, () async => (await _checkNoticePush?.call())?.toJson()));
+        return;
+      }
+      if (json['op'] == windowControlOperation &&
+          (json.length == 2 || json.length == 3)) {
+        final action = json['action'];
+        if ((action != null && (action is! String ||
+            !DesktopWindowAction.values.any((item) => item.name == action))) ||
+            (action == null && json.length != 2) ||
+            (action != null && json.length != 3)) return;
+        final control = _controlWindow;
+        final state = await control?.call(action as String?);
+        if (control != null && state == null) return;
+        await _publish(
+          File(p.join(_inbox.path, '$id.response')),
+          jsonEncode({'accepted': state != null, if (state != null) 'state': state}),
+        );
         return;
       }
       final testKind = _notificationByOperation[json['op']];

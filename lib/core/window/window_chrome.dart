@@ -48,6 +48,21 @@ WindowTitleBarButton? windowTitleBarButtonFromName(String? name) {
 bool get windowChromeSupported =>
     !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
+Future<Map<String, Object?>?> controlDesktopWindow(String? action) async {
+  if (!windowChromeSupported) return null;
+  final raw = await kWindowChromeChannel.invokeMethod<Object?>(
+    'controlWindow',
+    action == null ? null : <String, Object?>{'action': action},
+  );
+  if (raw is! Map || raw['accepted'] != true || raw['state'] is! Map) {
+    return null;
+  }
+  final state = raw['state'] as Map;
+  if (state['maximized'] is! bool || state['minimized'] is! bool ||
+      state['active'] is! bool) return null;
+  return Map<String, Object?>.from(state);
+}
+
 /// 标题栏几何（**逻辑像素**，原点 = 客户区左上角）。三键矩形按**功能**给，
 /// 与它们在左边还是右边无关（左右互换只是画的位置变了）。
 @immutable

@@ -338,8 +338,8 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
     'window-chrome',
     '窗口、托盘与页面过渡',
     'desktop',
-    'gui-only',
-    [],
-    '仅标记交互呈现；窗口与托盘偏好见 settings，业务通知不属于此项',
+    'partial',
+    ['settings'],
+    '可通过同数据目录下运行中的 Windows GUI 查询窗口状态并最小化、最大化或还原；关闭窗口、托盘点击与页面过渡仍属于 GUI 交互；窗口与托盘偏好见 settings，业务通知不属于此项',
   ),
 ]);

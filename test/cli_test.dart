@@ -25977,7 +25977,7 @@ void main() {
       containsAll(['teaching-plan', 'practice-curriculum']),
     );
     expect(features['curriculum']['status'], 'supported');
-    expect(features['window-chrome']['status'], 'gui-only');
+    expect(features['window-chrome']['status'], 'partial');
     expect(features['student']['commands'], contains('avatar'));
     for (final feature in features.values) {
       expect(commands.keys, containsAll(feature['commands'] as List));
