@@ -410,6 +410,7 @@ stdout **只放结果**；诊断一律进 stderr（`--verbose` 才出）。
   主页布局、侧栏位置和自动收起、区域卡片样式/间距/圆角、各自的阴影和毛玻璃、共用模糊强度也支持运行中设置。
   背景遮罩与模糊可用 `settings set background_overlay_alpha` / `settings set background_blur` 在线更新；不通过该通道传递图片路径。
   `settings reset KEY` 也可委托同一宿主恢复背景遮罩/模糊、主页卡片间距/圆角/模糊强度这五项；其余设置不可重置，不接受 `--cached`。
+  课表的周六、周日与表格线显示，以及校历的角标风格、军训与培养层次过滤，也可通过同一宿主实时修改；不触发校园数据刷新。
   委托成功时 `meta.desktopHost: true`；GUI 未运行时沿用 CLI 直写路径。
   委托后无有效回执或未获原生确认返回 `unavailable`，不会自动直写。此时偏好可能已保存；
   `settings show` 只能核对保存值，不能证明关闭行为已在原生侧应用。

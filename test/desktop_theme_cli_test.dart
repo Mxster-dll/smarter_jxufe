@@ -12,6 +12,8 @@ import 'package:smarter_jxufe/features/alerts/domain/desktop_alert_check_receipt
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_runtime.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/desktop_chaoxing_check_receipt.dart';
 import 'package:smarter_jxufe/features/home/data/home_layout_prefs.dart';
+import 'package:smarter_jxufe/features/ims/schedule/data/schedule_display_prefs.dart';
+import 'package:smarter_jxufe/features/school_calendar/data/calendar_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/app_background_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/bottom_nav_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/theme_prefs.dart';
@@ -70,6 +72,12 @@ void main() {
       final background = AppBackgroundStore();
       addTearDown(background.dispose);
       await background.ensureLoaded();
+      final schedule = ScheduleDisplayPrefsStore();
+      addTearDown(schedule.dispose);
+      await schedule.ensureLoaded();
+      final calendar = CalendarPrefsStore(openBox: kernel.openCalendarPrefsBox);
+      addTearDown(calendar.dispose);
+      await calendar.ensureLoaded();
 
       bool? nativeCloseToTray;
       var acknowledgeTray = true;
@@ -302,10 +310,33 @@ void main() {
       expect(home.sidebarCardGlass, isTrue);
       expect(store.mode, ThemeMode.dark);
 
+      const displaySettings = {
+        'schedule_show_saturday': 'false',
+        'schedule_show_sunday': 'false',
+        'schedule_show_grid_lines': 'false',
+        'calendar_badge_style': 'cornerTag',
+        'calendar_always_show_military': 'true',
+        'calendar_filter_by_category': 'false',
+      };
+      for (final entry in displaySettings.entries) {
+        final reply = await cli(['set', entry.key, entry.value]);
+        expect((reply['meta'] as Map)['desktopHost'], isTrue, reason: entry.key);
+      }
+      final invalidBadge = await cli(['set', 'calendar_badge_style', 'unknown'], code: 2);
+      expect((invalidBadge['error'] as Map)['code'], 'usage');
+      expect(schedule.prefs.toJson(), {
+        'showSaturday': false, 'showSunday': false, 'showGridLines': false,
+      });
+      expect(calendar.prefs.toJson(), {
+        'badgeStyle': 'cornerTag', 'alwaysShowMilitary': true, 'filterByCategory': false,
+      });
+
       final live = await cli(['show', '--cached']);
       expect((live['meta'] as Map)['desktopHost'], isTrue);
       expect(live['data'], await kernel.appSettingsSnapshot());
       expect((live['data'] as Map)['bottomNav'], bottomNav.config.toJson());
+      expect((live['data'] as Map)['scheduleDisplay'], schedule.prefs.toJson());
+      expect((live['data'] as Map)['calendarDisplay'], calendar.prefs.toJson());
 
       final preview = await cli(['alerts-test-preview']);
       expect(notifications, isEmpty);
@@ -432,6 +463,8 @@ void main() {
           (live['data'] as Map)['homeAppearance']);
       expect((persisted['data'] as Map)['background'],
           (live['data'] as Map)['background']);
+      expect((persisted['data'] as Map)['scheduleDisplay'], schedule.prefs.toJson());
+      expect((persisted['data'] as Map)['calendarDisplay'], calendar.prefs.toJson());
 
       await cli(['set', 'background_blur', '15']);
       final directReset = await cli(['reset', 'background_blur']);
