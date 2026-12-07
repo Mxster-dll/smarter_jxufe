@@ -25,6 +25,7 @@ import 'package:smarter_jxufe/features/alerts/data/alerts_runtime.dart';
 import 'package:smarter_jxufe/features/alerts/data/providers/alerts_providers.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_prefs.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_state.dart';
+import 'package:smarter_jxufe/features/alerts/domain/desktop_alert_check_receipt.dart';
 import 'package:smarter_jxufe/features/alerts/domain/electricity_alert.dart';
 import 'package:smarter_jxufe/features/alerts/domain/grade_score_alert.dart';
 import 'package:smarter_jxufe/features/alerts/domain/net_fee_alert.dart';
@@ -204,16 +205,50 @@ void main() {
       store: store,
     );
 
-    final check = runtime.tick(force: true);
+    final check = runtime.checkWithReceipt(force: true);
     expect(await started.future, owner);
+    final overlapping = await runtime.checkWithReceipt(force: true);
+    expect(overlapping.status, DesktopAlertCheckStatus.busy);
     active = '2202500002';
     response.complete(const GradeSnapshot(
       names: ['示例课程', '新增课程'], scores: {},
     ));
 
-    expect(await check, 0);
+    final interrupted = await check;
+    expect(interrupted.status, DesktopAlertCheckStatus.accountChanged);
+    expect(interrupted.ledgerRecorded, isFalse);
+    expect(interrupted.acceptedCount, 0);
     expect(notifyCalls(), isEmpty);
     expect((await store.read()).toJson(), before.toJson());
+  });
+
+  test('检查回执区分候选、尝试、系统接受与写账', () async {
+    final runtime = runtimeOf(container(const AlertPrefs(gradeEnabled: true)));
+    gradeNames = ['示例课程'];
+    final seed = await runtime.checkWithReceipt(force: true);
+    expect(seed.status, DesktopAlertCheckStatus.checked);
+    expect(seed.candidateCount, 0);
+    expect(seed.attemptedCount, 0);
+    expect(seed.acceptedCount, 0);
+    expect(seed.ledgerRecorded, isTrue);
+
+    var calls = 0;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(DesktopTrayBridge.channel, (call) async {
+          expect(call.method, 'notify');
+          return ++calls == 1;
+        });
+    gradeNames = ['示例课程', '新增课程甲', '新增课程乙'];
+    final checked = await runtime.checkWithReceipt(force: true);
+    expect(checked.status, DesktopAlertCheckStatus.checked);
+    expect(checked.candidateCount, 2);
+    expect(checked.attemptedCount, 2);
+    expect(checked.acceptedCount, 1);
+    expect(checked.ledgerRecorded, isTrue);
+    expect((await runtime.readState()).gradeNames, gradeNames);
+    expect((await runtime.readState()).lastResult, contains('系统接受 1 条'));
+    expect((await runtime.checkWithReceipt(force: true)).candidateCount, 0);
+    expect(calls, 2);
   });
 
   test('★ 电费：跌破阈值推一条，继续跌不重复推，回升后能再推', () async {

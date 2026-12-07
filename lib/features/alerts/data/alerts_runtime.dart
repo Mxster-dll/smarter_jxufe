@@ -29,6 +29,7 @@ import 'package:smarter_jxufe/features/alerts/data/alerts_bridge.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_check.dart' show alertsDue;
 import 'package:smarter_jxufe/features/alerts/domain/alert_prefs.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_state.dart';
+import 'package:smarter_jxufe/features/alerts/domain/desktop_alert_check_receipt.dart';
 
 /// 「通知与预警」的运行期实现。
 abstract class AlertsRuntime {
@@ -190,68 +191,98 @@ class AlertsDesktopRuntime implements AlertsRuntime {
   /// 跑一趟：取数 → 比对账本 → 投递 → 写回状态。
   ///
   /// [force] = true 时忽略防抖闸门（用户点「立即检查一次」）。
-  /// 返回本次推出去的条数；任何失败都不抛（预警坏了不该影响 App 其它功能）。
+  /// 保留定时检查的旧计数接口；需要投递回执的调用方用 [checkWithReceipt]。
   Future<int> tick({bool force = false}) async {
-    if (_busy) return 0; // 上一趟还没跑完（网络慢 / 定时器与手动点重叠）
+    final result = await checkWithReceipt(force: force);
+    return switch (result.status) {
+      DesktopAlertCheckStatus.checked => result.candidateCount,
+      DesktopAlertCheckStatus.accountChanged => result.acceptedCount,
+      _ => 0,
+    };
+  }
+
+  /// 同一检查路径提供候选数、实际尝试数、系统接受数和写账结果。
+  Future<DesktopAlertCheckReceipt> checkWithReceipt({bool force = false}) async {
+    if (_busy) {
+      return const DesktopAlertCheckReceipt(status: DesktopAlertCheckStatus.busy);
+    }
+    var candidates = 0;
+    var attempted = 0;
+    var accepted = 0;
+    DesktopAlertCheckReceipt receipt(DesktopAlertCheckStatus status) =>
+        DesktopAlertCheckReceipt(
+          status: status,
+          candidateCount: candidates,
+          attemptedCount: attempted,
+          acceptedCount: accepted,
+          ledgerRecorded: status == DesktopAlertCheckStatus.checked,
+        );
     _busy = true;
     try {
       final account = _readAccount();
       final state = alertStateForAccount(await store.read(), account);
-      if (_readAccount() != account) return 0;
+      if (_readAccount() != account) {
+        return receipt(DesktopAlertCheckStatus.accountChanged);
+      }
       final now = DateTime.now();
       if (!force &&
           !alertsDue(state: state, now: now, interval: interval)) {
-        return 0;
+        return receipt(DesktopAlertCheckStatus.notDue);
       }
       if (account.isEmpty) {
         await store.write(state);
-        return 0;
+        return receipt(DesktopAlertCheckStatus.noAccount);
       }
 
       final prefs = _readPrefs();
       if (!prefs.anyEnabled) {
         await store.write(state);
-        return 0;
+        return receipt(DesktopAlertCheckStatus.disabled);
       }
 
       final result = await _readersFor(account, now).check(
         prefs: prefs, state: state, now: now,
       );
       // 网络请求期间切换账号：旧账号结果不得投递到新账号或覆盖账本。
-      if (_readAccount() != account) return 0;
+      if (_readAccount() != account) {
+        return receipt(DesktopAlertCheckStatus.accountChanged);
+      }
 
-      var delivered = 0;
+      candidates = result.notifications.length;
       for (final n in result.notifications) {
-        if (_readAccount() != account) return delivered;
+        if (_readAccount() != account) {
+          return receipt(DesktopAlertCheckStatus.accountChanged);
+        }
         // 点气泡跳到对应页面（电费 / 网费 / 成绩 / 体测 / 志愿各一页）——
         // 路由的唯一出处是 `alertRouteOf`，别在这里另判一套。
+        attempted++;
         if (await DesktopTrayBridge.notify(
           title: n.title,
           body: n.body,
           route: n.route,
         )) {
-          delivered++;
+          accepted++;
         }
       }
 
-      final pushed = result.notifications.length;
-      final status = pushed == 0
+      final status = candidates == 0 || candidates == accepted
           ? result.state.lastResult
-          : delivered == 0
+          : accepted == 0
           // 投递成功与「抓到几条」是两件事（照 §46.5.2 的第 4 个坑）：
           // `Shell_NotifyIcon` 可能被系统拒，那时不许写「已提醒 N 条」。
-          ? '抓到 $pushed 条提醒，但系统没接受桌面通知（检查托盘与通知设置）'
-          : result.state.lastResult;
-      if (_readAccount() == account) {
-        await store.write(result.state.copyWith(lastResult: status));
+          ? '抓到 $candidates 条提醒，但系统没接受桌面通知（检查托盘与通知设置）'
+          : '抓到 $candidates 条提醒，系统接受 $accepted 条桌面通知请求';
+      if (_readAccount() != account) {
+        return receipt(DesktopAlertCheckStatus.accountChanged);
       }
+      await store.write(result.state.copyWith(lastResult: status));
       debugPrint(
-        '[alerts] 桌面检查完成：提醒 $pushed 条，投递 $delivered 条',
+        '[alerts] 桌面检查完成：候选 $candidates 条，系统接受 $accepted 条',
       );
-      return pushed;
+      return receipt(DesktopAlertCheckStatus.checked);
     } catch (e) {
       debugPrint('[alerts] 桌面检查失败: $e');
-      return 0;
+      return receipt(DesktopAlertCheckStatus.failed);
     } finally {
       _busy = false;
     }
