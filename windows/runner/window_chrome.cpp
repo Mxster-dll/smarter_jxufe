@@ -83,6 +83,10 @@ void RevealDesktopWindow(HWND window) {
   }
 }
 
+void HideDesktopWindow(HWND window) {
+  ShowWindow(window, SW_HIDE);
+}
+
 // Windows 11（build ≥ 22000）判定。
 //
 // 用 `RtlGetVersion` 而不是 `GetVersionEx` / `IsWindows11OrGreater` 之类：本进程带
@@ -213,6 +217,8 @@ void WindowChrome::OnMethodCall(
         ShowWindow(top_level_, SW_MAXIMIZE);
       } else if (*action == "restore") {
         ShowWindow(top_level_, SW_RESTORE);
+      } else if (*action == "hide") {
+        HideDesktopWindow(top_level_);
       } else if (*action == "show") {
         RevealDesktopWindow(top_level_);
       } else {

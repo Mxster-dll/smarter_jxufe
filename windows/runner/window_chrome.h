@@ -14,6 +14,8 @@
 
 // 托盘与 CLI 共用：唤回隐藏或最小化的窗口，不主动请求前台焦点。
 void RevealDesktopWindow(HWND window);
+// 只隐藏窗口，保留进程及窗口状态；不触发 WM_CLOSE。
+void HideDesktopWindow(HWND window);
 
 // 自绘窗口标题栏的**原生侧唯一实现**（Windows）。
 //

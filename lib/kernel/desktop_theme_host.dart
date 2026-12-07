@@ -19,7 +19,7 @@ enum DesktopTestNotification {
   final String operation;
 }
 
-enum DesktopWindowAction { minimize, maximize, restore, show }
+enum DesktopWindowAction { minimize, maximize, restore, hide, show }
 
 /// The Windows GUI remains the only Hive writer for its open preference box.
 /// This same-user mailbox lives under LocalAppData, never under --data-dir

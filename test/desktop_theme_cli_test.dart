@@ -153,6 +153,8 @@ void main() {
             windowState = {...windowState, 'maximized': false, 'minimized': false};
           } else if (action == 'show') {
             windowState = {...windowState, 'visible': true};
+          } else if (action == 'hide') {
+            windowState = {...windowState, 'visible': false, 'active': false};
           }
           return windowState;
         },
@@ -241,9 +243,14 @@ void main() {
       expect((restored['data'] as Map)['maximized'], isFalse);
       expect((restored['data'] as Map)['minimized'], isFalse);
       expect(windowActions.last, 'restore');
-      windowState = {...windowState, 'visible': false, 'maximized': true};
-      final hidden = await cli(['window', 'status']);
-      expect((hidden['data'] as Map)['visible'], isFalse);
+      await cli(['window', 'maximize']);
+      final hidden = await cli(['window', 'hide']);
+      expect(hidden['data'], containsPair('action', 'hide'));
+      expect(hidden['data'], containsPair('accepted', true));
+      expect(hidden['data'], containsPair('visible', false));
+      expect(hidden['data'], containsPair('maximized', true));
+      final hiddenStatus = await cli(['window', 'status']);
+      expect(hiddenStatus['data'], containsPair('visible', false));
       final shown = await cli(['window', 'show']);
       expect(shown['data'], containsPair('action', 'show'));
       expect(shown['data'], containsPair('accepted', true));
@@ -252,7 +259,9 @@ void main() {
       expect(shown['data'], containsPair('active', false));
       final badWindowAction = await cli(['window', 'close'], code: 2);
       expect((badWindowAction['error'] as Map)['code'], 'usage');
-      expect(windowActions, [null, 'minimize', 'maximize', 'restore', null, 'show']);
+      expect(windowActions, [
+        null, 'minimize', 'maximize', 'restore', 'maximize', 'hide', null, 'show',
+      ]);
 
       final envelope = await cli(['set', 'theme_mode', 'dark']);
       expect(envelope['ok'], isTrue);

@@ -340,6 +340,6 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
     'desktop',
     'partial',
     ['settings'],
-    '可通过同数据目录下运行中的 Windows GUI 查询窗口与可见状态，最小化、最大化、还原或重新显示托盘隐藏的窗口；关闭窗口、托盘菜单与页面过渡仍属于 GUI 交互；窗口与托盘偏好见 settings，业务通知不属于此项',
+    '可通过同数据目录下运行中的 Windows GUI 查询窗口状态，最小化、最大化、还原、隐藏到托盘或重新显示；关闭窗口、托盘菜单与页面过渡仍属于 GUI 交互；窗口与托盘偏好见 settings，业务通知不属于此项',
   ),
 ]);

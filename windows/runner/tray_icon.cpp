@@ -179,7 +179,7 @@ void TrayIcon::HideToTray() {
   if (top_level_ == nullptr) {
     return;
   }
-  ShowWindow(top_level_, SW_HIDE);
+  HideDesktopWindow(top_level_);
   if (!hide_hint_shown_) {
     // 只在本次进程内提示一次：用户已经知道点 ✕ 会收进托盘之后，每次再弹就是打扰。
     hide_hint_shown_ = true;
