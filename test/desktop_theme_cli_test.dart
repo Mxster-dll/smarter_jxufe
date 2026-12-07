@@ -97,6 +97,10 @@ void main() {
       expect((accent['data'] as Map)['themeAccent'], 'purple');
       expect(store.accent, ThemeAccent.purple);
 
+      final live = await cli(['show', '--cached']);
+      expect((live['meta'] as Map)['desktopHost'], isTrue);
+      expect(live['data'], await kernel.appSettingsSnapshot());
+
       final invalid = await cli(['set', 'theme_mode', 'unknown'], code: 2);
       expect((invalid['error'] as Map)['code'], 'usage');
       expect(store.mode, ThemeMode.dark);
@@ -113,6 +117,7 @@ void main() {
       await host.close();
       await kernel.close();
       final persisted = await cli(['show', '--cached']);
+      expect((persisted['meta'] as Map)['desktopHost'], isNull);
       expect((persisted['data'] as Map)['themeMode'], 'dark');
       expect((persisted['data'] as Map)['themeAccent'], 'purple');
     },

@@ -7,6 +7,7 @@ import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
 import 'package:smarter_jxufe/cli/commands/settings_section_catalog.dart';
+import 'package:smarter_jxufe/core/errors/app_exception.dart' show LocalDataBusyException;
 import 'package:smarter_jxufe/core/navigation/bottom_nav_catalog.dart';
 import 'package:smarter_jxufe/design/glass_values.dart';
 import 'package:smarter_jxufe/design/settings_section.dart';
@@ -319,7 +320,18 @@ class SettingsCommand extends CliCommand {
       }
     }
 
-    final settings = hostedSettings ?? await ctx.kernel.appSettingsSnapshot();
+    Map<String, Object?> settings;
+    try {
+      settings = hostedSettings ?? await ctx.kernel.appSettingsSnapshot();
+    } on LocalDataBusyException {
+      if (action != 'show') rethrow;
+      final snapshot = await DesktopThemeHost.trySnapshot(
+        dataDir: ctx.kernel.dataDir,
+        beforeDispatch: ctx.ensureActive,
+      );
+      if (snapshot == null) rethrow;
+      settings = hostedSettings = snapshot;
+    }
     final building = PublicQueryBuilding.fromJson(
       settings['publicQueryDefaultBuilding'],
     );

@@ -10,7 +10,8 @@ import 'package:uuid/uuid.dart';
 
 /// The Windows GUI remains the only Hive writer for its open preference box.
 /// This same-user mailbox lives under LocalAppData, never under --data-dir
-/// (which may be shared). Wire v1 accepts only the two theme preference keys.
+/// (which may be shared). The mailbox exposes the public settings snapshot and
+/// accepts writes only to the two theme preference keys.
 class DesktopThemeHost {
   DesktopThemeHost._(this._kernel, this._scope, this._inbox, this._owner);
 
@@ -102,6 +103,34 @@ class DesktopThemeHost {
     required void Function() beforeDispatch,
   }) async {
     if (!supports(key) || value.length > 32) return null;
+    return _dispatch(
+      dataDir,
+      {'key': key, 'value': value},
+      beforeDispatch: beforeDispatch,
+      unconfirmedWrite: '无法确认运行中的桌面应用是否已保存主题设置。',
+    );
+  }
+
+  /// A read can safely return the original local-data error if the host is
+  /// unavailable. It never sends a settings key or account to the host.
+  static Future<Map<String, Object?>?> trySnapshot({
+    required String dataDir,
+    required void Function() beforeDispatch,
+  }) async {
+    final reply = await _dispatch(
+      dataDir,
+      const {'op': 'snapshot'},
+      beforeDispatch: beforeDispatch,
+    );
+    return reply?.snapshot;
+  }
+
+  static Future<({bool accepted, Map<String, Object?>? snapshot})?> _dispatch(
+    String dataDir,
+    Map<String, String> message, {
+    required void Function() beforeDispatch,
+    String? unconfirmedWrite,
+  }) async {
     late final File request;
     late final File response;
     try {
@@ -124,8 +153,7 @@ class DesktopThemeHost {
       await _publish(
         request,
         jsonEncode({
-          'key': key,
-          'value': value,
+          ...message,
           'until': deadline.millisecondsSinceEpoch,
         }),
       );
@@ -155,7 +183,10 @@ class DesktopThemeHost {
       await _discard(request);
       await _discard(response);
     }
-    throw const LocalDataBusyException('无法确认运行中的桌面应用是否已保存主题设置。');
+    if (unconfirmedWrite != null) {
+      throw LocalDataBusyException(unconfirmedWrite);
+    }
+    return null;
   }
 
   static Future<bool> _hasOwner(Directory scope) async {
@@ -191,22 +222,22 @@ class DesktopThemeHost {
       final json = jsonDecode(await _read(request, 512));
       await request
           .delete(); // Claim once; a duplicate watch event does nothing.
-      if (json is! Map ||
-          json['key'] is! String ||
-          json['value'] is! String ||
-          json['until'] is! int ||
-          !supports(json['key'] as String)) {
-        return;
-      }
+      if (json is! Map || json['until'] is! int) return;
       final ttl =
           (json['until'] as int) - DateTime.now().millisecondsSinceEpoch;
       if (ttl <= 0 || ttl > _wait.inMilliseconds || _closed) return;
-      final value = json['value'] as String;
-      if (value.length > 32) return;
-      final accepted = await _kernel.updateAppSetting(
-        json['key'] as String,
-        value,
-      );
+      final bool accepted;
+      if (json['op'] == 'snapshot' && json.length == 2) {
+        accepted = true;
+      } else {
+        final key = json['key'];
+        final value = json['value'];
+        if (json.containsKey('op') || key is! String || !supports(key) ||
+            value is! String || value.length > 32) {
+          return;
+        }
+        accepted = await _kernel.updateAppSetting(key, value);
+      }
       await _publish(
         File(p.join(_inbox.path, '$id.response')),
         jsonEncode({
