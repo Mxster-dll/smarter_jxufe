@@ -1616,6 +1616,24 @@ class AppKernel {
     return false;
   }
 
+  static const _appSettingResetDefaults = <String, double?>{
+    'background_overlay_alpha': null, // Clear the override for both themes.
+    'background_blur': kBackgroundBlurDefault,
+    'home_card_gap': kCardGapDefault,
+    'home_card_radius': kCardRadiusDefault,
+    'home_card_glass_blur': kCardGlassBlurDefault,
+  };
+
+  static bool canResetAppSetting(String key) =>
+      _appSettingResetDefaults.containsKey(key);
+
+  /// Restores one explicitly supported GUI display preference to its default.
+  Future<bool> resetAppSetting(String key) async {
+    if (!canResetAppSetting(key)) return false;
+    final value = _appSettingResetDefaults[key];
+    return updateAppSetting(key, value?.round().toString() ?? 'default');
+  }
+
   Future<bool> _setHomePref(String key, String? value) async {
     if (value == null) return false;
     await (await openHomePrefsBox()).put(key, value);

@@ -280,6 +280,28 @@ void main() {
       expect(background.blur, 15);
       expect(background.hasAnyImage, isFalse);
 
+      await cli(['set', 'background_overlay_alpha', '0.7']);
+      final unsupportedReset = await cli(['reset', 'theme_mode'], code: 2);
+      expect((unsupportedReset['error'] as Map)['code'], 'usage');
+      final cachedReset = await cli(['reset', 'background_blur', '--cached'], code: 2);
+      expect((cachedReset['error'] as Map)['code'], 'usage');
+      expect(background.blur, 15);
+      for (final key in [
+        'background_overlay_alpha', 'background_blur', 'home_card_gap',
+        'home_card_radius', 'home_card_glass_blur',
+      ]) {
+        final reply = await cli(['reset', key]);
+        expect((reply['meta'] as Map)['desktopHost'], isTrue, reason: key);
+        expect(reply['data'], await kernel.appSettingsSnapshot(), reason: key);
+      }
+      expect(background.overlayAlpha, isNull);
+      expect(background.blur, 0);
+      expect(home.cardGap, 8);
+      expect(home.cardRadius, 8);
+      expect(home.cardGlassBlur, 12);
+      expect(home.sidebarCardGlass, isTrue);
+      expect(store.mode, ThemeMode.dark);
+
       final live = await cli(['show', '--cached']);
       expect((live['meta'] as Map)['desktopHost'], isTrue);
       expect(live['data'], await kernel.appSettingsSnapshot());
@@ -410,6 +432,12 @@ void main() {
           (live['data'] as Map)['homeAppearance']);
       expect((persisted['data'] as Map)['background'],
           (live['data'] as Map)['background']);
+
+      await cli(['set', 'background_blur', '15']);
+      final directReset = await cli(['reset', 'background_blur']);
+      expect((directReset['meta'] as Map)['desktopHost'], isNull);
+      expect((directReset['data'] as Map)['background'],
+          (persisted['data'] as Map)['background']);
 
       final noHost = await cli(['alerts-test-send'], code: 6);
       expect((noHost['error'] as Map)['code'], 'unavailable');

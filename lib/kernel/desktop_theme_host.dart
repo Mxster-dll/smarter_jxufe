@@ -189,6 +189,25 @@ class DesktopThemeHost {
     );
   }
 
+  /// Like [trySet], a dispatched reset never falls back to a local write.
+  static Future<({bool accepted, Map<String, Object?>? snapshot})?> tryReset({
+    required String dataDir,
+    required String key,
+    required void Function() beforeDispatch,
+  }) async {
+    if (!_allowsReset(key)) return null;
+    return _dispatch(
+      dataDir,
+      {'op': 'reset', 'key': key},
+      decode: (json) => _decodeSettingsReply(json, key: key),
+      beforeDispatch: beforeDispatch,
+      unconfirmedWrite: unconfirmedWrite,
+    );
+  }
+
+  static bool _allowsReset(String key) =>
+      supports(key) && AppKernel.canResetAppSetting(key);
+
   /// A read can safely return the original local-data error if the host is
   /// unavailable. It never sends a settings key or account to the host.
   static Future<Map<String, Object?>?> trySnapshot({
@@ -458,6 +477,10 @@ class DesktopThemeHost {
       var syncTray = false;
       if (json['op'] == 'snapshot' && json.length == 2) {
         accepted = true;
+      } else if (json['op'] == 'reset' && json.length == 3) {
+        final key = json['key'];
+        if (key is! String || !_allowsReset(key)) return;
+        accepted = await _kernel.resetAppSetting(key);
       } else {
         final key = json['key'];
         final value = json['value'];

@@ -152,7 +152,7 @@ class SettingsCommand extends CliCommand {
 
   @override
   String get usage =>
-      'sjxufe settings [show|background|set KEY VALUE]\n'
+      'sjxufe settings [show|background|set KEY VALUE|reset KEY]\n'
       'sjxufe settings sections [SECTION_ID] [--cached]\n'
       'sjxufe settings home-widgets [catalog]\n'
       'sjxufe settings home-widgets (dashboard|electricity|grades) [--size TAG] [--account ID] [--cached]\n'
@@ -189,6 +189,8 @@ class SettingsCommand extends CliCommand {
       '  class-reminder-plan 离线预览课前提醒，不读取或修改系统排期\n'
       '  ims-session 默认只读本地状态；refresh 先探活，非健康才换票\n'
       '  background 显式查看本地图片路径；show 不输出路径\n'
+      '  reset 恢复单项默认：background_overlay_alpha, background_blur, '
+      'home_card_gap, home_card_radius, home_card_glass_blur\n'
       '  「我的校区」：campus hint 在线查看数据中心提示；campus sync 只补齐空设置\n'
       '  home-grid show 返回已保存的布局和服务目录；--cols 1..$kHomeGridMaxColumns 另返回按该列数排出的布局\n'
       '  home-grid apply 从 stdin 读一行 v1 布局 JSON（cols 与 tiles）；reset 删除自定义布局\n'
@@ -251,6 +253,7 @@ class SettingsCommand extends CliCommand {
       switch ((rest.first, rest.last)) {
         case ('guid', 'set' || 'clear'):
         case ('home-grid', 'apply' || 'reset'):
+        case ('reset', _):
         case ('ims-session', 'refresh'):
           return CliCachedMode.writes;
       }
@@ -316,7 +319,9 @@ class SettingsCommand extends CliCommand {
     }
     if (action == 'show' && rest.length > 1 ||
         action == 'set' && rest.length != 3 ||
-        !const {'show', 'set'}.contains(action)) {
+        action == 'reset' && (rest.length != 2 || ctx.options.has('force') ||
+            ctx.options.has('stdin') || ctx.offline) ||
+        !const {'show', 'set', 'reset'}.contains(action)) {
       throw CliUsageException(usage);
     }
 
@@ -340,6 +345,22 @@ class SettingsCommand extends CliCommand {
       hostedSettings = handoff?.snapshot;
       if (!changed) {
         throw CliUsageException('设置项或取值无效。\n$usage');
+      }
+    } else if (action == 'reset') {
+      final handoff = await DesktopThemeHost.tryReset(
+        dataDir: ctx.kernel.dataDir,
+        key: rest[1],
+        beforeDispatch: () => ctx.beginRemoteWrite(CliException(
+          CliErrorCode.unavailable,
+          DesktopThemeHost.unconfirmedWrite,
+        )),
+      );
+      if (handoff != null) ctx.endRemoteWrite();
+      ctx.ensureActive();
+      final changed = handoff?.accepted ?? await ctx.kernel.resetAppSetting(rest[1]);
+      hostedSettings = handoff?.snapshot;
+      if (!changed) {
+        throw CliUsageException('该设置项不支持恢复默认。\n$usage');
       }
     }
 
