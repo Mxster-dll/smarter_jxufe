@@ -37,6 +37,10 @@ class DesktopThemeHost {
 
   static const _closeToTray = 'window_close_to_tray';
   static const _bottomNavItems = 'bottom_nav_items';
+  static const _backgroundImageKeys = {
+    'background_app_image',
+    'background_splash_image',
+  };
   static const _keys = {
     'theme_mode',
     'theme_accent',
@@ -59,6 +63,7 @@ class DesktopThemeHost {
     'home_card_glass_blur',
     'background_overlay_alpha',
     'background_blur',
+    ..._backgroundImageKeys,
     'schedule_show_saturday',
     'schedule_show_sunday',
     'schedule_show_grid_lines',
@@ -105,9 +110,11 @@ class DesktopThemeHost {
   static bool supports(String key) => _keys.contains(key);
 
   // The six comma-separated IDs can exceed the limit for scalar values.
-  // Even fully JSON-escaped, this still fits in the 512-byte request.
-  static bool _allowsValue(String key, String value) =>
-      supports(key) && value.length <= (key == _bottomNavItems ? 64 : 32);
+  // Background paths may be long Windows paths, so they have their own cap.
+  static bool _allowsValue(String key, String value) => supports(key) &&
+      value.length <= (key == _bottomNavItems
+          ? 64
+          : _backgroundImageKeys.contains(key) ? 4096 : 32);
 
   static Future<Directory?> _scopeFor(
     String dataDir,
@@ -459,7 +466,7 @@ class DesktopThemeHost {
           FileSystemEntityType.file) {
         return;
       }
-      final json = jsonDecode(await _read(request, 512));
+      final json = jsonDecode(await _read(request, 16 * 1024));
       await request
           .delete(); // Claim once; a duplicate watch event does nothing.
       if (json is! Map || json['until'] is! int) return;

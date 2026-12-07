@@ -307,6 +307,21 @@ void main() {
       expect(background.blur, 15);
       expect(background.hasAnyImage, isFalse);
 
+      final backgroundImage = File(p.join(sandbox.path, 'cli-background.png'));
+      await backgroundImage.writeAsBytes([0x89, 0x50, 0x4e, 0x47]);
+      final setBackground = await cli([
+        'set', 'background_app_image', backgroundImage.path,
+      ]);
+      expect((setBackground['meta'] as Map)['desktopHost'], isTrue);
+      expect(background.appImagePath, backgroundImage.path);
+      expect(background.hasAnyImage, isTrue);
+      final clearBackground = await cli([
+        'set', 'background_app_image', 'none',
+      ]);
+      expect((clearBackground['meta'] as Map)['desktopHost'], isTrue);
+      expect(background.appImagePath, isNull);
+      expect(background.hasAnyImage, isFalse);
+
       await cli(['set', 'background_overlay_alpha', '0.7']);
       final unsupportedReset = await cli(['reset', 'theme_mode'], code: 2);
       expect((unsupportedReset['error'] as Map)['code'], 'usage');

@@ -168,7 +168,7 @@ List<_Entry> _entries(SettingsSection section) => switch (section) {
 };
 
 List<String> _notInCli(SettingsSection section) => switch (section) {
-  SettingsSection.appearance => ['系统文件选择器、即时更新打开的 GUI 窗口'],
+  SettingsSection.appearance => ['系统文件选择器（CLI 可传入图片路径）'],
   SettingsSection.aiAssistant => ['显示或拖动 GUI 悬浮球（可修改开关）'],
   SettingsSection.bottomNav => ['渲染底栏（当前版本在 GUI 中也停用）'],
   SettingsSection.classReminder => ['系统通知权限、实际排期与测试投递'],
