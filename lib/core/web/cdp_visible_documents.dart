@@ -1,7 +1,7 @@
 const cdpVisibleChildDocumentLimit = 10;
 
-/// Shared visibility and disabled-state rules for browser reads and actions.
-const cdpControlVisibilityJs = r'''
+/// Shared visibility, disabled-state and text rules for browser reads and actions.
+const cdpVisibleTextJs = r'''
   const concealed = '[hidden],[inert],[aria-hidden="true"]';
   const detailsSummarySelector = 'details > summary:first-of-type';
   const visible = e => {
@@ -20,15 +20,6 @@ const cdpControlVisibilityJs = r'''
   // property. ARIA exposes disabled semantics but need not block browser events.
   const declaredDisabled = e => e.matches(':disabled') ||
     e.closest('[aria-disabled="true" i]') !== null;
-''';
-
-/// Shared JavaScript helpers for isolated, read-only document probes.
-const cdpVisibleDocumentsJs = '$cdpControlVisibilityJs' r'''
-  const disclosureState = e => {
-    if (e.matches(detailsSummarySelector)) return e.parentElement.open;
-    const expanded = e.getAttribute('aria-expanded');
-    return expanded === 'true' ? true : expanded === 'false' ? false : null;
-  };
   // Keep editable and hidden descendants out of generic text channels.
   const protectedText = concealed + ',[contenteditable],textarea,select,script,style,noscript';
   const renderedText = (root, limit) => {
@@ -46,6 +37,15 @@ const cdpVisibleDocumentsJs = '$cdpControlVisibilityJs' r'''
       if (part) text += (text ? '\n' : '') + part.slice(0, limit + 1 - text.length);
     }
     return text;
+  };
+''';
+
+/// Shared JavaScript helpers for isolated, read-only document probes.
+const cdpVisibleDocumentsJs = '$cdpVisibleTextJs' r'''
+  const disclosureState = e => {
+    if (e.matches(detailsSummarySelector)) return e.parentElement.open;
+    const expanded = e.getAttribute('aria-expanded');
+    return expanded === 'true' ? true : expanded === 'false' ? false : null;
   };
   const childDocument = frame => {
     if (!visible(frame)) return null;

@@ -8,7 +8,7 @@ import 'cdp_visible_documents.dart';
 
 String visibleTextClickScript(String label) =>
     ('''(() => {
-  $cdpControlVisibilityJs
+  $cdpVisibleTextJs
 ''' r'''
   const expected = @@LABEL@@.replace(/\s+/g, ' ').trim();
   const candidates = document.querySelectorAll('a,button,[role="button"],[role="link"],[role="menuitem"],' + detailsSummarySelector);
@@ -17,7 +17,8 @@ String visibleTextClickScript(String label) =>
   for (const element of candidates) {
     if (++inspected > 2000) return {ok:false,error:'scan_limit'};
     if (!visible(element)) continue;
-    const text = (element.innerText || element.getAttribute('aria-label') || element.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+    // A read probe can truncate its output; an action must match the full label.
+    const text = (renderedText(element, Infinity) || element.getAttribute('aria-label') || element.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
     if (text === expected) matches.push(element);
     if (matches.length > 1) break;
   }

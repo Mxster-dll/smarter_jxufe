@@ -30,6 +30,7 @@ void main() {
   <div role="menuitem" aria-disabled="true" onclick="hits++">Unavailable report</div>
   <div role="menuitem" onclick="hits++">Shared report</div>
   <button onclick="hits++">Shared report</button>
+  <button onclick="hits++"><span>Review report</span> <span contenteditable>Unsaved draft</span> <span aria-hidden="true">Decoration</span></button>
 </div>
 <pre id="result"></pre>
 <script>
@@ -47,6 +48,8 @@ void main() {
     ${visibleTextClickScript('Open report')},
     ${visibleTextClickScript('Unavailable report')},
     ${visibleTextClickScript('Shared report')},
+    ${visibleTextClickScript('Review report Unsaved draft Decoration')},
+    ${visibleTextClickScript('Review report')},
     hits, document.querySelectorAll('details[open]').length,
   ];
   document.getElementById('result').textContent = encodeURIComponent(JSON.stringify(results));
@@ -83,7 +86,9 @@ void main() {
         {'ok': true},
         {'ok': false, 'error': 'not_found'},
         {'ok': false, 'error': 'ambiguous'},
-        2, 0,
+        {'ok': false, 'error': 'not_found'},
+        {'ok': true},
+        3, 0,
       ]);
     },
     skip: browser == null ? 'Set SJXUFE_TEST_BROWSER to a Chromium executable.' : false,
