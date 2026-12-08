@@ -12,6 +12,7 @@ import 'package:smarter_jxufe/features/network_service/domain/network_reopen_dat
 import 'package:smarter_jxufe/features/network_service/domain/network_service_format.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_status_options.dart';
+import 'package:smarter_jxufe/features/network_service/domain/network_usage_record_display.dart';
 
 class NetworkCommand extends CliCommand {
   NetworkCommand({this.allowUsageCacheFallback = false});
@@ -402,6 +403,10 @@ class NetworkCommand extends CliCommand {
           account, guid, from: range.from, to: range.to,
         );
         final totals = NetworkUsageTotals.fromRecords(records);
+        final display = totals.display;
+        final rows = [for (final record in records)
+          (record: record, display: record.display(showAddresses: showDeviceAddresses)),
+        ];
         return CliCommandResult({
           'range': selectedRange,
           'from': range.from.toIso8601String().split('T').first,
@@ -414,7 +419,14 @@ class NetworkCommand extends CliCommand {
             'flowMb': _finite(totals.flowMb),
             'costYuan': _finite(totals.costMoney),
           },
-          'items': [for (final record in records) {
+          'display': display == null ? null : {
+            'countLabel': display.countLabel, 'countValue': display.countValue,
+            'durationLabel': display.durationLabel, 'durationValue': display.durationValue,
+            'flowLabel': display.flowLabel, 'flowValue': display.flowValue,
+            'costLabel': display.costLabel, 'costValue': display.costValue,
+            'costUnit': display.costUnit,
+          },
+          'items': [for (final (record: record, display: row) in rows) {
             'loginAt': record.loginAt?.toIso8601String(),
             'logoutAt': record.logoutAt?.toIso8601String(),
             'minutes': record.minutes,
@@ -426,8 +438,24 @@ class NetworkCommand extends CliCommand {
             'domesticDownloadMb': _finite(record.chinanetDownFlow),
             if (showDeviceAddresses) 'userIp': record.userIp,
             if (showDeviceAddresses) 'mac': networkFormatMac(record.mac),
+            'display': {
+              'title': row.title, 'subtitle': row.subtitle,
+              'trailing': row.trailing, 'trailingNote': row.trailingNote,
+            },
           }],
-        }, meta: const {'source': 'network'});
+        }, meta: const {'source': 'network'}, human: display == null
+            ? networkUsageEmptyText
+            : [
+                '${networkFormatDate(range.from)} ~ ${networkFormatDate(range.to)}',
+                '${display.countLabel}：${display.countValue} · '
+                    '${display.durationLabel}：${display.durationValue} · '
+                    '${display.flowLabel}：${display.flowValue} · '
+                    '${display.costLabel}：${display.costValue} ${display.costUnit}',
+                for (final row in rows) ...[
+                  '${row.display.title} · ${row.display.trailing} · ${row.display.trailingNote}',
+                  row.display.subtitle,
+                ],
+              ].join('\n'));
       }
       if (view == 'plans') {
         final plans = await ctx.kernel.networkPlans(account, guid);

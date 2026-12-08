@@ -6,6 +6,7 @@ import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/network_service/data/providers/network_service_providers.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_bill_display.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
+import 'package:smarter_jxufe/features/network_service/domain/network_usage_record_display.dart';
 import 'package:smarter_jxufe/features/network_service/presentation/network_common.dart';
 
 /// 账单与记录（网上自助服务系统「账单」页）：上网记录 / 历史账单 / 充值明细 /
@@ -105,7 +106,10 @@ class _NetworkRecordsScreenState extends ConsumerState<NetworkRecordsScreen>
                   text: networkUsageEmptyText,
                 );
               }
-              final totals = NetworkUsageTotals.fromRecords(records);
+              final totals = NetworkUsageTotals.fromRecords(records).display!;
+              final rows = [
+                for (final record in records) record.display(showAddresses: true),
+              ];
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -115,27 +119,27 @@ class _NetworkRecordsScreenState extends ConsumerState<NetworkRecordsScreen>
                       children: [
                         networkMetric(
                           context,
-                          label: '记录数',
-                          value: '${totals.count}',
+                          label: totals.countLabel,
+                          value: totals.countValue,
                         ),
                         const SizedBox(width: 20),
                         networkMetric(
                           context,
-                          label: '总时长',
-                          value: networkFormatMinutes(totals.minutes),
+                          label: totals.durationLabel,
+                          value: totals.durationValue,
                         ),
                         const SizedBox(width: 20),
                         networkMetric(
                           context,
-                          label: '总流量',
-                          value: networkFormatFlow(totals.flowMb),
+                          label: totals.flowLabel,
+                          value: totals.flowValue,
                         ),
                         const Spacer(),
                         networkMetric(
                           context,
-                          label: '计费合计',
-                          value: totals.costMoney.toStringAsFixed(2),
-                          unit: '元',
+                          label: totals.costLabel,
+                          value: totals.costValue,
+                          unit: totals.costUnit,
                           color: networkAccent(context),
                         ),
                       ],
@@ -147,7 +151,7 @@ class _NetworkRecordsScreenState extends ConsumerState<NetworkRecordsScreen>
                     padding: EdgeInsets.zero,
                     child: Column(
                       children: [
-                        for (var i = 0; i < records.length; i++) ...[
+                        for (var i = 0; i < rows.length; i++) ...[
                           if (i > 0)
                             Divider(
                               height: 1,
@@ -159,17 +163,10 @@ class _NetworkRecordsScreenState extends ConsumerState<NetworkRecordsScreen>
                           networkRecordTile(
                             context,
                             icon: Icons.wifi_tethering_outlined,
-                            title: networkFormatDateTime(records[i].loginAt),
-                            subtitle:
-                                '→ ${networkFormatDateTime(records[i].logoutAt)}\n'
-                                '${records[i].userIp} · ${networkFormatMac(records[i].mac)}'
-                                '\n国内 ↑${networkFormatFlow(records[i].chinanetUpFlow)} '
-                                '↓${networkFormatFlow(records[i].chinanetDownFlow)}'
-                                '${records[i].costMoney > 0 ? ' · 计费 ${records[i].costMoney.toStringAsFixed(2)} 元' : ''}',
-                            trailing: networkFormatFlow(records[i].flowMb),
-                            trailingNote: networkFormatMinutes(
-                              records[i].minutes,
-                            ),
+                            title: rows[i].title,
+                            subtitle: rows[i].subtitle,
+                            trailing: rows[i].trailing,
+                            trailingNote: rows[i].trailingNote,
                           ),
                         ],
                       ],

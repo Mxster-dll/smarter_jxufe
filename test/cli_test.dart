@@ -13161,6 +13161,42 @@ void main() {
       for (final privateValue in ['AA:BB:CC:DD:EE:FF', '192.0.2.10', '同学甲']) {
         expect(records.out, isNot(contains(privateValue)));
       }
+      expect(usage['display'], {
+        'countLabel': '记录数', 'countValue': '1',
+        'durationLabel': '总时长', 'durationValue': '1 小时',
+        'flowLabel': '总流量', 'flowValue': '12.5 MB',
+        'costLabel': '计费合计', 'costValue': '0.20', 'costUnit': '元',
+      });
+      expect(usage['items'].single['display']['subtitle'],
+          contains('国内 ↑3 MB ↓4 MB · 计费 0.20 元'));
+      expect(usage['items'].single['display']['trailingNote'], '1 小时');
+
+      for (final human in [false, true]) {
+        await install();
+        final redacted = await run(['network', 'records', if (human) '--human']);
+        expect(redacted.code, 0, reason: redacted.out);
+        expect(redacted.out, contains('国内 ↑3 MB ↓4 MB · 计费 0.20 元'));
+        if (human) expect(redacted.out, contains('计费合计：0.20 元'));
+        expect(redacted.out, isNot(contains('192.0.2.10')));
+        expect(redacted.out, isNot(contains('AA:BB:CC:DD:EE:FF')));
+
+        final unconfirmed = await run([
+          'network', 'records', '--show-sensitive', if (human) '--human',
+        ]);
+        expect(unconfirmed.code, isNot(0));
+        expect(unconfirmed.out, isNot(contains('192.0.2.10')));
+        expect(unconfirmed.out, isNot(contains('AA:BB:CC:DD:EE:FF')));
+
+        await install();
+        final revealed = await run([
+          'network', 'records', '--show-sensitive', '--force',
+          if (human) '--human',
+        ]);
+        expect(revealed.code, 0, reason: revealed.out);
+        expect(revealed.out, contains('192.0.2.10 · AA:BB:CC:DD:EE:FF'));
+        expect(revealed.out, isNot(contains('198.51.100.1')));
+        expect(revealed.out, isNot(contains('同学甲')));
+      }
 
       await install();
       final devices = await run(['network', 'devices']);
@@ -13548,6 +13584,10 @@ void main() {
     expect(emptyData['items'], isEmpty);
     expect(emptyData['emptyReason'], 'no_records');
     expect(emptyData['emptyText'], contains('该时间范围内没有上网记录。'));
+    expect(emptyData['display'], isNull);
+    final emptyHuman = await query(['records', '--range', 'last-year', '--human']);
+    expect(emptyHuman.code, 0, reason: emptyHuman.out);
+    expect(emptyHuman.out.trim(), emptyData['emptyText']);
     expect(emptyData['summary'], {
       'count': 0, 'minutes': 0, 'flowMb': 0, 'costYuan': 0,
     });
@@ -13558,6 +13598,8 @@ void main() {
     expect(jsonDecode(bad.out)['data']['summary'], {
       'count': 1, 'minutes': 30, 'flowMb': null, 'costYuan': null,
     });
+    expect(jsonDecode(bad.out)['data']['display']['flowValue'], '—');
+    expect(jsonDecode(bad.out)['data']['display']['costValue'], '—');
 
     adapter.paymentRows.add(['2026-09-02 10:00:00', '在线充值', 2.5]);
     final paid = await query(['payments']);
