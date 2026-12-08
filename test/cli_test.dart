@@ -16062,6 +16062,15 @@ void main() {
       const privateStudentId = 'synthetic-private-student-id';
       await seedAccount(cardNumber: account);
       var crossGradeMessage = '不在选课时间内。';
+      final quotaFields = {
+        'zdxf': '25.5',
+        'zdms': '10',
+        'yxxf': '12.0',
+        'yxms': '4',
+        'zxf': '26',
+        'zms': '10',
+        'feetotal': '示例费用说明',
+      };
       final adapter = _SspTestAdapter((request) {
         switch (request.uri.path) {
           case '/jw/common/getWsxkTimeRange.action':
@@ -16097,15 +16106,7 @@ void main() {
             expect(request.uri.queryParameters['xh'], privateStudentId);
             return jsonEncode({
               'status': '200',
-              'result': jsonEncode({
-                'zdxf': '25.5',
-                'zdms': '10',
-                'yxxf': '12.0',
-                'yxms': '4',
-                'zxf': '26',
-                'zms': '10',
-                'feetotal': '示例费用说明',
-              }),
+              'result': jsonEncode(quotaFields),
             });
           case '/frame/droplist/getDropLists.action':
             return jsonEncode([
@@ -16188,7 +16189,36 @@ void main() {
         'requiredCredits': 25.5,
         'progress': closeTo(12 / 25.5, 1e-9),
       });
+      expect(quota['display'], {
+        'selectedCreditsText': '已选 12 学分',
+        'selectedCountText': '4 门',
+        'requiredCreditsText': '应修 25.5',
+        'feeText': '示例费用说明',
+      });
       expect(quotaResult.out, isNot(contains(privateStudentId)));
+
+      final quotaHuman = await runWithAdapter([
+        'course-selection', 'quota', '--human',
+      ]);
+      expect(quotaHuman.code, 0, reason: quotaHuman.out);
+      expect(quotaHuman.out, contains('已选 12 学分 · 4 门'));
+      expect(quotaHuman.out, contains('应修 25.5'));
+      expect(quotaHuman.out, contains('示例费用说明'));
+
+      quotaFields.clear();
+      quotaFields['yxxf'] = '0';
+      final zeroQuota = await runWithAdapter(['course-selection', 'quota']);
+      expect(zeroQuota.code, 0, reason: zeroQuota.out);
+      expect(jsonDecode(zeroQuota.out)['data']['display'], {
+        'selectedCreditsText': '已选 0 学分',
+        'selectedCountText': null,
+        'requiredCreditsText': null,
+        'feeText': null,
+      });
+      quotaFields.clear();
+      final missingQuota = await runWithAdapter(['course-selection', 'quota']);
+      expect(missingQuota.code, 0, reason: missingQuota.out);
+      expect(jsonDecode(missingQuota.out)['data']['display'], isNull);
 
       final scopesResult = await runWithAdapter(['course-selection', 'scopes']);
       expect(jsonDecode(scopesResult.out)['data'], {

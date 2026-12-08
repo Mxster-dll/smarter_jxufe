@@ -237,7 +237,7 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
   ) {
     final scheme = Theme.of(context).colorScheme;
     final accent = fp(context).cardAccent;
-    final creditSummary = quota?.creditSummary;
+    final quotaDisplay = quota?.display;
     final notice = sessionAsync.hasValue ? session.availabilityNotice : null;
     return AppCard(
       elevation: 0,
@@ -288,8 +288,7 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
                 Icons.schedule_outlined,
                 '每日 ${session.dailyLabel}',
               ),
-            if (quota != null && creditSummary != null)
-              _quotaRow(context, quota, creditSummary),
+            if (quotaDisplay != null) _quotaRow(context, quotaDisplay),
             if (session.kcfwmc.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -349,12 +348,10 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
 
   Widget _quotaRow(
     BuildContext context,
-    SelectionQuota quota,
-    ({double selectedCredits, double? requiredCredits, double? progress}) summary,
+    SelectionQuotaDisplay display,
   ) {
     final scheme = Theme.of(context).colorScheme;
-    final requiredCredits = summary.requiredCredits;
-    final ratio = summary.progress;
+    final ratio = display.progress;
     return Padding(
       padding: const EdgeInsets.only(top: 10),
       child: Column(
@@ -363,21 +360,21 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
           Row(
             children: [
               Text(
-                '已选 ${geFmt(summary.selectedCredits)} 学分',
+                display.selectedCreditsText,
                 style: const TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              if (quota.usedCount != null)
+              if (display.selectedCountText case final count?)
                 Text(
-                  ' · ${quota.usedCount!.round()} 门',
+                  ' · $count',
                   style: TextStyle(fontSize: 12.5, color: scheme.outline),
                 ),
               const Spacer(),
-              if (requiredCredits != null)
+              if (display.requiredCreditsText case final required?)
                 Text(
-                  '应修 ${geFmt(requiredCredits)}',
+                  required,
                   style: TextStyle(fontSize: 12, color: scheme.outline),
                 ),
             ],
@@ -395,11 +392,11 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
                 ),
               ),
             ),
-          if (quota.feeText.isNotEmpty)
+          if (display.feeText case final fee?)
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(
-                quota.feeText,
+                fee,
                 style: TextStyle(fontSize: 11.5, color: scheme.outline),
               ),
             ),

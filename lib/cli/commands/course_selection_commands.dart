@@ -202,7 +202,21 @@ class CourseSelectionCommand extends CliCommand {
           if (quota == null) {
             throw CliException(CliErrorCode.unavailable, '未取得有效的选课轮次或本人学号。');
           }
-          return CliCommandResult(_quotaJson(quota), meta: {'source': 'network'});
+          final display = quota.display;
+          return CliCommandResult(
+            _quotaJson(quota, display),
+            human: display == null
+                ? '没有可显示的选课额度摘要。'
+                : [
+                    [
+                      display.selectedCreditsText,
+                      ?display.selectedCountText,
+                    ].join(' · '),
+                    ?display.requiredCreditsText,
+                    ?display.feeText,
+                  ].join('\n'),
+            meta: {'source': 'network'},
+          );
         }
         final scope = ctx.options.opt('scope')?.trim() ?? '';
         if (scope.isEmpty) {
@@ -971,7 +985,10 @@ Map<String, Object?> _sessionJson(
   };
 }
 
-Map<String, Object?> _quotaJson(SelectionQuota quota) {
+Map<String, Object?> _quotaJson(
+  SelectionQuota quota,
+  SelectionQuotaDisplay? display,
+) {
   final summary = quota.creditSummary;
   return {
     'specifiedCredits': quota.specifiedCredits,
@@ -986,5 +1003,13 @@ Map<String, Object?> _quotaJson(SelectionQuota quota) {
       'requiredCredits': summary.requiredCredits,
       'progress': summary.progress,
     },
+    'display': display == null
+        ? null
+        : {
+            'selectedCreditsText': display.selectedCreditsText,
+            'selectedCountText': display.selectedCountText,
+            'requiredCreditsText': display.requiredCreditsText,
+            'feeText': display.feeText,
+          },
   };
 }

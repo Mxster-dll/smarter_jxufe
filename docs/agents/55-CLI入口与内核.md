@@ -298,7 +298,7 @@ AI 配置档的 `--stdin` 只接受管道或重定向的一行 UTF-8 JSON；不�
 取消课程含原因，不输出原始 HTML、表格格子、内部备注、学号或轮次内部标识。
 
 `session` 的 `window.label`、`window.dailyLabel` 和 `scopeLabel` 对应 GUI 选课状态卡；无有效轮次时返回 `ok:false` 和 `unavailableReason:session_not_available`，不透传教务诊断。GUI 与 `session`、`scopes`、`optional` 共用同一份轮次范围配对规则：缺名回退到同位置的范围码；没有轮次范围时，范围选择回退到教务下拉。
-`quota` 保留教务原字段，另返回和 GUI 共用的 `creditSummary`；`requiredCredits` 是应修学分，不是选课上限。`progress` 为 0–1 的比例，没有有效分母时为 `null`；GUI 不显示额度摘要时整个 `creditSummary` 为 `null`。
+`quota` 保留教务原字段，另返回和 GUI 共用的 `creditSummary`；`requiredCredits` 是应修学分，不是选课上限。`progress` 为 0–1 的比例，没有有效分母时为 `null`。`display` 和 `--human` 使用 GUI 同源的已选学分、门数、应修学分及费用文案。GUI 不显示额度摘要时 `creditSummary` 与 `display` 均为 `null`；明确的零学分仍显示为「已选 0 学分」。
 
 历史结果优先使用选课轮次提供的学号，否则只回退到能确认归属的本人学籍缓存，取不到则返回 `unavailable`。
 `timetable` 与 `expansion` 支持 `--channel plan|cross-grade`，返回 `total`（教务总数，可能为空）、当前返回 `count` 和结构化 `rows`；缺有效轮次或本人学号时返回 `unavailable`。两端共用允许显示的字段；CLI 保留原有数字字段，另在 `rows[].displayValues` 返回非空的学分、已选/可选/限选人数原文（例如「2（待审核）」）；无法转换的数字为 `null`，不猜数值，也不输出整行原始表格。

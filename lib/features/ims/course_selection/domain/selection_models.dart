@@ -280,6 +280,14 @@ Map<String, dynamic>? tryJsonMap(String raw) {
   return null;
 }
 
+typedef SelectionQuotaDisplay = ({
+  String selectedCreditsText,
+  String? selectedCountText,
+  String? requiredCreditsText,
+  String? feeText,
+  double? progress,
+});
+
 /// 选课学分/门数额度 —— `GET jw/common/getSelectLessonScoreKcsInfo.action`。
 class SelectionQuota {
   const SelectionQuota({
@@ -319,6 +327,23 @@ class SelectionQuota {
       progress: required == null || required <= 0
           ? null
           : (selected / required).clamp(0.0, 1.0),
+    );
+  }
+
+  /// 两个前端共用的选课状态卡额度摘要。
+  SelectionQuotaDisplay? get display {
+    final summary = creditSummary;
+    if (summary == null) return null;
+    final count = usedCount;
+    final requiredCredits = summary.requiredCredits;
+    return (
+      selectedCreditsText: '已选 ${geFmt(summary.selectedCredits)} 学分',
+      selectedCountText: count == null ? null : '${count.round()} 门',
+      requiredCreditsText: requiredCredits == null
+          ? null
+          : '应修 ${geFmt(requiredCredits)}',
+      feeText: feeText.isEmpty ? null : feeText,
+      progress: summary.progress,
     );
   }
 
