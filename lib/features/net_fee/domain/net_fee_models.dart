@@ -203,6 +203,46 @@ class NetFeeSummary {
   );
 }
 
+/// 稳定的网费卡片文案；加载中的遮蔽由前端决定。
+extension NetFeeSummaryDisplay on NetFeeSummary {
+  String get sourceText => source == NetFeeSource.none
+      ? '暂无可用数据源'
+      : '当前数据源：${source.label}${hasGuid ? '' : '（免配置）'}';
+
+  String? get balanceSourceText => switch (source) {
+    NetFeeSource.wxLive => '实时校园网计费源',
+    NetFeeSource.portal => '门户概览口径（非实时）',
+    NetFeeSource.none => null,
+  };
+
+  String? get balanceChangeText {
+    final change = balanceChange;
+    if (change == null) return null;
+    final direction = change > 0 ? '增加' : '减少';
+    return '较上次$direction ${fmtYuan(change.abs())} 元';
+  }
+
+  String? get updatedAtText {
+    final time = fetchedAt?.toLocal();
+    if (time == null) return null;
+    final clock = [time.hour, time.minute, time.second]
+        .map((part) => part.toString().padLeft(2, '0'))
+        .join(':');
+    return '更新于 $clock';
+  }
+
+  // 离线读取同一份快照不等于刷新失败。
+  String? get refreshFailureText => isCached && refreshError != null
+      ? '更新失败，当前显示缓存余额'
+      : null;
+
+  String? get liveSourceWarningText => !hasGuid || liveError == null
+      ? null
+      : source == NetFeeSource.portal
+      ? '实时计费源不可用，当前显示门户概览余额。'
+      : '实时计费源不可用。';
+}
+
 /// 金额展示：整数不带小数位（50 → '50'），小数保留最短形式（12.5 → '12.5'）。
 String fmtYuan(double v) {
   if (v == v.roundToDouble()) return v.toStringAsFixed(0);

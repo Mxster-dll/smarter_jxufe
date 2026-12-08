@@ -478,7 +478,7 @@ stdout **只放结果**；诊断一律进 stderr（`--verbose` 才出）。
 | 体测 | `ticeRemoteDataSourceProvider` | 同一份查询实例和学籍映射；GUI/CLI 共用四学年选择、总评和分项估分覆盖，也共用计分标准与官方原文分节；CLI 仅查询本人实测，可维护本地估分 |
 | 选课 | `courseSelectionRepositoryProvider`、`CourseSelectionApplication` | 仓库与用例由 `AppKernel` 按账号装配；GUI provider 与 CLI 共用会话、学号解析、额度、选项、结果、可选课程、教学班、列表查询、选课/退选的写前核验及写后对账；CLI 不输出学号或轮次内部标识；扩容申请仍由教务网页处理 |
 | 校园网 | `wxcourseDioProvider`、`networkServiceDataSourceProvider`、`networkUsageCardStateProvider`、账单和网络服务 providers | 共用 Dio、自助服务会话、平台标识存储及用量快照；报停、复通、套餐预约、会话下线、设备解绑、修改上网密码和个人资料更新共用内核的本人账号核验与单次提交。个人资料更新要求调用方明确提供四个非空字段，避免把遗漏值猜成空值；缺页面校验码时不发请求。省略密码、证件号、MAC/IP、设备会话标识、备注、内部 ID 与 csrfToken 等敏感字段。充值答疑、须知、金额预览、微信下单/取码/查单及校园卡扣款共用内核；回执不明返回 `outcome_unknown`，取码失败时返回已知订单号，不要重下单。取消预约未接入 GUI 或 CLI |
-| 网费余额 | `netFeeSummaryProvider` | ✅ GUI / CLI 共用 `AppKernel` 的双源余额与充值记录汇总、门户回退及账号/GUID 隔离快照；`net-fee --cached` 只读缓存且不触发远端请求 |
+| 网费余额 | `netFeeSummaryProvider` | ✅ GUI / CLI 共用 `AppKernel` 的双源余额与充值记录汇总、门户回退及账号/GUID 隔离快照；`balanceCard` 返回 GUI 同源的来源、余额变化、更新时间和回退提示，`net-fee --cached` 只读快照、不触发远端请求，也不误报刷新失败 |
 | 我的邮箱 | `myMailProvider` | ✅ 已改为 `AppKernel.myMailbox()`；GUI 与 CLI 共用校园网 Dio、账号和本人平台标识，CLI 默认掩码密码 |
 | 数据中心 | `data_center_providers.dart` | ✅ Dio、按账号会话和仓库由 `AppKernel.dataCenterRepository()` 集中装配；CLI 读取个人视图，并复用 GUI「重新登录」的会话更换路径 |
 | 请假 | `leave_providers.dart`、`leave_application_providers.dart` | 请假流程 gateway、Dio、来源校验拦截器与签名数据源由 `AppKernel` 集中装配；GUI / CLI 共用按账号草稿存储、校方默认值、材料上传/读取及申请提交。证明导出共用 `AppKernel.leaveOfficialProof()` / `AppKernel.buildLeaveProofExport()`。两端都不提供撤回。 |

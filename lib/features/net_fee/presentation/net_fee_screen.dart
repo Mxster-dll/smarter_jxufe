@@ -100,13 +100,11 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
               _buildSourceRow(context, scheme, summary),
               const SizedBox(height: 12),
               _buildBalanceCard(context, scheme, summary, card),
-              if (!refreshing && summary.hasGuid && summary.liveError != null) ...[
+              if (summary.liveSourceWarningText case final warning? when !refreshing) ...[
                 const SizedBox(height: 12),
                 AppRefreshIndicator(
                   active: false,
-                  message: summary.source == NetFeeSource.portal
-                      ? '实时计费源不可用，当前显示门户概览余额。'
-                      : '实时计费源不可用。',
+                  message: warning,
                 ),
               ],
               if (!summary.hasGuid) ...[
@@ -179,9 +177,7 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
         ),
         const SizedBox(width: 6),
         Text(
-          summary.source == NetFeeSource.none
-              ? '暂无可用数据源'
-              : '当前数据源：${summary.source.label}${summary.hasGuid ? '' : '（免配置）'}',
+          summary.sourceText,
           style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
         ),
         const Spacer(),
@@ -250,11 +246,7 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        summary.source == NetFeeSource.wxLive
-                            ? '实时校园网计费源'
-                            : summary.source == NetFeeSource.portal
-                            ? '门户概览口径（非实时）'
-                            : '',
+                        summary.balanceSourceText ?? '',
                         style: TextStyle(
                           fontSize: 11.5,
                           color: scheme.onSurfaceVariant.withValues(alpha: 0.8),

@@ -532,6 +532,14 @@ class NetFeeCommand extends CliCommand {
       'source': summary.source.name,
       'hasGuid': summary.hasGuid,
       'username': summary.username,
+      'balanceCard': {
+        'sourceText': summary.sourceText,
+        'balanceSourceText': summary.balanceSourceText,
+        'balanceChangeText': summary.balanceChangeText,
+        'updatedAtText': summary.updatedAtText,
+        'refreshFailureText': summary.refreshFailureText,
+        'liveSourceWarningText': summary.liveSourceWarningText,
+      },
       'records': [
         for (final record in summary.records)
           _recordJson(record),

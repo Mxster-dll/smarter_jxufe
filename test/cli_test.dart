@@ -5573,6 +5573,7 @@ void main() {
         throw StateError('cached net-fee attempted HTTP');
       });
       kernel.wxCourseDio.httpClientAdapter = adapter;
+      final fetchedAt = DateTime.now().subtract(const Duration(minutes: 10));
       await const NetFeeSummaryCache().write(
         '2202500001',
         'synthetic-guid',
@@ -5581,6 +5582,7 @@ void main() {
           hasGuid: true,
           balance: 31,
           username: '2202500001',
+            fetchedAt: fetchedAt,
           records: [
             NetFeeRecord(
               payId: 7,
@@ -5601,6 +5603,14 @@ void main() {
       expect(data['balance'], 31);
       expect(data, contains('balanceChange'));
       expect(data['balanceChange'], isNull);
+      expect(data['balanceCard'], {
+        'sourceText': '当前数据源：实时计费源',
+        'balanceSourceText': '实时校园网计费源',
+        'balanceChangeText': null,
+        'updatedAtText': '更新于 ${fetchedAt.toIso8601String().substring(11, 19)}',
+        'refreshFailureText': null,
+        'liveSourceWarningText': null,
+      });
       expect((data['records'] as List).single, {
         'payId': 7,
         'businessType': '校园网',

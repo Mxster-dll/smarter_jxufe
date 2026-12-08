@@ -43,25 +43,11 @@ class NetFeeCardState {
 
   double? get balanceChange => loading ? null : summary?.balanceChange;
 
-  String? get balanceChangeText {
-    final change = balanceChange;
-    if (change == null) return null;
-    final direction = change > 0 ? '增加' : '减少';
-    return '较上次$direction ${fmtYuan(change.abs())} 元';
-  }
+  String? get balanceChangeText => loading ? null : summary?.balanceChangeText;
 
-  String? get failureText => !loading && summary?.isCached == true
-      ? '更新失败，当前显示缓存余额'
-      : null;
+  String? get failureText => loading ? null : summary?.refreshFailureText;
 
-  String? get updatedAtText {
-    final time = summary?.fetchedAt?.toLocal();
-    if (time == null) return null;
-    final clock = [time.hour, time.minute, time.second]
-        .map((part) => part.toString().padLeft(2, '0'))
-        .join(':');
-    return '更新于 $clock';
-  }
+  String? get updatedAtText => summary?.updatedAtText;
 }
 
 /// 两个入口同时请求更新时复用正在进行的请求。
