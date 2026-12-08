@@ -1,5 +1,5 @@
 /// Builds a bounded page expression that clicks one uniquely named visible
-/// link, button or native disclosure without exposing its URL or attributes.
+/// link, button, menu item or native disclosure without exposing attributes.
 library;
 
 import 'dart:convert';
@@ -11,7 +11,7 @@ String visibleTextClickScript(String label) =>
   $cdpControlVisibilityJs
 ''' r'''
   const expected = @@LABEL@@.replace(/\s+/g, ' ').trim();
-  const candidates = document.querySelectorAll('a,button,[role="button"],[role="link"],' + detailsSummarySelector);
+  const candidates = document.querySelectorAll('a,button,[role="button"],[role="link"],[role="menuitem"],' + detailsSummarySelector);
   const matches = [];
   let inspected = 0;
   for (const element of candidates) {

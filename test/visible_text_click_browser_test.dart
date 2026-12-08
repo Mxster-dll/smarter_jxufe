@@ -7,7 +7,7 @@ import 'package:smarter_jxufe/core/web/visible_text_click.dart';
 void main() {
   final browser = Platform.environment['SJXUFE_TEST_BROWSER'];
   test(
-    'text click toggles only a unique, available native disclosure',
+    'text click operates only visible, unique, available disclosures and menu items',
     () async {
       final profile = await Directory.systemTemp.createTemp('sjxufe-click-test-');
       addTearDown(() => profile.delete(recursive: true));
@@ -25,6 +25,12 @@ void main() {
 <details><summary>Duplicate menu</summary></details>
 <div aria-disabled="true"><details><summary>Disabled menu</summary></details></div>
 <div inert><button onclick="hits++">Inert action</button></div>
+<div role="menu">
+  <div role="menuitem" aria-label="Open report" style="height:24px" onclick="hits++"></div>
+  <div role="menuitem" aria-disabled="true" onclick="hits++">Unavailable report</div>
+  <div role="menuitem" onclick="hits++">Shared report</div>
+  <button onclick="hits++">Shared report</button>
+</div>
 <pre id="result"></pre>
 <script>
   let hits = 0;
@@ -38,6 +44,9 @@ void main() {
     ${visibleTextClickScript('Duplicate menu')},
     ${visibleTextClickScript('Disabled menu')},
     ${visibleTextClickScript('Inert action')},
+    ${visibleTextClickScript('Open report')},
+    ${visibleTextClickScript('Unavailable report')},
+    ${visibleTextClickScript('Shared report')},
     hits, document.querySelectorAll('details[open]').length,
   ];
   document.getElementById('result').textContent = encodeURIComponent(JSON.stringify(results));
@@ -71,7 +80,10 @@ void main() {
         {'ok': false, 'error': 'ambiguous'},
         {'ok': false, 'error': 'not_found'},
         {'ok': false, 'error': 'not_found'},
-        1, 0,
+        {'ok': true},
+        {'ok': false, 'error': 'not_found'},
+        {'ok': false, 'error': 'ambiguous'},
+        2, 0,
       ]);
     },
     skip: browser == null ? 'Set SJXUFE_TEST_BROWSER to a Chromium executable.' : false,

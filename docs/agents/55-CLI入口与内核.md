@@ -220,7 +220,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 
 ### 智慧江财与学习通浏览器：按文案点击
 
-智慧江财与学习通浏览器的 `click-text` 均可按唯一文案点击主文档内的链接、按钮或原生折叠标题（`<details>` 的第一个 `<summary>`）。仍须启动时显式启用 `--allow-actions`。点击遵循语义快照的可见性与禁用判定：闭合内容、不可见和惰性元素不参与匹配；标签重复返回 `ambiguous`，唯一匹配但声明禁用返回 `not_found`，均不执行动作。不点击嵌入页；展开结果可再用 `snapshot` 读取。
+智慧江财与学习通浏览器的 `click-text` 均可按唯一文案点击主文档内的链接、按钮、`role="menuitem"` 菜单项或原生折叠标题（`<details>` 的第一个 `<summary>`）。仍须启动时显式启用 `--allow-actions`。点击遵循语义快照的可见性与禁用判定：闭合内容、不可见和惰性元素不参与匹配；不同类型的控件也会互相判重。标签重复返回 `ambiguous`，唯一匹配但声明禁用返回 `not_found`，均不执行动作。不点击嵌入页；展开结果可再用 `snapshot` 读取。
 
 ### `ehall-browser` 的边界与 JSONL 协议
 
