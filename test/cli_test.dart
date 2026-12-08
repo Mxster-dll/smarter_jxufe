@@ -20272,6 +20272,7 @@ void main() {
     var expectedPage = '2';
     var categoriesBody = '{"total":45,"collegeName":"示例书架","clc":['
         '{"id":"A","name":"分类甲","children":[{"id":"A1","name":"子分类"}]}]}';
+    var categoryRequests = 0;
     var unfilteredBooksRequests = 0;
     var booksRequests = 0;
     var hotSearchBody = '{"data":["测试词"]}';
@@ -20289,6 +20290,7 @@ void main() {
       }
       expect(query['pinst'], 'test-institution');
       if (path == '/api/system/categories') {
+        categoryRequests++;
         expect(request.headers['Authorization'], 'Bearer $token');
         return categoriesBody;
       }
@@ -20341,6 +20343,8 @@ void main() {
       expect(data['page'], 2);
       expect(data['hasMore'], isTrue);
       expect(data['emptyReason'], isNull);
+      expect(data, containsPair('resultTitle',
+          args.first == 'search' ? '「测试词」 · 共 45 本' : null));
       expect(page.out, isNot(contains(token)));
     }
     booksBody = '{"total":45,"data":[]}';
@@ -20371,6 +20375,12 @@ void main() {
     final allBooks = await cxstar(['books']);
     expect(allBooks.code, 0, reason: allBooks.out);
     expect(jsonDecode(allBooks.out)['data']['categoryId'], '0');
+    expect(jsonDecode(allBooks.out)['data']['resultTitle'], '全部图书 · 共 0 本');
+    final categoryReadsBeforeExplicitAll = categoryRequests;
+    final explicitAll = await cxstar(['books', '0']);
+    expect(explicitAll.code, 0, reason: explicitAll.out);
+    expect(jsonDecode(explicitAll.out)['data']['resultTitle'], '全部图书 · 共 0 本');
+    expect(categoryRequests, categoryReadsBeforeExplicitAll);
     categoriesBody = '{"clc":[{"id":"A","name":"分类甲"}],"subject":['
         '{"id":"S1","name":"学科甲"},{"id":"S2","name":"学科乙","children":['
         '{"id":"S21","name":"子分类乙","children":[{"id":"S211","name":"更深的分类"}]}]}]}';
@@ -20386,6 +20396,7 @@ void main() {
       expect(selected.code, 0, reason: selected.out);
       final data = jsonDecode(selected.out)['data'];
       expect(data['categoryId'], id);
+      expect(data['resultTitle'], title);
       expect(data['selection'], {
         'root': {'id': 'S2', 'name': '学科乙'},
         'child': child,

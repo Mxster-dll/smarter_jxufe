@@ -586,6 +586,8 @@ dart 的 native-assets hook 要起子进程、还要走命名管道，被沙箱�
 
 `cxstar books [CATEGORY_ID] --shelf-group clc|subject|college [--page N]` 省略 ID 时按 GUI 切换体系后的首根规则查询；传入 ID 时，只接受该组中可唯一核对的根分类（对应「全部」）或直属子分类。返回实际使用的 `categoryId`、组的 `key` 和 `label`，以及 `selection` 中的根分类、子分类和 GUI 同源结果栏标题。指定组不存在时返回 `unavailable` 和 `error.details.availableGroups`；分类不匹配、重复、层级过深或为全库 ID 时，也返回 `unavailable`，不再请求书单。不加 `--shelf-group` 的按 ID 直查和全库关键词检索保持原有行为。
 
+`cxstar books` 和 `cxstar search` 的 `resultTitle` 沿用 GUI 结果栏文案：显示核对后的分类名、全部图书或检索词，以及平台返回的总数。保留 `selection.title` 以兼容已有调用。按非零分类 ID 直接查询且未核对分类时，`resultTitle` 为 `null`，不会额外加载分类字典。
+
 书架分类接口明确返回空分类时，默认书单仍可回退到全库；缺少分类组或分类树格式异常时，GUI 和 CLI 共用数据源报告读取失败，默认书单不会误查全库。显式指定分类的书单不依赖分类接口。
 
 `set-progress` 是显式在线写入，需 `--force`。只使用选定账号绑定的个人会话，不回退到未绑定的手工令牌或校园网公用号。一次命令会开启一次阅读会话取得总页数；这一步可能已记入平台阅读记录，即使最终因页码越界而未写入。有效页码从 1 起，收到明确回执才返回 `{bookId, page, saved: true}`；如果发出写请求后回执不明确，返回 `outcome_unknown`，应先用 `progress` 核对，不要盲目重试。命令不会下载正文或持续发送心跳。

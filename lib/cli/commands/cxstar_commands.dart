@@ -194,19 +194,25 @@ class CxstarCommand extends CliCommand {
           );
           final emptyReason = result.emptyReason(keyword: keyword);
           final child = selection?.child;
+          // A raw category ID deliberately skips discovery, so its label is
+          // unknown. Don't describe that query as the whole bookshelf.
+          final resultTitle = keyword.isNotEmpty || categoryId == '0' || selection != null
+              ? cxstarShelfResultTitle(
+                  total: result.total,
+                  keyword: keyword,
+                  categoryName: child?.name ?? selection?.root.name,
+                )
+              : null;
           return CliCommandResult({
             'categoryId': categoryId,
+            'resultTitle': resultTitle,
             if (selectedGroup != null)
               'group': {'key': selectedGroup.key, 'label': selectedGroup.label},
             if (selection != null)
               'selection': {
                 'root': {'id': selection.root.id, 'name': selection.root.name},
                 'child': child == null ? null : {'id': child.id, 'name': child.name},
-                'title': cxstarShelfResultTitle(
-                  total: result.total,
-                  keyword: keyword,
-                  categoryName: child?.name ?? selection.root.name,
-                ),
+                'title': resultTitle,
               },
             'keyword': keyword,
             'page': result.page,
