@@ -59,6 +59,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 | `transcript types` / `transcript send --type ID --email ADDRESS` | 查询可申请的本科生成绩单类型；显式将签章 PDF 投递到指定邮箱（不是本地导出） | 是 | 否（需本机平台 GUID） |
 | `weighted [--type 1..7] [--cached]` | 加权成绩与班级/专业/年级排名；类型 1 额外返回成绩页同口径人数、百分比及分母来源 | 默认是，离线模式否 | 是 |
 | `schedule [--year N] [--term 0\|1] [--week N\|--template] [--all] [--cached]` | 默认当前学期当前教学周；历史学期或开学前默认整学期模板；`--template` 显式看模板，`--all` 含已调走/停课占位。周课表复用 GUI 的 `scheduleBoardColumns`，含实际日期、假期、补课取源与账号调课记录；在线优先实时校历 | 默认刷新；`--cached` 严格离线 | 是 |
+| `schedule --with-editor [--week N\|--template] [--all] [--cached]` | JSON 每个课节附 `editor`，复用 GUI 点选预填：普通课节保留原课程号、教学班、星期、节次、教室与教师；已调走占位和移动后课节指向同一调课记录。模板预填当前教学周，未知用第 1 周。不触发保存；不加此开关不输出 `editor` | 沿用 `schedule`；`--cached` 严格离线 | 是 |
 | `reschedules [list\|add\|edit ID\|delete ID] [--year N] [--term 0\|1\|2]` | 读取及维护 GUI 同源、按账号和学期隔离的本地调课/停课/补课记录；`add` / `edit` 用 `--record-json` 传完整记录；写入拒绝 `--cached`，业务校验由 GUI / CLI 共用应用用例执行 | 否 | 是 |
 | `reschedules clear --account ID --year YEAR --term 0\|1\|2 --force` | 与 GUI 共用清空用例；仅清指定已保存账号的指定学期（含第二阶段），不联网、不修改教务课表；成功返回该学期和空记录列表。写入不接受 `--cached` | 否 | 是，必须显式指定 |
 | `reschedules conflict-preview --record-json JSON [--account ID] [--year YEAR] [--term 0\|1\|2] [--cached]` | 和 GUI 调课编辑器共用时段冲突判断与提示文案。只检查生效首周，不叠加校历；在叠加其他本地调课后排除该草稿 ID、已调走/停课的占位及相同非空课号，按课名与节次去重并最多提示三项。`checked` 以空数组表示已检查但未发现冲突；`schedule_unavailable`（缺课表缓存）或 `not_applicable`（停课）返回 `conflicts: null`。仅读已保存账号、所选学期的缓存与记录，不联网、不写入、不认领旧版无账号账本 | 否 | 是 |

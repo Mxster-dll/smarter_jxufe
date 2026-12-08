@@ -349,16 +349,14 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
   // ─── 调课交互 ─────────────────────────────────────────────────
 
   Future<void> _onTapClass(EffectiveClass c) async {
-    final existing = c.reschedule;
+    final source = rescheduleEditorSource(c);
     await showRescheduleEditor(
       context,
       term: _term,
       store: _rescheduleStore,
       entries: _entries ?? const [],
-      existing: existing,
-      origin: existing == null
-          ? RescheduleOrigin.of(c.entry, c.classTime)
-          : null,
+      existing: source.existing,
+      origin: source.origin,
       initialWeek: _week ?? _currentWeek ?? 1,
       currentWeek: _currentWeek,
     );

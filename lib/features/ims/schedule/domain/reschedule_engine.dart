@@ -26,15 +26,22 @@ Map<String, ScheduleEntry> extraCourseChoices(Iterable<ScheduleEntry> entries) {
 
 const rescheduleEditorMaxWeek = 24;
 
+/// 从课表点选原课时，保存调课记录所需的课次身份。
+typedef RescheduleOrigin = ({
+  String courseCode, String courseName, String classCode, String teacher,
+  DayOfWeek day, int startPeriod, int endPeriod, String classroom,
+});
+
 /// Initial editable fields, independent of how the editor was opened or saved.
-({
+typedef RescheduleEditorFields = ({
   RescheduleKind kind, RescheduleScope scope, int week, String courseName,
   DayOfWeek day, int startPeriod, int endPeriod, String classroom,
   String teacher, String note,
-}) rescheduleEditorFields({
+});
+
+RescheduleEditorFields rescheduleEditorFields({
   Reschedule? existing,
-  ({DayOfWeek day, int startPeriod, int endPeriod, String classroom,
-    String teacher, String courseName})? origin,
+  RescheduleOrigin? origin,
   bool asExtra = false,
   int initialWeek = 1,
   DayOfWeek? initialDay,
@@ -72,6 +79,21 @@ enum EffectiveMark {
 
   /// 补课（原课表没有这一次）。
   extra,
+}
+
+/// 点选有覆盖记录的课次（含停课/已调走占位）编辑原记录；别按显示位置重建原课。
+({Reschedule? existing, RescheduleOrigin? origin}) rescheduleEditorSource(
+  EffectiveClass course,
+) {
+  final existing = course.reschedule;
+  if (existing != null) return (existing: existing, origin: null);
+  final time = course.classTime;
+  return (existing: null, origin: (
+    courseCode: course.courseCode, courseName: course.courseName,
+    classCode: course.entry.classCode, teacher: course.entry.teacherName,
+    day: time.dayOfWeek, startPeriod: time.startPeriod, endPeriod: time.endPeriod,
+    classroom: time.classroom,
+  ));
 }
 
 /// 应用调课覆盖层之后的一节课。

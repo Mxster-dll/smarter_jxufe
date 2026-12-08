@@ -12,54 +12,6 @@ import 'package:smarter_jxufe/features/ims/schedule/domain/reschedule.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/reschedule_engine.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_entry.dart';
 
-/// 「原课」信息 —— 从课表格子/列表项带进编辑弹层。
-class RescheduleOrigin {
-  final String courseCode;
-  final String courseName;
-  final String classCode;
-  final String teacher;
-  final DayOfWeek day;
-  final int startPeriod;
-  final int endPeriod;
-  final String classroom;
-
-  const RescheduleOrigin({
-    required this.courseCode,
-    required this.courseName,
-    required this.classCode,
-    required this.teacher,
-    required this.day,
-    required this.startPeriod,
-    required this.endPeriod,
-    required this.classroom,
-  });
-
-  /// 由课表条目 + 时段构造，如点空白课表格子里的课。
-  factory RescheduleOrigin.of(ScheduleEntry entry, ClassTime ct) =>
-      RescheduleOrigin(
-        courseCode: entry.courseCode,
-        courseName: entry.courseName,
-        classCode: entry.classCode,
-        teacher: entry.teacherName,
-        day: ct.dayOfWeek,
-        startPeriod: ct.startPeriod,
-        endPeriod: ct.endPeriod,
-        classroom: ct.classroom,
-      );
-
-  /// 由一条既有调课记录还原。
-  factory RescheduleOrigin.ofRecord(Reschedule r) => RescheduleOrigin(
-    courseCode: r.courseCode,
-    courseName: r.courseName,
-    classCode: r.classCode,
-    teacher: r.originTeacher,
-    day: r.originDay ?? DayOfWeek.monday,
-    startPeriod: r.originStartPeriod ?? 1,
-    endPeriod: r.originEndPeriod ?? r.originStartPeriod ?? 1,
-    classroom: r.originClassroom,
-  );
-}
-
 /// 打开调课编辑弹层。
 ///
 /// - [existing] 非空 → 编辑既有记录（删除按钮可用）；
@@ -159,13 +111,9 @@ class _RescheduleEditorSheetState extends State<_RescheduleEditorSheet> {
   @override
   void initState() {
     super.initState();
-    final o = widget.origin;
     final fields = rescheduleEditorFields(
       existing: widget.existing,
-      origin: o == null ? null : (
-        day: o.day, startPeriod: o.startPeriod, endPeriod: o.endPeriod,
-        classroom: o.classroom, teacher: o.teacher, courseName: o.courseName,
-      ),
+      origin: widget.origin,
       asExtra: widget.asExtra,
       initialWeek: widget.initialWeek,
       initialDay: widget.initialDay,

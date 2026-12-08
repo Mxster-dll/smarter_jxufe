@@ -23200,6 +23200,23 @@ void main() {
           expect(slot, containsPair('date', '2026-10-10'));
           expect(slot, containsPair('dayOfWeek', 'saturday'));
           expect(slot, containsPair('week', 5));
+          expect(slot, isNot(contains('editor')));
+
+          final preview = await run([...args, '--week', '5', '--with-editor']);
+          expect(preview.code, 0, reason: preview.out);
+          final previewCourse = (jsonDecode(preview.out)['data']['courses'] as List).single;
+          final editor = (previewCourse['classTimes'] as List).single['editor'];
+          expect(editor['record'], isNull);
+          expect(editor['origin'], {
+            'courseCode': 'FRIDAY', 'courseName': '示例课程 FRIDAY',
+            'classCode': 'CLASS-FRIDAY', 'teacher': '教师 FRIDAY',
+            'day': 'friday', 'startPeriod': 1, 'endPeriod': 2, 'classroom': '示例教室',
+          });
+          expect(editor['fields'], {
+            'kind': 'move', 'scope': 'once', 'week': 5, 'courseName': '示例课程 FRIDAY',
+            'targetDay': 'friday', 'targetStartPeriod': 1, 'targetEndPeriod': 2,
+            'targetClassroom': '示例教室', 'teacher': '教师 FRIDAY', 'note': '',
+          });
 
           final human = await run([...args, '--week', '5', '--human']);
           expect(human.code, 0, reason: human.err);
@@ -23549,9 +23566,16 @@ void main() {
       expect(moved, containsPair('rescheduleId', 'move-current'));
       expect(moved, containsPair('dayOfWeek', 'friday'));
 
-      final all = await read(first, ['--week', '4', '--all']);
+      final all = await read(first, ['--week', '4', '--all', '--with-editor']);
       final allSlots = (all['courses'] as List).single['classTimes'] as List;
       expect(allSlots.map((e) => e['mark']), ['movedAway', 'moved']);
+      for (final slot in allSlots) {
+        expect(slot['editor']['record']['id'], 'move-current');
+        expect(slot['editor']['origin'], isNull);
+        expect(slot['editor']['fields'], containsPair('targetDay', 'friday'));
+        expect(slot['editor']['fields'], containsPair('targetStartPeriod', 3));
+        expect(slot['editor']['fields'], containsPair('teacher', '调课教师'));
+      }
 
       final template = await read(first, ['--template']);
       expect(template['week'], isNull);

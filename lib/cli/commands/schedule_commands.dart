@@ -88,6 +88,27 @@ Future<CachedSchedule> _loadSchedule(
 
 typedef _ScheduleSlot = ({ScheduleDayPlan plan, EffectiveClass course});
 
+Map<String, Object?> _editorFieldsJson(RescheduleEditorFields fields) => {
+  'kind': fields.kind.name,
+  'scope': fields.scope.name,
+  'week': fields.week,
+  'courseName': fields.courseName,
+  'targetDay': fields.day.name,
+  'targetStartPeriod': fields.startPeriod,
+  'targetEndPeriod': fields.endPeriod,
+  'targetClassroom': fields.classroom,
+  'teacher': fields.teacher,
+  'note': fields.note,
+};
+
+Map<String, Object?> _recordJson(Reschedule record) => {
+  ...record.toJson(),
+  'summary': record.summary,
+  'scopeText': record.scopeText,
+  'originText': record.originText,
+  'targetText': record.targetText,
+};
+
 String _calendarSource(bool isLive) => isLive ? 'live' : 'offline-snapshot';
 
 String _markSuffix(String? mark) => switch (mark) {
@@ -146,12 +167,13 @@ class ScheduleCommand extends CliCommand {
 
   @override
   String get usage =>
-      'sjxufe schedule [--year 2026] [--term 0|1] [--week N | --date DATE | --template] [--all] [--cached]\n'
+      'sjxufe schedule [--year 2026] [--term 0|1] [--week N | --date DATE | --template] [--all] [--with-editor] [--cached]\n'
       '  --year / --term  指定学期（默认「当下学期」，含假期取下一学期）\n'
       '  --week N         指定教学周（不超过学期上界）；默认当前教学周，历史学期或未开学默认模板\n'
       '  --date DATE      在当下学期按日期选周（如 10-02 或 2026-10-02），不自动切换学期\n'
       '  --template       整学期模板（无具体日期，应用长期调课）\n'
       '  --all            连「已调走 / 停课」的占位一并列出\n'
+      '  --with-editor    JSON 每个课节附上点选后的调课表单预填\n'
       '  --cached         只读本地课表、作息与调课记录，使用内置校历，不联网';
 
   @override
@@ -282,6 +304,9 @@ class ScheduleCommand extends CliCommand {
     }
     byEntry.removeWhere((_, slots) => slots.isEmpty);
     final onceMarks = week == null ? onceMarksBySlot(reschedules) : null;
+    final editorWeek = ctx.options.boolOf('with-editor')
+        ? week ?? termContext.currentWeek ?? 1
+        : null;
 
     final data = <String, Object?>{
       'term': {
@@ -300,7 +325,7 @@ class ScheduleCommand extends CliCommand {
           {
             ...item.key.toJson(),
             'classTimes': [
-              for (final slot in item.value) _slotJson(slot, onceMarks),
+              for (final slot in item.value) _slotJson(slot, onceMarks, editorWeek),
             ],
           },
       ],
@@ -341,6 +366,7 @@ class ScheduleCommand extends CliCommand {
   static Map<String, Object?> _slotJson(
     _ScheduleSlot slot,
     Map<String, int>? onceMarks,
+    int? editorWeek,
   ) {
     final (plan: plan, course: course) = slot;
     final date = plan.date;
@@ -356,6 +382,27 @@ class ScheduleCommand extends CliCommand {
       'teacher': course.teacherName,
       if (course.reschedule != null) 'rescheduleId': course.reschedule!.id,
       if (onceMarks != null) 'onceRescheduleCount': _onceCount(course, onceMarks),
+      if (editorWeek != null) 'editor': _courseEditorJson(course, editorWeek),
+    };
+  }
+
+  static Map<String, Object?> _courseEditorJson(EffectiveClass course, int week) {
+    final (existing: existing, origin: origin) = rescheduleEditorSource(course);
+    return {
+      'record': existing == null ? null : _recordJson(existing),
+      'origin': origin == null ? null : {
+        'courseCode': origin.courseCode,
+        'courseName': origin.courseName,
+        'classCode': origin.classCode,
+        'teacher': origin.teacher,
+        'day': origin.day.name,
+        'startPeriod': origin.startPeriod,
+        'endPeriod': origin.endPeriod,
+        'classroom': origin.classroom,
+      },
+      'fields': _editorFieldsJson(rescheduleEditorFields(
+        existing: existing, origin: origin, initialWeek: week,
+      )),
     };
   }
 
@@ -687,18 +734,7 @@ class ReschedulesCommand extends CliCommand {
         'term': _termJson(term.xn, term.xq),
         'currentWeek': currentWeek,
         'record': existing == null ? null : _recordJson(existing),
-        'fields': {
-          'kind': fields.kind.name,
-          'scope': fields.scope.name,
-          'week': fields.week,
-          'courseName': fields.courseName,
-          'targetDay': fields.day.name,
-          'targetStartPeriod': fields.startPeriod,
-          'targetEndPeriod': fields.endPeriod,
-          'targetClassroom': fields.classroom,
-          'teacher': fields.teacher,
-          'note': fields.note,
-        },
+        'fields': _editorFieldsJson(fields),
       },
       meta: {'source': 'local'},
       human: existing == null
@@ -740,14 +776,6 @@ class ReschedulesCommand extends CliCommand {
 
   String _recordLine(Reschedule record) =>
       '${record.courseName}｜${record.kind.label}｜${record.summary}｜${record.scopeText}';
-
-  Map<String, Object?> _recordJson(Reschedule record) => {
-    ...record.toJson(),
-    'summary': record.summary,
-    'scopeText': record.scopeText,
-    'originText': record.originText,
-    'targetText': record.targetText,
-  };
 
   Map<String, Object?> _termJson(int year, int term) => {
     'xn': year,
