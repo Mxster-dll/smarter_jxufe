@@ -70,6 +70,49 @@ void main() {
   LibrarySyncCommand command() =>
       LibrarySyncCommand(serviceFactory: (kernel, account) async => service);
 
+  test('offline local status reports the cloud-sync card account gate', () async {
+    const account = '2202500001';
+    final cmd = LibrarySyncCommand(
+      serviceFactory: (_, _) async => fail('cached status opened a remote session'),
+    );
+    Future<CliCommandResult> read() =>
+        cmd.run(context(['local-status', '--cached']));
+
+    final guest = await read();
+    expect(guest.data['guiActions'], {
+      'toggleAutomaticSync': false,
+      'upload': false,
+      'restore': false,
+      'clear': false,
+    });
+    expect(guest.data['display'], containsPair(
+      'accountHint', '需要先登录（同步用的是你的统一身份认证账号）',
+    ));
+    expect(guest.data['comparisonAccountScope'], 'no_account');
+    expect(guest.data['guiCurrentAccount'], containsPair('hasAccount', false));
+    expect(guest.human, contains('需要先登录'));
+    final guestWithExplicitAccount = await cmd.run(
+      context(['local-status', '--cached', '--account', account]),
+    );
+    expect(guestWithExplicitAccount.data['guiActions'], guest.data['guiActions']);
+
+    await (await kernel.accountRepository()).saveAccount(
+      const Account(cardNumber: account, password: 'Test123456'),
+    );
+    await kernel.setCurrentAccount(account);
+    final signedIn = await read();
+    expect(signedIn.data['guiActions'], {
+      'toggleAutomaticSync': true,
+      'upload': true,
+      'restore': true,
+      'clear': true,
+    });
+    expect(signedIn.data['display'], containsPair(
+      'accountHint', '存到图书馆「我的订阅」，换机或重装后可恢复',
+    ));
+    expect(jsonEncode(signedIn.data), isNot(contains(account)));
+  });
+
   test('offline local status reads legacy data without exposing old errors', () async {
     final box = await kernel.box(libspSyncPrefsBoxName);
     await box.put('state', jsonEncode({
@@ -88,14 +131,63 @@ void main() {
     expect(result.data, containsPair('hasLastError', true));
     expect(result.data, containsPair('lastUploadResult', null));
     expect(result.data, containsPair('localChangesSinceVerifiedUpload', 'unknown'));
+    expect(result.data['display'], containsPair('lastUploadResult', null));
     expect(jsonEncode(result.data), isNot(contains(_FakeRemote.privateWord)));
     await box.put('state', '{broken');
-    expect((await command().run(ctx)).data['enabled'], false);
+    final malformed = (await command().run(ctx)).data;
+    expect(malformed['enabled'], false);
+    expect(malformed['display'], containsPair('lastUploadedAt', '没有上传记录'));
+  });
+
+  test('offline local status exposes the GUI comparison and upload receipt text', () async {
+    final box = await kernel.box(libspSyncPrefsBoxName);
+    final finished = DateTime(2026, 12, 1, 9, 5).millisecondsSinceEpoch;
+    await box.put('state', jsonEncode({
+      'lastUploadedAt': finished,
+      'lastUploadResult': {
+        'status': 'confirmed',
+        'finishedAt': finished,
+        'automatic': false,
+        'verifiedCopies': 1,
+        'trim': {'notes': 2},
+      },
+    }));
+    remote.beforeList = () => fail('cached status contacted the library');
+    final args = ['--data-dir', temp.path, 'library-sync', 'local-status', '--cached'];
+    final raw = box.get('state');
+    await kernel.close();
+
+    Future<String> read(String mode) async {
+      final out = StringBuffer();
+      final err = StringBuffer();
+      expect(await runCli([...args, mode], commands: [command()], out: out, err: err), 0);
+      expect(out.toString(), isNot(contains(_FakeRemote.privateWord)));
+      expect(err.toString(), isNot(contains(_FakeRemote.privateWord)));
+      return out.toString();
+    }
+
+    const receipt = '2026-12-01 09:05 手动上传已确认；仅校验通过一份副本（已精简：2 条备注 未同步）';
+    expect(jsonDecode(await read('--json'))['data']['display'], {
+      'accountHint': '需要先登录（同步用的是你的统一身份认证账号）',
+      'lastUploadedAt': '2026-12-01 09:05',
+      'localChangesSinceVerifiedUpload': '未知（无法核对本机数据）',
+      'lastUploadResult': receipt,
+    });
+    final human = await read('--human');
+    expect(human, contains('本机与上次完整上传相比：未知（无法核对本机数据）'));
+    expect(human, contains('上次上传结果：$receipt'));
+    kernel = await AppKernel.open(dataDir: temp.path);
+    expect((await kernel.box(libspSyncPrefsBoxName)).get('state'), raw);
   });
 
   test('cached comparison uses the captured upload and survives reopening Hive', () async {
     const account = '2202500001';
     const other = '2202500002';
+    final accounts = await kernel.accountRepository();
+    for (final id in [account, other]) {
+      await accounts.saveAccount(Account(cardNumber: id, password: 'Test123456'));
+    }
+    await kernel.setCurrentAccount(account);
     final box = await kernel.box(kLibspSyncedPrefBoxes.first);
     await box.put('test-value', 'before-upload');
     final cmd = LibrarySyncCommand(serviceFactory: (_, selected) async {
@@ -111,22 +203,48 @@ void main() {
     await kernel.close();
 
     remote.beforeList = () => fail('cached status contacted the library');
-    Future<String?> comparison(String selected) async {
+    final readOnly = LibrarySyncCommand(
+      serviceFactory: (_, _) async => fail('cached status opened a remote session'),
+    );
+    Future<String> read(String selected, String mode) async {
       final out = StringBuffer();
+      final err = StringBuffer();
       expect(await runCli([
         '--data-dir', temp.path, 'library-sync', 'local-status', '--cached',
-        '--account', selected, '--json',
-      ], commands: [cmd], now: now, out: out, err: StringBuffer()), 0);
-      expect(out.toString(), isNot(contains('edited-during-upload')));
-      return jsonDecode(out.toString())['data']['localChangesSinceVerifiedUpload'] as String?;
+        '--account', selected, mode,
+      ], commands: [readOnly], now: now, out: out, err: err), 0);
+      for (final private in [account, other, 'edited-during-upload']) {
+        expect(out.toString(), isNot(contains(private)));
+        expect(err.toString(), isNot(contains(private)));
+      }
+      return out.toString();
     }
+    Future<Map<String, dynamic>> status(String selected) async =>
+        jsonDecode(await read(selected, '--json'))['data'] as Map<String, dynamic>;
 
-    expect(await comparison(account), 'different');
-    expect(await comparison(other), 'unknown');
+    final current = await status(account);
+    expect(current['comparisonAccountScope'], 'current_account');
+    expect(current['localChangesSinceVerifiedUpload'], 'different');
+    final selected = await status(other);
+    expect(selected['comparisonAccountScope'], 'selected_account');
+    expect(selected['localChangesSinceVerifiedUpload'], 'unknown');
+    expect(selected['display'], containsPair(
+      'localChangesSinceVerifiedUpload', '未知（无法核对本机数据）',
+    ));
+    expect(selected['guiCurrentAccount'], {
+      'hasAccount': true,
+      'localChangesSinceVerifiedUpload': 'different',
+      'display': current['display'],
+    });
+    expect(selected['guiActions'], current['guiActions']);
+    final human = await read(other, '--human');
+    expect(human, contains('GUI 当前账号 · 本机与上次完整上传相比：有改动'));
+    expect(human, contains('命令指定账号 · 本机与上次完整上传相比：未知（无法核对本机数据）'));
     kernel = await AppKernel.open(dataDir: temp.path);
+    expect((await kernel.currentAccountRecord())?.cardNumber, account);
     await (await kernel.box(kLibspSyncedPrefBoxes.first)).put('test-value', 'before-upload');
     await kernel.close();
-    expect(await comparison(account), 'unchanged');
+    expect((await status(account))['localChangesSinceVerifiedUpload'], 'unchanged');
   });
 
   test('GUI comparison responds to zongce writes without uploading', () async {
@@ -226,8 +344,12 @@ void main() {
 
     final writes = remote.addCount + remote.deleteCount;
     remote.beforeList = () => fail('cached status contacted the library');
-    expect((await localStatus())['localChangesSinceVerifiedUpload'], 'unchanged');
-    expect((await localStatus())['lastUploadResult'], allOf(
+    final confirmed = await localStatus();
+    expect(confirmed['localChangesSinceVerifiedUpload'], 'unchanged');
+    expect(confirmed['display'], containsPair(
+      'localChangesSinceVerifiedUpload', '无改动（未核对当前云端）',
+    ));
+    expect(confirmed['lastUploadResult'], allOf(
       containsPair('status', 'confirmed'),
       containsPair('verifiedCopies', 2),
       containsPair('automatic', false),
@@ -238,6 +360,7 @@ void main() {
     final failed = await localStatus();
     expect(failed['localChangesSinceVerifiedUpload'], 'unknown');
     expect(failed['lastUploadedAt'], now.millisecondsSinceEpoch);
+    expect(failed['display']['lastUploadResult'], endsWith('手动上传未确认成功'));
     expect(failed['lastUploadResult'], allOf(
       containsPair('status', 'unconfirmed'),
       containsPair('finishedAt', now.millisecondsSinceEpoch),
@@ -575,15 +698,45 @@ void main() {
     expect(result.data['preview'], isTrue);
     expect(result.data['ownedWords'], 0);
     expect(result.data['confirmation'], '--force');
+    expect(result.data['requiresAccount'], isTrue);
     expect(result.data['confirmationTitle'], '清除云端的同步数据？');
     expect(result.data['confirmationText'], contains('本机数据也不受影响'));
     expect(result.data['confirmationText'], contains('不会关闭自动同步'));
     expect(result.data['automaticSyncEnabled'], isTrue);
     expect(result.human, contains('不会关闭自动同步'));
+    expect(result.human, contains('library-sync clear --account ID --force'));
     expect(storage.read().enabled, isTrue);
     expect(remote.addCount, 0);
     expect(remote.deleteCount, 0);
     expect(jsonEncode(result.data), isNot(contains(_FakeRemote.privateWord)));
+  });
+
+  test('clear requires an explicit account even after previewing the active account', () async {
+    const first = '2202500001';
+    const second = '2202500002';
+    final repository = await kernel.accountRepository();
+    for (final account in [first, second]) {
+      await repository.saveAccount(Account(cardNumber: account, password: 'Test123456'));
+    }
+    await kernel.setCurrentAccount(first);
+    final selectedAccounts = <String>[];
+    final cmd = LibrarySyncCommand(serviceFactory: (_, selected) async {
+      selectedAccounts.add(selected);
+      return service;
+    });
+
+    await executeCliCommand(cmd, context(['clear']));
+    await kernel.setCurrentAccount(second);
+
+    await expectLater(
+      executeCliCommand(cmd, context(['clear', '--force'])),
+      throwsA(isA<CliException>().having((e) => e.code, 'code', CliErrorCode.usage)),
+    );
+    expect(selectedAccounts, [first]);
+
+    await executeCliCommand(cmd, context(['clear', '--account', first, '--force']));
+    expect(selectedAccounts, [first, first]);
+    expect(await kernel.resolveAccount(), second);
   });
 
   test('cached disclosure and clear confirmation never open a library session', () async {
@@ -594,20 +747,39 @@ void main() {
       fail('cached confirmation must not open a library session');
     });
 
-    Future<Map<String, dynamic>> invoke(List<String> args, {int code = 0}) async {
+    Future<String> runCached(List<String> args, {int code = 0, String format = '--json'}) async {
       final out = StringBuffer();
       final exitCode = await runCli([
-        '--data-dir', temp.path, 'library-sync', ...args, '--cached', '--json',
+        '--data-dir', temp.path, 'library-sync', ...args, '--cached', format,
       ], commands: [cmd], now: now, out: out, err: StringBuffer());
       expect(exitCode, code, reason: out.toString());
-      return jsonDecode(out.toString()) as Map<String, dynamic>;
+      return out.toString();
     }
 
+    Future<Map<String, dynamic>> invoke(List<String> args, {int code = 0}) async =>
+        jsonDecode(await runCached(args, code: code)) as Map<String, dynamic>;
+
     final disclosure = (await invoke(['enable']))['data'];
+    expect(disclosure, containsPair('confirmationTitle', kLibspSyncDisclosureTitle));
+    expect(disclosure, containsPair('includesTitle', kLibspSyncIncludesTitle));
     expect(disclosure, containsPair('includes', kLibspSyncDisclosureItems));
+    expect(disclosure, containsPair('excludesTitle', kLibspSyncExcludesTitle));
     expect(disclosure, containsPair('excludes', kLibspSyncExcludedItems));
+    expect(disclosure, containsPair('storage', kLibspSyncStorageNote));
+    expect(disclosure, containsPair('confirmationLabel', kLibspSyncEnableLabel));
     expect(disclosure, containsPair('confirmation', '--confirm-disclosure'));
     expect(disclosure, containsPair('remoteUpload', false));
+    final human = await runCached(['enable'], format: '--human');
+    expect(human.split('\n').first, '同步会用到图书馆的「我的订阅」');
+    expect(human, stringContainsInOrder([
+      '会同步这些内容：',
+      ...kLibspSyncDisclosureItems.map((item) => '· $item'),
+      '不会同步：',
+      ...kLibspSyncExcludedItems.map((item) => '· $item'),
+      kLibspSyncStorageNote,
+      '知道了，开启',
+      'library-sync enable --confirm-disclosure',
+    ]));
     await invoke(['enable', '--confirm-disclosure'], code: CliErrorCode.usage.exitCode);
     await invoke(['disable'], code: CliErrorCode.usage.exitCode);
 
@@ -651,6 +823,43 @@ void main() {
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
+    expect((remote.addCount, remote.deleteCount, store.localWrites), (0, 0, 0));
+  });
+
+  testWidgets('clear confirmation stops if the GUI account changes', (tester) async {
+    const first = '2202500001';
+    const second = '2202500002';
+    final selectedAccounts = <String>[];
+    final prefs = LibspSyncPrefsStore(open: kernel.libspSyncStorage);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        currentAccountProvider.overrideWith((ref) => first),
+        libspSyncPrefsProvider.overrideWith((ref) => prefs),
+        for (final account in [first, second])
+          libspLocalChangesProvider(account).overrideWith((ref) async => LibspLocalChanges.unknown),
+        libspSyncControllerProvider.overrideWith((ref) => LibspSyncController(
+          service: (selected) async {
+            selectedAccounts.add(selected);
+            return service;
+          },
+          prefs: prefs,
+          gate: LibspSyncStorage.gate,
+          account: () => ref.read(currentAccountProvider),
+        )),
+      ],
+      child: const MaterialApp(home: Scaffold(body: LibspSyncCard())),
+    ));
+
+    await tester.tap(find.text('清除云端数据'));
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(tester.element(find.byType(LibspSyncCard)));
+    container.read(currentAccountProvider.notifier).state = second;
+    await tester.pump();
+    await tester.tap(find.text('清除'));
+    await tester.pump();
+
+    expect(selectedAccounts, isEmpty);
+    expect(find.textContaining('请重新确认'), findsWidgets);
     expect((remote.addCount, remote.deleteCount, store.localWrites), (0, 0, 0));
   });
 

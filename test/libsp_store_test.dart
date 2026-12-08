@@ -11,6 +11,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_flutter/hive_flutter.dart';
+import 'package:smarter_jxufe/core/storage/account_scoped_box.dart';
 import 'package:smarter_jxufe/features/library_sync/data/libsp_local_store.dart';
 
 void main() {
@@ -46,6 +47,42 @@ void main() {
       expect(prefs.containsKey('wxPlatform'), isFalse, reason: '设备标识绝不上云');
       expect(prefs['themePrefs']!['themeMode'], 'dark');
     });
+  });
+
+  test('本机存储使用调用方提供的共享 Hive 打开入口', () async {
+    final openedPrefs = <String>[];
+    final openedAccounts = <String>[];
+    final store = HiveLibspLocalStore(
+      account: '2000000000',
+      migrateLegacy: false,
+      openBox: (name) async {
+        openedPrefs.add(name);
+        return Hive.openBox<String>(name);
+      },
+      openAccountBox: (base, account, {required migrateLegacy}) {
+        openedAccounts.add('$base:$account:$migrateLegacy');
+        return migrateLegacy
+            ? openAccountScopedBox(base, account)
+            : Hive.openBox<String>(accountScopedBoxName(base, account));
+      },
+    );
+
+    await store.writePrefs({'homePrefs': {'layout': 'sidebar'}});
+    expect((await store.readPrefs())['homePrefs']?['layout'], 'sidebar');
+    await store.writeCourses([
+      {'id': 'course-1', 'name': '课程甲', 'dailyPercent': 30, 'credits': 1},
+    ]);
+    expect((await store.readCourses()).single['name'], '课程甲');
+    await store.writeZongceEntries({'manual-2026': 'entry'});
+    expect((await store.readZongceEntries())['manual-2026'], 'entry');
+
+    expect(openedPrefs, contains('homePrefs'));
+    expect(openedAccounts, containsAll([
+      'score_estimate:2000000000:false',
+      'score_estimate:2000000000:true',
+      'zongce:2000000000:false',
+      'zongce:2000000000:true',
+    ]));
   });
 
   group('偏好写入（白名单守卫）', () {

@@ -17,6 +17,7 @@ import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_controller.dart';
 import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_prefs.dart';
 import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_service.dart';
+import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_status_view.dart';
 import 'package:smarter_jxufe/features/library_sync/data/providers/libsp_providers.dart';
 
 export 'package:smarter_jxufe/features/library_sync/data/libsp_sync_storage.dart'
@@ -32,9 +33,15 @@ class LibspSyncCard extends ConsumerWidget {
     final controller = ref.watch(libspSyncControllerProvider);
     final account = ref.watch(currentAccountProvider);
     final state = prefsStore.state;
-    final signedIn = account.trim().isNotEmpty;
+    final accountView = LibspSyncAccountView(account);
+    final signedIn = accountView.allowsActions;
     final receipt = state.lastUploadResult;
     final localChanges = ref.watch(libspLocalChangesProvider(account.trim()));
+    final statusView = LibspSyncStatusView(
+      state,
+      localChanges.valueOrNull ?? LibspLocalChanges.unknown,
+    );
+    final receiptText = statusView.lastUploadResult;
 
     return AppCard(
       elevation: 0,
@@ -63,11 +70,7 @@ class LibspSyncCard extends ConsumerWidget {
                     }
                   },
             title: const Text('同步我的设置与分数估计'),
-            subtitle: Text(
-              signedIn
-                  ? '存到图书馆「我的订阅」，换机或重装后可恢复'
-                  : '需要先登录（同步用的是你的统一身份认证账号）',
-            ),
+            subtitle: Text(accountView.hint),
           ),
           const Divider(height: 1),
           Padding(
@@ -76,20 +79,14 @@ class LibspSyncCard extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _StatusRow(
-                  label: '上次成功上传',
-                  value: state.lastUploadedAt == null
-                      ? '没有上传记录'
-                      : _fmtTime(state.lastUploadedAt!),
+                  label: LibspSyncStatusView.lastUploadedAtLabel,
+                  value: statusView.lastUploadedAt,
                 ),
                 _StatusRow(
-                  label: '本机与上次完整上传相比',
+                  label: LibspSyncStatusView.localChangesLabel,
                   value: localChanges.isLoading
                       ? '正在比对…'
-                      : switch (localChanges.valueOrNull) {
-                          LibspLocalChanges.different => '有改动',
-                          LibspLocalChanges.unchanged => '无改动（未核对当前云端）',
-                          _ => '未知（无法核对本机数据）',
-                        },
+                      : statusView.localChangesSinceVerifiedUpload,
                 ),
                 if (controller.message != null)
                   _StatusRow(
@@ -99,10 +96,10 @@ class LibspSyncCard extends ConsumerWidget {
                     value: controller.message!,
                     emphasize: controller.status == LibspSyncStatus.failed,
                   )
-                else if (receipt != null && !controller.busy)
+                else if (receipt != null && receiptText != null && !controller.busy)
                   _StatusRow(
-                    label: '上次上传结果',
-                    value: _uploadReceiptText(receipt),
+                    label: LibspSyncStatusView.lastUploadResultLabel,
+                    value: receiptText,
                     emphasize: receipt.status == LibspUploadStatus.unconfirmed,
                   ),
               ],
@@ -141,7 +138,7 @@ class LibspSyncCard extends ConsumerWidget {
                 TextButton.icon(
                   onPressed: controller.busy || !signedIn
                       ? null
-                      : () => _clear(context, controller),
+                      : () => _clear(context, controller, account.trim()),
                   icon: const Icon(Icons.delete_outline, size: 18),
                   label: const Text('清除云端数据'),
                 ),
@@ -207,6 +204,7 @@ class LibspSyncCard extends ConsumerWidget {
   Future<void> _clear(
     BuildContext context,
     LibspSyncController controller,
+    String account,
   ) async {
     final go = await showDialog<bool>(
       context: context,
@@ -227,7 +225,7 @@ class LibspSyncCard extends ConsumerWidget {
       ),
     );
     if (go != true || !context.mounted) return;
-    await controller.clearCloud();
+    await controller.clearCloud(expectedAccount: account);
     if (!context.mounted) return;
     _snack(context, controller.message ?? '清除完成');
   }
@@ -238,12 +236,12 @@ class LibspSyncCard extends ConsumerWidget {
       builder: (context) => AlertDialog(
         scrollable: true,
         icon: const Icon(Icons.cloud_outlined),
-        title: const Text('同步会用到图书馆的「我的订阅」'),
+        title: const Text(kLibspSyncDisclosureTitle),
         content: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('会同步这些内容：', style: TextStyle(fontWeight: FontWeight.w600)),
+            const Text(kLibspSyncIncludesTitle, style: TextStyle(fontWeight: FontWeight.w600)),
             const SizedBox(height: 6),
             for (final item in kLibspSyncDisclosureItems)
               Padding(
@@ -251,7 +249,7 @@ class LibspSyncCard extends ConsumerWidget {
                 child: Text('· $item'),
               ),
             const SizedBox(height: 12),
-            const Text('不会同步：', style: TextStyle(fontWeight: FontWeight.w600)),
+            const Text(kLibspSyncExcludesTitle, style: TextStyle(fontWeight: FontWeight.w600)),
             const SizedBox(height: 6),
             for (final item in kLibspSyncExcludedItems)
               Padding(
@@ -272,7 +270,7 @@ class LibspSyncCard extends ConsumerWidget {
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('知道了，开启'),
+            child: const Text(kLibspSyncEnableLabel),
           ),
         ],
       ),
@@ -285,23 +283,6 @@ class LibspSyncCard extends ConsumerWidget {
       ..clearSnackBars()
       ..showSnackBar(SnackBar(content: Text(message)));
   }
-
-  static String _fmtTime(int epochMs) {
-    final t = DateTime.fromMillisecondsSinceEpoch(epochMs);
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
-  }
-}
-
-String _uploadReceiptText(LibspUploadReceipt receipt) {
-  final method = receipt.automatic ? '自动上传' : '手动上传';
-  final time = LibspSyncCard._fmtTime(receipt.finishedAt);
-  if (receipt.status == LibspUploadStatus.unconfirmed) {
-    return '$time $method未确认成功';
-  }
-  final copies = receipt.verifiedCopies == 1 ? '；仅校验通过一份副本' : '';
-  final trim = receipt.trim?.summary ?? '';
-  return '$time $method已确认$copies${trim.isEmpty ? '' : '（$trim）'}';
 }
 
 class _StatusRow extends StatelessWidget {

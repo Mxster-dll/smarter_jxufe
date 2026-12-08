@@ -32,6 +32,11 @@ const Duration libspMinUploadInterval = Duration(seconds: 60);
 const int libspDailyUploadLimit = 20;
 
 /// Consent copy shared verbatim by the GUI and CLI.
+const String kLibspSyncDisclosureTitle = '同步会用到图书馆的「我的订阅」';
+const String kLibspSyncIncludesTitle = '会同步这些内容：';
+const String kLibspSyncExcludesTitle = '不会同步：';
+const String kLibspSyncEnableLabel = '知道了，开启';
+
 const List<String> kLibspSyncDisclosureItems = <String>[
   '外观（深色模式）、校区、主页布局、校历三个开关、入馆教育模式',
   '电费绑定：校区 + 宿舍房间号',

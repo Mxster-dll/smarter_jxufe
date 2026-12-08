@@ -4,6 +4,7 @@ import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
 import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_service.dart';
+import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_status_view.dart';
 import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_storage.dart';
 import 'package:smarter_jxufe/features/library_sync/domain/libsp_remote.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
@@ -29,8 +30,10 @@ class LibrarySyncCommand extends CliCommand {
   String get usage =>
       'sjxufe library-sync [status|local-status|enable|disable|upload|auto-upload|restore|clear] '
       '[--force] [--confirm-disclosure] [--account ID]\n'
+      'sjxufe library-sync local-status [--account ID] [--cached] [--human]  查看本机云同步状态\n'
       'sjxufe library-sync (enable|clear) --cached  只读确认说明，不查询云端\n'
-      'sjxufe library-sync restore --force --snapshot-id ID [--account ID]';
+      'sjxufe library-sync restore --force --snapshot-id ID [--account ID]\n'
+      'sjxufe library-sync clear --account ID --force';
 
   @override
   bool get needsLogin => false;
@@ -54,6 +57,10 @@ class LibrarySyncCommand extends CliCommand {
     final args = ctx.options.rest;
     if (args.length > 1) throw CliUsageException(usage);
     final action = args.isEmpty ? 'status' : args.single;
+    if (action == 'clear' && ctx.options.boolOf('force') &&
+        (ctx.options.opt('account') ?? '').trim().isEmpty) {
+      throw CliUsageException('清除云端数据必须用 --account ID 显式指定已确认的账号。');
+    }
     final restoring = action == 'restore' && ctx.options.boolOf('force');
     final snapshotId = ctx.options.opt('snapshot-id');
     if (restoring && (snapshotId == null || !RegExp(r'^[0-9a-f]{64}$').hasMatch(snapshotId))) {
@@ -64,12 +71,59 @@ class LibrarySyncCommand extends CliCommand {
     }
     if (action == 'local-status') {
       final storage = await ctx.kernel.libspSyncStorage();
+      final currentAccount = (await ctx.kernel.currentAccountRecord())?.cardNumber.trim() ?? '';
+      final accountView = LibspSyncAccountView(currentAccount);
       final account = await ctx.kernel.resolveAccount(explicit: ctx.options.opt('account'));
       final changes = await ctx.kernel.libspLocalChanges(account: account);
+      final matchesCurrent = account == currentAccount;
+      final guiChanges = matchesCurrent
+          ? changes
+          : await ctx.kernel.libspLocalChanges(account: currentAccount);
+      final state = storage.read();
+      final guiView = LibspSyncStatusView(state, guiChanges);
+      final view = matchesCurrent ? guiView : LibspSyncStatusView(state, changes);
+      final receipt = guiView.lastUploadResult;
+      final localStatus = _localStatus(state, ctx.now).data;
+      final cooldownMs = LibspSyncStorage.gate.remainingCooldown(state, ctx.now).inMilliseconds;
+      Map<String, Object?> display(LibspSyncStatusView status) => {
+        'accountHint': accountView.hint,
+        'lastUploadedAt': status.lastUploadedAt,
+        'localChangesSinceVerifiedUpload': status.localChangesSinceVerifiedUpload,
+        'lastUploadResult': status.lastUploadResult,
+      };
+      const comparisonLabel = LibspSyncStatusView.localChangesLabel;
       return CliCommandResult({
-        ..._localStatus(storage.read(), ctx.now).data,
+        ...localStatus,
+        'comparisonAccountScope': account.isEmpty
+            ? 'no_account'
+            : (matchesCurrent ? 'current_account' : 'selected_account'),
         'localChangesSinceVerifiedUpload': changes.name,
-      });
+        'guiActions': {
+          'toggleAutomaticSync': accountView.allowsActions,
+          'upload': accountView.allowsActions,
+          'restore': accountView.allowsActions,
+          'clear': accountView.allowsActions,
+        },
+        'display': display(view),
+        'guiCurrentAccount': {
+          'hasAccount': accountView.allowsActions,
+          'localChangesSinceVerifiedUpload': guiChanges.name,
+          'display': display(guiView),
+        },
+      }, meta: const {'account': null}, human: [
+        '自动同步：${state.enabled ? '开启' : '关闭'}',
+        accountView.hint,
+        '今日剩余自动上传次数：${localStatus['remainingAutomaticUploadsToday']} / $libspDailyUploadLimit',
+        if (cooldownMs > 0) '自动上传剩余冷却：$cooldownMs 毫秒',
+        '${LibspSyncStatusView.lastUploadedAtLabel}：${view.lastUploadedAt}',
+        if (matchesCurrent)
+          '$comparisonLabel：${guiView.localChangesSinceVerifiedUpload}'
+        else ...[
+          'GUI 当前账号 · $comparisonLabel：${guiView.localChangesSinceVerifiedUpload}',
+          '命令指定账号 · $comparisonLabel：${view.localChangesSinceVerifiedUpload}',
+        ],
+        if (receipt != null) '${LibspSyncStatusView.lastUploadResultLabel}：$receipt',
+      ].join('\n'));
     }
     if (action == 'enable' || action == 'disable') return _setEnabled(ctx, action);
     if (!const {'status', 'upload', 'auto-upload', 'restore', 'clear'}.contains(action)) {
@@ -96,16 +150,33 @@ class LibrarySyncCommand extends CliCommand {
     final storage = await ctx.kernel.libspSyncStorage();
     final enable = action == 'enable';
     if (enable && !ctx.options.boolOf('confirm-disclosure')) {
+      const confirmation = '--confirm-disclosure';
       return CliCommandResult({
         'preview': true,
         'action': 'enable',
         'enabled': storage.read().enabled,
+        'confirmationTitle': kLibspSyncDisclosureTitle,
+        'includesTitle': kLibspSyncIncludesTitle,
         'includes': kLibspSyncDisclosureItems,
+        'excludesTitle': kLibspSyncExcludesTitle,
         'excludes': kLibspSyncExcludedItems,
         'storage': kLibspSyncStorageNote,
-        'confirmation': '--confirm-disclosure',
+        'confirmationLabel': kLibspSyncEnableLabel,
+        'confirmation': confirmation,
         'remoteUpload': false,
-      });
+      }, human: [
+        kLibspSyncDisclosureTitle,
+        '',
+        kLibspSyncIncludesTitle,
+        for (final item in kLibspSyncDisclosureItems) '· $item',
+        '',
+        kLibspSyncExcludesTitle,
+        for (final item in kLibspSyncExcludedItems) '· $item',
+        '',
+        kLibspSyncStorageNote,
+        '',
+        '$kLibspSyncEnableLabel：sjxufe library-sync enable $confirmation',
+      ].join('\n'));
     }
     if (enable) await _currentAutoSyncAccount(ctx);
     ctx.ensureActive();
@@ -298,10 +369,12 @@ class LibrarySyncCommand extends CliCommand {
       'ownedWords': ownedWords,
       'unrelatedWordsUntouched': unrelatedWords,
       'confirmation': '--force',
+      'requiresAccount': true,
       'confirmationTitle': kLibspSyncClearTitle,
       'confirmationText': kLibspSyncClearExplanation,
       'automaticSyncEnabled': automaticSyncEnabled,
-    }, human: '$kLibspSyncClearTitle\n$kLibspSyncClearExplanation');
+    }, human: '$kLibspSyncClearTitle\n$kLibspSyncClearExplanation\n'
+        '确认后执行：sjxufe library-sync clear --account ID --force');
   }
 
   Future<LibspSyncService> _service(AppKernel kernel, String account) =>

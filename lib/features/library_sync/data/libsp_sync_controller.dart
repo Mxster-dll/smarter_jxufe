@@ -206,12 +206,18 @@ class LibspSyncController extends ChangeNotifier {
   }
 
   /// 清除云端数据（按结构全删 + 对账）。
-  Future<LibspClearResult?> clearCloud() async {
+  Future<LibspClearResult?> clearCloud({required String expectedAccount}) async {
     if (busy) return null;
+    final account = _account().trim();
+    if (account.isEmpty || account != expectedAccount) {
+      _status = LibspSyncStatus.failed;
+      _message = '账号已变更，未清除云端数据，请重新确认。';
+      notifyListeners();
+      return null;
+    }
     _status = LibspSyncStatus.running;
     notifyListeners();
     try {
-      final account = _account();
       final service = await _service(account);
       final result = await (await _prefs.storage).clearCloud(service, account: account);
       if (result.clean) _dirty = false;

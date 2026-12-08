@@ -19,25 +19,51 @@ import 'package:smarter_jxufe/features/score_estimate/data/ge_store.dart';
 import 'package:smarter_jxufe/features/score_estimate/domain/ge_models.dart';
 import 'package:smarter_jxufe/features/zongce/data/zc_store.dart';
 
+typedef LibspOpenBox = Future<Box<String>> Function(String name);
+typedef LibspOpenAccountBox = Future<Box<String>> Function(
+  String base,
+  String account, {
+  required bool migrateLegacy,
+});
+
 /// Hive 实现。
 class HiveLibspLocalStore implements LibspLocalStore {
-  const HiveLibspLocalStore({required this.account, this.migrateLegacy = true});
+  const HiveLibspLocalStore({
+    required this.account,
+    this.migrateLegacy = true,
+    LibspOpenBox? openBox,
+    LibspOpenAccountBox? openAccountBox,
+  }) : _openBox = openBox,
+       _openAccountBox = openAccountBox;
 
   /// 当前登录账号（学号）；空 = 未登录（此时账号级 box 用 `__none`，不会误读他人数据）。
   final String account;
 
   /// Cached comparison must not claim unscoped data for the selected account.
   final bool migrateLegacy;
+  final LibspOpenBox? _openBox;
+  final LibspOpenAccountBox? _openAccountBox;
 
-  Future<Box<String>> _readAccountBox(String base) => migrateLegacy
-      ? openAccountScopedBox(base, account)
-      : Hive.openBox<String>(accountScopedBoxName(base, account));
+  Future<Box<String>> _openPrefsBox(String name) =>
+      _openBox?.call(name) ?? Hive.openBox<String>(name);
+
+  Future<Box<String>> _accountBox(String base, {bool? migrateLegacy}) =>
+      _openAccountBox?.call(
+        base,
+        account,
+        migrateLegacy: migrateLegacy ?? this.migrateLegacy,
+      ) ??
+      _openDefaultAccountBox(
+        base,
+        account,
+        migrateLegacy: migrateLegacy ?? this.migrateLegacy,
+      );
 
   @override
   Future<Map<String, Map<String, String>>> readPrefs() async {
     final out = <String, Map<String, String>>{};
     for (final name in kLibspSyncedPrefBoxes) {
-      final box = await Hive.openBox<String>(name);
+      final box = await _openPrefsBox(name);
       final entries = <String, String>{};
       for (final key in box.keys) {
         final value = box.get(key.toString());
@@ -57,7 +83,7 @@ class HiveLibspLocalStore implements LibspLocalStore {
       }
       // 只覆盖载荷里出现的 key（不整箱清空），避免把本机新增的偏好抹掉。
       try {
-        final box = await Hive.openBox<String>(entry.key);
+        final box = await _openPrefsBox(entry.key);
         for (final kv in entry.value.entries) {
           await box.put(kv.key, kv.value);
         }
@@ -69,7 +95,7 @@ class HiveLibspLocalStore implements LibspLocalStore {
 
   @override
   Future<List<Map<String, dynamic>>> readCourses() async {
-    final box = await _readAccountBox(geBoxName);
+    final box = await _accountBox(geBoxName);
     final courses = await GeStore(box).loadCourses(strict: true);
     return [for (final c in courses) c.toJson()];
   }
@@ -77,7 +103,7 @@ class HiveLibspLocalStore implements LibspLocalStore {
   @override
   Future<void> writeCourses(List<Map<String, dynamic>> courses) async {
     try {
-      final box = await openAccountScopedBox(geBoxName, account);
+      final box = await _accountBox(geBoxName, migrateLegacy: true);
       // 走真实模型解析一次：载荷里的脏字段在这一步被 clamp / 兜底，
       // 不会写进一个 Hive 读不回来的形态。
       await GeStore(box).saveCourses([
@@ -90,7 +116,7 @@ class HiveLibspLocalStore implements LibspLocalStore {
 
   @override
   Future<Map<String, String>> readZongceEntries() async {
-    final box = await _readAccountBox(zcBoxName);
+    final box = await _accountBox(zcBoxName);
     final out = <String, String>{};
     for (final key in box.keys) {
       final value = box.get(key.toString());
@@ -102,7 +128,7 @@ class HiveLibspLocalStore implements LibspLocalStore {
   @override
   Future<void> writeZongceEntries(Map<String, String> entries) async {
     try {
-      final box = await openAccountScopedBox(zcBoxName, account);
+      final box = await _accountBox(zcBoxName, migrateLegacy: true);
       for (final entry in entries.entries) {
         await box.put(entry.key, entry.value);
       }
@@ -111,3 +137,11 @@ class HiveLibspLocalStore implements LibspLocalStore {
     }
   }
 }
+
+Future<Box<String>> _openDefaultAccountBox(
+  String base,
+  String account, {
+  required bool migrateLegacy,
+}) => migrateLegacy
+    ? openAccountScopedBox(base, account)
+    : Hive.openBox<String>(accountScopedBoxName(base, account));

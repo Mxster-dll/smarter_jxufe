@@ -348,3 +348,5 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
     '可通过同数据目录下运行中的 Windows GUI 查询窗口状态，最小化、最大化、还原、隐藏到托盘或重新显示；settings window close 遵循当前 GUI 的关闭偏好，quit --force 与托盘退出相同。settings window history 查询当前会话的应用路由历史，支持后退、前进及跳转到可恢复节点，不输出 WebView 地址。动作回执只确认宿主接收，不确认动作完成；托盘菜单呈现与页面过渡仍属于 GUI 交互；窗口与托盘偏好见 settings，业务通知不属于此项',
   ),
 ]);
+    'local-status 离线返回与 GUI 同源的账号门槛、成功上传时间、本机比对与最后一次上传的回执文案；指定其他账号时分别标明所选账号和 GUI 当前账号的比对，不回显学号，也不核对当前云端。'
+    '正式清理须用 --account ID --force 显式指定已确认的账号；GUI 在确认期间切换账号则中止。'
