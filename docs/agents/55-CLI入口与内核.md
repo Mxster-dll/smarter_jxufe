@@ -429,6 +429,7 @@ stdout **只放结果**；诊断一律进 stderr（`--verbose` 才出）。
   两类测试通知均获 Windows 接受，未确认实际显示；两类正式检查均返回 `noAccount`，未尝试投递或写账。
   `settings window history` 查询运行中 Windows 窗口的应用路由历史：`entries` 返回标题、节点 ID、父节点 ID、是否可恢复及是否在当前祖先链上；`currentId`、`appForwardId` 分别标记当前节点和应用前进分支，`backTarget` / `forwardTarget` 为 `app`、`webview` 或 null。应用和 WebView 各保留原有历史，不返回 WebView 地址或标题。
   `settings window history back|forward` 与标题栏共用 WebView 优先、应用历史兜底的导航；`settings window history go ID` 选中应用历史节点，ID 仅在该次运行的历史中有效，不可用的目标返回 `navigation_unavailable`。导航回执只确认已请求（`executionConfirmed: false`），不证明页面已切换；未确认时返回 `outcome_unknown`，不自动重试。不落盘，不接受 `--cached`。
+  2026-12-08 从 `115cbb4a` 独立构建正常 Windows 调试入口，使用空账号数据：经应用注册入口打开设置和材料库后，独立 CLI 后退、前进、指定节点跳转均切换到预期页面。探针在 Flutter 当前路由确认目标组件已挂载、转场已完成，并核对历史节点 ID；不是从回执推断页面切换。此次仅验应用路由，未验真实会话的 WebView 导航。
   Windows 上经内核装配打开已有锁的 Hive box 时，先检查占用（不改锁文件）；
   `status --json` 等命令为此返回 `unavailable`（退出码 6），不在错误信封里暴露本机路径。
   这是打开前的检查，不提供跨进程并发保证；仍直接打开 Hive 的旧数据路径不在此检查范围内。
