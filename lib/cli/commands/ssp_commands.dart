@@ -15,6 +15,7 @@ import 'package:smarter_jxufe/features/comprehensive_service/data/competition_re
     show competitionCertificateUri;
 import 'package:smarter_jxufe/features/comprehensive_service/data/datasource/ssp_auth_remote_datasource.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/models/competition.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/data/models/jh_read_record.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/ssp_exception.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/domain/competition_delete_confirmation.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/domain/volunteer_hours_stats.dart';
@@ -767,6 +768,8 @@ class CompetitionCommand extends _SspCommand {
   }
 }
 
+typedef _JhReadSection = ({Map<String, Object?> json, String human});
+
 class JhReadCommand extends _SspCommand {
   @override
   String get name => 'jh-read';
@@ -777,7 +780,7 @@ class JhReadCommand extends _SspCommand {
   @override
   String get usage =>
       'sjxufe jh-read [--account ID] [--show-sensitive --force]\n'
-      '  sjxufe jh-read screen [--account ID] [--show-sensitive --force] [--cached]';
+      '  sjxufe jh-read screen [--account ID] [--show-sensitive --force] [--cached] [--human]';
 
   static bool _isScreen(CliOptions options) =>
       options.rest.length == 1 && options.rest.single == 'screen';
@@ -804,45 +807,77 @@ class JhReadCommand extends _SspCommand {
     }
     if (!_isScreen(ctx.options)) return super.run(ctx);
 
-    final rules = {'status': 'ok', 'data': readCreditRulesJson()};
     if (ctx.offline) {
       final offline = _screenError(CliErrorCode.cacheMiss, '离线模式仅提供学分说明。',
           status: 'unavailable');
-      return CliCommandResult({
-        'rules': rules, 'progress': offline, 'ssp': offline,
-      }, meta: {'source': 'built-in'});
+      return _screenResult(offline, offline, source: 'built-in');
     }
 
     final id = await ctx.kernel.resolveAccount(explicit: ctx.options.opt('account'));
     if (id.isEmpty || await ctx.kernel.savedAccount(id) == null) {
       final missing = _screenError(CliErrorCode.notLoggedIn, '没有可用的本机账号。',
           status: 'unavailable');
-      return CliCommandResult({
-        'rules': rules, 'progress': missing, 'ssp': missing,
-      }, meta: {'source': 'built-in'});
+      return _screenResult(missing, missing, source: 'built-in');
     }
 
     final [progress, ssp] = await Future.wait([
-      _screenSection(() async => (
-        status: 'ok',
-        data: readCreditProgressJson(await ctx.kernel.readCreditProgress(account: id)),
-      )),
+      _screenSection(() async {
+        final bundle = await ctx.kernel.readCreditProgress(account: id);
+        return (
+          json: {'status': 'ok', 'data': readCreditProgressJson(bundle)},
+          human: readCreditProgressText(bundle),
+        );
+      }),
       _screenSection(() async {
         final records = await _records(ctx, id);
-        return (status: records.isEmpty ? 'empty' : 'ok', data: {'records': records});
+        final empty = records.isEmpty ? jhReadRecordsEmptyState : null;
+        return (
+          json: {
+            'status': empty == null ? 'ok' : 'empty',
+            'data': {
+              'records': records,
+              if (empty != null)
+                'emptyState': {'title': empty.title, 'message': empty.message},
+            },
+          },
+          human: empty == null ? _recordsText(records) : '${empty.title}\n${empty.message}',
+        );
       }),
     ]);
-    return CliCommandResult({
-      'rules': rules, 'progress': progress, 'ssp': ssp,
-    }, meta: {'source': 'mixed'});
+    return _screenResult(progress, ssp, source: 'mixed');
   }
 
-  Future<Map<String, Object?>> _screenSection(
-    Future<({String status, Map<String, Object?> data})> Function() read,
+  CliCommandResult _screenResult(
+    _JhReadSection progress, _JhReadSection ssp, {required String source}
+  ) => CliCommandResult({
+    'rules': {'status': 'ok', 'data': readCreditRulesJson()},
+    'progress': progress.json,
+    'ssp': ssp.json,
+  }, meta: {'source': source}, human: [
+    '蛟湖阅读', '', readCreditRulesText(), '',
+    '四部分进度', progress.human, '',
+    '学工平台加分记录', ssp.human,
+  ].join('\n'));
+
+  String _recordsText(List<Map<String, Object?>> records) {
+    const identityLabels = {
+      'studentId': '学号', 'name': '姓名', 'college': '学院', 'className': '班级',
+    };
+    return records.map((record) => [
+      '${record['bonusLabel']}${record['credit'] == '' ? '' : ' · ${record['credit']} 学分'}',
+      for (final entry in identityLabels.entries)
+        if (record[entry.key] case final String value when value.isNotEmpty)
+          '${entry.value}：$value',
+      '入馆学习：${record['entryLearningLabel']}；借阅合格：${record['borrowQualifiedLabel']}',
+      if (record['hasDetail'] == true) '学工平台已生成该记录详单',
+    ].join('\n')).join('\n\n');
+  }
+
+  Future<_JhReadSection> _screenSection(
+    Future<_JhReadSection> Function() read,
   ) async {
     try {
-      final section = await read();
-      return {'status': section.status, 'data': section.data};
+      return await read();
     } on KernelDataUnavailableError {
       return _screenError(CliErrorCode.unavailable, '本机账号资料不足，无法读取该区块。',
           status: 'unavailable');
@@ -863,12 +898,12 @@ class JhReadCommand extends _SspCommand {
     }
   }
 
-  Map<String, Object?> _screenError(
+  _JhReadSection _screenError(
     CliErrorCode code, String message, {String status = 'error'}
-  ) => {
-    'status': status,
-    'error': {'code': code.wire, 'message': message},
-  };
+  ) => (
+    json: {'status': status, 'error': {'code': code.wire, 'message': message}},
+    human: message,
+  );
 
   @override
   Future<Map<String, Object?>> load(CliRunContext ctx, Account account) async {

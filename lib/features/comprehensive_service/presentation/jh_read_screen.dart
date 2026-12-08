@@ -13,6 +13,7 @@ import 'package:smarter_jxufe/features/cxstar/data/providers/cxstar_providers.da
 import 'package:smarter_jxufe/features/cxstar/presentation/cxstar_screen.dart';
 import 'package:smarter_jxufe/features/library_edu/presentation/tsgxs_home_screen.dart';
 import 'package:smarter_jxufe/features/read_credit/data/providers/read_credit_providers.dart';
+import 'package:smarter_jxufe/features/read_credit/domain/read_credit_models.dart';
 import 'package:smarter_jxufe/features/read_credit/presentation/read_credit_progress_section.dart';
 import 'package:smarter_jxufe/features/read_credit/presentation/read_credit_rules_card.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
@@ -105,7 +106,7 @@ class _JhReadScreenState extends ConsumerState<JhReadScreen> {
               ),
             ),
             const SizedBox(height: 22),
-            _sectionTitle(context, '学分说明'),
+            _sectionTitle(context, readCreditRulesTitle),
             const SizedBox(height: 10),
             const ReadCreditRulesCard(),
             const SizedBox(height: 22),
@@ -143,18 +144,15 @@ class _JhReadScreenState extends ConsumerState<JhReadScreen> {
                 color: fp(context).cardAccent,
               ),
               const SizedBox(width: 8),
-              const Text(
-                '学工平台暂无加分记录',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              Text(
+                jhReadRecordsEmptyState.title,
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
               ),
             ],
           ),
           const SizedBox(height: 8),
           Text(
-            '当前账号在学工平台蛟湖阅读详单中暂无记录。记录为空通常意味着：'
-            '① 学分四部分尚未全部完成；② 学院（团总支）尚未完成录入认定；'
-            '③ 认定周期未到（学分更新时间为 5 月与 11 月）。'
-            '可先看上方「阅读学分」平台的达标进度。',
+            jhReadRecordsEmptyState.message,
             style: TextStyle(
               fontSize: 12,
               height: 1.6,

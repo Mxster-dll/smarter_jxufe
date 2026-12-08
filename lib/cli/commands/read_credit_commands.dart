@@ -119,7 +119,7 @@ Map<String, Object?> readCreditRulesJson() => {
   'updateHint': readCreditUpdateHint,
 };
 
-String _readCreditRulesText() => [
+String readCreditRulesText() => [
   readCreditRulesTitle,
   readCreditRulesSubtitle,
   for (final (index, rule) in readCreditRules.indexed) ...[
@@ -230,7 +230,7 @@ class ReadCreditCommand extends CliCommand {
       return CliCommandResult(
         readCreditRulesJson(),
         meta: {'source': 'built-in'},
-        human: _readCreditRulesText(),
+        human: readCreditRulesText(),
       );
     }
     final detail = rest.isNotEmpty && rest.first == 'detail';
