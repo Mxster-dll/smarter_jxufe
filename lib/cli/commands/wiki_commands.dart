@@ -99,17 +99,25 @@ class WikiCommand extends CliCommand {
             'asset': image.imageAsset, 'caption': image.caption, 'path': path,
           }, meta: meta, human: path);
         }
+        final emptyState = page.articleEmptyState(hasBlocks: article.blocks.isNotEmpty);
         var nextImageIndex = 0;
         return CliCommandResult({
           ..._tree(page),
           'markdown': article.markdown,
+          'emptyState': emptyState == null
+              ? null
+              : {'reason': emptyState.reason, 'message': emptyState.message},
           'blocks': [
             for (final block in article.blocks)
               _block(block, block.kind == WikiBlockKind.image ? ++nextImageIndex : null),
           ],
           'path': [for (final part in catalog.pathTo(value)) _page(part)],
           'source': _source(catalog.source),
-        }, meta: meta, human: article.markdown);
+        }, meta: meta, human: emptyState == null ? article.markdown : [
+          page.title,
+          emptyState.message,
+          if (page.hasChildren) '查看子页：sjxufe wiki list ${page.id}',
+        ].join('\n'));
       default:
         final titles = searchTitles(catalog, value, limit: limit ?? 60);
         final bodies = ctx.options.boolOf('titles-only')

@@ -513,7 +513,7 @@ class _CampusWikiScreenState extends ConsumerState<CampusWikiScreen> {
               catalog,
               page,
               path,
-              blocks.isEmpty,
+              page.articleEmptyState(hasBlocks: blocks.isNotEmpty),
             ),
           ),
           for (final b in blocks) Center(child: _articleBlock(b)),
@@ -531,7 +531,7 @@ class _CampusWikiScreenState extends ConsumerState<CampusWikiScreen> {
     CampusWikiCatalog catalog,
     CampusWikiPage page,
     List<CampusWikiPage> path,
-    bool noBody,
+    WikiArticleEmptyState? emptyState,
   ) {
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: _articleMaxWidth),
@@ -560,9 +560,9 @@ class _CampusWikiScreenState extends ConsumerState<CampusWikiScreen> {
             ],
           ),
           const SizedBox(height: 14),
-          if (noBody)
+          if (emptyState != null)
             Text(
-              '这一页在原始文档里只有子页目录，没有独立正文 —— 请从上方目录进入它的子页。',
+              '${emptyState.message}${page.hasChildren ? '可从目录进入子页。' : ''}',
               style: TextStyle(
                 fontSize: _font - 1.5,
                 height: 1.7,

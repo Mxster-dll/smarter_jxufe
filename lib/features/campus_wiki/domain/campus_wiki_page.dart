@@ -5,6 +5,19 @@
 /// 目录本身就是资产 `meta/catalog.json`。
 library;
 
+/// Only reported after the article was read successfully (or no asset exists
+/// by design). A failed asset read is not an empty article.
+enum WikiArticleEmptyState {
+  directoryOnly('directory_only', '这一页在原始文档里只有子页目录，没有独立正文。'),
+  noArticle('no_article', '这一页没有独立正文，也没有子页。'),
+  emptyArticle('empty_article', '这一页的正文为空。');
+
+  const WikiArticleEmptyState(this.reason, this.message);
+
+  final String reason;
+  final String message;
+}
+
 /// 一个「页」（文档里的一节 / 一子页）。目录树与正文都以它为单位。
 class CampusWikiPage {
   /// 文档内的稳定 id（用于定位与测试断言）。
@@ -33,6 +46,14 @@ class CampusWikiPage {
   bool get hasContent => contentAsset.isNotEmpty;
 
   bool get hasChildren => children.isNotEmpty;
+
+  WikiArticleEmptyState? articleEmptyState({required bool hasBlocks}) {
+    if (hasBlocks) return null;
+    if (hasContent) return WikiArticleEmptyState.emptyArticle;
+    return hasChildren
+        ? WikiArticleEmptyState.directoryOnly
+        : WikiArticleEmptyState.noArticle;
+  }
 
   factory CampusWikiPage.fromJson(Map<String, dynamic> json) {
     final rawChildren = json['children'];

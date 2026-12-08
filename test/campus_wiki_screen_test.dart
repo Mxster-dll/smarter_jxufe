@@ -219,13 +219,12 @@ void main() {
     expect(find.textContaining(catalog.source.capturedAt), findsWidgets);
   });
 
-  testWidgets('没有正文的页给出「只有子页目录」的说明，而不是空白', (tester) async {
+  testWidgets('没有正文的叶子页不提示存在子页', (tester) async {
     tester.view.physicalSize = const Size(1500, 1200);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    // 目录里「无正文」有两种：纯目录页（有子页）与空叶子。这里抽一个**空叶子**
-    // （如「常用电话」，原文档里只有一张表，没写成正文），它的文案与纯目录页共用。
+    // 空叶子不能套用「只有子页目录」的提示。
     final empty = catalog.allPages
         .where((p) => !p.hasContent && p.children.isEmpty)
         .toList();
@@ -241,7 +240,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 60));
 
-    expect(find.textContaining('只有子页目录'), findsOneWidget);
+    expect(find.text('这一页没有独立正文，也没有子页。'), findsOneWidget);
+    expect(find.textContaining('只有子页目录'), findsNothing);
   });
 
   testWidgets('空态文案说清「没找到」，并给下一步提示', (tester) async {
