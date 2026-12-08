@@ -11,6 +11,10 @@ const cdpVisibleDocumentsJs = r'''
     }
     return true;
   };
+  // A fieldset may disable native descendants without setting their .disabled
+  // property. ARIA exposes disabled semantics but need not block browser events.
+  const declaredDisabled = e => e.matches(':disabled') ||
+    e.closest('[aria-disabled="true" i]') !== null;
   // Keep editable and hidden descendants out of generic text channels.
   const protectedText = concealed + ',[contenteditable],textarea,select,script,style,noscript';
   const renderedText = (root, limit) => {

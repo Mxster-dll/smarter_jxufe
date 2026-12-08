@@ -108,9 +108,9 @@ void main() {
     final result = projectEhallPortalEntries({
       'matches': [[0, 'portal_link'], [0, 'portal_link'], [1, 'control'], [2, 'other_link']],
       'navigation': [
-        ['课程服务', 'portal_link'],
-        ['网上办事大厅', 'portal_link'],
-        ['个人空间', 'other_link'],
+        ['课程服务', 'portal_link', false],
+        ['网上办事大厅', 'portal_link', true],
+        ['个人空间', 'other_link', false],
       ],
       'navigationTruncated': true,
       'truncated': true,
@@ -118,7 +118,7 @@ void main() {
       'frames': [
         {
           'matches': [[1, 'portal_link']],
-          'navigation': [['个人中心', 'portal_link']],
+          'navigation': [['个人中心', 'portal_link', true]],
           'navigationTruncated': false,
           'truncated': false,
           'url': 'https://example.invalid/?ticket=synthetic-private-frame',
@@ -136,9 +136,9 @@ void main() {
           'matchesByKind': {'portal_link': 0, 'other_link': 1, 'control': 0}},
       ],
       'navigation': [
-        {'label': '课程服务', 'kind': 'portal_link'},
-        {'label': '网上办事大厅', 'kind': 'portal_link'},
-        {'label': '个人空间', 'kind': 'other_link'},
+        {'label': '课程服务', 'kind': 'portal_link', 'disabled': false},
+        {'label': '网上办事大厅', 'kind': 'portal_link', 'disabled': true},
+        {'label': '个人空间', 'kind': 'other_link', 'disabled': false},
       ],
       'navigationTruncated': true,
       'truncated': true,
@@ -152,7 +152,7 @@ void main() {
             {'label': '网络教学', 'observed': false,
               'matchesByKind': {'portal_link': 0, 'other_link': 0, 'control': 0}},
           ],
-          'navigation': [{'label': '个人中心', 'kind': 'portal_link'}],
+          'navigation': [{'label': '个人中心', 'kind': 'portal_link', 'disabled': true}],
           'navigationTruncated': false,
           'truncated': false,
         },
@@ -190,7 +190,7 @@ void main() {
       ...emptyPage,
       'frames': [{
         ...emptyDocument,
-        'navigation': List.generate(51, (_) => ['课程服务', 'portal_link']),
+        'navigation': List.generate(51, (_) => ['课程服务', 'portal_link', false]),
       }],
     }), throwsStateError);
     expect(() => projectEhallPortalEntries({
@@ -199,16 +199,20 @@ void main() {
     }), throwsStateError);
     expect(() => projectEhallPortalEntries({
       ...emptyPage,
-      'navigation': [['课程服务', 'javascript_link']],
+      'navigation': [['课程服务', 'javascript_link', false]],
     }), throwsStateError);
     expect(() => projectEhallPortalEntries({
       ...emptyPage,
-      'navigation': [[List.filled(201, '超长').join(), 'portal_link']],
+      'navigation': [[List.filled(201, '超长').join(), 'portal_link', false]],
     }), throwsStateError);
     expect(() => projectEhallPortalEntries({
       ...emptyPage,
-      'navigation': List.generate(201, (_) => ['课程服务', 'portal_link']),
+      'navigation': List.generate(201, (_) => ['课程服务', 'portal_link', false]),
       'navigationTruncated': true,
+    }), throwsStateError);
+    expect(() => projectEhallPortalEntries({
+      ...emptyPage,
+      'navigation': [['课程服务', 'portal_link', 'false']],
     }), throwsStateError);
   });
 
@@ -381,7 +385,7 @@ void main() {
           return {'result': {'value': {
             'matches': [[1, 'control']],
             'truncated': false,
-            'navigation': [['个人中心', 'control']],
+            'navigation': [['个人中心', 'control', true]],
             'navigationTruncated': false,
             'frames': [],
             'framesTruncated': false,
@@ -404,7 +408,7 @@ void main() {
             return {'result': {'value': {
               'matches': [[1, 'control']],
               'truncated': false,
-              'navigation': [['个人中心', 'control']],
+              'navigation': [['个人中心', 'control', false]],
               'navigationTruncated': false,
               'frames': [],
               'framesTruncated': false,

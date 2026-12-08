@@ -20,6 +20,8 @@ void main() {
         final body = switch (request.uri.path) {
           '/' => '''
 <button>Top menu</button>
+<button disabled>Inactive menu</button>
+<fieldset disabled><button>Inherited native</button></fieldset>
 <iframe src="/business"></iframe>
 <iframe src="/hidden" hidden></iframe>
 <iframe src="/hidden" style="opacity:0"></iframe>
@@ -38,8 +40,9 @@ void main() {
           '/business' => '''
 <a href="/service?ticket=synthetic-probe-marker">网上办事大厅</a>
 <button><span>Business menu</span><span contenteditable>Private draft</span></button>
+<div aria-disabled="true"><a href="/service">Unavailable link</a></div>
 <iframe src="/nested"></iframe>''',
-          '/nested' => '<button>个人中心</button>',
+          '/nested' => '<div role="menuitem" aria-disabled="true">个人中心</div>',
           '/hidden' => '<button>Hidden menu</button>',
           '/login' => '<button>Auth menu</button>',
           '/password' => '<input type="password"><button>Password form</button>',
@@ -69,14 +72,19 @@ void main() {
       expect(result, isNotNull, reason: 'the browser must execute the exact probe');
       final json = Uri.decodeComponent(result!.group(1)!);
       final data = projectEhallPortalEntries(jsonDecode(json));
-      expect(data['navigation'], [{'label': 'Top menu', 'kind': 'control'}]);
+      expect(data['navigation'], [
+        {'label': 'Top menu', 'kind': 'control', 'disabled': false},
+        {'label': 'Inactive menu', 'kind': 'control', 'disabled': true},
+        {'label': 'Inherited native', 'kind': 'control', 'disabled': true},
+      ]);
       final frames = data['frames'] as List<Map<String, Object?>>;
       expect(frames.map((frame) => frame['navigation']), [
         [
-          {'label': '网上办事大厅', 'kind': 'portal_link'},
-          {'label': 'Business menu', 'kind': 'control'},
+          {'label': '网上办事大厅', 'kind': 'portal_link', 'disabled': false},
+          {'label': 'Business menu', 'kind': 'control', 'disabled': false},
+          {'label': 'Unavailable link', 'kind': 'portal_link', 'disabled': true},
         ],
-        [{'label': '个人中心', 'kind': 'control'}],
+        [{'label': '个人中心', 'kind': 'control', 'disabled': true}],
       ]);
       expect(data['framesTruncated'], isFalse);
       expect(json, isNot(contains('synthetic-probe-marker')));

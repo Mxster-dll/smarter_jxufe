@@ -63,7 +63,7 @@ const _snapshotProbe = r'''
   const controls = collect('button,input,select,textarea,[role="button"],[role="link"],[role="menuitem"],[role="checkbox"],[role="radio"],[role="switch"],[contenteditable=""],[contenteditable="true" i],[contenteditable="plaintext-only" i]', e => ({
     role: (e.getAttribute('role') || e.tagName.toLowerCase()).slice(0, 500),
     label: label(e) || (e.getAttribute('placeholder') || '').slice(0, 500),
-    disabled: Boolean(e.disabled || e.getAttribute('aria-disabled') === 'true'),
+    disabled: declaredDisabled(e),
     checked: (() => {
       const ariaChecked = e.getAttribute('aria-checked');
       if (ariaChecked === 'true' || ariaChecked === 'false') return ariaChecked === 'true';

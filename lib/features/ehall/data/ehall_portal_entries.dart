@@ -62,7 +62,7 @@ final ehallPortalEntriesProbe = '''
       }
       if (index !== -1) matches.push([index, kind]);
       if (navigation.length < navigationLimit) {
-        navigation.push([label, kind]);
+        navigation.push([label, kind, declaredDisabled(element)]);
       } else {
         navigationTruncated = true;
       }
@@ -121,13 +121,13 @@ Map<String, Object?> _projectDocument(
   if (navigation.length > navigationLimit) {
     throw StateError('门户导航列表超出读取上限。');
   }
-  final projectedNavigation = <Map<String, String>>[];
+  final projectedNavigation = <Map<String, Object?>>[];
   for (final row in navigation) {
-    if (row case [final String label, final String kind]
+    if (row case [final String label, final String kind, final bool disabled]
         when label.isNotEmpty &&
             label.length <= _labelLimit &&
             _kinds.contains(kind)) {
-      projectedNavigation.add({'label': label, 'kind': kind});
+      projectedNavigation.add({'label': label, 'kind': kind, 'disabled': disabled});
     } else {
       throw StateError('浏览器返回了无效的门户导航项。');
     }

@@ -50,6 +50,8 @@ GET http://ehall.jxufe.edu.cn/amp-auth-adapter/login?service=http%3A%2F%2Fehall.
 
 CLI `ehall-browser` 的只读操作 `{"op":"portal-entries"}` 保留主页面的 `entries`、`navigation` 和截断标记，并在 `frames` 中单列嵌入页观察结果。它与 `snapshot` 共用嵌入页资格检查：只读布局中可见且浏览器允许访问的同源 HTTP(S) 文档，跳过可识别的登录页、密码表单和不透明沙箱。最多扫描 100 个嵌入位置、返回 10 个嵌入页；超限时 `framesTruncated` 为真。每个嵌入页独立扫描至多 200 个控件、返回 50 个导航标签；正文标签不采集编辑区文本，也不返回链接目标、文档地址或帧 ID。输出可能包含页面上本来就可见的个人文字；观察到某入口不证明它有独立业务命令或可完成办理。`test/ehall_portal_probe_browser_test.dart` 可通过 `SJXUFE_TEST_BROWSER` 指定 Chromium 可执行文件，用本地合成网页核对探针，不登录学校系统。
 
+主页面和嵌入页的 `navigation[]` 另含布尔字段 `disabled`，与两套浏览器的 `snapshot.controls[]` 共用判定：原生禁用（含禁用 fieldset 的后代）或本身／祖先声明 `aria-disabled="true"`。这是页面声明的状态，`false` 不表示可办理，也不保证端到端点击会成功；历史的入口观察与分类计数仍包含可见的禁用项。不改变点击行为、访问范围或会话。
+
 ### 40.3 ⚠ Windows 侧的三条硬前置（踩过才知道）
 
 1. **`nuget` 必须在 PATH 里**：`flutter_inappwebview_windows` 的 `windows/CMakeLists.txt` 要 `nuget install` 三个包（`Microsoft.Windows.ImplementationLibrary` / `Microsoft.Web.WebView2` / `nlohmann.json`），`find_program(NUGET nuget)` 找不到就只能报 NOTICE 然后构建失败。本机装法：`https://dist.nuget.org/win-x86-commandline/latest/nuget.exe` → 放 `%USERPROFILE%\nuget\` 并加进 PATH。包会下到 `build\windows\x64\packages\`，之后增量构建很快。**发布脚本 / 新机器都要先有它。**
