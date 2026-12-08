@@ -3,6 +3,9 @@
 library;
 
 import 'package:smarter_jxufe/design/settings_section.dart';
+import 'package:smarter_jxufe/features/home/domain/home_card_style.dart';
+import 'package:smarter_jxufe/features/home/domain/home_layout.dart';
+import 'package:smarter_jxufe/features/home/domain/home_sidebar_side.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_mark.dart';
 
 typedef _Choice = ({String value, String label});
@@ -55,10 +58,18 @@ List<_Entry> _entries(SettingsSection section) => switch (section) {
   SettingsSection.scope => [_read('settings show')],
   SettingsSection.homeLayout => [
     _read('settings show'),
-    _set('home_layout'),
-    _set('home_sidebar_side'),
+    _set('home_layout', choices: [
+      for (final layout in HomeLayout.values)
+        (value: layout.name, label: layout.label),
+    ]),
+    _set('home_sidebar_side', choices: [
+      for (final side in HomeSidebarSide.values) (value: side.name, label: side.label),
+    ]),
     _set('home_auto_collapse_sidebar'),
-    _set('home_card_style'),
+    _set('home_card_style', choices: [
+      for (final style in HomeCardStyle.values)
+        (value: style.name, label: style.label),
+    ]),
     _set('home_card_gap'),
     _set('home_card_radius'),
     _set('home_sidebar_card_shadow'),

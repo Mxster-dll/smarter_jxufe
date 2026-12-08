@@ -4470,6 +4470,32 @@ void main() {
     }, createHttpClient: (_) => fail('settings choices attempted network'));
   });
 
+  test('settings sections lists the GUI home layout choices in order', () async {
+    await HttpOverrides.runZoned(() async {
+      final result = await run(['settings', 'sections', 'homeLayout', '--cached']);
+      expect(result.code, 0, reason: result.out);
+      final entries = jsonDecode(result.out)['data']['entries'] as List;
+      Object? choices(String key) => entries.singleWhere((entry) =>
+          entry['usage'] == 'sjxufe settings set $key VALUE')['choices'];
+      expect(choices('home_layout'), [
+        {'value': 'grid', 'label': '宫格视图'},
+        {'value': 'sidebar', 'label': '导航栏视图'},
+      ]);
+      expect(choices('home_sidebar_side'), [
+        {'value': 'top', 'label': '上'},
+        {'value': 'bottom', 'label': '下'},
+        {'value': 'left', 'label': '左'},
+        {'value': 'right', 'label': '右'},
+      ]);
+      expect(choices('home_card_style'), [
+        {'value': 'none', 'label': '都不显示'},
+        {'value': 'sidebar', 'label': '仅侧栏'},
+        {'value': 'content', 'label': '仅内容区'},
+        {'value': 'both', 'label': '侧栏 + 内容区'},
+      ]);
+    }, createHttpClient: (_) => fail('settings choices attempted network'));
+  });
+
   test('settings sections describes the Android widget boundary', () async {
     const args = ['settings', 'sections', 'homeWidget', '--cached'];
     final result = await run(args);
