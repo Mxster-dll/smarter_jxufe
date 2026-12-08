@@ -28,14 +28,15 @@ Future<Map<String, Object?>> readEhallPortalEntries({
 }
 
 /// Fixed, read-only probe of the main document and eligible embedded documents.
-/// Returns visible labels and coarse classifications, never URLs or DOM.
+/// Returns visible labels, coarse classifications and declared control state,
+/// never URLs, disclosure target IDs or DOM.
 final ehallPortalEntriesProbe = '''
 (() => {
   $cdpVisibleDocumentsJs
   const labels = ${jsonEncode(_labels)};
   const summarize = (doc, budget, navigationLimit) => {
     const controls = doc.querySelectorAll(
-      'a[href],button,[role="link"],[role="button"],[role="menuitem"]');
+      'a[href],button,' + detailsSummarySelector + ',[role="link"],[role="button"],[role="menuitem"]');
     const matches = [];
     const navigation = [];
     const labelLimit = $_labelLimit;
@@ -62,7 +63,7 @@ final ehallPortalEntriesProbe = '''
       }
       if (index !== -1) matches.push([index, kind]);
       if (navigation.length < navigationLimit) {
-        navigation.push([label, kind, declaredDisabled(element)]);
+        navigation.push([label, kind, declaredDisabled(element), disclosureState(element)]);
       } else {
         navigationTruncated = true;
       }
@@ -123,11 +124,17 @@ Map<String, Object?> _projectDocument(
   }
   final projectedNavigation = <Map<String, Object?>>[];
   for (final row in navigation) {
-    if (row case [final String label, final String kind, final bool disabled]
+    if (row case [final String label, final String kind, final bool disabled, final expanded]
         when label.isNotEmpty &&
             label.length <= _labelLimit &&
-            _kinds.contains(kind)) {
-      projectedNavigation.add({'label': label, 'kind': kind, 'disabled': disabled});
+            _kinds.contains(kind) &&
+            (expanded == null || expanded is bool)) {
+      projectedNavigation.add({
+        'label': label,
+        'kind': kind,
+        'disabled': disabled,
+        'expanded': expanded,
+      });
     } else {
       throw StateError('浏览器返回了无效的门户导航项。');
     }

@@ -3,11 +3,16 @@ const cdpVisibleChildDocumentLimit = 10;
 /// Shared JavaScript helpers for isolated, read-only document probes.
 const cdpVisibleDocumentsJs = r'''
   const concealed = '[hidden],[inert],[aria-hidden="true"]';
+  const detailsSummarySelector = 'details > summary:first-of-type';
   const visible = e => {
     if (!e.getClientRects().length || e.closest(concealed)) return false;
+    let child = null;
     for (let n = e; n; n = n.parentElement) {
+      // Chromium can retain layout boxes for descendants of closed details.
+      if (child && n.localName === 'details' && !n.open && !child.matches(detailsSummarySelector)) return false;
       const s = n.ownerDocument.defaultView.getComputedStyle(n);
       if (s.display === 'none' || s.visibility !== 'visible' || s.opacity === '0') return false;
+      child = n;
     }
     return true;
   };
@@ -15,6 +20,11 @@ const cdpVisibleDocumentsJs = r'''
   // property. ARIA exposes disabled semantics but need not block browser events.
   const declaredDisabled = e => e.matches(':disabled') ||
     e.closest('[aria-disabled="true" i]') !== null;
+  const disclosureState = e => {
+    if (e.matches(detailsSummarySelector)) return e.parentElement.open;
+    const expanded = e.getAttribute('aria-expanded');
+    return expanded === 'true' ? true : expanded === 'false' ? false : null;
+  };
   // Keep editable and hidden descendants out of generic text channels.
   const protectedText = concealed + ',[contenteditable],textarea,select,script,style,noscript';
   const renderedText = (root, limit) => {

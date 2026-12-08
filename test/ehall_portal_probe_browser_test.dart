@@ -22,6 +22,10 @@ void main() {
 <button>Top menu</button>
 <button disabled>Inactive menu</button>
 <fieldset disabled><button>Inherited native</button></fieldset>
+<button aria-expanded="false" aria-controls="private-target">Collapsed menu</button>
+<button aria-expanded="unknown">Unspecified menu</button>
+<details><summary>Collapsed details</summary><button>Hidden details action</button></details>
+<details open><summary>Expanded details</summary></details>
 <iframe src="/business"></iframe>
 <iframe src="/hidden" hidden></iframe>
 <iframe src="/hidden" style="opacity:0"></iframe>
@@ -39,7 +43,7 @@ void main() {
 </script>''',
           '/business' => '''
 <a href="/service?ticket=synthetic-probe-marker">网上办事大厅</a>
-<button><span>Business menu</span><span contenteditable>Private draft</span></button>
+<button aria-expanded="true"><span>Business menu</span><span contenteditable>Private draft</span></button>
 <div aria-disabled="true"><a href="/service">Unavailable link</a></div>
 <iframe src="/nested"></iframe>''',
           '/nested' => '<div role="menuitem" aria-disabled="true">个人中心</div>',
@@ -73,22 +77,28 @@ void main() {
       final json = Uri.decodeComponent(result!.group(1)!);
       final data = projectEhallPortalEntries(jsonDecode(json));
       expect(data['navigation'], [
-        {'label': 'Top menu', 'kind': 'control', 'disabled': false},
-        {'label': 'Inactive menu', 'kind': 'control', 'disabled': true},
-        {'label': 'Inherited native', 'kind': 'control', 'disabled': true},
+        {'label': 'Top menu', 'kind': 'control', 'disabled': false, 'expanded': null},
+        {'label': 'Inactive menu', 'kind': 'control', 'disabled': true, 'expanded': null},
+        {'label': 'Inherited native', 'kind': 'control', 'disabled': true, 'expanded': null},
+        {'label': 'Collapsed menu', 'kind': 'control', 'disabled': false, 'expanded': false},
+        {'label': 'Unspecified menu', 'kind': 'control', 'disabled': false, 'expanded': null},
+        {'label': 'Collapsed details', 'kind': 'control', 'disabled': false, 'expanded': false},
+        {'label': 'Expanded details', 'kind': 'control', 'disabled': false, 'expanded': true},
       ]);
       final frames = data['frames'] as List<Map<String, Object?>>;
       expect(frames.map((frame) => frame['navigation']), [
         [
-          {'label': '网上办事大厅', 'kind': 'portal_link', 'disabled': false},
-          {'label': 'Business menu', 'kind': 'control', 'disabled': false},
-          {'label': 'Unavailable link', 'kind': 'portal_link', 'disabled': true},
+          {'label': '网上办事大厅', 'kind': 'portal_link', 'disabled': false, 'expanded': null},
+          {'label': 'Business menu', 'kind': 'control', 'disabled': false, 'expanded': true},
+          {'label': 'Unavailable link', 'kind': 'portal_link', 'disabled': true, 'expanded': null},
         ],
-        [{'label': '个人中心', 'kind': 'control', 'disabled': true}],
+        [{'label': '个人中心', 'kind': 'control', 'disabled': true, 'expanded': null}],
       ]);
       expect(data['framesTruncated'], isFalse);
       expect(json, isNot(contains('synthetic-probe-marker')));
       expect(json, isNot(contains('Private draft')));
+      expect(json, isNot(contains('private-target')));
+      expect(json, isNot(contains('Hidden details action')));
     },
     skip: browser == null ? 'Set SJXUFE_TEST_BROWSER to a Chromium executable.' : false,
   );

@@ -108,9 +108,9 @@ void main() {
     final result = projectEhallPortalEntries({
       'matches': [[0, 'portal_link'], [0, 'portal_link'], [1, 'control'], [2, 'other_link']],
       'navigation': [
-        ['课程服务', 'portal_link', false],
-        ['网上办事大厅', 'portal_link', true],
-        ['个人空间', 'other_link', false],
+        ['课程服务', 'portal_link', false, null],
+        ['网上办事大厅', 'portal_link', true, false],
+        ['个人空间', 'other_link', false, null],
       ],
       'navigationTruncated': true,
       'truncated': true,
@@ -118,7 +118,7 @@ void main() {
       'frames': [
         {
           'matches': [[1, 'portal_link']],
-          'navigation': [['个人中心', 'portal_link', true]],
+          'navigation': [['个人中心', 'portal_link', true, true]],
           'navigationTruncated': false,
           'truncated': false,
           'url': 'https://example.invalid/?ticket=synthetic-private-frame',
@@ -136,9 +136,9 @@ void main() {
           'matchesByKind': {'portal_link': 0, 'other_link': 1, 'control': 0}},
       ],
       'navigation': [
-        {'label': '课程服务', 'kind': 'portal_link', 'disabled': false},
-        {'label': '网上办事大厅', 'kind': 'portal_link', 'disabled': true},
-        {'label': '个人空间', 'kind': 'other_link', 'disabled': false},
+        {'label': '课程服务', 'kind': 'portal_link', 'disabled': false, 'expanded': null},
+        {'label': '网上办事大厅', 'kind': 'portal_link', 'disabled': true, 'expanded': false},
+        {'label': '个人空间', 'kind': 'other_link', 'disabled': false, 'expanded': null},
       ],
       'navigationTruncated': true,
       'truncated': true,
@@ -152,7 +152,7 @@ void main() {
             {'label': '网络教学', 'observed': false,
               'matchesByKind': {'portal_link': 0, 'other_link': 0, 'control': 0}},
           ],
-          'navigation': [{'label': '个人中心', 'kind': 'portal_link', 'disabled': true}],
+          'navigation': [{'label': '个人中心', 'kind': 'portal_link', 'disabled': true, 'expanded': true}],
           'navigationTruncated': false,
           'truncated': false,
         },
@@ -190,7 +190,7 @@ void main() {
       ...emptyPage,
       'frames': [{
         ...emptyDocument,
-        'navigation': List.generate(51, (_) => ['课程服务', 'portal_link', false]),
+        'navigation': List.generate(51, (_) => ['课程服务', 'portal_link', false, null]),
       }],
     }), throwsStateError);
     expect(() => projectEhallPortalEntries({
@@ -199,20 +199,24 @@ void main() {
     }), throwsStateError);
     expect(() => projectEhallPortalEntries({
       ...emptyPage,
-      'navigation': [['课程服务', 'javascript_link', false]],
+      'navigation': [['课程服务', 'javascript_link', false, null]],
     }), throwsStateError);
     expect(() => projectEhallPortalEntries({
       ...emptyPage,
-      'navigation': [[List.filled(201, '超长').join(), 'portal_link', false]],
+      'navigation': [[List.filled(201, '超长').join(), 'portal_link', false, null]],
     }), throwsStateError);
     expect(() => projectEhallPortalEntries({
       ...emptyPage,
-      'navigation': List.generate(201, (_) => ['课程服务', 'portal_link', false]),
+      'navigation': List.generate(201, (_) => ['课程服务', 'portal_link', false, null]),
       'navigationTruncated': true,
     }), throwsStateError);
     expect(() => projectEhallPortalEntries({
       ...emptyPage,
-      'navigation': [['课程服务', 'portal_link', 'false']],
+      'navigation': [['课程服务', 'portal_link', 'false', null]],
+    }), throwsStateError);
+    expect(() => projectEhallPortalEntries({
+      ...emptyPage,
+      'navigation': [['课程服务', 'portal_link', false, 'false']],
     }), throwsStateError);
   });
 
@@ -257,6 +261,15 @@ void main() {
           'value': 'synthetic-checkbox-value',
         },
         {
+          'role': 'summary',
+          'label': '服务列表',
+          'disabled': false,
+          'expanded': false,
+          'checked': null,
+          'selectedOptions': <String>[],
+          'aria-controls': 'synthetic-private-target',
+        },
+        {
           'role': 'input',
           'label': '密码',
           'disabled': false,
@@ -283,17 +296,20 @@ void main() {
     expect(json, isNot(contains('synthetic-private-option-id')));
     expect(json, isNot(contains('synthetic-checkbox-value')));
     expect(json, isNot(contains('synthetic-password')));
+    expect(json, isNot(contains('synthetic-private-target')));
     expect(result['links'], [
       {'label': '学生服务', 'sameOrigin': true},
     ]);
     expect(result['controls'], [
-      {'role': 'input', 'label': '学号', 'disabled': false, 'checked': null,
+      {'role': 'input', 'label': '学号', 'disabled': false, 'expanded': null, 'checked': null,
         'selectedOptions': <String>[], 'valueKind': 'text', 'value': null},
-      {'role': 'select', 'label': '校区', 'disabled': false, 'checked': null,
+      {'role': 'select', 'label': '校区', 'disabled': false, 'expanded': null, 'checked': null,
         'selectedOptions': ['麦庐园'], 'valueKind': null, 'value': null},
-      {'role': 'checkbox', 'label': '接收通知', 'disabled': false, 'checked': true,
+      {'role': 'checkbox', 'label': '接收通知', 'disabled': false, 'expanded': null, 'checked': true,
         'selectedOptions': <String>[], 'valueKind': null, 'value': null},
-      {'role': 'input', 'label': '密码', 'disabled': false, 'checked': null,
+      {'role': 'summary', 'label': '服务列表', 'disabled': false, 'expanded': false, 'checked': null,
+        'selectedOptions': <String>[], 'valueKind': null, 'value': null},
+      {'role': 'input', 'label': '密码', 'disabled': false, 'expanded': null, 'checked': null,
         'selectedOptions': <String>[], 'valueKind': null, 'value': null},
     ]);
   });
@@ -385,7 +401,7 @@ void main() {
           return {'result': {'value': {
             'matches': [[1, 'control']],
             'truncated': false,
-            'navigation': [['个人中心', 'control', true]],
+            'navigation': [['个人中心', 'control', true, false]],
             'navigationTruncated': false,
             'frames': [],
             'framesTruncated': false,
@@ -408,7 +424,7 @@ void main() {
             return {'result': {'value': {
               'matches': [[1, 'control']],
               'truncated': false,
-              'navigation': [['个人中心', 'control', false]],
+              'navigation': [['个人中心', 'control', false, null]],
               'navigationTruncated': false,
               'frames': [],
               'framesTruncated': false,

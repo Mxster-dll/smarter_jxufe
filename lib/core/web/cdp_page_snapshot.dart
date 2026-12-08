@@ -11,6 +11,7 @@ const _maxChildFrameTextLength = 5000;
 
 /// Reads bounded, visible semantic content in an isolated world tied to the
 /// verified main document. Form values are opt-in and type-filtered.
+/// The expanded state is null when a control does not declare it.
 Future<Map<String, Object?>> readCdpPageSnapshot({
   required Future<CdpPageDocument> Function() currentDocument,
   required Future<Map<String, Object?>> Function(
@@ -60,10 +61,11 @@ const _snapshotProbe = r'''
   const links = collect('a[href]', e => ({label: label(e), sameOrigin: (() => {
     try { return new URL(e.href).origin === location.origin; } catch (_) { return false; }
   })()}));
-  const controls = collect('button,input,select,textarea,[role="button"],[role="link"],[role="menuitem"],[role="checkbox"],[role="radio"],[role="switch"],[contenteditable=""],[contenteditable="true" i],[contenteditable="plaintext-only" i]', e => ({
+  const controls = collect('button,input,select,textarea,' + detailsSummarySelector + ',[role="button"],[role="link"],[role="menuitem"],[role="checkbox"],[role="radio"],[role="switch"],[contenteditable=""],[contenteditable="true" i],[contenteditable="plaintext-only" i]', e => ({
     role: (e.getAttribute('role') || e.tagName.toLowerCase()).slice(0, 500),
     label: label(e) || (e.getAttribute('placeholder') || '').slice(0, 500),
     disabled: declaredDisabled(e),
+    expanded: disclosureState(e),
     checked: (() => {
       const ariaChecked = e.getAttribute('aria-checked');
       if (ariaChecked === 'true' || ariaChecked === 'false') return ariaChecked === 'true';
@@ -155,6 +157,7 @@ Map<String, Object?> _projectDocument(
     if (item['role'] is! String ||
         item['label'] is! String ||
         item['disabled'] is! bool ||
+        (item['expanded'] != null && item['expanded'] is! bool) ||
         (item['checked'] != null && item['checked'] is! bool) ||
         item['selectedOptions'] is! List ||
         (item['selectedOptions'] as List).any((option) => option is! String) ||
@@ -168,6 +171,7 @@ Map<String, Object?> _projectDocument(
       'role': _clip(item['role'] as String, 500),
       'label': _clip(item['label'] as String, 500),
       'disabled': item['disabled'],
+      'expanded': item['expanded'],
       'checked': item['checked'],
       'selectedOptions': _strings(item['selectedOptions'], maxItems: 20),
       'valueKind': item['valueKind'],
