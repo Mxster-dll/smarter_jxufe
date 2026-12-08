@@ -10,6 +10,7 @@ import 'package:smarter_jxufe/features/network_service/domain/network_account_se
 import 'package:smarter_jxufe/features/network_service/domain/network_bill_display.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_reopen_date_window.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_format.dart';
+import 'package:smarter_jxufe/features/network_service/domain/network_service_log_display.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_status_options.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_usage_record_display.dart';
@@ -485,6 +486,7 @@ class NetworkCommand extends CliCommand {
             {
               'operatedAt': log.operatedAt?.toIso8601String(),
               if (showSensitive) 'memo': log.memo,
+              'display': _logDisplayJson(networkStopLogDisplay(log, showDetails: showSensitive)),
             },
         ];
         Future<List<Map<String, Object?>>> reopens() async => [
@@ -493,24 +495,52 @@ class NetworkCommand extends CliCommand {
               'operatedAt': log.operatedAt?.toIso8601String(),
               'reasonLabel': ?log.reopenReasonLabel,
               if (showSensitive) 'description': log.description,
+              'display': _logDisplayJson(networkReopenLogDisplay(log, showDetails: showSensitive)),
             },
         ];
         Future<List<Map<String, Object?>>> packages() async => [
           for (final log in await ctx.kernel.networkPackageLogs(account, guid))
-            {..._packageLog(log), if (showSensitive) 'memo': log.memo},
+            {
+              ..._packageLog(log),
+              if (showSensitive) 'memo': log.memo,
+              'display': _logDisplayJson(networkPackageLogDisplay(log, showDetails: showSensitive)),
+            },
         ];
+        final reads = {
+          NetworkServiceLogSection.stop: stops,
+          NetworkServiceLogSection.reopen: reopens,
+          NetworkServiceLogSection.package: packages,
+        };
+        if (view == 'service-logs') {
+          final sections = {
+            for (final entry in reads.entries)
+              entry.key: await _recordSection(entry.value, entry.key.emptyText),
+          };
+          return CliCommandResult({
+            for (final entry in sections.entries) entry.key.name: entry.value,
+          }, meta: const {'source': 'network'}, human: [
+            for (final entry in sections.entries) ...[
+              entry.key.title,
+              if (entry.value['items'] case final List<Map<String, Object?>> items)
+                ..._logLines(items, entry.key.emptyText)
+              else
+                _requestFailed().message,
+            ],
+          ].join('\n'));
+        }
+        final section = switch (view) {
+          'stop-logs' => NetworkServiceLogSection.stop,
+          'reopen-logs' => NetworkServiceLogSection.reopen,
+          _ => NetworkServiceLogSection.package,
+        };
+        final items = await reads[section]!();
         return CliCommandResult({
-          if (view == 'service-logs') ...{
-            'stop': await _recordSection(stops, networkNoStopLogsText),
-            'reopen': await _recordSection(reopens, networkNoReopenLogsText),
-            'package': await _recordSection(packages, networkNoPackageLogsText),
-          } else
-            'items': await (switch (view) {
-              'stop-logs' => stops,
-              'reopen-logs' => reopens,
-              _ => packages,
-            })(),
-        }, meta: const {'source': 'network'});
+          'items': items,
+          if (items.isEmpty) 'emptyText': section.emptyText,
+        }, meta: const {'source': 'network'}, human: [
+          section.title,
+          ..._logLines(items, section.emptyText),
+        ].join('\n'));
       }
       if (view == 'package-options') {
         final options = await ctx.kernel.networkPackageOptions(account, guid);
@@ -922,6 +952,22 @@ class NetworkCommand extends CliCommand {
     } finally {
       ctx.endRemoteWrite();
     }
+  }
+}
+
+Map<String, String> _logDisplayJson(NetworkServiceLogDisplay display) => {
+  'title': display.title,
+  'subtitle': display.subtitle,
+};
+
+Iterable<String> _logLines(
+  List<Map<String, Object?>> items, String emptyText,
+) sync* {
+  if (items.isEmpty) yield emptyText;
+  for (final item in items) {
+    final display = item['display'] as Map<String, String>;
+    yield [display['title']!, display['subtitle']!]
+        .where((text) => text.isNotEmpty).join(' · ');
   }
 }
 

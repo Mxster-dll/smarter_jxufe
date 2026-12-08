@@ -10,6 +10,7 @@ import 'package:smarter_jxufe/features/network_service/data/datasources/network_
 import 'package:smarter_jxufe/features/network_service/data/providers/network_service_providers.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_account_services.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_reopen_date_window.dart';
+import 'package:smarter_jxufe/features/network_service/domain/network_service_log_display.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_status_options.dart';
 import 'package:smarter_jxufe/features/network_service/presentation/network_actions.dart';
@@ -326,7 +327,7 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
         children: [
-          networkSectionTitle(context, '报停记录'),
+          networkSectionTitle(context, NetworkServiceLogSection.stop.title),
           const SizedBox(height: 8),
           stops.when(
             loading: () => networkLoadingCard(context, text: '正在读取报停记录…'),
@@ -336,7 +337,7 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
               onRetry: () => ref.invalidate(networkStopLogsProvider),
             ),
             data: (logs) => logs.isEmpty
-                ? networkEmptyCard(context, text: networkNoStopLogsText)
+                ? networkEmptyCard(context, text: NetworkServiceLogSection.stop.emptyText)
                 : networkCard(
                     context,
                     padding: EdgeInsets.zero,
@@ -349,11 +350,9 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
                               indent: 60,
                               color: scheme.outlineVariant,
                             ),
-                          networkRecordTile(
-                            context,
+                          _serviceLogTile(
+                            networkStopLogDisplay(logs[i], showDetails: true),
                             icon: Icons.pause_circle_outline,
-                            title: networkFormatDateTime(logs[i].operatedAt),
-                            subtitle: logs[i].memo,
                             accent: fp(context).networkServiceStop,
                           ),
                         ],
@@ -362,7 +361,7 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
                   ),
           ),
           const SizedBox(height: 22),
-          networkSectionTitle(context, '复通记录'),
+          networkSectionTitle(context, NetworkServiceLogSection.reopen.title),
           const SizedBox(height: 8),
           reopens.when(
             loading: () => networkLoadingCard(context, text: '正在读取复通记录…'),
@@ -372,7 +371,7 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
               onRetry: () => ref.invalidate(networkReopenLogsProvider),
             ),
             data: (logs) => logs.isEmpty
-                ? networkEmptyCard(context, text: networkNoReopenLogsText)
+                ? networkEmptyCard(context, text: NetworkServiceLogSection.reopen.emptyText)
                 : networkCard(
                     context,
                     padding: EdgeInsets.zero,
@@ -385,11 +384,9 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
                               indent: 60,
                               color: scheme.outlineVariant,
                             ),
-                          networkRecordTile(
-                            context,
+                          _serviceLogTile(
+                            networkReopenLogDisplay(logs[i], showDetails: true),
                             icon: Icons.play_circle_outline,
-                            title: networkFormatDateTime(logs[i].operatedAt),
-                            subtitle: logs[i].description,
                             accent: fp(context).networkServiceOk,
                           ),
                         ],
@@ -398,7 +395,7 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
                   ),
           ),
           const SizedBox(height: 22),
-          networkSectionTitle(context, '套餐变更记录'),
+          networkSectionTitle(context, NetworkServiceLogSection.package.title),
           const SizedBox(height: 8),
           packages.when(
             loading: () => networkLoadingCard(context, text: '正在读取套餐记录…'),
@@ -408,7 +405,7 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
               onRetry: () => ref.invalidate(networkPackageLogsProvider),
             ),
             data: (logs) => logs.isEmpty
-                ? networkEmptyCard(context, text: networkNoPackageLogsText)
+                ? networkEmptyCard(context, text: NetworkServiceLogSection.package.emptyText)
                 : networkCard(
                     context,
                     padding: EdgeInsets.zero,
@@ -421,18 +418,9 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
                               indent: 60,
                               color: scheme.outlineVariant,
                             ),
-                          networkRecordTile(
-                            context,
+                          _serviceLogTile(
+                            networkPackageLogDisplay(logs[i], showDetails: true),
                             icon: Icons.swap_horiz_outlined,
-                            title: '${logs[i].fromPlan} → ${logs[i].toPlan}',
-                            subtitle: [
-                              if (logs[i].changedAt != null)
-                                '操作 ${networkFormatDateTime(logs[i].changedAt)}',
-                              if (logs[i].effectiveAt != null)
-                                '生效 ${networkFormatDateTime(logs[i].effectiveAt)}',
-                              if (logs[i].state.isNotEmpty) logs[i].state,
-                              if (logs[i].memo.isNotEmpty) logs[i].memo,
-                            ].join(' · '),
                           ),
                         ],
                       ],
@@ -443,6 +431,18 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
       ),
     );
   }
+
+  Widget _serviceLogTile(
+    NetworkServiceLogDisplay display, {
+    required IconData icon,
+    Color? accent,
+  }) => networkRecordTile(
+    context,
+    icon: icon,
+    title: display.title,
+    subtitle: display.subtitle,
+    accent: accent,
+  );
 
   // ---------- 写操作 ----------
 

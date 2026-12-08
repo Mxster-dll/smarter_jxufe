@@ -13317,11 +13317,32 @@ void main() {
       expect(safe.code, 0, reason: safe.out);
       final safeRow = jsonDecode(safe.out)['data']['items'].single as Map;
       expect(safeRow, isNot(contains(field)));
+      final safeDisplay = safeRow['display'] as Map;
+      expect(safeDisplay['title'], isNotEmpty);
+      expect(safeDisplay['subtitle'], isNot(contains(value)));
+      final human = await query(view, ['--account', own, '--human']);
+      expect(human.code, 0, reason: human.out);
+      expect(human.out, contains(safeDisplay['title']));
+      expect(human.out + human.err, isNot(contains('private-')));
 
       const reveal = ['--show-sensitive', '--force'];
       final revealed = await query(view, ['--account', own, ...reveal]);
       expect(revealed.code, 0, reason: revealed.out);
-      expect(jsonDecode(revealed.out)['data']['items'].single, {...safeRow, field: value});
+      expect(jsonDecode(revealed.out)['data']['items'].single, {
+        ...safeRow,
+        field: value,
+        'display': {
+          ...safeDisplay,
+          'subtitle': [
+            if ((safeDisplay['subtitle'] as String).isNotEmpty)
+              safeDisplay['subtitle'],
+            value,
+          ].join(' · '),
+        },
+      });
+      final revealedHuman = await query(view, ['--account', own, ...reveal, '--human']);
+      expect(revealedHuman.code, 0, reason: revealedHuman.out);
+      expect(revealedHuman.out, contains(value));
 
       final count = hits();
       final mismatch = await query(view, ['--account', other, ...reveal]);
@@ -13473,11 +13494,24 @@ void main() {
     final row = data['package']['items'].single as Map;
     expect(row['toPlan'], '新套餐');
     expect(row, isNot(contains('memo')));
+    final display = row['display'] as Map;
+    expect(display['title'], '旧套餐 → 新套餐');
+    expect(display['subtitle'], contains(' · 生效 '));
+    expect(display['subtitle'], endsWith(' · 预约中'));
+
+    final human = await query(['--account', own, '--human']);
+    expect(human.code, 0, reason: human.out);
+    expect(human.out, contains('报停记录\n暂无报停记录。'));
+    expect(human.out, contains('复通记录\n校园网服务请求失败或响应格式异常。'));
+    expect(human.out, contains('套餐变更记录\n旧套餐 → 新套餐'));
+    expect(human.out + human.err, isNot(contains('private-')));
 
     final revealed = await query(['--account', own, ...reveal]);
     expect(revealed.code, 0, reason: revealed.out);
     expect(jsonDecode(revealed.out)['data']['package']['items'].single, {
-      ...row, 'memo': 'private-package-memo',
+      ...row,
+      'memo': 'private-package-memo',
+      'display': {...display, 'subtitle': '${display['subtitle']} · private-package-memo'},
     });
     final offset = adapter.paths.length;
     final mismatch = await query(['--account', other, ...reveal]);
@@ -14185,6 +14219,7 @@ void main() {
       expect(reopens.code, 0, reason: reopens.out);
       expect(jsonDecode(reopens.out)['data']['items'].single.keys, [
         'operatedAt',
+        'display',
       ]);
 
       await install();
