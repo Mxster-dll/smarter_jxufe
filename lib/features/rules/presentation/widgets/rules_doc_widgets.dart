@@ -1,8 +1,7 @@
 /// 规章制度阅读页 · **行判定件**（顶层函数）。
 ///
 /// 拆分自 `rules_reader_screen.dart`（2026-10-08 架构审计第三轮）：那个 State 1112 行、
-/// 37 个成员。这里只放**依赖闭包最干净的一层** —— 7 个行判定正则 +
-/// `rdPrettyChapter` + 4 个谓词（`rdIsRecipient` / `rdIsUnitLine` / `rdIsClauseTitle` / `rdIsSubHead`）。
+/// 37 个成员。这里只放通知和正文的行判定正则与谓词；跳转目录由领域层提供。
 /// 它们全是 `String → bool/String` 的纯函数，不碰 `context` / `widget` / `_font` / `_keys`，
 /// 所以能整块搬走；命名统一 `rd` 前缀（沿用 zc / dc / Settings 的先例）。
 ///
@@ -14,8 +13,6 @@
 /// `Undefined name 'context'` / `'widget'`（口径见 AGENTS.md §33.4.4）。
 library;
 
-final rdChapterBody = RegExp(r'^第[一二三四五六七八九十百零]+章');
-
 final rdClauseBody = RegExp(r'^第[一二三四五六七八九十百零]+条');
 
 final rdDateBody = RegExp(r'^\d{4}年\d{1,2}月\d{1,2}日$');
@@ -25,16 +22,6 @@ final rdWenhaoBody = RegExp(r'^.{0,24}〔.{1,20}〕.*号$');
 final rdSubEnum = RegExp(r'^（[一二三四五六七八九十]+）');
 
 final rdSubNum = RegExp(r'^\d{1,2}[.、]');
-
-final rdSectionBody = RegExp(r'^[一二三四五六七八九十]+、');
-
-/// 「第一章总则」→「第一章 总则」；已是「第一章 总则」则保持。
-String rdPrettyChapter(String t) {
-  final m = RegExp(r'^(第[一二三四五六七八九十百零]+章)(.*)$').firstMatch(t);
-  if (m == null) return t;
-  final rest = m.group(2)!.trim();
-  return rest.isEmpty ? m.group(1)! : '${m.group(1)} $rest';
-}
 
 bool rdIsRecipient(String t) {
   if (t.length > 30 || !(t.endsWith(':') || t.endsWith('：'))) return false;

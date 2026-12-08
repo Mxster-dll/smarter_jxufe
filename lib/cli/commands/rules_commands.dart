@@ -16,6 +16,7 @@ import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/external_url_opener.dart';
 import 'package:smarter_jxufe/features/rules/domain/doc_blocks.dart';
 import 'package:smarter_jxufe/features/rules/domain/rule_doc.dart';
+import 'package:smarter_jxufe/features/rules/domain/rule_reader_outline.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
 
 /// `sjxufe rules` —— 校规检索 / 读原文。
@@ -307,6 +308,10 @@ class RulesCommand extends CliCommand {
       'chapters': [
         for (final chapter in result.article.chapters)
           {'label': chapter.label, 'blockIndex': chapter.blockIndex},
+      ],
+      'outline': [
+        for (final entry in ruleReaderOutline(result.article, doc.template))
+          {'kind': entry.kind.name, 'label': entry.label, 'blockIndex': entry.blockIndex},
       ],
       if (parent != null) 'parentNotice': _docJson(parent),
       'attachments': [for (final child in catalog.childrenOf(id)) _docJson(child)],

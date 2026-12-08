@@ -5,6 +5,7 @@ import '../../../design/app_card.dart';
 import '../../../design/app_theme.dart';
 import '../domain/doc_blocks.dart';
 import '../domain/rule_doc.dart';
+import '../domain/rule_reader_outline.dart';
 import '../data/rules_repository.dart';
 import 'package:smarter_jxufe/design/breakpoints.dart';
 import 'widgets/doc_table.dart';
@@ -28,13 +29,13 @@ class RulesReaderScreen extends ConsumerStatefulWidget {
 class _RulesReaderScreenState extends ConsumerState<RulesReaderScreen> {
   /// 静态共享：版本切换（pushReplacement）后字号保持用户设置。
   static double _font = 16.5;
-  final _keys = <String, GlobalKey>{};
+  final _keys = <int, GlobalKey>{};
 
-  GlobalKey _keyFor(String label) =>
-      _keys.putIfAbsent(label, () => GlobalKey(debugLabel: label));
+  GlobalKey _keyFor(RuleOutlineEntry entry) =>
+      _keys.putIfAbsent(entry.blockIndex, () => GlobalKey(debugLabel: entry.label));
 
-  void _jumpTo(String label) {
-    final key = _keys[label];
+  void _jumpTo(int blockIndex) {
+    final key = _keys[blockIndex];
     final ctx = key?.currentContext;
     if (ctx == null) return;
     Scrollable.ensureVisible(
@@ -104,17 +105,10 @@ class _RulesReaderScreenState extends ConsumerState<RulesReaderScreen> {
   }
 
   Widget _buildBody(DocArticle article, RulesCatalog? catalog) {
-    final toc = <(String, String)>[]; // (label, kind) kind: chapter/section
-    final List<Widget> content;
-    if (widget.doc.template == RuleTemplate.catalog) {
-      final parts = _buildCatalog(article);
-      toc.addAll(parts.$1);
-      content = parts.$2;
-    } else {
-      final parts = _buildRegulation(article);
-      toc.addAll(parts.$1);
-      content = parts.$2;
-    }
+    final toc = ruleReaderOutline(article, widget.doc.template);
+    final content = widget.doc.template == RuleTemplate.catalog
+        ? _buildCatalog(article, toc)
+        : _buildRegulation(article, toc);
     // 拆分文档的互链：附件 → 所属通知（顶部）；通知 → 附件清单（尾部）。
     if (catalog != null) {
       final kind = widget.doc.kind;
@@ -261,7 +255,7 @@ class _RulesReaderScreenState extends ConsumerState<RulesReaderScreen> {
     );
   }
 
-  Widget _tocList(List<(String, String)> toc, {bool sideRail = false}) {
+  Widget _tocList(List<RuleOutlineEntry> toc, {bool sideRail = false}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -283,46 +277,44 @@ class _RulesReaderScreenState extends ConsumerState<RulesReaderScreen> {
             child: ListView.builder(
               padding: const EdgeInsets.symmetric(vertical: 6),
               itemCount: toc.length,
-              itemBuilder: (context, i) {
-                final (label, _) = toc[i];
-                return _tocTile(label);
-              },
+              itemBuilder: (context, i) => _tocTile(toc[i]),
             ),
           )
         else
           Flexible(
             child: ListView(
               padding: const EdgeInsets.symmetric(vertical: 6),
-              children: [for (final (label, _) in toc) _tocTile(label)],
+              children: [for (final entry in toc) _tocTile(entry)],
             ),
           ),
       ],
     );
   }
 
-  Widget _tocTile(String label) {
+  Widget _tocTile(RuleOutlineEntry entry) {
     return ListTile(
       dense: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 12),
       title: Text(
-        label,
+        entry.label,
         style: const TextStyle(fontSize: 13, height: 1.3),
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
       ),
-      onTap: () => _jumpTo(label),
+      onTap: () => _jumpTo(entry.blockIndex),
     );
   }
 
   // ---------- 模板一：红头通知 + 办法条文 ----------
 
-  (List<(String, String)>, List<Widget>) _buildRegulation(DocArticle article) {
+  List<Widget> _buildRegulation(DocArticle article, List<RuleOutlineEntry> toc) {
     final blocks = article.blocks;
+    final chapters = {for (final entry in toc) entry.blockIndex: entry};
     var noticeEnd = blocks.length;
     for (var i = 0; i < blocks.length; i++) {
       final b = blocks[i];
       if (b.kind != BlockKind.heading) continue;
-      final isChapter = rdChapterBody.hasMatch(b.text);
+      final isChapter = chapters.containsKey(i);
       final isBigTitle =
           b.level == 1 && !b.text.contains('通知') && b.text.length >= 8;
       if (isChapter || isBigTitle) {
@@ -332,7 +324,6 @@ class _RulesReaderScreenState extends ConsumerState<RulesReaderScreen> {
     }
 
     final children = <Widget>[];
-    final toc = <(String, String)>[];
     if (noticeEnd > 0) {
       children.add(_buildNoticeCard(blocks.sublist(0, noticeEnd)));
       children.add(const SizedBox(height: 18));
@@ -343,12 +334,13 @@ class _RulesReaderScreenState extends ConsumerState<RulesReaderScreen> {
     while (i < blocks.length) {
       final b = blocks[i];
       if (b.kind == BlockKind.heading) {
+        final chapter = chapters[i];
         final isDocBanner =
             !bannerDone &&
             b.level == 1 &&
             b.text.length >= 6 &&
             !b.text.contains('通知') &&
-            !rdChapterBody.hasMatch(b.text) &&
+            chapter == null &&
             !rdClauseBody.hasMatch(b.text);
         if (isDocBanner) {
           bannerDone = true;
@@ -363,10 +355,8 @@ class _RulesReaderScreenState extends ConsumerState<RulesReaderScreen> {
           i++;
           continue;
         }
-        if (rdChapterBody.hasMatch(b.text)) {
-          final label = rdPrettyChapter(b.text);
-          toc.add((label, 'chapter'));
-          children.add(_chapterHeader(label, key: _keyFor(label)));
+        if (chapter != null) {
+          children.add(_chapterHeader(chapter.label, key: _keyFor(chapter)));
           i++;
           continue;
         }
@@ -397,7 +387,7 @@ class _RulesReaderScreenState extends ConsumerState<RulesReaderScreen> {
         i += taken;
       }
     }
-    return (toc, children);
+    return children;
   }
 
   /// 从 blocks[idx] 起生成段落部件；可消费 1..n 块（落款+日期成组等）。
@@ -601,9 +591,8 @@ class _RulesReaderScreenState extends ConsumerState<RulesReaderScreen> {
 
   // ---------- 模板二：分类目录 ----------
 
-  (List<(String, String)>, List<Widget>) _buildCatalog(DocArticle article) {
+  List<Widget> _buildCatalog(DocArticle article, List<RuleOutlineEntry> toc) {
     final blocks = article.blocks;
-    final toc = <(String, String)>[];
     final children = <Widget>[];
 
     // 官方抬头（前 1..2 个 h1，如「附件」「江西财经大学2024-2025 年学科竞赛目录」）。
@@ -625,25 +614,8 @@ class _RulesReaderScreenState extends ConsumerState<RulesReaderScreen> {
     );
     children.add(const SizedBox(height: 14));
 
-    // 分区标题与表格按顺序配对（提取器将标题集中在表前，顺序即对应关系）。
-    final sections = <String>[];
-    final tables = <TableData>[];
-    var paraIntro = <String>[];
-    var parasBeforeSections = true;
-    for (final b in blocks) {
-      if (b.kind == BlockKind.heading) {
-        if (b.level >= 2 && rdSectionBody.hasMatch(b.text)) {
-          sections.add(b.text);
-          parasBeforeSections = false;
-        }
-      } else if (b.kind == BlockKind.table) {
-        tables.add(b.table!);
-      } else if (b.kind == BlockKind.para) {
-        if (parasBeforeSections && sections.isEmpty) {
-          paraIntro.add(b.text);
-        }
-      }
-    }
+    final paraIntro = blocks.takeWhile((b) => !isRuleCatalogSection(b))
+        .where((b) => b.kind == BlockKind.para).map((b) => b.text).toList();
 
     if (paraIntro.isNotEmpty) {
       children.add(
@@ -661,43 +633,14 @@ class _RulesReaderScreenState extends ConsumerState<RulesReaderScreen> {
       );
     }
 
-    final count = sections.length < tables.length
-        ? sections.length
-        : tables.length;
-    final zipped = <(String, TableData)>[];
-    if (sections.length == tables.length && count > 0) {
-      for (var s = 0; s < sections.length; s++) {
-        zipped.add((sections[s], tables[s]));
-      }
-    } else {
-      // 数量不齐时按文档顺序归属最近分区；重名分区追加序号保证键唯一。
-      final seen = <String, int>{};
-      String unique(String label) {
-        final n = seen.update(label, (v) => v + 1, ifAbsent: () => 0);
-        return n == 0 ? label : '$label（续$n）';
-      }
-
-      var current = '';
-      for (final b in blocks) {
-        if (b.kind == BlockKind.heading &&
-            b.level >= 2 &&
-            rdSectionBody.hasMatch(b.text)) {
-          current = b.text;
-        } else if (b.kind == BlockKind.table) {
-          final label = current.isEmpty ? '竞赛目录' : unique(current);
-          zipped.add((label, b.table!));
-        }
-      }
-    }
-
-    for (final (label, data) in zipped) {
-      toc.add((label, 'section'));
-      children.add(_sectionHeader(label, data, key: _keyFor(label)));
+    for (final entry in toc) {
+      final data = blocks[entry.blockIndex].table!;
+      children.add(_sectionHeader(entry.label, data, key: _keyFor(entry)));
       children.add(const SizedBox(height: 8));
       children.add(DocTable(data: data, cellFontSize: _font - 3.5));
       children.add(const SizedBox(height: 20));
     }
-    return (toc, children);
+    return children;
   }
 
   // ---------- 部件工厂 ----------
