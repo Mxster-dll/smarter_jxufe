@@ -13007,6 +13007,26 @@ void main() {
       expect(year['summary']['totalYuan'], 15);
       expect(year['items'].single['cycleEndDay'], '2026-09-30');
       expect(year['items'].single['planName'], '示例学生套餐');
+      expect(year['display'], {
+        'baseLabel': '基本月租', 'baseValue': '12.50',
+        'usageLabel': '时长/流量计费', 'usageValue': '2.50',
+        'totalLabel': '2026 年合计', 'totalValue': '15.00',
+        'unit': '元', 'usageText': '用量合计：0 分钟 · 0 MB · 共 1 期',
+      });
+      expect(year['items'].single['display'], {
+        'title': '2026-09-01 ~ 2026-09-30',
+        'subtitle': '示例学生套餐\n用量 1 小时 · 1.00 GB\n出账 2026-10-01',
+        'trailing': '15.00 元',
+      });
+      expect(bills.out, isNot(contains('synthetic-only')));
+
+      await install(own);
+      final human = await run(['network', 'bills', '--year', '2026', '--human']);
+      expect(human.code, 0, reason: human.out);
+      expect(human.out, contains('2026 年合计：15.00 元'));
+      expect(human.out, contains('2026-09-01 ~ 2026-09-30'));
+      expect(human.out, contains('用量 1 小时 · 1.00 GB'));
+      expect(human.out, isNot(contains('synthetic-only')));
 
       await install(own);
       final payments = await run(['network', 'payments']);
@@ -13072,7 +13092,11 @@ void main() {
       expect(data['availableYears'], [2026, 2025, 2024, 2023]);
       expect(data['emptyReason'], 'no_records');
       expect(data['emptyText'], '2026 年没有出账记录。');
+      expect(data['display'], isNull);
       expect(adapter.billYears, everyElement(2026));
+      final human = await query(['--human']);
+      expect(human.code, 0, reason: human.out);
+      expect(human.out.trim(), '2026 年没有出账记录。');
 
       final older = await query(['--year', '2018']);
       expect(older.code, 0, reason: older.out);

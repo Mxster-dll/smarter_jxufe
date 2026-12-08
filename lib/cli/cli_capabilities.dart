@@ -143,6 +143,7 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
     'partial',
     ['network', 'net-fee'],
     'network status-options 可离线读取与 GUI 共用的报停、复通效果、立即/预约方式及日期要求；reopen-options 返回共用日期窗口，两端提交前校验同一范围。'
+    'network bills 在保留原始金额和日期的同时，data.display 与 items[].display 返回 GUI 同源的年度与逐期账单文案；--human 同源，确认空表时年度 display 为 null。'
     'stop-preview/reopen-preview 可离线核对选中的办理方式、效果及预约复通日期；与正式命令共用日期校验，不查询账号或提交。'
     '上网记录支持近一年、今年、去年或自定义日期；计费、时长、流量和充值合计与 GUI 共用统计规则。'
     '上网记录只在服务端成功返回空明细时标记 no_records；响应格式异常或 HTTP 请求失败返回错误，两端不显示为空。'

@@ -7,6 +7,7 @@ import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/features/network_service/data/datasources/network_service_remote_datasource.dart';
 import 'package:smarter_jxufe/features/network_service/data/network_usage_snapshot.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_account_services.dart';
+import 'package:smarter_jxufe/features/network_service/domain/network_bill_display.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_reopen_date_window.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_format.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
@@ -303,6 +304,8 @@ class NetworkCommand extends CliCommand {
       if (view == 'bills') {
         final bills = await ctx.kernel.networkBills(account, guid, year!);
         final summary = bills.summary;
+        final display = bills.display;
+        final rows = [for (final bill in bills.items) (bill: bill, display: bill.display)];
         return CliCommandResult({
           'year': bills.year,
           'availableYears': billYears!,
@@ -310,17 +313,31 @@ class NetworkCommand extends CliCommand {
           'emptyText': bills.emptyText,
           'summary': _billTotals(summary.baseMoney, summary.usageMoney,
               summary.total, summary.minutes, summary.flowMb),
+          'display': display == null ? null : {
+            'baseLabel': display.baseLabel, 'baseValue': display.baseValue,
+            'usageLabel': display.usageLabel, 'usageValue': display.usageValue,
+            'totalLabel': display.totalLabel, 'totalValue': display.totalValue,
+            'unit': display.unit, 'usageText': display.usageText,
+          },
           'items': [
-            for (final bill in bills.items) {
+            for (final (:bill, display: row) in rows) {
               'cycleStartsAt': bill.startAt?.toIso8601String(),
               'cycleEndDay': bill.endDay?.toIso8601String().split('T').first,
               'planName': bill.planName,
               'billedAt': bill.billedAt?.toIso8601String(),
               ..._billTotals(bill.baseMoney, bill.usageMoney, bill.total,
                   bill.minutes, bill.flowMb),
+              'display': {'title': row.title, 'subtitle': row.subtitle, 'trailing': row.trailing},
             },
           ],
-        }, meta: const {'source': 'network'});
+        }, meta: const {'source': 'network'}, human: display == null ? bills.emptyText : [
+          '${display.baseLabel}：${display.baseValue} ${display.unit}',
+          '${display.usageLabel}：${display.usageValue} ${display.unit}',
+          '${display.totalLabel}：${display.totalValue} ${display.unit}',
+          display.usageText,
+          for (final row in rows)
+            '${row.display.title} · ${row.display.trailing}\n${row.display.subtitle}',
+        ].join('\n'));
       }
       if (view == 'payments') {
         final payments = await ctx.kernel.networkPayments(account, guid);

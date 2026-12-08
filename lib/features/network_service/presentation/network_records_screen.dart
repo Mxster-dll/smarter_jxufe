@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/network_service/data/providers/network_service_providers.dart';
+import 'package:smarter_jxufe/features/network_service/domain/network_bill_display.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
 import 'package:smarter_jxufe/features/network_service/presentation/network_common.dart';
 
@@ -286,11 +287,12 @@ class _NetworkRecordsScreenState extends ConsumerState<NetworkRecordsScreen>
               onRetry: () => ref.invalidate(networkMonthBillsProvider),
             ),
             data: (bills) {
-              if (bills.emptyText case final text?) {
+              final display = bills.display;
+              if (display == null) {
                 return networkEmptyCard(
                   context,
                   icon: Icons.receipt_long_outlined,
-                  text: text,
+                  text: bills.emptyText!,
                 );
               }
               return Column(
@@ -302,24 +304,24 @@ class _NetworkRecordsScreenState extends ConsumerState<NetworkRecordsScreen>
                       children: [
                         networkMetric(
                           context,
-                          label: '基本月租',
-                          value: bills.summary.baseMoney.toStringAsFixed(2),
-                          unit: '元',
+                          label: display.baseLabel,
+                          value: display.baseValue,
+                          unit: display.unit,
                           color: networkAccent(context),
                         ),
                         const SizedBox(width: 20),
                         networkMetric(
                           context,
-                          label: '时长/流量计费',
-                          value: bills.summary.usageMoney.toStringAsFixed(2),
-                          unit: '元',
+                          label: display.usageLabel,
+                          value: display.usageValue,
+                          unit: display.unit,
                         ),
                         const Spacer(),
                         networkMetric(
                           context,
-                          label: '$_year 年合计',
-                          value: bills.summary.total.toStringAsFixed(2),
-                          unit: '元',
+                          label: display.totalLabel,
+                          value: display.totalValue,
+                          unit: display.unit,
                           key: const Key('netsvc_bill_total'),
                         ),
                       ],
@@ -327,8 +329,7 @@ class _NetworkRecordsScreenState extends ConsumerState<NetworkRecordsScreen>
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    '用量合计：${networkFormatMinutes(bills.summary.minutes)} · '
-                    '${networkFormatFlow(bills.summary.flowMb)} · 共 ${bills.items.length} 期',
+                    display.usageText,
                     style: TextStyle(
                       fontSize: 11.5,
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -349,19 +350,7 @@ class _NetworkRecordsScreenState extends ConsumerState<NetworkRecordsScreen>
                                 context,
                               ).colorScheme.outlineVariant,
                             ),
-                          networkRecordTile(
-                            context,
-                            icon: Icons.description_outlined,
-                            title:
-                                '${networkFormatDate(bills.items[i].startAt)} ~ '
-                                '${networkFormatDate(bills.items[i].endDay)}',
-                            subtitle:
-                                '${bills.items[i].planName}'
-                                '${bills.items[i].minutes > 0 || bills.items[i].flowMb > 0 ? '\n用量 ${networkFormatMinutes(bills.items[i].minutes)} · ${networkFormatFlow(bills.items[i].flowMb)}' : ''}'
-                                '${bills.items[i].billedAt != null ? '\n出账 ${networkFormatDate(bills.items[i].billedAt)}' : ''}',
-                            trailing:
-                                '${bills.items[i].total.toStringAsFixed(2)} 元',
-                          ),
+                          _billTile(bills.items[i]),
                         ],
                       ],
                     ),
@@ -372,6 +361,17 @@ class _NetworkRecordsScreenState extends ConsumerState<NetworkRecordsScreen>
           ),
         ],
       ),
+    );
+  }
+
+  Widget _billTile(NetworkMonthBill bill) {
+    final display = bill.display;
+    return networkRecordTile(
+      context,
+      icon: Icons.description_outlined,
+      title: display.title,
+      subtitle: display.subtitle,
+      trailing: display.trailing,
     );
   }
 
