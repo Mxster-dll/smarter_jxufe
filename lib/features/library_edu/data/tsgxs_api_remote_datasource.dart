@@ -324,7 +324,11 @@ class TsgxsApiRemoteDataSource {
   /// 个人资料。
   Future<TsgxsProfile> fetchProfile(String cookie) async {
     final html = await _getHtml('/Web/Center/Info', cookie: cookie);
-    return parseTsgxsProfile(html);
+    final profile = parseTsgxsProfile(html);
+    if (profile == null) {
+      throw const TsgxsApiException('无法识别入馆教育个人资料页面');
+    }
+    return profile;
   }
 
   /// 章节考试状态(`/Web/Exam?cid=<章节 id>`)。

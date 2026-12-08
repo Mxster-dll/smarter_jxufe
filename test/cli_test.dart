@@ -21227,11 +21227,17 @@ void main() {
         'tsgxs_ck_$account',
         'uid=synthetic-uid; ASP.NET_SessionId=synthetic-session',
       );
+      var profileHtml = '''
+        <div class="nr_grzl"><h3>个人资料</h3><div class="grzl">
+          <div class="qbwz"><div class="left_wz">账号：</div><span>$account</span></div>
+          <div class="qbwz"><div class="left_wz">姓名：</div><span>同学甲</span></div>
+          <div class="qbwz"><div class="left_wz">学院：</div><span>学院甲</span></div>
+        </div></div>
+      ''';
       final adapter = _SspTestAdapter((request) {
         expect(request.uri.path, '/Web/Center/Info');
         expect(request.headers['Cookie'], contains('synthetic-uid'));
-        return '<div>账号：$account</div><div>姓名：同学甲</div>'
-            '<div>学院：学院甲</div>';
+        return profileHtml;
       });
       kernel.tsgxsDio.httpClientAdapter = adapter;
       Future<AppKernel> openWithAdapter({
@@ -21252,6 +21258,10 @@ void main() {
       expect(profile['account'], '22******01');
       expect(profile['accountRedacted'], isTrue);
       expect(profile['name'], '同学甲');
+      expect(profile['display']['account'], '账号 22******01');
+      expect(profile['missingFields'], isEmpty);
+      expect(profile['phoneBindingNotice'], contains('短信验证'));
+      expect(redacted.out, isNot(contains(account)));
 
       final explicit = await run([
         'library-edu',
@@ -21260,7 +21270,30 @@ void main() {
       ], kernelOpener: openWithAdapter);
       expect(explicit.code, 0, reason: explicit.out);
       expect(jsonDecode(explicit.out)['data']['account'], account);
-      expect(adapter.requests, 2);
+
+      final human = await run([
+        'library-edu', 'profile', '--human', '--show-sensitive',
+      ], kernelOpener: openWithAdapter);
+      expect(human.code, 0, reason: human.out);
+      expect(human.out, contains('账号 22******01'));
+      expect(human.out, contains('短信验证'));
+      expect(human.out, isNot(contains(account)));
+
+      profileHtml = '<div class="nr_grzl"><div class="grzl"></div></div>';
+      final partial = await run(['library-edu', 'profile'], kernelOpener: openWithAdapter);
+      expect(partial.code, 0, reason: partial.out);
+      final partialProfile = jsonDecode(partial.out)['data'];
+      expect(partialProfile['missingFields'], ['account', 'name', 'college']);
+      expect(partialProfile['display'], {
+        'name': '未获取姓名', 'account': '账号未获取', 'college': '—',
+      });
+
+      profileHtml = '<h1>服务维护中</h1>';
+      final failed = await run(['library-edu', 'profile'], kernelOpener: openWithAdapter);
+      expect(failed.code, 4, reason: failed.out);
+      expect(jsonDecode(failed.out)['error']['code'], 'network_failed');
+      expect(failed.out, isNot(contains(profileHtml)));
+      expect(adapter.requests, 5);
     },
   );
 
@@ -21348,9 +21381,12 @@ void main() {
           return '';
         case '/Web/Center/Info':
           final cookie = request.headers['Cookie'] as String;
-          if (cookie.contains(renewedUid)) return '<div>姓名：同学甲</div>';
-          expect(cookie, contains(otherUid));
-          return '<div>姓名：同学乙</div>';
+          final renewed = cookie.contains(renewedUid);
+          if (!renewed) expect(cookie, contains(otherUid));
+          final name = renewed ? '同学甲' : '同学乙';
+          return '<div class="nr_grzl"><div class="grzl">'
+              '<div class="qbwz"><div class="left_wz">姓名：</div>'
+              '<span>$name</span></div></div></div>';
         default:
           fail('Unexpected request: ${request.uri.path}');
       }

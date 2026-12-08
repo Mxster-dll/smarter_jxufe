@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/features/library_edu/data/providers/tsgxs_providers.dart';
+import 'package:smarter_jxufe/features/library_edu/domain/tsgxs_models.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
 
 /// 个人资料:账号 / 姓名 / 学院。
@@ -28,15 +29,9 @@ class TsgxsProfileScreen extends ConsumerWidget {
       ),
       body: async.when(
         loading: () => const AppLoadingState(),
-        error: (e, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(
-              '$e',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: scheme.error),
-            ),
-          ),
+        error: (e, _) => AppErrorState(
+          error: e,
+          onRetry: () => ref.invalidate(tsgxsProfileProvider),
         ),
         data: (profile) => ListView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
@@ -68,7 +63,7 @@ class TsgxsProfileScreen extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          profile.name.isEmpty ? '未获取姓名' : profile.name,
+                          profile.displayName,
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w600,
@@ -76,9 +71,7 @@ class TsgxsProfileScreen extends ConsumerWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          profile.account.isEmpty
-                              ? '账号未获取'
-                              : '账号 ${profile.account}',
+                          profile.displayAccount(profile.account),
                           style: TextStyle(
                             fontSize: 12.5,
                             color: scheme.onSurfaceVariant,
@@ -92,10 +85,10 @@ class TsgxsProfileScreen extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 16),
-            _field(context, '学院', profile.college),
+            _field(context, '学院', profile.displayCollege),
             const SizedBox(height: 18),
             Text(
-              '手机号绑定需在平台个人中心完成短信验证,App 内暂未接入。',
+              TsgxsProfile.phoneBindingNotice,
               style: TextStyle(
                 fontSize: 12,
                 height: 1.6,
@@ -125,7 +118,7 @@ class TsgxsProfileScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            value.isEmpty ? '—' : value,
+            value,
             style: const TextStyle(fontSize: 13.5, height: 1.5),
           ),
         ],

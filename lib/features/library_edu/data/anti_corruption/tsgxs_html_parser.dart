@@ -1,9 +1,10 @@
 /// 入馆教育(tsgxs.jxufe.cn)HTML 解析器。
 ///
 /// 该平台为 ASP.NET MVC 服务端渲染,页面结构稳定(实测 fixture 见
-/// `test/fixtures/tsgxs_*.html`),故用正则解析,不引入额外依赖。
+/// `test/fixtures/tsgxs_*.html`)。分区定位使用 DOM，普通文本按固定格式解析。
 library;
 
+import 'package:html/parser.dart' as html_parser;
 import 'package:smarter_jxufe/features/library_edu/domain/tsgxs_models.dart';
 
 final _titleRe = RegExp(r'<title>(.*?)</title>', dotAll: true);
@@ -207,21 +208,24 @@ TsgxsRanking? parseTsgxsRanking(String html) {
   return TsgxsRanking(rows: rows, note: note);
 }
 
-/// 解析个人资料页(账号 / 姓名 / 学院)。
-TsgxsProfile parseTsgxsProfile(String html) {
-  final text = html
-      .replaceAll(RegExp(r'<script.*?</script>', dotAll: true), ' ')
-      .replaceAll(RegExp(r'<style.*?</style>', dotAll: true), ' ')
-      .replaceAll(RegExp(r'<[^>]+>'), '\n');
-  String grab(String label) {
-    final m = RegExp('$label[：:]\\s*([^\\n\\s][^\\n]*)').firstMatch(text);
-    return m?.group(1)?.trim() ?? '';
+/// 缺字段允许为空；没有已知资料区域的响应不是个人资料页。
+TsgxsProfile? parseTsgxsProfile(String html) {
+  final details = html_parser.parse(html).querySelector('.nr_grzl .grzl');
+  if (details == null) return null;
+
+  final fields = <String, String>{};
+  for (final row in details.querySelectorAll('.qbwz')) {
+    final label = row.querySelector('.left_wz')?.text.trim();
+    if (label == null) continue;
+    final key = label.replaceFirst(RegExp(r'[：:]$'), '').trim();
+    final value = row.querySelector('span')?.text.trim() ?? '';
+    if (value.isNotEmpty) fields.putIfAbsent(key, () => value);
   }
 
   return TsgxsProfile(
-    account: grab('账号'),
-    name: grab('姓名'),
-    college: grab('学院'),
+    account: fields['账号'] ?? '',
+    name: fields['姓名'] ?? '',
+    college: fields['学院'] ?? '',
   );
 }
 

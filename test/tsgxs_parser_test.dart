@@ -111,8 +111,26 @@ void main() {
   });
 
   group('个人资料', () {
+    test('识别资料区域，允许缺字段，不从页外文字填充', () {
+      final profile = parseTsgxsProfile('''
+        <p>账号：页外文字</p>
+        <div class="nr_grzl"><h3>个人资料</h3><div class="grzl">
+          <div class="qbwz"><div class="left_wz">账号：</div><span></span></div>
+          <div class="qbwz"><div class="left_wz">姓名：</div><span>同学甲</span></div>
+        </div></div>
+      ''');
+      expect(profile?.account, isEmpty);
+      expect(profile?.name, '同学甲');
+      expect(profile?.college, isEmpty);
+    });
+
+    test('不把 HTTP 200 的维护页或登录页当成个人资料', () {
+      expect(parseTsgxsProfile('<h1>服务维护中</h1>'), isNull);
+      expect(parseTsgxsProfile('<label>账号：</label><input name="username">'), isNull);
+    });
+
     test('解析账号/姓名/学院', () {
-      final p = parseTsgxsProfile(_fixture('tsgxs_profile.html'));
+      final p = parseTsgxsProfile(_fixture('tsgxs_profile.html'))!;
       expect(p.account, '2000000000');
       expect(p.name, '某同学');
       expect(p.college, contains('计算机与人工智能学院'));

@@ -201,6 +201,9 @@ class TsgxsRanking {
 
 /// 个人资料。
 class TsgxsProfile {
+  static const phoneBindingNotice =
+      '手机号绑定需在平台个人中心完成短信验证，App 内暂未接入。';
+
   final String account;
   final String name;
   final String college;
@@ -210,4 +213,17 @@ class TsgxsProfile {
     required this.name,
     required this.college,
   });
+
+  String get displayName => name.isEmpty ? '未获取姓名' : name;
+  String get displayCollege => college.isEmpty ? '—' : college;
+
+  // 调用方先决定账号是否脱敏，展示层不自行取原值。
+  String displayAccount(String visibleAccount) =>
+      account.isEmpty ? '账号未获取' : '账号 $visibleAccount';
+
+  List<String> get missingFields => [
+    if (account.isEmpty) 'account',
+    if (name.isEmpty) 'name',
+    if (college.isEmpty) 'college',
+  ];
 }

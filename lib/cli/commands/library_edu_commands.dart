@@ -161,14 +161,37 @@ class LibraryEduCommand extends CliCommand {
           if (ranking.note.isNotEmpty) ranking.note,
         ].join('\n'));
       case 'profile':
-        final profile = await repo.fetchProfile(account);
+        final TsgxsProfile profile;
+        try {
+          profile = await repo.fetchProfile(account);
+        } on TsgxsApiException {
+          throw CliException(CliErrorCode.network, '未能读取入馆教育个人资料。');
+        }
         final showSensitive = ctx.options.boolOf('show-sensitive');
+        final maskedAccount = profile.account.isEmpty ? '' : _maskAccount(profile.account);
+        final visibleAccount = showSensitive ? profile.account : maskedAccount;
         return CliCommandResult({
-          'account': showSensitive ? profile.account : _maskAccount(profile.account),
+          'account': visibleAccount,
           'name': profile.name,
           'college': profile.college,
           'accountRedacted': !showSensitive,
-        }, meta: const {'source': 'network', 'view': 'profile'});
+          'missingFields': profile.missingFields,
+          'phoneBindingNotice': TsgxsProfile.phoneBindingNotice,
+          'display': {
+            'name': profile.displayName,
+            'account': profile.displayAccount(visibleAccount),
+            'college': profile.displayCollege,
+          },
+        }, meta: {
+          'source': 'network',
+          'view': 'profile',
+          'account': showSensitive ? account : _maskAccount(account),
+        }, human: [
+          profile.displayName,
+          profile.displayAccount(maskedAccount),
+          '学院：${profile.displayCollege}',
+          TsgxsProfile.phoneBindingNotice,
+        ].join('\n'));
       case 'clue-sweep':
         final themeId = (await repo.fetchHome(account)).themeId ??
             tsgxsDefaultThemeId;
