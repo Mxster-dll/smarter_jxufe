@@ -549,6 +549,30 @@ class AppKernel {
     return resolved;
   }
 
+  /// Read a single resolved wiki WebP without loading unbounded asset data.
+  Future<Uint8List> campusWikiImagePreview(
+    String asset, {
+    String? assetsDirOverride,
+  }) async {
+    final path = await campusWikiImagePath(
+      asset, assetsDirOverride: assetsDirOverride,
+    );
+    const maxBytes = 4 * 1024 * 1024;
+    final file = await File(path).open();
+    try {
+      final bytes = await file.read(maxBytes + 1);
+      if (bytes.length < 20 || bytes.length > maxBytes ||
+          String.fromCharCodes(bytes, 0, 4) != 'RIFF' ||
+          String.fromCharCodes(bytes, 8, 12) != 'WEBP' ||
+          ByteData.sublistView(bytes).getUint32(4, Endian.little) != bytes.length - 8) {
+        throw const FormatException('百科图片不是支持大小内的 WebP。');
+      }
+      return bytes;
+    } finally {
+      await file.close();
+    }
+  }
+
   CampusMapAssets campusMapAssets({
     String? assetsDirOverride,
     Future<String> Function(String asset)? readText,

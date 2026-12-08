@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/features/campus_wiki/domain/campus_wiki_page.dart';
@@ -16,7 +18,8 @@ class WikiCommand extends CliCommand {
       'sjxufe wiki [list [PAGE_ID]] [--assets-dir PATH] [--human]\n'
       'sjxufe wiki search QUERY [--titles-only] [--limit N] [--human]\n'
       'sjxufe wiki read PAGE_ID\n'
-      'sjxufe wiki image PAGE_ID INDEX';
+      'sjxufe wiki image PAGE_ID INDEX [--preview --json]\n'
+      '  --preview --json  返回单张随包 WebP 的 Base64（最多 4 MiB），不返回本机路径。';
 
   @override
   bool get needsLogin => false;
@@ -38,6 +41,12 @@ class WikiCommand extends CliCommand {
     };
     if (!valid) {
       throw CliUsageException(usage);
+    }
+    final preview = ctx.options.boolOf('preview');
+    if (ctx.options.has('preview') &&
+        (sub != 'image' || !preview || !ctx.options.boolOf('json') ||
+            ctx.options.has('human') || ctx.options.has('output'))) {
+      throw CliUsageException('图片预览须用 wiki image PAGE_ID INDEX --preview --json。');
     }
     final limit = ctx.options.intOpt('limit');
     if (ctx.options.has('limit') && (limit == null || limit < 1)) {
@@ -85,6 +94,25 @@ class WikiCommand extends CliCommand {
           final index = imageIndex!;
           if (index > images.length) throw CliUsageException('该页没有这个图片序号。');
           final image = images[index - 1];
+          final selection = {
+            'pageId': page.id, 'imageIndex': index,
+            'asset': image.imageAsset, 'caption': image.caption,
+          };
+          if (preview) {
+            final String base64;
+            try {
+              final bytes = await ctx.kernel.campusWikiImagePreview(
+                image.imageAsset,
+                assetsDirOverride: ctx.options.opt('assets-dir'),
+              );
+              base64 = base64Encode(bytes);
+            } catch (_) {
+              throw CliException(CliErrorCode.unavailable, '该页图片无法预览。');
+            }
+            return CliCommandResult({
+              ...selection, 'mimeType': 'image/webp', 'base64': base64,
+            }, meta: meta);
+          }
           final String path;
           try {
             path = await ctx.kernel.campusWikiImagePath(
@@ -95,8 +123,7 @@ class WikiCommand extends CliCommand {
             throw CliException(CliErrorCode.unavailable, '找不到随包收录的图片。');
           }
           return CliCommandResult({
-            'pageId': page.id, 'imageIndex': index,
-            'asset': image.imageAsset, 'caption': image.caption, 'path': path,
+            ...selection, 'path': path,
           }, meta: meta, human: path);
         }
         final emptyState = page.articleEmptyState(hasBlocks: article.blocks.isNotEmpty);

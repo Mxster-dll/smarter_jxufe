@@ -113,7 +113,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 | `graduation [--cached]` | 毕业学分进度、差额与逐门课；必修、实践、选修卡复用 GUI 的完成门数与进度比例，包含实践方案标识和选修分项计入/溢出学分；缺数据的分项统计为 `null`，三路资料不齐时返回 `ready:false` 与 `missing`；离线复用同账号要求表快照 | 视模式 | 是 |
 | `course-selection credit-gap [--cached]` | 单独读取选课页「毕业学分缺口」卡及明细，不进入选课轮次。复用 `optional --with-credit-targets` 的 `creditGap` 结构，含各项要求、课程池门数与学分、未修必修课及其学分合计。离线只读同账号的成绩和要求表快照及本地培养方案；依据不足时 `ready:false`、`remaining:null` | 视模式 | 是 |
 | `rules [list\|search\|read]` | 校规库检索与读全文（**完全离线**，读随包 `assets/`） | 否 | 否 |
-| `wiki [list\|search\|read]` | 校园百科目录、标题及正文搜索、Markdown 正文 | 否 | 否 |
+| `wiki [list\|search\|read\|image]` | 校园百科目录、标题及正文搜索、原始 Markdown、GUI 同源正文块及出处、按页内序号定位随包图片；`image --preview --json` 离线返回单张 WebP 的 `mimeType` 和 `base64`（最多 4 MiB），不返回本机路径 | 否 | 否 |
 | `sites [list\|favorite\|unfavorite]` | 网站目录、筛选和 GUI 共用的全局收藏 | 否 | 否 |
 | `campus [list\|set ID\|clear\|sync]` | 校区地址、邮编和 GUI 共用的「我的校区」偏好。`sync` 查询本机当前账号在学工系统的校区（`centerCampus`），仅补齐空设置（`filledFromCenter`），不覆盖已有偏好；`list` 不联网 | 仅 `sync` | 仅 `sync` |
 | `campus-map [list\|vector [CAMPUS_ID]\|official MAP_ID]` | 校区目录、随包经纬度矢量数据与 OSM 署名、官网原图的本地绝对路径。`list` 返回 `myCampus`、`defaultVectorCampus`，相关官网原图置顶并标记 `isMyCampus`；`vector` 不传 ID 时与 GUI 一样默认「我的校区」，未设置则用蛟桥园，显式 ID 优先。`labelCandidates` 是 GUI 排版候选（`name`、WGS84 `lon` / `lat`、`priority`，优先级降序、同级按资源顺序），不代表当前屏幕可见；原始 `label` 图层不变 | 否 | 否 |

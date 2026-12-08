@@ -208,7 +208,7 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
   _home('rules', '规章制度', 'supported', ['rules'], '版本目录及筛选、带覆盖状态的全文检索、结构化正文、通知与附件互链；PDF 原件默认只返回路径，显式 --open 可交给系统查看器'),
   _home('campus-wiki', '江财校园百科', 'supported', [
     'wiki',
-  ], '离线目录、标题和正文检索；区分未搜正文、完整、部分和正文不可用；返回原始 Markdown、GUI 同源的结构化正文和出处，支持按页内序号定位随包图片'),
+  ], '离线目录、标题和正文检索；区分未搜正文、完整、部分和正文不可用；返回原始 Markdown、GUI 同源的结构化正文和出处，支持按页内序号定位随包图片，也可用 image --preview --json 读取单张 WebP 的 Base64，不返回本机路径'),
   _home('site-nav', '网站导航', 'supported', ['sites'], '目录、筛选、全局收藏；与 GUI 共用未筛选的候选计数、去除收藏置顶重复行后的命中数及空态；sites open 仅允许精确匹配目录条目的 URL，并交给系统默认浏览器打开'),
   _home(
     'public-query',
