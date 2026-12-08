@@ -24059,6 +24059,52 @@ void main() {
     expect(noNetwork.requests, 0);
   });
 
+  test('reschedules editor previews a blank extra or reopens a saved record without editing', () async {
+    const account = '2202500001';
+    await seedAccount(cardNumber: account);
+    final kernel = AppKernel.instance;
+    final noNetwork = _SspTestAdapter((_) => fail('reschedules editor went online'));
+    kernel.loginDio.httpClientAdapter = noNetwork;
+    final record = Reschedule(
+      id: 'editor-cancel', kind: RescheduleKind.cancel, scope: RescheduleScope.recurring,
+      week: 8, courseCode: 'ORIGINAL', courseName: '示例课程', originTeacher: '教师甲',
+      originDay: DayOfWeek.wednesday, originStartPeriod: 3, originEndPeriod: 4,
+      originClassroom: '示例教室', note: '示例备注',
+      createdAt: DateTime(2025, 9, 1), updatedAt: DateTime(2025, 9, 1),
+    );
+    await (await kernel.rescheduleRepository(account: account))
+        .save(year: '2025', semester: '0', records: [record]);
+    const args = ['reschedules', 'editor', '--account', account, '--year', '2025', '--term', '0', '--cached'];
+    Future<dynamic> form(List<String> flags) async {
+      final result = await run([...args, ...flags]);
+      expect(result.code, 0, reason: result.out + result.err);
+      return jsonDecode(result.out)['data'];
+    }
+
+    final blank = await form([]);
+    expect(blank['previewOnly'], isTrue);
+    expect(blank['currentWeek'], isNull);
+    expect(blank['fields'], {
+      'kind': 'extra', 'scope': 'once', 'week': 1, 'courseName': '',
+      'targetDay': 'monday', 'targetStartPeriod': 1, 'targetEndPeriod': 1,
+      'targetClassroom': '', 'teacher': '', 'note': '',
+    });
+    expect((await form(['--week', '6']))['fields']['week'], 6);
+    final saved = await form([record.id]);
+    expect(saved['record']['id'], record.id);
+    expect(saved['fields'], {
+      'kind': 'cancel', 'scope': 'recurring', 'week': 8, 'courseName': '示例课程',
+      'targetDay': 'monday', 'targetStartPeriod': 1, 'targetEndPeriod': 1,
+      'targetClassroom': '', 'teacher': '教师甲', 'note': '示例备注',
+    });
+    expect((await run([...args, 'missing-id'])).code, CliErrorCode.unavailable.exitCode);
+    expect((await run([...args, '--week', '25'])).code, CliErrorCode.usage.exitCode);
+    expect((await run([...args, record.id, '--week', '6'])).code, CliErrorCode.usage.exitCode);
+    final listing = await run(['reschedules', 'list', ...args.skip(2)]);
+    expect(jsonDecode(listing.out)['data']['records'].single['id'], record.id);
+    expect(noNetwork.requests, 0);
+  });
+
   test('reschedules clear requires confirmation and only clears the named account and term', () async {
     const first = '2202500001';
     const second = '2202500002';

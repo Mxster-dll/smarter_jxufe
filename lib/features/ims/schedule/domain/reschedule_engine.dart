@@ -24,6 +24,38 @@ Map<String, ScheduleEntry> extraCourseChoices(Iterable<ScheduleEntry> entries) {
   return choices;
 }
 
+const rescheduleEditorMaxWeek = 24;
+
+/// Initial editable fields, independent of how the editor was opened or saved.
+({
+  RescheduleKind kind, RescheduleScope scope, int week, String courseName,
+  DayOfWeek day, int startPeriod, int endPeriod, String classroom,
+  String teacher, String note,
+}) rescheduleEditorFields({
+  Reschedule? existing,
+  ({DayOfWeek day, int startPeriod, int endPeriod, String classroom,
+    String teacher, String courseName})? origin,
+  bool asExtra = false,
+  int initialWeek = 1,
+  DayOfWeek? initialDay,
+  int? initialStartPeriod,
+  int? initialEndPeriod,
+}) {
+  final start = existing?.targetStartPeriod ?? origin?.startPeriod ?? initialStartPeriod ?? 1;
+  return (
+    kind: existing?.kind ?? (asExtra ? RescheduleKind.extra : RescheduleKind.move),
+    scope: existing?.scope ?? RescheduleScope.once,
+    week: existing?.week ?? initialWeek,
+    courseName: existing?.courseName ?? origin?.courseName ?? '',
+    day: existing?.targetDay ?? origin?.day ?? initialDay ?? DayOfWeek.monday,
+    startPeriod: start,
+    endPeriod: existing?.targetEndPeriod ?? origin?.endPeriod ?? initialEndPeriod ?? start,
+    classroom: existing?.targetClassroom ?? origin?.classroom ?? '',
+    teacher: existing?.newTeacher ?? existing?.originTeacher ?? origin?.teacher ?? '',
+    note: existing?.note ?? '',
+  );
+}
+
 /// 一节课在界面上的标记语义。
 enum EffectiveMark {
   /// 原课表原样。

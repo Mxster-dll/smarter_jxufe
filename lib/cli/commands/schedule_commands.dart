@@ -411,6 +411,7 @@ class ReschedulesCommand extends CliCommand {
   @override
   String get usage =>
       'sjxufe reschedules [list|add|edit ID|delete ID] [--year 2026] [--term 0|1|2]\n'
+      'sjxufe reschedules editor [ID | --week N] [--account ID] [--year YEAR] [--term 0|1|2] [--cached]\n'
       'sjxufe reschedules extra-courses [--account ID] [--year YEAR] [--term 0|1|2] [--cached]\n'
       'sjxufe reschedules conflict-preview --record-json JSON [--account ID] [--year YEAR] [--term 0|1|2] [--cached]\n'
       'sjxufe reschedules delete-preview ID [--year YEAR] [--term 0|1|2] [--cached]\n'
@@ -423,10 +424,11 @@ class ReschedulesCommand extends CliCommand {
   Future<CliCommandResult> run(CliRunContext ctx) async {
     final args = ctx.options.rest;
     final action = args.isEmpty ? 'list' : args.first;
+    final editor = action == 'editor';
     final extraCourses = action == 'extra-courses';
     final conflictPreview = action == 'conflict-preview';
     final removalPreview = action == 'delete-preview' || action == 'clear-preview';
-    final preview = conflictPreview || removalPreview;
+    final preview = editor || conflictPreview || removalPreview;
     if (!const {'list', 'add', 'edit', 'delete', 'clear'}.contains(action) && !preview && !extraCourses) {
       throw CliUsageException(usage);
     }
@@ -436,15 +438,20 @@ class ReschedulesCommand extends CliCommand {
     final extraPositionals = args.skip(1).toList();
     final clear = action == 'clear' || action == 'clear-preview';
     if (clear) _validateClear(ctx, preview: preview);
-    if (conflictPreview || extraCourses) {
+    if (conflictPreview || extraCourses || editor) {
       final options = ctx.options;
       final year = options.intOpt('year');
-      const extraCourseFlags = {
+      final readFlags = {
         'account', 'year', 'term', 'data-dir', 'assets-dir', 'timeout',
         'json', 'human', 'verbose', 'cached', 'no-refresh',
+        if (editor) 'week',
       };
-      if (extraPositionals.isNotEmpty ||
-          (extraCourses && options.flags.keys.any((key) => !extraCourseFlags.contains(key))) ||
+      final week = options.intOpt('week');
+      if (extraPositionals.length > (editor ? 1 : 0) ||
+          (editor && extraPositionals.any((id) => id.trim().isEmpty)) ||
+          (editor && options.has('week') && (extraPositionals.isNotEmpty ||
+              week == null || week < 1 || week > rescheduleEditorMaxWeek)) ||
+          ((extraCourses || editor) && options.flags.keys.any((key) => !readFlags.contains(key))) ||
           (options.has('year') && (year == null || year < 1000 || year > 9999)) ||
           (options.has('term') && !const {0, 1, 2}.contains(options.intOpt('term')))) {
         throw CliUsageException(usage);
@@ -460,6 +467,7 @@ class ReschedulesCommand extends CliCommand {
       throw CliException(CliErrorCode.notLoggedIn, '指定账号未保存在本机。');
     }
     if (extraCourses) return _extraCourses(ctx, account: account, term: term);
+    if (editor) return _editor(ctx, account: account, term: term, id: extraPositionals.firstOrNull);
     final application = await ctx.kernel.rescheduleApplication(account: account);
     if (removalPreview) {
       final records = await application.list(
@@ -631,6 +639,57 @@ class ReschedulesCommand extends CliCommand {
                 ],
               ],
             ].join('\n'),
+    );
+  }
+
+  Future<CliCommandResult> _editor(
+    CliRunContext ctx, {
+    required String account,
+    required ({int xn, int xq}) term,
+    required String? id,
+  }) async {
+    final currentWeek = resolveScheduleTermContext(
+      now: ctx.now, terms: _terms(), selected: term,
+    ).currentWeek;
+    Reschedule? existing;
+    if (id != null) {
+      final application = await ctx.kernel.rescheduleApplication(account: account);
+      final records = await application.list(
+        year: '${term.xn}', semester: '${term.xq}', previewOnly: true,
+      );
+      existing = records.where((record) => record.id == id).firstOrNull;
+      if (existing == null) {
+        throw CliException(CliErrorCode.unavailable, '没有找到该调课记录。');
+      }
+    }
+    final fields = rescheduleEditorFields(
+      existing: existing,
+      asExtra: true,
+      initialWeek: ctx.options.intOpt('week') ?? currentWeek ?? 1,
+    );
+    return CliCommandResult(
+      {
+        'previewOnly': true,
+        'term': _termJson(term.xn, term.xq),
+        'currentWeek': currentWeek,
+        'record': existing == null ? null : _recordJson(existing),
+        'fields': {
+          'kind': fields.kind.name,
+          'scope': fields.scope.name,
+          'week': fields.week,
+          'courseName': fields.courseName,
+          'targetDay': fields.day.name,
+          'targetStartPeriod': fields.startPeriod,
+          'targetEndPeriod': fields.endPeriod,
+          'targetClassroom': fields.classroom,
+          'teacher': fields.teacher,
+          'note': fields.note,
+        },
+      },
+      meta: {'source': 'local'},
+      human: existing == null
+          ? '新建补课 · 第 ${fields.week} 周 · 周一第 1 节（仅预览）'
+          : _recordLine(existing),
     );
   }
 

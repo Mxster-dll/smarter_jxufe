@@ -135,8 +135,6 @@ class _RescheduleEditorSheet extends StatefulWidget {
 }
 
 class _RescheduleEditorSheetState extends State<_RescheduleEditorSheet> {
-  static const _maxWeek = 24;
-
   late RescheduleKind _kind;
   late RescheduleScope _scope;
   late int _week;
@@ -160,35 +158,32 @@ class _RescheduleEditorSheetState extends State<_RescheduleEditorSheet> {
   @override
   void initState() {
     super.initState();
-    final e = widget.existing;
     final o = widget.origin;
-
-    _kind =
-        e?.kind ??
-        (widget.asExtra ? RescheduleKind.extra : RescheduleKind.move);
-    _scope = e?.scope ?? RescheduleScope.once;
-    _week = e?.week ?? widget.initialWeek;
-
-    _targetDay =
-        e?.targetDay ?? o?.day ?? widget.initialDay ?? DayOfWeek.monday;
-    _startPeriod =
-        e?.targetStartPeriod ??
-        o?.startPeriod ??
-        widget.initialStartPeriod ??
-        1;
-    _endPeriod =
-        e?.targetEndPeriod ??
-        o?.endPeriod ??
-        widget.initialEndPeriod ??
-        _startPeriod;
-
-    _roomCtrl.text = e?.targetClassroom ?? o?.classroom ?? '';
-    _teacherCtrl.text = e?.newTeacher ?? e?.originTeacher ?? o?.teacher ?? '';
-    _noteCtrl.text = e?.note ?? '';
+    final fields = rescheduleEditorFields(
+      existing: widget.existing,
+      origin: o == null ? null : (
+        day: o.day, startPeriod: o.startPeriod, endPeriod: o.endPeriod,
+        classroom: o.classroom, teacher: o.teacher, courseName: o.courseName,
+      ),
+      asExtra: widget.asExtra,
+      initialWeek: widget.initialWeek,
+      initialDay: widget.initialDay,
+      initialStartPeriod: widget.initialStartPeriod,
+      initialEndPeriod: widget.initialEndPeriod,
+    );
+    _kind = fields.kind;
+    _scope = fields.scope;
+    _week = fields.week;
+    _targetDay = fields.day;
+    _startPeriod = fields.startPeriod;
+    _endPeriod = fields.endPeriod;
+    _roomCtrl.text = fields.classroom;
+    _teacherCtrl.text = fields.teacher;
+    _noteCtrl.text = fields.note;
 
     // 补课：可能从课表里挑了一门课，也可能是纯自定义课名。
     // 课名一律预填（用户把「调课」改成「补课」时不必重打一遍）。
-    final name = e?.courseName ?? o?.courseName ?? '';
+    final name = fields.courseName;
     _customNameCtrl.text = name;
     _pickedEntry = extraCourseChoices(widget.entries)[name];
   }
@@ -704,7 +699,7 @@ class _RescheduleEditorSheetState extends State<_RescheduleEditorSheet> {
         IconButton(
           tooltip: '下一周',
           visualDensity: VisualDensity.compact,
-          onPressed: _week < _maxWeek ? () => setState(() => _week++) : null,
+          onPressed: _week < rescheduleEditorMaxWeek ? () => setState(() => _week++) : null,
           icon: const Icon(Icons.add_circle_outline, size: 20),
         ),
         if (widget.currentWeek != null && widget.currentWeek != _week)
