@@ -650,6 +650,43 @@ class AppKernel {
   /// Resolve a catalog asset for OS handoff; never hand off a linked target
   /// outside the PDF directory or a file whose extension/header is not PDF.
   Future<String> ruleOriginalViewerPath(RuleDoc doc, {String? assetsDirOverride}) async {
+    final resolved = await _ruleOriginalPdfFile(doc, assetsDirOverride);
+    final handle = await resolved.open();
+    try {
+      _validateRulePdfHeader(await handle.read(5));
+    } finally {
+      await handle.close();
+    }
+    return resolved.path;
+  }
+
+  /// Read the same catalogued PDF from the Flutter bundle or standalone assets.
+  Future<Uint8List> ruleOriginalBytes(
+    RuleDoc doc, {
+    String? assetsDirOverride,
+    Future<Uint8List> Function(String asset)? assetReader,
+  }) async {
+    const maxBytes = 4 * 1024 * 1024;
+    final Uint8List bytes;
+    if (assetReader != null) {
+      bytes = await assetReader(doc.pdfAsset);
+    } else {
+      final file = await _ruleOriginalPdfFile(doc, assetsDirOverride);
+      final handle = await file.open();
+      try {
+        bytes = await handle.read(maxBytes + 1);
+      } finally {
+        await handle.close();
+      }
+    }
+    if (bytes.length > maxBytes) {
+      throw const FormatException('校规 PDF 原件超过 4 MiB。');
+    }
+    _validateRulePdfHeader(bytes);
+    return bytes;
+  }
+
+  Future<File> _ruleOriginalPdfFile(RuleDoc doc, String? assetsDirOverride) async {
     final dir = assetsDirOverride ?? assetsDir;
     final file = _rulesAssetFile(dir, doc.pdfAsset);
     final assetsRoot = await Directory(dir).resolveSymbolicLinks();
@@ -659,16 +696,13 @@ class AppKernel {
         p.extension(resolved).toLowerCase() != '.pdf' || !await File(resolved).exists()) {
       throw StateError('无效的校规 PDF 原件。');
     }
-    final handle = await File(resolved).open();
-    try {
-      final header = await handle.read(5);
-      if (String.fromCharCodes(header) != '%PDF-') {
-        throw const FormatException('无效的校规 PDF 文件头。');
-      }
-    } finally {
-      await handle.close();
+    return File(resolved);
+  }
+
+  void _validateRulePdfHeader(Uint8List bytes) {
+    if (bytes.length < 5 || String.fromCharCodes(bytes, 0, 5) != '%PDF-') {
+      throw const FormatException('无效的校规 PDF 文件头。');
     }
-    return resolved;
   }
 
   File _rulesAssetFile(String dir, String asset) {

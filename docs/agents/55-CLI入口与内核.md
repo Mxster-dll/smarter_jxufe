@@ -699,3 +699,4 @@ CLI 与 GUI 周选择器共用学期上界：选中学期的教务校历周次 �
    `assets/images/campus_maps/`）。
    因此独立发行 CLI 时应随附 `assets/`，或为这些命令显式指定 `--assets-dir`。
    `campus-map official MAP_ID --preview --json` 可离线读取与 GUI 相同的官网原图，返回 `mimeType: image/jpeg` 和 `base64`（最多 4 MiB），不返回本机路径。省略 `--preview` 时仍返回本地文件路径。
+   `rules original DOC_ID --preview --json` 可离线取得与 GUI 相同的 PDF 原件，返回 `mimeType: application/pdf` 和 `base64`（原件最多 4 MiB），不返回本机路径、不写文件或启动查看器；不与 `--open`、`--human`、`--output` 同用。GUI 注入随包字节读取器，两端在内核共用 PDF 文件头校验。原有路径和 `--open` 用法不变。

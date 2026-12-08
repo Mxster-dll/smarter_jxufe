@@ -32,13 +32,13 @@ final rulesArticleProvider =
 /// 打开原件 PDF：复制到临时目录后交给系统默认程序。
 /// Windows 用 explorer.exe（ShellExecute），其余平台尝试 url_launcher file://。
 Future<void> openOriginalPdf(RuleDoc doc) async {
-  final data = await rootBundle.load(doc.pdfAsset);
+  final bytes = await AppKernel.instance.ruleOriginalBytes(doc, assetReader: (asset) async {
+    final data = await rootBundle.load(asset);
+    return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+  });
   final dir = await getTemporaryDirectory();
   final file = File('${dir.path}${Platform.pathSeparator}jxufe_rules_${doc.id}.pdf');
-  await file.writeAsBytes(
-    data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-    flush: true,
-  );
+  await file.writeAsBytes(bytes, flush: true);
   if (Platform.isWindows) {
     await Process.start('explorer.exe', [file.path]);
     return;

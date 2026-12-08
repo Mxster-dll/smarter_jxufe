@@ -11,6 +11,8 @@
 /// 不存在第二套校规实现。
 library;
 
+import 'dart:convert';
+
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/external_url_opener.dart';
@@ -106,7 +108,7 @@ class RulesCommand extends CliCommand {
   String get usage =>
       'sjxufe rules search <关键词> [--group 分类] [--limit 10]\n'
       'sjxufe rules read <文档 id>\n'
-      'sjxufe rules original <文档 id> [--open]\n'
+      'sjxufe rules original <文档 id> [--open | --preview --json]\n'
       'sjxufe rules list [--group 分类] [--query 目录关键词]\n'
       '  --assets-dir <路径>   assets/ 的位置（默认从当前目录/可执行文件处向上找）';
 
@@ -116,6 +118,15 @@ class RulesCommand extends CliCommand {
   @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
     final sub = ctx.options.rest.isEmpty ? 'list' : ctx.options.rest.first;
+    final preview = ctx.options.boolOf('preview');
+    if (ctx.options.has('preview')) {
+      const allowed = {'preview', 'assets-dir', 'data-dir', 'timeout', 'json',
+        'verbose', 'cached', 'no-refresh'};
+      if (sub != 'original' || !preview || !ctx.options.boolOf('json') ||
+          ctx.options.flags.keys.any((key) => !allowed.contains(key))) {
+        throw CliUsageException('校规原件预览须用 rules original DOC_ID --preview --json。', hint: usage);
+      }
+    }
     if (ctx.options.has('open')) {
       const allowed = {'open', 'assets-dir', 'data-dir', 'timeout', 'json', 'human',
         'verbose', 'cached', 'no-refresh'};
@@ -132,7 +143,7 @@ class RulesCommand extends CliCommand {
     } catch (e) {
       throw CliException(
         CliErrorCode.unavailable,
-        '读不到校规目录：$e',
+        preview ? '读不到校规目录。' : '读不到校规目录：$e',
         hint: '校规库是随包资产（assets/rules/…）。从仓库里跑，或编译 exe 时把 assets/ 一起放过去、'
             '并用 `--assets-dir <路径>` 指定。',
       );
@@ -325,6 +336,13 @@ class RulesCommand extends CliCommand {
     final assets = ctx.options.opt('assets-dir');
     final String path;
     try {
+      if (ctx.options.boolOf('preview')) {
+        final bytes = await ctx.kernel.ruleOriginalBytes(doc, assetsDirOverride: assets);
+        return CliCommandResult({
+          ..._docJson(doc), 'originalAsset': doc.pdfAsset,
+          'mimeType': 'application/pdf', 'base64': base64Encode(bytes),
+        }, meta: {'source': 'assets'});
+      }
       path = open
           ? await ctx.kernel.ruleOriginalViewerPath(doc, assetsDirOverride: assets)
           : await ctx.kernel.ruleOriginalPath(doc, assetsDirOverride: assets);
