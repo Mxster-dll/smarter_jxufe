@@ -225,16 +225,7 @@ class _ReportView extends StatelessWidget {
             ],
 
             const SizedBox(height: FluentSpacing.lg),
-            CreditProgressNotes(
-              notes: [
-                ...progress.notes,
-                '已修学分合计 ${creditText(progress.earnedTotal)} 学分'
-                    '（含未归类课程），与成绩页口径一致。',
-                '数据来源：教务「毕业学分要求」表 + 本专业培养方案 + '
-                    '通识课程库${progress.catalogScope == null ? '' : '（${progress.catalogScope!.sheetTitles.join('」「')}）'}'
-                    ' + 成绩页缓存。',
-              ],
-            ),
+            CreditProgressNotes(notes: progress.displayNotes),
           ],
         );
       },

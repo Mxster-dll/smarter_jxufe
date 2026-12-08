@@ -26347,6 +26347,15 @@ void main() {
       'earned': 0, 'semester': '251', 'score': 55,
     });
     expect(data['remaining'], 7);
+    expect(data['gapSummary'], {
+      'text': '还差 7 学分', 'missingReasons': <String>[],
+    });
+    expect(data['displayNotes'], [
+      ...data['notes'],
+      '已修学分合计 3 学分（含未归类课程），与成绩页口径一致。',
+      '数据来源：教务「毕业学分要求」表 + 本专业培养方案 + '
+          '通识课程库（示例通识课程库） + 成绩页缓存。',
+    ]);
 
     final other = await graduation(second);
     expect(other.code, 0, reason: other.out);
@@ -26359,6 +26368,14 @@ void main() {
     });
     expect(otherData, containsPair('failedWarning', null));
     expect(otherData['missing'], contains('requirements'));
+    expect(otherData['remaining'], isNull);
+    final summary = otherData['gapSummary'];
+    expect(summary['missingReasons'], [
+      contains('本专业培养方案没取到'),
+      contains('教务「毕业学分要求」表没取到'),
+      contains('培养方案实践环节表没取到'),
+    ]);
+    expect(summary['text'], (summary['missingReasons'] as List).join('；'));
     expect(otherData['electives'], isEmpty);
     expect(otherData['failedCourses'], isEmpty);
 

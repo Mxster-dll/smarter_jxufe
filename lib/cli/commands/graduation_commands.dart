@@ -54,6 +54,10 @@ class GraduationCommand extends CliCommand {
         ],
         'remaining': gap.ready ? gap.remaining : null,
         'satisfied': gap.ready ? gap.satisfied : null,
+        'gapSummary': {
+          'text': gap.totalText,
+          'missingReasons': gap.missing,
+        },
         'earnedTotal': progress.earnedTotal,
         'inProgressTotal': progress.inProgressTotal,
         'electiveCounted': gap.requirementsReady ? progress.electiveCounted : null,
@@ -137,6 +141,7 @@ class GraduationCommand extends CliCommand {
         }],
         'notCounted': progress.notCounted.map(_taken).toList(),
         'notes': progress.notes,
+        'displayNotes': progress.displayNotes,
       },
       meta: {'source': ctx.offline ? 'cache' : 'cache-or-network'},
       human: [

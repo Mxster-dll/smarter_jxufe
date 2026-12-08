@@ -535,6 +535,18 @@ class GraduationCreditProgress {
     earnedTotal: 0,
   );
 
+  /// 毕业学分页逐条显示的完整口径说明；保留 [notes] 供只取计算备注的调用方使用。
+  List<String> get displayNotes {
+    final scope = catalogScope;
+    final catalogLabel = scope == null ? '' : '（${scope.sheetTitles.join('」「')}）';
+    return [
+      ...notes,
+      '已修学分合计 ${creditTextOf(earnedTotal)} 学分（含未归类课程），与成绩页口径一致。',
+      '数据来源：教务「毕业学分要求」表 + 本专业培养方案 + '
+          '通识课程库$catalogLabel + 成绩页缓存。',
+    ];
+  }
+
   /// 「学校规定不计入总学分」那些课的学分之和。
   double get notCountedCredits =>
       notCounted.fold(0.0, (s, c) => s + c.earned);
