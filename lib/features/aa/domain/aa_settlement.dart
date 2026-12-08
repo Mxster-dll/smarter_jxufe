@@ -306,4 +306,33 @@ class AaData {
   /// 成员的**学号 · 班级**标识行（用户 2026-09-19 五轮「我希望成员可以显示学号
   /// 和班级」）；没填 / 已删除 → 空串（界面据此决定不占位）。
   String detailOf(String id) => memberOf(id)?.detail ?? '';
+
+  /// 成员管理统计账本里的记录，而不只是参与结算的记录。
+  ({int paidCount, int joinCount, String summary}) memberActivity(String id) {
+    final paid = expenses.where((expense) => expense.payerId == id).length;
+    final joined = expenses
+        .where((expense) => expense.participantIds.contains(id))
+        .length;
+    return (
+      paidCount: paid,
+      joinCount: joined,
+      summary: '垫付 $paid 笔 · 分摊 $joined 笔',
+    );
+  }
+
+  /// 开销列表只统计仍在成员名单中的分摊人，不改写原始引用。
+  ({String payerName, int participantCount, String summary, String amountText})
+  expenseRow(AaExpense expense) {
+    final payer = nameOf(expense.payerId);
+    final count = expense.participantIds
+        .where((id) => memberOf(id) != null)
+        .length;
+    final dateText = aaDateText(expense.date);
+    return (
+      payerName: payer,
+      participantCount: count,
+      summary: '$payer 垫付 · $count 人 AA · $dateText',
+      amountText: aaMoney(expense.amountCents),
+    );
+  }
 }

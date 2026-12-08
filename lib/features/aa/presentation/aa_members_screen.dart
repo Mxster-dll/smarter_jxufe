@@ -27,6 +27,7 @@ import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/aa/data/aa_providers.dart';
 import 'package:smarter_jxufe/features/aa/domain/aa_deletion.dart';
 import 'package:smarter_jxufe/features/aa/domain/aa_import.dart';
+import 'package:smarter_jxufe/features/aa/domain/aa_member_editor.dart';
 import 'package:smarter_jxufe/features/aa/domain/aa_models.dart';
 import 'package:smarter_jxufe/features/aa/domain/aa_settlement.dart';
 import 'package:smarter_jxufe/features/aa/presentation/aa_member_sheet.dart';
@@ -128,10 +129,7 @@ class _AaMembersScreenState extends ConsumerState<AaMembersScreen> {
     AaMember m,
   ) {
     final scheme = Theme.of(context).colorScheme;
-    final paid = data.expenses.where((e) => e.payerId == m.id).length;
-    final joined = data.expenses
-        .where((e) => e.participantIds.contains(m.id))
-        .length;
+    final activity = data.memberActivity(m.id);
     final detail = m.detail;
     return AppCard(
       margin: const EdgeInsets.only(bottom: 8),
@@ -157,7 +155,7 @@ class _AaMembersScreenState extends ConsumerState<AaMembersScreen> {
                 ),
               ),
             Text(
-              '垫付 $paid 笔 · 分摊 $joined 笔',
+              activity.summary,
               style: TextStyle(fontSize: 11, color: scheme.outline),
             ),
           ],

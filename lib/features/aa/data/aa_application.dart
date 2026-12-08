@@ -6,6 +6,8 @@ import 'package:uuid/uuid.dart';
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/features/aa/data/aa_store.dart';
 import 'package:smarter_jxufe/features/aa/domain/aa_deletion.dart';
+import 'package:smarter_jxufe/features/aa/domain/aa_expense_editor.dart';
+import 'package:smarter_jxufe/features/aa/domain/aa_member_editor.dart';
 import 'package:smarter_jxufe/features/aa/domain/aa_models.dart';
 import 'package:smarter_jxufe/features/aa/domain/aa_settlement.dart';
 
@@ -25,13 +27,22 @@ class AaApplication {
   final AaStore store;
   final String Function() _newId;
 
+  /// Read the account ledger with its settlement, without exposing storage.
+  Future<AaData> readLedger() => store.loadLedger();
+
+  /// Read member form defaults without creating or changing a member.
+  Future<AaMemberDraft> memberEditor({String? memberId}) async =>
+      memberId == null
+          ? const AaMemberDraft()
+          : AaMemberDraft.of(_memberById(memberId, await store.loadMembers()));
+
   Future<AaMember> addMember({
     required String name,
     String studentNo = '',
     String className = '',
   }) async {
     final cleanName = name.trim();
-    if (cleanName.isEmpty) _invalid('成员姓名不能为空。');
+    if (!AaMemberDraft.canSaveName(cleanName)) _invalid('成员姓名不能为空。');
     final members = [...await store.loadMembers()];
     final member = AaMember(
       id: _newId(),
@@ -50,7 +61,7 @@ class AaApplication {
     String className = '',
   }) async {
     final cleanName = name.trim();
-    if (cleanName.isEmpty) _invalid('成员姓名不能为空。');
+    if (!AaMemberDraft.canSaveName(cleanName)) _invalid('成员姓名不能为空。');
     final members = [...await store.loadMembers()];
     final index = members.indexWhere((member) => member.id == id);
     if (index < 0) _notFound('成员不存在：$id');
@@ -69,14 +80,16 @@ class AaApplication {
     return _planMemberDeletion(id, members);
   }
 
+  AaMember _memberById(String id, List<AaMember> members) =>
+      members.where((member) => member.id == id).firstOrNull ??
+      _notFound('成员不存在：$id');
+
   Future<AaMemberDeletion> _planMemberDeletion(
     String id,
     List<AaMember> members,
   ) async {
-    final member = members.where((member) => member.id == id).firstOrNull;
-    if (member == null) _notFound('成员不存在：$id');
     return AaMemberDeletion.preview(
-      member: member,
+      member: _memberById(id, members),
       members: members,
       expenses: await store.loadExpenses(),
     );
@@ -99,6 +112,18 @@ class AaApplication {
   /// Bulk import/backfill results still pass through the shared persistence seam.
   Future<void> replaceMembers(List<AaMember> members) =>
       store.saveMembers(members);
+
+  /// Read the same prefill used by the expense sheet, without saving a draft.
+  Future<AaExpenseEditorDraft> expenseEditor({
+    String? expenseId,
+    required DateTime now,
+  }) async => AaExpenseEditorDraft.create(
+    members: await store.loadMembers(),
+    initial: expenseId == null
+        ? null
+        : _expenseById(expenseId, await store.loadExpenses()),
+    now: now,
+  );
 
   Future<AaExpense> saveExpense(AaExpense expense) async {
     final title = expense.title.trim();
@@ -169,15 +194,15 @@ class AaApplication {
   );
 
   Future<AaExpenseDeletion> previewExpenseDeletion(String id) async =>
-      AaExpenseDeletion(_expenseToDelete(id, await store.loadExpenses()));
+      AaExpenseDeletion(_expenseById(id, await store.loadExpenses()));
 
-  AaExpense _expenseToDelete(String id, List<AaExpense> expenses) =>
+  AaExpense _expenseById(String id, List<AaExpense> expenses) =>
       expenses.where((expense) => expense.id == id).firstOrNull ??
       _notFound('开销不存在：$id');
 
   Future<void> deleteExpense(String id) async {
     final expenses = await store.loadExpenses();
-    _expenseToDelete(id, expenses);
+    _expenseById(id, expenses);
     await store.saveExpenses(expenses.where((expense) => expense.id != id).toList());
   }
 

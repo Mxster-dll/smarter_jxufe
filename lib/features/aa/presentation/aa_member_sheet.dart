@@ -11,29 +11,12 @@ library;
 
 import 'package:flutter/material.dart';
 
-import 'package:smarter_jxufe/features/aa/domain/aa_models.dart';
-
-/// 成员弹层的编辑结果。
-class AaMemberDraft {
-  final String name;
-  final String studentNo;
-  final String className;
-
-  const AaMemberDraft({
-    required this.name,
-    this.studentNo = '',
-    this.className = '',
-  });
-
-  /// 已有成员 → 回填用。
-  factory AaMemberDraft.of(AaMember m) =>
-      AaMemberDraft(name: m.name, studentNo: m.studentNo, className: m.className);
-}
+import 'package:smarter_jxufe/features/aa/domain/aa_member_editor.dart';
 
 /// 打开成员弹层；确定（姓名非空）返回草稿，取消 / 点背景返回 null。
 Future<AaMemberDraft?> showAaMemberEditor(
   BuildContext context, {
-  AaMemberDraft initial = const AaMemberDraft(name: ''),
+  AaMemberDraft initial = const AaMemberDraft(),
   String title = '添加成员',
 }) => showModalBottomSheet<AaMemberDraft>(
   context: context,
@@ -81,21 +64,18 @@ class _AaMemberSheetState extends State<_AaMemberSheet> {
   void _onChanged() => setState(() {});
 
   void _save() {
-    final name = _name.text.trim();
-    if (name.isEmpty) return;
-    Navigator.of(context).pop(
-      AaMemberDraft(
-        name: name,
-        studentNo: _no.text.trim(),
-        className: _cls.text.trim(),
-      ),
+    final draft = AaMemberDraft(
+      name: _name.text.trim(),
+      studentNo: _no.text.trim(),
+      className: _cls.text.trim(),
     );
+    if (draft.canSave) Navigator.of(context).pop(draft);
   }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final ok = _name.text.trim().isNotEmpty;
+    final ok = AaMemberDraft.canSaveName(_name.text);
     return Padding(
       padding: EdgeInsets.fromLTRB(
         20,

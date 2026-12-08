@@ -322,10 +322,7 @@ class AaScreen extends ConsumerWidget {
     AaExpense e,
   ) {
     final scheme = Theme.of(context).colorScheme;
-    final people = [
-      for (final id in e.participantIds)
-        if (data.memberOf(id) != null) id,
-    ];
+    final row = data.expenseRow(e);
     return InkWell(
       key: Key('aaExpense-${e.id}'),
       onTap: () => _editExpense(context, ref, data, e),
@@ -346,15 +343,14 @@ class AaScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '${data.nameOf(e.payerId)} 垫付 · ${people.length} 人 AA · '
-                    '${aaDateText(e.date)}',
+                    row.summary,
                     style: TextStyle(fontSize: 11, color: scheme.outline),
                   ),
                 ],
               ),
             ),
             Text(
-              aaMoney(e.amountCents),
+              row.amountText,
               style: const TextStyle(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w700,

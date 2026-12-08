@@ -36,6 +36,6 @@ final aaDirectoryApplicationProvider = FutureProvider<AaDirectoryApplication>((
 
 /// 页面唯一的数据源：成员 + 开销 + **结算结果**（结算在领域层算，界面层不重算）。
 final aaDataProvider = FutureProvider<AaData>((ref) async {
-  final store = await ref.watch(aaStoreProvider.future);
-  return store.loadLedger();
+  final application = await ref.watch(aaApplicationProvider.future);
+  return application.readLedger();
 });

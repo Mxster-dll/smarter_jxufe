@@ -18,11 +18,25 @@ class AaCommand extends CliCommand {
       'sjxufe aa members list|add|edit ID|delete ID|self|import-roommates|backfill [--name NAME] [--student-no NO] [--class CLASS]\n'
       'sjxufe aa expenses list|add|edit ID|delete ID [--title TEXT] [--cents N] '
       '[--payer MEMBER_ID] [--participants ID,ID] [--date YYYY-MM-DD]\n'
+      'sjxufe aa members|expenses editor [ID] [--cached]\n'
       'sjxufe aa expenses preview --cents N --payer MEMBER_ID --participants ID,ID [--cached]\n'
-      'sjxufe aa members|expenses delete-preview ID [--cached] [--human]';
+      'sjxufe aa members|expenses delete-preview ID [--cached] [--human]\n'
+      '  账本与列表的 JSON 含 GUI 同源的 display（成员活动与开销摘要）';
 
   @override
   CliCachedMode get cachedMode => CliCachedMode.readOnly;
+
+  static const _commonFlags = {
+    'account',
+    'data-dir',
+    'assets-dir',
+    'timeout',
+    'json',
+    'human',
+    'verbose',
+    'cached',
+    'no-refresh',
+  };
 
   @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
@@ -39,9 +53,40 @@ class AaCommand extends CliCommand {
         if (args.length < 2) throw CliUsageException(usage);
         final action = args[1];
         if (action == 'list' && args.length == 2) {
-          return _list(application, members: domain == 'members');
+          return _list(
+            await ctx.kernel.aaLedger(account),
+            members: domain == 'members',
+          );
         }
         try {
+          if (action == 'editor') {
+            if (args.length > 3 ||
+                ctx.options.flags.keys.any(
+                  (flag) => !_commonFlags.contains(flag),
+                )) {
+              throw CliUsageException(usage);
+            }
+            final id = args.length == 3 ? args[2] : null;
+            if (domain == 'members') {
+              final draft = await application.memberEditor(memberId: id);
+              return CliCommandResult({
+                'mode': id == null ? 'create' : 'edit',
+                'memberId': id,
+                'name': draft.name,
+                'studentNo': draft.studentNo,
+                'className': draft.className,
+                'canSave': draft.canSave,
+              }, meta: const {'source': 'local'});
+            }
+            final draft = await application.expenseEditor(
+              expenseId: id,
+              now: ctx.now,
+            );
+            return CliCommandResult(
+              draft.toJson(),
+              meta: const {'source': 'local'},
+            );
+          }
           if (domain == 'expenses' && action == 'preview') {
             return await _previewShares(ctx, application);
           }
@@ -124,12 +169,11 @@ class AaCommand extends CliCommand {
       }
       throw CliUsageException(usage);
     }
-    return _list(application);
+    return _list(await ctx.kernel.aaLedger(account));
   }
 
   Future<CliCommandResult> _previewShares(CliRunContext ctx, AaApplication application) async {
-    const flags = {'account', 'data-dir', 'assets-dir', 'timeout', 'json', 'human',
-      'verbose', 'cached', 'no-refresh', 'cents', 'payer', 'participants'};
+    const flags = {..._commonFlags, 'cents', 'payer', 'participants'};
     if (ctx.options.rest.length != 2 || ctx.options.flags.keys.any((flag) => !flags.contains(flag))) {
       throw CliUsageException(usage);
     }
@@ -193,29 +237,32 @@ class AaCommand extends CliCommand {
   }
 
   Future<CliCommandResult> _list(
-    AaApplication application, {
+    AaData ledger, {
     bool? members,
   }) async {
-    final ledger = await application.store.loadLedger();
     if (members == true) {
       return CliCommandResult({
-        'members': [for (final member in ledger.members) member.toJson()],
+        'members': [
+          for (final member in ledger.members) _memberRow(ledger, member),
+        ],
       }, meta: const {'source': 'local'});
     }
     if (members == false) {
       return CliCommandResult({
         'expenses': [
           for (final expense in aaSortedExpenses(ledger.expenses))
-            {...expense.toJson(), 'amountCents': expense.amountCents},
+            _expenseRow(ledger, expense),
         ],
       }, meta: const {'source': 'local'});
     }
     final settlement = ledger.settlement;
     return CliCommandResult({
-      'members': [for (final member in ledger.members) member.toJson()],
+      'members': [
+        for (final member in ledger.members) _memberRow(ledger, member),
+      ],
       'expenses': [
         for (final expense in aaSortedExpenses(ledger.expenses))
-          {...expense.toJson(), 'amountCents': expense.amountCents},
+          _expenseRow(ledger, expense),
       ],
       'settlement': {
         'totalCents': settlement.totalCents,
@@ -244,6 +291,33 @@ class AaCommand extends CliCommand {
     }, meta: const {'source': 'local'});
   }
 
+  Map<String, Object?> _memberRow(AaData ledger, AaMember member) {
+    final activity = ledger.memberActivity(member.id);
+    return {
+      ...member.toJson(),
+      'display': {
+        'detail': member.detail,
+        'paidCount': activity.paidCount,
+        'joinCount': activity.joinCount,
+        'summary': activity.summary,
+      },
+    };
+  }
+
+  Map<String, Object?> _expenseRow(AaData ledger, AaExpense expense) {
+    final row = ledger.expenseRow(expense);
+    return {
+      ...expense.toJson(),
+      'amountCents': expense.amountCents,
+      'display': {
+        'payerName': row.payerName,
+        'participantCount': row.participantCount,
+        'summary': row.summary,
+        'amountText': row.amountText,
+      },
+    };
+  }
+
   Future<CliCommandResult> _members(
     CliRunContext ctx,
     AaApplication application,
@@ -260,12 +334,7 @@ class AaCommand extends CliCommand {
     }
     if (action == 'edit' && args.length == 3) {
       final id = args[2];
-      final old = (await application.store.loadMembers())
-          .where((member) => member.id == id)
-          .firstOrNull;
-      if (old == null) {
-        throw CliException(CliErrorCode.unavailable, '成员不存在：$id');
-      }
+      final old = await application.memberEditor(memberId: id);
       final member = await application.updateMember(
         id: id,
         name: ctx.options.optOr('name', old.name),

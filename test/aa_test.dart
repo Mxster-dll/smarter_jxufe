@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
+import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/features/aa/data/aa_application.dart';
 import 'package:smarter_jxufe/features/aa/data/aa_directory_application.dart';
 import 'package:smarter_jxufe/features/aa/data/aa_providers.dart';
@@ -501,6 +502,40 @@ void main() {
       expect(find.text('应收 ¥20.00'), findsOneWidget);
       expect(find.text('应付 ¥20.00'), findsOneWidget);
       expect(find.textContaining('还没有开销'), findsNothing);
+    });
+
+    testWidgets('编辑开销：预填保留有效成员并回退失效的垫付人', (tester) async {
+      tester.view.physicalSize = const Size(1000, 2200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final box = await _newBox(tester);
+      await _seed(tester, box, members: abc, expenses: [
+        ex(amount: 12.05, payer: 'removed', parts: ['c', 'removed', 'a']),
+      ]);
+      final c = await _container(box);
+      await _pump(tester, c);
+
+      await tester.tap(find.byKey(const Key('aaExpense-e1')));
+      await tester.pumpAndSettle();
+      expect(find.text('编辑开销'), findsOneWidget);
+      expect(tester.widget<TextField>(find.byKey(const Key('aaTitleField')))
+          .controller!.text, '聚餐');
+      expect(tester.widget<TextField>(find.byKey(const Key('aaAmountField')))
+          .controller!.text, '12.05');
+      expect(tester.widget<AppSegmentedControl<String>>(
+        find.byType(AppSegmentedControl<String>),
+      ).selected, {'a'});
+      bool selected(String id) => tester.widget<FilterChip>(
+        find.byKey(Key('aaPart-$id')),
+      ).selected;
+      expect(selected('a'), isTrue);
+      expect(selected('b'), isFalse);
+      expect(selected('c'), isTrue);
+      expect(find.descendant(
+        of: find.byKey(const Key('aaDateButton')),
+        matching: find.text('2026-09-19'),
+      ), findsOneWidget);
     });
 
     testWidgets('清空参与人 → 保存禁用；重选后恢复', (tester) async {

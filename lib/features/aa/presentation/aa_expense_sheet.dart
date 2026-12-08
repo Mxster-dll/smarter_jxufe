@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:smarter_jxufe/design/app_segmented_control.dart';
+import 'package:smarter_jxufe/features/aa/domain/aa_expense_editor.dart';
 import 'package:smarter_jxufe/features/aa/domain/aa_models.dart';
 import 'package:smarter_jxufe/features/aa/domain/aa_settlement.dart';
 
@@ -61,23 +62,18 @@ class _AaExpenseSheetState extends State<AaExpenseSheet> {
   @override
   void initState() {
     super.initState();
-    final init = widget.initial;
-    _title = TextEditingController(text: init?.title ?? '');
-    _amount = TextEditingController(
-      text: init == null ? '' : init.amount.toStringAsFixed(2),
+    final draft = AaExpenseEditorDraft.create(
+      members: widget.members,
+      initial: widget.initial,
+      now: widget.now ?? DateTime.now(),
     );
+    _title = TextEditingController(text: draft.title);
+    _amount = TextEditingController(text: draft.amountText);
     _title.addListener(_onChanged);
     _amount.addListener(_onChanged);
-    _payerId =
-        (init != null && widget.members.any((m) => m.id == init.payerId))
-        ? init.payerId
-        : (widget.members.isEmpty ? '' : widget.members.first.id);
-    final initParts = init?.participantIds ?? const <String>[];
-    _participants = <String>{
-      for (final m in widget.members)
-        if (init == null || initParts.contains(m.id)) m.id,
-    };
-    _date = init?.date ?? aaDay(widget.now ?? DateTime.now());
+    _payerId = draft.payerId ?? '';
+    _participants = draft.participantIds.toSet();
+    _date = draft.date;
   }
 
   @override
@@ -92,11 +88,7 @@ class _AaExpenseSheetState extends State<AaExpenseSheet> {
   void _onChanged() => setState(() {});
 
   /// 输入的金额（**分**）；非法 / ≤ 0 → 0（保存按钮因此禁用）。
-  int get _amountCents {
-    final v = double.tryParse(_amount.text.trim().replaceAll(',', ''));
-    if (v == null || !v.isFinite || v <= 0) return 0;
-    return aaCentsOf(v);
-  }
+  int get _amountCents => aaExpenseEditorCents(_amount.text);
 
   bool get _canSave =>
       widget.members.isNotEmpty &&
