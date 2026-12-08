@@ -12,6 +12,28 @@ import 'campus_wiki_page.dart';
 
 enum WikiBodySearchStatus { complete, partial, unavailable }
 
+/// The GUI warning for a body search whose coverage is incomplete.
+String wikiBodySearchCoverageMessage(int unavailablePageCount) =>
+    '有 $unavailablePageCount 页正文未能读取，搜索结果可能不完整。';
+
+const wikiTitleHitHeading = '标题命中';
+const wikiBodyHitHeading = '正文命中';
+
+String wikiNoSearchMatch(String query) => '没有匹配「${query.trim()}」的条目';
+
+String wikiNoBodySearchMatch(WikiBodySearchStatus status) =>
+    status == WikiBodySearchStatus.complete
+        ? '正文里没有找到这个关键词'
+        : '已读取的正文中没有找到匹配';
+
+/// Location label used for title hits in both the GUI and CLI.
+String wikiTitleHitLocation(CampusWikiCatalog catalog, String pageId) {
+  final ancestors = catalog.ancestorsOf(pageId);
+  return ancestors.length <= 1
+      ? ''
+      : ancestors.skip(1).map((page) => page.title).join(' › ');
+}
+
 /// An unreadable article is different from a readable article with no hits.
 ({
   List<CampusWikiHit> hits,

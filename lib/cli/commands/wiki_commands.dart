@@ -14,7 +14,7 @@ class WikiCommand extends CliCommand {
   @override
   String get usage =>
       'sjxufe wiki [list] [--assets-dir PATH]\n'
-      'sjxufe wiki search QUERY [--titles-only] [--limit N]\n'
+      'sjxufe wiki search QUERY [--titles-only] [--limit N] [--human]\n'
       'sjxufe wiki read PAGE_ID\n'
       'sjxufe wiki image PAGE_ID INDEX';
 
@@ -110,16 +110,54 @@ class WikiCommand extends CliCommand {
             ..._page(hit.page), 'snippet': hitSnippet(hit.snippet, value),
           },
         ];
+        final bodyHits = bodies?.hits ?? const <CampusWikiHit>[];
+        final unavailable = bodies?.unavailablePageIds ?? const <String>[];
         return CliCommandResult({
           'query': value,
           'titleHits': hits(titles),
-          'bodyHits': hits(bodies?.hits ?? const []),
+          'bodyHits': hits(bodyHits),
           'bodySearch': {
             'status': bodies?.status.name ?? 'not_requested',
-            'unavailablePageIds': bodies?.unavailablePageIds ?? const [],
+            'unavailablePageIds': unavailable,
           },
-        }, meta: meta);
+        }, meta: meta, human: _humanSearch(
+          catalog, value, titles, bodyHits, bodies?.status, unavailable.length,
+        ));
     }
+  }
+
+  static String _humanSearch(
+    CampusWikiCatalog catalog,
+    String query,
+    List<CampusWikiHit> titleHits,
+    List<CampusWikiHit> bodyHits,
+    WikiBodySearchStatus? bodyStatus,
+    int unavailablePageCount,
+  ) {
+    if (titleHits.isEmpty && bodyHits.isEmpty && unavailablePageCount == 0) {
+      return wikiNoSearchMatch(query);
+    }
+    final lines = <String>[];
+    if (unavailablePageCount > 0) {
+      lines.add(wikiBodySearchCoverageMessage(unavailablePageCount));
+    }
+    if (titleHits.isNotEmpty) {
+      lines.add('$wikiTitleHitHeading（${titleHits.length}）');
+      for (final hit in titleHits) {
+        lines.add('${hit.page.title} [${hit.page.id}]');
+        final location = wikiTitleHitLocation(catalog, hit.page.id);
+        if (location.isNotEmpty) lines.add('  $location');
+      }
+    }
+    if (bodyStatus != null && bodyStatus != WikiBodySearchStatus.unavailable) {
+      lines.add('$wikiBodyHitHeading（${bodyHits.length}）');
+      if (bodyHits.isEmpty) lines.add(wikiNoBodySearchMatch(bodyStatus));
+      for (final hit in bodyHits) {
+        lines.add('${hit.page.title} [${hit.page.id}]');
+        lines.add('  ${hitSnippet(hit.snippet, query)}');
+      }
+    }
+    return lines.join('\n');
   }
 
   static Map<String, Object?> _source(CampusWikiSource source) => {
