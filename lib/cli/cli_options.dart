@@ -51,6 +51,7 @@ class CliOptions {
 }
 
 const _booleanFlags = {
+  'preview',
   'with-editor',
   'account-defaults', 'all', 'cached', 'clear-final-score', 'confirm-disclosure', 'continue', 'favorites', 'force', 'from-cache', 'full', 'guest', 'h', 'help', 'hot', 'human', 'json',
   'live', 'live-reasoning', 'live-tools', 'no-effects', 'no-fetch', 'no-refresh', 'only-failed', 'password-stdin',

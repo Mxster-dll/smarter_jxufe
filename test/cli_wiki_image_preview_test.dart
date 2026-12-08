@@ -86,6 +86,16 @@ void main() {
         'base64': webp,
       });
 
+      final leadingFlag = await run([
+        'image',
+        '--preview',
+        'example',
+        '2',
+        '--json',
+      ]);
+      expect(leadingFlag.exit, 0, reason: leadingFlag.out);
+      expect(jsonDecode(leadingFlag.out)['data'], jsonDecode(result.out)['data']);
+
       final pathOnly = await run(['image', 'example', '2', '--json']);
       expect(pathOnly.exit, 0);
       expect(
