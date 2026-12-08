@@ -83,7 +83,7 @@ class TrayIcon {
 
   // 真退出：置 `quitting_` 之后再走一次 `WM_CLOSE` —— 那时拦截逻辑不再生效，
   // 于是回到系统默认路径（DestroyWindow → WM_DESTROY → 退出消息循环）。
-  void Quit();
+  bool Quit();
 
   void Notify(const char* method, const flutter::EncodableValue& value);
 

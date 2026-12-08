@@ -21,6 +21,8 @@ enum DesktopTestNotification {
 
 enum DesktopWindowAction { minimize, maximize, restore, hide, show }
 
+enum DesktopWindowCloseAction { close, quit }
+
 /// The Windows GUI remains the only Hive writer for its open preference box.
 /// This same-user mailbox lives under LocalAppData, never under --data-dir
 /// (which may be shared). The mailbox exposes the public settings snapshot and
@@ -36,6 +38,7 @@ class DesktopThemeHost {
     this._checkAlerts,
     this._checkNoticePush,
     this._controlWindow,
+    this._requestWindowClose,
   );
 
   static const _closeToTray = 'window_close_to_tray';
@@ -86,6 +89,7 @@ class DesktopThemeHost {
   static const alertCheckOperation = 'alerts-check-send';
   static const noticePushCheckOperation = 'notice-push-check-send';
   static const windowControlOperation = 'window-control';
+  static const _windowCloseOperation = 'window-close';
   static const unconfirmedWindowControl = '无法确认运行中的桌面窗口是否已执行该操作。';
   static const unconfirmedNoticePushCheck = '学习通检查可能仍在运行，无法确认投递或写账结果；请先查看桌面应用，不要直接重试。';
   static const unconfirmedAlertCheck = '预警检查可能仍在运行，无法确认投递或写账结果；请先查看桌面应用，不要直接重试。';
@@ -109,6 +113,7 @@ class DesktopThemeHost {
   final Future<DesktopAlertCheckReceipt?> Function()? _checkAlerts;
   final Future<DesktopChaoxingCheckReceipt?> Function()? _checkNoticePush;
   final Future<Map<String, Object?>?> Function(String?)? _controlWindow;
+  final Future<void> Function(DesktopWindowCloseAction)? _requestWindowClose;
   StreamSubscription<FileSystemEvent>? _watch;
   Future<void> _queue = Future.value();
   bool _closed = false;
@@ -147,6 +152,7 @@ class DesktopThemeHost {
     Future<DesktopAlertCheckReceipt?> Function()? checkAlerts,
     Future<DesktopChaoxingCheckReceipt?> Function()? checkNoticePush,
     Future<Map<String, Object?>?> Function(String?)? controlWindow,
+    Future<void> Function(DesktopWindowCloseAction)? requestWindowClose,
   }) async {
     RandomAccessFile? owner;
     DesktopThemeHost? host;
@@ -183,6 +189,7 @@ class DesktopThemeHost {
         checkAlerts,
         checkNoticePush,
         controlWindow,
+        requestWindowClose,
       );
       running._watch = inbox
           .watch(events: FileSystemEvent.create | FileSystemEvent.move)
@@ -360,6 +367,21 @@ class DesktopThemeHost {
     return reply?.state;
   }
 
+  /// True confirms host acceptance, not the native action or process exit.
+  /// False is an explicit rejection; null means no matching live host.
+  static Future<bool?> tryRequestWindowClose({
+    required String dataDir,
+    required DesktopWindowCloseAction action,
+    required void Function() beforeDispatch,
+  }) => _dispatch<bool>(
+    dataDir,
+    {'op': _windowCloseOperation, 'action': action.name},
+    decode: (json) => json is Map && json.length == 1 && json['accepted'] is bool
+        ? json['accepted'] as bool : null,
+    beforeDispatch: beforeDispatch,
+    unconfirmedWrite: unconfirmedWindowControl,
+  );
+
   static ({DesktopChaoxingCheckReceipt? receipt})? _decodeNoticePushCheck(Object? json) {
     if (json is! Map) return null;
     if (json.length == 1 && json['accepted'] == false) return (receipt: null);
@@ -536,6 +558,23 @@ class DesktopThemeHost {
           File(p.join(_inbox.path, '$id.response')),
           jsonEncode({'accepted': state != null, if (state != null) 'state': state}),
         );
+        return;
+      }
+      if (json['op'] == _windowCloseOperation && json.length == 3) {
+        final action = switch (json['action']) {
+          'close' => DesktopWindowCloseAction.close,
+          'quit' => DesktopWindowCloseAction.quit,
+          _ => null,
+        };
+        if (action == null) return;
+        final close = _requestWindowClose;
+        // Publish before touching the native window: it may tear down this
+        // process immediately. This acknowledges the host's intent only.
+        await _publish(
+          File(p.join(_inbox.path, '$id.response')),
+          jsonEncode({'accepted': close != null}),
+        );
+        if (close != null) await close(action);
         return;
       }
       final testKind = _notificationByOperation[json['op']];

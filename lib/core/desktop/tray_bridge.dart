@@ -33,6 +33,19 @@ class DesktopTrayBridge {
 
   static bool get isSupported => !kIsWeb && Platform.isWindows;
 
+  /// 与标题栏关闭或托盘「退出」走同一条原生路径。
+  static Future<void> requestWindowClose({required bool quit}) async {
+    if (!isSupported) return;
+    try {
+      final queued = await channel
+          .invokeMethod<bool>(quit ? 'quit' : 'closeWindow')
+          .timeout(_timeout);
+      if (queued != true) debugPrint('[tray] Windows 未接受关闭请求');
+    } catch (e) {
+      debugPrint('[tray] 关闭请求未确认: $e');
+    }
+  }
+
   /// 把「✕ 是否收进托盘」告诉原生。返回是否确认应用了请求值。
   ///
   /// 原生默认也是 `true`（收进托盘），所以这条调用失败不影响默认行为 ——

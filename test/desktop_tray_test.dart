@@ -178,7 +178,10 @@ void main() {
         isTrue,
         reason: '少了 quitting_ 这一半，托盘菜单的「退出」就退不掉（点了没反应）',
       );
-      expect(cpp.contains('void TrayIcon::Quit()'), isTrue);
+      expect(cpp, contains('bool TrayIcon::Quit()'));
+      expect(cpp, contains('case static_cast<int>(kMenuQuit):\n      Quit();'));
+      expect(cpp, contains('call.method_name() == "quit"\n                            ? Quit()'));
+      expect(cpp, contains('PostMessage(top_level_, WM_CLOSE, 0, 0)'));
     });
 
     test('右键菜单 = 显示主窗口 / 隐藏到托盘 / 退出', () {

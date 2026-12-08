@@ -164,7 +164,8 @@ class SettingsCommand extends CliCommand {
   @override
   String get usage =>
       'sjxufe settings [show|background|set KEY VALUE|reset KEY]\n'
-      'sjxufe settings window [status|minimize|maximize|restore|hide|show]\n'
+      'sjxufe settings window [status|minimize|maximize|restore|hide|show|close]\n'
+      'sjxufe settings window quit --force\n'
       'sjxufe settings sections [SECTION_ID] [--cached]\n'
       'sjxufe settings home-widgets [catalog]\n'
       'sjxufe settings home-widgets (dashboard|electricity|grades) [--size TAG] [--account ID] [--cached]\n'
@@ -439,12 +440,21 @@ class SettingsCommand extends CliCommand {
   }
 
   Future<CliCommandResult> _window(CliRunContext ctx) async {
-    const allowedFlags = {'data-dir', 'timeout', 'json', 'human', 'verbose'};
     final rest = ctx.options.rest;
     final action = rest.length == 1 ? 'status' : rest[1];
+    final allowedFlags = {
+      'data-dir', 'timeout', 'json', 'human', 'verbose',
+      if (action == 'quit') 'force',
+    };
+    final closeAction = switch (action) {
+      'close' => DesktopWindowCloseAction.close,
+      'quit' => DesktopWindowCloseAction.quit,
+      _ => null,
+    };
     if (rest.length > 2 ||
         ctx.options.flags.keys.any((key) => !allowedFlags.contains(key)) ||
-        (action != 'status' &&
+        (action == 'quit' && !ctx.options.boolOf('force')) ||
+        (action != 'status' && closeAction == null &&
             !DesktopWindowAction.values.any((item) => item.name == action))) {
       throw CliUsageException(usage);
     }
@@ -453,6 +463,9 @@ class SettingsCommand extends CliCommand {
       CliErrorCode.outcomeUnknown,
       '窗口操作已发送，但未收到确认；请先检查窗口状态，不要直接重试。',
     );
+    if (closeAction != null) {
+      return _requestWindowClose(ctx, closeAction, uncertain);
+    }
     Map<String, Object?>? state;
     try {
       state = await DesktopThemeHost.tryControlWindow(
@@ -493,6 +506,41 @@ class SettingsCommand extends CliCommand {
               _ => '还原',
             }}请求；当前状态：$statusText。'
           : '窗口状态：$statusText。',
+    );
+  }
+
+  Future<CliCommandResult> _requestWindowClose(
+    CliRunContext ctx,
+    DesktopWindowCloseAction action,
+    CliException uncertain,
+  ) async {
+    final bool? accepted;
+    try {
+      accepted = await DesktopThemeHost.tryRequestWindowClose(
+        dataDir: ctx.kernel.dataDir,
+        action: action,
+        beforeDispatch: () => ctx.beginRemoteWrite(uncertain),
+      );
+    } on LocalDataBusyException {
+      throw uncertain;
+    }
+    ctx.endRemoteWrite();
+    ctx.ensureActive();
+    if (accepted != true) {
+      throw CliException(
+        CliErrorCode.unavailable,
+        accepted == null
+            ? '需要同一数据目录下运行中的 Windows GUI 才能关闭或退出窗口。'
+            : '运行中的 Windows GUI 不支持通过 CLI 关闭窗口。',
+        details: {'reason': accepted == null ? 'no_desktop_host' : 'host_rejected'},
+      );
+    }
+    return CliCommandResult(
+      {'action': action.name, 'accepted': true, 'executionConfirmed': false},
+      meta: const {'account': null, 'desktopHost': true},
+      human: action == DesktopWindowCloseAction.close
+          ? '桌面应用已接收关闭请求，将按当前关闭设置执行；尚未确认窗口状态。'
+          : '桌面应用已接收退出请求；尚未确认进程退出。',
     );
   }
 

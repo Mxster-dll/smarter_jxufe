@@ -285,6 +285,9 @@ void main() async {
         checkAlerts: _checkDesktopAlerts,
         checkNoticePush: _checkDesktopNoticePush,
         controlWindow: controlDesktopWindow,
+        requestWindowClose: (action) => DesktopTrayBridge.requestWindowClose(
+          quit: action == DesktopWindowCloseAction.quit,
+        ),
         testPresenters: {
           DesktopTestNotification.alerts: AlertsDesktopRuntime.presentTestOnWindows,
           DesktopTestNotification.noticePush:

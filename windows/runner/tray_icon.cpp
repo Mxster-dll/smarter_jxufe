@@ -188,14 +188,19 @@ void TrayIcon::HideToTray() {
   }
 }
 
-void TrayIcon::Quit() {
+bool TrayIcon::Quit() {
   if (top_level_ == nullptr) {
-    return;
+    return false;
   }
   // 先置标记再走 WM_CLOSE：拦截逻辑看到 `quitting_` 就放行，回到系统默认路径
   // （DefWindowProc → DestroyWindow → WM_DESTROY → 退出消息循环）。
+  const bool was_quitting = quitting_;
   quitting_ = true;
-  PostMessage(top_level_, WM_CLOSE, 0, 0);
+  if (PostMessage(top_level_, WM_CLOSE, 0, 0)) {
+    return true;
+  }
+  quitting_ = was_quitting;
+  return false;
 }
 
 // ---------------------------------------------------------------- 右键菜单
@@ -259,6 +264,15 @@ void TrayIcon::Notify(const char* method,
 void TrayIcon::OnMethodCall(
     const flutter::MethodCall<flutter::EncodableValue>& call,
     std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+  if (call.method_name() == "closeWindow" || call.method_name() == "quit") {
+    const bool queued = call.method_name() == "quit"
+                            ? Quit()
+                            : top_level_ != nullptr &&
+                                  PostMessage(top_level_, WM_CLOSE, 0, 0) != FALSE;
+    result->Success(flutter::EncodableValue(queued));
+    return;
+  }
+
   if (call.method_name() == "setCloseToTray") {
     const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
     if (args == nullptr) {

@@ -138,11 +138,13 @@ void main() {
         'active': true,
       };
       final windowActions = <String?>[];
+      final windowCloseActions = <DesktopWindowCloseAction>[];
       final finishNoticeCheck = Completer<DesktopChaoxingCheckReceipt>();
       final host = await DesktopThemeHost.start(
         kernel,
         localAppData: sandbox.path,
         applyCloseToTray: window.syncCloseToTray,
+        requestWindowClose: (action) async => windowCloseActions.add(action),
         controlWindow: (action) async {
           windowActions.add(action);
           if (action == 'minimize') {
@@ -257,8 +259,27 @@ void main() {
       expect(shown['data'], containsPair('visible', true));
       expect(shown['data'], containsPair('maximized', true));
       expect(shown['data'], containsPair('active', false));
-      final badWindowAction = await cli(['window', 'close'], code: 2);
-      expect((badWindowAction['error'] as Map)['code'], 'usage');
+      for (final args in [
+        ['window', 'quit'],
+        ['window', 'quit', '--force=false'],
+        ['window', 'close', '--force'],
+      ]) {
+        final invalid = await cli(args, code: 2);
+        expect((invalid['error'] as Map)['code'], 'usage');
+      }
+      expect(windowCloseActions, isEmpty);
+      for (final args in [['close'], ['quit', '--force']]) {
+        final receipt = await cli(['window', ...args]);
+        expect(receipt['data'], {
+          'action': args.first,
+          'accepted': true,
+          'executionConfirmed': false,
+        });
+      }
+      expect(windowCloseActions, [
+        DesktopWindowCloseAction.close,
+        DesktopWindowCloseAction.quit,
+      ]);
       expect(windowActions, [
         null, 'minimize', 'maximize', 'restore', 'maximize', 'hide', null, 'show',
       ]);
@@ -609,12 +630,19 @@ void main() {
           final unavailable = await cli(['window', action], code: 6);
           expect((unavailable['error'] as Map)['code'], 'unavailable');
         }
+        final rejected = await cli(['window', 'close'], code: 6);
+        expect(rejected['error'], containsPair('code', 'unavailable'));
+        expect((rejected['error'] as Map)['details'],
+            containsPair('reason', 'host_rejected'));
       } finally {
         await hostWithoutWindow?.close();
       }
       await kernel.close();
       final noWindowHost = await cli(['window', 'status'], code: 6);
       expect((noWindowHost['error'] as Map)['code'], 'unavailable');
+      final noCloseHost = await cli(['window', 'quit', '--force'], code: 6);
+      expect((noCloseHost['error'] as Map)['details'],
+          containsPair('reason', 'no_desktop_host'));
       final persisted = await cli(['show', '--cached']);
       expect((persisted['meta'] as Map)['desktopHost'], isNull);
       expect((persisted['data'] as Map)['themeMode'], 'dark');
