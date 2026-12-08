@@ -4,6 +4,7 @@ const cdpVisibleChildDocumentLimit = 10;
 const cdpVisibleTextJs = r'''
   const concealed = '[hidden],[inert],[aria-hidden="true"]';
   const detailsSummarySelector = 'details > summary:first-of-type';
+  const tabSelector = '[role="tab"]';
   const visible = e => {
     if (!e.getClientRects().length || e.closest(concealed)) return false;
     let child = null;
@@ -42,6 +43,10 @@ const cdpVisibleTextJs = r'''
 
 /// Shared JavaScript helpers for isolated, read-only document probes.
 const cdpVisibleDocumentsJs = '$cdpVisibleTextJs' r'''
+  const tabSelectionState = e => {
+    const selected = e.getAttribute('aria-selected');
+    return selected === 'true' ? true : selected === 'false' ? false : null;
+  };
   const disclosureState = e => {
     if (e.matches(detailsSummarySelector)) return e.parentElement.open;
     const expanded = e.getAttribute('aria-expanded');

@@ -30,7 +30,13 @@ void main() {
   <div role="menuitem" aria-disabled="true" onclick="hits++">Unavailable report</div>
   <div role="menuitem" onclick="hits++">Shared report</div>
   <button onclick="hits++">Shared report</button>
+  <button onclick="hits++">Shared tab label</button>
   <button onclick="hits++"><span>Review report</span> <span contenteditable>Unsaved draft</span> <span aria-hidden="true">Decoration</span></button>
+</div>
+<div role="tablist">
+  <div role="tab" id="report-tab" aria-selected="false" onclick="this.setAttribute('aria-selected', 'true')">Open report tab</div>
+  <div role="tab" aria-disabled="true" onclick="hits++">Unavailable tab</div>
+  <div role="tab" onclick="hits++">Shared tab label</div>
 </div>
 <pre id="result"></pre>
 <script>
@@ -50,6 +56,9 @@ void main() {
     ${visibleTextClickScript('Shared report')},
     ${visibleTextClickScript('Review report Unsaved draft Decoration')},
     ${visibleTextClickScript('Review report')},
+    ${visibleTextClickScript('Open report tab')}, document.getElementById('report-tab').getAttribute('aria-selected'),
+    ${visibleTextClickScript('Unavailable tab')},
+    ${visibleTextClickScript('Shared tab label')},
     hits, document.querySelectorAll('details[open]').length,
   ];
   document.getElementById('result').textContent = encodeURIComponent(JSON.stringify(results));
@@ -88,6 +97,9 @@ void main() {
         {'ok': false, 'error': 'ambiguous'},
         {'ok': false, 'error': 'not_found'},
         {'ok': true},
+        {'ok': true}, 'true',
+        {'ok': false, 'error': 'not_found'},
+        {'ok': false, 'error': 'ambiguous'},
         3, 0,
       ]);
     },

@@ -36,7 +36,7 @@ final ehallPortalEntriesProbe = '''
   const labels = ${jsonEncode(_labels)};
   const summarize = (doc, budget, navigationLimit) => {
     const controls = doc.querySelectorAll(
-      'a[href],button,' + detailsSummarySelector + ',[role="link"],[role="button"],[role="menuitem"]');
+      'a[href],button,' + detailsSummarySelector + ',' + tabSelector + ',[role="link"],[role="button"],[role="menuitem"]');
     const matches = [];
     const navigation = [];
     const labelLimit = $_labelLimit;
@@ -63,7 +63,9 @@ final ehallPortalEntriesProbe = '''
       }
       if (index !== -1) matches.push([index, kind]);
       if (navigation.length < navigationLimit) {
-        navigation.push([label, kind, declaredDisabled(element), disclosureState(element)]);
+        const entry = [label, kind, declaredDisabled(element), disclosureState(element)];
+        if (element.matches(tabSelector)) entry.push('tab', tabSelectionState(element));
+        navigation.push(entry);
       } else {
         navigationTruncated = true;
       }
@@ -124,8 +126,10 @@ Map<String, Object?> _projectDocument(
   }
   final projectedNavigation = <Map<String, Object?>>[];
   for (final row in navigation) {
-    if (row case [final String label, final String kind, final bool disabled, final expanded]
-        when label.isNotEmpty &&
+    if (row case [final String label, final String kind, final bool disabled, final expanded, ...final tail]
+        when (tail.isEmpty || (tail.length == 2 && tail[0] == 'tab' &&
+            (tail[1] == null || tail[1] is bool))) &&
+            label.isNotEmpty &&
             label.length <= _labelLimit &&
             _kinds.contains(kind) &&
             (expanded == null || expanded is bool)) {
@@ -134,6 +138,8 @@ Map<String, Object?> _projectDocument(
         'kind': kind,
         'disabled': disabled,
         'expanded': expanded,
+        if (tail.isNotEmpty) 'role': 'tab',
+        if (tail.isNotEmpty) 'selected': tail[1],
       });
     } else {
       throw StateError('浏览器返回了无效的门户导航项。');

@@ -1,13 +1,15 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smarter_jxufe/core/web/cdp_page_snapshot.dart';
 import 'package:smarter_jxufe/features/ehall/data/ehall_portal_entries.dart';
 
 void main() {
   final browser = Platform.environment['SJXUFE_TEST_BROWSER'];
   test(
-    'portal probe observes visible same-origin menus, not auth or other frames',
+    'portal probe and page snapshot observe visible same-origin controls',
     () async {
       final profile = await Directory.systemTemp.createTemp('sjxufe-portal-test-');
       addTearDown(() => profile.delete(recursive: true));
@@ -15,6 +17,19 @@ void main() {
       addTearDown(() => portal.close(force: true));
       final other = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() => other.close(force: true));
+      final url = 'http://127.0.0.1:${portal.port}/';
+      final snapshotExpression = Completer<String>();
+      final snapshotResult = Completer<Map<String, Object?>>();
+      final snapshot = readCdpPageSnapshot(
+        currentDocument: () async => (frameId: 'root', loaderId: 'test', url: url),
+        send: (method, params) async {
+          if (method == 'Page.createIsolatedWorld') return {'executionContextId': 1};
+          expect(method, 'Runtime.evaluate');
+          snapshotExpression.complete(params['expression'] as String);
+          return snapshotResult.future;
+        },
+      );
+      final snapshotProbe = await snapshotExpression.future;
       other.listen((request) => _html(request, '<button>Cross origin</button>'));
       portal.listen((request) {
         final body = switch (request.uri.path) {
@@ -26,6 +41,12 @@ void main() {
 <button aria-expanded="unknown">Unspecified menu</button>
 <details><summary>Collapsed details</summary><button>Hidden details action</button></details>
 <details open><summary>Expanded details</summary></details>
+<div role="tablist">
+  <div role="tab" aria-selected="true" aria-controls="private-tab-panel">Services</div>
+  <div role="tab" aria-selected="false">History</div>
+  <div role="tab" aria-selected="unknown">Other</div>
+  <div role="tab" hidden>Hidden tab</div>
+</div>
 <iframe src="/business"></iframe>
 <iframe src="/hidden" hidden></iframe>
 <iframe src="/hidden" style="opacity:0"></iframe>
@@ -34,11 +55,15 @@ void main() {
 <iframe src="http://127.0.0.1:${other.port}/"></iframe>
 <iframe src="/opaque" sandbox></iframe>
 <pre id="probe-output"></pre>
+<pre id="snapshot-output"></pre>
 <script>
   window.addEventListener('load', () => {
     const value = $ehallPortalEntriesProbe;
+    const snapshot = $snapshotProbe;
     document.getElementById('probe-output').textContent =
       encodeURIComponent(JSON.stringify(value));
+    document.getElementById('snapshot-output').textContent =
+      encodeURIComponent(JSON.stringify(snapshot));
   });
 </script>''',
           '/business' => '''
@@ -64,18 +89,28 @@ void main() {
         '--dump-dom',
         '--timeout=10000',
         '--user-data-dir=${profile.path}',
-        'http://127.0.0.1:${portal.port}/',
+        url,
       ]);
       addTearDown(process.kill);
       final output = process.stdout.transform(utf8.decoder).join();
       final errors = process.stderr.drain<void>();
       expect(await process.exitCode.timeout(const Duration(seconds: 25)), 0);
       await errors;
-      final result = RegExp(r'<pre id="probe-output">([^<]+)</pre>')
-          .firstMatch(await output);
-      expect(result, isNotNull, reason: 'the browser must execute the exact probe');
-      final json = Uri.decodeComponent(result!.group(1)!);
+      final dom = await output;
+      final json = _browserResult(dom, 'probe-output');
       final data = projectEhallPortalEntries(jsonDecode(json));
+      snapshotResult.complete({
+        'result': {'value': jsonDecode(_browserResult(dom, 'snapshot-output'))},
+      });
+      final page = await snapshot;
+      final controls = page['controls'] as List<Map<String, Object?>>;
+      expect({
+        for (final control in controls.where((control) => control['role'] == 'tab'))
+          control['label']: control['selected'],
+      }, {'Services': true, 'History': false, 'Other': null});
+      expect(controls.firstWhere((control) => control['label'] == 'Top menu'),
+          isNot(contains('selected')));
+      expect(jsonEncode(page), isNot(contains('private-tab-panel')));
       expect(data['navigation'], [
         {'label': 'Top menu', 'kind': 'control', 'disabled': false, 'expanded': null},
         {'label': 'Inactive menu', 'kind': 'control', 'disabled': true, 'expanded': null},
@@ -84,6 +119,9 @@ void main() {
         {'label': 'Unspecified menu', 'kind': 'control', 'disabled': false, 'expanded': null},
         {'label': 'Collapsed details', 'kind': 'control', 'disabled': false, 'expanded': false},
         {'label': 'Expanded details', 'kind': 'control', 'disabled': false, 'expanded': true},
+        {'label': 'Services', 'kind': 'control', 'disabled': false, 'expanded': null, 'role': 'tab', 'selected': true},
+        {'label': 'History', 'kind': 'control', 'disabled': false, 'expanded': null, 'role': 'tab', 'selected': false},
+        {'label': 'Other', 'kind': 'control', 'disabled': false, 'expanded': null, 'role': 'tab', 'selected': null},
       ]);
       final frames = data['frames'] as List<Map<String, Object?>>;
       expect(frames.map((frame) => frame['navigation']), [
@@ -98,10 +136,18 @@ void main() {
       expect(json, isNot(contains('synthetic-probe-marker')));
       expect(json, isNot(contains('Private draft')));
       expect(json, isNot(contains('private-target')));
+      expect(json, isNot(contains('private-tab-panel')));
+      expect(json, isNot(contains('Hidden tab')));
       expect(json, isNot(contains('Hidden details action')));
     },
     skip: browser == null ? 'Set SJXUFE_TEST_BROWSER to a Chromium executable.' : false,
   );
+}
+
+String _browserResult(String dom, String id) {
+  final result = RegExp('<pre id="$id">([^<]+)</pre>').firstMatch(dom);
+  expect(result, isNotNull, reason: 'the browser must execute the exact probe');
+  return Uri.decodeComponent(result!.group(1)!);
 }
 
 void _html(HttpRequest request, String body) {
