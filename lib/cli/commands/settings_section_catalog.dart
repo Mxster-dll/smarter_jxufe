@@ -6,6 +6,7 @@ import 'package:smarter_jxufe/design/settings_section.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_style.dart';
 import 'package:smarter_jxufe/features/home/domain/home_layout.dart';
 import 'package:smarter_jxufe/features/home/domain/home_sidebar_side.dart';
+import 'package:smarter_jxufe/features/ims/schedule/domain/class_start_reminder.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_mark.dart';
 
 typedef _Choice = ({String value, String label});
@@ -105,7 +106,10 @@ List<_Entry> _entries(SettingsSection section) => switch (section) {
   SettingsSection.classReminder => [
     _read('settings show'),
     _set('class_reminder_enabled'),
-    _set('class_reminder_lead_minutes'),
+    _set('class_reminder_lead_minutes', choices: [
+      for (final minutes in classReminderLeadOptions)
+        (value: minutes.toString(), label: classReminderLeadLabel(minutes)),
+    ]),
     _preview('settings class-reminder-plan [--account ID]'),
     _preview('settings class-reminder-test-preview'),
   ],

@@ -4496,6 +4496,23 @@ void main() {
     }, createHttpClient: (_) => fail('settings choices attempted network'));
   });
 
+  test('settings sections lists the GUI class reminder lead choices', () async {
+    final result = await run(['settings', 'sections', 'classReminder', '--cached']);
+    expect(result.code, 0, reason: result.out);
+    final entries = jsonDecode(result.out)['data']['entries'] as List;
+    final lead = entries.singleWhere((entry) =>
+        entry['usage'] == 'sjxufe settings set class_reminder_lead_minutes VALUE');
+    expect(lead['choices'], [
+      {'value': '5', 'label': '提前 5 分钟'},
+      {'value': '10', 'label': '提前 10 分钟'},
+      {'value': '15', 'label': '提前 15 分钟'},
+      {'value': '20', 'label': '提前 20 分钟'},
+      {'value': '30', 'label': '提前 30 分钟'},
+      {'value': '45', 'label': '提前 45 分钟'},
+      {'value': '60', 'label': '提前 1 小时'},
+    ]);
+  });
+
   test('settings sections describes the Android widget boundary', () async {
     const args = ['settings', 'sections', 'homeWidget', '--cached'];
     final result = await run(args);
