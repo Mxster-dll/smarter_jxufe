@@ -10,6 +10,7 @@ import 'package:smarter_jxufe/features/home/domain/home_card_style.dart';
 import 'package:smarter_jxufe/features/home/domain/home_layout.dart';
 import 'package:smarter_jxufe/features/home/domain/home_sidebar_side.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_start_reminder.dart';
+import 'package:smarter_jxufe/features/library_edu/domain/tsgxs_exam.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_mark.dart';
 import 'package:smarter_jxufe/features/settings/data/theme_storage.dart';
 import 'package:smarter_jxufe/features/settings/data/window_bar_prefs_storage.dart';
@@ -135,7 +136,10 @@ List<_Entry> _entries(SettingsSection section) => switch (section) {
   ],
   SettingsSection.libraryEdu => [
     _read('settings show'),
-    _set('library_edu_answer_mode'),
+    _set('library_edu_answer_mode', choices: [
+      for (final mode in TsgxsAnswerMode.values)
+        (value: mode.name, label: mode.label),
+    ]),
   ],
   SettingsSection.platformGuid => [
     _read('settings guid guide'),

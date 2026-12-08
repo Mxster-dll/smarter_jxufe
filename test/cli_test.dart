@@ -4523,6 +4523,18 @@ void main() {
     }, createHttpClient: (_) => fail('settings choices attempted network'));
   });
 
+  test('settings sections lists GUI library education answer modes offline', () async {
+    final result = await run(['settings', 'sections', 'libraryEdu', '--cached']);
+    expect(result.code, 0, reason: result.out);
+    final entries = jsonDecode(result.out)['data']['entries'] as List;
+    final mode = entries.singleWhere((entry) =>
+        entry['usage'] == 'sjxufe settings set library_edu_answer_mode VALUE');
+    expect(mode['choices'], [
+      {'value': 'normal', 'label': '公共模式'},
+      {'value': 'backdoor', 'label': '后门模式'},
+    ]);
+  });
+
   test('settings sections lists the GUI class reminder lead choices', () async {
     final result = await run(['settings', 'sections', 'classReminder', '--cached']);
     expect(result.code, 0, reason: result.out);
