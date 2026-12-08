@@ -132,7 +132,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 | `<competition-award\|recommendation> material <exclude\|restore> MATERIAL_ID [--account ID]` | 忽略或恢复该页从材料库自动带入的记录，不修改原材料 | 否 | 需本地保存账号；写入不接受 `--cached` |
 | `competition-award coefficient set NAME FACTOR [--account ID]` / `competition-award coefficient remove NAME [--account ID]` | 设置或移除赛事经验系数 | 否 | 需本地保存账号；写入不接受 `--cached` |
 | `jh-read [--account ID] [--show-sensitive]` | 本人 SSP 蛟湖阅读考核记录，按完整学号匹配；姓名、学号、学院及班级仅显式请求时输出 | 是 | 是 |
-| `read-credit [score|progress] [--account ID]` | 阅读学分平台总览、GUI 同源四部分实际进度；进度由 AppKernel 共用聚合 | 是 | 需本地保存账号 |
+| `read-credit [score|progress] [--account ID]` | 阅读学分平台总览、GUI 同源四部分实际进度；进度由 AppKernel 共用聚合。进度总卡的 `creditDescription`、`progressNote`、`cultureNote` 与 GUI 同源，`jh-read screen` 复用同一投影；人读输出不为文化活动判定四部分完成状态，平台认定完成但无计数时仍显示「平台 已完成」 | 是 | 需本地保存账号 |
 | `read-credit detail KIND [--account ID] [--show-sensitive]` | 四类实时明细；行数据不含身份列，仅显式请求时单独返回 GUI 同源的页首身份卡 | 是 | 需本地保存账号 |
 | `read-credit rules [--cached]` | GUI 同源的四部分学分说明、认定和更新提示 | 否 | 否 |
 | `cxstar [overview` / `categories` / `hot-search` / `books CATEGORY_ID` / `search KEYWORD` / `catalog BOOK_ID` / `progress BOOK_ID` / `report BOOK_ID] [--account ID]` | 畅想之星统计、阅读记录、书架分类、热搜、书单与全库检索、逐书目录、续读位置和阅读报告；仅书单与检索支持 `--page N` | 是 | 需本地保存账号；书架与逐书查询只接受个人会话 |

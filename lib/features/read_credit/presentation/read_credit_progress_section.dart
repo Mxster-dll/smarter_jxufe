@@ -156,7 +156,7 @@ class ReadCreditProgressSection extends ConsumerWidget {
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      '共 1 分 · 四部分全部完成后由图书馆出具证明',
+                      readCreditProgressDescription,
                       style: TextStyle(
                         fontSize: 11.5,
                         color: scheme.onSurfaceVariant,
@@ -185,7 +185,7 @@ class ReadCreditProgressSection extends ConsumerWidget {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    '蛟湖文化活动（不属四部分，服务端单独标记）',
+                    readCreditCultureNote,
                     style: TextStyle(
                       fontSize: 11.5,
                       color: scheme.onSurfaceVariant,
@@ -216,10 +216,7 @@ class ReadCreditProgressSection extends ConsumerWidget {
             children: [
               Expanded(
                 child: Text(
-                  '进度条：浅红 = 实际数据（App 实时：入馆教育闯关、数据中心借阅、'
-                  '平台明细实时统计），深红 = 服务端数据（学分查询页汇总，只在 5 月与'
-                  '11 月更新）。红条覆盖在浅红条上——红条较短，就是服务端还没追上你的'
-                  '实际进度；服务端若已标记该项完成，红条直接拉满。',
+                  '进度条：浅红 = 实际进度，深红 = 平台进度。$readCreditProgressNote',
                   style: TextStyle(
                     fontSize: 11.5,
                     height: 1.6,

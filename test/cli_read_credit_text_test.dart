@@ -48,4 +48,55 @@ void main() {
     expect(text, contains('入馆教育 · 通过入馆教育平台测试'));
     expect(text, contains('实际：未提供；平台：未提供'));
   });
+
+  test('progress exposes the GUI overview and platform completion without counts', () {
+    const bundle = ReadCreditProgressBundle(
+      parts: [
+        ReadCreditPartProgress(
+          kind: ReadCreditKind.classic,
+          requirementText: '经典阅读 10 册',
+          remoteMet: true,
+          bars: [
+            ReadCreditProgressBar(
+              label: '已读册数',
+              actual: 3,
+              target: 10,
+              unit: '册',
+            ),
+          ],
+        ),
+        ReadCreditPartProgress(
+          kind: ReadCreditKind.culture,
+          requirementText: '参与文化活动',
+          remoteMet: true,
+        ),
+      ],
+      completedCount: 1,
+    );
+
+    final json = readCreditProgressJson(bundle);
+    final human = readCreditProgressText(bundle);
+    final description = json['creditDescription'] as String?;
+    final progressNote = json['progressNote'] as String?;
+    final cultureNote = json['cultureNote'] as String?;
+    expect(description, contains('共 1 分'));
+    expect(description, contains('图书馆出具证明'));
+    expect(progressNote, contains('5 月与 11 月更新'));
+    expect(cultureNote, contains('不属四部分'));
+    expect(human, contains(description!));
+    expect(human, contains(progressNote!));
+    expect(human, contains(cultureNote!));
+    expect(human, contains('已读册数：实际 3 / 10 册；平台 已完成'));
+    final cultureText = human.substring(human.indexOf('参与文化活动'));
+    expect(cultureText, isNot(contains('完成状态')));
+    expect(cultureText, contains('平台：通过'));
+
+    final parts = json['parts'] as List<Map<String, Object?>>;
+    final bar = (parts.first['bars'] as List<Map<String, Object?>>).single;
+    expect(bar, containsPair('remote', null));
+    expect(bar, containsPair('effectiveRemoteText', '已完成'));
+    expect(parts.last, containsPair('completed', null));
+    expect(readCreditProgressJson(const ReadCreditProgressBundle()),
+        containsPair('cultureNote', null));
+  });
 }

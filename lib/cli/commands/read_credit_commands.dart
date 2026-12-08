@@ -38,6 +38,11 @@ Map<String, Object?> readCreditProgressJson(ReadCreditProgressBundle bundle) => 
   'creditStatusKnown': bundle.creditStatusKnown,
   'creditStatus': bundle.creditText,
   'creditStatusLabel': bundle.creditStatusLabel,
+  'creditDescription': readCreditProgressDescription,
+  'progressNote': readCreditProgressNote,
+  'cultureNote': bundle.partOf(ReadCreditKind.culture) == null
+      ? null
+      : readCreditCultureNote,
   'cultureStatusLabel': bundle.partOf(ReadCreditKind.culture)?.remoteOutcomeLabel,
   'parts': [
     for (final part in bundle.parts)
@@ -49,22 +54,31 @@ Map<String, Object?> readCreditProgressJson(ReadCreditProgressBundle bundle) => 
 /// aggregate and status rules as the GUI progress cards.
 String readCreditProgressText(ReadCreditProgressBundle bundle) => [
   '阅读学分：${bundle.creditStatusLabel}',
+  readCreditProgressDescription,
   '四部分完成：${bundle.completedCount}/${bundle.creditParts.length} · '
       '实际达标：${bundle.actualMetCount} · 平台达标：${bundle.remoteMetCount}',
+  readCreditProgressNote,
   for (final part in bundle.parts) ...[
     '',
     '${part.kind.label} · ${part.requirementText}',
-    '  完成状态：${readCreditPartCompleted(part) ? '已完成' : '未完成'}',
+    if (part.kind == ReadCreditKind.culture)
+      '  $readCreditCultureNote'
+    else
+      '  完成状态：${readCreditPartCompleted(part) ? '已完成' : '未完成'}',
     '  实际：${part.actualMet == null ? '未提供' : part.actualMet! ? '达标' : '未达标'}；'
         '平台：${part.remoteOutcomeLabel}'
         '${part.remoteStatusText.isEmpty ? '' : '（${part.remoteStatusText}）'}',
-    for (final bar in part.bars)
-      '  ${bar.label}：实际 ${bar.actualText}'
-          '${bar.remote == null ? '' : '；平台 ${bar.effectiveRemoteText(remoteMet: part.remoteMet) ?? bar.remoteText}'}',
+    for (final bar in part.bars) _progressBarText(bar, part.remoteMet),
     for (final line in part.lines) '  $line',
     if (part.actualSourceNote case final note?) '  实际口径：$note',
   ],
 ].join('\n');
+
+String _progressBarText(ReadCreditProgressBar bar, bool? remoteMet) {
+  final platform = bar.effectiveRemoteText(remoteMet: remoteMet);
+  return '  ${bar.label}：实际 ${bar.actualText}'
+      '${platform == null ? '' : '；平台 $platform'}';
+}
 
 Map<String, Object?>? _progressDestinationJson(ReadCreditKind kind) {
   final destination = readCreditProgressDestination(kind);

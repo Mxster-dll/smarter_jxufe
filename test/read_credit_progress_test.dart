@@ -327,6 +327,9 @@ void main() {
       // 总成绩卡：四段圆环 + 学分胶囊 + 四部分图例。
       expect(find.text('阅读学分'), findsOneWidget);
       expect(find.text('未获得学分'), findsOneWidget);
+      expect(find.text(readCreditProgressDescription), findsOneWidget);
+      expect(find.text(readCreditCultureNote), findsOneWidget);
+      expect(find.textContaining(readCreditProgressNote), findsOneWidget);
       // 只有入馆教育 5/5 章完成：经典阅读 2 册 / 4 小时、普通阅读 7 册、
       // 信息素养 3 个视频都还差。
       expect(find.text('1/4'), findsOneWidget);

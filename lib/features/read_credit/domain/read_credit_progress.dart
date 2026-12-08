@@ -148,6 +148,13 @@ class ReadCreditPartProgress {
   };
 }
 
+const readCreditProgressDescription = '共 1 分 · 四部分全部完成后由图书馆出具证明';
+const readCreditCultureNote = '蛟湖文化活动（不属四部分，服务端单独标记）';
+const readCreditProgressNote =
+    '实际进度取自 App 可实时获取的数据（畅想之星、入馆教育闯关、数据中心借阅、'
+    '平台明细实时统计）。平台汇总在 5 月与 11 月更新，可能落后于实际进度；'
+    '平台已认定该项完成时，其进度按满值显示。';
+
 /// 四部分（+ 蛟湖文化活动）进度汇总。
 class ReadCreditProgressBundle {
   final List<ReadCreditPartProgress> parts;
