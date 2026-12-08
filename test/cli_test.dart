@@ -20285,7 +20285,8 @@ void main() {
         return categoriesBody;
       }
       if (path == '/api/system/hotSearch') return hotSearchBody;
-      expect(path, anyOf('/api/categories/0/books', '/api/categories/A/books', '/api/categories/A1/books'));
+      expect(path, anyOf('/api/categories/0/books', '/api/categories/A/books',
+          '/api/categories/A1/books', '/api/categories/S1/books'));
       expect(request.headers['Authorization'], 'Bearer $token');
       expect(query['page'], expectedPage);
       expect(query['size'], '20');
@@ -20360,6 +20361,26 @@ void main() {
     final allBooks = await cxstar(['books']);
     expect(allBooks.code, 0, reason: allBooks.out);
     expect(jsonDecode(allBooks.out)['data']['categoryId'], '0');
+    categoriesBody = '{"clc":[{"id":"A","name":"分类甲"}],"subject":['
+        '{"id":"S1","name":"学科甲"},{"id":"S2","name":"学科乙"}]}';
+    final subjects = await cxstar(['books', '--shelf-group', 'subject']);
+    expect(subjects.code, 0, reason: subjects.out);
+    expect(jsonDecode(subjects.out)['data'], containsPair('categoryId', 'S1'));
+    expect(jsonDecode(subjects.out)['data']['group'], {'key': 'subject', 'label': '学科'});
+    final missingGroup = await cxstar(['books', '--shelf-group', 'college']);
+    expect(missingGroup.code, CliErrorCode.unavailable.exitCode, reason: missingGroup.out);
+    expect(jsonDecode(missingGroup.out)['error']['details']['availableGroups'], ['clc', 'subject']);
+    final beforeInvalidFlags = adapter.requests;
+    for (final args in [
+      ['books', 'A', '--shelf-group', 'subject'],
+      ['books', '--shelf-group'],
+      ['books', '--shelf-group', 'unknown'],
+      ['search', '测试词', '--shelf-group', 'subject'],
+    ]) {
+      final invalid = await cxstar(args);
+      expect(invalid.code, 2, reason: invalid.out);
+    }
+    expect(adapter.requests, beforeInvalidFlags);
     final readsBeforeInvalidCategories = unfilteredBooksRequests;
     for (final malformed in [
       '{}',

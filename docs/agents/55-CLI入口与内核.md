@@ -583,6 +583,8 @@ dart 的 native-assets hook 要起子进程、还要走命名管道，被沙箱�
 
 畅想之星逐书查询不会开启阅读会话、拉取正文或上报页码。`catalog` 的 `entries` 保留完整目录树，`display.rows` 返回与 GUI 同源的章及直接小节、页码文案与条目可跳标记，`display.emptyNote` 和 `--human` 共用合法空目录提示；目录查询不取阅读页数，实际跳转仍受前台阅读器的页数范围约束。`progress` 的 `page: null` 表示平台未给续读位置，请求失败返回 `network_failed`；`report` 的阅读时长以分钟计，`finished` 采用与 GUI 相同的报告口径。
 
+`cxstar books --shelf-group clc|subject|college [--page N]` 复用 GUI 切换分类体系后的首根规则，返回实际使用的 `categoryId` 和所选 `group`（`key`、`label`）。指定的组不在这次取得的目录里时返回 `unavailable` 与 `error.details.availableGroups`，不改查默认组或全库；不与分类 ID 或全库关键词检索联用。默认选出了分类体系时也附上 `group`。
+
 书架分类接口明确返回空分类时，默认书单仍可回退到全库；缺少分类组或分类树格式异常时，GUI 和 CLI 共用数据源报告读取失败，默认书单不会误查全库。显式指定分类的书单不依赖分类接口。
 
 `set-progress` 是显式在线写入，需 `--force`。只使用选定账号绑定的个人会话，不回退到未绑定的手工令牌或校园网公用号。一次命令会开启一次阅读会话取得总页数；这一步可能已记入平台阅读记录，即使最终因页码越界而未写入。有效页码从 1 起，收到明确回执才返回 `{bookId, page, saved: true}`；如果发出写请求后回执不明确，返回 `outcome_unknown`，应先用 `progress` 核对，不要盲目重试。命令不会下载正文或持续发送心跳。

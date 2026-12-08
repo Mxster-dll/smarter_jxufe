@@ -36,6 +36,7 @@ class CxstarCommand extends CliCommand {
       'sjxufe cxstar [overview|categories|hot-search|books [CATEGORY_ID]|search KEYWORD|catalog BOOK_ID|progress BOOK_ID|report BOOK_ID] [--page N] [--account ID]\n'
       '  overview --with-reports  附加同一个人会话的逐书报告，并据此判定是否读完。\n'
       '  books 不传分类时读取 GUI 书架的默认分类；books 0 读取全库。\n'
+      '  books --shelf-group clc|subject|college  像 GUI 切换分类体系一样读取该组首个根分类。\n'
       'sjxufe cxstar screen [--account ID] [--show-sensitive --force]\n'
       '  分区读取畅想之星统计、阅读报告和学分平台认定明细；不启动阅读会话。\n'
       'sjxufe cxstar session [status|set-token|clear-token]\n'
@@ -65,6 +66,12 @@ class CxstarCommand extends CliCommand {
     final view = args.isEmpty ? 'overview' : args.first;
     if (view != 'overview' && ctx.options.has('with-reports')) {
       throw CliUsageException('--with-reports 只能用于 cxstar overview。');
+    }
+    final shelfGroup = ctx.options.opt('shelf-group');
+    if (ctx.options.has('shelf-group') &&
+        (view != 'books' || args.length != 1 ||
+            !cxstarCategoryGroupLabels.containsKey(shelfGroup))) {
+      throw CliUsageException('--shelf-group 仅用于不带分类 ID 的 books，取值为 clc、subject 或 college。');
     }
     if (view == 'read') return _readInteractive(ctx);
     if (ctx.options.has('stdin')) throw CliUsageException(usage);
@@ -168,12 +175,25 @@ class CxstarCommand extends CliCommand {
         default:
           final keyword = view == 'search' ? args[1].trim() : '';
           String? selectedId;
+          CxstarCategoryGroup? selectedGroup;
           if (defaultShelf) {
             final categories = await source.fetchShelfCategories(
               session.token, pinst: session.pinst,
             );
             ctx.ensureActive();
-            selectedId = categories.preferredGroup()?.firstRoot?.id;
+            selectedGroup = shelfGroup == null
+                ? categories.preferredGroup()
+                : categories.groupOf(shelfGroup);
+            if (shelfGroup != null && selectedGroup == null) {
+              throw CliException(
+                CliErrorCode.unavailable,
+                '当前书架没有该分类体系。',
+                details: {
+                  'availableGroups': [for (final group in categories.groups) group.key],
+                },
+              );
+            }
+            selectedId = selectedGroup?.firstRoot?.id;
           } else if (view == 'books') {
             selectedId = args[1];
           }
@@ -191,6 +211,8 @@ class CxstarCommand extends CliCommand {
           final emptyReason = result.emptyReason(keyword: keyword);
           return CliCommandResult({
             'categoryId': categoryId,
+            if (selectedGroup != null)
+              'group': {'key': selectedGroup.key, 'label': selectedGroup.label},
             'keyword': keyword,
             'page': result.page,
             'size': result.size,
