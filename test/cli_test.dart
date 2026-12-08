@@ -22367,26 +22367,29 @@ void main() {
     expect((await screen())['batchPass'], {'visible': false, 'enabled': false});
   });
 
-  test('library-edu ranking exposes the same top rank as the GUI header', () async {
+  test('library-edu ranking distinguishes an empty board from an unreadable page', () async {
     const account = '2202500001';
     await seedAccount(cardNumber: account);
     await (await AppKernel.instance.box('tsgxs')).put(
       'tsgxs_ck_$account',
       'uid=synthetic-uid; ASP.NET_SessionId=synthetic-session',
     );
-    var html = '<table><tr><td>4</td><td>同学乙</td><td>90分</td><td>5分钟</td></tr>'
+    var html = '<table><tr><th>名次</th><th>姓名</th><th>分数</th><th>闯关用时</th></tr>'
+        '<tr><td>4</td><td>同学乙</td><td>90分</td><td>5分钟</td></tr>'
         '<tr><td>2</td><td>同学甲</td><td>95分</td><td>4分钟</td></tr></table>';
     final adapter = _SspTestAdapter((request) {
       expect(request.uri.path, '/Web/Center/Top');
       return html;
     });
-    Future<Map> readRanking() async {
-      final result = await run(['library-edu', 'ranking', '--account', account],
+    Future<({int code, String out, String err})> invokeRanking() =>
+        run(['library-edu', 'ranking', '--account', account],
         kernelOpener: ({dataDir, account}) async {
           final opened = await opener()(dataDir: dataDir, account: account);
           opened.tsgxsDio.httpClientAdapter = adapter;
           return opened;
         });
+    Future<Map> readRanking() async {
+      final result = await invokeRanking();
       expect(result.code, 0, reason: result.out);
       return jsonDecode(result.out)['data'] as Map;
     }
@@ -22399,6 +22402,12 @@ void main() {
     final empty = await readRanking();
     expect(empty, containsPair('topRank', null));
     expect(empty['rows'], isEmpty);
+
+    html = '<p>服务维护中</p>';
+    final failed = await invokeRanking();
+    expect(failed.code, 4);
+    expect(jsonDecode(failed.out)['error']['code'], 'network_failed');
+    expect(failed.out, isNot(contains('服务维护中')));
   });
 
   test('library-edu chapter reads only the requested map and its local progress', () async {

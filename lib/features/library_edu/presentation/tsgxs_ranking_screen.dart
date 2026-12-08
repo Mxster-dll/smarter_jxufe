@@ -29,15 +29,10 @@ class TsgxsRankingScreen extends ConsumerWidget {
       ),
       body: async.when(
         loading: () => const AppLoadingState(),
-        error: (e, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(
-              '$e',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: scheme.error),
-            ),
-          ),
+        error: (e, _) => AppErrorState(
+          error: e,
+          title: '未能读取排行榜',
+          onRetry: () => ref.invalidate(tsgxsRankingProvider),
         ),
         data: (ranking) => ListView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),

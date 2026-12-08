@@ -314,7 +314,11 @@ class TsgxsApiRemoteDataSource {
   /// 排行榜。
   Future<TsgxsRanking> fetchRanking(String cookie) async {
     final html = await _getHtml('/Web/Center/Top', cookie: cookie);
-    return parseTsgxsRanking(html);
+    final ranking = parseTsgxsRanking(html);
+    if (ranking == null) {
+      throw const TsgxsApiException('无法识别入馆教育排行榜页面');
+    }
+    return ranking;
   }
 
   /// 个人资料。

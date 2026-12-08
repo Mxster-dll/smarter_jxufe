@@ -130,7 +130,12 @@ class LibraryEduCommand extends CliCommand {
           meta: const {'source': 'network', 'view': 'chapter'},
         );
       case 'ranking':
-        final ranking = await repo.fetchRanking(account);
+        final TsgxsRanking ranking;
+        try {
+          ranking = await repo.fetchRanking(account);
+        } on TsgxsApiException {
+          throw CliException(CliErrorCode.network, '未能读取入馆教育排行榜。');
+        }
         return CliCommandResult({
           'totalRows': ranking.rows.length,
           'topRank': ranking.topRank,

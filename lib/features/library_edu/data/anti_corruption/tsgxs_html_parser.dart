@@ -154,22 +154,48 @@ bool tsgxsHasCurrentGrade(String html) {
       (double.tryParse(grade.score)?.isFinite ?? false));
 }
 
-/// 解析排行榜页:榜单行 + 注释。
-TsgxsRanking parseTsgxsRanking(String html) {
+/// 解析排行榜页；无法确认是排行榜或表体无法读取时返回 null。
+TsgxsRanking? parseTsgxsRanking(String html) {
   final rows = <TsgxsRankRow>[];
-  for (final row in _tableRows(html)) {
-    if (row.length < 4) continue;
-    if (row[0].contains('名次') || row[1].contains('姓名')) continue;
-    final rank = int.tryParse(row[0].replaceAll(RegExp(r'\D'), ''));
-    if (rank == null) continue;
-    final out = TsgxsRankRow(
-      rank: rank,
-      name: row[1],
-      score: row[2].replaceAll('分', '').trim(),
-      elapsed: row[3],
-    );
-    if (rows.any((r) => r.rank == rank && r.name == out.name)) continue;
-    rows.add(out);
+  const emptyText = '暂无排行数据';
+  var hasBoard = false;
+  var boardHasRows = false;
+  var boardHasReadableRows = false;
+  for (final table in RegExp(r'<table.*?</table>', dotAll: true).allMatches(html)) {
+    final tableRows = _tableRows(table.group(0)!);
+    if (tableRows.isEmpty) continue;
+    final header = tableRows.first;
+    if (header.length != 4 || header[1] != '姓名' || header[2] != '分数' ||
+        header[3] != '闯关用时') {
+      continue;
+    }
+    final isBoard = header[0] == '名次';
+    if (!isBoard && header[0] != '当前名次') continue;
+    if (isBoard) hasBoard = true;
+    for (final row in tableRows.skip(1)) {
+      if (row.every((cell) => cell.isEmpty) ||
+          (row.length == 1 && row.single == emptyText)) {
+        continue;
+      }
+      if (isBoard) boardHasRows = true;
+      if (row.length != 4) continue;
+      final rank = int.tryParse(row[0]);
+      if (rank == null || rank < 1 || row[1].isEmpty) continue;
+      if (isBoard) boardHasReadableRows = true;
+      final out = TsgxsRankRow(
+        rank: rank,
+        name: row[1],
+        score: row[2].replaceAll('分', '').trim(),
+        elapsed: row[3],
+      );
+      if (rows.any((r) => r.rank == rank && r.name == out.name)) continue;
+      rows.add(out);
+    }
+  }
+  final explicitEmpty = RegExp(r'^\s*(?:<p[^>]*>\s*暂无排行数据\s*</p>|暂无排行数据)\s*$')
+      .hasMatch(html);
+  if ((!hasBoard && !explicitEmpty) || (boardHasRows && !boardHasReadableRows)) {
+    return null;
   }
   rows.sort((a, b) => a.rank.compareTo(b.rank));
   final note =

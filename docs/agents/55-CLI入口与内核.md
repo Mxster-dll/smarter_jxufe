@@ -202,6 +202,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 ### 入馆教育考试与学习进度
 
 - `library-edu summary` 与 GUI 一样分别读取成绩和章节进度。单项失败时仍返回另一项，`unavailableSources` 列出没取到的 `grades` 或 `chapters`，对应数据字段省略；两项都失败时返回错误。`summary` 和 `grades` 中的 `currentGrade` 对应 GUI 的「本次成绩」（平台首条记录），没有成绩时为 `null`，不按分数重新排序。
+- `library-edu ranking` 与 GUI 共用榜单响应判定：明确的空榜提示或含平台表头的空榜可正常读取；无法识别的页面、榜单有内容但没有可读行时返回 `network_failed`，GUI 显示可重试的错误，不报「暂无排行数据」。正常榜单仍使用原有排序和返回字段。
 - `exam-pass CHAPTER_ID --force` 是 GUI「通过此章节」的 CLI 编排：仅后门模式可用；先补全并复核线索，再开考、题库优先自动探底，遇到明确失败最多自动重开 10 轮。若本地已有本章检查点则续跑，不覆盖其他章节的检查点。`exam-pass-all --force` 按服务端章节顺序串行运行上述流程，首个非 `passed` 结果即停止；若有本地检查点，从对应章节恢复。重跑时可能重新打开已通过章节的线索，但服务器已通过状态会阻止再次消耗其考试机会。仍保留每个开考/答题操作的写前检查点；回执不明即停且不重放。该命令会消耗答题机会并改变平台学习/考试记录，只有显式 `--force` 执行。
 - `exam-start CHAPTER_ID --force` → `exam-question CHAPTER_ID` → `exam-answer CHAPTER_ID --question ID --answer VALUE --force` → `exam-finish CHAPTER_ID --force`。选择题传选项代号，多选使用逗号分隔；文本题传原文。也可对当前本地考试运行 `exam-probe CHAPTER_ID --force`：逐题优先使用 GUI 共用题库答案，未命中时以首个选项或固定文本试探，并把平台回执的正确答案写回共享题库；normal 模式失败即停，backdoor 模式遇到平台明确失败回执时最多重开 10 轮，成功后交卷。开考前仍需线索已放行；也可单独运行 `clue-sweep CHAPTER_ID --force`。CLI 本地每账号只保留一场；不要同时在 GUI 或网页打开同账号考试。
 - `exam-status` 与开考访问同一入口，可能建立考试记录；现在也必须带 `--force`。若平台返回可答题会话，继续用 `exam-question`，勿再次开考。仅想了解章节是否满足可考条件，先查 `library-edu chapters`。

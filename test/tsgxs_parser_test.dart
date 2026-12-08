@@ -90,12 +90,23 @@ void main() {
 
   group('排行榜', () {
     test('解析名次/分数/用时并去掉“分”字', () {
-      final rank = parseTsgxsRanking(_fixture('tsgxs_top.html'));
+      final rank = parseTsgxsRanking(_fixture('tsgxs_top.html'))!;
       expect(rank.rows, isNotEmpty);
       final me = rank.rows.firstWhere((r) => r.rank == 19905);
       expect(me.score, '93.00');
       expect(me.elapsed, '8分59秒');
       expect(rank.note, contains('未通过考试将不显示在排行榜中'));
+    });
+
+    test('区别空榜、无法识别的页面和无法读取的榜单行', () {
+      const header = '<tr><th>名次</th><th>姓名</th><th>分数</th><th>闯关用时</th></tr>';
+      expect(parseTsgxsRanking('<p>暂无排行数据</p>')?.rows, isEmpty);
+      expect(parseTsgxsRanking('<table>$header</table>')?.rows, isEmpty);
+      expect(parseTsgxsRanking('<p>服务维护中</p>'), isNull);
+      expect(parseTsgxsRanking('<table><tr><td>1</td><td>同学甲</td>'
+          '<td>95</td><td>4分钟</td></tr></table>'), isNull);
+      expect(parseTsgxsRanking('<table>$header<tr><td>无法读取</td>'
+          '<td>同学甲</td><td>95</td><td>4分钟</td></tr></table>'), isNull);
     });
   });
 
