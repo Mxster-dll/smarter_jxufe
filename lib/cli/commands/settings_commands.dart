@@ -166,6 +166,7 @@ class SettingsCommand extends CliCommand {
       'sjxufe settings [show|background|set KEY VALUE|reset KEY]\n'
       'sjxufe settings window [status|minimize|maximize|restore|hide|show|close]\n'
       'sjxufe settings window quit --force\n'
+      'sjxufe settings window history [back|forward|go ID]\n'
       'sjxufe settings sections [SECTION_ID] [--cached]\n'
       'sjxufe settings home-widgets [catalog]\n'
       'sjxufe settings home-widgets (dashboard|electricity|grades) [--size TAG] [--account ID] [--cached]\n'
@@ -451,6 +452,10 @@ class SettingsCommand extends CliCommand {
       'quit' => DesktopWindowCloseAction.quit,
       _ => null,
     };
+    if (action == 'history' &&
+        ctx.options.flags.keys.every(allowedFlags.contains)) {
+      return _windowHistory(ctx);
+    }
     if (rest.length > 2 ||
         ctx.options.flags.keys.any((key) => !allowedFlags.contains(key)) ||
         (action == 'quit' && !ctx.options.boolOf('force')) ||
@@ -506,6 +511,75 @@ class SettingsCommand extends CliCommand {
               _ => '还原',
             }}请求；当前状态：$statusText。'
           : '窗口状态：$statusText。',
+    );
+  }
+
+  Future<CliCommandResult> _windowHistory(CliRunContext ctx) async {
+    final rest = ctx.options.rest;
+    final (action, id) = switch (rest) {
+      [_, _] => (null, null),
+      [_, _, 'back'] => (DesktopHistoryAction.back, null),
+      [_, _, 'forward'] => (DesktopHistoryAction.forward, null),
+      [_, _, 'go', final id] when DesktopThemeHost.validWindowHistoryId(id) =>
+        (DesktopHistoryAction.go, id),
+      _ => throw CliUsageException(usage),
+    };
+    const meta = {'account': null, 'desktopHost': true};
+    final uncertain = CliException(
+      CliErrorCode.outcomeUnknown,
+      DesktopThemeHost.unconfirmedWindowHistory,
+    );
+    final ({Map<String, Object?>? history})? reply;
+    try {
+      reply = await DesktopThemeHost.tryWindowHistory(
+        dataDir: ctx.kernel.dataDir,
+        action: action,
+        id: id,
+        beforeDispatch: action == null
+            ? ctx.ensureActive
+            : () => ctx.beginRemoteWrite(uncertain),
+      );
+    } on LocalDataBusyException {
+      throw uncertain;
+    }
+    if (action != null) ctx.endRemoteWrite();
+    ctx.ensureActive();
+    final history = reply?.history;
+    if (history == null) {
+      throw CliException(
+        CliErrorCode.unavailable,
+        '需要同一数据目录下支持路由历史的 Windows GUI 正在运行。',
+        details: {'reason': reply == null ? 'no_desktop_host' : 'host_rejected'},
+      );
+    }
+    if (action != null) {
+      final source = history['source'];
+      if (source == null) {
+        throw CliException(
+          CliErrorCode.unavailable,
+          '当前没有可执行的导航；请重新读取窗口历史。',
+          details: {'reason': 'navigation_unavailable'},
+        );
+      }
+      return CliCommandResult(
+        {
+          'action': action.name,
+          'source': source,
+          'accepted': true,
+          'executionConfirmed': false,
+        },
+        meta: meta,
+        human: '已向${source == 'app' ? '应用' : '内嵌网页'}发出导航请求；未确认页面已切换。',
+      );
+    }
+    final entries = (history['entries'] as List).cast<Map>();
+    return CliCommandResult(
+      history,
+      meta: meta,
+      human: entries.isEmpty ? '没有路由历史。' : entries.map((entry) {
+        final current = entry['id'] == history['currentId'] ? '*' : ' ';
+        return "$current ${entry['label']} [${entry['id']}]";
+      }).join('\n'),
     );
   }
 

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/navigation/route_history.dart';
+import 'package:smarter_jxufe/core/navigation/window_navigation.dart';
 import 'package:smarter_jxufe/core/web/browser_nav.dart';
 import 'package:smarter_jxufe/design/window_chrome/app_window_chrome.dart';
 import 'package:smarter_jxufe/design/window_chrome/history_graph_painter.dart';
@@ -94,6 +95,7 @@ class _WindowTitleBarHistoryState extends ConsumerState<WindowTitleBarHistory> {
   @override
   Widget build(BuildContext context) {
     final history = ref.watch(routeHistoryProvider);
+    final navigation = ref.watch(windowNavigationProvider);
     final scheme = Theme.of(context).colorScheme;
     final iconColor = scheme.onSurfaceVariant;
 
@@ -107,9 +109,8 @@ class _WindowTitleBarHistoryState extends ConsumerState<WindowTitleBarHistory> {
     return ListenableBuilder(
       listenable: browserNavService,
       builder: (context, _) {
-        final browser = browserNavService.state;
-        final canBack = browser.canGoBack || history.canGoBack;
-        final canForward = browser.canGoForward || history.canGoForward;
+        final canBack = navigation.backTarget != null;
+        final canForward = navigation.forwardTarget != null;
 
         Widget button({
           required Key key,
@@ -139,24 +140,12 @@ class _WindowTitleBarHistoryState extends ConsumerState<WindowTitleBarHistory> {
             button(
               key: const Key('windowTitleBarBack'),
               icon: Icons.arrow_back_rounded,
-              onTap: !canBack
-                  ? null
-                  : () {
-                      // 先在网页里退（`browserNavService.goBack` 返回 true = 它处理了）。
-                      if (browserNavService.goBack()) return;
-                      history.goBack();
-                    },
+              onTap: canBack ? navigation.back : null,
             ),
         button(
           key: const Key('windowTitleBarForward'),
           icon: Icons.arrow_forward_rounded,
-          onTap: !canForward
-              ? null
-              : () {
-                  // 先在网页里进（同上）。
-                  if (browserNavService.goForward()) return;
-                  history.goForward();
-                },
+          onTap: canForward ? navigation.forward : null,
         ),
         if (!history.isEmpty)
           CompositedTransformTarget(

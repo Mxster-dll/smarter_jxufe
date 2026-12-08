@@ -21,6 +21,7 @@ import 'package:smarter_jxufe/core/navigation/navigator_key.dart';
 import 'package:smarter_jxufe/core/navigation/page_auto_refresh.dart';
 import 'package:smarter_jxufe/core/navigation/route_history.dart';
 import 'package:smarter_jxufe/core/navigation/service_nav.dart';
+import 'package:smarter_jxufe/core/navigation/window_navigation.dart';
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/core/storage/hive_initializer.dart';
 import 'package:smarter_jxufe/design/app_background.dart';
@@ -285,6 +286,12 @@ void main() async {
         checkAlerts: _checkDesktopAlerts,
         checkNoticePush: _checkDesktopNoticePush,
         controlWindow: controlDesktopWindow,
+        windowHistory: (action, id) {
+          final context = navigatorKey.currentContext;
+          if (context == null) return null;
+          return ProviderScope.containerOf(context)
+              .read(windowNavigationProvider).dispatch(action, id);
+        },
         requestWindowClose: (action) => DesktopTrayBridge.requestWindowClose(
           quit: action == DesktopWindowCloseAction.quit,
         ),

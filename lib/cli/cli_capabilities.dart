@@ -313,6 +313,7 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
     'settings notice-push-status 离线返回与 GUI 共用的开启、当前冷却和检查状态，保留历史账本值但不把过期冷却当成仍在暂停。'
     'settings show 的 alertOptions 离线返回 GUI 同源的电费判断方式及阈值档位、网费提前提醒档位和手动到期日选择范围；不会覆盖超出选择范围的已保存日期。'
     'settings show 还离线返回 GUI 同源的课前提醒提前量与学习通消息检查间隔候选项及显示标签。'
+    'settings window history 查询运行中 Windows GUI 的标题栏历史分支；可按同一规则前进、后退或选择节点，不返回内嵌网页地址。'
     'class-reminder-test-preview 离线返回 Android 测试提醒的示例内容与预定时序，不发送或探测权限。alerts-test-preview 返回 GUI 系统通知测试按钮使用的标题和正文，不发送通知。'
     'settings alerts-test-send / notice-push-test-send 通过运行中的 Windows GUI 发一条与设置页相同的测试通知，只确认系统接受，不保证显示，不修改账本或开关。'
     'settings alerts-check-send 复用运行中 Windows GUI 当前账号的“立即检查一次”，提供候选、尝试、系统接受数量和写账回执，不确认通知显示。'

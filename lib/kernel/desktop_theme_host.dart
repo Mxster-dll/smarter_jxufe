@@ -5,10 +5,13 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
+import 'package:smarter_jxufe/core/navigation/desktop_history_request.dart';
 import 'package:smarter_jxufe/features/alerts/domain/desktop_alert_check_receipt.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/desktop_chaoxing_check_receipt.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 import 'package:uuid/uuid.dart';
+
+export 'package:smarter_jxufe/core/navigation/desktop_history_request.dart';
 
 /// The only fixed test notifications the Windows desktop host can dispatch.
 enum DesktopTestNotification {
@@ -39,6 +42,7 @@ class DesktopThemeHost {
     this._checkNoticePush,
     this._controlWindow,
     this._requestWindowClose,
+    this._windowHistory,
   );
 
   static const _closeToTray = 'window_close_to_tray';
@@ -90,6 +94,8 @@ class DesktopThemeHost {
   static const noticePushCheckOperation = 'notice-push-check-send';
   static const windowControlOperation = 'window-control';
   static const _windowCloseOperation = 'window-close';
+  static const _windowHistoryOperation = 'window-history';
+  static const unconfirmedWindowHistory = '导航请求结果未知；请先读取窗口历史，不要直接重试。';
   static const unconfirmedWindowControl = '无法确认运行中的桌面窗口是否已执行该操作。';
   static const unconfirmedNoticePushCheck = '学习通检查可能仍在运行，无法确认投递或写账结果；请先查看桌面应用，不要直接重试。';
   static const unconfirmedAlertCheck = '预警检查可能仍在运行，无法确认投递或写账结果；请先查看桌面应用，不要直接重试。';
@@ -114,6 +120,7 @@ class DesktopThemeHost {
   final Future<DesktopChaoxingCheckReceipt?> Function()? _checkNoticePush;
   final Future<Map<String, Object?>?> Function(String?)? _controlWindow;
   final Future<void> Function(DesktopWindowCloseAction)? _requestWindowClose;
+  final DesktopWindowHistory? _windowHistory;
   StreamSubscription<FileSystemEvent>? _watch;
   Future<void> _queue = Future.value();
   bool _closed = false;
@@ -155,6 +162,7 @@ class DesktopThemeHost {
     Future<DesktopChaoxingCheckReceipt?> Function()? checkNoticePush,
     Future<Map<String, Object?>?> Function(String?)? controlWindow,
     Future<void> Function(DesktopWindowCloseAction)? requestWindowClose,
+    DesktopWindowHistory? windowHistory,
   }) async {
     RandomAccessFile? owner;
     DesktopThemeHost? host;
@@ -192,6 +200,7 @@ class DesktopThemeHost {
         checkNoticePush,
         controlWindow,
         requestWindowClose,
+        windowHistory,
       );
       // Dart's Windows watcher does not add the extended-length prefix. The
       // inbox and file operations can succeed even when its watch fails.
@@ -386,6 +395,39 @@ class DesktopThemeHost {
     unconfirmedWrite: unconfirmedWindowControl,
   );
 
+  static Future<({Map<String, Object?>? history})?> tryWindowHistory({
+    required String dataDir,
+    required void Function() beforeDispatch,
+    DesktopHistoryAction? action,
+    String? id,
+  }) => _dispatch(
+    dataDir,
+    {
+      'op': _windowHistoryOperation,
+      if (action != null) 'action': action.name,
+      if (id != null) 'id': id,
+    },
+    decode: (json) {
+      if (json is! Map) return null;
+      if (json.length == 1 && json['accepted'] == false) return (history: null);
+      if (json['accepted'] != true || json['history'] is! Map) return null;
+      final history = json['history'] as Map;
+      if (action == null) {
+        if (history['entries'] is! List ||
+            !(history['entries'] as List).every((entry) => entry is Map)) return null;
+      } else if (!history.containsKey('source') ||
+          ![null, 'app', 'webview'].contains(history['source'])) {
+        return null;
+      }
+      return (history: Map<String, Object?>.from(history));
+    },
+    beforeDispatch: beforeDispatch,
+    unconfirmedWrite: action == null ? null : unconfirmedWindowHistory,
+  );
+
+  static bool validWindowHistoryId(String id) =>
+      RegExp(r'^[0-9a-f-]{36}:[1-9][0-9]{0,17}$').hasMatch(id);
+
   static ({DesktopChaoxingCheckReceipt? receipt})? _decodeNoticePushCheck(Object? json) {
     if (json is! Map) return null;
     if (json.length == 1 && json['accepted'] == false) return (receipt: null);
@@ -579,6 +621,30 @@ class DesktopThemeHost {
           jsonEncode({'accepted': close != null}),
         );
         if (close != null) await close(action);
+        return;
+      }
+      if (json['op'] == _windowHistoryOperation) {
+        final action = switch (json['action']) {
+          'back' => DesktopHistoryAction.back,
+          'forward' => DesktopHistoryAction.forward,
+          'go' => DesktopHistoryAction.go,
+          _ => null,
+        };
+        final targetId = json['id'];
+        final valid = switch (action) {
+          null => json.length == 2,
+          DesktopHistoryAction.go => json.length == 4 &&
+              targetId is String && validWindowHistoryId(targetId),
+          _ => json.length == 3,
+        };
+        if (!valid) return;
+        final history = _windowHistory?.call(
+          action, action == DesktopHistoryAction.go ? targetId as String : null,
+        );
+        await _publish(
+          File(p.join(_inbox.path, '$id.response')),
+          jsonEncode({'accepted': history != null, if (history != null) 'history': history}),
+        );
         return;
       }
       final testKind = _notificationByOperation[json['op']];

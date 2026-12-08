@@ -6,6 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:smarter_jxufe/core/desktop/tray_bridge.dart';
+import 'package:smarter_jxufe/core/navigation/route_history.dart';
+import 'package:smarter_jxufe/core/navigation/window_navigation.dart';
+import 'package:smarter_jxufe/core/web/browser_nav.dart';
 import 'package:smarter_jxufe/design/theme_accent.dart';
 import 'package:smarter_jxufe/features/alerts/data/alerts_runtime.dart';
 import 'package:smarter_jxufe/features/alerts/domain/desktop_alert_check_receipt.dart';
@@ -148,12 +151,16 @@ void main() {
       };
       final windowActions = <String?>[];
       final windowCloseActions = <DesktopWindowCloseAction>[];
+      final routeHistory = RouteHistory();
+      addTearDown(routeHistory.dispose);
+      final windowNavigation = WindowNavigation(routeHistory);
       final finishNoticeCheck = Completer<DesktopChaoxingCheckReceipt>();
       final host = await DesktopThemeHost.start(
         kernel,
         localAppData: localAppData,
         applyCloseToTray: window.syncCloseToTray,
         requestWindowClose: (action) async => windowCloseActions.add(action),
+        windowHistory: windowNavigation.dispatch,
         controlWindow: (action) async {
           windowActions.add(action);
           if (action == 'minimize') {
@@ -244,6 +251,59 @@ void main() {
       final windowStatus = await cli(['window', 'status']);
       expect((windowStatus['data'] as Map)['active'], isTrue);
       expect(windowActions, [null]);
+      final windowHistory = await cli(['window', 'history']);
+      expect(windowHistory['data'], containsPair('currentId', isNull));
+      expect(windowHistory['data'], containsPair('entries', isEmpty));
+      expect(windowHistory['data'], containsPair('backTarget', isNull));
+      expect(windowHistory['data'], containsPair('forwardTarget', isNull));
+      final visits = <String>[];
+      for (final label in ['概览', '课表']) {
+        routeHistory.record(RouteHistoryEntry(
+          label: label,
+          restore: () => visits.add(label),
+        ));
+      }
+      addTearDown(browserNavService.detach);
+      browserNavService.attach(
+        onBack: () => visits.add('webview'),
+        state: const BrowserNavState(canGoBack: true, canGoForward: false),
+      );
+      final pageHistory = (await cli(['window', 'history']))['data'] as Map;
+      final entries = (pageHistory['entries'] as List).cast<Map>();
+      expect(pageHistory['backTarget'], 'webview');
+      expect(pageHistory['currentId'], entries.last['id']);
+      expect(entries.last['parentId'], entries.first['id']);
+      final webBack = (await cli(['window', 'history', 'back']))['data'];
+      expect(webBack, containsPair('source', 'webview'));
+      expect(webBack, containsPair('executionConfirmed', false));
+      expect(visits, ['webview']);
+      expect(routeHistory.current?.label, '课表');
+      browserNavService.detach();
+      final appBack = (await cli(['window', 'history', 'back']))['data'];
+      expect(appBack, containsPair('source', 'app'));
+      expect(visits, ['webview', '概览']);
+      routeHistory.record(RouteHistoryEntry(
+        label: '设置', restore: () => visits.add('设置'),
+      ));
+      await cli(['window', 'history', 'back']);
+      final fork = (await cli(['window', 'history']))['data'] as Map;
+      final branches = (fork['entries'] as List).cast<Map>();
+      expect(branches.map((entry) => entry['label']), ['概览', '课表', '设置']);
+      expect(branches.last['parentId'], entries.first['id']);
+      expect(fork['appForwardId'], branches.last['id']);
+      expect(fork['forwardTarget'], 'app');
+      expect(branches.map((entry) => entry['activePath']), [true, false, false]);
+      final appForward = (await cli(['window', 'history', 'forward']))['data'];
+      expect(appForward, containsPair('source', 'app'));
+      expect(routeHistory.current?.label, '设置');
+      final previousBranch = entries.last['id'] as String;
+      final jumped = (await cli(['window', 'history', 'go', previousBranch]))['data'];
+      expect(jumped, containsPair('source', 'app'));
+      expect(visits, ['webview', '概览', '概览', '设置', '课表']);
+      routeHistory.clear();
+      final stale = await cli(['window', 'history', 'go', previousBranch], code: 6);
+      expect((stale['error'] as Map)['details'], {'reason': 'navigation_unavailable'});
+      await cli(['window', 'history', 'go', 'unknown'], code: 2);
       final minimized = await cli(['window', 'minimize']);
       expect((minimized['data'] as Map)['minimized'], isTrue);
       expect(windowActions.last, 'minimize');
@@ -649,6 +709,8 @@ void main() {
       await kernel.close();
       final noWindowHost = await cli(['window', 'status'], code: 6);
       expect((noWindowHost['error'] as Map)['code'], 'unavailable');
+      final noHistoryHost = await cli(['window', 'history'], code: 6);
+      expect((noHistoryHost['error'] as Map)['details'], {'reason': 'no_desktop_host'});
       final noCloseHost = await cli(['window', 'quit', '--force'], code: 6);
       expect((noCloseHost['error'] as Map)['details'],
           containsPair('reason', 'no_desktop_host'));

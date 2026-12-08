@@ -427,6 +427,8 @@ stdout **只放结果**；诊断一律进 stderr（`--verbose` 才出）。
   Windows 桌面宿主用扩展长度路径监听请求目录；数据目录作用域、所有者锁、认领及超时规则不变。
   2026-12-08 用空数据目录和正常 GUI 入口复测：短、长两种本机应用数据路径均可查询窗口和显式退出（进程退出码 0）；
   两类测试通知均获 Windows 接受，未确认实际显示；两类正式检查均返回 `noAccount`，未尝试投递或写账。
+  `settings window history` 查询运行中 Windows 窗口的应用路由历史：`entries` 返回标题、节点 ID、父节点 ID、是否可恢复及是否在当前祖先链上；`currentId`、`appForwardId` 分别标记当前节点和应用前进分支，`backTarget` / `forwardTarget` 为 `app`、`webview` 或 null。应用和 WebView 各保留原有历史，不返回 WebView 地址或标题。
+  `settings window history back|forward` 与标题栏共用 WebView 优先、应用历史兜底的导航；`settings window history go ID` 选中应用历史节点，ID 仅在该次运行的历史中有效，不可用的目标返回 `navigation_unavailable`。导航回执只确认已请求（`executionConfirmed: false`），不证明页面已切换；未确认时返回 `outcome_unknown`，不自动重试。不落盘，不接受 `--cached`。
   Windows 上经内核装配打开已有锁的 Hive box 时，先检查占用（不改锁文件）；
   `status --json` 等命令为此返回 `unavailable`（退出码 6），不在错误信封里暴露本机路径。
   这是打开前的检查，不提供跨进程并发保证；仍直接打开 Hive 的旧数据路径不在此检查范围内。
