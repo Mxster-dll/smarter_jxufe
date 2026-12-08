@@ -6,8 +6,15 @@
 /// - 口令向量直接取自那次实测。
 library;
 
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:smarter_jxufe/features/cxstar/data/datasources/cxstar_reader_remote_datasource.dart';
+import 'package:smarter_jxufe/features/cxstar/data/providers/cxstar_reader_providers.dart';
 import 'package:smarter_jxufe/features/cxstar/domain/cxstar_reader.dart';
 import 'package:smarter_jxufe/features/cxstar/presentation/cxstar_reader_screen.dart';
 
@@ -125,6 +132,52 @@ void main() {
       expect(nodes[2].children.single.title, '3.1 小节');
       expect(nodes[2].children.single.jumpable, isTrue);
     });
+  });
+
+  testWidgets('首次打开目录时异步显示章节及页码', (tester) async {
+    final catalog = Completer<List<CxstarCatalogNode>>();
+    final dio = Dio()..interceptors.add(InterceptorsWrapper(
+      onRequest: (options, handler) {
+        final body = switch (options.path) {
+          '/api/books/book-1/read' => '{"totalPage":12}',
+          '/api/books/book-1/read/progress' => '{"page":1}',
+          _ => null,
+        };
+        if (body != null) {
+          handler.resolve(Response(requestOptions: options, statusCode: 200, data: body));
+        } else {
+          handler.reject(DioException(requestOptions: options));
+        }
+      },
+    ));
+    addTearDown(dio.close);
+
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        cxstarReaderContextProvider.overrideWith((ref) async =>
+            const CxstarReaderContext(token: 'synthetic', pinst: 'test')),
+        cxstarReaderDataSourceProvider.overrideWithValue(
+          CxstarReaderRemoteDataSource(dio),
+        ),
+        cxstarCatalogProvider('book-1').overrideWith((ref) => catalog.future),
+      ],
+      child: const MaterialApp(home: CxstarReaderScreen(bookId: 'book-1')),
+    ));
+    await tester.pumpAndSettle();
+    final button = find.widgetWithIcon(IconButton, Icons.list_alt_outlined);
+    expect(tester.widget<IconButton>(button).onPressed, isNotNull);
+    await tester.tap(button);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(DraggableScrollableSheet), findsOneWidget);
+    expect(find.text('示例章节'), findsNothing);
+
+    catalog.complete(const [CxstarCatalogNode(title: '示例章节', page: 5)]);
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text('示例章节'), findsOneWidget);
+    expect(find.text('第 5 页'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   group('计时常量', () {

@@ -236,8 +236,8 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (sheetContext) {
-        final nodesAsync = ref.read(cxstarCatalogProvider(widget.bookId));
+      builder: (sheetContext) => Consumer(builder: (_, sheetRef, _) {
+        final nodesAsync = sheetRef.watch(cxstarCatalogProvider(widget.bookId));
         return DraggableScrollableSheet(
           expand: false,
           initialChildSize: 0.7,
@@ -249,20 +249,19 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
               child: Text('目录获取失败:$e'),
             ),
             data: (nodes) {
-              final rows = <CxstarCatalogNode>[
-                for (final n in nodes) ...[n, ...n.children],
-              ];
-              if (rows.isEmpty) {
-                return const Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Text('这本书没有可用目录，可用「跳页」直接定位。'),
+              final menu = CxstarCatalogMenu(nodes);
+              final emptyNote = menu.emptyNote;
+              if (emptyNote != null) {
+                return Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Text(emptyNote),
                 );
               }
               return ListView.builder(
                 controller: scrollController,
-                itemCount: rows.length,
+                itemCount: menu.rows.length,
                 itemBuilder: (_, i) {
-                  final node = rows[i];
+                  final node = menu.rows[i];
                   return ListTile(
                     dense: true,
                     title: Text(
@@ -271,7 +270,7 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
                       overflow: TextOverflow.ellipsis,
                     ),
                     trailing: Text(
-                      node.page > 0 ? '第 ${node.page} 页' : '—',
+                      node.pageLabel,
                       style: Theme.of(sheetContext).textTheme.bodySmall,
                     ),
                     onTap: node.jumpable
@@ -286,7 +285,7 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
             },
           ),
         );
-      },
+      }),
     );
   }
 

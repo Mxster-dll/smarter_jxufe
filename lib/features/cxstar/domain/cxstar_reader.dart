@@ -163,6 +163,22 @@ class CxstarCatalogNode {
 
   /// 目录里可跳转的条目（页码 > 0 且标题非空）。
   bool get jumpable => page > 0 && title.trim().isNotEmpty;
+
+  String get pageLabel => page > 0 ? '第 $page 页' : '—';
+}
+
+/// 阅读器实际展示章及其直接小节；原始目录可以包含更深的节点。
+class CxstarCatalogMenu {
+  CxstarCatalogMenu(List<CxstarCatalogNode> entries)
+    : rows = List.unmodifiable([
+        for (final entry in entries) ...[entry, ...entry.children],
+      ]);
+
+  final List<CxstarCatalogNode> rows;
+
+  String? get emptyNote => rows.isEmpty
+      ? '这本书没有可用目录，可用「跳页」直接定位。'
+      : null;
 }
 
 /// 阅读器取数所需的会话上下文（个人令牌 + 机构号）。

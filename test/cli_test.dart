@@ -20593,7 +20593,8 @@ void main() {
         '.synthetic_signature_only';
     await seedAccount(cardNumber: account);
     await (await AppKernel.instance.box('cxstar')).put('cxstar_tk_$account', cached);
-    var catalogBody = '{"data":[{"title":"目录","children":[{"title":"第一章","page":5}]}]}';
+    var catalogBody = '{"data":[{"title":"目录","children":[{"title":"第一章","page":5,'
+        '"children":[{"title":"更深层小节","page":8}]}]}]}';
     var progress = '{"page":"13"}';
     var failProgress = false;
     final paths = <String>[];
@@ -20634,8 +20635,19 @@ void main() {
     final root = (jsonDecode(catalog.out)['data']['entries'] as List).single;
     expect(root['jumpable'], isFalse);
     expect(root['children'], [
-      {'title': '第一章', 'page': 5, 'jumpable': true, 'children': []},
+      {
+        'title': '第一章', 'page': 5, 'jumpable': true, 'children': [
+          {'title': '更深层小节', 'page': 8, 'jumpable': true, 'children': []},
+        ],
+      },
     ]);
+    expect(jsonDecode(catalog.out)['data']['display'], {
+      'rows': [
+        {'title': '目录', 'page': 0, 'pageLabel': '—', 'jumpable': false},
+        {'title': '第一章', 'page': 5, 'pageLabel': '第 5 页', 'jumpable': true},
+      ],
+      'emptyNote': null,
+    });
 
     final resume = await cxstar(['progress', 'book-1']);
     expect(resume.code, 0, reason: resume.out);
@@ -20679,6 +20691,13 @@ void main() {
     final emptyCatalog = await cxstar(['catalog', 'book-1']);
     expect(emptyCatalog.code, 0, reason: emptyCatalog.out);
     expect(jsonDecode(emptyCatalog.out)['data']['entries'], isEmpty);
+    expect(jsonDecode(emptyCatalog.out)['data']['display'], {
+      'rows': [],
+      'emptyNote': '这本书没有可用目录，可用「跳页」直接定位。',
+    });
+    final humanCatalog = await cxstar(['catalog', 'book-1', '--human']);
+    expect(humanCatalog.code, 0, reason: humanCatalog.out);
+    expect(humanCatalog.out.trim(), '这本书没有可用目录，可用「跳页」直接定位。');
     for (final malformed in [
       '{}', '{"data":{}}', '{"data":[false]}',
       '{"data":[{"title":"目录","children":{}}]}',

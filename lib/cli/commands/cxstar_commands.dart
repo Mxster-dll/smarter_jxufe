@@ -135,10 +135,25 @@ class CxstarCommand extends CliCommand {
           final entries = await ctx.kernel.cxstarReaderDataSource.fetchCatalog(
             token: session.token, bookId: args[1],
           );
+          final menu = CxstarCatalogMenu(entries);
+          final human = menu.emptyNote ?? menu.rows
+              .map((row) => '${row.title} · ${row.pageLabel}').join('\n');
           return CliCommandResult({
             'bookId': args[1],
             'entries': entries.map(_catalogEntry).toList(),
-          }, meta: meta);
+            'display': {
+              'rows': [
+                for (final row in menu.rows)
+                  {
+                    'title': row.title,
+                    'page': row.page,
+                    'pageLabel': row.pageLabel,
+                    'jumpable': row.jumpable,
+                  },
+              ],
+              'emptyNote': menu.emptyNote,
+            },
+          }, meta: meta, human: human);
         case 'progress':
           final resumePage = await ctx.kernel.cxstarReaderDataSource.fetchProgressOrThrow(
             token: session.token, bookId: args[1],
