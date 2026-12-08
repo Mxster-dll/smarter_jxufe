@@ -4455,6 +4455,21 @@ void main() {
     }, createHttpClient: (_) => fail('settings catalog attempted network'));
   });
 
+  test('settings sections lists calendar badge choices without logging in', () async {
+    await HttpOverrides.runZoned(() async {
+      final result = await run(['settings', 'sections', 'calendar', '--cached']);
+      expect(result.code, 0, reason: result.out);
+      final entries = jsonDecode(result.out)['data']['entries'] as List;
+      final badge = entries.singleWhere((entry) =>
+          entry['usage'] == 'sjxufe settings set calendar_badge_style VALUE');
+      expect(badge['choices'], [
+        {'value': 'underNumber', 'label': '数字下方小字'},
+        {'value': 'cornerTag', 'label': '右上角角标'},
+        {'value': 'filledCell', 'label': '整格淡色底'},
+      ]);
+    }, createHttpClient: (_) => fail('settings choices attempted network'));
+  });
+
   test('settings sections describes the Android widget boundary', () async {
     const args = ['settings', 'sections', 'homeWidget', '--cached'];
     final result = await run(args);

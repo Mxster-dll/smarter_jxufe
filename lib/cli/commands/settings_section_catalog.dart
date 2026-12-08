@@ -3,13 +3,18 @@
 library;
 
 import 'package:smarter_jxufe/design/settings_section.dart';
+import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_mark.dart';
 
-typedef _Entry = ({String kind, String usage});
+typedef _Choice = ({String value, String label});
+typedef _Entry = ({String kind, String usage, List<_Choice>? choices});
 
-_Entry _read(String usage) => (kind: 'read', usage: 'sjxufe $usage');
-_Entry _write(String usage) => (kind: 'write', usage: 'sjxufe $usage');
-_Entry _preview(String usage) => (kind: 'preview', usage: 'sjxufe $usage');
-_Entry _set(String key) => _write('settings set $key VALUE');
+_Entry _read(String usage) => (kind: 'read', usage: 'sjxufe $usage', choices: null);
+_Entry _write(String usage, {List<_Choice>? choices}) =>
+    (kind: 'write', usage: 'sjxufe $usage', choices: choices);
+_Entry _preview(String usage) =>
+    (kind: 'preview', usage: 'sjxufe $usage', choices: null);
+_Entry _set(String key, {List<_Choice>? choices}) =>
+    _write('settings set $key VALUE', choices: choices);
 
 List<_Entry> _entries(SettingsSection section) => switch (section) {
   SettingsSection.appearance => [
@@ -73,7 +78,10 @@ List<_Entry> _entries(SettingsSection section) => switch (section) {
   ],
   SettingsSection.calendar => [
     _read('settings calendar-display [--account ID]'),
-    _set('calendar_badge_style'),
+    _set('calendar_badge_style', choices: [
+      for (final style in CalendarBadgeStyle.values)
+        (value: style.name, label: style.label),
+    ]),
     _set('calendar_always_show_military'),
     _set('calendar_filter_by_category'),
   ],
@@ -186,7 +194,15 @@ Map<String, Object> settingsSectionJson(SettingsSection section) => {
   'label': section.label,
   'entries': [
     for (final entry in _entries(section))
-      {'kind': entry.kind, 'usage': entry.usage},
+      {
+        'kind': entry.kind,
+        'usage': entry.usage,
+        if (entry.choices case final choices?)
+          'choices': [
+            for (final choice in choices)
+              {'value': choice.value, 'label': choice.label},
+          ],
+      },
   ],
   'notInCli': _notInCli(section),
 };
