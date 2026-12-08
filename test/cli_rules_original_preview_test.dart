@@ -25,7 +25,8 @@ void main() {
     final code = await runCli([
       'rules', ...args, '--data-dir', '${temp.path}/data',
     ], out: out, err: err);
-    final envelope = jsonDecode(out.toString()) as Map<String, dynamic>;
+    final Map<String, dynamic> envelope =
+        jsonDecode(out.toString()) as Map<String, dynamic>;
     return (code: code, envelope: envelope, err: err.toString());
   }
 
