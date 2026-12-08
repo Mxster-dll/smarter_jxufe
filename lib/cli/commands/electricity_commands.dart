@@ -14,6 +14,7 @@ import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
 import 'package:smarter_jxufe/features/electricity/data/electricity_balance_application_service.dart';
 import 'package:smarter_jxufe/features/electricity/data/electricity_recharge_application.dart';
 import 'package:smarter_jxufe/features/electricity/data/models/electricity_models.dart';
+import 'package:smarter_jxufe/features/electricity/domain/electricity_balance_card.dart';
 import 'package:smarter_jxufe/features/electricity/domain/electricity_building_directory.dart';
 import 'package:smarter_jxufe/features/electricity/domain/electricity_recharge.dart';
 
@@ -239,20 +240,27 @@ class ElectricityCommand extends CliCommand {
     });
     final history = await _recentChargingRecords(ctx, account: account, roomId: room.roomId);
     final rechargeRoom = room.rechargeRoom;
-    final displayedRoomLabel = room.remembered.display;
+    final card = ElectricityBalanceCard(balance, rememberedRoom: room.remembered);
     final queryTarget = rechargeRoom == null
         ? '（房间 ${room.roomId}）'
         : '（实际查询：${rechargeRoom.displayName}，房间 ${room.roomId}）';
     return CliCommandResult({
       'rememberedRoom': _roomData(room.remembered),
-      'displayedRoomLabel': displayedRoomLabel,
+      'displayedRoomLabel': card.roomLabel,
       'roomId': room.roomId,
       'roomSource': rechargeRoom == null ? 'local' : 'recharge',
       if (rechargeRoom != null) 'roomDisplayName': rechargeRoom.displayName,
       'balance': _balanceData(balance),
+      'balanceCard': {
+        'title': ElectricityBalanceCard.title,
+        'value': card.value,
+        'unit': card.unit,
+        'roomLabel': card.roomLabel,
+        'rechargeLabel': ElectricityBalanceCard.rechargeLabel,
+      },
       ...history.data,
     }, meta: {'source': 'network'},
-      human: '$displayedRoomLabel$queryTarget：${balance.balance} ${balance.unit}\n${history.human}',
+      human: '${card.roomLabel}$queryTarget：${card.value} ${card.unit}\n${history.human}',
     );
   }
 

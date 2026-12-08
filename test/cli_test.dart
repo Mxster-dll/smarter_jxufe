@@ -6132,6 +6132,13 @@ void main() {
       expect(data['roomSource'], 'recharge');
       expect(data['roomDisplayName'], allOf(isA<String>(), isNot(binding.display)));
       expect(data['balance']['value'], '18.0');
+      expect(data['balanceCard'], {
+        'title': '剩余电量',
+        'value': '18.0',
+        'unit': 'kWh',
+        'roomLabel': binding.display,
+        'rechargeLabel': '充值电费',
+      });
       expect(data['recordsStatus'], 'ok');
       expect(data['records'], isEmpty);
       expect(data['recordsTotal'], 0);

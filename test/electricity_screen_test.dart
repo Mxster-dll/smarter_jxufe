@@ -44,7 +44,10 @@ void main() {
     await _openScreen(tester, remote);
     expect(remote.balanceTargets, [(_account, 4)],
         reason: '进入详情页时应自动查询本机记住的宿舍');
+    expect(find.text('剩余电量'), findsOneWidget);
     expect(find.text('18.0'), findsOneWidget);
+    expect(find.text('kWh'), findsOneWidget);
+    expect(find.text('充值电费'), findsOneWidget);
     expect(remote.recordTargets, [(_account, 4)]);
     expect(find.text('暂无充值记录'), findsNothing);
 

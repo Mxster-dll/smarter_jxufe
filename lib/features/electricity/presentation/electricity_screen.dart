@@ -10,6 +10,7 @@ import 'package:smarter_jxufe/features/electricity/data/datasources/electricity_
 import 'package:smarter_jxufe/features/electricity/data/electricity_recharge_application.dart';
 import 'package:smarter_jxufe/features/electricity/data/models/electricity_models.dart';
 import 'package:smarter_jxufe/features/electricity/data/providers/electricity_providers.dart';
+import 'package:smarter_jxufe/features/electricity/domain/electricity_balance_card.dart';
 import 'package:smarter_jxufe/features/electricity/domain/electricity_building_directory.dart';
 import 'package:smarter_jxufe/features/electricity/domain/electricity_recharge.dart';
 import 'package:smarter_jxufe/features/electricity/presentation/electricity_recharge_sheet.dart';
@@ -892,6 +893,7 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
       return const SizedBox.shrink();
     }
 
+    final card = ElectricityBalanceCard(balance, rememberedRoom: _binding);
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
       decoration: BoxDecoration(
@@ -902,7 +904,7 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
       child: Column(
         children: [
           Text(
-            '剩余电量',
+            ElectricityBalanceCard.title,
             style: TextStyle(
               fontSize: 12.5,
               letterSpacing: 1.2,
@@ -916,7 +918,7 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
             textBaseline: TextBaseline.alphabetic,
             children: [
               Text(
-                balance.balance,
+                card.value,
                 style: TextStyle(
                   fontSize: 42,
                   height: 1.1,
@@ -927,7 +929,7 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
               ),
               const SizedBox(width: 8),
               Text(
-                balance.unit,
+                card.unit,
                 style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant),
               ),
             ],
@@ -945,7 +947,8 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.add_card_outlined, size: 18),
-              label: Text(_loadingPayTypes ? '读取充值方式…' : '充值电费'),
+              label: Text(_loadingPayTypes
+                  ? '读取充值方式…' : ElectricityBalanceCard.rechargeLabel),
             ),
           ),
           const SizedBox(height: 12),
@@ -962,7 +965,7 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
               const SizedBox(width: 4),
               Flexible(
                 child: Text(
-                  _binding?.display ?? balance.roomNo,
+                  card.roomLabel,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
