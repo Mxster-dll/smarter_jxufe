@@ -111,13 +111,17 @@ class CampusSiteSection {
 }
 
 enum CampusSiteEmptyReason {
-  noFavorites('no_favorites', '还没有收藏 · 点行尾的星标即可收藏'),
+  noFavorites('no_favorites', '还没有收藏', '点行尾的星标即可收藏'),
   noMatch('no_match', '未找到匹配的站点');
 
-  const CampusSiteEmptyReason(this.code, this.message);
+  const CampusSiteEmptyReason(this.code, this.title, [this._guiHint]);
 
   final String code;
-  final String message;
+  final String title;
+  final String? _guiHint;
+
+  /// GUI 原文；CLI JSON 也保留此字段供既有调用方使用。
+  String get message => _guiHint == null ? title : '$title · $_guiHint';
 }
 
 /// GUI 和 CLI 共用的目录查询。收藏段可以重复呈现，命中数只数站点。
@@ -184,6 +188,10 @@ class CampusSiteBrowse {
   final CampusSiteEmptyReason? emptyReason;
 
   int get favoriteCount => favorites.length;
+
+  String get summaryText => filtering
+      ? '共 $totalCount 个站点 · 命中 $matchCount 个'
+      : '共 $totalCount 个站点 · 已收藏 $favoriteCount 个';
 }
 
 /// 分节：**收藏段恒在最前**（无收藏时不出现），其后按 [CampusSiteCategory] 枚举顺序。

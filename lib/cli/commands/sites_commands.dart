@@ -18,7 +18,7 @@ class SitesCommand extends CliCommand {
 
   @override
   String get usage =>
-      'sjxufe sites [list] [--query TEXT] [--category ID] [--hot] [--favorites]\n'
+      'sjxufe sites [list] [--query TEXT] [--category ID] [--hot] [--favorites] [--human]\n'
       'sjxufe sites favorite|unfavorite URL\n'
       'sjxufe sites open URL';
 
@@ -114,6 +114,32 @@ class SitesCommand extends CliCommand {
           ],
         },
       ],
-    }, meta: {'source': 'local'});
+    }, meta: {'source': 'local'}, human: _humanList(result));
+  }
+
+  String _humanList(CampusSiteBrowse result) {
+    final out = StringBuffer()..writeln(result.summaryText);
+    if (result.emptyReason case final empty?) {
+      out.writeln(empty.title);
+      if (empty == CampusSiteEmptyReason.noFavorites) {
+        out.writeln('收藏站点：sjxufe sites favorite URL');
+      }
+    } else {
+      for (final section in result.sections) {
+        out
+          ..writeln()
+          ..writeln('${section.title}（${section.sites.length}）');
+        for (final site in section.sites) {
+          out.writeln([
+            site.name,
+            if (site.hot) '常用',
+            if (result.favorites.contains(site.key)) '已收藏',
+          ].join(' · '));
+          out.writeln('  ${site.url}');
+          if (site.note case final note?) out.writeln('  $note');
+        }
+      }
+    }
+    return out.toString().trimRight();
   }
 }

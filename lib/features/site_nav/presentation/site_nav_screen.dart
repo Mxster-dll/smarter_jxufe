@@ -117,9 +117,7 @@ class _SiteNavScreenState extends ConsumerState<SiteNavScreen> {
             child: Row(
               children: [
                 Text(
-                  browse.filtering
-                      ? '共 ${browse.totalCount} 个站点 · 命中 ${browse.matchCount} 个'
-                      : '共 ${browse.totalCount} 个站点 · 已收藏 ${browse.favoriteCount} 个',
+                  browse.summaryText,
                   style: TextStyle(
                     fontSize: 11.5,
                     color: scheme.onSurfaceVariant,
