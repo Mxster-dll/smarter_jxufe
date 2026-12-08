@@ -23909,6 +23909,100 @@ void main() {
     expect(historicalData['groups']['activeOrUpcoming'], hasLength(5));
   });
 
+  test('reschedules conflict-preview uses local effective classes without writing', () async {
+    const account = '2202500001';
+    await seedAccount(cardNumber: account);
+    final kernel = AppKernel.instance;
+    final noNetwork = _SspTestAdapter((_) => fail('conflict preview went online'));
+    kernel.loginDio.httpClientAdapter = noNetwork;
+    final schedules = await kernel.box(scheduleCacheBoxName);
+    await schedules.put('schedule|2026|0|$account', jsonEncode({
+      'entries': [
+        for (final (code, name, day, start, end) in [
+          ('SAME', '相同课程代码', 'friday', 5, 6),
+          ('STAY', '示例常规课', 'friday', 4, 5),
+          ('MOVE', '示例已调走', 'friday', 6, 7),
+          ('CANCEL', '示例已停课', 'friday', 5, 6),
+          ('OTHER-DAY', '示例其他星期', 'monday', 5, 6),
+          ('OTHER-PERIOD', '示例其他节次', 'friday', 7, 8),
+        ]) {
+          'courseCode': code,
+          'courseName': name,
+          'classTimes': [{
+            'startWeek': 4, 'endWeek': 4,
+            'dayOfWeek': day, 'startPeriod': start, 'endPeriod': end,
+            'classroom': '示例教室',
+          }],
+        },
+      ],
+    }));
+    Reschedule record(String id, String name, {
+      RescheduleKind kind = RescheduleKind.extra,
+      String code = '',
+      int originStart = 5,
+      int originEnd = 6,
+    }) => Reschedule(
+      id: id, kind: kind, scope: RescheduleScope.once, week: 4,
+      courseCode: code, courseName: name,
+      originDay: DayOfWeek.friday,
+      originStartPeriod: originStart, originEndPeriod: originEnd,
+      targetDay: kind == RescheduleKind.move ? DayOfWeek.tuesday : DayOfWeek.friday,
+      targetStartPeriod: 5, targetEndPeriod: 6,
+      createdAt: DateTime(2026, 9, 1), updatedAt: DateTime(2026, 9, 1),
+    );
+    final stored = [
+      record('editing', '示例正在编辑'),
+      record('other-extra', '示例补课'),
+      record('duplicate-extra', '示例补课'),
+      record('move', '示例已调走', kind: RescheduleKind.move,
+          code: 'MOVE', originStart: 6, originEnd: 7),
+      record('cancel', '示例已停课', kind: RescheduleKind.cancel, code: 'CANCEL'),
+    ];
+    final repository = await kernel.rescheduleRepository(account: account);
+    await repository.save(year: '2026', semester: '0', records: stored);
+
+    List<String> args(Reschedule draft, {String term = '0'}) => [
+      'reschedules', 'conflict-preview', '--account', account,
+      '--year', '2026', '--term', term, '--record-json', jsonEncode(draft.toJson()),
+    ];
+    Future<dynamic> preview(List<String> flags) async {
+      final result = await run(flags);
+      expect(result.code, 0, reason: result.out);
+      return jsonDecode(result.out)['data'];
+    }
+
+    final draft = record('editing', '示例调课', code: 'SAME');
+    final checked = await preview([...args(draft), '--cached']);
+    expect(checked['status'], 'checked');
+    expect(checked['previewOnly'], isTrue);
+    expect(checked['week'], 4);
+    expect((checked['conflicts'] as List).map((row) => row['courseName']),
+        ['示例常规课', '示例补课']);
+    expect(checked['conflicts'].first, containsPair('startPeriod', 4));
+    expect(checked['hint'], '第 4 周 周五 该时段已有：示例常规课(4-5节)、示例补课(5-6节)');
+    final human = await run([...args(draft), '--human']);
+    expect(human.out, contains(checked['hint']));
+
+    final free = await preview(args(draft.copyWith(targetDay: DayOfWeek.sunday)));
+    expect(free['status'], 'checked');
+    expect(free['conflicts'], isEmpty);
+    expect(free['hint'], isNull);
+    final missing = await preview(args(draft, term: '1'));
+    expect(missing['status'], 'schedule_unavailable');
+    expect(missing['conflicts'], isNull);
+    final cancel = await preview(args(stored.last, term: '1'));
+    expect(cancel['status'], 'not_applicable');
+    expect(cancel['conflicts'], isNull);
+    final invalidTerm = await run(args(draft, term: 'invalid'));
+    expect(invalidTerm.code, CliErrorCode.usage.exitCode, reason: invalidTerm.out);
+    expect(noNetwork.requests, 0);
+    final reopened = await opener()();
+    final saved = await (await reopened.rescheduleRepository(account: account))
+        .load(year: '2026', semester: '0');
+    expect(saved.map((r) => r.toJson()),
+        stored.map((r) => r.toJson()));
+  });
+
   test('reschedules clear requires confirmation and only clears the named account and term', () async {
     const first = '2202500001';
     const second = '2202500002';

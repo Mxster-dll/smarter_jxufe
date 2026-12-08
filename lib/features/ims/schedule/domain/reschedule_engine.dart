@@ -94,6 +94,46 @@ class EffectiveClass {
       'EffectiveClass(${mark.name} $courseName $periodText @$classroom)';
 }
 
+/// 调课编辑器的提醒：只检查生效首周，按课名及节次去重，最多提示三项。
+/// 这里使用原课表和本地调课，不叠加校历放假/补班。
+({List<EffectiveClass> conflicts, String? hint}) previewRescheduleConflicts({
+  required List<ScheduleEntry> entries,
+  required List<Reschedule> reschedules,
+  required int week,
+  required DayOfWeek day,
+  required int startPeriod,
+  required int endPeriod,
+  required String courseCode,
+  String? editingId,
+}) {
+  final effective = effectiveClasses(
+    entries: entries,
+    reschedules: reschedules.where((record) => record.id != editingId).toList(),
+    week: week,
+  );
+  final labels = <String>{};
+  final conflicts = <EffectiveClass>[];
+  for (final course in effective) {
+    if (!course.isLive ||
+        course.dayIndex != day.dayIndex ||
+        course.startPeriod > endPeriod ||
+        course.endPeriod < startPeriod ||
+        (course.courseCode.isNotEmpty && course.courseCode == courseCode)) {
+      continue;
+    }
+    if (labels.add('${course.courseName}(${course.periodText})')) {
+      conflicts.add(course);
+      if (conflicts.length == 3) break;
+    }
+  }
+  return (
+    conflicts: conflicts,
+    hint: labels.isEmpty
+        ? null
+        : '第 $week 周 ${day.displayName} 该时段已有：${labels.join('、')}',
+  );
+}
+
 /// 计算生效课节。
 ///
 /// - [week] 为具体教学周 → 单次调课与长期调课**都**生效（周视图）；

@@ -345,34 +345,16 @@ class _RescheduleEditorSheetState extends State<_RescheduleEditorSheet> {
   /// 调整到的时段是否与别的课撞车（只提示，不阻止）。
   String? _conflictHint() {
     if (_kind == RescheduleKind.cancel) return null;
-    final others = widget.store
-        .recordsOf(widget.term)
-        .where((r) => r.id != widget.existing?.id)
-        .toList();
-    final effective = effectiveClasses(
+    return previewRescheduleConflicts(
       entries: widget.entries,
-      reschedules: others,
+      reschedules: widget.store.recordsOf(widget.term),
       week: _week,
-    );
-    final clashes = effective
-        .where(
-          (c) =>
-              !c.isMovedAway &&
-              !c.isCancelled &&
-              c.dayIndex == _targetDay.dayIndex &&
-              c.startPeriod <= _endPeriod &&
-              c.endPeriod >= _startPeriod &&
-              !(c.courseCode.isNotEmpty && c.courseCode == _courseCode),
-        )
-        .map(
-          (c) =>
-              '${c.courseName}(${c.dayIndex == _targetDay.dayIndex ? c.periodText : ''})',
-        )
-        .toSet()
-        .take(3)
-        .toList();
-    if (clashes.isEmpty) return null;
-    return '第 $_week 周 ${_targetDay.displayName} 该时段已有：${clashes.join('、')}';
+      day: _targetDay,
+      startPeriod: _startPeriod,
+      endPeriod: _endPeriod,
+      courseCode: _courseCode,
+      editingId: widget.existing?.id,
+    ).hint;
   }
 
   // ─── 构建 ─────────────────────────────────────────────────────

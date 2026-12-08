@@ -411,6 +411,7 @@ class ReschedulesCommand extends CliCommand {
   @override
   String get usage =>
       'sjxufe reschedules [list|add|edit ID|delete ID] [--year 2026] [--term 0|1|2]\n'
+      'sjxufe reschedules conflict-preview --record-json JSON [--account ID] [--year YEAR] [--term 0|1|2] [--cached]\n'
       'sjxufe reschedules delete-preview ID [--year YEAR] [--term 0|1|2] [--cached]\n'
       'sjxufe reschedules clear-preview --account ID --year YEAR --term 0|1|2 [--cached]\n'
       'sjxufe reschedules clear --account ID --year YEAR --term 0|1|2 --force\n'
@@ -421,7 +422,9 @@ class ReschedulesCommand extends CliCommand {
   Future<CliCommandResult> run(CliRunContext ctx) async {
     final args = ctx.options.rest;
     final action = args.isEmpty ? 'list' : args.first;
-    final preview = action == 'delete-preview' || action == 'clear-preview';
+    final conflictPreview = action == 'conflict-preview';
+    final removalPreview = action == 'delete-preview' || action == 'clear-preview';
+    final preview = conflictPreview || removalPreview;
     if (!const {'list', 'add', 'edit', 'delete', 'clear'}.contains(action) && !preview) {
       throw CliUsageException(usage);
     }
@@ -431,6 +434,15 @@ class ReschedulesCommand extends CliCommand {
     final extraPositionals = args.skip(1).toList();
     final clear = action == 'clear' || action == 'clear-preview';
     if (clear) _validateClear(ctx, preview: preview);
+    if (conflictPreview) {
+      final options = ctx.options;
+      final year = options.intOpt('year');
+      if (extraPositionals.isNotEmpty ||
+          (options.has('year') && (year == null || year < 1000 || year > 9999)) ||
+          (options.has('term') && !const {0, 1, 2}.contains(options.intOpt('term')))) {
+        throw CliUsageException(usage);
+      }
+    }
     if (action == 'delete-preview' &&
         (extraPositionals.length != 1 || extraPositionals.single.trim().isEmpty)) {
       throw CliUsageException('用法：sjxufe reschedules delete-preview ID');
@@ -441,7 +453,7 @@ class ReschedulesCommand extends CliCommand {
       throw CliException(CliErrorCode.notLoggedIn, '指定账号未保存在本机。');
     }
     final application = await ctx.kernel.rescheduleApplication(account: account);
-    if (preview) {
+    if (removalPreview) {
       final records = await application.list(
         year: '${term.xn}', semester: '${term.xq}', previewOnly: true,
       );
@@ -485,7 +497,7 @@ class ReschedulesCommand extends CliCommand {
       if (!deleted) {
         throw CliException(CliErrorCode.unavailable, '没有找到该调课记录。');
       }
-    } else if (action == 'add' || action == 'edit') {
+    } else if (action == 'add' || action == 'edit' || conflictPreview) {
       if ((action == 'add' && extraPositionals.isNotEmpty) ||
           (action == 'edit' &&
               (extraPositionals.length != 1 || extraPositionals.single.trim().isEmpty))) {
@@ -508,6 +520,49 @@ class ReschedulesCommand extends CliCommand {
       }
       final validation = RescheduleApplication.validate(record);
       if (validation != null) throw CliUsageException(validation);
+      if (conflictPreview) {
+        final schedule = record.isCancel
+            ? null
+            : await ctx.kernel.readAccountScheduleCache(account: account, term: term);
+        final result = schedule == null ? null : previewRescheduleConflicts(
+          entries: schedule.entries,
+          reschedules: await application.list(
+            year: '${term.xn}', semester: '${term.xq}', previewOnly: true,
+          ),
+          week: record.week,
+          day: record.targetDay!,
+          startPeriod: record.targetStartPeriod!,
+          endPeriod: record.targetEndPeriod!,
+          courseCode: record.courseCode,
+          editingId: record.id,
+        );
+        return CliCommandResult(
+          {
+            'previewOnly': true,
+            'term': _termJson(term.xn, term.xq),
+            'week': record.week,
+            'status': record.isCancel ? 'not_applicable'
+                : result == null ? 'schedule_unavailable' : 'checked',
+            'conflicts': result == null ? null : [
+              for (final course in result.conflicts) {
+                'courseCode': course.courseCode,
+                'courseName': course.courseName,
+                'dayOfWeek': course.classTime.dayOfWeek.name,
+                'startPeriod': course.startPeriod,
+                'endPeriod': course.endPeriod,
+                'periodText': course.periodText,
+                'mark': course.mark.name,
+                'rescheduleId': course.reschedule?.id,
+              },
+            ],
+            'hint': result?.hint,
+          },
+          meta: {'source': 'local'},
+          human: result?.hint ?? (record.isCancel ? '停课无需检查目标时段。'
+              : result == null ? '没有本学期的课表缓存，未检查时段冲突。'
+              : '该时段未发现课程冲突。'),
+        );
+      }
       final existing = await application.list(
         year: '${term.xn}',
         semester: '${term.xq}',
