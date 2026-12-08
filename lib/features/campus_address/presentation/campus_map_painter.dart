@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:smarter_jxufe/design/breakpoints.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/campus_building_hit.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/campus_map_geometry.dart';
+import 'package:smarter_jxufe/features/campus_address/domain/campus_map_label_layout.dart';
 
 /// 一套地图配色（浅色 / 深色），由 `lib/design/status_palette.dart` 的
 /// `CampusMapTone` 组装而来 —— 页面里不许自己写 `Color(0x…)`。
@@ -251,11 +252,8 @@ class CampusMapPainter extends CustomPainter {
     final placed = <Rect>[];
     final visible = Offset.zero & size;
 
-    final ordered = [...geometry.labels]
-      ..sort((a, b) => b.priority.compareTo(a.priority));
-
-    for (final label in ordered) {
-      if (label.priority < CampusMapGeometry.labelMinPriority) continue;
+    final candidates = campusMapLabelCandidates(geometry.labels, (l) => l.priority);
+    for (final label in candidates) {
       final (sx, sy) = _toScreen(label.position, f);
       if (!visible.contains(Offset(sx, sy))) continue;
 

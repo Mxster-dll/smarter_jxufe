@@ -47,11 +47,17 @@ class CampusMapCommand extends CliCommand {
       if (action == 'vector') {
         for (final campus in MyCampus.values) {
           if (campus.name != id) continue;
-          final (:raw, :coverage) = await ctx.kernel
+          final (:raw, :coverage, :labelCandidates) = await ctx.kernel
               .campusMapAssets(assetsDirOverride: dir)
               .vectorWithCoverage(campus);
           return CliCommandResult({
             ...raw,
+            'labelCandidates': [for (final label in labelCandidates) {
+              'name': label.name,
+              'lon': label.position.lon,
+              'lat': label.position.lat,
+              'priority': label.priority,
+            }],
             'coverage': {
               'status': coverage.isSparse ? 'sparse' : 'available',
               'buildingCount': coverage.buildingCount,

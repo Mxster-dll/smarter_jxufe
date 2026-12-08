@@ -2,8 +2,15 @@ import 'dart:convert';
 
 import 'package:smarter_jxufe/features/campus_address/data/anti_corruption/campus_map_features.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/campus_map_coverage.dart';
+import 'package:smarter_jxufe/features/campus_address/domain/campus_map_label_layout.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/campus_building_hit.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
+
+typedef CampusMapVectorData = ({
+  Map<String, dynamic> raw,
+  CampusMapCoverage coverage,
+  List<CampusMapLabel> labelCandidates,
+});
 
 /// The bundled official maps, in the order used in the campus gallery.
 class CampusMapEntry {
@@ -55,10 +62,14 @@ class CampusMapAssets {
     return raw;
   }
 
-  Future<({Map<String, dynamic> raw, CampusMapCoverage coverage})>
-      vectorWithCoverage(MyCampus campus) async {
+  Future<CampusMapVectorData> vectorWithCoverage(MyCampus campus) async {
     final raw = await vector(campus.name);
-    return (raw: raw, coverage: CampusMapFeatures.parse(raw).coverage);
+    final features = CampusMapFeatures.parse(raw);
+    return (
+      raw: raw,
+      coverage: features.coverage,
+      labelCandidates: campusMapLabelCandidates(features.labels, (label) => label.priority),
+    );
   }
 
   Future<({String attribution, ({String name, CampusBuildingKind kind})? building})>

@@ -2,6 +2,7 @@ import 'package:smarter_jxufe/features/campus_address/domain/campus_map_coverage
 import 'package:smarter_jxufe/features/campus_address/domain/campus_building_hit.dart';
 
 typedef MapCoordinate = ({double lon, double lat});
+typedef CampusMapLabel = ({MapCoordinate position, String name, int priority});
 typedef CampusMapBuilding = ({List<MapCoordinate> points, String name,
     String kind, MapCoordinate? centroid, double areaM2});
 
@@ -15,7 +16,7 @@ class CampusMapFeatures {
 
   final List<CampusMapBuilding> buildings;
   final List<({List<MapCoordinate> points, String name, String kind, int width})> roads;
-  final List<({MapCoordinate position, String name, int priority})> labels;
+  final List<CampusMapLabel> labels;
   final String attribution;
 
   static MapCoordinate projectionOrigin(Map<String, dynamic> raw) {
@@ -95,8 +96,7 @@ class CampusMapFeatures {
     }
   }
 
-  static Iterable<({MapCoordinate position, String name, int priority})>
-      _labels(Object? raw) sync* {
+  static Iterable<CampusMapLabel> _labels(Object? raw) sync* {
     for (final row in layers(raw)) {
       final name = string(row['n']).trim();
       final position = _coordinate(row['x'], row['y']);

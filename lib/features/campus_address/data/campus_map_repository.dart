@@ -1,6 +1,5 @@
 import 'package:smarter_jxufe/features/campus_address/data/anti_corruption/campus_map_parser.dart';
 import 'package:smarter_jxufe/features/campus_address/data/campus_map_assets.dart';
-import 'package:smarter_jxufe/features/campus_address/domain/campus_map_coverage.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/campus_map_geometry.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
 
@@ -35,8 +34,8 @@ class CampusMapRepository {
   }
 
   /// Shared non-rendering summary used by CLI; preserves the source map data.
-  Future<({Map<String, dynamic> raw, CampusMapCoverage coverage})>
-  loadWithCoverage(MyCampus campus) => assets.vectorWithCoverage(campus);
+  Future<CampusMapVectorData> loadWithCoverage(MyCampus campus) =>
+      assets.vectorWithCoverage(campus);
 
   /// 一次性读多个校区（并行）。任一失败即整体失败，避免半截状态。
   Future<Map<String, CampusMapGeometry>> loadAll(List<String> ids) async {

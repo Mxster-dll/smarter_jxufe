@@ -15,6 +15,7 @@ import 'dart:ui' show Offset, Rect;
 
 import 'package:smarter_jxufe/features/campus_address/domain/campus_building_hit.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/campus_map_coverage.dart';
+import 'package:smarter_jxufe/features/campus_address/domain/campus_map_label_layout.dart';
 
 export 'package:smarter_jxufe/features/campus_address/domain/campus_building_hit.dart'
     show CampusBuildingKind;
@@ -147,7 +148,7 @@ class CampusMapGeometry {
   final String clip;
 
   /// 参与文字排版的标签门槛。优先级 1 的是「周边小店」这类噪声，默认不上屏。
-  static const int labelMinPriority = 2;
+  static const int labelMinPriority = campusMapLabelMinPriority;
 
   /// 是否是一张「几乎空白」的图（OSM 在该校区缺测绘）。
   ///

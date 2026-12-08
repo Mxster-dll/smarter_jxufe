@@ -23981,6 +23981,33 @@ void main() {
     expect(bad.code, CliErrorCode.usage.exitCode);
   });
 
+  test('campus-map vector exposes normalized GUI label candidates', () async {
+    final file = File('${tmp.path}/campus_map/jiaoqiao.json');
+    final labels = [
+      {'n': ' 教学楼 ', 'x': 115.8, 'y': 28.7, 'pri': 2},
+      {'n': '周边小店', 'x': 115.8, 'y': 28.7, 'pri': 1},
+      {'n': '图书馆', 'x': 115.81, 'y': 28.71, 'pri': 9},
+      {'n': '报告厅', 'x': 115.82, 'y': 28.72, 'pri': 2},
+      {'n': '  ', 'x': 115.8, 'y': 28.7, 'pri': 3},
+      {'n': '坏坐标', 'x': 'bad', 'y': 28.7, 'pri': 3},
+    ];
+    await file.parent.create(recursive: true);
+    await file.writeAsString(jsonEncode({'label': labels}));
+
+    final result = await run([
+      'campus-map', 'vector', 'jiaoqiao', '--cached', '--assets-dir', tmp.path,
+    ]);
+    expect(result.code, 0, reason: result.out);
+    final data = jsonDecode(result.out)['data'];
+    expect(data['label'], labels);
+    expect(data['labelCandidates'], [
+      {'name': '图书馆', 'lon': 115.81, 'lat': 28.71, 'priority': 3},
+      {'name': '教学楼', 'lon': 115.8, 'lat': 28.7, 'priority': 2},
+      {'name': '报告厅', 'lon': 115.82, 'lat': 28.72, 'priority': 2},
+    ]);
+    expect(data['coverage']['labelCount'], 4);
+  });
+
   test('campus-map vector distinguishes sparse coverage from unreadable data', () async {
     final file = File('${tmp.path}/campus_map/jiaoqiao.json');
     final args = ['campus-map', 'vector', 'jiaoqiao', '--cached', '--assets-dir', tmp.path];

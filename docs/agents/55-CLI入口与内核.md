@@ -112,7 +112,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 | `wiki [list\|search\|read]` | 校园百科目录、标题及正文搜索、Markdown 正文 | 否 | 否 |
 | `sites [list\|favorite\|unfavorite]` | 网站目录、筛选和 GUI 共用的全局收藏 | 否 | 否 |
 | `campus [list\|set ID\|clear\|sync]` | 校区地址、邮编和 GUI 共用的「我的校区」偏好。`sync` 查询本机当前账号在学工系统的校区（`centerCampus`），仅补齐空设置（`filledFromCenter`），不覆盖已有偏好；`list` 不联网 | 仅 `sync` | 仅 `sync` |
-| `campus-map [list\|vector [CAMPUS_ID]\|official MAP_ID]` | 校区目录、随包经纬度矢量数据与 OSM 署名、官网原图的本地绝对路径。`list` 返回 `myCampus`、`defaultVectorCampus`，相关官网原图置顶并标记 `isMyCampus`；`vector` 不传 ID 时与 GUI 一样默认「我的校区」，未设置则用蛟桥园，显式 ID 优先 | 否 | 否 |
+| `campus-map [list\|vector [CAMPUS_ID]\|official MAP_ID]` | 校区目录、随包经纬度矢量数据与 OSM 署名、官网原图的本地绝对路径。`list` 返回 `myCampus`、`defaultVectorCampus`，相关官网原图置顶并标记 `isMyCampus`；`vector` 不传 ID 时与 GUI 一样默认「我的校区」，未设置则用蛟桥园，显式 ID 优先。`labelCandidates` 是 GUI 排版候选（`name`、WGS84 `lon` / `lat`、`priority`，优先级降序、同级按资源顺序），不代表当前屏幕可见；原始 `label` 图层不变 | 否 | 否 |
 | `volunteer [--account ID]` / `volunteer export --output PATH [--account ID]` | 本人志愿活动记录、累计认定时长、分数与各档位达标状态；`progressFraction` 与 `activityTimeText` 复用 GUI 口径（比例 0–1，日期未取得是空串）；原样下载学校认定登记表到指定路径，不覆盖已有文件 | 是 | 是 |
 | `second-class [--account ID] [--show-sensitive --force]` | 本人第二课堂成绩单、学分预警；总进度及各板块 `progressFraction` 与 GUI 共用（0–1，无有效要求时为 null）。成绩单抬头默认省略，仅在双确认且学号匹配所选账号时返回 GUI 可见的姓名、学号、班级、专业及学院；学号不匹配返回 `unavailable` | 是 | 是 |
 | `competition [applications\|application-detail ID\|application-award ID\|games\|awards GAME_ID\|publicity\|publicity-detail ID]` | 本人申请列表、详情与加分，全校公示列表/详情，比赛目录及可选奖项；只读 | 是 | 是 |
