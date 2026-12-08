@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/core/navigation/desktop_history_request.dart';
 import 'package:smarter_jxufe/core/navigation/route_history.dart';
+import 'package:smarter_jxufe/core/navigation/service_nav.dart';
 import 'package:smarter_jxufe/core/web/browser_nav.dart';
 import 'package:uuid/uuid.dart';
 
@@ -46,6 +47,9 @@ class WindowNavigation {
         DesktopHistoryAction.back => {'source': back()},
         DesktopHistoryAction.forward => {'source': forward()},
         DesktopHistoryAction.go => {'source': id == null ? null : go(id)},
+        DesktopHistoryAction.open => {
+          'source': id != null && openDesktopServiceScreen(id) ? 'app' : null,
+        },
       };
 
   Map<String, Object?> snapshot() {
@@ -57,6 +61,10 @@ class WindowNavigation {
       'appForwardId': forward < 0 ? null : _id(entries[forward].id),
       'backTarget': backTarget,
       'forwardTarget': forwardTarget,
+      'pages': [
+        for (final page in desktopServiceScreens().entries)
+          {'id': page.key, 'label': page.value},
+      ],
       'entries': [
         for (final (index, entry) in entries.indexed)
           {

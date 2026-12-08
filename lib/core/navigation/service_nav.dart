@@ -79,6 +79,7 @@ final Map<String, ServiceScreenBuilder> _builders = <String, ServiceScreenBuilde
 
 /// id → 显示名（顶部历史里的那一行字）。组装根注册时一并给。
 final Map<String, String> _labels = <String, String>{};
+final _desktopOpenIds = <String>{};
 
 /// 组装根注入的 Navigator：**历史回放**里没有 `BuildContext`，只能靠它开页面。
 ///
@@ -98,13 +99,20 @@ void attachServiceNavigator(NavigatorState? navigator) => _navigator = navigator
 /// 组装根用：注册一个可跳转的服务页（重复注册覆盖，便于测试替换）。
 ///
 /// [label] = 顶部路由历史里的显示名（不传则退回 [id]）。
+/// [allowDesktopOpen] 只用于不依赖面板或调用参数、可从桌面直接打开的页面。
 void registerServiceScreen(
   String id,
   ServiceScreenBuilder builder, {
   String? label,
+  bool allowDesktopOpen = false,
 }) {
   _builders[id] = builder;
   if (label != null) _labels[id] = label;
+  if (allowDesktopOpen) {
+    _desktopOpenIds.add(id);
+  } else {
+    _desktopOpenIds.remove(id);
+  }
 }
 
 /// 某个 id 的显示名（没登记就返回 null）。
@@ -124,11 +132,20 @@ bool hasServiceScreen(String id) => _builders.containsKey(id);
 /// 已注册 id 的快照（守卫测试用：断言组装根确实注册了哪些页）。
 List<String> registeredServiceScreens() => _builders.keys.toList()..sort();
 
+/// Only registrations that explicitly support opening from the desktop host.
+Map<String, String> desktopServiceScreens() => {
+  for (final id in _desktopOpenIds.toList()..sort()) id: _labels[id] ?? id,
+};
+
+bool openDesktopServiceScreen(String id) =>
+    _desktopOpenIds.contains(id) && openServiceScreenById(id);
+
 /// 清空注册表（**只给测试用**：注册表是全局单例，用例之间要隔离）。
 @visibleForTesting
 void clearServiceScreens() {
   _builders.clear();
   _labels.clear();
+  _desktopOpenIds.clear();
 }
 
 /// push 打开目标页；未注册则**什么都不做**并返回 false。

@@ -123,7 +123,8 @@ void _installServiceScreens() {
     () => const HomeOverviewPane(),
     label: '数据一览',
   );
-  registerServiceScreen(kServiceMaterials, () => const MaterialsScreen(), label: '材料库');
+  registerServiceScreen(kServiceMaterials, () => const MaterialsScreen(),
+      label: '材料库', allowDesktopOpen: true);
   // ⚠ 用 `consumeOriginSlot`（不是写死 `slot: 'right'`）：设置页**不是只有底栏能进**，
   // 首页宫格齿轮 / 标题栏齿轮也打开同一页 —— 那几条路不该点亮右圆钮。
   // 认领式：底栏点它 → `_open` 记来源 → 本页认领 → 亮；从别处进 → 没人记 → 不亮。
@@ -131,26 +132,33 @@ void _installServiceScreens() {
     kServiceSettings,
     () => const BottomNavClaim(consumeOriginSlot: true, child: SettingsScreen()),
     label: '设置',
+    allowDesktopOpen: true,
   );
-  registerServiceScreen(kServiceIms, () => const ImsSplashScreen(), label: '教学信息服务');
+  registerServiceScreen(kServiceIms, () => const ImsSplashScreen(),
+      label: '教学信息服务', allowDesktopOpen: true);
   registerServiceScreen(
     kServiceTeachingPlan,
     () => const TeachingPlanScreen(),
     label: '教学计划',
+    allowDesktopOpen: true,
   );
   registerServiceScreen(
     kServiceComprehensive,
     () => const ComprehensiveServiceHomeScreen(),
     label: '综合管理服务平台',
+    allowDesktopOpen: true,
   );
-  registerServiceScreen(kServiceDataCenter, () => const DataCenterScreen(), label: '数据中台');
+  registerServiceScreen(kServiceDataCenter, () => const DataCenterScreen(),
+      label: '数据中台', allowDesktopOpen: true);
   // ⚠ 2026-10-11 起侧栏底部**不再有**「我的」那行（用户：「把"我的"移入设置页顶部置顶
   // 卡片」）—— 它现在的入口是**设置页顶部那张置顶卡**（点击 `dashboardPush` 到这里）。
   // 仍然不特判：页面自己走 `paneAppBar`，内嵌首路由时整条导航栏自动不画（见 §19）。
-  registerServiceScreen(kServiceStudentInfo, () => const StudentInfoScreen(), label: '我的');
+  registerServiceScreen(kServiceStudentInfo, () => const StudentInfoScreen(),
+      label: '我的', allowDesktopOpen: true);
   // 侧栏底部固定区的「AI 助手」（2026-10-11）：从**顶部固定项**移到底部，
   // 且**在右栏内嵌打开** —— 和「设置」同一条通道，所以这里注册它即可。
-  registerServiceScreen(kServiceAi, () => const AiChatScreen(), label: 'AI助手');
+  registerServiceScreen(kServiceAi, () => const AiChatScreen(),
+      label: 'AI助手', allowDesktopOpen: true);
   // 移动端底部导航栏的两格（2026-10-11）：成绩与智慧江财。
   // ⚠ 成绩走 IMS 宿主（`ImsSplashScreen(initialTab: grade)`）而不是裸 `GradesScreen`：
   // 教务会话要先换票、失败还要有出路，宿主页已经在做这件事（§12）。
@@ -158,6 +166,7 @@ void _installServiceScreens() {
     kServiceGrades,
     () => const ImsSplashScreen(initialTab: ImsTab.grade),
     label: '成绩',
+    allowDesktopOpen: true,
   );
   registerServiceScreen(
     kServiceEhall,

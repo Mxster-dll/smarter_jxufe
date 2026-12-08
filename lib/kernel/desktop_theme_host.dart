@@ -415,6 +415,11 @@ class DesktopThemeHost {
       if (action == null) {
         if (history['entries'] is! List ||
             !(history['entries'] as List).every((entry) => entry is Map)) return null;
+        final pages = history['pages'];
+        if (history.containsKey('pages') && (pages is! List ||
+            !pages.every((page) => page is Map && page.length == 2 &&
+                page['id'] is String && validWindowPageId(page['id'] as String) &&
+                page['label'] is String))) return null;
       } else if (!history.containsKey('source') ||
           ![null, 'app', 'webview'].contains(history['source'])) {
         return null;
@@ -427,6 +432,9 @@ class DesktopThemeHost {
 
   static bool validWindowHistoryId(String id) =>
       RegExp(r'^[0-9a-f-]{36}:[1-9][0-9]{0,17}$').hasMatch(id);
+
+  static bool validWindowPageId(String id) =>
+      RegExp(r'^[a-z][a-zA-Z0-9]{0,63}$').hasMatch(id);
 
   static ({DesktopChaoxingCheckReceipt? receipt})? _decodeNoticePushCheck(Object? json) {
     if (json is! Map) return null;
@@ -628,19 +636,21 @@ class DesktopThemeHost {
           'back' => DesktopHistoryAction.back,
           'forward' => DesktopHistoryAction.forward,
           'go' => DesktopHistoryAction.go,
+          'open' => DesktopHistoryAction.open,
           _ => null,
         };
         final targetId = json['id'];
         final valid = switch (action) {
-          null => json.length == 2,
+          null => json.length == 2 && !json.containsKey('action') &&
+              !json.containsKey('id'),
           DesktopHistoryAction.go => json.length == 4 &&
               targetId is String && validWindowHistoryId(targetId),
-          _ => json.length == 3,
+          DesktopHistoryAction.open => json.length == 4 &&
+              targetId is String && validWindowPageId(targetId),
+          _ => json.length == 3 && !json.containsKey('id'),
         };
         if (!valid) return;
-        final history = _windowHistory?.call(
-          action, action == DesktopHistoryAction.go ? targetId as String : null,
-        );
+        final history = _windowHistory?.call(action, targetId as String?);
         await _publish(
           File(p.join(_inbox.path, '$id.response')),
           jsonEncode({'accepted': history != null, if (history != null) 'history': history}),

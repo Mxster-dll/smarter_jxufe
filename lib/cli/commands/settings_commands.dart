@@ -166,7 +166,7 @@ class SettingsCommand extends CliCommand {
       'sjxufe settings [show|background|set KEY VALUE|reset KEY]\n'
       'sjxufe settings window [status|minimize|maximize|restore|hide|show|close]\n'
       'sjxufe settings window quit --force\n'
-      'sjxufe settings window history [back|forward|go ID]\n'
+      'sjxufe settings window history [back|forward|go ID|open PAGE_ID]\n'
       'sjxufe settings sections [SECTION_ID] [--cached]\n'
       'sjxufe settings home-widgets [catalog]\n'
       'sjxufe settings home-widgets (dashboard|electricity|grades) [--size TAG] [--account ID] [--cached]\n'
@@ -522,6 +522,8 @@ class SettingsCommand extends CliCommand {
       [_, _, 'forward'] => (DesktopHistoryAction.forward, null),
       [_, _, 'go', final id] when DesktopThemeHost.validWindowHistoryId(id) =>
         (DesktopHistoryAction.go, id),
+      [_, _, 'open', final id] when DesktopThemeHost.validWindowPageId(id) =>
+        (DesktopHistoryAction.open, id),
       _ => throw CliUsageException(usage),
     };
     const meta = {'account': null, 'desktopHost': true};
@@ -565,6 +567,7 @@ class SettingsCommand extends CliCommand {
         {
           'action': action.name,
           'source': source,
+          if (action == DesktopHistoryAction.open) 'pageId': id,
           'accepted': true,
           'executionConfirmed': false,
         },
@@ -573,13 +576,17 @@ class SettingsCommand extends CliCommand {
       );
     }
     final entries = (history['entries'] as List).cast<Map>();
+    final pages = (history['pages'] as List? ?? []).cast<Map>();
     return CliCommandResult(
       history,
       meta: meta,
-      human: entries.isEmpty ? '没有路由历史。' : entries.map((entry) {
-        final current = entry['id'] == history['currentId'] ? '*' : ' ';
-        return "$current ${entry['label']} [${entry['id']}]";
-      }).join('\n'),
+      human: [
+        if (entries.isEmpty) '没有路由历史。',
+        for (final entry in entries)
+          "${entry['id'] == history['currentId'] ? '*' : ' '} ${entry['label']} [${entry['id']}]",
+        if (pages.isNotEmpty) '可直接打开的页面（open PAGE_ID）：',
+        for (final page in pages) "  ${page['label']} [${page['id']}]",
+      ].join('\n'),
     );
   }
 

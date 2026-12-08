@@ -10,11 +10,42 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:smarter_jxufe/core/navigation/route_history.dart';
+import 'package:smarter_jxufe/core/navigation/desktop_history_request.dart';
+import 'package:smarter_jxufe/core/navigation/window_navigation.dart';
 import 'package:smarter_jxufe/core/web/browser_nav.dart';
 import 'package:smarter_jxufe/core/navigation/service_nav.dart';
 import 'package:smarter_jxufe/design/window_title_bar.dart';
 
 void main() {
+  testWidgets('桌面可打开未访问的已开放页面，并记录到同一标题栏历史', (tester) async {
+    final key = GlobalKey<NavigatorState>();
+    final history = RouteHistory();
+    addTearDown(history.dispose);
+    addTearDown(() {
+      attachServiceNavigator(null);
+      serviceNavHistoryRecorder = null;
+      clearServiceScreens();
+    });
+    await tester.pumpWidget(MaterialApp(
+      navigatorKey: key,
+      home: const Scaffold(body: Text('初始页面')),
+    ));
+    attachServiceNavigator(key.currentState);
+    serviceNavHistoryRecorder = (id, label, canRestore) => history.record(
+      RouteHistoryEntry(label: label, key: id),
+    );
+    registerServiceScreen(kServiceMaterials,
+        () => const Scaffold(body: Text('材料库内容')),
+        label: '材料库', allowDesktopOpen: true);
+    final navigation = WindowNavigation(history);
+    expect(navigation.snapshot()['entries'], isEmpty);
+    expect(navigation.dispatch(DesktopHistoryAction.open, kServiceMaterials),
+        {'source': 'app'});
+    await tester.pumpAndSettle();
+    expect(find.text('材料库内容'), findsOneWidget);
+    expect(history.current?.label, '材料库');
+  });
+
   group('账本语义（浏览器式：一条线 + 一个游标）', () {
     test('初始为空：两个方向都不可用', () {
       final h = RouteHistory();

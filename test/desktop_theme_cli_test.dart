@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:smarter_jxufe/core/desktop/tray_bridge.dart';
 import 'package:smarter_jxufe/core/navigation/route_history.dart';
+import 'package:smarter_jxufe/core/navigation/service_nav.dart';
 import 'package:smarter_jxufe/core/navigation/window_navigation.dart';
 import 'package:smarter_jxufe/core/web/browser_nav.dart';
 import 'package:smarter_jxufe/design/theme_accent.dart';
@@ -153,6 +154,11 @@ void main() {
       final windowCloseActions = <DesktopWindowCloseAction>[];
       final routeHistory = RouteHistory();
       addTearDown(routeHistory.dispose);
+      addTearDown(clearServiceScreens);
+      registerServiceScreen(kServiceMaterials, () => const SizedBox.shrink(),
+          label: '材料库', allowDesktopOpen: true);
+      registerServiceScreen(kServiceOverview, () => const SizedBox.shrink(),
+          label: '数据一览');
       final windowNavigation = WindowNavigation(routeHistory);
       final finishNoticeCheck = Completer<DesktopChaoxingCheckReceipt>();
       final host = await DesktopThemeHost.start(
@@ -256,6 +262,15 @@ void main() {
       expect(windowHistory['data'], containsPair('entries', isEmpty));
       expect(windowHistory['data'], containsPair('backTarget', isNull));
       expect(windowHistory['data'], containsPair('forwardTarget', isNull));
+      expect(windowHistory['data'], containsPair('pages', [
+        {'id': kServiceMaterials, 'label': '材料库'},
+      ]));
+      final unavailablePage = await cli(
+        ['window', 'history', 'open', kServiceOverview], code: 6,
+      );
+      expect((unavailablePage['error'] as Map)['details'],
+          {'reason': 'navigation_unavailable'});
+      await cli(['window', 'history', 'open', 'https://example.test'], code: 2);
       final visits = <String>[];
       for (final label in ['概览', '课表']) {
         routeHistory.record(RouteHistoryEntry(
