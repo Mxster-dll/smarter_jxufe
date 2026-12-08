@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/features/campus_address/data/campus_map_assets.dart';
@@ -12,7 +14,7 @@ class CampusMapCommand extends CliCommand {
   String get usage => 'sjxufe campus-map [list] [--assets-dir PATH]\n'
       'sjxufe campus-map vector [CAMPUS_ID] [--assets-dir PATH]\n'
       'sjxufe campus-map building-at CAMPUS_ID --lon LONGITUDE --lat LATITUDE [--assets-dir PATH]\n'
-      'sjxufe campus-map official MAP_ID [--assets-dir PATH]';
+      'sjxufe campus-map official MAP_ID [--assets-dir PATH] [--preview --json]';
   @override
   bool get needsLogin => false;
   @override
@@ -24,6 +26,12 @@ class CampusMapCommand extends CliCommand {
     final action = args.isEmpty ? 'list' : args.first;
     final dir = ctx.options.opt('assets-dir');
     const meta = {'source': 'assets'};
+    final preview = ctx.options.boolOf('preview');
+    if (ctx.options.has('preview') &&
+        (action != 'official' || !preview || !ctx.options.boolOf('json') ||
+            ctx.options.has('human') || ctx.options.has('output'))) {
+      throw CliUsageException('地图原图预览须用 campus-map official MAP_ID --preview --json。');
+    }
     if (action == 'building-at') return _buildingAt(ctx, dir);
     if (action == 'list' && args.length <= 1) {
       final (:campus, source: _) = await ctx.kernel.myCampusPreference();
@@ -73,6 +81,17 @@ class CampusMapCommand extends CliCommand {
       if (action == 'official') {
         for (final entry in campusMapEntries) {
           if (entry.id != id) continue;
+          if (preview) {
+            final bytes = await ctx.kernel.officialCampusMapPreview(
+              entry, assetsDirOverride: dir,
+            );
+            return CliCommandResult({
+              'id': id,
+              'name': entry.name,
+              'mimeType': 'image/jpeg',
+              'base64': base64Encode(bytes),
+            }, meta: meta);
+          }
           final path = await ctx.kernel.officialCampusMapPath(entry, assetsDirOverride: dir);
           return CliCommandResult({'id': id, 'name': entry.name, 'path': path}, meta: meta);
         }

@@ -698,3 +698,4 @@ CLI 与 GUI 周选择器共用学期上界：选中学期的教务校历周次 �
    `wiki` 与 `campus-map` 也依赖随包资产（`assets/campus_wiki/`、`assets/campus_map/`、
    `assets/images/campus_maps/`）。
    因此独立发行 CLI 时应随附 `assets/`，或为这些命令显式指定 `--assets-dir`。
+   `campus-map official MAP_ID --preview --json` 可离线读取与 GUI 相同的官网原图，返回 `mimeType: image/jpeg` 和 `base64`（最多 4 MiB），不返回本机路径。省略 `--preview` 时仍返回本地文件路径。

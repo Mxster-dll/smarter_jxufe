@@ -535,18 +535,7 @@ class AppKernel {
     if (!RegExp(r'^[a-zA-Z0-9_-]+[.]webp$').hasMatch(name)) {
       throw StateError('无效的百科图片资产。');
     }
-    final assetsRoot = await Directory(dir).resolveSymbolicLinks();
-    final images = Directory(p.join(assetsRoot, 'campus_wiki', 'img'));
-    final imageRoot = await images.resolveSymbolicLinks();
-    if (!p.isWithin(assetsRoot, imageRoot)) {
-      throw StateError('无效的百科图片目录。');
-    }
-    final file = File(p.join(imageRoot, name));
-    final resolved = await file.resolveSymbolicLinks();
-    if (!p.isWithin(imageRoot, resolved) || !await File(resolved).exists()) {
-      throw StateError('找不到随包百科图片。');
-    }
-    return resolved;
+    return _bundledImagePath(dir, const ['campus_wiki', 'img'], name);
   }
 
   /// Read a single resolved wiki WebP without loading unbounded asset data.
@@ -557,16 +546,33 @@ class AppKernel {
     final path = await campusWikiImagePath(
       asset, assetsDirOverride: assetsDirOverride,
     );
+    final bytes = await _readBundledImage(path);
+    if (bytes.length < 20 ||
+        String.fromCharCodes(bytes, 0, 4) != 'RIFF' ||
+        String.fromCharCodes(bytes, 8, 12) != 'WEBP' ||
+        ByteData.sublistView(bytes).getUint32(4, Endian.little) != bytes.length - 8) {
+      throw const FormatException('百科图片不是有效的 WebP。');
+    }
+    return bytes;
+  }
+
+  Future<String> _bundledImagePath(String dir, List<String> subdir, String name) async {
+    final root = await Directory(dir).resolveSymbolicLinks();
+    final images = await Directory(p.joinAll([root, ...subdir])).resolveSymbolicLinks();
+    if (!p.isWithin(root, images)) throw StateError('无效的随包图片目录。');
+    final resolved = await File(p.join(images, name)).resolveSymbolicLinks();
+    if (!p.isWithin(images, resolved) || !await File(resolved).exists()) {
+      throw StateError('找不到随包图片。');
+    }
+    return resolved;
+  }
+
+  Future<Uint8List> _readBundledImage(String path) async {
     const maxBytes = 4 * 1024 * 1024;
     final file = await File(path).open();
     try {
       final bytes = await file.read(maxBytes + 1);
-      if (bytes.length < 20 || bytes.length > maxBytes ||
-          String.fromCharCodes(bytes, 0, 4) != 'RIFF' ||
-          String.fromCharCodes(bytes, 8, 12) != 'WEBP' ||
-          ByteData.sublistView(bytes).getUint32(4, Endian.little) != bytes.length - 8) {
-        throw const FormatException('百科图片不是支持大小内的 WebP。');
-      }
+      if (bytes.length > maxBytes) throw const FormatException('随包图片超过 4 MiB。');
       return bytes;
     } finally {
       await file.close();
@@ -588,6 +594,26 @@ class AppKernel {
     final file = _campusMapFile(entry.asset, assetsDirOverride).absolute;
     if (!await file.exists()) throw StateError('找不到官网地图资源。');
     return file.path;
+  }
+
+  /// Read a single catalogued JPEG without exposing its filesystem path.
+  Future<Uint8List> officialCampusMapPreview(
+    CampusMapEntry entry, {
+    String? assetsDirOverride,
+  }) async {
+    final dir = assetsDirOverride ?? assetsDir;
+    if (dir.isEmpty || !campusMapEntries.any((item) => item.id == entry.id)) {
+      throw StateError('找不到官网地图资源。');
+    }
+    final path = await _bundledImagePath(
+      dir, const ['images', 'campus_maps'], p.posix.basename(entry.asset),
+    );
+    final bytes = await _readBundledImage(path);
+    if (bytes.length < 5 || bytes[0] != 0xff || bytes[1] != 0xd8 ||
+        bytes[2] != 0xff || bytes[bytes.length - 2] != 0xff || bytes.last != 0xd9) {
+      throw const FormatException('官网地图资源缺少有效的 JPEG 标记。');
+    }
+    return bytes;
   }
 
   File _campusMapFile(String key, String? assetsDirOverride) {
