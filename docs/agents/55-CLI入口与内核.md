@@ -431,6 +431,7 @@ stdout **只放结果**；诊断一律进 stderr（`--verbose` 才出）。
   `settings window history back|forward` 与标题栏共用 WebView 优先、应用历史兜底的导航；`settings window history go ID` 选中应用历史节点，ID 仅在该次运行的历史中有效，不可用的目标返回 `navigation_unavailable`。导航回执只确认已请求（`executionConfirmed: false`），不证明页面已切换；未确认时返回 `outcome_unknown`，不自动重试。不落盘，不接受 `--cached`。
   `settings window history` 的 `pages` 列出 GUI 跳转注册表中显式开放的独立页面（稳定 ID 与标题），不依赖是否访问过。`settings window history open PAGE_ID` 复用同一 GUI 跳转并记入标题栏历史，只接受已开放的 ID，不接收 URL、路径或页面参数。成功回执带 `pageId`，仍不确认页面已完成转场。
   2026-12-08 从 `115cbb4a` 独立构建正常 Windows 调试入口，使用空账号数据：经应用注册入口打开设置和材料库后，独立 CLI 后退、前进、指定节点跳转均切换到预期页面。探针在 Flutter 当前路由确认目标组件已挂载、转场已完成，并核对历史节点 ID；不是从回执推断页面切换。此次仅验应用路由，未验真实会话的 WebView 导航。
+  同日从 `96cb4d32` 独立构建正常 Windows 调试入口，用空账号数据验证：初始历史为空但 `pages` 已列出设置和材料库；合法格式的未注册 ID 返回 `navigation_unavailable`，历史不变。独立 CLI 依次执行 `open settings`、`open materials`，探针只观察并确认目标组件挂载、转场完成及历史父节点正确，随后显式退出，进程退出码为 0。仍不涵盖真实账号和内嵌网页。
   Windows 上经内核装配打开已有锁的 Hive box 时，先检查占用（不改锁文件）；
   `status --json` 等命令为此返回 `unavailable`（退出码 6），不在错误信封里暴露本机路径。
   这是打开前的检查，不提供跨进程并发保证；仍直接打开 Hive 的旧数据路径不在此检查范围内。
