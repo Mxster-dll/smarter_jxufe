@@ -153,10 +153,17 @@ class WikiCommand extends CliCommand {
         List<Map<String, Object?>> hits(List<CampusWikiHit> items) => [
           for (final hit in items) {
             ..._page(hit.page), 'snippet': hitSnippet(hit.snippet, value),
+            if (!hit.inBody) 'location': wikiTitleHitLocation(catalog, hit.page.id),
           },
         ];
         final bodyHits = bodies?.hits ?? const <CampusWikiHit>[];
         final unavailable = bodies?.unavailablePageIds ?? const <String>[];
+        final display = wikiSearchDisplay(value,
+          titleHitCount: titles.length,
+          bodyHitCount: bodyHits.length,
+          unavailablePageCount: unavailable.length,
+          bodyStatus: bodies?.status,
+        );
         return CliCommandResult({
           'query': value,
           'titleHits': hits(titles),
@@ -165,8 +172,15 @@ class WikiCommand extends CliCommand {
             'status': bodies?.status.name ?? 'not_requested',
             'unavailablePageIds': unavailable,
           },
+          'display': {
+            'emptyMessage': display.emptyMessage,
+            'emptySuggestion': display.emptySuggestion,
+            'coverageMessage': display.coverageMessage,
+            'showBodyHits': display.showBodyHits,
+            'bodyEmptyMessage': display.bodyEmptyMessage,
+          },
         }, meta: meta, human: _humanSearch(
-          catalog, value, titles, bodyHits, bodies?.status, unavailable.length,
+          catalog, value, titles, bodyHits, display,
         ));
     }
   }
@@ -188,16 +202,12 @@ class WikiCommand extends CliCommand {
     String query,
     List<CampusWikiHit> titleHits,
     List<CampusWikiHit> bodyHits,
-    WikiBodySearchStatus? bodyStatus,
-    int unavailablePageCount,
+    WikiSearchDisplay display,
   ) {
-    if (titleHits.isEmpty && bodyHits.isEmpty && unavailablePageCount == 0) {
-      return wikiNoSearchMatch(query);
+    if (display.emptyMessage case final message?) {
+      return '$message\n${display.emptySuggestion}';
     }
-    final lines = <String>[];
-    if (unavailablePageCount > 0) {
-      lines.add(wikiBodySearchCoverageMessage(unavailablePageCount));
-    }
+    final lines = <String>[?display.coverageMessage];
     if (titleHits.isNotEmpty) {
       lines.add('$wikiTitleHitHeading（${titleHits.length}）');
       for (final hit in titleHits) {
@@ -206,9 +216,9 @@ class WikiCommand extends CliCommand {
         if (location.isNotEmpty) lines.add('  $location');
       }
     }
-    if (bodyStatus != null && bodyStatus != WikiBodySearchStatus.unavailable) {
+    if (display.showBodyHits) {
       lines.add('$wikiBodyHitHeading（${bodyHits.length}）');
-      if (bodyHits.isEmpty) lines.add(wikiNoBodySearchMatch(bodyStatus));
+      if (display.bodyEmptyMessage case final message?) lines.add(message);
       for (final hit in bodyHits) {
         lines.add('${hit.page.title} [${hit.page.id}]');
         lines.add('  ${hitSnippet(hit.snippet, query)}');

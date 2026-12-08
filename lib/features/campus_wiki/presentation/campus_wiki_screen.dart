@@ -319,16 +319,22 @@ class _CampusWikiScreenState extends ConsumerState<CampusWikiScreen> {
     List<CampusWikiHit> titleHits, {
     required List<CampusWikiHit> bodyHits,
     int unavailableBodies = 0,
-    WikiBodySearchStatus bodySearchStatus = WikiBodySearchStatus.complete,
+    WikiBodySearchStatus? bodySearchStatus,
   }) {
     final scheme = Theme.of(context).colorScheme;
-    if (titleHits.isEmpty && bodyHits.isEmpty && unavailableBodies == 0) {
+    final display = wikiSearchDisplay(_q,
+      titleHitCount: titleHits.length,
+      bodyHitCount: bodyHits.length,
+      unavailablePageCount: unavailableBodies,
+      bodyStatus: bodySearchStatus,
+    );
+    if (display.emptyMessage case final message?) {
       return AppEmptyState(
         compact: true,
         icon: Icons.search_off_outlined,
-        message: wikiNoSearchMatch(_q),
+        message: message,
         action: Text(
-          _bodyMode ? '试试换个词，或改回「只搜标题」' : '试试切到「搜正文」',
+          display.emptySuggestion!,
           style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
         ),
       );
@@ -336,11 +342,11 @@ class _CampusWikiScreenState extends ConsumerState<CampusWikiScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
       children: [
-        if (unavailableBodies > 0)
+        if (display.coverageMessage case final message?)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
             child: Text(
-              wikiBodySearchCoverageMessage(unavailableBodies),
+              message,
               style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
             ),
           ),
@@ -349,13 +355,13 @@ class _CampusWikiScreenState extends ConsumerState<CampusWikiScreen> {
           for (final h in titleHits) _hitTile(context, catalog, h),
           const SizedBox(height: 10),
         ],
-        if (_bodyMode && bodySearchStatus != WikiBodySearchStatus.unavailable) ...[
+        if (display.showBodyHits) ...[
           _hitHeader(context, wikiBodyHitHeading, bodyHits.length),
-          if (bodyHits.isEmpty)
+          if (display.bodyEmptyMessage case final message?)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
               child: Text(
-                wikiNoBodySearchMatch(bodySearchStatus),
+                message,
                 style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
               ),
             ),

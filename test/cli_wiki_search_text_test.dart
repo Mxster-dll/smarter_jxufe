@@ -47,8 +47,42 @@ void main() {
 
     final data = (jsonDecode(await search('图书馆', [])) as Map)['data'] as Map;
     expect(data['titleHits'], [
-      {'id': 'page', 'title': '图书馆指南', 'hasContent': true, 'snippet': '图书馆指南'},
+      {
+        'id': 'page', 'title': '图书馆指南', 'hasContent': true,
+        'snippet': '图书馆指南', 'location': '学习生活',
+      },
     ]);
     expect(data['bodySearch'], {'status': 'partial', 'unavailablePageIds': ['missing']});
+    expect(data['display'], {
+      'emptyMessage': null,
+      'emptySuggestion': null,
+      'coverageMessage': '有 1 页正文未能读取，搜索结果可能不完整。',
+      'showBodyHits': true,
+      'bodyEmptyMessage': '已读取的正文中没有找到匹配',
+    });
+
+    final titleOnly = (jsonDecode(await search('不存在', ['--titles-only']))
+        as Map)['data'] as Map;
+    expect(titleOnly['bodySearch']['status'], 'not_requested');
+    expect(titleOnly['display'], {
+      'emptyMessage': '没有匹配「不存在」的条目',
+      'emptySuggestion': '试试切到「搜正文」',
+      'coverageMessage': null,
+      'showBodyHits': false,
+      'bodyEmptyMessage': null,
+    });
+    expect(await search('不存在', ['--titles-only', '--human']),
+        contains('试试切到「搜正文」'));
+
+    await page.delete();
+    final unavailable = (jsonDecode(await search('不存在', [])) as Map)['data'] as Map;
+    expect(unavailable['bodySearch']['status'], 'unavailable');
+    expect(unavailable['display'], {
+      'emptyMessage': null,
+      'emptySuggestion': null,
+      'coverageMessage': '有 2 页正文未能读取，搜索结果可能不完整。',
+      'showBodyHits': false,
+      'bodyEmptyMessage': null,
+    });
   });
 }

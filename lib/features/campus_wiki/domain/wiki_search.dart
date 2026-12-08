@@ -26,6 +26,37 @@ String wikiNoBodySearchMatch(WikiBodySearchStatus status) =>
         ? '正文里没有找到这个关键词'
         : '已读取的正文中没有找到匹配';
 
+typedef WikiSearchDisplay = ({
+  String? emptyMessage,
+  String? emptySuggestion,
+  String? coverageMessage,
+  bool showBodyHits,
+  String? bodyEmptyMessage,
+});
+
+/// Presentation states shared by the GUI and both CLI output formats.
+WikiSearchDisplay wikiSearchDisplay(
+  String query, {
+  required int titleHitCount,
+  required int bodyHitCount,
+  required int unavailablePageCount,
+  required WikiBodySearchStatus? bodyStatus,
+}) {
+  final empty = titleHitCount == 0 && bodyHitCount == 0 && unavailablePageCount == 0;
+  final showBodyHits = !empty && bodyStatus != null &&
+      bodyStatus != WikiBodySearchStatus.unavailable;
+  return (
+    emptyMessage: empty ? wikiNoSearchMatch(query) : null,
+    emptySuggestion: !empty ? null : bodyStatus == null
+        ? '试试切到「搜正文」' : '试试换个词，或改回「只搜标题」',
+    coverageMessage: unavailablePageCount == 0
+        ? null : wikiBodySearchCoverageMessage(unavailablePageCount),
+    showBodyHits: showBodyHits,
+    bodyEmptyMessage: showBodyHits && bodyHitCount == 0
+        ? wikiNoBodySearchMatch(bodyStatus) : null,
+  );
+}
+
 /// Location label used for title hits in both the GUI and CLI.
 String wikiTitleHitLocation(CampusWikiCatalog catalog, String pageId) {
   final ancestors = catalog.ancestorsOf(pageId);
