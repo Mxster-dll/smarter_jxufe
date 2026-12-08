@@ -508,7 +508,11 @@ class AppKernel {
     return null;
   }
 
-  CampusWikiLibrary campusWikiLibrary({String? assetsDirOverride}) {
+  CampusWikiLibrary campusWikiLibrary({
+    String? assetsDirOverride,
+    Future<String> Function(String asset)? assetReader,
+  }) {
+    if (assetReader != null) return CampusWikiLibrary(assetReader);
     final dir = assetsDirOverride ?? assetsDir;
     return CampusWikiLibrary((asset) {
       if (dir.isEmpty) throw StateError('找不到百科资产目录；请设置 --assets-dir。');

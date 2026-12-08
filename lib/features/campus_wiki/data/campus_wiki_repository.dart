@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../kernel/app_kernel.dart';
 import '../domain/campus_wiki_page.dart';
 import '../domain/wiki_block.dart';
 import 'campus_wiki_library.dart';
@@ -11,11 +12,19 @@ export 'campus_wiki_library.dart' show kCampusWikiAssetRoot, kCampusWikiCatalogA
 ///
 /// 与「规章制度」（`features/rules/`）同一套范式：**内容随包进 `assets/`、运行时解析**，
 /// 学校改版只换资产、不改代码。
-final _library = CampusWikiLibrary(rootBundle.loadString);
+final campusWikiAssetReaderProvider = Provider<Future<String> Function(String)>(
+  (ref) => rootBundle.loadString,
+);
+
+final _campusWikiLibraryProvider = Provider<CampusWikiLibrary>((ref) {
+  return AppKernel.instance.campusWikiLibrary(
+    assetReader: ref.watch(campusWikiAssetReaderProvider),
+  );
+});
 
 /// 目录（整棵树 + 出处）。
 final campusWikiCatalogProvider = FutureProvider<CampusWikiCatalog>(
-  (ref) => _library.catalog(),
+  (ref) => ref.watch(_campusWikiLibraryProvider).catalog(),
 );
 
 /// 单页正文：按页懒加载 + 解析（缓存由 Riverpod 的 family 负责）。
@@ -24,7 +33,8 @@ final campusWikiCatalogProvider = FutureProvider<CampusWikiCatalog>(
 /// 会让首屏白等（≈6 万字 / 124 页）；按页懒加载后，进入某一页只解析那一页。
 final campusWikiArticleProvider =
     FutureProvider.family<List<WikiBlock>, CampusWikiPage>(
-      (ref, page) async => (await _library.article(page)).blocks,
+      (ref, page) async =>
+          (await ref.watch(_campusWikiLibraryProvider).article(page)).blocks,
     );
 
 /// 全量正文（pageId → 正文原文）—— 只给「搜正文」用。
@@ -34,8 +44,9 @@ final campusWikiArticleProvider =
 final campusWikiBodiesProvider = FutureProvider<Map<String, String>>((
   ref,
 ) async {
+  final library = ref.watch(_campusWikiLibraryProvider);
   final catalog = await ref.watch(campusWikiCatalogProvider.future);
-  return _library.bodies(catalog);
+  return library.bodies(catalog);
 });
 
 /// 预取全量正文（幂等；已经取过就直接返回）。
