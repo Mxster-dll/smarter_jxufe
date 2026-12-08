@@ -7,6 +7,7 @@ import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/providers/reschedule_providers.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/reschedule_application.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_time.dart';
+import 'package:smarter_jxufe/features/ims/schedule/domain/period_time.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/reschedule.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/reschedule_engine.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_entry.dart';
@@ -732,7 +733,7 @@ class _RescheduleEditorSheetState extends State<_RescheduleEditorSheet> {
         color: Theme.of(context).colorScheme.onSurface,
       ),
       items: [
-        for (var i = 1; i <= 12; i++)
+        for (var i = 1; i <= schedulePeriodCount; i++)
           DropdownMenuItem(value: i, child: Text('$i')),
       ],
       onChanged: (v) {

@@ -24090,6 +24090,20 @@ void main() {
       'targetClassroom': '', 'teacher': '', 'note': '',
     });
     expect((await form(['--week', '6']))['fields']['week'], 6);
+    final slot = await form(['--week', '6', '--day', 'thursday', '--period', '12']);
+    expect(slot['fields'], {
+      'kind': 'extra', 'scope': 'once', 'week': 6, 'courseName': '',
+      'targetDay': 'thursday', 'targetStartPeriod': 12, 'targetEndPeriod': 12,
+      'targetClassroom': '', 'teacher': '', 'note': '',
+    });
+    for (final invalid in <List<String>>[
+      ['--day', 'thursday'], ['--period', '12'],
+      ['--day', 'fourthday', '--period', '12'],
+      ['--day', 'thursday', '--period', '13'],
+      [record.id, '--day', 'thursday', '--period', '12'],
+    ]) {
+      expect((await run([...args, ...invalid])).code, CliErrorCode.usage.exitCode);
+    }
     final saved = await form([record.id]);
     expect(saved['record']['id'], record.id);
     expect(saved['fields'], {

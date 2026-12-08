@@ -411,7 +411,7 @@ class ReschedulesCommand extends CliCommand {
   @override
   String get usage =>
       'sjxufe reschedules [list|add|edit ID|delete ID] [--year 2026] [--term 0|1|2]\n'
-      'sjxufe reschedules editor [ID | --week N] [--account ID] [--year YEAR] [--term 0|1|2] [--cached]\n'
+      'sjxufe reschedules editor [ID | [--week N] [--day monday..sunday --period N]] [--account ID] [--year YEAR] [--term 0|1|2] [--cached]\n'
       'sjxufe reschedules extra-courses [--account ID] [--year YEAR] [--term 0|1|2] [--cached]\n'
       'sjxufe reschedules conflict-preview --record-json JSON [--account ID] [--year YEAR] [--term 0|1|2] [--cached]\n'
       'sjxufe reschedules delete-preview ID [--year YEAR] [--term 0|1|2] [--cached]\n'
@@ -438,19 +438,26 @@ class ReschedulesCommand extends CliCommand {
     final extraPositionals = args.skip(1).toList();
     final clear = action == 'clear' || action == 'clear-preview';
     if (clear) _validateClear(ctx, preview: preview);
+    final slotDay = editor ? DayOfWeek.values.where(
+      (day) => day.name == ctx.options.opt('day'),
+    ).firstOrNull : null;
+    final slotPeriod = editor ? ctx.options.intOpt('period') : null;
     if (conflictPreview || extraCourses || editor) {
       final options = ctx.options;
       final year = options.intOpt('year');
       final readFlags = {
         'account', 'year', 'term', 'data-dir', 'assets-dir', 'timeout',
         'json', 'human', 'verbose', 'cached', 'no-refresh',
-        if (editor) 'week',
+        if (editor) ...['week', 'day', 'period'],
       };
       final week = options.intOpt('week');
       if (extraPositionals.length > (editor ? 1 : 0) ||
           (editor && extraPositionals.any((id) => id.trim().isEmpty)) ||
           (editor && options.has('week') && (extraPositionals.isNotEmpty ||
               week == null || week < 1 || week > rescheduleEditorMaxWeek)) ||
+          (editor && (options.has('day') || options.has('period')) &&
+              (extraPositionals.isNotEmpty || slotDay == null ||
+                  slotPeriod == null || slotPeriod < 1 || slotPeriod > schedulePeriodCount)) ||
           ((extraCourses || editor) && options.flags.keys.any((key) => !readFlags.contains(key))) ||
           (options.has('year') && (year == null || year < 1000 || year > 9999)) ||
           (options.has('term') && !const {0, 1, 2}.contains(options.intOpt('term')))) {
@@ -467,7 +474,10 @@ class ReschedulesCommand extends CliCommand {
       throw CliException(CliErrorCode.notLoggedIn, '指定账号未保存在本机。');
     }
     if (extraCourses) return _extraCourses(ctx, account: account, term: term);
-    if (editor) return _editor(ctx, account: account, term: term, id: extraPositionals.firstOrNull);
+    if (editor) return _editor(
+      ctx, account: account, term: term, id: extraPositionals.firstOrNull,
+      day: slotDay, period: slotPeriod,
+    );
     final application = await ctx.kernel.rescheduleApplication(account: account);
     if (removalPreview) {
       final records = await application.list(
@@ -647,6 +657,8 @@ class ReschedulesCommand extends CliCommand {
     required String account,
     required ({int xn, int xq}) term,
     required String? id,
+    required DayOfWeek? day,
+    required int? period,
   }) async {
     final currentWeek = resolveScheduleTermContext(
       now: ctx.now, terms: _terms(), selected: term,
@@ -666,6 +678,8 @@ class ReschedulesCommand extends CliCommand {
       existing: existing,
       asExtra: true,
       initialWeek: ctx.options.intOpt('week') ?? currentWeek ?? 1,
+      initialDay: day,
+      initialStartPeriod: period,
     );
     return CliCommandResult(
       {
@@ -688,7 +702,7 @@ class ReschedulesCommand extends CliCommand {
       },
       meta: {'source': 'local'},
       human: existing == null
-          ? '新建补课 · 第 ${fields.week} 周 · 周一第 1 节（仅预览）'
+          ? '新建补课 · 第 ${fields.week} 周 · ${fields.day.displayName}第 ${fields.startPeriod} 节（仅预览）'
           : _recordLine(existing),
     );
   }
