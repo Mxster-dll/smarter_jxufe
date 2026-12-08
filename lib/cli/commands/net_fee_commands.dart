@@ -534,14 +534,7 @@ class NetFeeCommand extends CliCommand {
       'username': summary.username,
       'records': [
         for (final record in summary.records)
-          {
-            'payId': record.payId,
-            'businessType': record.businessType,
-            'feeType': record.feeType,
-            'amountYuan': record.payMoney,
-            'paidAt': record.paidAt.toIso8601String(),
-            'remark': record.remark,
-          },
+          _recordJson(record),
       ],
       if (summary.liveError != null) 'liveSourceError': summary.liveError,
       if (summary.refreshError != null) 'refreshError': summary.refreshError,
@@ -560,5 +553,22 @@ class NetFeeCommand extends CliCommand {
           ? '暂无可用网费余额'
           : '网费余额：${fmtYuan(summary.balance!)} 元（${summary.source.label}）',
     );
+  }
+
+  Map<String, Object?> _recordJson(NetFeeRecord record) {
+    final display = record.display;
+    return {
+      'payId': record.payId,
+      'businessType': record.businessType,
+      'feeType': record.feeType,
+      'amountYuan': record.payMoney,
+      'paidAt': record.paidAt.toIso8601String(),
+      'remark': record.remark,
+      'display': {
+        'title': display.title,
+        'paidAtText': display.paidAtText,
+        'amountText': display.amountText,
+      },
+    };
   }
 }

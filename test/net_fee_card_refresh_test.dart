@@ -29,6 +29,9 @@ void main() {
     expect(find.text('账号 $_account'), findsOneWidget);
     expect(find.text('正在更新…'), findsOneWidget);
     expect(_refreshPulse, findsOneWidget);
+    expect(find.text('校园网充值'), findsOneWidget);
+    expect(find.text('2026-01-02 03:04'), findsOneWidget);
+    expect(find.text('+12.5 元'), findsOneWidget);
 
     remote.requests.single.succeed(34);
     await tester.pumpAndSettle();
@@ -130,6 +133,16 @@ Future<({ProviderContainer container, _OfflineNetFeeSource remote})> _mount(
       hasGuid: true,
       balance: 31,
       username: _account,
+      records: [
+        NetFeeRecord(
+          payId: 7,
+          feeType: '储值业务',
+          businessType: '校园网',
+          payMoney: 12.5,
+          account: _account,
+          paidAt: DateTime(2026, 1, 2, 3, 4, 5),
+        ),
+      ],
       fetchedAt: DateTime.now().subtract(const Duration(minutes: 1)),
       snapshotKey: key,
     ),

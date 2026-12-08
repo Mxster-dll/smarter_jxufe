@@ -731,6 +731,7 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
     ColorScheme scheme,
     NetFeeRecord record,
   ) {
+    final display = record.display;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: Row(
@@ -754,12 +755,12 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  _recordTitle(record),
+                  display.title,
                   style: const TextStyle(fontSize: 13.5),
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  _fmtTime(record.paidAt),
+                  display.paidAtText,
                   style: TextStyle(
                     fontSize: 11.5,
                     color: scheme.onSurfaceVariant,
@@ -770,7 +771,7 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
           ),
           const SizedBox(width: 8),
           Text(
-            '+${fmtYuan(record.payMoney)} 元',
+            display.amountText,
             style: TextStyle(
               fontSize: 14.5,
               fontWeight: FontWeight.w700,
@@ -781,19 +782,6 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
         ],
       ),
     );
-  }
-
-  String _recordTitle(NetFeeRecord record) {
-    final type = record.feeType.isNotEmpty
-        ? record.feeType
-        : record.businessType;
-    if (type.contains('储值') || type.contains('充值')) return '校园网充值';
-    return type.isEmpty ? '校园网记录' : type;
-  }
-
-  String _fmtTime(DateTime t) {
-    String two(int v) => v.toString().padLeft(2, '0');
-    return '${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
   }
 
   // ---------- GUID 配置对话框 ----------

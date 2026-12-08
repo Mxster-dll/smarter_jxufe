@@ -5576,11 +5576,21 @@ void main() {
       await const NetFeeSummaryCache().write(
         '2202500001',
         'synthetic-guid',
-        const NetFeeSummary(
+        NetFeeSummary(
           source: NetFeeSource.wxLive,
           hasGuid: true,
           balance: 31,
           username: '2202500001',
+          records: [
+            NetFeeRecord(
+              payId: 7,
+              feeType: '储值业务',
+              businessType: '校园网',
+              payMoney: 12.5,
+              account: '2202500001',
+              paidAt: DateTime(2026, 1, 2, 3, 4, 5),
+            ),
+          ],
         ),
       );
 
@@ -5591,6 +5601,19 @@ void main() {
       expect(data['balance'], 31);
       expect(data, contains('balanceChange'));
       expect(data['balanceChange'], isNull);
+      expect((data['records'] as List).single, {
+        'payId': 7,
+        'businessType': '校园网',
+        'feeType': '储值业务',
+        'amountYuan': 12.5,
+        'paidAt': '2026-01-02T03:04:05.000',
+        'remark': null,
+        'display': {
+          'title': '校园网充值',
+          'paidAtText': '2026-01-02 03:04',
+          'amountText': '+12.5 元',
+        },
+      });
       expect(jsonDecode(result.out)['meta']['source'], 'cache');
       expect(adapter.requests, 0);
     },

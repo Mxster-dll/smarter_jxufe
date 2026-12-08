@@ -45,6 +45,21 @@ class NetFeeRecord {
     this.remark,
   });
 
+  ({String title, String paidAtText, String amountText}) get display {
+    final type = feeType.isNotEmpty ? feeType : businessType;
+    final title = type.contains('储值') || type.contains('充值')
+        ? '校园网充值'
+        : type.isEmpty ? '校园网记录' : type;
+    String two(int v) => v.toString().padLeft(2, '0');
+    final date = '${paidAt.year}-${two(paidAt.month)}-${two(paidAt.day)}';
+    final time = '${two(paidAt.hour)}:${two(paidAt.minute)}';
+    return (
+      title: title,
+      paidAtText: '$date $time',
+      amountText: '+${fmtYuan(payMoney)} 元',
+    );
+  }
+
   Map<String, dynamic> toJson() => {
     'pay_id': payId,
     'business_type': businessType,
