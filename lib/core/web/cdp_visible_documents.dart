@@ -1,7 +1,7 @@
 const cdpVisibleChildDocumentLimit = 10;
 
-/// Shared JavaScript helpers for isolated, read-only document probes.
-const cdpVisibleDocumentsJs = r'''
+/// Shared visibility and disabled-state rules for browser reads and actions.
+const cdpControlVisibilityJs = r'''
   const concealed = '[hidden],[inert],[aria-hidden="true"]';
   const detailsSummarySelector = 'details > summary:first-of-type';
   const visible = e => {
@@ -20,6 +20,10 @@ const cdpVisibleDocumentsJs = r'''
   // property. ARIA exposes disabled semantics but need not block browser events.
   const declaredDisabled = e => e.matches(':disabled') ||
     e.closest('[aria-disabled="true" i]') !== null;
+''';
+
+/// Shared JavaScript helpers for isolated, read-only document probes.
+const cdpVisibleDocumentsJs = '$cdpControlVisibilityJs' r'''
   const disclosureState = e => {
     if (e.matches(detailsSummarySelector)) return e.parentElement.open;
     const expanded = e.getAttribute('aria-expanded');

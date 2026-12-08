@@ -1,29 +1,32 @@
 /// Builds a bounded page expression that clicks one uniquely named visible
-/// link or button without exposing its URL, attributes, or value.
+/// link, button or native disclosure without exposing its URL or attributes.
 library;
 
 import 'dart:convert';
 
+import 'cdp_visible_documents.dart';
+
 String visibleTextClickScript(String label) =>
-    r'''(() => {
+    ('''(() => {
+  $cdpControlVisibilityJs
+''' r'''
   const expected = @@LABEL@@.replace(/\s+/g, ' ').trim();
-  const candidates = document.querySelectorAll('a,button,[role="button"],[role="link"]');
+  const candidates = document.querySelectorAll('a,button,[role="button"],[role="link"],' + detailsSummarySelector);
   const matches = [];
   let inspected = 0;
   for (const element of candidates) {
     if (++inspected > 2000) return {ok:false,error:'scan_limit'};
-    if (!element.isConnected) continue;
-    const style = getComputedStyle(element);
-    if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse' || Number(style.opacity) === 0 || element.getClientRects().length === 0) continue;
+    if (!visible(element)) continue;
     const text = (element.innerText || element.getAttribute('aria-label') || element.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
     if (text === expected) matches.push(element);
     if (matches.length > 1) break;
   }
   if (matches.length === 0) return {ok:false,error:'not_found'};
   if (matches.length > 1) return {ok:false,error:'ambiguous'};
+  if (declaredDisabled(matches[0])) return {ok:false,error:'not_found'};
   matches[0].click();
   return {ok:true};
-})()'''
+})()''')
         .replaceFirst('@@LABEL@@', jsonEncode(label));
 
 /// Builds a bounded expression that fills one uniquely labelled visible text

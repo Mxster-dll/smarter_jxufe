@@ -1,0 +1,79 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:smarter_jxufe/core/web/visible_text_click.dart';
+
+void main() {
+  final browser = Platform.environment['SJXUFE_TEST_BROWSER'];
+  test(
+    'text click toggles only a unique, available native disclosure',
+    () async {
+      final profile = await Directory.systemTemp.createTemp('sjxufe-click-test-');
+      addTearDown(() => profile.delete(recursive: true));
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) async {
+        request.response.headers.contentType = ContentType.html;
+        request.response.write('''<!doctype html><meta charset="utf-8">
+<details id="target"><summary>Course   menu</summary>
+  <button onclick="hits++">Open course</button>
+</details>
+<div style="opacity:0"><details><summary>Course menu</summary></details></div>
+<details><summary>Different menu</summary><summary onclick="hits++">Not a disclosure</summary></details>
+<details><summary>Duplicate menu</summary></details>
+<details><summary>Duplicate menu</summary></details>
+<div aria-disabled="true"><details><summary>Disabled menu</summary></details></div>
+<div inert><button onclick="hits++">Inert action</button></div>
+<pre id="result"></pre>
+<script>
+  let hits = 0;
+  const target = document.getElementById('target');
+  const results = [
+    ${visibleTextClickScript('Open course')},
+    ${visibleTextClickScript('Course menu')}, target.open,
+    ${visibleTextClickScript('Open course')},
+    ${visibleTextClickScript('Course menu')}, target.open,
+    ${visibleTextClickScript('Not a disclosure')},
+    ${visibleTextClickScript('Duplicate menu')},
+    ${visibleTextClickScript('Disabled menu')},
+    ${visibleTextClickScript('Inert action')},
+    hits, document.querySelectorAll('details[open]').length,
+  ];
+  document.getElementById('result').textContent = encodeURIComponent(JSON.stringify(results));
+</script>''');
+        await request.response.close();
+      });
+
+      final process = await Process.start(browser!, [
+        '--headless=new',
+        '--disable-background-networking',
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--dump-dom',
+        '--timeout=10000',
+        '--user-data-dir=${profile.path}',
+        'http://127.0.0.1:${server.port}/',
+      ]);
+      addTearDown(process.kill);
+      final output = process.stdout.transform(utf8.decoder).join();
+      final errors = process.stderr.drain<void>();
+      expect(await process.exitCode.timeout(const Duration(seconds: 25)), 0);
+      await errors;
+      final result = RegExp(r'<pre id="result">([^<]+)</pre>').firstMatch(await output);
+      expect(result, isNotNull, reason: 'Chromium must run the click expressions');
+      expect(jsonDecode(Uri.decodeComponent(result!.group(1)!)), [
+        {'ok': false, 'error': 'not_found'},
+        {'ok': true}, true,
+        {'ok': true},
+        {'ok': true}, false,
+        {'ok': false, 'error': 'not_found'},
+        {'ok': false, 'error': 'ambiguous'},
+        {'ok': false, 'error': 'not_found'},
+        {'ok': false, 'error': 'not_found'},
+        1, 0,
+      ]);
+    },
+    skip: browser == null ? 'Set SJXUFE_TEST_BROWSER to a Chromium executable.' : false,
+  );
+}
