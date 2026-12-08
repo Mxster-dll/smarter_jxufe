@@ -95,7 +95,7 @@ enum HomeWidgetState {
 /// 原生渲染约定（`RemoteViews`）：
 /// - 单值卡（电费 / 成绩）[state] == ok：大字 [value] + 小字 [unit]，
 ///   下方 [sub1]、[sub2]；其他状态：正文显示 [message]（[value] 不显示）；
-/// - 仪表盘：读 [cells]（最多 5 格），非 ok 时整卡显示 [message]；
+/// - 仪表盘：成功且有 [cells] 时显示格子，宽档带 [sub2] 页脚；否则显示 [message]；
 /// - [accent] 为 `#RRGGBB`，非 ok 状态由原生置灰。
 ///
 /// 注：原生实际取色以 `values(-night)/colors.xml` 为准（深色模式要自动提亮），
@@ -226,11 +226,15 @@ class HomeWidgetDashboardProjection {
   final String size;
   final List<HomeWidgetCell> visibleCells;
   final int hiddenCellCount;
+  final String? footer;
+  final String? message;
 
   const HomeWidgetDashboardProjection({
     required this.size,
     required this.visibleCells,
     required this.hiddenCellCount,
+    this.footer,
+    this.message,
   });
 
   static HomeWidgetDashboardProjection? forSize(
@@ -241,13 +245,14 @@ class HomeWidgetDashboardProjection {
     if (snapshot.metric != HomeWidgetMetric.dashboard || limit == null) {
       return null;
     }
-    final cells = snapshot.state == HomeWidgetState.ok
-        ? snapshot.cells
-        : const <HomeWidgetCell>[];
+    final ok = snapshot.state == HomeWidgetState.ok && snapshot.cells.isNotEmpty;
+    final cells = ok ? snapshot.cells : const <HomeWidgetCell>[];
     return HomeWidgetDashboardProjection(
       size: size,
       visibleCells: List.unmodifiable(cells.take(limit)),
       hiddenCellCount: (cells.length - limit).clamp(0, cells.length),
+      footer: ok && (size == '4x2' || size == '5x2') ? snapshot.sub2 : null,
+      message: ok ? null : (snapshot.message.isEmpty ? '暂无数据' : snapshot.message),
     );
   }
 
@@ -255,6 +260,8 @@ class HomeWidgetDashboardProjection {
     'size': size,
     'visibleCells': [for (final cell in visibleCells) cell.toJson()],
     'hiddenCellCount': hiddenCellCount,
+    if (footer != null) 'footer': footer,
+    if (message != null) 'message': message,
   };
 }
 

@@ -182,6 +182,8 @@ void main() {
         final visibleCount = entry.value.cells.clamp(0, cells.length);
         expect(view.visibleCells, cells.take(visibleCount));
         expect(view.hiddenCellCount, cells.length - visibleCount);
+        expect(view.toJson()['footer'], entry.value.footer ? '更新于 09-11 09:00' : null);
+        expect(view.toJson(), isNot(contains('message')));
       }
       expect(snapshot.cells, cells);
       expect(HomeWidgetDashboardProjection.forSize(snapshot, '1x1'), isNull);
@@ -202,9 +204,22 @@ void main() {
         accent: snapshot.accent,
         cells: snapshot.cells,
       );
-      final view = HomeWidgetDashboardProjection.forSize(failed, '2x1')!;
+      final view = HomeWidgetDashboardProjection.forSize(failed, '4x2')!;
       expect(view.visibleCells, isEmpty);
       expect(view.hiddenCellCount, 0);
+      expect(view.toJson()['message'], '读取失败');
+      expect(view.toJson(), isNot(contains('footer')));
+    });
+
+    test('成功状态没有格子时显示原生空态兜底', () {
+      final snapshot = dashboard(const []);
+      final view = HomeWidgetDashboardProjection.forSize(snapshot, '5x2')!;
+      expect(view.toJson(), {
+        'size': '5x2',
+        'visibleCells': [],
+        'hiddenCellCount': 0,
+        'message': '暂无数据',
+      });
     });
 
     test('cells 容错：非列表 → 空；空格 / 非 Map 格被丢弃', () {

@@ -121,15 +121,16 @@ class SettingsCommand extends CliCommand {
         if (metricDisplay.sub1 case final String text when text.isNotEmpty) text,
         if (metricDisplay.sub2 case final String text when text.isNotEmpty) text,
       ].join('\n');
+    } else if (projection != null) {
+      human = projection.message ?? [
+        for (final cell in projection.visibleCells) '${cell.label}：${cell.value}',
+        if (projection.hiddenCellCount > 0) '另有 ${projection.hiddenCellCount} 项未显示',
+        if (projection.footer case final String text when text.isNotEmpty) text,
+      ].join('\n');
     } else if (snapshot.state != HomeWidgetState.ok) {
       human = isDashboard ? '没有可用的小组件数据。' : snapshot.message;
     } else if (isDashboard) {
-      final cells = projection?.visibleCells ?? snapshot.cells;
-      human = [
-        for (final cell in cells) '${cell.label}：${cell.value}',
-        if (projection != null && projection.hiddenCellCount > 0)
-          '另有 ${projection.hiddenCellCount} 项未显示',
-      ].join('\n');
+      human = [for (final cell in snapshot.cells) '${cell.label}：${cell.value}'].join('\n');
     } else {
       human = [
         '${snapshot.label}：${snapshot.value} ${snapshot.unit}'.trimRight(),

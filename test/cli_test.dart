@@ -4050,9 +4050,27 @@ void main() {
     final roomy = await preview(first, '3x2');
     expect((roomy['display']['visibleCells'] as List), hasLength(5));
     expect(roomy['display']['hiddenCellCount'], 0);
+    final withFooter = await preview(first, '4x2');
+    expect(withFooter['display']['footer'], startsWith('更新于 '));
+    expect(withFooter['display']['footer'], withFooter['sub2']);
+    expect(own, isNot(contains('display')));
     final missing = await preview(second);
     expect(missing['state'], 'error');
     expect((missing['cells'] as List).map((cell) => cell['value']), List.filled(5, '—'));
+    final missingDisplay = await preview(second, '5x2');
+    expect(missingDisplay['display']['message'], '暂无数据，打开 App 刷新');
+    expect(missingDisplay['display'], isNot(contains('footer')));
+    for (final (account, expected) in [
+      (first, contains('更新于 ')),
+      (second, equals('暂无数据，打开 App 刷新')),
+    ]) {
+      final result = await run([
+        'settings', 'home-widgets', 'dashboard', '--cached', '--account', account,
+        '--size', '4x2', '--human',
+      ]);
+      expect(result.code, 0, reason: result.err);
+      expect(result.out.trim(), expected);
+    }
     expect(networkAttempts, 0);
     for (final invalidArgs in [
       ['settings', 'home-widgets', 'dashboard', '--cached', '--size', '1x1'],
