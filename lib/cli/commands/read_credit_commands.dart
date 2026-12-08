@@ -45,6 +45,27 @@ Map<String, Object?> readCreditProgressJson(ReadCreditProgressBundle bundle) => 
   ],
 };
 
+/// Human-readable counterpart of [readCreditProgressJson], using the same
+/// aggregate and status rules as the GUI progress cards.
+String readCreditProgressText(ReadCreditProgressBundle bundle) => [
+  '阅读学分：${bundle.creditStatusLabel}',
+  '四部分完成：${bundle.completedCount}/${bundle.creditParts.length} · '
+      '实际达标：${bundle.actualMetCount} · 平台达标：${bundle.remoteMetCount}',
+  for (final part in bundle.parts) ...[
+    '',
+    '${part.kind.label} · ${part.requirementText}',
+    '  完成状态：${readCreditPartCompleted(part) ? '已完成' : '未完成'}',
+    '  实际：${part.actualMet == null ? '未提供' : part.actualMet! ? '达标' : '未达标'}；'
+        '平台：${part.remoteOutcomeLabel}'
+        '${part.remoteStatusText.isEmpty ? '' : '（${part.remoteStatusText}）'}',
+    for (final bar in part.bars)
+      '  ${bar.label}：实际 ${bar.actualText}'
+          '${bar.remote == null ? '' : '；平台 ${bar.effectiveRemoteText(remoteMet: part.remoteMet) ?? bar.remoteText}'}',
+    for (final line in part.lines) '  $line',
+    if (part.actualSourceNote case final note?) '  实际口径：$note',
+  ],
+].join('\n');
+
 Map<String, Object?>? _progressDestinationJson(ReadCreditKind kind) {
   final destination = readCreditProgressDestination(kind);
   if (destination == null) return null;
@@ -259,6 +280,7 @@ class ReadCreditCommand extends CliCommand {
       return CliCommandResult(
         readCreditProgressJson(bundle),
         meta: {'source': 'live-aggregate'},
+        human: readCreditProgressText(bundle),
       );
     }
     final repository = await ctx.kernel.readCreditRepository(
