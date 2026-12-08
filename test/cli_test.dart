@@ -12754,6 +12754,8 @@ void main() {
       final result = await run(['read-credit', 'rules', '--cached']);
       expect(result.code, 0, reason: result.out);
       expect(jsonDecode(result.out)['data'], {
+        'title': readCreditRulesTitle,
+        'subtitle': readCreditRulesSubtitle,
         'rules': [
           for (final rule in readCreditRules)
             {'title': rule.title, 'body': rule.body},
@@ -12761,6 +12763,14 @@ void main() {
         'notice': readCreditNotice,
         'updateHint': readCreditUpdateHint,
       });
+      final human = await run(['read-credit', 'rules', '--cached', '--human']);
+      expect(human.code, 0, reason: human.out);
+      expect(human.out.split('\n').take(2), [readCreditRulesTitle, readCreditRulesSubtitle]);
+      for (final (index, rule) in readCreditRules.indexed) {
+        expect(human.out, contains('${index + 1}. ${rule.title}\n${rule.body}'));
+      }
+      expect(human.out, contains(readCreditNotice));
+      expect(human.out, contains(readCreditUpdateHint));
     },
   );
 
@@ -19983,6 +19993,14 @@ void main() {
     final sspFailed = await screen();
     expect(sspFailed['progress']['status'], 'ok');
     expect(sspFailed['progress']['data']['creditGranted'], isTrue);
+    final parts = sspFailed['progress']['data']['parts'] as List;
+    expect({for (final part in parts) part['kind']: part['open']}, {
+      'classic': {'target': 'cxstar', 'argv': ['cxstar', 'screen']},
+      'ordinary': {'target': 'platformDetail', 'argv': ['read-credit', 'detail', 'ordinary']},
+      'libraryEdu': {'target': 'libraryEducation', 'argv': ['library-edu', 'screen']},
+      'infoLiteracy': {'target': 'platformDetail', 'argv': ['read-credit', 'detail', 'infoLiteracy']},
+      'culture': null,
+    });
     expect(sspFailed['ssp']['status'], 'error');
     expect(sspFailed['ssp']['error']['code'], 'network_failed');
 

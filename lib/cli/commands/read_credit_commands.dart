@@ -39,8 +39,22 @@ Map<String, Object?> readCreditProgressJson(ReadCreditProgressBundle bundle) => 
   'creditStatus': bundle.creditText,
   'creditStatusLabel': bundle.creditStatusLabel,
   'cultureStatusLabel': bundle.partOf(ReadCreditKind.culture)?.remoteOutcomeLabel,
-  'parts': bundle.parts.map(readCreditPartJson).toList(),
+  'parts': [
+    for (final part in bundle.parts)
+      {...readCreditPartJson(part), 'open': _progressDestinationJson(part.kind)},
+  ],
 };
+
+Map<String, Object?>? _progressDestinationJson(ReadCreditKind kind) {
+  final destination = readCreditProgressDestination(kind);
+  if (destination == null) return null;
+  final argv = switch (destination) {
+    ReadCreditProgressDestination.cxstar => ['cxstar', 'screen'],
+    ReadCreditProgressDestination.platformDetail => ['read-credit', 'detail', kind.name],
+    ReadCreditProgressDestination.libraryEducation => ['library-edu', 'screen'],
+  };
+  return {'target': destination.name, 'argv': argv};
+}
 
 Map<String, Object?> readCreditPartJson(ReadCreditPartProgress part) => {
   'kind': part.kind.name,
@@ -75,12 +89,27 @@ Map<String, Object?> readCreditPartJson(ReadCreditPartProgress part) => {
 };
 
 Map<String, Object?> readCreditRulesJson() => {
+  'title': readCreditRulesTitle,
+  'subtitle': readCreditRulesSubtitle,
   'rules': [
     for (final rule in readCreditRules) {'title': rule.title, 'body': rule.body},
   ],
   'notice': readCreditNotice,
   'updateHint': readCreditUpdateHint,
 };
+
+String _readCreditRulesText() => [
+  readCreditRulesTitle,
+  readCreditRulesSubtitle,
+  for (final (index, rule) in readCreditRules.indexed) ...[
+    '',
+    '${index + 1}. ${rule.title}',
+    rule.body,
+  ],
+  '',
+  readCreditNotice,
+  readCreditUpdateHint,
+].join('\n');
 
 /// Same record and summary projection for standalone and embedded detail views.
 Map<String, Object?> readCreditDetailJson(
@@ -177,7 +206,11 @@ class ReadCreditCommand extends CliCommand {
   Future<CliCommandResult> run(CliRunContext ctx) async {
     final rest = ctx.options.rest;
     if (_isRules(rest)) {
-      return CliCommandResult(readCreditRulesJson(), meta: {'source': 'built-in'});
+      return CliCommandResult(
+        readCreditRulesJson(),
+        meta: {'source': 'built-in'},
+        human: _readCreditRulesText(),
+      );
     }
     final detail = rest.isNotEmpty && rest.first == 'detail';
     final progress = rest.length == 1 && rest.single == 'progress';

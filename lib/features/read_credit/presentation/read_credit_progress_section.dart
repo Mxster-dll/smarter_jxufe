@@ -75,19 +75,17 @@ class ReadCreditProgressSection extends ConsumerWidget {
   }
 
   VoidCallback? _tapFor(BuildContext context, ReadCreditPartProgress part) {
-    if (part.kind == ReadCreditKind.libraryEdu) {
-      return onOpenLibraryEdu;
-    }
-    // 经典阅读 → 畅想之星页（该页内已含学分平台侧明细，用户 2026-09-15 裁定）。
-    if (part.kind == ReadCreditKind.classic && onOpenClassic != null) {
-      return onOpenClassic;
-    }
-    if (!part.kind.hasDetail) return null;
-    return () => Navigator.of(context).push(
+    VoidCallback platformDetail() => () => Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ReadCreditDetailScreen(kind: part.kind),
       ),
     );
+    return switch (readCreditProgressDestination(part.kind)) {
+      ReadCreditProgressDestination.libraryEducation => onOpenLibraryEdu,
+      ReadCreditProgressDestination.cxstar => onOpenClassic ?? platformDetail(),
+      ReadCreditProgressDestination.platformDetail => platformDetail(),
+      null => null,
+    };
   }
 
   /// 总成绩卡：四段圆环（完成即亮起）+ 学分胶囊 + 四部分图例 + 口径说明。

@@ -35,7 +35,7 @@ class ReadCreditRulesCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      '学分说明',
+                      readCreditRulesTitle,
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
@@ -43,7 +43,7 @@ class ReadCreditRulesCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '共 1 分 · 四部分全部完成后由图书馆出具证明',
+                      readCreditRulesSubtitle,
                       style: TextStyle(
                         fontSize: 11.5,
                         color: scheme.onSurfaceVariant,

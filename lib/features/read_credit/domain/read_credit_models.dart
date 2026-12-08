@@ -35,6 +35,19 @@ enum ReadCreditKind {
   }
 }
 
+/// What a progress card opens on the 蛟湖阅读 page, independent of frontend.
+enum ReadCreditProgressDestination { cxstar, platformDetail, libraryEducation }
+
+ReadCreditProgressDestination? readCreditProgressDestination(
+  ReadCreditKind kind,
+) => switch (kind) {
+  ReadCreditKind.classic => ReadCreditProgressDestination.cxstar,
+  ReadCreditKind.ordinary || ReadCreditKind.infoLiteracy =>
+    ReadCreditProgressDestination.platformDetail,
+  ReadCreditKind.libraryEdu => ReadCreditProgressDestination.libraryEducation,
+  ReadCreditKind.culture => null,
+};
+
 /// 普通阅读 / 信息素养等项的计数摘要（如 `电子阅读[2]`）。
 class ReadCreditCount {
   final String label;
@@ -272,6 +285,9 @@ class ReadCreditRule {
 
   const ReadCreditRule(this.title, this.body);
 }
+
+const String readCreditRulesTitle = '学分说明';
+const String readCreditRulesSubtitle = '共 1 分 · 四部分全部完成后由图书馆出具证明';
 
 /// 学分说明（取自平台首页原文，静态规则文本）。
 const List<ReadCreditRule> readCreditRules = [
