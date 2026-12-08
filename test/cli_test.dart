@@ -4455,6 +4455,33 @@ void main() {
     }, createHttpClient: (_) => fail('settings catalog attempted network'));
   });
 
+  test('settings sections lists GUI appearance presets offline', () async {
+    await HttpOverrides.runZoned(() async {
+      final result = await run(['settings', 'sections', 'appearance', '--cached']);
+      expect(result.code, 0, reason: result.out);
+      final entries = jsonDecode(result.out)['data']['entries'] as List;
+      dynamic choices(String key) => entries.singleWhere((entry) =>
+          entry['usage'] == 'sjxufe settings set $key VALUE')['choices'];
+
+      expect(choices('theme_mode'), [
+        {'value': 'system', 'label': '跟随系统'},
+        {'value': 'light', 'label': '浅色'},
+        {'value': 'dark', 'label': '深色'},
+      ]);
+      expect(choices('theme_accent'), [
+        {'value': 'campusRed', 'label': '校红'},
+        {'value': 'blue', 'label': '蓝'},
+        {'value': 'purple', 'label': '紫'},
+        {'value': 'stoneBlue', 'label': '石青'},
+        {'value': 'graphite', 'label': '深灰'},
+      ]);
+      expect(choices('window_buttons_style'), [
+        {'value': 'windows', 'label': 'Windows 风格'},
+        {'value': 'mac', 'label': 'macOS 风格'},
+      ]);
+    }, createHttpClient: (_) => fail('settings choices attempted network'));
+  });
+
   test('settings sections lists calendar badge choices without logging in', () async {
     await HttpOverrides.runZoned(() async {
       final result = await run(['settings', 'sections', 'calendar', '--cached']);

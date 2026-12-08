@@ -11,6 +11,9 @@ import 'package:smarter_jxufe/features/home/domain/home_layout.dart';
 import 'package:smarter_jxufe/features/home/domain/home_sidebar_side.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_start_reminder.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_mark.dart';
+import 'package:smarter_jxufe/features/settings/data/theme_storage.dart';
+import 'package:smarter_jxufe/features/settings/data/window_bar_prefs_storage.dart';
+import 'package:smarter_jxufe/features/settings/domain/theme_accent_names.dart';
 
 typedef _Choice = ({String value, String label});
 typedef _Entry = ({String kind, String usage, List<_Choice>? choices});
@@ -32,13 +35,22 @@ List<_Entry> _entries(SettingsSection section) => switch (section) {
   SettingsSection.appearance => [
     _read('settings show'),
     _read('settings background'),
-    _set('theme_mode'),
-    _set('theme_accent'),
+    _set('theme_mode', choices: [
+      for (final option in themeModeOptions)
+        (value: option.id, label: option.label),
+    ]),
+    _set('theme_accent', choices: [
+      for (final option in kThemeAccentOptions)
+        (value: option.id, label: option.label),
+    ]),
     _set('background_app_image'),
     _set('background_splash_image'),
     _set('background_overlay_alpha'),
     _set('background_blur'),
-    _set('window_buttons_style'),
+    _set('window_buttons_style', choices: [
+      for (final style in WindowButtonsStyle.values)
+        (value: style.name, label: windowButtonsStyleLabel(style)),
+    ]),
     _set('window_swap_sides'),
     _set('window_close_to_tray'),
   ],
