@@ -4527,6 +4527,37 @@ void main() {
     ]);
   });
 
+  test('settings sections lists GUI notification and homework choices', () async {
+    Future<List> entriesFor(String section) async {
+      final result = await run(['settings', 'sections', section, '--cached']);
+      expect(result.code, 0, reason: result.out);
+      return jsonDecode(result.out)['data']['entries'] as List;
+    }
+
+    Object? choices(List entries, String key) => entries.singleWhere((entry) =>
+        entry['usage'] == 'sjxufe settings set $key VALUE')['choices'];
+
+    final notice = await entriesFor('chaoxingNotice');
+    expect(choices(notice, 'chaoxing_notice_push_interval_minutes'), [
+      {'value': '15', 'label': '每 15 分钟'},
+      {'value': '30', 'label': '每 30 分钟'},
+      {'value': '60', 'label': '每 1 小时'},
+    ]);
+
+    final homework = await entriesFor('homeworkDeadline');
+    expect(choices(homework, 'homework_deadline_threshold_days'), [
+      for (var days = 1; days <= 30; days++)
+        {'value': '$days', 'label': '$days 天'},
+    ]);
+    const formats = [
+      {'value': 'days', 'label': '天'},
+      {'value': 'hours', 'label': '小时'},
+      {'value': 'daysAndHours', 'label': '天 + 小时'},
+    ];
+    expect(choices(homework, 'homework_deadline_before_threshold'), formats);
+    expect(choices(homework, 'homework_deadline_after_threshold'), formats);
+  });
+
   test('settings sections describes the Android widget boundary', () async {
     const args = ['settings', 'sections', 'homeWidget', '--cached'];
     final result = await run(args);

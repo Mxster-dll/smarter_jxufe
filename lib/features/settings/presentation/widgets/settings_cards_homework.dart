@@ -36,7 +36,10 @@ class SettingsHomeworkDeadlineCard extends ConsumerWidget {
                     for (var days = kHomeworkDeadlineMinDays;
                         days <= kHomeworkDeadlineMaxDays;
                         days++)
-                      DropdownMenuItem(value: days, child: Text('$days 天')),
+                      DropdownMenuItem(
+                        value: days,
+                        child: Text(homeworkDeadlineDaysLabel(days)),
+                      ),
                   ],
                   onChanged: (days) {
                     if (days != null) {

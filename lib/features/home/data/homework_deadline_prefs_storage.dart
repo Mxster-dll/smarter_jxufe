@@ -10,6 +10,8 @@ const homeworkDeadlinePrefsKey = 'display';
 const kHomeworkDeadlineMinDays = 1;
 const kHomeworkDeadlineMaxDays = 30;
 
+String homeworkDeadlineDaysLabel(int days) => '$days 天';
+
 enum HomeworkDeadlineFormat {
   days('天'),
   hours('小时'),

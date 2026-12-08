@@ -4,6 +4,8 @@ library;
 
 import 'package:smarter_jxufe/design/settings_section.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_prefs.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_push.dart';
+import 'package:smarter_jxufe/features/home/data/homework_deadline_prefs_storage.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_style.dart';
 import 'package:smarter_jxufe/features/home/domain/home_layout.dart';
 import 'package:smarter_jxufe/features/home/domain/home_sidebar_side.dart';
@@ -20,6 +22,11 @@ _Entry _preview(String usage) =>
     (kind: 'preview', usage: 'sjxufe $usage', choices: null);
 _Entry _set(String key, {List<_Choice>? choices}) =>
     _write('settings set $key VALUE', choices: choices);
+
+List<_Choice> _homeworkDeadlineFormatChoices() => [
+  for (final format in HomeworkDeadlineFormat.values)
+    (value: format.name, label: format.label),
+];
 
 List<_Entry> _entries(SettingsSection section) => switch (section) {
   SettingsSection.appearance => [
@@ -158,7 +165,10 @@ List<_Entry> _entries(SettingsSection section) => switch (section) {
     _read('settings notice-push-status [--account ID]'),
     _preview('chaoxing check-now --push-preview [--account ID]'),
     _set('chaoxing_notice_push_enabled'),
-    _set('chaoxing_notice_push_interval_minutes'),
+    _set('chaoxing_notice_push_interval_minutes', choices: [
+      for (final minutes in chaoxingNoticePushIntervals)
+        (value: minutes.toString(), label: chaoxingNoticePushIntervalLabel(minutes)),
+    ]),
     _preview('settings notice-push-test-preview'),
     _write('settings notice-push-test-send'),
     _write('settings notice-push-check-send'),
@@ -188,9 +198,13 @@ List<_Entry> _entries(SettingsSection section) => switch (section) {
   ],
   SettingsSection.homeworkDeadline => [
     _read('settings show'),
-    _set('homework_deadline_threshold_days'),
-    _set('homework_deadline_before_threshold'),
-    _set('homework_deadline_after_threshold'),
+    _set('homework_deadline_threshold_days', choices: [
+      for (var days = kHomeworkDeadlineMinDays;
+          days <= kHomeworkDeadlineMaxDays; days++)
+        (value: days.toString(), label: homeworkDeadlineDaysLabel(days)),
+    ]),
+    _set('homework_deadline_before_threshold', choices: _homeworkDeadlineFormatChoices()),
+    _set('homework_deadline_after_threshold', choices: _homeworkDeadlineFormatChoices()),
   ],
 };
 
