@@ -339,6 +339,7 @@ import 'package:smarter_jxufe/features/read_credit/domain/read_credit_models.dar
 import 'package:smarter_jxufe/features/read_credit/domain/read_credit_progress.dart';
 import 'package:smarter_jxufe/features/cxstar/data/cxstar_auth_local_datasource.dart';
 import 'package:smarter_jxufe/features/cxstar/data/cxstar_auth_repository.dart';
+import 'package:smarter_jxufe/features/cxstar/data/cxstar_bookshelf.dart';
 import 'package:smarter_jxufe/features/cxstar/data/datasources/cxstar_auth_remote_datasource.dart';
 import 'package:smarter_jxufe/features/cxstar/data/datasources/cxstar_reader_remote_datasource.dart';
 import 'package:smarter_jxufe/features/cxstar/data/datasources/cxstar_remote_datasource.dart';
@@ -1736,6 +1737,9 @@ class AppKernel {
   );
 
   CxstarRemoteDataSource get cxstarDataSource => CxstarRemoteDataSource(cxstarDio);
+
+  CxstarBookshelf cxstarBookshelf(CxstarReaderContext session) =>
+      CxstarBookshelf(cxstarDataSource, session);
 
   CxstarReaderRemoteDataSource get cxstarReaderDataSource =>
       CxstarReaderRemoteDataSource(cxstarDio);

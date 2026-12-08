@@ -466,6 +466,7 @@ stdout **只放结果**；诊断一律进 stderr（`--verbose` 才出）。
 
 | 域 | GUI provider | 状态 |
 |---|---|---|
+| 畅想之星书架 | `cxstarBookshelfProvider`、`cxstarHotSearchProvider` | GUI 和 CLI 经 `AppKernel.cxstarBookshelf()` 共用绑定个人会话的书架用例；分类字典、热词及分页书单不用各端传递令牌和机构号。默认分类和显式分类核对共用选择规则，关键词检索查全库；界面切换查询后丢弃旧查询的迟到结果。 |
 | 成绩 / 成绩单 | `grades_repository_provider.dart`、`transcript_providers.dart` | ✅ 成绩仓库、成绩单类型查询及投递均由 GUI / CLI 共用 `AppKernel`；发送前复核邮箱与当前可申请类型 |
 | 加权/排名 | `weighted_grade_repository_provider.dart` | ✅ 已上收 |
 | 学籍 | `student_info_repository_provider.dart` | ✅ 已上收 |

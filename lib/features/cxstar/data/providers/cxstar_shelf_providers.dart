@@ -8,23 +8,16 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:smarter_jxufe/features/cxstar/data/providers/cxstar_providers.dart';
+import 'package:smarter_jxufe/features/cxstar/data/cxstar_bookshelf.dart';
 import 'package:smarter_jxufe/features/cxstar/data/providers/cxstar_reader_providers.dart';
-import 'package:smarter_jxufe/features/cxstar/domain/cxstar_shelf.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
-/// 分类字典（中图法 / 学科 / 院系）。
-final cxstarShelfCategoriesProvider =
-    FutureProvider<CxstarShelfCategories>((ref) async {
-      final context = await ref.watch(cxstarReaderContextProvider.future);
-      return ref
-          .watch(cxstarRemoteDataSourceProvider)
-          .fetchShelfCategories(context.token, pinst: context.pinst);
-    });
+final cxstarBookshelfProvider = FutureProvider<CxstarBookshelf>((ref) async {
+  final session = await ref.watch(cxstarReaderContextProvider.future);
+  return AppKernel.instance.cxstarBookshelf(session);
+});
 
 /// 热门检索词（检索框为空时作推荐）。
 final cxstarHotSearchProvider = FutureProvider<List<String>>((ref) async {
-  final context = await ref.watch(cxstarReaderContextProvider.future);
-  return ref
-      .watch(cxstarRemoteDataSourceProvider)
-      .fetchHotSearch(pinst: context.pinst);
+  return (await ref.watch(cxstarBookshelfProvider.future)).hotSearch();
 });

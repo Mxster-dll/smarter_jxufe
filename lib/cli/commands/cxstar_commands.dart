@@ -9,6 +9,7 @@ import 'package:smarter_jxufe/cli/cli_options.dart';
 import 'package:smarter_jxufe/cli/cli_pdfium.dart';
 import 'package:smarter_jxufe/cli/commands/read_credit_commands.dart';
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
+import 'package:smarter_jxufe/features/cxstar/data/cxstar_bookshelf.dart';
 import 'package:smarter_jxufe/features/cxstar/data/cxstar_page_document.dart';
 import 'package:smarter_jxufe/features/cxstar/domain/cxstar_book_report.dart';
 import 'package:smarter_jxufe/features/cxstar/domain/cxstar_models.dart';
@@ -114,13 +115,10 @@ class CxstarCommand extends CliCommand {
       }
       if (view == 'screen') return await _screen(ctx, account);
       final session = await ctx.kernel.cxstarReaderContext(account: account);
-      final source = ctx.kernel.cxstarDataSource;
       const meta = {'source': 'network', 'personal': true};
       switch (view) {
         case 'categories':
-          final categories = await source.fetchShelfCategories(
-            session.token, pinst: session.pinst,
-          );
+          final categories = await ctx.kernel.cxstarBookshelf(session).categories();
           return CliCommandResult({
             'venueName': categories.venueName,
             'total': categories.total,
@@ -135,7 +133,7 @@ class CxstarCommand extends CliCommand {
           }, meta: meta);
         case 'hot-search':
           return CliCommandResult({
-            'keywords': await source.fetchHotSearch(pinst: session.pinst),
+            'keywords': await ctx.kernel.cxstarBookshelf(session).hotSearch(),
           }, meta: meta);
         case 'catalog':
           final entries = await ctx.kernel.cxstarReaderDataSource.fetchCatalog(
@@ -166,60 +164,33 @@ class CxstarCommand extends CliCommand {
           );
           return CliCommandResult({'bookId': args[1], 'page': resumePage}, meta: meta);
         case 'report':
-          final report = await source.fetchBookReport(session.token, args[1]);
+          final report = await ctx.kernel.cxstarDataSource.fetchBookReport(session.token, args[1]);
           return CliCommandResult({
             'bookId': args[1],
             'report': report == null ? null : _report(report),
           }, meta: meta);
         default:
-          final keyword = view == 'search' ? args[1].trim() : '';
+          final bookshelf = ctx.kernel.cxstarBookshelf(session);
           String? selectedId;
           CxstarCategoryGroup? selectedGroup;
           CxstarShelfSelection? selection;
           if (defaultShelf || shelfGroup != null) {
-            final categories = await source.fetchShelfCategories(
-              session.token, pinst: session.pinst,
-            );
+            final categories = await bookshelf.categories();
             ctx.ensureActive();
-            selectedGroup = shelfGroup == null
-                ? categories.preferredGroup()
-                : categories.groupOf(shelfGroup);
-            if (shelfGroup != null && selectedGroup == null) {
-              throw CliException(
-                CliErrorCode.unavailable,
-                '当前书架没有该分类体系。',
-                details: {
-                  'availableGroups': [for (final group in categories.groups) group.key],
-                },
-              );
-            }
-            if (defaultShelf) {
-              final root = selectedGroup?.firstRoot;
-              if (root != null) selection = (root: root, child: null);
-            } else {
-              selection = selectedGroup?.visibleSelectionOf(args[1]);
-              if (selection == null) {
-                throw CliException(
-                  CliErrorCode.unavailable,
-                  '无法在指定分类体系中唯一核对这个可见分类。',
-                  details: {'group': shelfGroup, 'categoryId': args[1]},
-                );
-              }
-            }
+            final browse = CxstarBookshelf.selectBrowse(
+              categories, groupKey: shelfGroup,
+              categoryId: defaultShelf ? null : args[1],
+            );
+            selectedGroup = browse.group;
+            selection = browse.selection;
             selectedId = selection?.child?.id ?? selection?.root.id;
           } else if (view == 'books') {
             selectedId = args[1];
           }
-          final categoryId = cxstarShelfCategoryId(selectedId, keyword: keyword);
-          if (!isCxstarResourceId(categoryId)) {
-            throw CliException(CliErrorCode.network, '畅想之星返回了无效的书架分类标识。');
-          }
-          final result = await source.fetchCategoryBooks(
-            session.token,
-            categoryId: categoryId,
-            pinst: session.pinst,
+          final (:categoryId, :keyword, :result) = await bookshelf.books(
+            selectedId: selectedId,
             page: page,
-            keyword: keyword,
+            keyword: view == 'search' ? args[1] : '',
           );
           final emptyReason = result.emptyReason(keyword: keyword);
           final child = selection?.child;
@@ -247,6 +218,8 @@ class CxstarCommand extends CliCommand {
             'books': [for (final book in result.books) _book(book)],
           }, meta: meta);
       }
+    } on CxstarShelfSelectionException catch (e) {
+      throw CliException(CliErrorCode.unavailable, e.message, details: e.details);
     } on CxstarApiException {
       throw CliException(CliErrorCode.network, '畅想之星暂时无法返回数据，请稍后重试。');
     }

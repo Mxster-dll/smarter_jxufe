@@ -16,10 +16,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
-import 'package:smarter_jxufe/features/cxstar/data/providers/cxstar_providers.dart';
-import 'package:smarter_jxufe/features/cxstar/data/providers/cxstar_reader_providers.dart';
+import 'package:smarter_jxufe/features/cxstar/data/cxstar_bookshelf.dart';
 import 'package:smarter_jxufe/features/cxstar/data/providers/cxstar_shelf_providers.dart';
-import 'package:smarter_jxufe/features/cxstar/domain/cxstar_reader.dart';
 import 'package:smarter_jxufe/features/cxstar/domain/cxstar_shelf.dart';
 import 'package:smarter_jxufe/features/cxstar/presentation/cxstar_reader_screen.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
@@ -41,7 +39,7 @@ class _CxstarShelfScreenState extends ConsumerState<CxstarShelfScreen> {
   final ScrollController _scroll = ScrollController();
   final TextEditingController _searchCtrl = TextEditingController();
 
-  CxstarReaderContext? _context;
+  CxstarBookshelf? _bookshelf;
   CxstarShelfCategories? _categories;
 
   String _groupKey = cxstarDefaultShelfGroupKey;
@@ -50,6 +48,7 @@ class _CxstarShelfScreenState extends ConsumerState<CxstarShelfScreen> {
 
   final List<CxstarBook> _books = [];
   int _page = 0;
+  int _queryVersion = 0;
   int _total = 0;
   bool _loading = true;
   bool _loadingMore = false;
@@ -90,16 +89,17 @@ class _CxstarShelfScreenState extends ConsumerState<CxstarShelfScreen> {
       _error = null;
     });
     try {
-      final context = await ref.read(cxstarReaderContextProvider.future);
-      final categories = await ref
-          .read(cxstarRemoteDataSourceProvider)
-          .fetchShelfCategories(context.token, pinst: context.pinst);
+      final bookshelf = await ref.read(cxstarBookshelfProvider.future);
       if (!mounted) return;
-      _context = context;
+      final categories = await bookshelf.categories();
+      if (!mounted) return;
+      _bookshelf = bookshelf;
       _categories = categories;
-      final group = categories.preferredGroup(_groupKey);
+      final (:group, :selection) = CxstarBookshelf.selectBrowse(
+        categories, preferredGroupKey: _groupKey,
+      );
       _groupKey = group?.key ?? cxstarDefaultShelfGroupKey;
-      _root = group?.firstRoot;
+      _root = selection?.root;
       _child = null;
       await _load(reset: true);
     } catch (e) {
@@ -112,9 +112,10 @@ class _CxstarShelfScreenState extends ConsumerState<CxstarShelfScreen> {
   }
 
   Future<void> _load({required bool reset}) async {
-    final context = _context;
-    if (context == null) return;
+    final bookshelf = _bookshelf;
+    if (bookshelf == null) return;
     if (reset) {
+      _queryVersion++;
       setState(() {
         _page = 0;
         _books.clear();
@@ -127,22 +128,16 @@ class _CxstarShelfScreenState extends ConsumerState<CxstarShelfScreen> {
       if (_loadingMore || _exhausted || _loading) return;
       setState(() => _loadingMore = true);
     }
+    final queryVersion = _queryVersion;
     final nextPage = _page + 1;
-    final categoryId = cxstarShelfCategoryId(
-      _child?.id ?? _root?.id,
-      keyword: _keyword,
-    );
     try {
-      final result = await ref
-          .read(cxstarRemoteDataSourceProvider)
-          .fetchCategoryBooks(
-            context.token,
-            categoryId: categoryId,
-            pinst: context.pinst,
-            page: nextPage,
-            keyword: _keyword,
-          );
-      if (!mounted) return;
+      final page = await bookshelf.books(
+        selectedId: _child?.id ?? _root?.id,
+        page: nextPage,
+        keyword: _keyword,
+      );
+      if (!mounted || queryVersion != _queryVersion) return;
+      final result = page.result;
       setState(() {
         _page = nextPage;
         _total = result.total;
@@ -152,7 +147,7 @@ class _CxstarShelfScreenState extends ConsumerState<CxstarShelfScreen> {
         _loadingMore = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || queryVersion != _queryVersion) return;
       setState(() {
         _error = '$e';
         _loading = false;
