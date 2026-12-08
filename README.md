@@ -256,6 +256,11 @@ dart build cli --target=bin/sjxufe.dart
 以及「怎么再加一个命令」见 **[§55 CLI 入口与内核](docs/agents/55-CLI入口与内核.md)**。
 无头浏览器会话的启动、JSONL 协议与操作说明见 **[智慧江财无头浏览器 CLI 使用指南](docs/ehall-browser-cli.md)**。
 
+运行着同一数据目录的 Windows GUI 时，`sjxufe settings window history --json` 的
+`pages` 会列出可直达的页面，包括大多数首页磁贴；例如
+`sjxufe settings window history open campusWiki` 请求打开校园百科。这个命令只请求 GUI
+打开页面，不读取页面业务数据，也不确认转场已完成。
+
 ## 项目结构
 
 ```

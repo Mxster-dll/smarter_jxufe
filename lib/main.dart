@@ -37,17 +37,15 @@ import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_runtim
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_notice_push_providers.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/desktop_chaoxing_check_receipt.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/presentation/comprehensive_service_home_screen.dart';
-import 'package:smarter_jxufe/features/data_center/presentation/data_center_screen.dart';
 import 'package:smarter_jxufe/features/ehall/presentation/ehall_screen.dart';
 import 'package:smarter_jxufe/features/home/presentation/home_screen.dart';
+import 'package:smarter_jxufe/features/home/presentation/home_service_catalog.dart';
 import 'package:smarter_jxufe/features/home/presentation/overview_pane.dart';
-import 'package:smarter_jxufe/features/ims/menu/domain/ims_tab.dart';
 import 'package:smarter_jxufe/features/ims/splash/presentation/ims_splash_screen.dart';
 import 'package:smarter_jxufe/features/ims/student_info/presentation/student_info_screen.dart';
 import 'package:smarter_jxufe/features/ims/teaching_plan/presentation/teaching_plan_screen.dart';
 import 'package:smarter_jxufe/features/home_widget/data/home_widget_background.dart';
 import 'package:smarter_jxufe/features/home_widget/presentation/home_widget_launcher.dart';
-import 'package:smarter_jxufe/features/materials/presentation/materials_screen.dart';
 import 'package:smarter_jxufe/features/qr_login/presentation/qr_login_viewmodel.dart';
 import 'package:smarter_jxufe/features/settings/data/app_background_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/bottom_nav_prefs.dart';
@@ -113,6 +111,7 @@ void _installMfaFallback() {
 /// `docs/agents/33-…md` §33.6）。业务代码只喊 id，目标页在这里登记 ——
 /// 与 [_installMfaFallback] 同一套路：**组装根本来就知道所有模块**。
 void _installServiceScreens() {
+  final homePages = homeDesktopPages();
   // ⚠ `label` = 顶部「路由历史」里的显示名（2026-10-09 七轮加的全局前进/后退）。
   registerServiceScreen(kServiceHome, () => const HomeScreen(), label: '主页');
   // 右栏默认那一格「数据一览」：**必须也注册**（用户 2026-10-09 二十四轮）——
@@ -123,8 +122,12 @@ void _installServiceScreens() {
     () => const HomeOverviewPane(),
     label: '数据一览',
   );
-  registerServiceScreen(kServiceMaterials, () => const MaterialsScreen(),
-      label: '材料库', allowDesktopOpen: true);
+  registerServiceScreen(
+    kServiceMaterials,
+    homePages.remove(kServiceMaterials)!.builder,
+    label: '材料库',
+    allowDesktopOpen: true,
+  );
   // ⚠ 用 `consumeOriginSlot`（不是写死 `slot: 'right'`）：设置页**不是只有底栏能进**，
   // 首页宫格齿轮 / 标题栏齿轮也打开同一页 —— 那几条路不该点亮右圆钮。
   // 认领式：底栏点它 → `_open` 记来源 → 本页认领 → 亮；从别处进 → 没人记 → 不亮。
@@ -148,8 +151,12 @@ void _installServiceScreens() {
     label: '综合管理服务平台',
     allowDesktopOpen: true,
   );
-  registerServiceScreen(kServiceDataCenter, () => const DataCenterScreen(),
-      label: '数据中台', allowDesktopOpen: true);
+  registerServiceScreen(
+    kServiceDataCenter,
+    homePages.remove(kServiceDataCenter)!.builder,
+    label: '数据中台',
+    allowDesktopOpen: true,
+  );
   // ⚠ 2026-10-11 起侧栏底部**不再有**「我的」那行（用户：「把"我的"移入设置页顶部置顶
   // 卡片」）—— 它现在的入口是**设置页顶部那张置顶卡**（点击 `dashboardPush` 到这里）。
   // 仍然不特判：页面自己走 `paneAppBar`，内嵌首路由时整条导航栏自动不画（见 §19）。
@@ -157,14 +164,18 @@ void _installServiceScreens() {
       label: '我的', allowDesktopOpen: true);
   // 侧栏底部固定区的「AI 助手」（2026-10-11）：从**顶部固定项**移到底部，
   // 且**在右栏内嵌打开** —— 和「设置」同一条通道，所以这里注册它即可。
-  registerServiceScreen(kServiceAi, () => const AiChatScreen(),
-      label: 'AI助手', allowDesktopOpen: true);
+  registerServiceScreen(
+    kServiceAi,
+    homePages.remove(kServiceAi)!.builder,
+    label: 'AI助手',
+    allowDesktopOpen: true,
+  );
   // 移动端底部导航栏的两格（2026-10-11）：成绩与智慧江财。
   // ⚠ 成绩走 IMS 宿主（`ImsSplashScreen(initialTab: grade)`）而不是裸 `GradesScreen`：
   // 教务会话要先换票、失败还要有出路，宿主页已经在做这件事（§12）。
   registerServiceScreen(
     kServiceGrades,
-    () => const ImsSplashScreen(initialTab: ImsTab.grade),
+    homePages.remove(kServiceGrades)!.builder,
     label: '成绩',
     allowDesktopOpen: true,
   );
@@ -173,6 +184,14 @@ void _installServiceScreens() {
     () => const EhallScreen(),
     label: '智慧江财',
   );
+  for (final page in homePages.entries) {
+    registerServiceScreen(
+      page.key,
+      page.value.builder,
+      label: page.value.label,
+      allowDesktopOpen: true,
+    );
+  }
 }
 
 /// 移动端底部导航栏里**不属于跳转缝**的那几格（用户 2026-10-11：左圆钮默认 AI 功能）。
