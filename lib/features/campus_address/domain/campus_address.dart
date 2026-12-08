@@ -9,6 +9,9 @@ class CampusInfo {
     required this.address,
     required this.postcode,
   });
+
+  /// 单行通信地址，供 GUI 复制和 CLI 脚本取用。
+  String get copyText => '$name $address 邮编：$postcode';
 }
 
 /// 江西财经大学四个校区的地址与邮编一览。

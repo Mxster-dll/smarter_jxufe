@@ -22,7 +22,7 @@ class CampusAddressScreen extends ConsumerWidget {
 
   void _copy(BuildContext context, CampusInfo c) {
     Clipboard.setData(
-      ClipboardData(text: '${c.name} ${c.address} 邮编：${c.postcode}'),
+      ClipboardData(text: c.copyText),
     );
     if (!context.mounted) return;
     ScaffoldMessenger.of(context)

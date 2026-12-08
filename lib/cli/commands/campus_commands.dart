@@ -12,6 +12,7 @@ class CampusCommand extends CliCommand {
 
   @override
   String get usage => 'sjxufe campus [list|set ID|clear|hint|sync]\n'
+      '  list 离线列出校区地址，copyText 与 GUI 复制的文本相同。\n'
       '  hint 在线查看当前账号的学工校区及其与本地设置的差异，不修改偏好。\n'
       '  sync 使用同一学工校区，只补齐空设置。';
 
@@ -96,15 +97,21 @@ class CampusCommand extends CliCommand {
       },
       'campuses': [
         for (final value in pinMineFirst(MyCampus.values, (c) => c == campus))
-          {
-            'id': value.name,
-            'name': value.label,
-            'address': value.addressInfo?.address,
-            'postcode': value.addressInfo?.postcode,
-            'mapEntries': value.mapEntryNames,
-            'electricityCampusId': value.electricityCampusId,
-          },
+          _campusEntry(value),
       ],
     }, meta: const {'source': 'local'});
+  }
+
+  Map<String, Object?> _campusEntry(MyCampus value) {
+    final address = value.addressInfo;
+    return {
+      'id': value.name,
+      'name': value.label,
+      'address': address?.address,
+      'postcode': address?.postcode,
+      'copyText': address?.copyText,
+      'mapEntries': value.mapEntryNames,
+      'electricityCampusId': value.electricityCampusId,
+    };
   }
 }
