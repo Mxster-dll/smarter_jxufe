@@ -3,6 +3,7 @@
 library;
 
 import 'package:smarter_jxufe/design/settings_section.dart';
+import 'package:smarter_jxufe/features/alerts/domain/alert_prefs.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_style.dart';
 import 'package:smarter_jxufe/features/home/domain/home_layout.dart';
 import 'package:smarter_jxufe/features/home/domain/home_sidebar_side.dart';
@@ -170,7 +171,10 @@ List<_Entry> _entries(SettingsSection section) => switch (section) {
     _preview('settings alerts-test-preview'),
     _write('settings alerts-test-send'),
     _set('alerts_electricity_enabled'),
-    _set('alerts_electricity_mode'),
+    _set('alerts_electricity_mode', choices: [
+      for (final mode in ElectricityAlertMode.values)
+        (value: mode.key, label: mode.label),
+    ]),
     _set('alerts_electricity_threshold'),
     _set('alerts_electricity_days_threshold'),
     _set('alerts_net_fee_enabled'),

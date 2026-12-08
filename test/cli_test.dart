@@ -4513,6 +4513,20 @@ void main() {
     ]);
   });
 
+  test('settings sections lists the GUI electricity alert modes', () async {
+    final result = await run(['settings', 'sections', 'alerts', '--cached']);
+    expect(result.code, 0, reason: result.out);
+    final entries = jsonDecode(result.out)['data']['entries'] as List;
+    final mode = entries.singleWhere((entry) =>
+        entry['usage'] == 'sjxufe settings set alerts_electricity_mode VALUE');
+    expect(mode['choices'], [
+      {'value': 'a', 'label': '只看余量阈值'},
+      {'value': 'b', 'label': '按日均算还能用几天'},
+      {'value': 'c', 'label': '阈值或天数，任一命中就提醒'},
+      {'value': 'd', 'label': '阈值与天数都命中才提醒'},
+    ]);
+  });
+
   test('settings sections describes the Android widget boundary', () async {
     const args = ['settings', 'sections', 'homeWidget', '--cached'];
     final result = await run(args);
