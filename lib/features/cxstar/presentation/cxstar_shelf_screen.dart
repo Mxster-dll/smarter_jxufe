@@ -376,16 +376,17 @@ class _CxstarShelfScreenState extends ConsumerState<CxstarShelfScreen> {
   }
 
   Widget _resultBar(ColorScheme scheme) {
-    final scope = _keyword.isEmpty
-        ? (_child?.name ?? _root?.name ?? '全部图书')
-        : '「$_keyword」';
     return Padding(
       padding: const EdgeInsets.fromLTRB(_pad, 10, _pad, 0),
       child: Row(
         children: [
           Expanded(
             child: Text(
-              '$scope · 共 $_total 本',
+              cxstarShelfResultTitle(
+                total: _total,
+                keyword: _keyword,
+                categoryName: _child?.name ?? _root?.name,
+              ),
               style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
             ),
           ),

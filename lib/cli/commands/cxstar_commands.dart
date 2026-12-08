@@ -36,7 +36,7 @@ class CxstarCommand extends CliCommand {
       'sjxufe cxstar [overview|categories|hot-search|books [CATEGORY_ID]|search KEYWORD|catalog BOOK_ID|progress BOOK_ID|report BOOK_ID] [--page N] [--account ID]\n'
       '  overview --with-reports  附加同一个人会话的逐书报告，并据此判定是否读完。\n'
       '  books 不传分类时读取 GUI 书架的默认分类；books 0 读取全库。\n'
-      '  books --shelf-group clc|subject|college  像 GUI 切换分类体系一样读取该组首个根分类。\n'
+      '  books [CATEGORY_ID] --shelf-group clc|subject|college  核对该组可见的根分类或直属子分类；省略 ID 时读取首个根分类。\n'
       'sjxufe cxstar screen [--account ID] [--show-sensitive --force]\n'
       '  分区读取畅想之星统计、阅读报告和学分平台认定明细；不启动阅读会话。\n'
       'sjxufe cxstar session [status|set-token|clear-token]\n'
@@ -69,9 +69,8 @@ class CxstarCommand extends CliCommand {
     }
     final shelfGroup = ctx.options.opt('shelf-group');
     if (ctx.options.has('shelf-group') &&
-        (view != 'books' || args.length != 1 ||
-            !cxstarCategoryGroupLabels.containsKey(shelfGroup))) {
-      throw CliUsageException('--shelf-group 仅用于不带分类 ID 的 books，取值为 clc、subject 或 college。');
+        (view != 'books' || !cxstarCategoryGroupLabels.containsKey(shelfGroup))) {
+      throw CliUsageException('--shelf-group 仅用于 books，取值为 clc、subject 或 college。');
     }
     if (view == 'read') return _readInteractive(ctx);
     if (ctx.options.has('stdin')) throw CliUsageException(usage);
@@ -176,7 +175,8 @@ class CxstarCommand extends CliCommand {
           final keyword = view == 'search' ? args[1].trim() : '';
           String? selectedId;
           CxstarCategoryGroup? selectedGroup;
-          if (defaultShelf) {
+          CxstarShelfSelection? selection;
+          if (defaultShelf || shelfGroup != null) {
             final categories = await source.fetchShelfCategories(
               session.token, pinst: session.pinst,
             );
@@ -193,7 +193,20 @@ class CxstarCommand extends CliCommand {
                 },
               );
             }
-            selectedId = selectedGroup?.firstRoot?.id;
+            if (defaultShelf) {
+              final root = selectedGroup?.firstRoot;
+              if (root != null) selection = (root: root, child: null);
+            } else {
+              selection = selectedGroup?.visibleSelectionOf(args[1]);
+              if (selection == null) {
+                throw CliException(
+                  CliErrorCode.unavailable,
+                  '无法在指定分类体系中唯一核对这个可见分类。',
+                  details: {'group': shelfGroup, 'categoryId': args[1]},
+                );
+              }
+            }
+            selectedId = selection?.child?.id ?? selection?.root.id;
           } else if (view == 'books') {
             selectedId = args[1];
           }
@@ -209,10 +222,21 @@ class CxstarCommand extends CliCommand {
             keyword: keyword,
           );
           final emptyReason = result.emptyReason(keyword: keyword);
+          final child = selection?.child;
           return CliCommandResult({
             'categoryId': categoryId,
             if (selectedGroup != null)
               'group': {'key': selectedGroup.key, 'label': selectedGroup.label},
+            if (selection != null)
+              'selection': {
+                'root': {'id': selection.root.id, 'name': selection.root.name},
+                'child': child == null ? null : {'id': child.id, 'name': child.name},
+                'title': cxstarShelfResultTitle(
+                  total: result.total,
+                  keyword: keyword,
+                  categoryName: child?.name ?? selection.root.name,
+                ),
+              },
             'keyword': keyword,
             'page': result.page,
             'size': result.size,

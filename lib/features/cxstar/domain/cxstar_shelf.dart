@@ -71,6 +71,20 @@ String cxstarShelfCategoryId(String? selectedId, {String keyword = ''}) =>
     ? '0'
     : selectedId;
 
+String cxstarShelfResultTitle({
+  required int total,
+  required String keyword,
+  String? categoryName,
+}) {
+  final scope = keyword.isEmpty ? (categoryName ?? '全部图书') : '「$keyword」';
+  return '$scope · 共 $total 本';
+}
+
+typedef CxstarShelfSelection = ({
+  CxstarCategoryNode root,
+  CxstarCategoryNode? child,
+});
+
 /// 一套分类体系（如「中图法」的 22 个根节点）。
 class CxstarCategoryGroup {
   final String key;
@@ -86,6 +100,24 @@ class CxstarCategoryGroup {
   bool get isEmpty => roots.isEmpty;
 
   CxstarCategoryNode? get firstRoot => roots.isEmpty ? null : roots.first;
+
+  /// 「全部」对应根节点；书架只显示直属子分类，不接受歧义 ID。
+  CxstarShelfSelection? visibleSelectionOf(String id) {
+    if (id == '0') return null;
+    CxstarShelfSelection? selected;
+    for (final root in roots) {
+      if (root.id == id) {
+        if (selected != null) return null;
+        selected = (root: root, child: null);
+      }
+      for (final child in root.children) {
+        if (child.id != id) continue;
+        if (selected != null) return null;
+        selected = (root: root, child: child);
+      }
+    }
+    return selected;
+  }
 
   factory CxstarCategoryGroup.fromJson(String key, List<dynamic> raw) {
     return CxstarCategoryGroup(

@@ -20273,6 +20273,7 @@ void main() {
     var categoriesBody = '{"total":45,"collegeName":"示例书架","clc":['
         '{"id":"A","name":"分类甲","children":[{"id":"A1","name":"子分类"}]}]}';
     var unfilteredBooksRequests = 0;
+    var booksRequests = 0;
     var hotSearchBody = '{"data":["测试词"]}';
     final adapter = _SspTestAdapter((request) {
       expect(request.method, 'GET');
@@ -20292,8 +20293,10 @@ void main() {
         return categoriesBody;
       }
       if (path == '/api/system/hotSearch') return hotSearchBody;
+      booksRequests++;
       expect(path, anyOf('/api/categories/0/books', '/api/categories/A/books',
-          '/api/categories/A1/books', '/api/categories/S1/books'));
+          '/api/categories/A1/books', '/api/categories/S1/books',
+          '/api/categories/S2/books', '/api/categories/S21/books'));
       expect(request.headers['Authorization'], 'Bearer $token');
       expect(query['page'], expectedPage);
       expect(query['size'], '20');
@@ -20369,17 +20372,45 @@ void main() {
     expect(allBooks.code, 0, reason: allBooks.out);
     expect(jsonDecode(allBooks.out)['data']['categoryId'], '0');
     categoriesBody = '{"clc":[{"id":"A","name":"分类甲"}],"subject":['
-        '{"id":"S1","name":"学科甲"},{"id":"S2","name":"学科乙"}]}';
+        '{"id":"S1","name":"学科甲"},{"id":"S2","name":"学科乙","children":['
+        '{"id":"S21","name":"子分类乙","children":[{"id":"S211","name":"更深的分类"}]}]}]}';
     final subjects = await cxstar(['books', '--shelf-group', 'subject']);
     expect(subjects.code, 0, reason: subjects.out);
     expect(jsonDecode(subjects.out)['data'], containsPair('categoryId', 'S1'));
     expect(jsonDecode(subjects.out)['data']['group'], {'key': 'subject', 'label': '学科'});
+    for (final (id, child, title) in [
+      ('S2', null, '学科乙 · 共 0 本'),
+      ('S21', {'id': 'S21', 'name': '子分类乙'}, '子分类乙 · 共 0 本'),
+    ]) {
+      final selected = await cxstar(['books', id, '--shelf-group', 'subject']);
+      expect(selected.code, 0, reason: selected.out);
+      final data = jsonDecode(selected.out)['data'];
+      expect(data['categoryId'], id);
+      expect(data['selection'], {
+        'root': {'id': 'S2', 'name': '学科乙'},
+        'child': child,
+        'title': title,
+      });
+    }
+    final booksBeforeRejectedSelection = booksRequests;
+    for (final id in ['A', 'S211', '0']) {
+      final rejected = await cxstar(['books', id, '--shelf-group', 'subject']);
+      expect(rejected.code, CliErrorCode.unavailable.exitCode, reason: rejected.out);
+      expect(jsonDecode(rejected.out)['error']['details']['categoryId'], id);
+    }
+    expect(booksRequests, booksBeforeRejectedSelection);
+    final unambiguousCategories = categoriesBody;
+    categoriesBody = '{"subject":[{"id":"S2","name":"根分类甲","children":['
+        '{"id":"S21","name":"直属分类"}]},{"id":"S21","name":"根分类乙"}]}';
+    final ambiguous = await cxstar(['books', 'S21', '--shelf-group', 'subject']);
+    expect(ambiguous.code, CliErrorCode.unavailable.exitCode, reason: ambiguous.out);
+    expect(booksRequests, booksBeforeRejectedSelection);
+    categoriesBody = unambiguousCategories;
     final missingGroup = await cxstar(['books', '--shelf-group', 'college']);
     expect(missingGroup.code, CliErrorCode.unavailable.exitCode, reason: missingGroup.out);
     expect(jsonDecode(missingGroup.out)['error']['details']['availableGroups'], ['clc', 'subject']);
     final beforeInvalidFlags = adapter.requests;
     for (final args in [
-      ['books', 'A', '--shelf-group', 'subject'],
       ['books', '--shelf-group'],
       ['books', '--shelf-group', 'unknown'],
       ['search', '测试词', '--shelf-group', 'subject'],
