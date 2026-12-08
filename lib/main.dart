@@ -27,6 +27,7 @@ import 'package:smarter_jxufe/core/storage/hive_initializer.dart';
 import 'package:smarter_jxufe/design/app_background.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/bottom_nav_host.dart';
+import 'package:smarter_jxufe/design/settings_section.dart';
 import 'package:smarter_jxufe/design/window_title_bar.dart';
 import 'package:smarter_jxufe/features/ai/presentation/ai_chat_screen.dart';
 import 'package:smarter_jxufe/features/ai/presentation/ai_floating_ball.dart';
@@ -110,7 +111,8 @@ void _installMfaFallback() {
 /// `platform 选择器 → IMS / 综合服务 / 数据中台`（各自反向都还有**数据**依赖，见
 /// `docs/agents/33-…md` §33.6）。业务代码只喊 id，目标页在这里登记 ——
 /// 与 [_installMfaFallback] 同一套路：**组装根本来就知道所有模块**。
-void _installServiceScreens() {
+@visibleForTesting
+void installServiceScreens() {
   final homePages = homeDesktopPages();
   // ⚠ `label` = 顶部「路由历史」里的显示名（2026-10-09 七轮加的全局前进/后退）。
   registerServiceScreen(kServiceHome, () => const HomeScreen(), label: '主页');
@@ -137,6 +139,16 @@ void _installServiceScreens() {
     label: '设置',
     allowDesktopOpen: true,
   );
+  // 桌面直达用稳定的分节 ID；与页面齿轮一样只给 SettingsScreen 传目标节。
+  for (final section in SettingsSection.values) {
+    final name = section.name;
+    registerServiceScreen(
+      '$kServiceSettings${name[0].toUpperCase()}${name.substring(1)}',
+      () => SettingsScreen(sections: [section]),
+      label: '设置 · ${section.label}',
+      allowDesktopOpen: true,
+    );
+  }
   registerServiceScreen(kServiceIms, () => const ImsSplashScreen(),
       label: '教学信息服务', allowDesktopOpen: true);
   registerServiceScreen(
@@ -273,7 +285,7 @@ void main() async {
   DesktopTrayBridge.installBalloonClickHandler(HomeWidgetLauncher.openRoute);
 
   _installMfaFallback();
-  _installServiceScreens();
+  installServiceScreens();
   _installBottomNav();
 
   // ── 外观偏好预热（深色模式适配，2026-09-16）──────────────────────────────

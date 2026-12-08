@@ -9,7 +9,13 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:smarter_jxufe/core/navigation/desktop_history_request.dart';
+import 'package:smarter_jxufe/core/navigation/route_history.dart';
 import 'package:smarter_jxufe/core/navigation/service_nav.dart';
+import 'package:smarter_jxufe/core/navigation/window_navigation.dart';
+import 'package:smarter_jxufe/design/settings_section.dart';
+import 'package:smarter_jxufe/features/settings/presentation/settings_screen.dart';
+import 'package:smarter_jxufe/main.dart' as app;
 
 Widget _host(void Function(BuildContext) onTap) => MaterialApp(
   home: Scaffold(
@@ -25,6 +31,32 @@ Widget _host(void Function(BuildContext) onTap) => MaterialApp(
 void main() {
   setUp(clearServiceScreens);
   tearDown(clearServiceScreens);
+
+  test('主程序装配公开完整设置和独立分节，分节只构建指定内容', () {
+    app.installServiceScreens();
+    final history = RouteHistory();
+    addTearDown(history.dispose);
+    final navigation = WindowNavigation(history);
+    final pages = navigation.snapshot()['pages'] as List;
+
+    expect(pages, contains(equals({'id': kServiceSettings, 'label': '设置'})));
+    final sectionPages = <String, SettingsSection>{};
+    for (final page in pages.whereType<Map<String, Object?>>()) {
+      final id = page['id'] as String;
+      if (id == kServiceSettings || !id.startsWith(kServiceSettings)) continue;
+      final screen = serviceScreenBuilder(id)!() as SettingsScreen;
+      final section = screen.sections.single;
+      expect(page['label'], '设置 · ${section.label}');
+      sectionPages[id] = section;
+    }
+    expect(sectionPages['settingsCalendar'], SettingsSection.calendar);
+    expect(sectionPages['settingsSchedule'], SettingsSection.schedule);
+    expect(sectionPages.values, unorderedEquals(SettingsSection.values));
+    expect(serviceScreenBuilder('settingsUnknown'), isNull);
+    expect(navigation.dispatch(DesktopHistoryAction.open, 'settingsUnknown'), {
+      'source': null,
+    });
+  });
 
   test('注册表：注册 / 查询 / 快照 / 清空', () {
     expect(hasServiceScreen(kServiceHome), isFalse);
