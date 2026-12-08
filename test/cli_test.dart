@@ -23359,6 +23359,7 @@ void main() {
         }),
       );
       var liveAvailable = true;
+      var imsAvailable = true;
       final periodAdapter = _SspTestAdapter(
         (request) {
           if (liveAvailable && request.path == '/public/SchoolCalendar.show.jsp') {
@@ -23375,12 +23376,21 @@ void main() {
             ? 'JSESSIONID=synthetic-calendar-session; Path=/'
             : null,
       );
-      final imsAdapter = _SspTestAdapter((_) => '''
+      final imsAdapter = _SspTestAdapter((request) {
+        if (!imsAvailable) {
+          throw DioException(
+            requestOptions: request,
+            type: DioExceptionType.connectionError,
+            error: StateError('synthetic IMS unavailable'),
+          );
+        }
+        return '''
         <table><tr><td>示例班代码</td><td>示例班</td>
         <td>[SYNTHETIC-FRIDAY]示例周五课程</td><td>2</td><td>1</td>
         <td>选修</td><td>示例教师</td><td>已选</td><td>否</td><td>否</td>
         <td>4-4周 五[1-2] 示例教室</td><td></td></tr></table>
-      ''');
+      ''';
+      });
       final wxCalendar = _SspTestAdapter(
         (_) => jsonEncode(liveAvailable
             ? {
@@ -23437,6 +23447,9 @@ void main() {
           final liveClass = await runFixture(['live-class']);
           expect(liveClass.code, 0, reason: liveClass.out);
           expect(jsonDecode(liveClass.out)['data']['status'], 'upcoming');
+          expect(jsonDecode(liveClass.out)['data']['contextDisplay'], containsPair(
+            'scheduleSource', '教务系统',
+          ));
           expect(wxCalendar.requests, 3);
 
           final ignored = await runFixture(['today', '--no-effects']);
@@ -23458,6 +23471,9 @@ void main() {
           expect(preferCacheEnvelope['meta']['source'], 'cache');
           expect(preferCacheEnvelope['meta']['calendar'], 'live');
           expect(preferCacheEnvelope['data']['status'], 'upcoming');
+          expect(preferCacheEnvelope['data']['contextDisplay'], containsPair(
+            'scheduleSource', '本地缓存',
+          ));
           expect(imsAdapter.requests, 4, reason: 'a warm cache skips IMS');
           expect(wxCalendar.requests, 4);
 
@@ -23490,6 +23506,15 @@ void main() {
           expect(cold.code, 0, reason: cold.out);
           expect(jsonDecode(cold.out)['meta']['source'], 'network');
           expect(imsAdapter.requests, requestsBeforeMiss + 1);
+
+          imsAvailable = false;
+          final stale = await runFixture(['live-class']);
+          expect(stale.code, 0, reason: stale.out);
+          final staleEnvelope = jsonDecode(stale.out);
+          expect(staleEnvelope['meta']['refreshFailed'], isTrue);
+          expect(staleEnvelope['data']['contextDisplay'], containsPair(
+            'scheduleSource', '本地缓存（联网失败）',
+          ));
         },
         createHttpClient: (_) {
           attemptedExternalHttp++;
@@ -23498,7 +23523,7 @@ void main() {
       );
       // All HTTP is handled by in-memory adapters; never open a socket.
       expect(attemptedExternalHttp, 0);
-      expect(wxCalendar.requests, 8);
+      expect(wxCalendar.requests, 9);
     },
   );
 
@@ -25043,10 +25068,20 @@ void main() {
     ]));
     expect(envelope['meta']['source'], 'cache');
     expect(envelope['meta']['periodTable']['label'], isNotEmpty);
+    expect(envelope['data']['contextDisplay'], {
+      'teachingWeek': '未知',
+      'teachingWeekParity': null,
+      'teachingWeekStart': '未匹配到学期',
+      'periodTable': '江西财经大学作息时间（内置兜底表）',
+      'term': '2098-2099 学年第二学期',
+      'scheduleSource': '本地缓存',
+    });
 
     final human = await run(['live-class', '--cached', '--human'], now: now);
     expect(human.code, 0, reason: human.err);
     expect(human.out, contains('未匹配到教学周，无法判定今日课程'));
+    expect(human.out, contains('课表来源：本地缓存'));
+    expect(human.out, contains('作息表：江西财经大学作息时间（内置兜底表）'));
     expect(human.out, isNot(contains('今日课程（0 节）')));
     expect(noNetwork.requests, 0);
   });

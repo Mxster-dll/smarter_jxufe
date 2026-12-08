@@ -609,6 +609,7 @@ GUI 阅读器只用个人会话，在线渲染服务端返回的受保护单页 
 `data.teachingWeekContext` 给出教学周文案、单双周、学期代码及首周周一；`data.countdownTo` 是倒计时目标时刻，
 `data.progress` 只在上课中提供已上与总分钟。`meta.periodTable` 给出作息表标题与来源，
 `meta.refreshFailed` 标记课表刷新失败后的缓存回退。Android 通知投递和权限不由 CLI 处理。
+`live-class` 的 `data.contextDisplay` 与 GUI 共用教学周、单双周、首周起始说明、学年学段、作息表和课表来源文案，`--human` 同样展示。课表来源区分教务系统、正常缓存和联网失败后的缓存；作息表标明原始来源，不把来自教务的缓存称作实时数据。
 `today --no-effects` 不请求校历。`schedule` 的 `data.periodTable` 给出作息表的完整节次、学期和来源，
 human 模式列出各课次的起止时间。作息与 GUI 一样取当下学期，即使查看历史课表也是如此。
 CLI 与 GUI 周选择器共用学期上界：选中学期的教务校历周次 → 课表最大结束周 → 20。

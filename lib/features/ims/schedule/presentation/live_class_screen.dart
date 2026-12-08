@@ -46,8 +46,7 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
   List<ScheduleEntry>? _entries;
   PeriodTable _table = PeriodTable.builtin;
   TeachingWeek? _teachingWeek;
-  int _year = 0;
-  String _semester = '0';
+  ({int xn, int xq}) _term = (xn: 0, xq: 0);
 
   // ---- 加载状态 ----
   bool _loading = true;
@@ -127,11 +126,10 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
       final now = DateTime.now();
       final terms = ref.read(offlineSemesterTermsProvider);
       final term = currentSchoolTerm(now, terms: terms);
-      _year = term.xn;
-      _semester = '${term.xq}';
+      _term = term;
 
       // 本地调课记录（纯本地，离线可得）
-      final rescheduleTerm = RescheduleTerm('$_year', _semester);
+      final rescheduleTerm = RescheduleTerm('${term.xn}', '${term.xq}');
       final store = _rescheduleStore;
       if (store != null) {
         await store.ensureLoaded(rescheduleTerm);
@@ -439,7 +437,13 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
   }
 
   Widget _buildContextCard(BuildContext context) {
-    final tw = _teachingWeek;
+    final display = liveClassContextDisplay(
+      teachingWeek: _teachingWeek,
+      term: _term,
+      table: _table,
+      fromCache: _fromCache,
+      refreshFailed: _refreshError != null,
+    );
     final scheme = Theme.of(context).colorScheme;
 
     return AppCard(
@@ -462,16 +466,16 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
               textBaseline: TextBaseline.alphabetic,
               children: [
                 Text(
-                  tw?.label ?? '未知',
+                  display.teachingWeek,
                   style: const TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                if (tw != null && !tw.isBeforeTerm) ...[
+                if (display.teachingWeekParity case final parity?) ...[
                   const SizedBox(width: 10),
                   Text(
-                    tw.isOdd ? '单周' : '双周',
+                    parity,
                     style: TextStyle(
                       fontSize: 12,
                       color: scheme.onSurfaceVariant,
@@ -482,32 +486,15 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              tw == null
-                  ? '未匹配到学期'
-                  : '${tw.term.term} 学期 · 第 1 教学周自 '
-                        '${_ymd(tw.firstMonday)} 起',
+              display.teachingWeekStart,
               style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
             ),
             const Divider(height: 24),
-            _kv(
-              context,
-              '作息表',
-              '${_table.label}（${_table.source == 'remote' ? '教务实时' : '内置兜底'}）',
-            ),
+            _kv(context, '作息表', display.periodTable),
             const SizedBox(height: 6),
-            _kv(
-              context,
-              '学年学期',
-              '$_year · ${_semester == '0' ? '第一学期' : '第二学期'}',
-            ),
+            _kv(context, '学年学期', display.term),
             const SizedBox(height: 6),
-            _kv(
-              context,
-              '课表来源',
-              _fromCache
-                  ? '本地缓存${_refreshError == null ? '' : '（联网失败）'}'
-                  : '教务系统',
-            ),
+            _kv(context, '课表来源', display.scheduleSource),
           ],
         ),
       ),
@@ -708,8 +695,4 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
       ),
     );
   }
-
-  static String _ymd(DateTime d) =>
-      '${d.year}-${d.month.toString().padLeft(2, '0')}-'
-      '${d.day.toString().padLeft(2, '0')}';
 }

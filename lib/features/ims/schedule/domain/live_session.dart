@@ -14,6 +14,40 @@ import 'package:smarter_jxufe/features/ims/schedule/domain/reschedule_engine.dar
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_board.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_entry.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_effect.dart';
+import 'package:smarter_jxufe/features/school_calendar/domain/school_term.dart';
+import 'package:smarter_jxufe/features/school_calendar/domain/school_time.dart' show schoolDayText;
+import 'package:smarter_jxufe/features/school_calendar/domain/teaching_week.dart';
+
+/// GUI 实况窗与 CLI 共享的教学周、作息与课表来源说明。
+({
+  String teachingWeek,
+  String? teachingWeekParity,
+  String teachingWeekStart,
+  String periodTable,
+  String term,
+  String scheduleSource,
+}) liveClassContextDisplay({
+  required TeachingWeek? teachingWeek,
+  required ({int xn, int xq}) term,
+  required PeriodTable table,
+  required bool fromCache,
+  required bool refreshFailed,
+}) => (
+  teachingWeek: teachingWeek?.label ?? '未知',
+  teachingWeekParity: teachingWeek == null || teachingWeek.isBeforeTerm
+      ? null
+      : (teachingWeek.isOdd ? '单周' : '双周'),
+  teachingWeekStart: teachingWeek == null
+      ? '未匹配到学期'
+      : '${teachingWeek.term.term} 学期 · 第 1 教学周自 '
+          '${schoolDayText(teachingWeek.firstMonday)} 起',
+  // remote 表示由教务提供，读取时也可能命中作息表缓存。
+  periodTable: table.source == 'remote' ? '${table.label}（教务作息）' : table.label,
+  term: schoolTermLabel(term.xn, term.xq),
+  scheduleSource: fromCache
+      ? (refreshFailed ? '本地缓存（联网失败）' : '本地缓存')
+      : '教务系统',
+);
 
 /// 单个课次的状态，与全天实况窗的状态分开（停课永远不算上课中）。
 enum ScheduledSessionStatus { upcoming, inClass, ended, cancelled }

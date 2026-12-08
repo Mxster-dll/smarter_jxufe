@@ -1133,6 +1133,13 @@ class LiveClassCommand extends CliCommand {
     final preview = liveClassPreview(
       display, now, teachingWeekKnown: teachingWeek != null,
     );
+    final contextDisplay = liveClassContextDisplay(
+      teachingWeek: teachingWeek,
+      term: term,
+      table: table,
+      fromCache: schedule.fromCache,
+      refreshFailed: schedule.refreshError != null,
+    );
     return CliCommandResult(
       {
         'asOf': now.toIso8601String(),
@@ -1147,6 +1154,14 @@ class LiveClassCommand extends CliCommand {
           'firstMonday': teachingWeek == null
               ? null
               : schoolDayText(teachingWeek.firstMonday),
+        },
+        'contextDisplay': {
+          'teachingWeek': contextDisplay.teachingWeek,
+          'teachingWeekParity': contextDisplay.teachingWeekParity,
+          'teachingWeekStart': contextDisplay.teachingWeekStart,
+          'periodTable': contextDisplay.periodTable,
+          'term': contextDisplay.term,
+          'scheduleSource': contextDisplay.scheduleSource,
         },
         'status': status,
         'current': current == null ? null : _course(current, now),
@@ -1185,7 +1200,14 @@ class LiveClassCommand extends CliCommand {
         if (display == null)
           todayEmpty?.text ?? '今天已无后续课程'
         else ...[display.title, display.body],
-        '${teachingWeek?.label ?? '教学周未知'} · ${table.label}',
+        [
+          '当前教学周：${contextDisplay.teachingWeek}',
+          ?contextDisplay.teachingWeekParity,
+          contextDisplay.teachingWeekStart,
+        ].join(' · '),
+        '作息表：${contextDisplay.periodTable}',
+        '学年学期：${contextDisplay.term}',
+        '课表来源：${contextDisplay.scheduleSource}',
         if (today != null) ...[
           '今日课程（${today.length} 节）',
           for (final course in today) _courseText(course, now),
