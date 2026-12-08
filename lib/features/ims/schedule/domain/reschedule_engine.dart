@@ -14,6 +14,16 @@ import 'class_time.dart';
 import 'reschedule.dart';
 import 'schedule_entry.dart';
 
+/// 补课可沿用原课表的课程号、上课班和教师；同名课程取首条。
+Map<String, ScheduleEntry> extraCourseChoices(Iterable<ScheduleEntry> entries) {
+  final choices = <String, ScheduleEntry>{};
+  for (final entry in entries) {
+    if (entry.courseName.isEmpty) continue;
+    choices.putIfAbsent(entry.courseName, () => entry);
+  }
+  return choices;
+}
+
 /// 一节课在界面上的标记语义。
 enum EffectiveMark {
   /// 原课表原样。

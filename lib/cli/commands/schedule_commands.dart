@@ -411,6 +411,7 @@ class ReschedulesCommand extends CliCommand {
   @override
   String get usage =>
       'sjxufe reschedules [list|add|edit ID|delete ID] [--year 2026] [--term 0|1|2]\n'
+      'sjxufe reschedules extra-courses [--account ID] [--year YEAR] [--term 0|1|2] [--cached]\n'
       'sjxufe reschedules conflict-preview --record-json JSON [--account ID] [--year YEAR] [--term 0|1|2] [--cached]\n'
       'sjxufe reschedules delete-preview ID [--year YEAR] [--term 0|1|2] [--cached]\n'
       'sjxufe reschedules clear-preview --account ID --year YEAR --term 0|1|2 [--cached]\n'
@@ -422,22 +423,28 @@ class ReschedulesCommand extends CliCommand {
   Future<CliCommandResult> run(CliRunContext ctx) async {
     final args = ctx.options.rest;
     final action = args.isEmpty ? 'list' : args.first;
+    final extraCourses = action == 'extra-courses';
     final conflictPreview = action == 'conflict-preview';
     final removalPreview = action == 'delete-preview' || action == 'clear-preview';
     final preview = conflictPreview || removalPreview;
-    if (!const {'list', 'add', 'edit', 'delete', 'clear'}.contains(action) && !preview) {
+    if (!const {'list', 'add', 'edit', 'delete', 'clear'}.contains(action) && !preview && !extraCourses) {
       throw CliUsageException(usage);
     }
-    if (action != 'list' && !preview && ctx.offline) {
+    if (action != 'list' && !preview && !extraCourses && ctx.offline) {
       throw CliUsageException('写入调课记录不能与 --cached 一起使用。');
     }
     final extraPositionals = args.skip(1).toList();
     final clear = action == 'clear' || action == 'clear-preview';
     if (clear) _validateClear(ctx, preview: preview);
-    if (conflictPreview) {
+    if (conflictPreview || extraCourses) {
       final options = ctx.options;
       final year = options.intOpt('year');
+      const extraCourseFlags = {
+        'account', 'year', 'term', 'data-dir', 'assets-dir', 'timeout',
+        'json', 'human', 'verbose', 'cached', 'no-refresh',
+      };
       if (extraPositionals.isNotEmpty ||
+          (extraCourses && options.flags.keys.any((key) => !extraCourseFlags.contains(key))) ||
           (options.has('year') && (year == null || year < 1000 || year > 9999)) ||
           (options.has('term') && !const {0, 1, 2}.contains(options.intOpt('term')))) {
         throw CliUsageException(usage);
@@ -449,9 +456,10 @@ class ReschedulesCommand extends CliCommand {
     }
     final account = await ctx.ensureAccount();
     final term = _resolveTerm(ctx);
-    if ((clear || preview) && await ctx.kernel.savedAccount(account) == null) {
+    if ((clear || preview || extraCourses) && await ctx.kernel.savedAccount(account) == null) {
       throw CliException(CliErrorCode.notLoggedIn, '指定账号未保存在本机。');
     }
+    if (extraCourses) return _extraCourses(ctx, account: account, term: term);
     final application = await ctx.kernel.rescheduleApplication(account: account);
     if (removalPreview) {
       final records = await application.list(
@@ -622,6 +630,37 @@ class ReschedulesCommand extends CliCommand {
                   ...groups.expired.map(_recordLine),
                 ],
               ],
+            ].join('\n'),
+    );
+  }
+
+  Future<CliCommandResult> _extraCourses(
+    CliRunContext ctx, {
+    required String account,
+    required ({int xn, int xq}) term,
+  }) async {
+    final schedule = await ctx.kernel.readAccountScheduleCache(account: account, term: term);
+    final courses = schedule == null ? null : extraCourseChoices(schedule.entries).values;
+    return CliCommandResult(
+      {
+        'term': _termJson(term.xn, term.xq),
+        'status': courses == null ? 'schedule_unavailable' : 'available',
+        'customCourseAllowed': true,
+        'courses': courses == null ? null : [
+          for (final course in courses) {
+            'courseName': course.courseName,
+            'courseCode': course.courseCode,
+            'classCode': course.classCode,
+            'teacherName': course.teacherName,
+          },
+        ],
+      },
+      meta: {'source': 'local'},
+      human: courses == null
+          ? '没有本学期的课表缓存；仍可使用自定义课程。'
+          : [
+              '自定义课程…',
+              for (final course in courses) course.courseName,
             ].join('\n'),
     );
   }

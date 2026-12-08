@@ -190,16 +190,7 @@ class _RescheduleEditorSheetState extends State<_RescheduleEditorSheet> {
     // 课名一律预填（用户把「调课」改成「补课」时不必重打一遍）。
     final name = e?.courseName ?? o?.courseName ?? '';
     _customNameCtrl.text = name;
-    _pickedEntry = _findEntryByName(name);
-  }
-
-  /// 课表里是否有同名课（补课时挑回来，沿用课程代码 → 颜色一致）。
-  ScheduleEntry? _findEntryByName(String name) {
-    if (name.isEmpty) return null;
-    for (final e in widget.entries) {
-      if (e.courseName == name) return e;
-    }
-    return null;
+    _pickedEntry = extraCourseChoices(widget.entries)[name];
   }
 
   @override
@@ -643,10 +634,7 @@ class _RescheduleEditorSheetState extends State<_RescheduleEditorSheet> {
   }
 
   Widget _extraCoursePicker(ColorScheme scheme) {
-    final courses = <String, ScheduleEntry>{};
-    for (final e in widget.entries) {
-      courses.putIfAbsent(e.courseName, () => e);
-    }
+    final courses = extraCourseChoices(widget.entries);
     final picked = _pickedEntry;
 
     return Column(

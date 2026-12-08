@@ -24003,6 +24003,62 @@ void main() {
         stored.map((r) => r.toJson()));
   });
 
+  test('reschedules extra-courses reads original picker choices for only the selected term and account', () async {
+    const account = '2202500001';
+    const other = '2202500002';
+    await seedAccount(cardNumber: account);
+    final kernel = AppKernel.instance;
+    await (await kernel.accountRepository()).saveAccount(
+      Account(cardNumber: other, password: 'Test123456'),
+    );
+    final noNetwork = _SspTestAdapter((_) => fail('extra-courses went online'));
+    kernel.loginDio.httpClientAdapter = noNetwork;
+    final schedules = await kernel.box(scheduleCacheBoxName);
+    Map<String, String> entry(String name, String code, String klass, String teacher) => {
+      'courseName': name, 'courseCode': code, 'classCode': klass, 'teacherName': teacher,
+    };
+    final first = entry('示例原课乙', 'ORIGINAL', 'CLASS-B', '教师乙');
+    final second = entry('示例原课甲', 'SECOND', 'CLASS-A', '教师甲');
+    await schedules.put('schedule|2026|0|$account', jsonEncode({
+      'entries': [first, entry('示例原课乙', 'DUP', 'CLASS-C', '教师丙'), second],
+    }));
+    await schedules.put('schedule|2026|1|$other', jsonEncode({
+      'entries': [entry('示例其他账号', 'OTHER', 'CLASS-D', '教师丁')],
+    }));
+    final repository = await kernel.rescheduleRepository(account: account);
+    await repository.save(year: '2026', semester: '0', records: [
+      Reschedule(
+        id: 'local-extra', kind: RescheduleKind.extra, scope: RescheduleScope.once,
+        week: 4, courseCode: '', courseName: '示例额外补课', targetDay: DayOfWeek.friday,
+        targetStartPeriod: 5, targetEndPeriod: 6,
+        createdAt: DateTime(2026, 9, 1), updatedAt: DateTime(2026, 9, 1),
+      ),
+    ]);
+
+    List<String> args(String term, [String selected = account]) => [
+      'reschedules', 'extra-courses', '--year', '2026', '--term', term,
+      '--account', selected,
+    ];
+    Future<dynamic> choices(List<String> flags) async {
+      final result = await run(flags);
+      expect(result.code, 0, reason: result.out + result.err);
+      return jsonDecode(result.out)['data'];
+    }
+
+    final available = await choices([...args('0'), '--cached']);
+    expect(available['status'], 'available');
+    expect(available['courses'], [first, second]);
+    expect(available['customCourseAllowed'], isTrue);
+    final missing = await choices(args('1'));
+    expect(missing['status'], 'schedule_unavailable');
+    expect(missing['courses'], isNull);
+    expect(missing['customCourseAllowed'], isTrue);
+    expect((await choices(args('1', other)))['courses'].single['courseCode'], 'OTHER');
+    expect((await run(args('invalid'))).code, CliErrorCode.usage.exitCode);
+    expect((await run(args('1', '2202500003'))).code, CliErrorCode.notLoggedIn.exitCode);
+    expect(noNetwork.requests, 0);
+  });
+
   test('reschedules clear requires confirmation and only clears the named account and term', () async {
     const first = '2202500001';
     const second = '2202500002';
