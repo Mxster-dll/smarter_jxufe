@@ -56,6 +56,8 @@ CLI `ehall-browser` 的只读操作 `{"op":"portal-entries"}` 保留主页面的
 2. **WebView2 运行时**：本机已装（`HKLM\SOFTWARE\WOW6432Node\EdgeUpdate\Clients\{F3017226-…}` = 154.x）。页面在建环境前先问 `WebViewEnvironment.getAvailableVersion()`，没有就抛 `WebViewRuntimeMissingException`（人话：「本机没有安装 WebView2 运行时…」），不是把 HRESULT 甩给用户。
 3. **用户数据目录必须显式指定**：WebView2 对非 UWP 应用的默认目录是 **exe 旁边**的 `smarter_jxufe.exe.WebView2` —— 发布版装到 `C:\Program Files\…` 时普通用户建不了目录，WebView2 会创建失败。现指到 `<getApplicationSupportDirectory()>/webview2`，建不出来就交回默认值（不阻断）。
 
+**Windows 退出兼容修复**：锁定的 `flutter_inappwebview_windows 0.6.0` 在 Flutter 销毁插件后仍持有进程级图形和 WinRT 对象，可能在退出时触发 `0xC0000005`。`windows/webview_shutdown_workaround.cmake` 仅替换编译目录中的 manager 源文件，让最后一个 manager 在关闭引擎和 COM 前释放这些对象，不修改 Pub 缓存、生成插件清单或站点会话。升级依赖时，必须用真实 Windows runner 核对本地 WebView 能读写 DOM，随后分别以 CLI 显式退出、CLI 关闭（不收托盘）、原生窗口关闭（不收托盘）验证退出码均为 0，再决定移除兼容修复。
+
 **实测台账（2026-10-08 · 造了个只跑探针的入口 `-t lib/tmp_probe_main.dart`，直接跑 exe 读 stdout）**：
 ```
 [probe] WebView2 运行时版本 = 154.0.4258.62
