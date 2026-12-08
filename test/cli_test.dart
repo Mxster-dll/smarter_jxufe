@@ -13953,6 +13953,54 @@ void main() {
       expect(wrong.paths.last, endsWith('/dashboard'));
     });
 
+    test('device screen renders GUI rows without revealing device identifiers by default', () async {
+      await seedAccount();
+      final adapter = _CampusNetworkAdapter(own)
+        ..sessionsOverride = (status: 200, body: jsonEncode([
+          {
+            'sessionId': 'secret-session', 'ip': '192.0.2.10',
+            'mac': 'AA:BB:CC:DD:EE:FF', 'loginTime': '2026-11-29 10:00:00',
+            'useTime': 3660, 'upFlow': 1048576, 'downFlow': 536870912,
+          },
+        ]));
+      const usage = '已用 1 小时 1 分 · 上行 1 MB · 下行 512 MB';
+      final result = await command(adapter, ['device-screen']);
+      expect(result.code, 0, reason: result.out);
+      final data = jsonDecode(result.out)['data'];
+      final online = data['online']['items'].single;
+      expect(online['usedSeconds'], 3660);
+      expect(online['display'], {
+        'title': '未知终端', 'badge': '在线',
+        'lines': ['上线 2026-11-29 10:00:00', usage],
+      });
+      final bound = data['bound']['items'].single;
+      expect(bound['display'], {
+        'title': 'PC', 'badge': '在线',
+        'lines': ['最近登录 2026-11-29 10:00:00'],
+      });
+      for (final args in [<String>[], ['--show-sensitive'], ['--force']]) {
+        final human = await command(adapter, ['device-screen', '--human', ...args]);
+        if (args.isEmpty) {
+          expect(human.code, 0, reason: human.out);
+          expect(human.out, contains(usage));
+        } else {
+          expect(human.code, isNot(0));
+        }
+        expect(human.out + human.err, isNot(contains('192.0.2.10')));
+        expect(human.out + human.err, isNot(contains('AA:BB:CC:DD:EE:FF')));
+      }
+      final confirmed = await command(adapter, [
+        'device-screen', '--show-sensitive', '--force', '--human',
+      ]);
+      expect(confirmed.code, 0, reason: confirmed.out);
+      for (final label in ['当前在线', '已绑定设备', 'IP 192.0.2.10',
+        'MAC AA:BB:CC:DD:EE:FF', 'PC · 在线', usage, '解绑后该设备需要重新认证']) {
+        expect(confirmed.out, contains(label));
+      }
+      expect(confirmed.out + confirmed.err, isNot(contains('secret-session')));
+      expect(adapter.deviceWrites, isEmpty);
+    });
+
     test('device-screen distinguishes successful empty lists from invalid replies', () async {
       await seedAccount();
       final adapter = _CampusNetworkAdapter(own)

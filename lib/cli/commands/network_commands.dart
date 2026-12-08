@@ -8,6 +8,7 @@ import 'package:smarter_jxufe/features/network_service/data/datasources/network_
 import 'package:smarter_jxufe/features/network_service/data/network_usage_snapshot.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_account_services.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_bill_display.dart';
+import 'package:smarter_jxufe/features/network_service/domain/network_device_display.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_reopen_date_window.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_format.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_log_display.dart';
@@ -366,12 +367,21 @@ class NetworkCommand extends CliCommand {
           for (final device in await ctx.kernel.networkDevices(account, guid))
             _deviceItem(device, account, guid, showDeviceAddresses),
         ];
+        if (view == 'device-screen') {
+          final onlineSection = await _recordSection(online, networkNoOnlineDevicesText);
+          final boundSection = await _recordSection(bound, networkNoBoundDevicesText);
+          return CliCommandResult({
+            'online': onlineSection,
+            'bound': boundSection,
+          }, meta: const {'source': 'network'}, human: [
+            _humanDeviceSection(networkOnlineDevicesTitle, onlineSection),
+            _humanDeviceSection(networkBoundDevicesTitle, boundSection),
+            if (boundSection['status'] == 'ok')
+              '使用 JSON 中的 key 执行 sjxufe network unbind-preview <key>（$networkDeviceUnbindEffect）。',
+          ].join('\n'));
+        }
         return CliCommandResult({
-          if (view == 'device-screen') ...{
-            'online': await _recordSection(online, networkNoOnlineDevicesText),
-            'bound': await _recordSection(bound, networkNoBoundDevicesText),
-          } else
-            'items': view == 'sessions' ? await online() : await bound(),
+          'items': view == 'sessions' ? await online() : await bound(),
         }, meta: const {'source': 'network'});
       }
       if (view == 'history') {
@@ -703,6 +713,7 @@ class NetworkCommand extends CliCommand {
     'uploadBytes': session.upFlow,
     'downloadBytes': session.downFlow,
     'terminalType': session.terminalLabel,
+    'display': _deviceDisplayJson(session.display(showAddresses: showAddresses)),
     if (showAddresses) 'ip': session.ip,
     if (showAddresses) 'mac': networkFormatMac(session.mac),
   };
@@ -714,9 +725,29 @@ class NetworkCommand extends CliCommand {
     'online': device.online,
     'terminalType': device.terminalLabel,
     'lastLoginAt': device.lastLoginText,
+    'display': _deviceDisplayJson(device.display(showAddresses: showAddresses)),
     if (showAddresses) 'lastLoginIp': device.lastLoginIp,
     if (showAddresses) 'mac': networkFormatMac(device.mac),
   };
+
+  Map<String, Object?> _deviceDisplayJson(NetworkDeviceRow row) => {
+    'title': row.title, 'badge': row.badge, 'lines': row.lines,
+  };
+
+  String _humanDeviceSection(
+    String title, Map<String, Object?> section,
+  ) => [
+    title,
+    if (section['emptyText'] case final String emptyText) emptyText,
+    if (section['error'] case {'message': final String message}) message,
+    if (section['items'] case final List<Map<String, Object?>> items)
+      for (final item in items)
+        if (item['display'] case {'title': final String name,
+            'badge': final String badge, 'lines': final List<String> lines}) ...[
+          '  $name · $badge',
+          for (final line in lines) '    $line',
+        ],
+  ].join('\n');
 
   Future<Map<String, Object?>> _recordSection(
     Future<List<Map<String, Object?>>> Function() read,

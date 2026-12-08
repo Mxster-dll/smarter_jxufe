@@ -5,6 +5,7 @@ import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/network_service/data/providers/network_service_providers.dart';
+import 'package:smarter_jxufe/features/network_service/domain/network_device_display.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
 import 'package:smarter_jxufe/features/network_service/presentation/network_actions.dart';
 import 'package:smarter_jxufe/features/network_service/presentation/network_common.dart';
@@ -72,7 +73,7 @@ class _OnlineSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        networkSectionTitle(context, '当前在线'),
+        networkSectionTitle(context, networkOnlineDevicesTitle),
         const SizedBox(height: 8),
         async.when(
           loading: () => networkLoadingCard(context, text: '正在读取在线设备…'),
@@ -121,6 +122,7 @@ class _OnlineTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
+    final row = session.display(showAddresses: true);
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
       child: Row(
@@ -149,46 +151,22 @@ class _OnlineTile extends ConsumerWidget {
                 Row(
                   children: [
                     Text(
-                      session.terminalLabel.isEmpty
-                          ? '未知终端'
-                          : session.terminalLabel,
+                      row.title,
                       style: const TextStyle(fontSize: 13.5),
                     ),
                     const SizedBox(width: 6),
-                    networkBadge(context, '在线', fp(context).networkServiceOk),
+                    networkBadge(context, row.badge, fp(context).networkServiceOk),
                   ],
                 ),
                 const SizedBox(height: 3),
-                Text(
-                  'IP ${session.ip}',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: scheme.onSurfaceVariant,
+                for (final line in row.lines)
+                  Text(
+                    line,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
-                ),
-                Text(
-                  'MAC ${networkFormatMac(session.mac)}',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-                Text(
-                  '上线 ${session.loginAtText}',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-                Text(
-                  '已用 ${networkFormatSeconds(session.useSeconds)} · '
-                  '上行 ${networkFormatBytes(session.upFlow)} · '
-                  '下行 ${networkFormatBytes(session.downFlow)}',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
                 Text(
                   '会话号 ${session.sessionId}',
                   style: TextStyle(
@@ -226,7 +204,7 @@ class _BoundDevicesSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        networkSectionTitle(context, '已绑定设备'),
+        networkSectionTitle(context, networkBoundDevicesTitle),
         const SizedBox(height: 8),
         async.when(
           loading: () => networkLoadingCard(context, text: '正在读取已绑定设备…'),
@@ -258,34 +236,14 @@ class _BoundDevicesSection extends ConsumerWidget {
                             indent: 60,
                             color: scheme.outlineVariant,
                           ),
-                        networkRecordTile(
-                          context,
-                          icon: devices[i].online
-                              ? Icons.wifi_outlined
-                              : Icons.wifi_off_outlined,
-                          title: networkFormatMac(devices[i].mac),
-                          subtitle: [
-                            devices[i].terminalLabel.isEmpty
-                                ? '未知终端'
-                                : devices[i].terminalLabel,
-                            if (devices[i].lastLoginText.isNotEmpty)
-                              '最近登录 ${devices[i].lastLoginText}',
-                            if (devices[i].lastLoginIp.isNotEmpty)
-                              devices[i].lastLoginIp,
-                          ].join(' · '),
-                          trailing: null,
-                          accent: devices[i].online
-                              ? fp(context).networkServiceOk
-                              : scheme.onSurfaceVariant,
-                          onTap: () => confirmNetworkUnbind(context, ref, devices[i]),
-                        ),
+                        _boundTile(context, ref, devices[i]),
                       ],
                     ],
                   ),
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  '点击设备可解绑（解绑后该设备需要重新认证）。',
+                  '点击设备可解绑（$networkDeviceUnbindEffect）。',
                   style: TextStyle(
                     fontSize: 11.5,
                     color: scheme.onSurfaceVariant,
@@ -299,4 +257,18 @@ class _BoundDevicesSection extends ConsumerWidget {
     );
   }
 
+  Widget _boundTile(BuildContext context, WidgetRef ref, NetworkDevice device) {
+    final row = device.display(showAddresses: true);
+    return networkRecordTile(
+      context,
+      icon: device.online ? Icons.wifi_outlined : Icons.wifi_off_outlined,
+      title: networkFormatMac(device.mac),
+      subtitle: [row.title, ...row.lines.skip(1)].join(' · '),
+      trailing: null,
+      accent: device.online
+          ? fp(context).networkServiceOk
+          : Theme.of(context).colorScheme.onSurfaceVariant,
+      onTap: () => confirmNetworkUnbind(context, ref, device),
+    );
+  }
 }
