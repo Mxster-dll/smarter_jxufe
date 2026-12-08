@@ -52,6 +52,15 @@ void main() {
         'sjxufe-theme-test-',
       );
       addTearDown(() => sandbox.delete(recursive: true));
+      // Use a realistic redirected LocalAppData path that makes the mailbox
+      // request and response paths exceed the legacy Windows path limit.
+      final localAppData = p.join(
+        sandbox.path,
+        'redirected-profile'.padRight(
+          (130 - sandbox.path.length).clamp(18, 130),
+          'x',
+        ),
+      );
       final cliSnapshot = p.join(sandbox.path, 'sjxufe.dill');
       final build = await Process.run(dart, [
         'compile', 'kernel', '-o', cliSnapshot, 'bin/sjxufe.dart',
@@ -142,7 +151,7 @@ void main() {
       final finishNoticeCheck = Completer<DesktopChaoxingCheckReceipt>();
       final host = await DesktopThemeHost.start(
         kernel,
-        localAppData: sandbox.path,
+        localAppData: localAppData,
         applyCloseToTray: window.syncCloseToTray,
         requestWindowClose: (action) async => windowCloseActions.add(action),
         controlWindow: (action) async {
@@ -219,7 +228,7 @@ void main() {
             dataDir ?? kernel.dataDir,
             '--json',
           ],
-          environment: {'LOCALAPPDATA': sandbox.path},
+          environment: {'LOCALAPPDATA': localAppData},
           stdoutEncoding: utf8,
           stderrEncoding: utf8,
         );
@@ -622,7 +631,7 @@ void main() {
       await host.close();
       final hostWithoutWindow = await DesktopThemeHost.start(
         kernel,
-        localAppData: sandbox.path,
+        localAppData: localAppData,
       );
       expect(hostWithoutWindow, isNotNull);
       try {

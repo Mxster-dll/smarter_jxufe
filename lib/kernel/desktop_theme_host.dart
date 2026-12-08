@@ -133,12 +133,14 @@ class DesktopThemeHost {
   ) async {
     if (!Platform.isWindows) return null;
     final root = localAppData ?? Platform.environment['LOCALAPPDATA'];
-    if (root == null || !p.isAbsolute(root) || root.startsWith(r'\')) {
+    if (root == null) return null;
+    final localRoot = p.normalize(root);
+    if (!RegExp(r'^[a-zA-Z]:\\').hasMatch(localRoot)) {
       return null;
     }
     final target = await Directory(dataDir).resolveSymbolicLinks();
     final scope = sha256.convert(utf8.encode(p.normalize(target)));
-    return Directory(p.join(root, 'SmarterJxUFE', 'theme-host-v1', '$scope'));
+    return Directory(p.join(localRoot, 'SmarterJxUFE', 'theme-host-v1', '$scope'));
   }
 
   /// Start after the GUI has loaded its preference stores. Failure is optional
@@ -191,7 +193,9 @@ class DesktopThemeHost {
         controlWindow,
         requestWindowClose,
       );
-      running._watch = inbox
+      // Dart's Windows watcher does not add the extended-length prefix. The
+      // inbox and file operations can succeed even when its watch fails.
+      running._watch = Directory(r'\\?\' + inbox.path)
           .watch(events: FileSystemEvent.create | FileSystemEvent.move)
           .listen(running._enqueue, onError: (Object _) {});
       await _publish(current, epoch);
