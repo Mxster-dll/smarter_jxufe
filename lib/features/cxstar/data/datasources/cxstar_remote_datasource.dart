@@ -132,7 +132,25 @@ class CxstarRemoteDataSource {
       token: token,
       query: {'pinst': pinst},
     );
+    // A missing dictionary is not an empty shelf: treating it as empty
+    // would silently broaden the default category query to the whole library.
+    final groupKeys = cxstarCategoryGroupLabels.keys;
+    if (!groupKeys.any(json.containsKey) ||
+        groupKeys.map((key) => json[key]).any((group) =>
+            group != null && (group is! List || !group.every(_isCategoryNode)))) {
+      throw const CxstarApiException('畅想之星书架分类返回格式异常');
+    }
     return CxstarShelfCategories.fromJson(json);
+  }
+
+  static bool _isCategoryNode(Object? node) {
+    if (node is! Map<String, dynamic>) return false;
+    final id = node['id'];
+    if ((id is! String && id is! int) || !isCxstarResourceId('$id')) {
+      return false;
+    }
+    final children = node['children'];
+    return children == null || (children is List && children.every(_isCategoryNode));
   }
 
   /// 分类书单（`keyword` 非空即检索；`categoryId` 传空/`0` 为全库）。

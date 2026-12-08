@@ -20218,6 +20218,9 @@ void main() {
         '{"id":"book-1","title":"<em>测试词</em>","author":"作者甲","publishDate":"2025"},'
         '{"id":"book-2","title":"示例书名","publishDate":"2024"}]}';
     var expectedPage = '2';
+    var categoriesBody = '{"total":45,"collegeName":"示例书架","clc":['
+        '{"id":"A","name":"分类甲","children":[{"id":"A1","name":"子分类"}]}]}';
+    var unfilteredBooksRequests = 0;
     var hotSearchBody = '{"data":["测试词"]}';
     final adapter = _SspTestAdapter((request) {
       expect(request.method, 'GET');
@@ -20234,15 +20237,18 @@ void main() {
       expect(query['pinst'], 'test-institution');
       if (path == '/api/system/categories') {
         expect(request.headers['Authorization'], 'Bearer $token');
-        return '{"total":45,"collegeName":"示例书架","clc":['
-            '{"id":"A","name":"分类甲","children":[{"id":"A1","name":"子分类"}]}]}';
+        return categoriesBody;
       }
       if (path == '/api/system/hotSearch') return hotSearchBody;
       expect(path, anyOf('/api/categories/0/books', '/api/categories/A/books', '/api/categories/A1/books'));
       expect(request.headers['Authorization'], 'Bearer $token');
       expect(query['page'], expectedPage);
       expect(query['size'], '20');
-      expect(query['keyword'], path.contains('/0/') ? '测试词' : '');
+      if (path == '/api/categories/0/books' && query['keyword'] == '') {
+        unfilteredBooksRequests++;
+      } else {
+        expect(query['keyword'], path.contains('/0/') ? '测试词' : '');
+      }
       return booksBody;
     });
     Future<({int code, String out, String err})> cxstar(List<String> args) =>
@@ -20302,6 +20308,29 @@ void main() {
       expect(data['emptyReason'], reason);
       expect(data['emptyText'], message);
     }
+    categoriesBody = '{"clc":[],"subject":null}';
+    final emptyCategories = await cxstar(['categories']);
+    expect(emptyCategories.code, 0, reason: emptyCategories.out);
+    expect(jsonDecode(emptyCategories.out)['data']['groups'], isEmpty);
+    final allBooks = await cxstar(['books']);
+    expect(allBooks.code, 0, reason: allBooks.out);
+    expect(jsonDecode(allBooks.out)['data']['categoryId'], '0');
+    final readsBeforeInvalidCategories = unfilteredBooksRequests;
+    for (final malformed in [
+      '{}',
+      '{"clc":{}}',
+      '{"clc":[null]}',
+      '{"clc":[{}]}',
+      '{"clc":[{"id":"A","name":"分类甲","children":[null]}]}',
+    ]) {
+      categoriesBody = malformed;
+      for (final args in [['categories'], ['books']]) {
+        final rejected = await cxstar(args);
+        expect(rejected.code, CliErrorCode.network.exitCode, reason: rejected.out);
+        expect(jsonDecode(rejected.out)['error']['code'], 'network_failed');
+      }
+    }
+    expect(unfilteredBooksRequests, readsBeforeInvalidCategories);
     expectedPage = '2';
     for (final malformed in ['{}', '{"data":null}', '{"data":{}}', '{"data":["bad"]}']) {
       booksBody = malformed;
