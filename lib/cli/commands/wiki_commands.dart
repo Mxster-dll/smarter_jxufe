@@ -13,7 +13,7 @@ class WikiCommand extends CliCommand {
 
   @override
   String get usage =>
-      'sjxufe wiki [list] [--assets-dir PATH]\n'
+      'sjxufe wiki [list [PAGE_ID]] [--assets-dir PATH] [--human]\n'
       'sjxufe wiki search QUERY [--titles-only] [--limit N] [--human]\n'
       'sjxufe wiki read PAGE_ID\n'
       'sjxufe wiki image PAGE_ID INDEX';
@@ -31,7 +31,7 @@ class WikiCommand extends CliCommand {
     final value = args.length > 1 ? args[1].trim() : '';
     final imageIndex = args.length == 3 ? int.tryParse(args[2]) : null;
     final valid = switch (sub) {
-      'list' => args.length <= 1,
+      'list' => args.length <= 1 || (args.length == 2 && value.isNotEmpty),
       'search' || 'read' => args.length == 2 && value.isNotEmpty,
       'image' => value.isNotEmpty && imageIndex != null && imageIndex > 0,
       _ => false,
@@ -56,10 +56,20 @@ class WikiCommand extends CliCommand {
     }
     switch (sub) {
       case 'list':
+        final path = value.isEmpty ? [catalog.root] : catalog.pathTo(value);
+        if (path.isEmpty) throw CliUsageException('没有这个百科页面 ID。');
+        final page = path.last;
         return CliCommandResult({
           'source': _source(catalog.source),
-          'root': _tree(catalog.root),
-        }, meta: meta);
+          if (value.isEmpty) 'root': _tree(page),
+          if (value.isNotEmpty) ...{
+            'path': [for (final part in path) _page(part)],
+            'children': [
+              for (final child in page.children)
+                {..._page(child), 'hasChildren': child.hasChildren},
+            ],
+          },
+        }, meta: meta, human: _humanDirectory(path));
       case 'read':
       case 'image':
         final page = catalog.byId(value);
@@ -124,6 +134,18 @@ class WikiCommand extends CliCommand {
           catalog, value, titles, bodyHits, bodies?.status, unavailable.length,
         ));
     }
+  }
+
+  static String _humanDirectory(List<CampusWikiPage> path) {
+    final page = path.last;
+    return [
+      path.map((part) => part.title).join(' › '),
+      if (page.children.isEmpty) '没有子页。',
+      for (final child in page.children)
+        '${child.title} [${child.id}]'
+        '${child.hasChildren ? ' · 可展开' : ''}'
+        '${child.hasContent ? ' · 有正文' : ''}',
+    ].join('\n');
   }
 
   static String _humanSearch(
