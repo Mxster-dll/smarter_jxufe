@@ -22422,8 +22422,8 @@ void main() {
       expect(request.uri.path, '/Web/Center/Top');
       return html;
     });
-    Future<({int code, String out, String err})> invokeRanking() =>
-        run(['library-edu', 'ranking', '--account', account],
+    Future<({int code, String out, String err})> invokeRanking({bool human = false}) =>
+        run(['library-edu', 'ranking', '--account', account, if (human) '--human'],
         kernelOpener: ({dataDir, account}) async {
           final opened = await opener()(dataDir: dataDir, account: account);
           opened.tsgxsDio.httpClientAdapter = adapter;
@@ -22438,11 +22438,30 @@ void main() {
     final ranking = await readRanking();
     expect(ranking['topRank'], 2);
     expect(ranking['totalRows'], 2);
+    expect(ranking['status'], 'ok');
+    expect(ranking['summary'], '共 2 条上榜记录 · 榜首名次 2');
+    expect(ranking['hiddenRowCount'], 0);
+
+    html = '<table><tr><th>名次</th><th>姓名</th><th>分数</th><th>闯关用时</th></tr>'
+        '${List.generate(62, (i) => '<tr><td>${i + 1}</td><td>同学甲</td>'
+            '<td>95分</td><td>4分钟</td></tr>').join()}</table>';
+    final limited = await readRanking();
+    expect(limited['totalRows'], 62);
+    expect(limited['rows'], hasLength(60));
+    expect(limited['hiddenRowCount'], 2);
+    final readable = await invokeRanking(human: true);
+    expect(readable.code, 0, reason: readable.out);
+    expect(readable.out, contains('共 62 条上榜记录 · 榜首名次 1'));
+    expect(readable.out, contains('同学甲'));
 
     html = '<p>暂无排行数据</p>';
     final empty = await readRanking();
     expect(empty, containsPair('topRank', null));
     expect(empty['rows'], isEmpty);
+    expect(empty['status'], 'empty');
+    expect(empty['summary'], '暂无排行数据');
+    expect(empty['hiddenRowCount'], 0);
+    expect((await invokeRanking(human: true)).out.trim(), '暂无排行数据');
 
     html = '<p>服务维护中</p>';
     final failed = await invokeRanking();

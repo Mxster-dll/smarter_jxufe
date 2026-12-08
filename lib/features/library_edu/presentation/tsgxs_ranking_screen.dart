@@ -47,7 +47,7 @@ class TsgxsRankingScreen extends ConsumerWidget {
               child: Column(
                 children: [
                   _row(context, '名次', '姓名', '分数', '用时', header: true),
-                  for (final r in ranking.rows.take(60)) ...[
+                  for (final r in ranking.displayRows) ...[
                     Divider(
                       height: 1,
                       color: AppColors.hairline(context, 0.5),
@@ -75,8 +75,6 @@ class TsgxsRankingScreen extends ConsumerWidget {
 
   Widget _header(BuildContext context, TsgxsRanking ranking) {
     final scheme = Theme.of(context).colorScheme;
-    // 页面首表为「我的名次」,此处以榜单首位名次作为榜首展示。
-    final top = ranking.topRank;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -90,9 +88,7 @@ class TsgxsRankingScreen extends ConsumerWidget {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              top == null
-                  ? '暂无排行数据'
-                  : '共 ${ranking.rows.length} 条上榜记录 · 榜首名次 $top',
+              ranking.displaySummary,
               style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
             ),
           ),

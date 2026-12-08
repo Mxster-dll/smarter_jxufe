@@ -137,10 +137,13 @@ class LibraryEduCommand extends CliCommand {
           throw CliException(CliErrorCode.network, '未能读取入馆教育排行榜。');
         }
         return CliCommandResult({
+          'status': ranking.rows.isEmpty ? 'empty' : 'ok',
+          'summary': ranking.displaySummary,
           'totalRows': ranking.rows.length,
+          'hiddenRowCount': ranking.hiddenRowCount,
           'topRank': ranking.topRank,
           'rows': [
-            for (final row in ranking.rows.take(60))
+            for (final row in ranking.displayRows)
               {
                 'rank': row.rank,
                 'name': row.name,
@@ -149,7 +152,14 @@ class LibraryEduCommand extends CliCommand {
               },
           ],
           'note': ranking.note,
-        }, meta: const {'source': 'network', 'view': 'ranking'});
+        }, meta: const {'source': 'network', 'view': 'ranking'}, human: [
+          ranking.displaySummary,
+          if (ranking.rows.isNotEmpty) '名次 · 姓名 · 分数 · 用时',
+          for (final row in ranking.displayRows)
+            '${row.rank} · ${row.name} · ${row.score} · ${row.elapsed}',
+          if (ranking.hiddenRowCount > 0) '另有 ${ranking.hiddenRowCount} 条未展示',
+          if (ranking.note.isNotEmpty) ranking.note,
+        ].join('\n'));
       case 'profile':
         final profile = await repo.fetchProfile(account);
         final showSensitive = ctx.options.boolOf('show-sensitive');

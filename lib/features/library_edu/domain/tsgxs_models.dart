@@ -182,9 +182,21 @@ class TsgxsRanking {
 
   const TsgxsRanking({required this.rows, this.note = ''});
 
-  /// 我的名次(榜单中排名最小者视为本人所在行不可判,故由页面独立表提供;
-  /// 这里返回榜单首行名次用于「榜首」展示)。
+  /// 榜单首行名次，不是当前账号的个人名次。
   int? get topRank => rows.isEmpty ? null : rows.first.rank;
+
+  static const _displayLimit = 60;
+
+  Iterable<TsgxsRankRow> get displayRows => rows.take(_displayLimit);
+
+  int get hiddenRowCount => rows.length > _displayLimit
+      ? rows.length - _displayLimit
+      : 0;
+
+  String get displaySummary => switch (topRank) {
+    null => '暂无排行数据',
+    final top => '共 ${rows.length} 条上榜记录 · 榜首名次 $top',
+  };
 }
 
 /// 个人资料。

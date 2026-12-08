@@ -137,7 +137,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 | `cxstar set-progress BOOK_ID PAGE --force [--account ID]` | 开启一次个人阅读会话并保存续读位置；不抓取正文、不发定时心跳 | 是 | 仅统一认证绑定的个人会话 |
 | `cxstar session [status` / `set-token` / `clear-token]` | 查看本机是否配置手工回退令牌，或设置 / 清除；令牌仅从 stdin 接收（终端不回显），结果只返回是否配置；对本安装生效，不接受 `--account`；仅状态查询允许 `--cached` | 否 | 否 |
 | `cxstar session renew [--account ID]` | 通过统一认证重建指定账号的个人会话；失败不删除原会话，不切换磁盘当前账号；若需要 MFA，先单独完成 `sjxufe login` | 是 | 需本地保存账号 |
-| `library-edu [summary\|grades\|chapters\|ranking\|profile]` / `library-edu bank` | 新生入馆教育成绩、章节/线索进度、排行榜和个人资料；排行榜返回 GUI 同源的榜首名次 `topRank`（无上榜记录时为 null）；章节节点的 `imageSource` 是与 GUI 共用的节点图标完整地址；`bank` 返回 GUI 后门模式同源的本地题库题数，不联网、不暴露答案内容；默认遮蔽个人资料中的账号，仅 `--show-sensitive` 显示 | 除 bank 外是 | 在线视图需本地保存账号；bank 不需账号 |
+| `library-edu [summary\|grades\|chapters\|ranking\|profile]` / `library-edu bank` | 新生入馆教育成绩、章节/线索进度、排行榜和个人资料；排行榜和 GUI 共用摘要与前 60 条，`topRank` 是榜首而非本人名次；`status` 区分 `ok` / `empty`，读取失败仍报错，`hiddenRowCount` 标明未展示条数，`--human` 可直接读榜；章节节点的 `imageSource` 是与 GUI 共用的节点图标完整地址；`bank` 返回 GUI 后门模式同源的本地题库题数，不联网、不暴露答案内容；默认遮蔽个人资料中的账号，仅 `--show-sensitive` 显示 | 除 bank 外是 | 在线视图需本地保存账号；bank 不需账号 |
 | `library-edu chapter CHAPTER_ID [--account ID]` | 只读取首页列出的指定章节地图，不逐章请求、不标记线索为已读、不打开考试。返回该账号本机的线索阅读标记；未解锁时返回占位和 `previousChapterId`（首章为 null） | 是；不接受 --cached | 需本地保存账号 |
 | `library-edu relogin --force [--account ID]` | 复用 GUI 的入馆教育会话重建操作；只更新指定账号，不切换当前账号、不打印票据 | 是；不接受 --cached | 需本地保存账号；不启动交互式 MFA |
 | `library-edu content NODE_ID --force` | 阅读线索正文并记录学习进度（包括 GUI 共用的本地已浏览标记）；`imageSources` 按阅读顺序给出与 GUI 共用的正文图片完整地址，`imageUrls` 保留相对路径；命令本身不下载图片 | 是 | 需确认；不是只读请求 |
