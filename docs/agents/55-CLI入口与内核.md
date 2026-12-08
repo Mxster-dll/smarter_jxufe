@@ -187,7 +187,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 | `chaoxing work WORK_KEY [--account ID]` | 与 GUI 共用仓库读取单份作业题干、选项、可见的本人作答、附件名称与章节门控；不返回签名或附件地址，不暂存或提交 | 是；`--cached` 返回 `cache_miss` | 需本地保存账号；`WORK_KEY` 来自快照 `works[].key`，作业及所属教学班必须唯一 |
 | `chaoxing work WORK_KEY attachment NAME_OR_KEY --output FILE [--account ID]` | 与 GUI 共用作业附件下载；作业题页列表为每个可下载附件给出不含签名 URL 的 `entryKey`，用于显式选择同名附件；结果只含附件名称、输出路径、MIME 类型与字节数 | 是；`--cached` 返回 `cache_miss` | 名称仍可直接选择，重名时从 `attachments` 复制 `entryKey`；需要已存在的输出目录，不覆盖已有路径，不接收任意 URL |
 | `chaoxing work WORK_KEY draft\|submit --values FILE --force [--account ID]` | 与 GUI 共用作业请求构造器与仓库。按最新题页读取提交字段；答案文件为 UTF-8 JSON 对象，键为全部题号，值为纯文本，留空显式写空字符串 | 是；`--cached` 返回 `cache_miss` | 两种写入均需 `--force`；正式提交不可撤回；无明确回执返回 `outcome_unknown`，先核对线上状态，不自动重试 |
-| `tice [--year YYYY | overall] [--account ID]` | 本人学年实测及分项；`yearReport` 叠加已保存估分，`overall` 汇总 GUI 同口径四学年毕业总评、缺项折算和已保存估分 | 实测是；未来测试学年仅本地 | 需本地保存账号及本人学籍 |
+| `tice [--year YYYY | overall] [--account ID]` | 本人学年实测及分项；`yearReport` 叠加已保存估分。`items[].standardBandIndex` 是本人性别、学年段下的 GUI 高亮档（从零起算，不含表头；与 `tice standard` 对应 `bands` 顺序相同，无匹配为 `null`）；`overall` 汇总 GUI 同口径四学年毕业总评、缺项折算和已保存估分 | 实测是；未来测试学年仅本地 | 需本地保存账号及本人学籍 |
 | `tice estimate list/put/remove/remove-year` | 读取、写入或删除与 GUI 共用的估分，支持未来测试学年，耐力跑可按分:秒输入 | 否 | 需本地保存账号及本人学籍 |
 | `tice standard --sex male|female [--kind KIND]` | 从 GUI 计分所用的标准表读七项或指定单项：权重、BMI 区间和非 BMI 项两个年级段的得分阈值 | 否 | 否 |
 | `tice original [--section intro|weights|scoring|appendix]` | 教育部原文与表格，复用 GUI 的随包原文及分节规则；不传分节则返回全文 | 否 | 否 |

@@ -17134,6 +17134,9 @@ void main() {
       expect(items.first, containsPair('actualScore', 50));
       expect(items.first, containsPair('score', 90));
       expect(items.first, containsPair('estimated', true));
+      // BMI highlights by raw value, not by the (possibly overridden) score.
+      expect(items.first, containsPair('standardBandIndex', 2));
+      expect(items[1], containsPair('standardBandIndex', null));
       expect(items[1]['score'], isNull);
       expect(adapter.requests, 2);
     },
@@ -17175,6 +17178,7 @@ void main() {
     expect(report['effective'], closeTo(expected, 1e-8));
     expect(report['items'].last, containsPair('raw', 220));
     expect(report['items'].last, containsPair('actualRaw', null));
+    expect(report['items'].last, containsPair('standardBandIndex', 4));
     expect(adapter.requests, 0);
 
     final unscheduled = await run(['tice', 'estimate', 'list', '--year', '2028', '--cached']);

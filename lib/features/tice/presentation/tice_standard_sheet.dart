@@ -243,20 +243,14 @@ class _TiceStandardScreenState extends State<TiceStandardScreen> {
   }
 
   List<TableRow> _dataRows(BuildContext context, {required bool isBmi}) {
-    final hasOwnSex = _sex == widget.sex;
+    final current = _sex != widget.sex
+        ? null
+        : ticeStandardBandIndex(
+            _kind, _sex, widget.level,
+            raw: widget.raws[_kind], score: widget.scores[_kind],
+          );
     if (isBmi) {
       final bands = ticeBmiBands(_sex);
-      final bmi = hasOwnSex ? widget.raws[_kind] : null;
-      var current = -1;
-      if (bmi != null) {
-        for (var i = 0; i < bands.length; i++) {
-          final last = i == bands.length - 1;
-          if (bmi >= bands[i].from && (last || bmi < bands[i].to)) {
-            current = i;
-            break;
-          }
-        }
-      }
       return [
         for (var i = 0; i < bands.length; i++)
           _dataRow(
@@ -271,16 +265,6 @@ class _TiceStandardScreenState extends State<TiceStandardScreen> {
     final standard = _standard;
     if (standard == null) return const [];
     final other = ticeItemStandardOf(_kind, _sex, _otherLevel);
-    final score = hasOwnSex ? widget.scores[_kind] : null;
-    var current = -1;
-    if (score != null) {
-      for (var i = 0; i < standard.bands.length; i++) {
-        if (standard.bands[i].score <= score + 1e-9) {
-          current = i;
-          break;
-        }
-      }
-    }
     return [
       for (var i = 0; i < standard.bands.length; i++)
         _dataRow(

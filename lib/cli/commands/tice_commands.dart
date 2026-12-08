@@ -420,6 +420,9 @@ Map<String, Object?> _yearReportJson(
           'estimated': item.estimated,
           'actualRaw': item.actualRaw,
           'actualScore': item.actualScore,
+          'standardBandIndex': ticeStandardBandIndex(
+            item.kind, sex, level, raw: item.raw, score: item.score,
+          ),
         },
     ],
   };

@@ -462,6 +462,35 @@ TiceItemStandard? ticeItemStandardOf(
 
 final Map<String, TiceItemStandard> _standardCache = {};
 
+/// 本人评分标准表的高亮行（不含表头，从零起算）。BMI 按原始值定位，
+/// 其余项目按得分降序找第一条不高于当前得分的行；没有匹配时返回 null。
+int? ticeStandardBandIndex(
+  TiceItemKind kind,
+  TiceSex sex,
+  TiceYearLevel level, {
+  required double? raw,
+  required double? score,
+}) {
+  if (kind == TiceItemKind.bmi) {
+    if (raw == null) return null;
+    final bands = ticeBmiBands(sex);
+    for (var i = 0; i < bands.length; i++) {
+      final band = bands[i];
+      if (raw >= band.from && (i == bands.length - 1 || raw < band.to)) {
+        return i;
+      }
+    }
+    return null;
+  }
+  if (score == null) return null;
+  final bands = ticeItemStandardOf(kind, sex, level)?.bands;
+  if (bands == null) return null;
+  for (var i = 0; i < bands.length; i++) {
+    if (bands[i].score <= score + _eps) return i;
+  }
+  return null;
+}
+
 const double _eps = 1e-9;
 
 /// 通用 20 档得分（引体向上男生只有 15 档，见 [_kScoresPullUpMale]）。
