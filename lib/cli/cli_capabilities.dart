@@ -306,7 +306,7 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
     'campus hint 在线只读校区提示和冲突状态，campus sync 只补空。'
     'settings calendar-display 离线读取指定账号的入学年、培养层次及实际分节过滤；与 GUI 共用学籍归属核验和过滤规则。'
     'settings schedule-display 与 GUI 共用本学期周末课程统计，仅使用所选账号的课表缓存，区分无缓存和零门课。'
-    'settings home-widgets 列出设置页同源的三种小组件和八档尺寸；dashboard、electricity、grades 可只读本账号缓存，并按尺寸预览可见格或实际文案字段。Android 固定操作和已放置计数不从 CLI 推断。'
+    'settings home-widgets 列出设置页同源的三种小组件和八档尺寸；dashboard、electricity、grades 可只读本账号缓存。dashboard 支持按所选尺寸返回可见格与隐藏项数量，electricity 和 grades 按尺寸预览实际文案字段。Android 固定操作和已放置计数不从 CLI 推断。'
     'settings default-building 查询 GUI 同源的校区和楼房目录，按相同预选和校验规则保存，或仅清除本地偏好。'
     'settings show 的 bottomNavOptionsBySlot 区分 GUI 中央导航条与左右圆钮的候选项，保留原有配置兼容性。'
     '主题存档缺失或无效时，GUI 和 CLI 按字段独立回落到跟随系统或校红，不改写存档；settings show 同时列出 GUI 同源的主题模式与强调色选项。'
