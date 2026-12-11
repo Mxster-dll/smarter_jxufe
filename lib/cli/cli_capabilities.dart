@@ -332,9 +332,11 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
     'settings',
     'partial',
     ['library-sync'],
+    'local-status 离线返回与 GUI 同源的账号门槛、成功上传时间、本机比对与最后一次上传的回执文案；指定其他账号时分别标明所选账号和 GUI 当前账号的比对，不回显学号，也不核对当前云端。'
     '恢复预览和回执返回与 GUI 共用的快照摘要，不输出订阅词原文。'
     '恢复预览与 GUI 共用快照判定，区分确无可恢复快照和云端读取失败。'
     'enable --cached 和 clear --cached 可离线读取 GUI 同源的开启告知与清理确认；离线不知道云端订阅词条数，返回 null，清理不关闭自动同步。'
+    '正式清理须用 --account ID --force 显式指定已确认的账号；GUI 在确认期间切换账号则中止。'
     '手动与自动上传沿用内核的容量与读回校验分类，通过 error.details.reason 区分未写入和写后未确认。'
     'CLI 可离线查看本机开关、上传时间、最近一次上传回执与自动配额，并与 GUI 共用账号级比对：报告本机是否有别于上次读回验证的完整上传，不保证与当前云端一致。按同一告知清单明确开启或直接关闭自动同步；可查看云端快照、手动上传、预览并确认恢复或清理。恢复预览与 GUI 共用快照摘要、覆盖范围和留档说明；正式恢复共用版本核对和留档流程，确认须回传预览的 snapshotId，版本变化或留档失败均中止；auto-upload 可离线预览或显式执行一次，两端共用开启、冷却及每日配额判断。云端写入开始后超时返回 outcome_unknown，不再发送后续写请求；变更后防抖与回前台自动上传仍由 GUI 执行',
   ),
@@ -348,5 +350,3 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
     '可通过同数据目录下运行中的 Windows GUI 查询窗口状态，最小化、最大化、还原、隐藏到托盘或重新显示；settings window close 遵循当前 GUI 的关闭偏好，quit --force 与托盘退出相同。settings window history 查询当前会话的应用路由历史，支持后退、前进及跳转到可恢复节点，不输出 WebView 地址。动作回执只确认宿主接收，不确认动作完成；托盘菜单呈现与页面过渡仍属于 GUI 交互；窗口与托盘偏好见 settings，业务通知不属于此项',
   ),
 ]);
-    'local-status 离线返回与 GUI 同源的账号门槛、成功上传时间、本机比对与最后一次上传的回执文案；指定其他账号时分别标明所选账号和 GUI 当前账号的比对，不回显学号，也不核对当前云端。'
-    '正式清理须用 --account ID --force 显式指定已确认的账号；GUI 在确认期间切换账号则中止。'

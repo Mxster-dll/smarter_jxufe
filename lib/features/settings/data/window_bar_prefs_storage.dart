@@ -17,6 +17,19 @@ bool windowButtonsOnLeft({
   required bool swapSides,
 }) => style == WindowButtonsStyle.mac ? !swapSides : swapSides;
 
+/// GUI 和 CLI 共用的三键风格标题。
+String windowButtonsStyleLabel(WindowButtonsStyle style) => switch (style) {
+  WindowButtonsStyle.windows => 'Windows 风格',
+  WindowButtonsStyle.mac => 'macOS 风格',
+};
+
+/// GUI 和 CLI 共用的三键风格说明。
+String windowButtonsStyleDescription(WindowButtonsStyle style) =>
+    switch (style) {
+      WindowButtonsStyle.windows => '右上角三个矩形按钮，悬停高亮、关闭键变红',
+      WindowButtonsStyle.mac => '三个圆形指示灯（红 / 黄 / 绿），默认排在左边',
+    };
+
 ({WindowButtonsStyle style, bool swapSides, bool closeToTray}) readWindowBarPrefs(
   String? Function(String key) get, {
   WindowButtonsStyle fallbackStyle = WindowButtonsStyle.windows,

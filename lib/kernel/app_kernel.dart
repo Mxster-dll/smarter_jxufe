@@ -32,6 +32,7 @@ import 'package:smarter_jxufe/features/aa/data/aa_store.dart';
 import 'package:smarter_jxufe/features/aa/data/aa_application.dart';
 import 'package:smarter_jxufe/features/aa/data/aa_directory_application.dart';
 import 'package:smarter_jxufe/features/aa/domain/aa_import.dart';
+import 'package:smarter_jxufe/features/aa/domain/aa_settlement.dart';
 import 'package:smarter_jxufe/features/ai/data/ai_settings_storage.dart';
 import 'package:smarter_jxufe/features/ai/data/ai_chat_store.dart';
 import 'package:smarter_jxufe/features/ai/data/ai_client.dart';
@@ -1027,6 +1028,12 @@ class AppKernel {
 
   Future<AaApplication> aaApplication(String account) async =>
       AaApplication(await aaStore(account));
+
+  /// Read the account-scoped ledger through the application kernel.
+  /// Frontends may project this value, but must not reach into its storage
+  /// adapter.
+  Future<AaData> aaLedger(String account) async =>
+      (await aaApplication(account)).readLedger();
 
   /// GUI and CLI share the same account-scoped AA directory workflows.
   /// The GUI may supply its account-keyed roster cache; CLI reads on demand.
