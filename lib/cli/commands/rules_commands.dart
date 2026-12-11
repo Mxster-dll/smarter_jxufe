@@ -192,13 +192,29 @@ class RulesCommand extends CliCommand {
       meta: {'source': 'assets'},
       human: () {
         final lines = <String>['校规库：${docs.length} 篇'];
-        for (final g in catalog.groups) {
-          final inGroup = docs.where((d) => d.group == g).toList();
-          if (inGroup.isEmpty) continue;
+        if (families.isEmpty) {
+          lines.add('未找到匹配的规则文件');
+          return lines.join('\n');
+        }
+        final groupedFamilies = <String, List<RuleFamily>>{};
+        for (final family in families) {
+          groupedFamilies.putIfAbsent(family.group, () => []).add(family);
+        }
+        for (final entry in groupedFamilies.entries) {
           lines.add('');
-          lines.add('【$g】');
-          for (final d in inGroup) {
-            lines.add('  ${d.id}  ${d.title}');
+          lines.add('【${entry.key}】');
+          for (final family in entry.value) {
+            final defaultDoc = family.defaultDoc;
+            final yearLabel = defaultDoc.year.isEmpty
+                ? '未标年份'
+                : '${defaultDoc.year}年';
+            lines.add(
+              '  ${family.name}（默认：${defaultDoc.id} · '
+              '${defaultDoc.title} · $yearLabel）',
+            );
+            for (final member in family.members) {
+              lines.add('    ${member.doc.id} · ${member.label} · ${member.doc.title}');
+            }
           }
         }
         return lines.join('\n');

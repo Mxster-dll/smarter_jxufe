@@ -337,6 +337,7 @@ Future<int> runCli(
   final stopwatch = Stopwatch()..start();
   AppKernel? kernel;
   try {
+    command.validateOptions(options);
     if (options.boolOf('cached')) {
       switch (command.cachedModeFor(options)) {
         case CliCachedMode.writes:

@@ -13,16 +13,18 @@ class ReadCreditIdentityMismatchException extends AppException {
 
 bool readCreditIdentityMatches(ReadCreditDetail detail, String account) {
   final expected = account.trim();
-  if (expected.isEmpty) return false;
-  final identity = detail.identity;
+  if (expected.isEmpty || detail.rows.isEmpty) return false;
   // Prefer the platform reader/account number when both it and the academic
-  // student number are displayed. If a selected identifier is duplicated,
-  // every returned value must match; first-row-only checking can leak a
-  // conflicting second identity column.
+  // student number are displayed. All duplicate columns and rows must match.
   for (final label in const ['一卡通号', '读者学号', '学号']) {
-    final candidates = identity.where((field) => field.label.trim() == label).toList();
+    final candidates = <int>[
+      for (var index = 0; index < detail.headers.length; index++)
+        if (detail.headers[index].trim() == label) index,
+    ];
     if (candidates.isNotEmpty) {
-      return candidates.every((field) => field.value.trim() == expected);
+      return detail.rows.every((row) => candidates.every(
+        (index) => index < row.length && row[index].trim() == expected,
+      ));
     }
   }
   return false;

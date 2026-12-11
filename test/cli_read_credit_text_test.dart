@@ -4,6 +4,71 @@ import 'package:smarter_jxufe/features/read_credit/domain/read_credit_models.dar
 import 'package:smarter_jxufe/features/read_credit/domain/read_credit_progress.dart';
 
 void main() {
+  test('read-credit identity requires every selected column and row to match', () {
+    const account = '2202500001';
+    const consistent = ReadCreditDetail(
+      kind: ReadCreditKind.ordinary,
+      headers: ['读者学号', '姓名', '书名'],
+      rows: [
+        [account, '同学甲', '合成记录甲'],
+        [account, '同学乙', '合成记录乙'],
+      ],
+    );
+    expect(readCreditIdentityMatches(consistent, account), isTrue);
+
+    const laterRowMismatch = ReadCreditDetail(
+      kind: ReadCreditKind.ordinary,
+      headers: ['读者学号', '姓名', '书名'],
+      rows: [
+        [account, '同学甲', '合成记录甲'],
+        ['2202500002', '同学乙', '合成记录乙'],
+      ],
+    );
+    expect(readCreditIdentityMatches(laterRowMismatch, account), isFalse);
+
+    const missingSelectedCell = ReadCreditDetail(
+      kind: ReadCreditKind.ordinary,
+      headers: ['读者学号', '姓名'],
+      rows: [
+        [account, '同学甲'],
+        ['同学乙'],
+      ],
+    );
+    expect(readCreditIdentityMatches(missingSelectedCell, account), isFalse);
+
+    const emptySelectedCell = ReadCreditDetail(
+      kind: ReadCreditKind.ordinary,
+      headers: ['读者学号', '姓名'],
+      rows: [
+        [account, '同学甲'],
+        ['', '同学乙'],
+      ],
+    );
+    expect(readCreditIdentityMatches(emptySelectedCell, account), isFalse);
+  });
+
+  test('read-credit identity prefers reader ID and checks duplicate columns', () {
+    const account = '2202500001';
+    const readerIdPreferred = ReadCreditDetail(
+      kind: ReadCreditKind.ordinary,
+      headers: ['一卡通号', '读者学号', '学号'],
+      rows: [
+        [account, '2202500002', '2202500003'],
+        [account, '2202500004', '2202500005'],
+      ],
+    );
+    expect(readCreditIdentityMatches(readerIdPreferred, account), isTrue);
+
+    const conflictingDuplicate = ReadCreditDetail(
+      kind: ReadCreditKind.ordinary,
+      headers: ['一卡通号', '一卡通号', '读者学号'],
+      rows: [
+        [account, '2202500002', account],
+      ],
+    );
+    expect(readCreditIdentityMatches(conflictingDuplicate, account), isFalse);
+  });
+
   test('read-credit human progress shares both source outcomes and details', () {
     const bundle = ReadCreditProgressBundle(
       parts: [

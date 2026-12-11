@@ -164,6 +164,9 @@ abstract class CliCommand {
   /// Simple commands can keep overriding [cachedMode].
   CliCachedMode cachedModeFor(CliOptions options) => cachedMode;
 
+  /// Validate user arguments before opening the app kernel or accessing data.
+  void validateOptions(CliOptions options) {}
+
   /// If present, this read-only command may be exposed to the built-in assistant.
   CliAiToolDescriptor? get aiToolDescriptor => null;
 

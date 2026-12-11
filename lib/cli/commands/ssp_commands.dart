@@ -790,6 +790,12 @@ class JhReadCommand extends _SspCommand {
       _isScreen(options) ? CliCachedMode.readOnly : super.cachedModeFor(options);
 
   @override
+  void validateOptions(CliOptions options) {
+    if (_isScreen(options)) return;
+    super.validateOptions(options);
+  }
+
+  @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
     final options = ctx.options;
     if (options.has('show-sensitive') || options.has('force')) {

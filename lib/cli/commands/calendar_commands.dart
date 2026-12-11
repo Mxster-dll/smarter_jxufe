@@ -10,6 +10,7 @@ library;
 
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
+import 'package:smarter_jxufe/cli/cli_options.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_mark.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/school_calendar.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/school_term.dart';
@@ -80,7 +81,39 @@ class CalendarCommand extends CliCommand {
   bool get needsLogin => false;
 
   @override
+  void validateOptions(CliOptions options) {
+    final args = options.rest;
+    final isDay = args.firstOrNull == 'day';
+    const allowed = {
+      'year', 'term', 'cached', 'no-refresh', 'no-fetch', 'data-dir',
+      'assets-dir', 'timeout', 'json', 'human', 'verbose',
+    };
+    if ((isDay ? args.length != 2 : args.isNotEmpty) ||
+        options.flags.keys.any((key) => !allowed.contains(key))) {
+      throw CliUsageException(usage);
+    }
+    if (isDay) {
+      final raw = args[1];
+      final date = RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(raw)
+          ? DateTime.tryParse(raw)
+          : null;
+      if (date == null || date.year < 1 || _date(date) != raw) {
+        throw CliUsageException('日期必须为有效的 YYYY-MM-DD。');
+      }
+    }
+    final year = options.intOpt('year');
+    final term = options.intOpt('term');
+    if (options.has('year') && (year == null || year < 2000 || year > 2100)) {
+      throw CliUsageException('--year 必须是 2000~2100 的学年起始年份。');
+    }
+    if (options.has('term') && !const {0, 1, 2}.contains(term)) {
+      throw CliUsageException('--term 必须是 0（第一学期）、1（第二学期）或 2（第二阶段）。');
+    }
+  }
+
+  @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
+    validateOptions(ctx.options);
     final noFetch = ctx.offline || ctx.options.boolOf('no-fetch');
     if (ctx.options.rest.firstOrNull == 'day') return _day(ctx, noFetch: noFetch);
     // Match the GUI: live arrangements supply events, not the teaching anchor.
