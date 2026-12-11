@@ -12803,6 +12803,7 @@ void main() {
       var empty = false;
       var readerAccount = account;
       var duplicateReaderAccount = '';
+      var secondRowAccount = account;
       final adapter = _SspTestAdapter((request) {
         expect(request.uri.path, '/Web/Read/Index/pt');
         expect(request.headers['Cookie'], cookie);
@@ -12817,7 +12818,7 @@ void main() {
             '<th>书名</th><th>总阅读时长(秒)</th><th>所属厂商</th></tr></thead><tbody>'
             '<tr><td>$readerAccount</td><td>同学甲</td><td></td><td>示例书甲</td><td>7201</td><td></td>'
             '<td>未标注字段</td></tr>'
-            '<tr><td>$readerAccount</td><td>同学甲</td><td>学院甲</td><td></td><td>0</td><td>纸质借阅</td></tr>'
+            '<tr><td>$secondRowAccount</td><td>同学乙</td><td>学院甲</td><td></td><td>0</td><td>纸质借阅</td></tr>'
             '</tbody></table>';
       });
       Future<({int code, String out, String err})> detail(List<String> flags) =>
@@ -12860,6 +12861,19 @@ void main() {
       expect(mismatched.out, isNot(contains('同学甲')));
       expect(mismatched.out, isNot(contains(readerAccount)));
       readerAccount = account;
+      secondRowAccount = '2202500002';
+      final laterRowMismatch = await detail(['--show-sensitive', '--force', '--json']);
+      expect(laterRowMismatch.code, CliErrorCode.unavailable.exitCode);
+      expect(jsonDecode(laterRowMismatch.out)['error']['code'], 'unavailable');
+      final humanMismatch = await detail([
+        '--show-sensitive', '--force', '--human',
+      ]);
+      expect(humanMismatch.code, CliErrorCode.unavailable.exitCode);
+      for (final sensitiveValue in ['同学甲', '同学乙', '示例书甲', secondRowAccount]) {
+        expect(laterRowMismatch.out + laterRowMismatch.err, isNot(contains(sensitiveValue)));
+        expect(humanMismatch.out + humanMismatch.err, isNot(contains(sensitiveValue)));
+      }
+      secondRowAccount = account;
       duplicateReaderAccount = '2202500002';
       final duplicateMismatch = await detail(['--show-sensitive', '--force']);
       expect(jsonDecode(duplicateMismatch.out)['error']['code'], 'unavailable');
@@ -12882,7 +12896,7 @@ void main() {
       });
       final emptyHuman = await detail(['--human']);
       expect(emptyHuman.out, contains('平台暂无明细记录'));
-      expect(adapter.requests, 7);
+      expect(adapter.requests, 9);
     },
   );
 
