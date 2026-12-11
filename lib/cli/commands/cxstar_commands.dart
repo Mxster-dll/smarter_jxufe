@@ -331,6 +331,9 @@ class CxstarCommand extends CliCommand {
     var currentPage = 1;
     int? failedPage;
     var lastProgressSaved = false;
+    var progressStatus = 'not_attempted';
+    int? unconfirmedProgressPage;
+    String? progressWarning;
     Timer? heartbeat;
     var heartbeatRunning = false;
     var statsRunning = false;
@@ -460,7 +463,12 @@ class CxstarCommand extends CliCommand {
         ctx.diagnostics.writeln('第 $page 页无法渲染；输入 retry 重试，或继续导航。');
         return;
       }
-      if (page != currentPage) {
+      final changedPage = page != currentPage;
+      failedPage = null;
+      currentPage = page;
+      outputPaths[page] = output.absolute.path;
+      if (!asPng) passwords[page.toString()] = cxstarPdfPassword(bookId, page);
+      if (changedPage) {
         final uncertain = CliException(
           CliErrorCode.outcomeUnknown,
           '未收到明确的续读位置保存回执。',
@@ -478,17 +486,27 @@ class CxstarCommand extends CliCommand {
               dispatched = true;
             },
           );
+          ctx.ensureActive();
+          ctx.endRemoteWrite();
+          lastProgressSaved = true;
+          progressStatus = 'saved';
+          // A later explicit navigation with a confirmed receipt supersedes
+          // the earlier uncertain position. Same-page visits never resend it.
+          unconfirmedProgressPage = null;
+          progressWarning = null;
         } on CxstarApiException {
-          if (dispatched) throw uncertain;
-          rethrow;
+          // Do not clear the in-flight guard after the command timed out.
+          ctx.ensureActive();
+          ctx.endRemoteWrite();
+          lastProgressSaved = false;
+          progressStatus = dispatched ? 'unknown' : 'not_saved';
+          if (dispatched) unconfirmedProgressPage = page;
+          progressWarning = '第 $page 页续读位置未确认；已导出的书页可继续阅读。'
+              '请先用 cxstar progress $bookId 核对；不会自动重发，retry 只重试取页。'
+              '后续明确导航到不同页会保存新位置，成功回执将取代此前未确认状态。';
+          ctx.diagnostics.writeln(progressWarning);
         }
-        ctx.endRemoteWrite();
-        lastProgressSaved = true;
       }
-      failedPage = null;
-      currentPage = page;
-      outputPaths[page] = output.absolute.path;
-      if (!asPng) passwords[page.toString()] = cxstarPdfPassword(bookId, page);
       final total = paging.totalPages;
       final location = '${activeSession.title} 第 $page${total == null ? '' : '/$total'} 页';
       ctx.diagnostics.writeln(
@@ -615,6 +633,9 @@ class CxstarCommand extends CliCommand {
           'lastPage': currentPage,
           if (failedPage != null) 'failedPage': failedPage,
           'progressSaved': lastProgressSaved,
+          'progressStatus': progressStatus,
+          'unconfirmedProgressPage': unconfirmedProgressPage,
+          'progressWarning': progressWarning,
           'todayReadMinutes': readingStats?.minutes,
           'readingStatsUpdatedAt': readingStats?.updatedAt.toUtc().toIso8601String(),
           'heartbeatStarted': true,
