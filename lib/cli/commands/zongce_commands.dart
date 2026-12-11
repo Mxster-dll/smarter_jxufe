@@ -48,7 +48,7 @@ class MaterialsCommand extends CliCommand {
       '       materials attach MATERIAL_ID PATH... [--account ID]\n'
       '       materials detach MATERIAL_ID INDEX [--account ID]\n'
       '       materials delete-preview MATERIAL_ID [--account ID] [--cached] [--human]\n'
-      '       materials delete MATERIAL_ID [--account ID]';
+      '       materials delete MATERIAL_ID --force [--account ID]';
 
   @override
   CliCachedMode get cachedMode => CliCachedMode.readOnly;
@@ -79,6 +79,14 @@ class MaterialsCommand extends CliCommand {
       _ => false,
     };
     if (!valid) throw CliUsageException(usage);
+    if (action == 'delete' && !ctx.options.boolOf('force')) {
+      throw CliUsageException(
+        '删除材料前请先运行 materials delete-preview，再显式添加 --force 确认。',
+      );
+    }
+    if (action != 'delete' && ctx.options.has('force')) {
+      throw CliUsageException('--force 仅用于 materials delete。');
+    }
     final recordWrite = action == 'add' || action == 'edit';
     if (!recordWrite && ctx.options.has('record-json')) {
       throw CliUsageException('--record-json 仅用于 materials add / edit。');

@@ -729,7 +729,11 @@ class ScoreEstimateCommand extends CliCommand {
         account: account, courseId: courseId, deadlineId: id,
         done: action == 'done', at: ctx.now.millisecondsSinceEpoch,
       );
-      return {'courseId': courseId, ...updated.toJson()};
+      return {
+        'courseId': courseId,
+        ...updated.toJson(),
+        'systemRemindersUpdated': false,
+      };
     }
     final opts = ctx.options;
     final title = _text(opts, 'title', nonEmpty: true);
@@ -749,7 +753,11 @@ class ScoreEstimateCommand extends CliCommand {
             account: account, courseId: courseId, deadlineId: id, title: title,
             dueAt: due, kind: kind, repeat: repeat, note: note, remind: remind,
           );
-    return {'courseId': courseId, ...deadline.toJson()};
+    return {
+      'courseId': courseId,
+      ...deadline.toJson(),
+      'systemRemindersUpdated': false,
+    };
   }
 
   static void _validateFlags(CliOptions opts, Set<String> fields) {

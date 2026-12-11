@@ -9675,14 +9675,21 @@ void main() {
     final first = await command([
       'deadline', 'add', a, '--title', '实验报告', '--due-at', '2026-11-05T12:00:00',
     ]);
+    expect(first['systemRemindersUpdated'], false);
+    final updatedFirst = await command([
+      'deadline', 'update', a, first['id'] as String, '--note', '更新备注',
+    ]);
+    expect(updatedFirst['systemRemindersUpdated'], false);
     final weekly = await command([
       'deadline', 'add', b, '--title', '例行作业', '--due-at', '2026-11-04T09:00:00',
       '--repeat', 'weekly',
     ]);
+    expect(weekly['systemRemindersUpdated'], false);
     final done = await command([
       'deadline', 'add', b, '--title', '已完成', '--due-at', '2026-11-05T13:00:00',
     ]);
-    await command(['deadline', 'done', b, done['id'] as String]);
+    final markedDone = await command(['deadline', 'done', b, done['id'] as String]);
+    expect(markedDone['systemRemindersUpdated'], false);
     await command([
       'deadline', 'add', b, '--title', '无需提醒', '--due-at', '2026-11-05T14:00:00',
       '--remind', 'false',
@@ -10296,10 +10303,27 @@ void main() {
       final otherStore = await AppKernel.instance.zcStore(other);
       await otherStore.saveMaterials(const [material]);
 
+      final unconfirmed = await run([
+        'materials',
+        'delete',
+        material.id,
+        '--account',
+        own,
+      ]);
+      expect(unconfirmed.code, CliErrorCode.usage.exitCode, reason: unconfirmed.out);
+      expect(jsonDecode(unconfirmed.out)['error']['code'], 'usage');
+      expect(await File(attachmentPath).exists(), isTrue);
+      final afterUnconfirmed = await AppKernel.instance.zcStore(
+        own,
+        filesDir: attachmentDir,
+      );
+      expect((await afterUnconfirmed.loadMaterials()).single.id, material.id);
+
       final deleted = await run([
         'materials',
         'delete',
         material.id,
+        '--force',
         '--account',
         own,
       ]);
@@ -10322,6 +10346,7 @@ void main() {
         'materials',
         'delete',
         material.id,
+        '--force',
         '--account',
         other,
         '--cached',
@@ -10332,6 +10357,7 @@ void main() {
         'materials',
         'delete',
         'missing',
+        '--force',
         '--account',
         own,
       ]);
@@ -10379,7 +10405,7 @@ void main() {
       expect((jsonDecode(before.out)['data']['attachments'] as List)
           .map((file) => file['exists']), [true, true]);
 
-      final deleted = await run(['materials', 'delete', 'target']);
+      final deleted = await run(['materials', 'delete', 'target', '--force']);
       expect(deleted.code, 0, reason: deleted.out);
       final missing = await run(args);
       expect(jsonDecode(missing.out)['error']['code'], 'unavailable');
@@ -28851,6 +28877,19 @@ void main() {
     expect(unavailable.code, CliErrorCode.unavailable.exitCode, reason: unavailable.out);
     final invalid = await run(['rules', 'search', '关键词', '--limit', '0', '--assets-dir', tmp.path]);
     expect(invalid.code, CliErrorCode.usage.exitCode, reason: invalid.out);
+  });
+
+  test('calendar rejects unknown options before opening the kernel', () async {
+    var opened = false;
+    final result = await run(['calendar', '--cached', '--yaer', '2026'],
+      kernelOpener: ({dataDir, account}) async {
+        opened = true;
+        throw StateError('unexpected calendar open');
+      },
+    );
+    expect(result.code, CliErrorCode.usage.exitCode, reason: result.out);
+    expect(jsonDecode(result.out)['error']['code'], 'usage');
+    expect(opened, isFalse);
   });
 
   test('calendar --no-fetch 只用内置快照（离线可跑）', () async {

@@ -54,12 +54,14 @@ class FillFormCommand extends CliCommand {
     if (options.has('year') && yearText == null) {
       throw CliUsageException('--year 必须提供学年结束年份。');
     }
-    final year = yearText == null ? null : int.tryParse(yearText);
-    if (yearText != null && (year == null || year < 1900 || year > 9999)) {
+    final year = yearText == null
+        ? fillFormDefaultYearEnd(ctx.now)
+        : int.tryParse(yearText);
+    if (year == null || year < 1900 || year > 9999) {
       throw CliUsageException('--year 必须是有效学年结束年份。');
     }
     final refreshVolunteer = options.boolOf('refresh-volunteer');
-    if (refreshVolunteer && year == null) {
+    if (refreshVolunteer && yearText == null) {
       throw CliUsageException('--refresh-volunteer 必须与 --year 一起使用。');
     }
     if (refreshVolunteer && ctx.offline) {
@@ -79,14 +81,14 @@ class FillFormCommand extends CliCommand {
           hint: '先登录该账号，或省略 --account 使用当前账号。',
         );
       }
-    } else if (year != null) {
+    } else if (yearText != null) {
       account = await ctx.ensureAccount();
     } else {
       account = await ctx.kernel.resolveAccount();
     }
     final meta = <String, Object?>{'source': 'docx-and-local-cache'};
     Future<Map<String, String>> autoValues() async {
-      if (year == null) return const {};
+      if (account.isEmpty) return const {};
       final snapshot = await ctx.kernel.fillFormData(
         account, year, now: ctx.now, refreshVolunteer: refreshVolunteer,
       );

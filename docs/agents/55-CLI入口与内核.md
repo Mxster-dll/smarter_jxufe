@@ -158,8 +158,8 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 
 同一命令的 `localChangesSinceVerifiedUpload` 与 GUI 的本机改动行共用内核：`different` / `unchanged` 表示本机同步范围内的数据不同于 / 等于本安装、同账号上次读回验证的完整上传；`unknown` 表示缺少可信基准或无法读取本机数据。比较完全离线，不核对当前云端，不输出数据内容或指纹；旧回执不能充当基准。上传被裁剪、未能确认或成功清理会使相关账号的原基准失效。GUI 的防抖监听仍独立负责自动上传，不是这项比对的信号来源。
 | `aa [--account ID] [--cached]` / `aa members list|add|edit ID|delete ID|self|import-roommates|backfill` / `aa expenses list|add|edit ID|delete ID` | 本人 AA 账本、净额与转账建议；成员和开销本地增删改；self 读取本地本人资料并导入，import-roommates 导入舍友，backfill 补全现有成员标识；金额以整数分输出 | self 仅本地；import-roommates / backfill 联网 | 需本地保存账号；联网动作不支持 --cached |
-| `materials [--account ID] [--cached]` / `materials types` / `materials activities TYPE_ID [KEYWORD]` / `materials attachments ID` / `materials add --record-json JSON` / `materials edit ID --record-json JSON` / `materials attach ID PATH...` / `materials detach ID INDEX` / `materials delete ID` | 共用 GUI 的类型目录、添加向导候选目录、账号账本、计分、校验和附件目录；`attachments` 显式返回附件路径、存在状态和字节数 | 写操作不接受 `--cached` / `--no-refresh` | 需本地保存账号（`types`、`activities` 除外） |
-| `fill-form inspect|export` | 扫描 DOCX、按学年自动建议、支持手工覆盖并导出；可显式刷新志愿时长 | 按需 | 仅指定学年时需要本地账号 |
+| `materials [--account ID] [--cached]` / `materials types` / `materials activities TYPE_ID [KEYWORD]` / `materials attachments ID` / `materials add --record-json JSON` / `materials edit ID --record-json JSON` / `materials attach ID PATH...` / `materials detach ID INDEX` / `materials delete ID --force` | 共用 GUI 的类型目录、添加向导候选目录、账号账本、计分、校验和附件目录；`attachments` 显式返回附件路径、存在状态和字节数；删除前可运行 `materials delete-preview ID` 查看影响 | 写操作不接受 `--cached` / `--no-refresh` | 需本地保存账号（`types`、`activities` 除外） |
+| `fill-form inspect|export` | 扫描 DOCX、按 GUI 默认学年或显式 `--year` 自动建议、支持手工覆盖并导出；可显式刷新志愿时长 | 按需 | 显式指定学年或账号时须有对应的已保存账号 |
 | `zongce [--year-end YYYY] [--account ID] [--cached] [--refresh-volunteer] [--refresh-tice] [--refresh-curriculum]` / `zongce manual set --values JSON` | 五育分数、总评与等次；默认读取教务成绩与本人同学年志愿快照，手填志愿值优先；可显式刷新志愿时长、读取对应学年实测体测（只用于本次计算），或补取加权所需的实践环节；可按字段局部修改 GUI 共用的学年手动项 | 默认否，显式刷新时按需 | 需本地保存账号；`--cached` / `--no-refresh` 不能与刷新选项同用；手动项写入不支持刷新选项 |
 | `zongce rules [SECTION_OR_RULE_ID] [--cached]` | 列出综测页规则索引，或按界面分节键 / 规则 ID 读取有序说明行和表格；与 GUI 共用规则数据 | 否 | 不需要账号 |
 | `zongce tice save [--year-end YYYY] [--account ID]` | 读取本人对应学年的实测体测分数，仅回填共用账本的 `tScore` | 是 | 需本地保存账号及本人学籍缓存，不能与离线选项同用；已免测则跳过 |
@@ -496,9 +496,9 @@ stdout **只放结果**；诊断一律进 stderr（`--verbose` 才出）。
 
 ### 填表助手的 CLI 契约
 
-- `sjxufe fill-form inspect --file PATH` 只扫描 DOCX 字段；加 `--year YYYY` 时，
-  通过 `AppKernel.fillFormData()` 从指定账号的本地缓存生成建议值。未指定学年时不联网，
-  只返回字段结构与空的建议值。
+- `sjxufe fill-form inspect --file PATH` 扫描 DOCX 字段，并按 GUI 同源默认学年（可用 `--year YYYY` 覆盖）
+  通过 `AppKernel.fillFormData()` 从已解析账号的本地缓存生成建议值。无账号时仍可扫描并返回空建议值。
+  `--refresh-volunteer` 仍须显式指定 `--year`。
 - `inspect` 与 `export` 均可在指定学年时加 `--refresh-volunteer`，走 GUI 共用的志愿仓库与校历学年口径；
   不得与 `--cached` / `--no-refresh` 同用。若刷新失败或活动日期不可判定，使用仍有效的同账号同学年快照；
   没有快照则志愿字段留空，其他建议照常生成。JSON 的 `meta.volunteer` 标明 `live` / `cache` / `unavailable`、
@@ -524,6 +524,7 @@ stdout **只放结果**；诊断一律进 stderr（`--verbose` 才出）。
 
 - `score-estimate course add --name NAME` 创建课程；`course update COURSE_ID` 编辑，`course delete COURSE_ID` 删除整门课程及其分项和截止事项。用 `--clear-final-score` 清除期末分。
 - `part add COURSE_ID --name NAME` 和 `deadline add COURSE_ID --title TITLE --due-at ISO-8601` 创建子项；`update`、`delete` 以及截止事项的 `done` / `undone` 需要依次提供课程和子项 ID。详细选项见 `sjxufe score-estimate --help`。
+- CLI 的 `deadline add/update/done/undone` 与截止事项删除均返回 `systemRemindersUpdated: false`。账本写入后，由 GUI 对账系统通知排期。
 - `score-estimate deadline reminders [--course-id ID] [--cached]` 与 GUI 共用提醒计划，返回通知 id、课程 id、截止事项 id、标题、正文及触发时间。先计算全账本的编号、排序和上限，再按课程过滤。`scheduled: false` 表示本次调用没有执行系统排期，不代表系统当前排期状态。
 - 课程查询的 `deadlines` 保留存档规则锚点 `dueAt` 和上次完成时间 `doneAt`，另返回与 GUI 同口径的 `effectiveDueAt`（实际截止）、`doneThisPeriod` 和 `status`，重复事项跨期不会误报已完成。
 - `part presets --cached` 不需账号，列出 GUI 共用的分项预设及稳定 ID。`part add COURSE_ID --preset ID` 使用预设，显式字段覆盖默认值；`custom` 仍需 `--name`。负计数默认从有效目标值起步；作业预设写学习通来源标记，不发请求。`part bump COURSE_ID PART_ID --delta=-1` 在账本写队列内按最新计数增减，直接分数项返回 `unavailable`。

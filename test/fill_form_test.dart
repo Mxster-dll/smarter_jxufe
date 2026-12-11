@@ -1287,6 +1287,28 @@ void _cliTests() {
     expect(doc.readUtf8(kDocxDocumentPart), contains('2.5'));
   });
 
+  test('填表 CLI 无账号时仍可扫描模板，不读取志愿缓存', () async {
+    final dir = await Directory.systemTemp.createTemp('sjxufe-fill-form-guest');
+    addTearDown(() async {
+      await AppKernel.current?.close();
+      await dir.delete(recursive: true);
+    });
+    final source = File('${dir.path}/template.docx');
+    await source.writeAsBytes(_buildDocx(_doc(_tbl([
+      _tr([_tc(_p('姓名')), _tc(_emptyP())]),
+    ]))));
+    final out = StringBuffer();
+    final code = await runCli([
+      'fill-form', 'inspect', '--cached', '--file', source.path, '--data-dir', dir.path,
+    ], out: out, err: StringBuffer(), now: DateTime(2026, 11, 29));
+    expect(code, 0, reason: out.toString());
+    final envelope = jsonDecode(out.toString());
+    expect(envelope['data']['account'], isNull);
+    expect(envelope['data']['yearEnd'], 2026);
+    expect(envelope['data']['fields'].single['suggestedValue'], isNull);
+    expect(envelope['meta'], isNot(contains('volunteer')));
+  });
+
   test('填表 CLI 扫描、自动填与 GUI 同源，并导出新文件', () async {
     final dir = await Directory.systemTemp.createTemp('sjxufe-fill-form');
     addTearDown(() async {
@@ -1350,6 +1372,7 @@ void _cliTests() {
 
     final inspected = await run(['inspect', '--cached']);
     expect(inspected.code, 0, reason: '${inspected.envelope}');
+    expect(inspected.envelope['data']['account'], other);
     final fields = inspected.envelope['data']['fields'] as List;
     expect(fields.map((f) => f['label']), [
       '姓名', '最低单科成绩', '是否有挂科', '志愿时长',
@@ -1360,6 +1383,13 @@ void _cliTests() {
         'fieldIds': [for (final field in fields) field['id']]},
     ]);
     final id = fields.first['id'] as String;
+
+    final defaultYear = await run(['inspect', '--cached', '--account', account]);
+    expect(defaultYear.code, 0, reason: defaultYear.envelope.toString());
+    expect(defaultYear.envelope['data']['yearEnd'], 2026);
+    expect(defaultYear.envelope['data']['fields'][0]['suggestedValue'], '同学甲');
+    expect(defaultYear.envelope['data']['fields'][3]['suggestedValue'], '12.5');
+    expect(defaultYear.envelope['data']['sections'].single['filledCount'], 2);
 
     final preview = await run(['inspect', '--cached', '--year', '2026', '--account', account]);
     expect(preview.code, 0, reason: '${preview.envelope}');
