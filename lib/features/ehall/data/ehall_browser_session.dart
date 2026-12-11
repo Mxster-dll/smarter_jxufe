@@ -83,7 +83,8 @@ class EhallBrowserSession implements EhallBrowserDriver {
     _ensureOpen();
     if (!isAllowedTarget(url))
       throw const FormatException('仅允许访问智慧江财门户同源的 HTTP(S) 页面。');
-    return _driver.navigate(Uri.parse(url).removeFragment().toString());
+    // Preserve anchors/hash routes on input; the navigation policy redacts output.
+    return _driver.navigate(url);
   }
 
   /// Opens the same portal entry as the GUI, using the existing browser session.

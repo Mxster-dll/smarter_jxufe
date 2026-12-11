@@ -12,6 +12,62 @@ import 'package:smarter_jxufe/features/ehall/data/ehall_portal_entries.dart';
 
 void main() {
   group('EhallBrowserSession navigation boundary', () {
+    for (final scheme in ['http', 'https']) {
+      for (final fragment in ['section', '/services?tab=synthetic']) {
+        test('forwards full $scheme URL with #$fragment for loaderless navigation', () async {
+          final requested =
+              '$scheme://ehall.jxufe.edu.cn/new/index.html?ticket=synthetic#$fragment';
+          final driver = _SyntheticNavigationDriver(landing: requested);
+          final session = EhallBrowserSession(driver: driver);
+
+          final result = await session.navigate(requested);
+
+          expect(driver.calls.map((call) => call.$1),
+              ['Page.navigate', 'Page.getFrameTree']);
+          expect(driver.calls.first.$2, {'url': requested});
+          expect(driver.calls.last.$2, isEmpty);
+          expect(result, '$scheme://ehall.jxufe.edu.cn/new/index.html');
+          expect(result, isNot(contains('synthetic')));
+          expect(result, isNot(contains('?')));
+          expect(result, isNot(contains('#')));
+        });
+      }
+    }
+
+    for (final target in [
+      'https://example.org/#section',
+      'https://ehall.jxufe.edu.cn.evil.example/#section',
+      'https://ehall.jxufe.edu.cn:8443/#section',
+      'http://ehall.jxufe.edu.cn:8080/#section',
+      'https://user@ehall.jxufe.edu.cn/#section',
+      'javascript:alert(1)#section',
+    ]) {
+      test('rejects fragment target before CDP: $target', () {
+        final driver = _SyntheticNavigationDriver(landing: target);
+        final session = EhallBrowserSession(driver: driver);
+
+        expect(() => session.navigate(target), throwsFormatException);
+        expect(driver.calls, isEmpty);
+      });
+    }
+
+    for (final landing in [
+      'https://example.org/#section',
+      'https://ehall.jxufe.edu.cn:8443/#section',
+      'https://user@ehall.jxufe.edu.cn/#section',
+      'https://ehall.jxufe.edu.cn/amp-auth-adapter/loginSuccess?ticket=synthetic#section',
+    ]) {
+      test('rejects unsafe loaderless landing: $landing', () async {
+        const requested = 'https://ehall.jxufe.edu.cn/new/index.html#section';
+        final driver = _SyntheticNavigationDriver(landing: landing);
+        final session = EhallBrowserSession(driver: driver);
+
+        await expectLater(session.navigate(requested), throwsStateError);
+        expect(driver.calls.map((call) => call.$1),
+            ['Page.navigate', 'Page.getFrameTree']);
+      });
+    }
+
     test('allows only HTTP(S) pages on the ehall origin', () {
       expect(
         EhallBrowserSession.isAllowedTarget(
@@ -608,6 +664,32 @@ void main() {
       expect(await reload.run(send), isFalse);
       expect(calls.map((call) => call.$1), everyElement('Page.getFrameTree'));
     });
+  });
+}
+
+// Exercises session -> portal policy -> shared CDP navigation without a browser.
+class _SyntheticNavigationDriver extends _FakeDriver {
+  _SyntheticNavigationDriver({required this.landing});
+
+  final String landing;
+  final calls = <(String, Map<String, Object?>)>[];
+  final _navigation = EhallBrowserNavigation(
+    isAllowedTarget: EhallBrowserSession.isAllowedTarget,
+  );
+
+  @override
+  Future<String> navigate(String url) => _navigation.run(url, (method, params) async {
+    calls.add((method, params));
+    if (method == 'Page.navigate') {
+      // No loaderId and no lifecycle event: a same-document navigation.
+      return <String, Object?>{'frameId': 'main'};
+    }
+    expect(method, 'Page.getFrameTree');
+    return <String, Object?>{
+      'frameTree': {
+        'frame': {'id': 'main', 'loaderId': 'existing', 'url': landing},
+      },
+    };
   });
 }
 
