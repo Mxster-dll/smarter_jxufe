@@ -9516,6 +9516,10 @@ void main() {
         deadlineId,
       ]);
       expect(undone, containsPair('doneAt', null));
+      expect(undone, containsPair('systemRemindersUpdated', false));
+      final storedDeadline = {...undone}
+        ..remove('courseId')
+        ..remove('systemRemindersUpdated');
 
       final report = await command(['--cached', '--query', 'demo']);
       final rows = report['courses'] as List<dynamic>;
@@ -9529,7 +9533,7 @@ void main() {
         rows.single,
         containsPair('deadlines', [
           {
-            ...({...undone}..remove('courseId')),
+            ...storedDeadline,
             'effectiveDueAt': deadline['dueAt'],
             'doneThisPeriod': false,
             'status': 'upcoming',
@@ -29152,7 +29156,7 @@ void main() {
 
   test('calendar projects GUI timeline, day details and badge preferences', () async {
     final kernel = await AppKernel.open(dataDir: tmp.path);
-    kernel.schoolCalendarDio.httpClientAdapter = _SspTestAdapter(
+    final calendarAdapter = _SspTestAdapter(
       (request) {
         if (request.method == 'GET') return '<html></html>';
         return '''<table>
@@ -29174,8 +29178,19 @@ void main() {
     ));
 
     Future<Map<String, Map>> readMarks() async {
-      final r = await run(['calendar', '--year', '2026', '--term', '0']);
+      final before = calendarAdapter.requests;
+      final r = await HttpOverrides.runZoned(
+        () => run(['calendar', '--year', '2026', '--term', '0'],
+          kernelOpener: ({dataDir, account}) async {
+            final opened = await opener()(dataDir: dataDir, account: account);
+            opened.schoolCalendarDio.httpClientAdapter = calendarAdapter;
+            return opened;
+          },
+        ),
+        createHttpClient: (_) => throw StateError('Unexpected test HTTP'),
+      );
       expect(r.code, 0, reason: r.out);
+      expect(calendarAdapter.requests, greaterThan(before));
       final data = jsonDecode(r.out)['data'];
       final timeline = data['schoolYear']['events'] as List;
       expect(timeline, contains(containsPair('text', '新生军训')));

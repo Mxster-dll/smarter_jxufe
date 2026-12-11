@@ -82,6 +82,7 @@ class OverviewCommand extends CliCommand {
         unavailableCodes: const {CliErrorCode.cacheMiss, CliErrorCode.notLoggedIn});
     await _collect(cards, humanCards, 'calendar', CalendarCommand(includeSchoolYear: false), ctx,
         guest: guest,
+        includeAccount: false,
         childFlags: {if (offline) 'no-fetch': 'true'});
 
     if (guest) {
@@ -361,9 +362,10 @@ class OverviewCommand extends CliCommand {
     Map<String, String> childFlags = const {},
     Set<CliErrorCode> unavailableCodes = const {},
     bool guest = false,
+    bool includeAccount = true,
   }) async {
     final flags = <String, String>{
-      if (!guest) 'account': await parent.ensureAccount(),
+      if (!guest && includeAccount) 'account': await parent.ensureAccount(),
       if (parent.offline || guest) 'cached': 'true',
       ...childFlags,
     };

@@ -83,13 +83,15 @@ class CalendarCommand extends CliCommand {
   @override
   void validateOptions(CliOptions options) {
     final args = options.rest;
-    final isDay = args.firstOrNull == 'day';
     const allowed = {
       'year', 'term', 'cached', 'no-refresh', 'no-fetch', 'data-dir',
       'assets-dir', 'timeout', 'json', 'human', 'verbose',
     };
-    if ((isDay ? args.length != 2 : args.isNotEmpty) ||
-        options.flags.keys.any((key) => !allowed.contains(key))) {
+    if (options.flags.keys.any((key) => !allowed.contains(key))) {
+      throw CliUsageException(usage);
+    }
+    final isDay = args.firstOrNull == 'day';
+    if (isDay ? args.length != 2 : args.isNotEmpty) {
       throw CliUsageException(usage);
     }
     if (isDay) {
