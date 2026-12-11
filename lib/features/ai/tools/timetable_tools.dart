@@ -155,7 +155,7 @@ class FindFreeTimeTool extends AiTool {
       ),
       'weekday': aiIntProp('直接指定星期几（1=周一 … 7=周日），给了就忽略 date'),
       'scope': aiStrProp('day=只看该日 / week=看整周', enums: ['day', 'week']),
-      'week': aiIntProp('教学周（默认当前教学周；开学前或要看别的周时手填）', min: 1, max: 30),
+      'week': aiIntProp('教学周（默认当前教学周；开学前或要看别的周时手填）', min: 1, max: kFreeTimeMaxWeek),
       'min_periods': aiIntProp('最短连续空闲节数，默认 1（只想找两节连着的空档就填 2）', min: 1, max: 6),
       'xn': aiIntProp(
         '学年起始年（2025 = 2025-2026 学年；默认当下学期那一年）',
@@ -180,34 +180,43 @@ class FindFreeTimeTool extends AiTool {
     if (a.hasError) return AiToolResult.fail(a.errorText);
 
     final cur = aiCurrentTerm(ctx);
-    final isCurrentTerm =
-        termArg == null || (termArg.xn == cur.xn && termArg.xq == cur.xq);
-    final termLabel = termArg == null ? '' : myTermLabel(termArg);
-
+    final requested = termArg ?? cur;
     final now = ctx.now;
     final targetDay = weekdayArg != null
         ? _dayForWeekday(now, weekdayArg)
         : _resolveDate(now, dateText);
 
+    PublicQueryTerm? publicTerm;
+    if (teachers.isNotEmpty || classes.isNotEmpty) {
+      try {
+        publicTerm = await resolvePublicQueryTerm(
+          ctx, xn: termArg?.xn, xq: termArg?.xq,
+        );
+      } catch (e) {
+        return AiToolResult.fail('拿不到学期列表（$e）。查他人课表需要先登录教务系统。');
+      }
+    }
+    final selected = publicTerm == null
+        ? requested
+        : (xn: publicTerm.xn, xq: publicTerm.xqM);
+    final isCurrentTerm = selected == cur;
+    final termLabel = myTermLabel(selected);
+
     // 教学周：显式给 > 当下学期推算；都拿不到就只能按第 1 周算（并明确告知）。
     // 查**别的学期**时绝不用「当前教学周」——那会把 261 的第 3 周当成 252 的第 3 周。
-    var week = weekArg;
-    String? weekNote;
     final teachingWeek = await _safeTeachingWeek(ctx);
-    if (week <= 0) {
-      if (isCurrentTerm && teachingWeek != null && teachingWeek.week >= 1) {
-        week = teachingWeek.week;
-      } else {
-        week = 1;
-        weekNote = isCurrentTerm
-            ? '（当前不在教学周内，按第 1 教学周估算）'
-            : '（$termLabel：没给教学周，按第 1 教学周估算）';
-      }
-    } else if (isCurrentTerm &&
-        teachingWeek != null &&
-        teachingWeek.week >= 1 &&
-        week != teachingWeek.week) {
-      weekNote = '（第 $week 教学周，当前是第 ${teachingWeek.week} 教学周）';
+    final currentWeek = isCurrentTerm && teachingWeek != null &&
+            teachingWeek.term.matches(xn: selected.xn, xq: selected.xq) &&
+            !teachingWeek.isBeforeTerm
+        ? teachingWeek.week : null;
+    final week = weekArg > 0 ? weekArg : currentWeek ?? 1;
+    String? weekNote;
+    if (weekArg <= 0 && currentWeek == null) {
+      weekNote = isCurrentTerm
+          ? '（当前不在教学周内，按第 1 教学周估算）'
+          : '（$termLabel：没给教学周，按第 1 教学周估算）';
+    } else if (currentWeek != null && week != currentWeek) {
+      weekNote = '（第 $week 教学周，当前是第 $currentWeek 教学周）';
     }
 
     final Set<int> weekdays = scope == 'week'
@@ -219,7 +228,7 @@ class FindFreeTimeTool extends AiTool {
     final owners = <String>[];
     final notes = <String>[];
 
-    if (teachers.isEmpty && classes.isEmpty) {
+    if (publicTerm == null) {
       final mine = await myScheduleSlots(
         ctx,
         week: week,
@@ -232,16 +241,6 @@ class FindFreeTimeTool extends AiTool {
       slots.addAll(mine.slots);
       owners.add('我');
     } else {
-      final PublicQueryTerm term;
-      try {
-        term = await resolvePublicQueryTerm(
-          ctx,
-          xn: termArg?.xn,
-          xq: termArg?.xq,
-        );
-      } catch (e) {
-        return AiToolResult.fail('拿不到学期列表（$e）。查他人课表需要先登录教务系统。');
-      }
       for (final entry in [
         for (final t in teachers) (PublicQueryKind.teacher, t),
         for (final c in classes) (PublicQueryKind.klass, c),
@@ -251,7 +250,7 @@ class FindFreeTimeTool extends AiTool {
         final resolved = await resolvePublicQueryCodes(
           ctx,
           kind: kind,
-          term: term,
+          term: publicTerm,
           names: [name],
         );
         if (resolved.error != null) {
@@ -266,7 +265,7 @@ class FindFreeTimeTool extends AiTool {
         final result = await fetchPublicTimetable(
           ctx,
           kind: kind,
-          term: term,
+          term: publicTerm,
           code: match.code,
         );
         if (result.error != null) {
@@ -307,7 +306,7 @@ class FindFreeTimeTool extends AiTool {
     );
     buffer.writeln('对象：${owners.join(' + ')}');
     // 查询非本学期时把学期写出来（否则模型会拿「第 N 教学周」当成本学期的那一周）
-    if (termArg != null) buffer.writeln('学期：$termLabel');
+    if (termArg != null || !isCurrentTerm) buffer.writeln('学期：$termLabel');
     buffer.writeln(
       '时间：$dayLabel · 第 $week 教学周${weekNote ?? ''}'
       '${minPeriods > 1 ? ' · 至少连续 $minPeriods 节' : ''}',

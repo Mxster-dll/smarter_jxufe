@@ -3041,9 +3041,13 @@ void main() {
         ),
       );
       final imsRequests = <RequestOptions>[];
+      const previousTerm = {'code': '2025,1', 'name': '示例上学期'};
+      const currentTerm = {'code': '2026,0', 'name': '示例本学期'};
+      var published = [previousTerm, currentTerm];
       final imsAdapter = _SspTestAdapter((request) {
         imsRequests.add(request);
         return switch (request.uri.path) {
+          '/frame/droplist/getDropLists.action' => jsonEncode(published),
           '/taglib/CombBoxServlet.jsp' =>
             request.data.toString().contains('jbxx_EmployeeAndTeacher')
                 ? '<data><info><value>TEACHER01</value><name>[TEACHER01]示例教师</name></info></data>'
@@ -3063,6 +3067,25 @@ void main() {
         };
       });
       (await kernel.imsDio(account: account)).httpClientAdapter = imsAdapter;
+      final command = defaultCliCommands().singleWhere((c) => c.name == 'free-time');
+      final resolve = command.aiToolDescriptor!.resolveInvocation!;
+      final ctx = CliRunContext(
+        kernel: kernel, options: CliOptions(flags: {'account': account}, positionals: []),
+        verbose: false, diagnostics: StringBuffer(), now: DateTime(2026, 11, 4),
+      );
+      final current = await resolve(ctx, {'teachers': ['示例教师']});
+      expect(current.flags['term'], '2026,0');
+      expect(current.flags['week'], '9');
+      expect(imsRequests.map((r) => r.uri.path),
+          ['/frame/droplist/getDropLists.action', '/taglib/CombBoxServlet.jsp']);
+      imsRequests.clear();
+
+      published = [previousTerm];
+      await expectLater(resolve(ctx, {'teachers': ['示例教师'], 'xq': 0}),
+          throwsA(isA<CliException>().having((e) => e.code, 'code', CliErrorCode.unavailable)));
+      expect(imsRequests.map((r) => r.uri.path), ['/frame/droplist/getDropLists.action']);
+      imsRequests.clear();
+
       kernel.aiDio.httpClientAdapter = _SspTestAdapter((request) {
         final rawBody = request.data;
         final body = rawBody is String
@@ -3077,6 +3100,8 @@ void main() {
           expect(toolMessage['content'], contains('CLASS02'));
           expect(toolMessage['content'], contains('TEACHER01'));
           final toolData = jsonDecode(toolMessage['content'] as String);
+          expect(toolData['term']['code'], '2025,1');
+          expect(toolData['week'], 1);
           expect(toolData['complete'], isTrue);
           expect(toolData['occupancy'].first, contains('periods'));
           expect(toolData['occupancy'].first, isNot(contains('ownersByPeriod')));
@@ -3105,7 +3130,7 @@ void main() {
                     'function': {
                       'name': 'find_free_time',
                       'arguments':
-                          '{"classes":["示例班级甲","示例班级乙"],"teachers":["示例教师"],"scope":"week","week":2}',
+                          '{"classes":["示例班级甲","示例班级乙"],"teachers":["示例教师"],"scope":"week"}',
                     },
                   },
                 ],
@@ -3121,6 +3146,7 @@ void main() {
       expect(result.code, 0, reason: result.out + result.err);
       expect(jsonDecode(result.out)['data']['toolsUsed'], ['find_free_time']);
       expect(imsRequests.map((request) => request.uri.path), [
+        '/frame/droplist/getDropLists.action',
         '/taglib/CombBoxServlet.jsp',
         '/taglib/CombBoxServlet.jsp',
         '/KB_ExpTeacherSchedualAction.do',
@@ -3130,6 +3156,14 @@ void main() {
         '/KB_ExpTeacherSchedualAction.do',
         '/kbbp/dykb.GS1.jsp',
       ]);
+      for (final request in imsRequests) {
+        final form = Uri.splitQueryString(request.data as String);
+        if (request.uri.path == '/taglib/CombBoxServlet.jsp') {
+          expect((form['xn'], form['xq_m']), ('2025', '1'));
+        } else if (request.uri.path == '/kbbp/dykb.GS1.jsp') {
+          expect(form['xnxq'], '2025,1');
+        }
+      }
     },
   );
 
@@ -15108,7 +15142,7 @@ void main() {
         '--campus',
         '1',
         '--week',
-        '21',
+        '31',
       ],
       <String>[
         'free-time',

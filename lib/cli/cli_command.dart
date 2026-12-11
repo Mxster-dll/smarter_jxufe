@@ -9,6 +9,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
@@ -188,11 +189,28 @@ typedef CliAiToolAsyncInvocation = Future<CliAiToolInvocation> Function(
   CliRunContext context,
   Map<String, dynamic> arguments,
 );
-typedef CliAiToolProjection = AiToolResult Function(
+
+/// 返回 null 时沿用调度器的脱敏输出（包括预取专用白名单）。
+typedef CliAiToolProjection = AiToolResult? Function(
   CliCommandResult result,
   Map<String, dynamic> arguments,
   DateTime now,
 );
+
+/// 将已经脱敏的投影编码为 JSON，遵守工具返回长度限制。
+AiToolResult cliAiJsonResult(Map<String, Object?> data) {
+  final content = const JsonEncoder.withIndent('  ').convert(data);
+  if (content.length <= 20000) return AiToolResult.ok(content);
+  return AiToolResult.ok('${content.substring(0, 20000)}\n…（结果已截断；请增加筛选条件后再查）');
+}
+
+/// 只投影列出的 JSON 标量，嵌套记录必须单独选字段。
+Map<String, Object?> cliAiScalarFields(Object? row, List<String> keys) => {
+  if (row is Map)
+    for (final key in keys)
+      if (row.containsKey(key) && (row[key] == null || row[key] is String ||
+          row[key] is num || row[key] is bool)) key: row[key],
+};
 
 class CliAiToolDescriptor {
   const CliAiToolDescriptor({

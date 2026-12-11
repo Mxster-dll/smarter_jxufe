@@ -280,19 +280,7 @@ class ListMaterialsTool extends AiTool {
       return const AiToolResult.ok('材料库里还没有材料。');
     }
 
-    var mats = all;
-    if (type != null) {
-      mats = [
-        for (final m in mats)
-          if (m.displayName.contains(type) || m.spec.label.contains(type)) m,
-      ];
-    }
-    if (year != null) {
-      mats = [
-        for (final m in mats)
-          if (m.date?.year == year) m,
-      ];
-    }
+    final mats = filterMaterials(all, type: type, year: year);
     if (mats.isEmpty) {
       return AiToolResult.ok('没有符合条件的材料（本地共 ${all.length} 条）。');
     }
@@ -566,18 +554,6 @@ const Map<String, String> _zongceDimLabels = {
   'l': '劳育',
 };
 
-/// 综测材料类型里**有「计入 / 未计入」口径**的德育六类（= 表 3~表 7 六个板块：
-/// 优秀事迹 / 思想教育·贡献度 / 思想教育·参与度 / 公共服务 / 荣誉称号·个人 /
-/// 荣誉称号·集体）。
-const Set<ZcTypeId> _zongceMoralTypes = {
-  ZcTypeId.deed,
-  ZcTypeId.eduCon,
-  ZcTypeId.eduPart,
-  ZcTypeId.servicePost,
-  ZcTypeId.honorP,
-  ZcTypeId.honorG,
-};
-
 /// 加分材料逐条明细（给模型看）：每条一行，标出它在**总分里到底算没算**。
 ///
 /// 只有两类材料有这层口径，且与综测页的高亮**完全同源**（别再写第三套判断）：
@@ -599,13 +575,12 @@ List<String> _zongceMaterialLines(List<ZcMaterial> mats, {bool open = false}) {
     // '德育 · 优秀事迹（表 3）' → '德育 · 优秀事迹'
     final board = (spec?.section ?? '其它材料').split('（').first.trim();
     final v = zcMaterialValue(m);
+    final counted = zcMaterialCounted(m, moral: moral, contest: contest);
     final String mark;
     if (v == null) {
       mark = '未计分（缺级别 / 类别，或档位越界）';
-    } else if (m.typeId == ZcTypeId.contest) {
-      mark = '+${_num(v)}（${contest.contains(m.id) ? '计入' : '未计入'}）';
-    } else if (_zongceMoralTypes.contains(m.typeId)) {
-      mark = '+${_num(v)}（${moral.contains(m.id) ? '计入' : '未计入'}）';
+    } else if (counted != null) {
+      mark = '+${_num(v)}（${counted ? '计入' : '未计入'}）';
     } else {
       mark = '+${_num(v)}';
     }

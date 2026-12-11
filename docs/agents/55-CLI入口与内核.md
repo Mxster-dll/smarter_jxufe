@@ -562,6 +562,12 @@ stdout **只放结果**；诊断一律进 stderr（`--verbose` 才出）。
 
 2026-12-11，使用隔离数据目录实测 Windows 独立 CLI：`today` 和 `overview` 收到不存在的日期时均返回 `usage`（2），在创建数据目录前退出；`overview --date 2024-02-29 --cached` 返回所选闰日。一个进程通过 `settings set public_query_default_building` 保存合成校区与教学楼代码，另一个进程通过 `settings show --cached` 读回相同的两个代码。
 
+同日，从空的隔离数据目录启动 Windows 独立 CLI，通过 `settings set` 写入 12 项 `alerts_*` 偏好，新进程用 `settings show --cached` 读回。不合法的日期、`NaN` 阈值和 0 天均被拒绝，原值保留。执行 `settings set alerts_net_fee_manual_expire_on none` 后，新进程读到 `data.alerts.netFeeManualExpireOn` 为空字符串。本次预警验收仅覆盖本地偏好的校验与持久化。
+
+同一轮中，`ai status --cached` 读回 `floatingBall=false`、`maxToolRounds=12`。将「我的校区」设为 `mailu` 后，`campus list` 的 `campuses[0].id` 和 `campus-map list` 的 `defaultVectorCampus` 均为 `mailu`。配置深色后，`campus-map style --system-brightness light` 返回 `effectiveStyle=dark`。
+
+AI 工具验收覆盖两端注册的 19 项工具。除名称外，守卫还逐项检查 GUI 的具名参数及其类型。合成用例核对课表按日期和课程取课节、校历按月筛跨月事件、校规按标题和章节取正文、估分与综测明细、材料类型和年份、毕业学分分项、志愿记录条数，以及培养方案的组合筛选和限量。志愿时长和培养方案学分的总数均按完整数据计算。无课时间使用实际选中的学期判定默认教学周，显式查询支持第 1 至 30 周。
+
 PDFium 条件用例分两次实跑：提供本机 GUI 构建使用的 PDFium 时，三项渲染与错误处理用例通过；指定不存在的库时，两项“请求前返回不可用”用例通过。两组均使用合成数据。
 
 ```powershell

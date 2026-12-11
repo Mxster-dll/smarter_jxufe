@@ -85,23 +85,18 @@ class AiCliToolSet {
       if (prefetch && name == 'get_my_schedule' && result.data['week'] == null) {
         return const AiToolResult.fail('没有可确认的本周课表。');
       }
-      final projected = selected.descriptor.projectResult?.call(
-        result,
-        arguments,
-        parent.now,
-      );
-      if (projected != null) return projected;
-      final safeData = prefetch && name == 'get_zongce'
-          ? {
-              for (final key in ['yearLabel', 'scores', 'total', 'overallGrade', 'weights'])
-                key: result.data[key],
-            }
-          : _safeProjection(
-              selected.command.name,
-              result.data,
-              arguments,
-              selected.descriptor,
-            );
+      // The expanded fallback pack only includes the aggregate assessment.
+      final Object? safeData;
+      if (prefetch && name == 'get_zongce') {
+        safeData = {
+          for (final key in ['yearLabel', 'scores', 'total', 'overallGrade', 'weights'])
+            key: result.data[key],
+        };
+      } else {
+        final projected = selected.descriptor.projectResult?.call(result, arguments, parent.now);
+        if (projected != null) return projected;
+        safeData = _safeProjection(selected.command.name, result.data, arguments, selected.descriptor);
+      }
       var content = const JsonEncoder.withIndent('  ').convert(safeData);
       if (content.length > 20000) {
         content = '${content.substring(0, 20000)}\n…（结果已截断；请增加筛选条件后再查）';
@@ -231,18 +226,6 @@ class AiCliToolSet {
           ? months.where((entry) => entry is Map && entry['month'] == month).toList()
           : months;
       return {...data, 'calendar': {...calendar, 'months': selectedMonths}};
-    }
-    if (command == 'curriculum') {
-      final browse = data['browse'];
-      if (browse is! Map) return data;
-      return {
-        'plan': data['plan'],
-        'summary': data['summary'],
-        'browse': {
-          for (final key in ['filtered', 'totalCount', 'matchedCount', 'matchedCredits', 'groups'])
-            if (browse.containsKey(key)) key: browse[key],
-        },
-      };
     }
     if (command == 'score-estimate') {
       final courses = data['courses'];

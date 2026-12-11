@@ -59,7 +59,10 @@ class ScoreEstimateCommand extends CliCommand {
       description: '读取 GUI 分数估计模块的本地课程、分项和加权汇总；严格离线。可按课程名关键词过滤。',
       parameters: {
         'type': 'object',
-        'properties': {'course': {'type': 'string'}},
+        'properties': {
+          'course': {'type': 'string'},
+          'detail': {'type': 'boolean', 'description': 'true 展开计分分项，false 只给汇总和逐课估分；省略沿用原 CLI 视图。'},
+        },
       },
     ),
     cachedByDefault: true,
@@ -67,6 +70,9 @@ class ScoreEstimateCommand extends CliCommand {
       final course = args['course'];
       if (course != null && course is! String) {
         throw CliUsageException('course 必须是字符串。');
+      }
+      if (args['detail'] != null && args['detail'] is! bool) {
+        throw CliUsageException('detail 必须是布尔值。');
       }
       return (
         positionals: const [],
@@ -76,6 +82,7 @@ class ScoreEstimateCommand extends CliCommand {
         },
       );
     },
+    projectResult: _estimateProjection,
   );
 
   @override
@@ -900,6 +907,36 @@ class ScoreEstimateCommand extends CliCommand {
         'maxTotal': need.maxTotal,
       },
     };
+  }
+
+  static AiToolResult? _estimateProjection(
+    CliCommandResult result, Map<String, dynamic> args, DateTime _,
+  ) {
+    final detail = args['detail'];
+    if (detail == null) return null;
+    return cliAiJsonResult({
+      'weighted': cliAiScalarFields(result.data['weighted'], const [
+        'average', 'totalCredits', 'count', 'gradesCount', 'gradesCredits',
+        'estimateCount', 'estimateCredits', 'pendingCount',
+      ]),
+      'hasCurriculumCredits': result.data['hasCurriculumCredits'] == true,
+      'courses': [
+        for (final row in (result.data['courses'] as List).whereType<Map>())
+          {
+            ...cliAiScalarFields(row, const ['name', 'courseCode', 'dailyPercent', 'recordedCredits', 'finalScore']),
+            'score': cliAiScalarFields(row['score'], const [
+              'value', 'displayValue', 'source', 'estimatedTotal', 'dailyMean',
+              'dailyEarnedPoints', 'dailyMaxPoints', 'dailyContribution', 'credits',
+              'creditsSource', 'pendingReason',
+            ]),
+            if (detail == true)
+              'parts': [
+                for (final part in (row['parts'] as List).whereType<Map>())
+                  cliAiScalarFields(part, const ['name', 'mode', 'target', 'current', 'score', 'cap', 'earnedPoints', 'earnedRatio']),
+              ],
+          },
+      ],
+    });
   }
 
   static AiToolResult _deadlineProjection(

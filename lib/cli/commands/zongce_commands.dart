@@ -20,13 +20,48 @@ import 'package:smarter_jxufe/features/tice/data/tice_remote_datasource.dart';
 
 class MaterialsCommand extends CliCommand {
   @override
-  CliAiToolDescriptor? get aiToolDescriptor => const CliAiToolDescriptor(
-    spec: AiToolSpec(
+  CliAiToolDescriptor? get aiToolDescriptor => CliAiToolDescriptor(
+    spec: const AiToolSpec(
       name: 'list_materials',
       description: '读取本账号本地材料库与材料计分。',
+      parameters: {
+        'type': 'object',
+        'properties': {
+          'type': {'type': 'string', 'description': '材料显示名或类型名称包含的关键词'},
+          'year': {'type': 'integer', 'minimum': 2000, 'maximum': 2100, 'description': '材料日期的自然年'},
+        },
+      },
     ),
     cachedByDefault: true,
-    invocation: emptyCliAiToolInvocation,
+    invocation: (args) {
+      final year = args['year'];
+      if (year != null && (year is! int || year < 2000 || year > 2100)) {
+        throw CliUsageException('year 必须是 2000 到 2100 的整数。');
+      }
+      if (args['type'] != null && args['type'] is! String) {
+        throw CliUsageException('type 必须是字符串。');
+      }
+      return emptyCliAiToolInvocation(args);
+    },
+    projectResult: (result, args, _) {
+      final type = (args['type'] as String?)?.trim();
+      final year = args['year'] as int?;
+      if ((type == null || type.isEmpty) && year == null) return null;
+      final all = (result as _MaterialsRead).materials;
+      final items = filterMaterials(all, type: type, year: year);
+      return cliAiJsonResult({
+        'totalCount': all.length,
+        'count': items.length,
+        'items': [
+          for (final item in items) {
+            'id': item.id, 'typeId': item.typeId.name, 'name': item.displayName,
+            'dateIso': item.dateIso, 'manualScore': item.manualScore,
+            'points': zcMaterialValue(item), 'attachmentCount': item.files.length,
+          },
+        ],
+        'groups': _groups(items),
+      });
+    },
   );
 
   @override
@@ -164,19 +199,20 @@ class MaterialsCommand extends CliCommand {
         'attachments': attachments,
       }, meta: const {'source': 'local-files'});
     }
-    return CliCommandResult({
+    return _MaterialsRead({
       'items': items.map(_materialRow).toList(),
-      'groups': [
-        for (final group in groupMaterialsByType(items))
-          {
-            'typeId': group.typeId.name,
-            'label': group.label,
-            'count': group.count,
-            'materialIds': [for (final material in group.materials) material.id],
-          },
-      ],
-    }, meta: const {'source': 'local'});
+      'groups': _groups(items),
+    }, items);
   }
+
+  static List<Map<String, Object?>> _groups(List<ZcMaterial> items) => [
+    for (final group in groupMaterialsByType(items)) {
+      'typeId': group.typeId.name,
+      'label': group.label,
+      'count': group.count,
+      'materialIds': [for (final material in group.materials) material.id],
+    },
+  ];
 
   static CliCommandResult _activities(String typeId, String? keyword) {
     final type = ZcTypeId.values.asNameMap()[typeId];
@@ -407,6 +443,12 @@ ZcMaterial _editMaterialRecord(ZcMaterial? before, Map<String, dynamic> patch) {
   return ZcMaterial.fromJson(fields);
 }
 
+/// AI 投影使用已读取的领域对象。直接命令只序列化原有的 data。
+class _MaterialsRead extends CliCommandResult {
+  _MaterialsRead(super.data, this.materials) : super(meta: const {'source': 'local'});
+  final List<ZcMaterial> materials;
+}
+
 class ZongceCommand extends CliCommand {
   @override
   CliAiToolDescriptor? get aiToolDescriptor => CliAiToolDescriptor(
@@ -415,7 +457,10 @@ class ZongceCommand extends CliCommand {
       description: '读取本账号指定测评学年的五育测算、材料明细、总评与等第。',
       parameters: {
         'type': 'object',
-        'properties': {'year': {'type': 'integer', 'minimum': 2000, 'maximum': 2100}},
+        'properties': {
+          'year': {'type': 'integer', 'minimum': 2000, 'maximum': 2100},
+          'detail': {'type': 'boolean', 'description': 'true 展开全部计分明细和逐条材料贡献，false 只列前 12 条；省略沿用原 CLI 视图。'},
+        },
       },
     ),
     invocation: (args) {
@@ -423,12 +468,55 @@ class ZongceCommand extends CliCommand {
       if (year != null && year is! int) {
         throw CliUsageException('year 必须是整数。');
       }
+      if (args['detail'] != null && args['detail'] is! bool) {
+        throw CliUsageException('detail 必须是布尔值。');
+      }
       return (
         positionals: const [],
         flags: {if (year is int) 'year-end': '$year'},
       );
     },
+    projectResult: (result, args, _) {
+      final detail = args['detail'];
+      if (detail == null) return null;
+      final materials = (result as _MaterialsRead).materials;
+      final data = result.data;
+      final details = data['details'] as List;
+      final scores = data['scores'] as Map;
+      return cliAiJsonResult({
+        ...cliAiScalarFields(data, const ['yearEnd', 'yearLabel', 'total', 'overallGrade', 'materialCount']),
+        'weights': cliAiScalarFields(data['weights'], const ['d', 'z', 't', 'm', 'l']),
+        'scores': {
+          for (final dim in ['deyu', 'zhiyu', 'tiyu', 'meiyu', 'laoyu'])
+            dim: cliAiScalarFields(scores[dim], const ['score', 'grade']),
+        },
+        for (final source in ['weight', 'volunteer', 'tice'])
+          source: cliAiScalarFields(data[source], const ['value', 'source']),
+        'details': [
+          for (final row in detail == true ? details : details.take(12))
+            cliAiScalarFields(row, const ['label', 'value', 'auto']),
+        ],
+        if (detail == true) ...{
+          'materials': _aiMaterialDetails(materials, data['contributingMaterialIds'] as Map),
+          if (materials.length > 40) 'omittedMaterialCount': materials.length - 40,
+        },
+      });
+    },
   );
+
+  static List<Map<String, Object?>> _aiMaterialDetails(List<ZcMaterial> materials, Map ids) {
+    final moral = (ids['deyu'] as List<String>).toSet();
+    final contest = (ids['zhiyuContests'] as List<String>).toSet();
+    return materials.take(40).map((m) {
+      final points = zcMaterialValue(m);
+      final counted = zcMaterialCounted(m, moral: moral, contest: contest);
+      return {
+        'name': m.displayName, 'type': m.spec.label, 'section': m.spec.section,
+        'option': m.optionLabel, 'points': points,
+        if (points != null && counted != null) 'counted': counted,
+      };
+    }).toList();
+  }
 
   @override
   String get name => 'zongce';
@@ -561,7 +649,7 @@ class ZongceCommand extends CliCommand {
     final contestIds = zcContestContributingIds(materials, open: manual.openAccumulate);
     Map<String, Object?> score(double value, String grade) => {'score': value, 'grade': grade};
 
-    return CliCommandResult({
+    return _MaterialsRead({
       'yearEnd': yearEnd,
       'yearLabel': zcYearLabel(yearEnd),
       'materialCount': materials.length,
@@ -602,7 +690,7 @@ class ZongceCommand extends CliCommand {
       'details': [
         for (final row in result.details) {'label': row.label, 'value': row.value, 'auto': row.auto},
       ],
-    }, meta: const {'source': 'local'});
+    }, materials);
   }
 
   static const _catalogMeta = {'source': 'local', 'account': null};

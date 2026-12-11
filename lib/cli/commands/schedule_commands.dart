@@ -30,6 +30,7 @@ import 'package:smarter_jxufe/features/school_calendar/domain/school_time.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/teaching_week.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_semester.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_tool_result.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 离线学期快照（同步、内置；见 `wxcal_offline_data.dart`）。
@@ -127,35 +128,152 @@ class ScheduleCommand extends CliCommand {
     spec: const AiToolSpec(
       name: 'get_my_schedule',
       description:
-          '读取本人课表，默认当前教学周或历史学期模板。周课表包含校历、调课后的实际安排。可指定教学周或学期起始年/学期号。',
+          '读取本人课表，默认当前教学周或历史学期模板。周课表包含校历、调课后的实际安排。',
       parameters: {
         'type': 'object',
         'properties': {
+          'scope': {'type': 'string', 'enum': ['today', 'week', 'all'],
+            'description': '指定一天、本周或整学期。显式 week 优先选周。'},
+          'date': {'type': 'string',
+            'description': '指定一天，如今天、明天、昨天、YYYY-MM-DD 或 MM-DD。省略 scope 时也可用。'},
+          'weekday': {'type': 'integer', 'minimum': 1, 'maximum': 7,
+            'description': '只看周一（1）至周日（7）的实际课节，优先于 date。'},
+          'course': {'type': 'string', 'description': '按课程名包含匹配'},
           'week': {'type': 'integer', 'minimum': 1},
           'xn': {'type': 'integer', 'minimum': 2000, 'maximum': 2100},
           'xq': {'type': 'integer', 'minimum': 0, 'maximum': 2},
         },
       },
     ),
-    invocation: (args) {
+    resolveInvocation: (ctx, args) async {
       final week = args['week'];
       final year = args['xn'];
       final term = args['xq'];
+      final scope = args['scope'];
+      final weekday = args['weekday'];
       if (week != null && week is! int ||
           year != null && year is! int ||
           term != null && term is! int) {
         throw CliUsageException('week / xn / xq 参数类型应为整数。');
       }
+      if (scope != null && !const {'today', 'week', 'all'}.contains(scope) ||
+          weekday != null && (weekday is! int || weekday < 1 || weekday > 7) ||
+          args['course'] != null && args['course'] is! String ||
+          args['date'] != null && args['date'] is! String) {
+        throw CliUsageException('请检查 scope / weekday / course / date。');
+      }
+      final terms = _terms();
+      final current = currentSchoolTerm(ctx.now, terms: terms);
+      // 与直接命令一致：只给学年时取该学年第一学期。
+      final selected = (xn: year as int? ?? current.xn,
+          xq: term as int? ?? (year == null ? current.xq : 0));
+      final day = _aiScheduleDay(args, ctx.now, selected);
+      var selectedWeek = week as int?;
+      if (selectedWeek == null && day != null &&
+          (selected == current || args['date'] != null)) {
+        final teaching = resolveTeachingWeek(day, terms: terms, forTerm: selected);
+        if (teaching == null) {
+          throw CliException(CliErrorCode.unavailable, scheduleTermDatesUnavailableText);
+        }
+        selectedWeek = teaching.week;
+      }
+      if (selected != current && scope != 'all' &&
+          (scope == 'week' || day != null || weekday != null)) {
+        selectedWeek ??= 1;
+      }
       return (
-        positionals: const [],
+        positionals: const <String>[],
         flags: {
-          if (week is int) 'week': '$week',
+          if (selectedWeek != null) 'week': '$selectedWeek'
+          else if (scope == 'all') 'template': 'true',
           if (year is int) 'year': '$year',
           if (term is int) 'term': '$term',
         },
       );
     },
+    projectResult: _aiScheduleProjection,
   );
+
+  static DateTime? _aiScheduleDay(Map<String, dynamic> args, DateTime now,
+      ({int xn, int xq}) selected) {
+    final scope = args['scope'];
+    if (args['weekday'] != null ||
+        !(scope == 'today' || scope == null && args['date'] != null)) {
+      return null;
+    }
+    final raw = (args['date'] as String?)?.trim().toLowerCase();
+    final offset = switch (raw) {
+      null || '' || '今天' || 'today' => 0,
+      '明天' || 'tomorrow' => 1,
+      '昨天' || 'yesterday' => -1,
+      _ => null,
+    };
+    if (offset != null) return DateTime(now.year, now.month, now.day + offset);
+    final parts = scheduleParseDateInput(raw!);
+    if (parts == null) throw CliUsageException(scheduleInvalidDateText);
+    var year = parts.year ?? now.year;
+    if (parts.year == null) {
+      final term = _terms().where((t) => t.matches(xn: selected.xn, xq: selected.xq))
+          .firstOrNull;
+      if (term != null) {
+        final start = firstTeachingMondayOf(term.start);
+        year = start.year + (parts.month < start.month ? 1 : 0);
+      }
+    }
+    final day = DateTime(year, parts.month, parts.day);
+    if (day.month != parts.month) throw CliUsageException(scheduleInvalidDateText);
+    return day;
+  }
+
+  static AiToolResult? _aiScheduleProjection(CliCommandResult result,
+      Map<String, dynamic> args, DateTime now) {
+    // 无新筛选时走既有工具返回，保留旧 week / xn / xq 的字段和默认排版。
+    if (['scope', 'date', 'weekday', 'course'].every((key) => args[key] == null)) {
+      return null;
+    }
+    final data = result.data;
+    final term = data['term'] as Map;
+    final day = _aiScheduleDay(args, now, (xn: term['xn'] as int, xq: term['xq'] as int));
+    final weekday = args['weekday'] as int? ?? day?.weekday;
+    final dayName = weekday == null ? null : DayOfWeek.values[weekday - 1].name;
+    final course = (args['course'] as String?)?.trim() ?? '';
+    if (args['scope'] == 'week' && data['week'] == null) {
+      return const AiToolResult.fail('没有可确认的本周课表。');
+    }
+    final courses = <Map<String, Object?>>[];
+    var count = 0;
+    var truncated = false;
+    // 留出学期、计数和截断标记的位置，只返回完整的课节 JSON。
+    var remaining = 20000 - jsonEncode(term).length - 128;
+    for (final row in (data['courses'] as List).whereType<Map>()) {
+      if (!(row['courseName'] as String).contains(course)) continue;
+      final slots = (row['classTimes'] as List).whereType<Map>()
+          .where((slot) => dayName == null || slot['dayOfWeek'] == dayName);
+      if (slots.isEmpty) continue;
+      count++;
+      if (truncated) continue;
+      final times = <Map>[];
+      final item = {
+        for (final key in ['courseCode', 'courseName', 'teacherName', 'classroom'])
+          if (row.containsKey(key)) key: row[key],
+        'classTimes': times,
+      };
+      remaining -= jsonEncode(item).length + 1;
+      for (final slot in slots) {
+        remaining -= jsonEncode(slot).length + 1;
+        if (remaining < 0) {
+          truncated = true;
+          break;
+        }
+        times.add(slot);
+      }
+      if (times.isNotEmpty) courses.add(item);
+    }
+    return AiToolResult.ok(jsonEncode({
+      'term': term, 'week': data['week'], 'count': count, 'courses': courses,
+      if (truncated) 'truncated': true,
+    }));
+  }
 
   @override
   CliCachedMode get cachedMode => CliCachedMode.readOnly;

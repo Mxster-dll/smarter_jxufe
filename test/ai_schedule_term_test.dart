@@ -33,10 +33,12 @@ import 'package:smarter_jxufe/features/ai/tools/schedule_tools.dart';
 import 'package:smarter_jxufe/features/ai/tools/timetable_tools.dart';
 import 'package:smarter_jxufe/features/ims/public_query/data/providers/public_query_providers.dart';
 import 'package:smarter_jxufe/features/ims/public_query/domain/public_query.dart';
+import 'package:smarter_jxufe/features/ims/public_query/domain/public_timetable.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/providers/live_class_providers.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/providers/schedule_display_providers.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/providers/schedule_repository_provider.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_time.dart';
+import 'package:smarter_jxufe/features/ims/schedule/domain/period_time.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_entry.dart';
 import 'package:smarter_jxufe/features/ims/student_info/data/providers/student_info_repository_provider.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/wxcal_repository.dart';
@@ -47,10 +49,10 @@ import 'package:smarter_jxufe/kernel/app_kernel.dart';
 final _now = DateTime(2026, 10, 15, 14, 30);
 
 /// 借一个返回自身的 Provider 把真实 `Ref` 取出来（同 `ai_tools_test.dart`）。
-AiToolContext contextWith(ProviderContainer container) => AiToolContext(
+AiToolContext contextWith(ProviderContainer container, {DateTime? now}) => AiToolContext(
   ref: container.read(Provider<Ref>((ref) => ref)),
   gate: const AiDenyWriteGate(),
-  now: _now,
+  now: now ?? _now,
 );
 
 /// 只在第 [startWeek]-[endWeek] 周上的课（用来验「非本学期不被当下教学周过滤」）。
@@ -301,6 +303,38 @@ void main() {
     });
   });
 
+  test('find_free_time 寒假查新学期时，默认周和显式周提示都不借用上学期周次', () async {
+    final previous = wxcalOfflineToDomain().singleWhere((t) => t.term == '251');
+    final staleWeek = TeachingWeek(
+      term: previous,
+      week: 24,
+      firstMonday: DateTime(2025, 9, 1),
+      weekMonday: DateTime(2026, 2, 9),
+    );
+    final container = ProviderContainer(overrides: [
+      currentAccountProvider.overrideWith((ref) => '2202500001'),
+      teachingWeekProvider.overrideWith((ref) async => staleWeek),
+      scheduleCachedEntriesProvider.overrideWith((ref, arg) async {
+        expect(arg.term, (xn: 2025, xq: 1));
+        return [entry(startWeek: 1, endWeek: 1)];
+      }),
+      cachedPeriodTableProvider.overrideWith((ref) async => PeriodTable.builtin),
+    ]);
+    addTearDown(container.dispose);
+    final ctx = contextWith(container, now: DateTime(2026, 2, 12));
+    const tool = FindFreeTimeTool();
+
+    final fallback = await tool.run(ctx, {});
+    expect(fallback.ui?['week'], 1);
+    expect(fallback.content, contains('按第 1 教学周估算'));
+    expect(fallback.content, contains('第 3-5 节'));
+
+    final explicit = await tool.run(ctx, {'week': 7});
+    expect(explicit.ui?['week'], 7);
+    expect(explicit.content, contains('第 1-5 节'));
+    expect(explicit.content, isNot(contains('当前是第')));
+  });
+
   group('公共查询 · 学期', () {
     const terms = [
       PublicQueryTerm(xn: 2026, xqM: 0, name: '2026-2027学年第一学期'),
@@ -314,6 +348,52 @@ void main() {
         teachingWeekProvider.overrideWith((ref) async => null),
       ],
     );
+
+    test('无课时间随已发布学期切换候选、课表和时间标签', () async {
+      var published = [terms[1]];
+      final lookups = <String>[];
+      final reports = <String>[];
+      final container = ProviderContainer(overrides: [
+        publicQueryTermsProvider.overrideWith((ref) async => published),
+        publicQueryComboBoxProvider.overrideWith((ref, request) async {
+          lookups.add(request.term.code);
+          return [PublicQueryOption(code: request.term.code, name: '示例教师')];
+        }),
+        publicQueryReportProvider.overrideWith((ref, request) async {
+          reports.add(request.term.code);
+          expect(request.teacherCode, request.term.code);
+          return const PublicQueryResult(html: '示例课表', timetables: [
+            PublicTimetable(owner: '示例教师', fields: [], cells: [
+              PublicTimetableCell(weekday: 4, periodIndex: 1, startPeriod: 1,
+                endPeriod: 2, text: '示例课程', parts: ['示例课程']),
+            ]),
+          ]);
+        }),
+        teachingWeekProvider.overrideWith((ref) async => teachingWeek3()),
+        cachedPeriodTableProvider.overrideWith((ref) async => PeriodTable.builtin),
+      ]);
+      addTearDown(container.dispose);
+      final ctx = contextWith(container);
+      const tool = FindFreeTimeTool();
+      const args = {'teachers': ['示例教师']};
+      final missing = await tool.run(ctx, {...args, 'xq': 0});
+      expect(missing.ok, isFalse);
+      expect(lookups, isEmpty);
+      expect(reports, isEmpty);
+
+      final previous = await tool.run(ctx, args);
+      expect(previous.ui?['week'], 1);
+      expect(previous.content, contains('学期：2025-2026学年第二学期'));
+      expect(previous.content, isNot(contains('今天')));
+
+      published = [terms[1], terms[0]];
+      container.invalidate(publicQueryTermsProvider);
+      final current = await tool.run(ctx, args);
+      expect(current.ui?['week'], 3);
+      expect(current.content, contains('今天'));
+      expect(lookups, ['2025,1', '2026,0']);
+      expect(reports, lookups);
+    });
 
     test('★ 指定 xn/xq → 用那一项（此前恒取「当下学期那一项」）', () async {
       final container = withTerms();

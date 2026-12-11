@@ -8,6 +8,8 @@
 ///   周次表，行首即教学周号）。
 library;
 
+import 'dart:convert';
+
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
@@ -19,6 +21,7 @@ import 'package:smarter_jxufe/features/school_calendar/domain/school_time_timeli
 import 'package:smarter_jxufe/features/school_calendar/domain/teaching_week.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_semester.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_tool_result.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// `sjxufe calendar` —— 当前学期 / 教学周 / 校历月历 / 假期。
@@ -32,12 +35,14 @@ class CalendarCommand extends CliCommand {
   CliAiToolDescriptor? get aiToolDescriptor => CliAiToolDescriptor(
     spec: const AiToolSpec(
       name: 'get_school_calendar',
-      description: '读取学年学期、教学周和放假校历；默认实时优先，缺少 GUID 或请求失败时使用内置快照。',
+      description: '从内置快照读取学年学期、教学周和官方安排。可按月筛选有日期的安排；快照不含教务逐日标注。',
       parameters: {
         'type': 'object',
         'properties': {
           'xn': {'type': 'integer', 'minimum': 2000, 'maximum': 2100},
           'xq': {'type': 'integer', 'minimum': 0, 'maximum': 2},
+          'month': {'type': 'integer', 'minimum': 1, 'maximum': 12,
+            'description': '只列与该月相交的官方安排（含跨月事件）'},
         },
       },
     ),
@@ -46,6 +51,10 @@ class CalendarCommand extends CliCommand {
     invocation: (args) {
       final year = args['xn'];
       final term = args['xq'];
+      final month = args['month'];
+      if (month != null && (month is! int || month < 1 || month > 12)) {
+        throw CliUsageException('month 须为 1 到 12 的整数。');
+      }
       if (year != null && year is! int || term != null && term is! int) {
         throw CliUsageException('xn / xq 参数类型应为整数。');
       }
@@ -58,7 +67,44 @@ class CalendarCommand extends CliCommand {
         },
       );
     },
+    projectResult: _aiCalendarProjection,
   );
+
+  static AiToolResult _aiCalendarProjection(CliCommandResult result,
+      Map<String, dynamic> args, DateTime _) {
+    final month = args['month'] as int?;
+    final data = result.data;
+    final arrangement = data['arrangement'] as Map?;
+    if (month == null) return cliAiJsonResult(data);
+    final events = <Map>[];
+    var count = 0;
+    var remaining = 19000;
+    final sourceEvents = arrangement?['events'] as List? ?? const [];
+    for (final event in sourceEvents.whereType<Map>()) {
+      final start = DateTime.parse(event['from'] as String);
+      final end = DateTime.parse(event['to'] as String);
+      // 从起始月份往后，第一次遇到目标月份是否仍在事件区间内。
+      final year = month < start.month ? start.year + 1 : start.year;
+      if (DateTime(year, month).isAfter(end)) continue;
+      count++;
+      if (remaining < 0) continue;
+      remaining -= jsonEncode(event).length + 1;
+      if (remaining >= 0) events.add(event);
+    }
+    return AiToolResult.ok(jsonEncode({
+      'currentTerm': data['currentTerm'],
+      'teachingWeek': data['teachingWeek'],
+      'queriedTerm': data['queriedTerm'],
+      'month': month,
+      'arrangement': arrangement == null ? null : {
+        'start': arrangement['start'], 'end': arrangement['end'],
+        'style': arrangement['style'], 'events': events,
+      },
+      'count': count,
+      if (count != events.length) 'truncated': true,
+      'coverage': sourceEvents.isEmpty ? 'no_dated_events' : 'snapshot_events',
+    }));
+  }
 
   @override
   CliCachedMode get cachedMode => CliCachedMode.readOnly;
@@ -81,11 +127,14 @@ class CalendarCommand extends CliCommand {
   bool get needsLogin => false;
 
   @override
-  void validateOptions(CliOptions options) {
+  void validateOptions(CliOptions options) => _validateOptions(options);
+
+  void _validateOptions(CliOptions options, {bool inheritedAccount = false}) {
     final args = options.rest;
-    const allowed = {
+    final allowed = {
       'year', 'term', 'cached', 'no-refresh', 'no-fetch', 'data-dir',
       'assets-dir', 'timeout', 'json', 'human', 'verbose',
+      if (inheritedAccount) 'account',
     };
     if (options.flags.keys.any((key) => !allowed.contains(key))) {
       throw CliUsageException(usage);
@@ -111,8 +160,9 @@ class CalendarCommand extends CliCommand {
 
   @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
-    validateOptions(ctx.options);
     final noFetch = ctx.offline || ctx.options.boolOf('no-fetch');
+    // AI 调度会继承当前账号。公共快照不读取账号，直接命令仍先走 validateOptions。
+    _validateOptions(ctx.options, inheritedAccount: noFetch && ctx.options.rest.isEmpty);
     if (ctx.options.rest.firstOrNull == 'day') return _day(ctx, noFetch: noFetch);
     // Match the GUI: live arrangements supply events, not the teaching anchor.
     final offlineTerms = AppKernel.offlineSemesterTerms();

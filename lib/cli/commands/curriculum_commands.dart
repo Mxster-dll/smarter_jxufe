@@ -10,6 +10,7 @@ library;
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/commands/curriculum_selection.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_curriculum.dart';
 import 'package:smarter_jxufe/features/ims/curriculum/domain/curriculum_browse.dart';
 import 'package:smarter_jxufe/features/ims/curriculum/domain/curriculum.dart';
 import 'package:smarter_jxufe/features/ims/curriculum/domain/curriculum_key.dart';
@@ -23,24 +24,49 @@ class CurriculumCommand extends CliCommand {
   CliAiToolDescriptor? get aiToolDescriptor => CliAiToolDescriptor(
     spec: const AiToolSpec(
       name: 'get_curriculum',
-      description: '读取本专业 GUI 同口径培养方案课程清单，可按课程关键词、分组和快筛条件筛选。缺少本地缓存时会走该 CLI 命令本身的默认缓存优先路径。',
+      description: '查本专业培养方案。筛选条件取交集，按学分降序列出课程，全专业汇总保留。缺少本地缓存时走 CLI 默认缓存优先路径。',
       parameters: {
         'type': 'object',
         'properties': {
-          'query': {'type': 'string'},
+          ...aiCurriculumProperties,
+          'query': {'type': 'string', 'description': '忽略大小写搜索课程名、代码、大类或二级分类'},
           'group': {'type': 'string', 'enum': ['category', 'term', 'flat']},
           'filter': {'type': 'string', 'enum': ['all', 'compulsory', 'elective', 'core']},
         },
       },
     ),
-    invocation: (args) => (
-      positionals: const [],
-      flags: {
-        if (args['query'] is String) 'query': (args['query'] as String).trim(),
-        if (args['group'] is String) 'group': (args['group'] as String).trim(),
-        if (args['filter'] is String) 'filter': (args['filter'] as String).trim(),
-      },
-    ),
+    invocation: (args) {
+      for (final key in ['course', 'requirement', 'category']) {
+        if (args[key] != null && args[key] is! String) {
+          throw CliUsageException('$key 须为字符串。');
+        }
+      }
+      final limit = args['limit'];
+      if (limit != null && (limit is! int || limit < 1 || limit > aiCurriculumMaxLimit)) {
+        throw CliUsageException('limit 须为 1 到 $aiCurriculumMaxLimit 的整数。');
+      }
+      return (
+        positionals: const [],
+        flags: {
+          if (args['query'] is String) 'query': (args['query'] as String).trim(),
+          if (args['group'] is String) 'group': (args['group'] as String).trim(),
+          if (args['filter'] is String) 'filter': (args['filter'] as String).trim(),
+        },
+      );
+    },
+    projectResult: (result, args, _) {
+      final plan = result as _CurriculumResult;
+      String? text(String key) {
+        final value = (args[key] as String?)?.trim();
+        return value == null || value.isEmpty ? null : value;
+      }
+      return describeAiCurriculum(plan.curriculum,
+        course: text('course'), requirement: text('requirement'), category: text('category'),
+        limit: args['limit'] as int? ?? aiCurriculumDefaultLimit,
+        browse: plan.browse, summary: plan.summary,
+        groupMode: plan.mode,
+      );
+    },
   );
 
   @override
@@ -191,8 +217,12 @@ class CurriculumCommand extends CliCommand {
       },
     };
 
-    return CliCommandResult(
+    return _CurriculumResult(
       data,
+      curriculum: curriculum,
+      browse: browse,
+      summary: summary,
+      mode: mode,
       meta: {
         'source': ctx.offline ? 'cache' : refresh ? 'network' : 'cache-or-network',
         'withTerms': withTerms,
@@ -261,6 +291,20 @@ class CurriculumCommand extends CliCommand {
     }
     return out;
   }
+}
+
+// The assistant uses the original row identities and display labels. Only
+// CliCommandResult.data/meta/human are serialized by the native command.
+class _CurriculumResult extends CliCommandResult {
+  _CurriculumResult(super.data, {
+    required this.curriculum, required this.browse, required this.summary,
+    required this.mode, required super.meta, required super.human,
+  });
+
+  final Curriculum curriculum;
+  final CurriculumBrowseResult browse;
+  final CurriculumSummary summary;
+  final CurriculumGroupMode mode;
 }
 
 /// sjxufe teaching-plan: the read-only report shown by the GUI teaching-plan page.

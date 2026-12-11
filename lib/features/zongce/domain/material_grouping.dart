@@ -42,6 +42,13 @@ class MaterialGroup {
   int get count => materials.length;
 }
 
+/// AI 材料清单的年份是材料日期的自然年，类型关键词也匹配材料显示名。
+List<ZcMaterial> filterMaterials(List<ZcMaterial> materials, {String? type, int? year}) => [
+  for (final m in materials)
+    if ((type == null || m.displayName.contains(type) || m.spec.label.contains(type)) &&
+        (year == null || m.date?.year == year)) m,
+];
+
 /// 按二级分类分组（唯一实现）。
 List<MaterialGroup> groupMaterialsByType(List<ZcMaterial> materials) {
   final groups = <MaterialGroup>[];

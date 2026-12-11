@@ -19,6 +19,7 @@ import 'package:smarter_jxufe/features/ims/public_query/domain/free_time.dart';
 import 'package:smarter_jxufe/features/ims/public_query/domain/public_query.dart';
 import 'package:smarter_jxufe/features/ims/public_query/domain/public_query_defaults.dart';
 import 'package:smarter_jxufe/features/ims/public_query/domain/public_timetable.dart';
+import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_board.dart' show resolveScheduleTermContext;
 import 'package:smarter_jxufe/features/school_calendar/domain/school_term.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/teaching_week.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
@@ -1129,7 +1130,10 @@ class FreeTimeCommand extends CliCommand {
           'date': {'type': 'string', 'description': 'today / tomorrow / YYYY-MM-DD / MM-DD'},
           'weekday': {'type': 'integer', 'minimum': 1, 'maximum': 7},
           'scope': {'type': 'string', 'enum': ['day', 'week']},
-          'week': {'type': 'integer', 'minimum': 1, 'maximum': 20},
+          'week': {
+            'type': 'integer', 'minimum': 1, 'maximum': kFreeTimeMaxWeek,
+            'description': '默认取所选学期的当前教学周；历史学期、开学前或无教学周时取第 1 周。',
+          },
           'min_periods': {'type': 'integer', 'minimum': 1, 'maximum': 12},
           'xn': {'type': 'integer', 'minimum': 2000, 'maximum': 2100},
           'xq': {'type': 'integer', 'minimum': 0, 'maximum': 2},
@@ -1181,75 +1185,74 @@ class FreeTimeCommand extends CliCommand {
       throw CliUsageException('find_free_time 参数类型或 scope 值无效。');
     }
     if (weekdayArg is int && (weekdayArg < 1 || weekdayArg > 7) ||
-        weekArg is int && (weekArg < 1 || weekArg > 20) ||
+        weekArg is int && (weekArg < 1 || weekArg > kFreeTimeMaxWeek) ||
         minPeriods is int && (minPeriods < 1 || minPeriods > 12)) {
       throw CliUsageException('weekday/week/min_periods 超出允许范围。');
     }
 
     final offlineTerms = AppKernel.offlineSemesterTerms();
     final current = currentSchoolTerm(context.now, terms: offlineTerms);
-    final termCode = '${year ?? current.xn},${term ?? current.xq}';
-    Future<List<String>> resolveNames(String selector, List<String> names) async {
-      if (names.isEmpty) return const [];
-      final optionContext = CliRunContext(
-        kernel: context.kernel,
-        options: CliOptions(
-          flags: {'term': termCode},
-          positionals: <String>['public-options', selector],
-        ),
-        verbose: context.verbose,
-        diagnostics: context.diagnostics,
-        now: context.now,
-        commandRegistry: context.commandRegistry,
-      );
-      final options = await executeCliCommand(PublicOptionsCommand(), optionContext);
-      final rawItems = options.data['items'];
-      if (rawItems is! List) throw CliException(CliErrorCode.unavailable, '没有可用 $selector 选项。');
-      final items = [for (final item in rawItems) if (item is Map) Map<String, Object?>.from(item)];
-      final codes = <String>[];
-      for (final name in names) {
-        final exact = items.where((item) =>
-            item['displayName'] == name || item['name'] == name || item['code'] == name).toList();
-        final matches = exact.isNotEmpty
-            ? exact
-            : items.where((item) => '${item['displayName'] ?? item['name'] ?? ''}'.contains(name)).toList();
-        if (matches.length != 1) {
-          final candidates = (matches.isEmpty ? items.take(6) : matches.take(6))
-              .map((item) => '${item['displayName'] ?? item['name']}').join('、');
-          throw CliException(
-            CliErrorCode.unavailable,
-            matches.isEmpty ? '没有找到名称「$name」的对象。' : '名称「$name」不唯一，请澄清。',
-            hint: candidates.isEmpty ? null : '候选：$candidates',
-          );
-        }
-        codes.add('${matches.single['code']}');
+    final xn = year is int ? year : current.xn;
+    final xq = term is int ? term : current.xq;
+    var selected = PublicQueryTerm(xn: xn, xqM: xq, name: schoolTermLabel(xn, xq));
+    var classCodes = const <String>[];
+    var teacherCodes = const <String>[];
+    if (!selfOnly) {
+      final account = await context.ensureAccount();
+      final options = (await context.kernel.publicQuery(account: account)).options;
+      final session = await _jsession(context, account: account);
+      selected = await _requirePublishedTerm(options, session, selected);
+      if ((year != null || term != null) && !selected.matches(xn, xq)) {
+        throw CliException(CliErrorCode.unavailable, '教务没有发布所选学期（$xn,$xq）的课表。');
       }
-      return codes;
+      Future<List<String>> resolveNames(PublicQueryKind kind, List<String> names) async {
+        if (names.isEmpty) return const [];
+        final items = await options.combo(
+          jsessionId: session, request: PublicQueryRequest(kind: kind, term: selected),
+        );
+        return [for (final name in names) _freeTimeTargetCode(name, items)];
+      }
+      classCodes = await resolveNames(PublicQueryKind.klass, classNames);
+      teacherCodes = await resolveNames(PublicQueryKind.teacher, teacherNames);
     }
-
-    final classCodes = await resolveNames('classes', classNames);
-    final teacherCodes = await resolveNames('teachers', teacherNames);
 
     final selectedWeekday = weekdayArg is int
         ? weekdayArg
         : _aiWeekday(dateArg as String?, context.now);
     final week = weekArg is int
         ? weekArg
-        : (year != null || term != null
-            ? 1
-            : (resolveTeachingWeek(context.now, terms: offlineTerms)?.week ?? 1));
-      return (
-        positionals: <String>[],
-        flags: {
-          if (selfOnly) 'self': 'true',
-          if (classCodes.isNotEmpty) 'classes': classCodes.join(','),
-          if (teacherCodes.isNotEmpty) 'teachers': teacherCodes.join(','),
-          'term': termCode,
-          'week': '$week',
-          'min-periods': '${minPeriods is int ? minPeriods : 1}',
-          if (scope == 'week') 'weekend': 'true' else 'weekdays': '$selectedWeekday',
-        },
-      );
+        : resolveScheduleTermContext(
+            now: context.now,
+            terms: offlineTerms,
+            selected: (xn: selected.xn, xq: selected.xqM),
+          ).currentWeek ?? 1;
+    return (
+      positionals: <String>[],
+      flags: {
+        if (selfOnly) 'self': 'true',
+        if (classCodes.isNotEmpty) 'classes': classCodes.join(','),
+        if (teacherCodes.isNotEmpty) 'teachers': teacherCodes.join(','),
+        'term': selected.code,
+        'week': '$week',
+        'min-periods': '${minPeriods is int ? minPeriods : 1}',
+        if (scope == 'week') 'weekend': 'true' else 'weekdays': '$selectedWeekday',
+      },
+    );
+  }
+
+  static String _freeTimeTargetCode(String name, List<PublicQueryOption> items) {
+    final exact = items.where((item) =>
+        item.displayName == name || item.name == name || item.code == name).toList();
+    final matches = exact.isNotEmpty
+        ? exact : items.where((item) => item.displayName.contains(name)).toList();
+    if (matches.length == 1) return matches.single.code;
+    final candidates = (matches.isEmpty ? items : matches).take(6)
+        .map((item) => item.displayName).join('、');
+    throw CliException(
+      CliErrorCode.unavailable,
+      matches.isEmpty ? '没有找到名称「$name」的对象。' : '名称「$name」不唯一，请澄清。',
+      hint: candidates.isEmpty ? null : '候选：$candidates',
+    );
   }
 
   static int _aiWeekday(String? value, DateTime now) {
@@ -1272,7 +1275,7 @@ class FreeTimeCommand extends CliCommand {
       'sjxufe free-time --self 或 --classes CODE[,CODE] 和/或 --teachers CODE[,CODE]\n'
       '            [--campus CODE] [--department CODE] [--major CODE]\n'
       '            [--term 2026,0] [--grade YEAR] [--train-level CODE]\n'
-      '            [--week 1..20] [--min-periods 1..12] [--weekend | --weekdays 1,3,5]\n'
+      '            [--week 1..$kFreeTimeMaxWeek] [--min-periods 1..12] [--weekend | --weekdays 1,3,5]\n'
       '  --use-defaults 默认查当前教学周，公共课表未指定学期时从已发布学期中选择。\n'
       '  班级培养层次默认本科 05；不限用 --train-level=';
 
@@ -1315,7 +1318,7 @@ class FreeTimeCommand extends CliCommand {
     final useDefaults = ctx.options.boolOf('use-defaults');
     final week = bounded('week', useDefaults
         ? publicQueryDefaultWeek(ctx.now, AppKernel.offlineSemesterTerms()) : 1,
-        kPublicQueryWeeks);
+        kFreeTimeMaxWeek);
     final minPeriods = bounded('min-periods', 1, 12);
     final requestedTerm = _termOf(ctx);
     var term = requestedTerm;

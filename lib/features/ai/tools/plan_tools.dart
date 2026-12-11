@@ -10,6 +10,7 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/features/ai/domain/ai_curriculum.dart';
 import 'package:smarter_jxufe/features/ai/tools/ai_tool.dart';
 import 'package:smarter_jxufe/features/ims/curriculum/data/providers/my_curriculum_provider.dart';
 import 'package:smarter_jxufe/features/ims/curriculum/domain/curriculum.dart';
@@ -45,15 +46,7 @@ class GetCurriculumTool extends AiTool {
         'XX 课」「专业必修课有哪些」用它。'
         '注意：这是**计划**，不是已修情况；已出成绩用 get_grades、'
         '毕业学分构成要求用 get_graduation_credits。',
-    parameters: aiObjectSchema({
-      'course': aiStrProp('只看课程名或课程代码包含该关键词的课'),
-      'requirement': aiStrProp(
-        '按修读性质过滤',
-        enums: ['必修课', '选修课', '限选课', '任选课', '专业方向'],
-      ),
-      'category': aiStrProp('按课程类别（培养方案里的「课程类别」列）包含匹配'),
-      'limit': aiIntProp('最多列多少门（默认 80，避免一次灌太多）', min: 1, max: 300),
-    }),
+    parameters: aiObjectSchema(aiCurriculumProperties),
   );
 
   @override
@@ -62,7 +55,7 @@ class GetCurriculumTool extends AiTool {
     final keyword = a.optStr('course');
     final requirement = a.optStr('requirement');
     final category = a.optStr('category');
-    final limit = a.intOf('limit', fallback: 80);
+    final limit = a.intOf('limit', fallback: aiCurriculumDefaultLimit);
     if (a.hasError) return AiToolResult.fail(a.errorText);
 
     final Curriculum? plan;
@@ -79,85 +72,8 @@ class GetCurriculumTool extends AiTool {
       );
     }
 
-    final all = plan.courses;
-    if (all.isEmpty) {
-      return AiToolResult.fail('培养方案里没有课程条目（${plan.majorName}，${plan.year} 级）。');
-    }
-
-    // 先按全量算总账（筛选只影响下面的清单，不影响「总共要修多少」）。
-    var totalCredit = 0.0;
-    final byCategory = <String, ({int count, double credit})>{};
-    for (final c in all) {
-      totalCredit += c.credit;
-      final key = c.mainCategory.trim().isEmpty ? '未分类' : c.mainCategory.trim();
-      final prev = byCategory[key] ?? (count: 0, credit: 0.0);
-      byCategory[key] = (
-        count: prev.count + 1,
-        credit: prev.credit + c.credit,
-      );
-    }
-
-    final rows = all.where((c) {
-      if (keyword != null &&
-          !c.name.contains(keyword) &&
-          !c.code.contains(keyword)) {
-        return false;
-      }
-      if (requirement != null && c.requirement.displayName != requirement) {
-        return false;
-      }
-      if (category != null && !c.mainCategory.contains(category)) return false;
-      return true;
-    }).toList()..sort((x, y) => y.credit.compareTo(x.credit));
-
-    final buffer = StringBuffer()
-      ..writeln(
-        '【培养方案】${plan.majorName}（${plan.year} 级 · ${plan.collegeName}）',
-      )
-      ..writeln(
-        '共 ${all.length} 门课 / ${_trim(totalCredit)} 学分。',
-      );
-    final cats = byCategory.keys.toList()..sort();
-    for (final k in cats) {
-      final v = byCategory[k]!;
-      buffer.writeln('· $k：${v.count} 门 / ${_trim(v.credit)} 学分');
-    }
-
-    final filters = <String>[
-      if (keyword != null) '名称或代码含「$keyword」',
-      ?requirement,
-      if (category != null) '类别含「$category」',
-    ];
-    buffer.writeln();
-    if (rows.isEmpty) {
-      buffer.writeln('没有符合条件的课程${filters.isEmpty ? '' : '（${filters.join('，')}）'}。');
-      return AiToolResult.ok(buffer.toString());
-    }
-    buffer.writeln(
-      '课程清单${filters.isEmpty ? '' : '（${filters.join('，')}）'}：'
-      '${rows.length} 门'
-      '${rows.length > limit ? '，下面只列学分最高的 $limit 门' : ''}',
-    );
-    for (final c in rows.take(limit)) {
-      buffer.writeln(
-        '· ${c.name}（${c.code}）${_trim(c.credit)} 学分'
-        ' · ${c.requirement.displayName}'
-        ' · ${c.mainCategory}'
-        '${c.subCategory.trim().isEmpty ? '' : ' / ${c.subCategory}'}'
-        ' · ${c.nature.displayName}'
-        ' · ${c.importance.displayName}'
-        ' · ${c.assessmentMethod.displayName}',
-      );
-    }
-
-    return AiToolResult.ok(
-      buffer.toString(),
-      ui: {
-        'kind': 'curriculum',
-        'count': rows.length,
-        'credits': totalCredit,
-      },
-    );
+    return describeAiCurriculum(plan, course: keyword, requirement: requirement,
+        category: category, limit: limit);
   }
 }
 

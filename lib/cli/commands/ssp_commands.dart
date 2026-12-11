@@ -16,11 +16,13 @@ import 'package:smarter_jxufe/features/comprehensive_service/data/competition_re
 import 'package:smarter_jxufe/features/comprehensive_service/data/datasource/ssp_auth_remote_datasource.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/models/competition.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/models/jh_read_record.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/data/models/volunteer_activity.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/ssp_exception.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/domain/competition_delete_confirmation.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/domain/volunteer_hours_stats.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
 import 'package:smarter_jxufe/features/read_credit/data/datasources/read_credit_api_remote_datasource.dart';
+import 'package:smarter_jxufe/features/school_calendar/domain/school_term.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 abstract class _SspCommand extends CliCommand {
@@ -63,10 +65,25 @@ class VolunteerCommand extends _SspCommand {
   CliAiToolDescriptor? get aiToolDescriptor => const CliAiToolDescriptor(
     spec: AiToolSpec(
       name: 'get_volunteer_hours',
-      description: '读取本人志愿服务活动、累计认定时长与分数进度；数据来自学校综合管理平台。',
+      description: '读取本人累计与本学年志愿时长、分数进度，以及按日期从近到远的活动记录。',
+      parameters: {
+        'type': 'object',
+        'properties': {
+          'limit': {'type': 'integer', 'description': '最多列几条活动（默认 20）',
+            'minimum': 1, 'maximum': 100, 'default': 20},
+        },
+      },
     ),
-    invocation: emptyCliAiToolInvocation,
+    invocation: _aiInvocation,
   );
+
+  static CliAiToolInvocation _aiInvocation(Map<String, dynamic> args) {
+    final limit = args['limit'] ?? 20;
+    if (limit is! int || limit < 1 || limit > 100) {
+      throw CliUsageException('limit 必须为 1 至 100 的整数。');
+    }
+    return (positionals: const [], flags: {'ai-activity-limit': '$limit'});
+  }
 
   @override
   String get name => 'volunteer';
@@ -135,6 +152,7 @@ class VolunteerCommand extends _SspCommand {
     }
     final activities = await repo.fetchActivities(account.cardNumber);
     final progress = VolunteerHoursProgress(activities);
+    final aiLimit = ctx.options.intOpt('ai-activity-limit');
     return {
       'totalHours': progress.totalHours,
       'score': progress.score,
@@ -147,7 +165,9 @@ class VolunteerCommand extends _SspCommand {
             'reached': progress.reaches(step.hours),
           },
       ],
-      'activities': [
+      if (aiLimit != null)
+        ..._aiActivities(activities, ctx.now, aiLimit.clamp(1, 100))
+      else 'activities': [
         for (final a in activities) {
           'index': a.index,
           'name': a.activityName, 'department': a.department,
@@ -159,6 +179,32 @@ class VolunteerCommand extends _SspCommand {
           'startDate': a.startDate, 'endDate': a.endDate,
           'activityTimeText': a.activityTimeText,
         },
+      ],
+    };
+  }
+
+  static Map<String, Object?> _aiActivities(
+    List<VolunteerActivity> activities, DateTime now, int limit,
+  ) {
+    final term = currentSchoolTerm(now, terms: AppKernel.offlineSemesterTerms());
+    final stats = volunteerHoursStats(activities, xn: term.xn);
+    final recent = [...activities]..sort((a, b) {
+      final first = a.activityDate;
+      final second = b.activityDate;
+      if (first == null) return second == null ? 0 : 1;
+      return second == null ? -1 : second.compareTo(first);
+    });
+    return {
+      'yearKnown': stats.yearKnown,
+      'yearLabel': stats.yearKnown ? stats.yearLabel : null,
+      'currentYear': stats.yearKnown ? stats.currentYear : null,
+      'previousYear': stats.yearKnown ? stats.previousYear : null,
+      'activityCount': activities.length,
+      'activities': [
+        for (final a in recent.take(limit))
+          {'name': a.activityName, 'category': a.activityCategory,
+            'recognizedHours': a.recognizedHours, 'activityTimeText': a.activityTimeText,
+            'recognitionStatus': a.recognitionStatus},
       ],
     };
   }

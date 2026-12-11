@@ -1,4 +1,6 @@
 import 'package:smarter_jxufe/cli/cli_command.dart';
+import 'package:smarter_jxufe/cli/cli_error.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_tool_result.dart';
 import 'package:smarter_jxufe/features/ims/graduation_requirements/domain/credit_gap.dart';
 import 'package:smarter_jxufe/features/ims/graduation_requirements/domain/credit_progress.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
@@ -9,9 +11,50 @@ class GraduationCommand extends CliCommand {
     spec: AiToolSpec(
       name: 'get_graduation_credits',
       description: '读取本人已修进度、差额与未归类课程；missing 列出缺项，requirementsStatus 区分要求表未返回、读取失败与离线快照状态。',
+      parameters: {
+        'type': 'object',
+        'properties': {
+          'item': {'type': 'string', 'description': '只列分项标题包含关键词的选修要求，保留整体进度'},
+        },
+      },
     ),
-    invocation: emptyCliAiToolInvocation,
+    invocation: _aiInvocation,
+    projectResult: _projectAi,
   );
+
+  static CliAiToolInvocation _aiInvocation(Map<String, dynamic> args) {
+    final item = args['item'];
+    if (item != null && item is! String) throw CliUsageException('item 必须是字符串。');
+    return emptyCliAiToolInvocation(args);
+  }
+
+  static AiToolResult? _projectAi(CliCommandResult result, Map<String, dynamic> args, DateTime _) {
+    final item = (args['item'] as String?)?.trim();
+    if (item == null || item.isEmpty) return null;
+    final data = result.data;
+    final electives = (data['electives'] as List).cast<Map>();
+    final wanted = electives.where((e) => (e['title'] as String).contains(item)).toList();
+    final compulsory = cliAiScalarFields(data['compulsory'],
+        ['available', 'earned', 'required', 'remaining', 'satisfied', 'doneCount', 'totalCount']);
+    if (electives.isEmpty && compulsory['available'] != true) {
+      final notice = cliAiScalarFields(data['requirementsNotice'], ['message']);
+      return AiToolResult.fail(notice['message'] as String? ?? '教务没有返回毕业学分构成表。');
+    }
+    final unmatched = data['unmatched'] as List;
+    return cliAiJsonResult({
+      for (final key in ['ready', 'requirementsStatus', 'requirementsNotice', 'missing',
+        'remaining', 'satisfied', 'earnedTotal', 'electiveCounted', 'electiveRequired',
+        'electiveRemaining', 'electiveSummary', 'unmatchedCredits'])
+        key: data[key],
+      'compulsory': compulsory,
+      'item': item,
+      if (electives.isNotEmpty && wanted.isEmpty) 'message': '没有分项名含「$item」的学分要求行。',
+      'electives': [for (final row in wanted)
+        cliAiScalarFields(row, ['title', 'required', 'earned', 'remaining', 'satisfied', 'rule', 'recognized'])],
+      'unmatchedCount': unmatched.length,
+      'unmatched': [for (final row in unmatched.take(10)) cliAiScalarFields(row, ['name', 'reason'])],
+    });
+  }
 
   @override
   CliCachedMode get cachedMode => CliCachedMode.readOnly;

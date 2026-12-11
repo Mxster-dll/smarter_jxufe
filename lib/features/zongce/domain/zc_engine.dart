@@ -516,6 +516,15 @@ const List<ZcTypeId> _zcMoralTypeIds = [
   ZcTypeId.honorG, // 表 7 荣誉称号 · 集体
 ];
 
+/// 只为引擎有逐条取舍规则的材料标记是否计入，其余材料只显示分值。
+bool? zcMaterialCounted(ZcMaterial material, {
+  required Set<String> moral, required Set<String> contest,
+}) {
+  if (material.typeId == ZcTypeId.contest) return contest.contains(material.id);
+  if (_zcMoralTypeIds.contains(material.typeId)) return moral.contains(material.id);
+  return null;
+}
+
 /// 德育附加分里**最终被采用**的材料 id 集合（= 引擎 `dShi/dSx/dFw/dHonor`
 /// 的同一套规则）。用户 2026-09-27：「德育加分部分，也要像竞赛附加分一样，
 /// 只高亮计入的那一项」—— 界面用本函数决定高亮哪几条，别再自己写一套判断。

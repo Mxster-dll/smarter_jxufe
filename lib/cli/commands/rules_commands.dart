@@ -16,6 +16,8 @@ import 'dart:convert';
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/external_url_opener.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_rule_read.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_tool_result.dart';
 import 'package:smarter_jxufe/features/rules/domain/doc_blocks.dart';
 import 'package:smarter_jxufe/features/rules/domain/rule_doc.dart';
 import 'package:smarter_jxufe/features/rules/domain/rule_reader_outline.dart';
@@ -54,16 +56,20 @@ class RulesCommand extends CliCommand {
     CliAiToolDescriptor(
       spec: AiToolSpec(
         name: 'read_rule',
-        description: '读取指定规章文档的完整正文。doc_id 应来自 search_rules 的结果。',
+        description: '按 doc_id 或标题关键词读校规。指定 section 只读匹配小节，省略则返回章节目录和开头。',
         parameters: {
           'type': 'object',
-          'properties': {'doc_id': {'type': 'string'}},
-          'required': ['doc_id'],
+          'properties': {
+            'doc_id': {'type': 'string', 'description': '优先使用 search_rules 给出的文档 ID'},
+            'title': {'type': 'string', 'description': '文档标题关键词'},
+            'section': {'type': 'string', 'description': '小节标题路径关键词'},
+          },
         },
       ),
       requiresAccount: false,
       cachedByDefault: true,
       invocation: _readAi,
+      projectResult: _projectReadAi,
     ),
   ];
 
@@ -91,11 +97,47 @@ class RulesCommand extends CliCommand {
   }
 
   static CliAiToolInvocation _readAi(Map<String, dynamic> args) {
-    final id = args['doc_id'];
-    if (id is! String || id.trim().isEmpty) {
-      throw CliUsageException('doc_id 必须是非空字符串。');
+    String? text(String key) {
+      final value = args[key];
+      if (value == null) return null;
+      if (value is! String) throw CliUsageException('$key 必须为字符串。');
+      return value.trim().isEmpty ? null : value.trim();
     }
-    return (positionals: ['read', id.trim()], flags: const {'cached': 'true'});
+    final id = text('doc_id') ?? text('docId');
+    final title = text('title');
+    text('section');
+    if (id == null && title == null) throw CliUsageException('需要 doc_id 或 title。');
+    return (positionals: ['read', ?id], flags: {
+      'cached': 'true', 'ai-rule-read': 'true', 'ai-title': ?title,
+    });
+  }
+
+  static AiToolResult _projectReadAi(CliCommandResult result, Map<String, dynamic> args, DateTime _) {
+    final sections = (result as _AiRuleDocument).sections;
+    if (sections.isEmpty) return const AiToolResult.fail('没有匹配的可读校规，请先用 search_rules 检索。');
+    final meta = cliAiScalarFields(result.data, [
+      'id', 'title', 'group', 'year', 'wenhao', 'date', 'template', 'kind', 'parentId',
+    ]);
+    List<String> toc(int limit) => [
+      for (final s in sections.take(limit)) s.path,
+      if (sections.length > limit) '…（其余省略）',
+    ];
+    final section = (args['section'] as String?)?.trim();
+    if (section == null || section.isEmpty) {
+      return cliAiJsonResult({
+        ...meta, 'sectionCount': sections.length, 'sections': toc(40),
+        'openingSection': sections.first.path, 'markdown': sections.first.clip(2000),
+      });
+    }
+    final matches = sections.where((s) => s.path.contains(section)).take(3).toList();
+    if (matches.isEmpty) {
+      return AiToolResult.fail('《${meta['title']}》里没有标题含「$section」的小节。\n'
+          '章节目录：\n${toc(60).join('\n')}');
+    }
+    return cliAiJsonResult({
+      ...meta, 'sections': [for (final s in matches) s.path],
+      'markdown': matches.map((s) => s.clip(4000)).join('\n'),
+    });
   }
 
   @override
@@ -151,6 +193,7 @@ class RulesCommand extends CliCommand {
 
     switch (sub) {
       case 'read':
+        if (ctx.options.boolOf('ai-rule-read')) return _readForAi(ctx, catalog, assetsDir);
         return _read(ctx, catalog, assetsDir);
       case 'original':
         return _original(ctx, catalog);
@@ -307,6 +350,30 @@ class RulesCommand extends CliCommand {
     );
   }
 
+  Future<CliCommandResult> _readForAi(CliRunContext ctx, RulesCatalog catalog, String? assetsDir) async {
+    final id = ctx.options.rest.skip(1).firstOrNull;
+    final title = ctx.options.flags['ai-title'];
+    final candidates = {
+      if (id != null) ?catalog.byId(id),
+      if (title != null) ...[
+        ...catalog.docs.where((d) => d.title == title),
+        ...catalog.docs.where((d) => d.title.contains(title)),
+        ?catalog.byId(title),
+      ],
+    };
+    for (final doc in candidates) {
+      final String markdown;
+      try {
+        markdown = await ctx.kernel.ruleMarkdown(doc, assetsDirOverride: assetsDir);
+      } catch (_) {
+        continue; // GUI 的 AI 索引同样跳过读不到的文档。
+      }
+      final sections = splitRuleSections(markdown, tableHeavy: doc.template == RuleTemplate.catalog);
+      if (sections.isNotEmpty) return _AiRuleDocument(_docJson(doc), sections);
+    }
+    return _AiRuleDocument(const {}, const []);
+  }
+
   /// `rules read <id>` —— 返回 Markdown 原文及阅读器数据。
   Future<CliCommandResult> _read(
     CliRunContext ctx,
@@ -429,4 +496,9 @@ class RulesCommand extends CliCommand {
     if (d.kind != null) 'kind': d.kind!.name,
     if (d.parentId != null) 'parentId': d.parentId,
   };
+}
+
+class _AiRuleDocument extends CliCommandResult {
+  _AiRuleDocument(super.data, this.sections);
+  final List<RuleSection> sections;
 }

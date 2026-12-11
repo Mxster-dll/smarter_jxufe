@@ -19,6 +19,9 @@ import 'package:smarter_jxufe/domain/entities/schedule_slot.dart';
 /// 这里 `export` 转发 → 既有 `import '.../free_time.dart';` 一处不改。
 export 'package:smarter_jxufe/domain/entities/schedule_slot.dart';
 
+/// 无课时间工具允许显式查询的最大教学周。
+const int kFreeTimeMaxWeek = 30;
+
 /// 课表模型 [ClassTime] → 占用槽 [ScheduleSlot]。
 ///
 /// ⚠ **这个转换刻意留在 feature 侧**：`ClassTime` 属于 `features/ims/schedule/`，
