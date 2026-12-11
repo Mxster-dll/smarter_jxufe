@@ -560,6 +560,10 @@ stdout **只放结果**；诊断一律进 stderr（`--verbose` 才出）。
 
 ## 55.8 运行与验证
 
+2026-12-11，使用隔离数据目录实测 Windows 独立 CLI：`today` 和 `overview` 收到不存在的日期时均返回 `usage`（2），在创建数据目录前退出；`overview --date 2024-02-29 --cached` 返回所选闰日。一个进程通过 `settings set public_query_default_building` 保存合成校区与教学楼代码，另一个进程通过 `settings show --cached` 读回相同的两个代码。
+
+PDFium 条件用例分两次实跑：提供本机 GUI 构建使用的 PDFium 时，三项渲染与错误处理用例通过；指定不存在的库时，两项“请求前返回不可用”用例通过。两组均使用合成数据。
+
 ```powershell
 # 开发期（需要 Dart SDK；跑在纯 Dart VM 上）
 $dart run bin\sjxufe.dart status

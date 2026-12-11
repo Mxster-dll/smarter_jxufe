@@ -11,6 +11,17 @@
 /// - **全局选项可以出现在任何位置**（`sjxufe grades --json` 与 `sjxufe --json grades` 等价）
 library;
 
+import 'package:smarter_jxufe/cli/cli_error.dart';
+
+DateTime? parseCliCalendarDate(String value) {
+  if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) return null;
+  final date = DateTime.tryParse(value);
+  if (date == null || date.year == 0 || !date.toIso8601String().startsWith('${value}T')) {
+    return null;
+  }
+  return date;
+}
+
 /// 解析后的一次调用。
 class CliOptions {
   CliOptions({required this.flags, required this.positionals});
@@ -35,6 +46,13 @@ class CliOptions {
       (name == 'cached' && flags['no-refresh'] == 'true');
 
   int? intOpt(String name) => int.tryParse(opt(name) ?? '');
+
+  DateTime? calendarDateOpt(String name) {
+    if (!has(name)) return null;
+    final date = parseCliCalendarDate(opt(name)?.trim() ?? '');
+    if (date == null) throw CliUsageException('--$name 必须是有效的 YYYY-MM-DD。');
+    return date;
+  }
 
   double? doubleOpt(String name) => double.tryParse(opt(name) ?? '');
 

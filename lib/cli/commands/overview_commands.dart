@@ -44,6 +44,11 @@ class OverviewCommand extends CliCommand {
   CliCachedMode get cachedMode => CliCachedMode.readOnly;
 
   @override
+  void validateOptions(CliOptions options) {
+    options.calendarDateOpt('date');
+  }
+
+  @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
     if (ctx.options.rest.isNotEmpty ||
         ctx.options.flags.keys.any(
@@ -54,10 +59,7 @@ class OverviewCommand extends CliCommand {
       throw CliUsageException(usage);
     }
     final date = ctx.options.opt('date');
-    if (date != null &&
-        (date.length != 10 || DateTime.tryParse(date) == null)) {
-      throw CliUsageException(usage);
-    }
+    validateOptions(ctx.options);
     final refresh = ctx.options.boolOf('refresh');
     if ((ctx.options.has('refresh') && !refresh) || (refresh && ctx.offline)) {
       throw CliUsageException(usage);

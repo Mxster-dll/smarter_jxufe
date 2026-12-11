@@ -95,11 +95,7 @@ class CalendarCommand extends CliCommand {
       throw CliUsageException(usage);
     }
     if (isDay) {
-      final raw = args[1];
-      final date = RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(raw)
-          ? DateTime.tryParse(raw)
-          : null;
-      if (date == null || date.year < 1 || _date(date) != raw) {
+      if (parseCliCalendarDate(args[1]) == null) {
         throw CliUsageException('日期必须为有效的 YYYY-MM-DD。');
       }
     }

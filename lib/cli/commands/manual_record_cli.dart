@@ -8,6 +8,8 @@ import 'package:smarter_jxufe/core/storage/account_scoped_json_list.dart';
 import 'package:smarter_jxufe/features/materials/data/manual_award_ledger.dart';
 import 'package:smarter_jxufe/shared/domain/team_size.dart';
 
+export 'package:smarter_jxufe/cli/cli_options.dart' show parseCliCalendarDate;
+
 class ManualRecordCli {
   const ManualRecordCli._(this.action, this.id, this.path);
 
@@ -152,13 +154,4 @@ class ManualRecordValues {
     if (parsed == null) throw CliUsageException('$key 必须是有效的 YYYY-MM-DD。');
     return parsed;
   }
-}
-
-DateTime? parseCliCalendarDate(String value) {
-  if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) return null;
-  final date = DateTime.tryParse(value);
-  if (date == null || date.year == 0 || !date.toIso8601String().startsWith('${value}T')) {
-    return null;
-  }
-  return date;
 }

@@ -10,6 +10,7 @@ import 'dart:convert';
 
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
+import 'package:smarter_jxufe/cli/cli_options.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/schedule_cache_repository.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/reschedule_application.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_time.dart';
@@ -860,9 +861,14 @@ class TodayCommand extends CliCommand {
       '  --all              连「已调走 / 停课」的占位一并列出';
 
   @override
+  void validateOptions(CliOptions options) {
+    options.calendarDateOpt('date');
+  }
+
+  @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
+    final date = ctx.options.calendarDateOpt('date') ?? ctx.now;
     final account = _guest ? null : await ctx.ensureAccount();
-    final date = _parseDate(ctx.options.opt('date')) ?? ctx.now;
     final term = _resolveTerm(ctx, date: date);
     CachedSchedule? schedule;
     CliException? scheduleError;
@@ -1054,15 +1060,6 @@ class TodayCommand extends CliCommand {
       ),
     );
     return head.join('\n');
-  }
-
-  static DateTime? _parseDate(String? raw) {
-    if (raw == null || raw.trim().isEmpty) return null;
-    final parsed = DateTime.tryParse(raw.trim());
-    if (parsed == null) {
-      throw CliUsageException('--date 要写成 YYYY-MM-DD（收到 "$raw"）');
-    }
-    return parsed;
   }
 }
 

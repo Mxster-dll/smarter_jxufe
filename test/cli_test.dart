@@ -28896,6 +28896,28 @@ void main() {
     expect(opened, isFalse);
   });
 
+  test('today and overview require a real calendar date before opening the kernel', () async {
+    for (final command in ['today', 'overview']) {
+      for (final flags in [
+        ['--date'], ['--date='], ['--date', '2026-02-29'],
+        ['--date', '2026-04-31'], ['--date', '2026-11-04T23:00:00Z'],
+      ]) {
+        var opened = false;
+        final result = await run([command, '--cached', ...flags],
+          kernelOpener: ({dataDir, account}) async {
+            opened = true;
+            throw StateError('unexpected kernel open');
+          },
+        );
+        expect(result.code, CliErrorCode.usage.exitCode, reason: '$command $flags');
+        expect(opened, isFalse);
+      }
+    }
+    final leapDay = await run(['overview', '--cached', '--date', '2024-02-29']);
+    expect(leapDay.code, 0, reason: leapDay.out);
+    expect(jsonDecode(leapDay.out)['data']['cards']['today']['data']['date'], '2024-02-29');
+  });
+
   test('calendar --no-fetch 只用内置快照（离线可跑）', () async {
     final kernel = await AppKernel.open(dataDir: tmp.path);
     final noNetwork = _SspTestAdapter((_) => fail('offline calendar went online'));
