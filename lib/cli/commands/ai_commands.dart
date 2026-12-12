@@ -168,6 +168,7 @@ class AiCommand extends CliCommand {
     ];
     return CliCommandResult(
       {
+        if (action == 'delete') 'deletedProfileId': rest[1],
         'ready': settings.ready,
         'activeProfileId': settings.active?.id,
         'floatingBall': settings.floatingBall,

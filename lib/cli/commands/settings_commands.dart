@@ -34,6 +34,20 @@ import 'package:smarter_jxufe/features/settings/domain/background_prefs.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart' show KernelAuthError;
 import 'package:smarter_jxufe/kernel/desktop_theme_host.dart';
 
+String _settingsBackgroundOverlayLabel(Map background, Object? themeMode) {
+  String percent(num value) => '${(value * 100).round()}%';
+  final override = background['overlayAlpha'] as num?;
+  if (override != null) return percent(override);
+
+  final light = percent(background['lightOverlayAlpha'] as num);
+  final dark = percent(background['darkOverlayAlpha'] as num);
+  return switch (themeMode) {
+    'light' => '$light（默认）',
+    'dark' => '$dark（默认）',
+    _ => '浅色 $light，深色 $dark（默认）',
+  };
+}
+
 class SettingsCommand extends CliCommand {
   CliCommandResult _sections(CliOptions options) {
     final args = options.rest;
@@ -426,7 +440,8 @@ class SettingsCommand extends CliCommand {
           '阴影（侧栏/内容）${onOff(home['sidebarCardShadow'])}/${onOff(home['contentCardShadow'])}，'
           '毛玻璃（侧栏/内容）${onOff(home['sidebarCardGlass'])}/${onOff(home['contentCardGlass'])}，强度 ${home['cardGlassBlur']}；'
           '应用背景 ${background['hasAppImage'] == true ? '已设置' : '未设置'}，'
-          '遮罩 ${background['overlayAlpha'] ?? '默认'}，模糊 ${background['blur']}；'
+          '遮罩 ${_settingsBackgroundOverlayLabel(background, settings['themeMode'])}，'
+          '模糊 ${background['blur']}；'
           '窗口三键 ${windowBar['buttonsStyle']}（${windowBar['buttonsOnLeft'] == true ? '左' : '右'}侧），关闭时收进托盘 ${onOff(windowBar['closeToTray'])}；'
           '我的校区 ${settings['myCampus'] ?? '未设置'}；'
           '校历显示：${calendar.badgeStyle.label}、非新生显示军训 ${onOff(calendar.alwaysShowMilitary)}、按培养层次过滤 ${onOff(calendar.filterByCategory)}；'
