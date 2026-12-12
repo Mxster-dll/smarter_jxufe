@@ -15,15 +15,34 @@ import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_mark.
 import 'package:smarter_jxufe/features/settings/data/theme_storage.dart';
 import 'package:smarter_jxufe/features/settings/data/window_bar_prefs_storage.dart';
 import 'package:smarter_jxufe/features/settings/domain/theme_accent_names.dart';
+import 'package:smarter_jxufe/kernel/desktop_theme_host.dart' show DesktopWindowAction;
 
 typedef _Choice = ({String value, String label});
-typedef _Entry = ({String kind, String usage, List<_Choice>? choices});
+typedef _Entry = ({
+  String kind,
+  String usage,
+  List<_Choice>? choices,
+  bool requiresRunningWindowsGui,
+});
 
-_Entry _read(String usage) => (kind: 'read', usage: 'sjxufe $usage', choices: null);
-_Entry _write(String usage, {List<_Choice>? choices}) =>
-    (kind: 'write', usage: 'sjxufe $usage', choices: choices);
+_Entry _read(String usage, {bool requiresRunningWindowsGui = false}) => (
+  kind: 'read',
+  usage: 'sjxufe $usage',
+  choices: null,
+  requiresRunningWindowsGui: requiresRunningWindowsGui,
+);
+_Entry _write(String usage, {
+  List<_Choice>? choices,
+  bool requiresRunningWindowsGui = false,
+}) => (
+  kind: 'write',
+  usage: 'sjxufe $usage',
+  choices: choices,
+  requiresRunningWindowsGui: requiresRunningWindowsGui,
+);
 _Entry _preview(String usage) =>
-    (kind: 'preview', usage: 'sjxufe $usage', choices: null);
+    (kind: 'preview', usage: 'sjxufe $usage', choices: null,
+        requiresRunningWindowsGui: false);
 _Entry _set(String key, {List<_Choice>? choices}) =>
     _write('settings set $key VALUE', choices: choices);
 
@@ -54,6 +73,16 @@ List<_Entry> _entries(SettingsSection section) => switch (section) {
     ]),
     _set('window_swap_sides'),
     _set('window_close_to_tray'),
+    _read('settings window status', requiresRunningWindowsGui: true),
+    for (final action in DesktopWindowAction.values)
+      _write('settings window ${action.command}', requiresRunningWindowsGui: true),
+    _write('settings window close', requiresRunningWindowsGui: true),
+    _write('settings window quit --force', requiresRunningWindowsGui: true),
+    _read('settings window history', requiresRunningWindowsGui: true),
+    _write('settings window history back', requiresRunningWindowsGui: true),
+    _write('settings window history forward', requiresRunningWindowsGui: true),
+    _write('settings window history go ID', requiresRunningWindowsGui: true),
+    _write('settings window history open PAGE_ID', requiresRunningWindowsGui: true),
   ],
   SettingsSection.aiAssistant => [
     _read('ai profiles'),
@@ -154,6 +183,7 @@ List<_Entry> _entries(SettingsSection section) => switch (section) {
     _write('settings ims-session refresh [--account ID]'),
   ],
   SettingsSection.publicQuery => [
+    _write('settings set public_query_default_building JSON|none'),
     _read('settings default-building [--campus CODE] [--account ID]'),
     _write('settings default-building set CAMPUS_CODE BUILDING_CODE [--account ID]'),
     _write('settings default-building clear'),
@@ -165,7 +195,7 @@ List<_Entry> _entries(SettingsSection section) => switch (section) {
     _preview('library-sync restore [--account ID]'),
     _preview('library-sync auto-upload --cached [--account ID]'),
     _preview('library-sync enable --cached'),
-    _preview('library-sync clear --cached'),
+    _preview('library-sync clear --cached [--account ID]'),
     _write('library-sync enable --confirm-disclosure [--account ID]'),
     _write('library-sync disable [--account ID]'),
     _write('library-sync upload --force [--account ID]'),
@@ -247,6 +277,7 @@ Map<String, Object> settingsSectionJson(SettingsSection section) => {
       {
         'kind': entry.kind,
         'usage': entry.usage,
+        if (entry.requiresRunningWindowsGui) 'requiresRunningWindowsGui': true,
         if (entry.choices case final choices?)
           'choices': [
             for (final choice in choices)
@@ -259,6 +290,7 @@ Map<String, Object> settingsSectionJson(SettingsSection section) => {
 
 String settingsSectionHuman(SettingsSection section) => [
   '${section.label}（${section.name}）',
-  for (final entry in _entries(section)) '  ${entry.usage}',
+  for (final entry in _entries(section))
+    '  ${entry.usage}${entry.requiresRunningWindowsGui ? '（需运行中的 Windows 应用）' : ''}',
   for (final operation in _notInCli(section)) '  CLI 不提供：$operation',
 ].join('\n');

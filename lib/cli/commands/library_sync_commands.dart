@@ -31,7 +31,8 @@ class LibrarySyncCommand extends CliCommand {
       'sjxufe library-sync [status|local-status|enable|disable|upload|auto-upload|restore|clear] '
       '[--force] [--confirm-disclosure] [--account ID]\n'
       'sjxufe library-sync local-status [--account ID] [--cached] [--human]  查看本机云同步状态\n'
-      'sjxufe library-sync (enable|clear) --cached  只读确认说明，不查询云端\n'
+      'sjxufe library-sync enable --cached  只读确认说明，不查询云端\n'
+      'sjxufe library-sync clear --cached [--account ID]  只读确认说明，不查询云端\n'
       'sjxufe library-sync restore --force --snapshot-id ID [--account ID]\n'
       'sjxufe library-sync clear --account ID --force';
 
