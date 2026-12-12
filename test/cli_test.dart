@@ -5725,7 +5725,7 @@ void main() {
   });
 
   for (final scenario in ['network records', 'network empty', 'cache fallback', 'refresh failure',
-    'owner mismatch', 'timeout']) {
+    'invalid balance', 'invalid record', 'missing records', 'owner mismatch', 'timeout']) {
     test('net-fee campus-card with-reading preserves paid on $scenario', () async {
       const owner = '2202500001';
       const guid = 'synthetic-guid';
@@ -5752,6 +5752,9 @@ void main() {
             if (scenario == 'owner mismatch') {
               return '{"code":"E00","username":"another-owner","balance":30}';
             }
+            if (scenario == 'invalid balance') {
+              return '{"code":"E00","username":"$owner","balance":"NaN"}';
+            }
             return '{"code":"E00","username":"$owner","balance":22.5}';
           case '/interface/api/interface/getWfczPayType':
             return '{"result":{"result":{"result":[{"dict_key":"card","dict_value":"https://wxcourse.jxufe.cn/1585799510593/pay/cardPay"}]}}}';
@@ -5762,6 +5765,8 @@ void main() {
             expect(charges, 1);
             expect(request.queryParameters['username'], 'synthetic-enc');
             recordReads++;
+            if (scenario == 'invalid record') return '{"code":200,"list":[{}]}';
+            if (scenario == 'missing records') return '{"code":200}';
             if (scenario == 'network records') {
               return '{"code":200,"list":[{"pay_id":1,"account":"$owner","pay_money":12.5,"pay_time":"2026-12-12 12:00:00"}]}';
             }
@@ -5824,7 +5829,8 @@ void main() {
       expect(charges, 1);
       expect(authReads, 1);
       expect(balanceReads, 2);
-      expect(recordReads, scenario == 'timeout' || scenario == 'owner mismatch' ? 0 : 1);
+      const skipRecords = {'timeout', 'owner mismatch', 'invalid balance'};
+      expect(recordReads, skipRecords.contains(scenario) ? 0 : 1);
     });
   }
 
