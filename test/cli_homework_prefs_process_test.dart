@@ -135,7 +135,8 @@ void main() {
   test(
     'independent CLI processes apply homework display and notice push prefs',
     () async {
-      final dataDir = await Directory.systemTemp.createTemp(
+      // Keep the fixture writable by both Flutter and the standalone CLI.
+      final dataDir = await Directory('.dart_tool').createTemp(
         'sjxufe-cli-homework-prefs-process-',
       );
       addTearDown(() => dataDir.delete(recursive: true));
