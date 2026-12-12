@@ -104,6 +104,9 @@ class NetFeeSummary {
   /// 账号学号。
   final String? username;
 
+  /// 计费源返回的账号。门户、旧缓存及缺少账号的响应均没有此字段。
+  final String? billingUsername;
+
   /// 充值记录（仅实时源返回；门户兜底为空）。
   final List<NetFeeRecord> records;
 
@@ -133,6 +136,7 @@ class NetFeeSummary {
     required this.hasGuid,
     this.balance,
     this.username,
+    this.billingUsername,
     this.records = const [],
     this.liveError,
     this.balanceChange,
@@ -148,6 +152,7 @@ class NetFeeSummary {
     'hasGuid': hasGuid,
     'balance': balance,
     'username': username,
+    if (billingUsername != null) 'billingUsername': billingUsername,
     'records': records.map((record) => record.toJson()).toList(),
   };
 
@@ -155,11 +160,13 @@ class NetFeeSummary {
     final sourceName = json['source'];
     final source = NetFeeSource.values.where((value) => value.name == sourceName);
     final rawRecords = json['records'];
+    final billingUsername = json['billingUsername'];
     return NetFeeSummary(
       source: source.isEmpty ? NetFeeSource.none : source.first,
       hasGuid: json['hasGuid'] == true,
       balance: (json['balance'] as num?)?.toDouble(),
       username: json['username']?.toString(),
+      billingUsername: billingUsername is String ? billingUsername : null,
       records: rawRecords is List
           ? rawRecords
                 .whereType<Map>()
@@ -190,6 +197,7 @@ class NetFeeSummary {
     hasGuid: hasGuid ?? this.hasGuid,
     balance: balance ?? this.balance,
     username: username ?? this.username,
+    billingUsername: billingUsername,
     records: records ?? this.records,
     liveError: liveError ?? this.liveError,
     balanceChange: clearBalanceChange

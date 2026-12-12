@@ -515,15 +515,15 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
     if (_campusCardPaymentInFlight) return;
     final selectedAccount = ref.read(currentAccountProvider);
     final amountText = fmtYuan(request.amount);
+    final confirmation = netFeeCampusCardConfirmation(request);
     final account = request.account;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         icon: const Icon(Icons.credit_card_outlined),
-        title: const Text('用校园卡支付？'),
+        title: Text(confirmation.title),
         content: Text(
-          '将从校园卡余额中扣除 $amountText 元，为账号 $account 充值网费。\n\n'
-          '校方说明：校园卡扣费只能给自己充值；扣款成功即为网费充值成功。',
+          confirmation.message,
           style: const TextStyle(fontSize: 13, height: 1.6),
         ),
         actions: [
@@ -534,7 +534,7 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
           FilledButton(
             key: const Key('netfeeCampusPayConfirm'),
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text('确认扣款 $amountText 元'),
+            child: Text(confirmation.confirmLabel),
           ),
         ],
       ),

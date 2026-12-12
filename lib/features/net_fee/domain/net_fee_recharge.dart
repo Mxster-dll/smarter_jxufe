@@ -274,6 +274,18 @@ class NetFeeRechargeRequest {
       'NetFeeRechargeRequest(${fmtYuan(amount)} 元 · ${kind.label})';
 }
 
+typedef NetFeeRechargeConfirmation = ({String title, String message, String confirmLabel});
+
+NetFeeRechargeConfirmation netFeeCampusCardConfirmation(NetFeeRechargeRequest request) {
+  final amount = fmtYuan(request.amount);
+  return (
+    title: '用校园卡支付？',
+    message: '将从校园卡余额中扣除 $amount 元，为账号 ${request.account} 充值网费。\n\n'
+        '校方说明：校园卡扣费只能给自己充值；扣款成功即为网费充值成功。',
+    confirmLabel: '确认扣款 $amount 元',
+  );
+}
+
 /// 生成一次性的「自动提交」防重 token。
 ///
 /// [now] 只为测试注入；同一微秒内不会开两次支付页。

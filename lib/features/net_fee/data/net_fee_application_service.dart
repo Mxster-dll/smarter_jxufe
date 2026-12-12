@@ -132,11 +132,13 @@ class NetFeeApplicationService {
         final enc = await _remote.fetchEncUserId(guid);
         final balance = await _remote.fetchBalance(enc);
         final records = await _remote.fetchRecords(enc);
+        final billingUsername = balance.username.trim();
         result = NetFeeSummary(
           source: NetFeeSource.wxLive,
           hasGuid: true,
           balance: balance.balance,
           username: balance.username.isEmpty ? account : balance.username,
+          billingUsername: billingUsername.isEmpty ? null : billingUsername,
           records: records,
         );
       } catch (error) {

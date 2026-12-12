@@ -41,7 +41,7 @@ class NetFeeCommand extends CliCommand {
   String get usage => 'sjxufe net-fee [--cached]\n'
       'sjxufe net-fee docs <faq|notice> [--cached]\n'
       'sjxufe net-fee recharge-options [--cached]\n'
-      'sjxufe net-fee recharge-preview USER (--amount YUAN [--balance YUAN] | --target YUAN --balance YUAN) [--cached]\n'
+      'sjxufe net-fee recharge-preview USER (--amount YUAN [--balance YUAN] | --target YUAN --balance YUAN) [--payment-method card|weixin] [--use-cached-network-account] [--cached]\n'
       'sjxufe net-fee web-pay USER --amount YUAN [--cached]\n'
       '  web-pay 只返回预填账号和金额的校方网页地址，不创建订单。\n'
       'sjxufe net-fee checkout USER --amount YUAN --qr-out PATH --force [--wait-seconds 1..600 | --interactive]\n'
@@ -60,6 +60,11 @@ class NetFeeCommand extends CliCommand {
   @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
     final rest = ctx.options.rest;
+    if (rest.firstOrNull != 'recharge-preview' &&
+        (ctx.options.has('payment-method') ||
+         ctx.options.has('use-cached-network-account'))) {
+      throw CliUsageException('支付方式和缓存账号比对选项仅用于 recharge-preview。');
+    }
     if (ctx.options.has('interactive') && rest.firstOrNull != 'checkout') {
       throw CliUsageException(usage);
     }
@@ -434,7 +439,7 @@ class NetFeeCommand extends CliCommand {
       '充值说明：sjxufe net-fee docs notice');
   }
 
-  CliCommandResult _preview(CliRunContext ctx) {
+  Future<CliCommandResult> _preview(CliRunContext ctx) async {
     final opts = ctx.options;
     final byTarget = opts.has('target');
     if (opts.rest.length != 2 || opts.has('amount') == byTarget ||
@@ -445,13 +450,30 @@ class NetFeeCommand extends CliCommand {
     if (opts.has('balance') && (balance == null || !(balance * 100).isFinite)) {
       throw CliUsageException('--balance 必须是有效的余额（元）。');
     }
+    final paymentMethod = opts.opt('payment-method');
+    final kind = opts.has('payment-method')
+        ? NetFeeChargeKind.fromKey(paymentMethod ?? '')
+        : NetFeeChargeKind.defaultKind;
+    if (kind == null) {
+      throw CliUsageException('--payment-method 必须是 card 或 weixin。');
+    }
+    final compareCached = opts.has('use-cached-network-account');
+    if (compareCached && (kind != NetFeeChargeKind.campusCard ||
+        !opts.boolOf('use-cached-network-account'))) {
+      throw CliUsageException('--use-cached-network-account 仅支持开启于校园卡预览。');
+    }
     try {
       final request = ctx.kernel.prepareNetFeeRecharge(
         account: opts.rest[1],
         amountInput: opts.opt(byTarget ? 'target' : 'amount') ?? '',
         byTarget: byTarget,
         balance: balance,
+        kind: kind,
       );
+      final recipient = compareCached ? await _cachedCardRecipient(ctx, request) : null;
+      final confirmation = kind == NetFeeChargeKind.campusCard
+          ? netFeeCampusCardConfirmation(request)
+          : null;
       final estimate = balance == null
           ? null : netFeeEstimatedBalance(balance, request.amount);
       if (balance != null && estimate == null) {
@@ -462,16 +484,64 @@ class NetFeeCommand extends CliCommand {
         human.write('当前余额 ${fmtYuan(balance)} 元，充值后预计 ${fmtYuan(estimate)} 元；');
       }
       human.write('未创建订单、未扣款。');
+      if (confirmation != null) {
+        human.write('\n${confirmation.title}\n${confirmation.message}\n'
+            '确认按钮：${confirmation.confirmLabel}');
+        if (recipient != null) human.write('\n收款账号与缓存计费账号一致。');
+        human.write('\n预览未实时核验本人身份。');
+      }
       return CliCommandResult({
         'mode': byTarget ? 'target' : 'amount',
         'amountYuan': request.amount,
         'orderCreated': false,
+        if (opts.has('payment-method'))
+          'paymentMethod': {'key': kind.key, 'label': kind.label},
+        if (confirmation != null) 'charged': false,
+        if (recipient != null) 'recipient': recipient,
+        if (confirmation != null) 'confirmation': {
+          'title': confirmation.title,
+          'message': confirmation.message,
+          'confirmLabel': confirmation.confirmLabel,
+        },
         'balanceBeforeYuan': ?balance,
         'estimatedBalanceAfterYuan': ?estimate,
       }, meta: {'source': 'local-calculation'}, human: human.toString());
     } on NetFeeRechargeInputException catch (error) {
       throw CliUsageException(error.message);
     }
+  }
+
+  Future<Map<String, Object?>> _cachedCardRecipient(
+    CliRunContext ctx,
+    NetFeeRechargeRequest request,
+  ) async {
+    final account = await ctx.ensureAccount();
+    final guid = await ctx.kernel.platformGuid();
+    final snapshot = guid == null || guid.trim().isEmpty
+        ? null
+        : await ctx.kernel.cachedNetFeeSummary(account, guid);
+    const hint = '用 net-fee 联网更新该账号与平台标识的计费快照。';
+    if (snapshot == null) {
+      throw CliException(CliErrorCode.cacheMiss, '未找到对应的网费快照。', hint: hint);
+    }
+    final username = snapshot.billingUsername?.trim();
+    if (snapshot.source != NetFeeSource.wxLive || !snapshot.hasGuid ||
+        username == null || netFeeRechargeAccountError(username) != null) {
+      throw CliException(CliErrorCode.unavailable,
+        '网费快照没有计费源明确返回的有效上网账号。', hint: hint);
+    }
+    final recipient = {
+      'account': request.account,
+      'ownAccount': username,
+      'isOwn': request.account == username,
+      'basis': 'billing_cache',
+    };
+    if (request.account != username) {
+      throw CliException(CliErrorCode.usage,
+        '校园卡只能给自己充值（校方限制），请把账号改回自己的。',
+        details: {'recipient': recipient});
+    }
+    return recipient;
   }
 
   Future<Map<String, Object?>> _electricitySummary(
