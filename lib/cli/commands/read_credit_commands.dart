@@ -45,7 +45,11 @@ String readCreditProgressText(ReadCreditProgressBundle bundle) => [
     if (part.kind == ReadCreditKind.culture)
       '  $readCreditCultureNote'
     else
-      '  完成状态：${readCreditPartCompleted(part) ? '已完成' : '未完成'}',
+      '  完成状态：${switch (_completionOutcome(part)) {
+        true => '已完成',
+        false => '未完成',
+        null => '未取得',
+      }}',
     '  实际：${part.actualMet == null ? '未提供' : part.actualMet! ? '达标' : '未达标'}；'
         '平台：${part.remoteOutcomeLabel}'
         '${part.remoteStatusText.isEmpty ? '' : '（${part.remoteStatusText}）'}',
@@ -72,6 +76,9 @@ Map<String, Object?>? _progressDestinationJson(ReadCreditKind kind) {
   return {'target': destination.name, 'argv': argv};
 }
 
+bool? _completionOutcome(ReadCreditPartProgress part) =>
+    part.actualMet ?? part.remoteMet;
+
 Map<String, Object?> readCreditPartJson(ReadCreditPartProgress part) => {
   'kind': part.kind.name,
   'label': part.kind.label,
@@ -81,6 +88,14 @@ Map<String, Object?> readCreditPartJson(ReadCreditPartProgress part) => {
   'completed': part.kind == ReadCreditKind.culture
       ? null
       : readCreditPartCompleted(part),
+  // The legacy boolean follows the GUI ring. Expose the outcome separately.
+  'completionStatus': part.kind == ReadCreditKind.culture
+      ? null
+      : switch (_completionOutcome(part)) {
+          true => 'complete',
+          false => 'incomplete',
+          null => 'unknown',
+        },
   'remoteStatus': part.remoteStatusText,
   'actualSource': part.actualSourceNote,
   'lines': part.lines,
@@ -103,6 +118,32 @@ Map<String, Object?> readCreditPartJson(ReadCreditPartProgress part) => {
       },
   ],
 };
+
+Map<String, Object?> readCreditScoreJson(ReadCreditScore value) {
+  final overview = ReadCreditProgressBundle(creditText: value.creditText);
+  return {
+    'creditGranted': value.creditGranted,
+    'creditStatusKnown': overview.creditStatusKnown,
+    'creditStatus': value.creditText,
+    'creditStatusLabel': overview.creditStatusLabel,
+    'passedCount': value.passedCount,
+    'items': [
+      for (final item in value.items)
+        {
+          'kind': item.kind.name,
+          'label': item.kind.label,
+          'passed': item.passed,
+          'status': item.statusText,
+          'updatedAt': item.updatedAt,
+          'counts': [
+            for (final count in item.counts)
+              {'label': count.label, 'value': count.value},
+          ],
+          'hasDetail': item.hasDetail,
+        },
+    ],
+  };
+}
 
 Map<String, Object?> readCreditRulesJson() => {
   'title': readCreditRulesTitle,
@@ -295,27 +336,7 @@ class ReadCreditCommand extends CliCommand {
     }
 
     final value = await repository.fetchScore(account.cardNumber);
-    return CliCommandResult({
-      'creditGranted': value.creditGranted,
-      'creditStatusKnown': value.creditText.isNotEmpty,
-      'creditStatus': value.creditText,
-      'passedCount': value.passedCount,
-      'items': [
-        for (final item in value.items)
-          {
-            'kind': item.kind.name,
-            'label': item.kind.label,
-            'passed': item.passed,
-            'status': item.statusText,
-            'updatedAt': item.updatedAt,
-            'counts': [
-              for (final count in item.counts)
-                {'label': count.label, 'value': count.value},
-            ],
-            'hasDetail': item.hasDetail,
-          },
-      ],
-    }, meta: {'source': 'network'});
+    return CliCommandResult(readCreditScoreJson(value), meta: {'source': 'network'});
   }
 
   ReadCreditKind? _kind(String raw) {

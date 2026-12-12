@@ -460,6 +460,7 @@ stdout **只放结果**；诊断一律进 stderr（`--verbose` 才出）。
   `fc501f7d` 把直达入口扩展到与首页宫格及侧栏共用的页面构造器。该提交的独立 Windows 调试版使用空账号数据实测：`pages` 共 37 项，保留旧 `grades`、`dataCenter`，不列 `ehall`、`overview`、`home`；`open ehall` 返回 `navigation_unavailable` 且历史不变。`open campusWiki`、`open siteNav`、`open fillForm` 均确认目标组件已挂载、转场完成、历史父节点正确，最后显式退出码为 0。这是应用页面导航验收，不计入结构化业务覆盖，也不验证真实账号数据。
   2026-12-13 用当前工作树构建 Windows 调试版，在空账号和独立数据目录复验。原构建目录和 EXE 带继承的低完整性标记，GUI 以低完整性运行时无法写入 Hive，宿主通道未启动；同目录的 CLI 直写成功。以相同二进制的独立验证副本重新运行，保留构建目录原有权限，确认 GUI 可启动且宿主通道可用。
   独立 CLI 取得 3 个托盘菜单项，确认窗口最小化、最大化、还原、隐藏和显示，并逐次重新读取状态。`history` 列出 56 个可导航页面，打开课表设置后历史节点已更新。通过宿主切换主题并读回，默认关闭收托盘，显式退出后进程码为 0。此次未检查 Explorer 菜单外观、页面转场或系统通知呈现。
+  同一隔离 Windows 调试版进一步验证 `history open settingsSchedule`、`open settingsCalendar`、`back`、`forward`。Flutter Inspector 确认前台组件按课表、校历、课表、校历顺序切换，CLI 独立读回的节点及父子关系一致，显式退出码为 0。验收范围是前台组件与应用历史，动画控制器数值未采集。
   Windows 上经内核装配打开已有锁的 Hive box 时，先检查占用（不改锁文件）；
   `status --json` 等命令为此返回 `unavailable`（退出码 6），不在错误信封里暴露本机路径。
   这是打开前的检查，不提供跨进程并发保证；仍直接打开 Hive 的旧数据路径不在此检查范围内。
