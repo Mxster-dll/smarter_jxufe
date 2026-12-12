@@ -65,6 +65,7 @@ List<_Entry> _entries(SettingsSection section) => switch (section) {
     _write('ai delete PROFILE_ID --force'),
     _read('ai models [PROFILE_ID|--stdin]'),
     _read('ai test [PROFILE_ID|--stdin]'),
+    _write('ai chat PROMPT...'),
     _set('ai_floating_ball'),
     _set('ai_max_tool_rounds'),
   ],

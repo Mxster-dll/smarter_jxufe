@@ -250,15 +250,16 @@ class LibrarySyncCommand extends CliCommand {
       return _preview(ctx, action);
     }
     final account = await ctx.ensureAccount();
-    final service = await _service(ctx.kernel, account);
+    Future<LibspSyncService> service() => _service(ctx.kernel, account);
     switch (action) {
       case 'status':
-        return _status(await service.inspect());
+        final sync = await service();
+        return _status(await sync.inspect());
       case 'upload':
         final storage = await ctx.kernel.libspSyncStorage();
         ctx.ensureActive();
         final outcome = await storage.upload(
-          service: () async => service,
+          service: service,
           account: account,
           clock: () => ctx.now,
           beforeRemoteWrite: _remoteWriteGuard(ctx, '上传'),
@@ -266,12 +267,13 @@ class LibrarySyncCommand extends CliCommand {
         ctx.endRemoteWrite();
         return CliCommandResult(_uploadResult(outcome), human: outcome.summary);
       case 'restore':
-        return _restore(ctx, service, account, snapshotId!);
+        return _restore(ctx, await service(), account, snapshotId!);
       case 'clear':
+        final sync = await service();
         final storage = await ctx.kernel.libspSyncStorage();
         ctx.ensureActive();
         final result = await storage.clearCloud(
-          service,
+          sync,
           account: account,
           beforeRemoteWrite: _remoteWriteGuard(ctx, '清除'),
         );

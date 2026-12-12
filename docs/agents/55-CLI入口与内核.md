@@ -590,6 +590,8 @@ PDFium 条件用例分两次实跑：提供本机 GUI 构建使用的 PDFium 时
 
 2026-12-13，从已有账号的默认数据目录做只读 CLI 探测。智慧江财和学习通分别返回 `auth_failed` / `mfa_required`，选课轮次返回 `auth_failed`。校园网账号、图书馆云端状态和强制刷新学籍返回 `network_failed`。普通学籍卡查询从本机缓存成功读取 10 张卡片。探测仅记录退出状态、来源和数量，认证后的门户入口盘点与 GUI 数据对照仍待完成。
 
+同日以当前工作树重新构建独立 Windows CLI，在隔离数据目录实测 `capabilities --json`、`platforms`、阅读学分规则及两个门户浏览命令的 JSON 帮助。用一个 EXE 进程保存深色主题，另一个进程读回；无效日期返回 `usage`（2）。此次覆盖独立二进制的离线入口、参数错误和持久化。
+
 ```powershell
 # 开发期（需要 Dart SDK；跑在纯 Dart VM 上）
 $dart run bin\sjxufe.dart status

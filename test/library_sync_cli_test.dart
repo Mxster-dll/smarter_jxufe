@@ -1043,6 +1043,28 @@ void main() {
     expect(store.localWrites, 0);
   });
 
+  test('manual upload records an unconfirmed receipt if service setup fails', () async {
+    const account = '2202500001';
+    final args = ['upload', '--force', '--account', account];
+    await command().run(context(args));
+    final writes = (remote.addCount, remote.deleteCount);
+    final failing = LibrarySyncCommand(serviceFactory: (_, _) async {
+      throw StateError(_FakeRemote.privateWord);
+    });
+
+    await expectLater(failing.run(context(args)), throwsA(isA<CliException>()
+        .having((error) => error.code, 'code', CliErrorCode.network)
+        .having((error) => error.message, 'message', isNot(contains(_FakeRemote.privateWord)))));
+
+    final result = await command().run(context(['local-status']));
+    expect(result.data['lastUploadResult'], allOf(
+      containsPair('status', 'unconfirmed'),
+      containsPair('automatic', false),
+    ));
+    expect(result.data['lastUploadedAt'], isNotNull);
+    expect((remote.addCount, remote.deleteCount), writes);
+  });
+
   test('upload errors do not expose remote exception text', () async {
     remote.failAdds = true;
 
