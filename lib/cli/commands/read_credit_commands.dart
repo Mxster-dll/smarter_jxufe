@@ -1,34 +1,13 @@
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
-import 'package:smarter_jxufe/core/errors/app_exception.dart';
+import 'package:smarter_jxufe/features/read_credit/domain/read_credit_detail_ownership.dart';
 import 'package:smarter_jxufe/features/read_credit/data/datasources/read_credit_api_remote_datasource.dart';
 import 'package:smarter_jxufe/features/read_credit/domain/read_credit_models.dart';
 import 'package:smarter_jxufe/features/read_credit/domain/read_credit_progress.dart';
 
-class ReadCreditIdentityMismatchException extends AppException {
-  const ReadCreditIdentityMismatchException()
-      : super('无法核实阅读学分明细属于当前账号，未输出身份信息。');
-}
-
-bool readCreditIdentityMatches(ReadCreditDetail detail, String account) {
-  final expected = account.trim();
-  if (expected.isEmpty || detail.rows.isEmpty) return false;
-  // Prefer the platform reader/account number when both it and the academic
-  // student number are displayed. All duplicate columns and rows must match.
-  for (final label in const ['一卡通号', '读者学号', '学号']) {
-    final candidates = <int>[
-      for (var index = 0; index < detail.headers.length; index++)
-        if (detail.headers[index].trim() == label) index,
-    ];
-    if (candidates.isNotEmpty) {
-      return detail.rows.every((row) => candidates.every(
-        (index) => index < row.length && row[index].trim() == expected,
-      ));
-    }
-  }
-  return false;
-}
+export 'package:smarter_jxufe/features/read_credit/domain/read_credit_detail_ownership.dart'
+    show ReadCreditIdentityMismatchException, readCreditIdentityMatches;
 
 /// Stable JSON projection for the GUI-shared real-time progress aggregate.
 Map<String, Object?> readCreditProgressJson(ReadCreditProgressBundle bundle) => {

@@ -605,6 +605,7 @@ class DataCenterRepository {
         failedCount == results.length + (identity.isEmpty ? 1 : 0) &&
         results.isNotEmpty;
 
+    final borrowCounts = results[13] as Map<String, int>?;
     final overview = DataCenterOverview(
       username: identity['username'] ?? '',
       userid: identity['userid'] ?? '',
@@ -624,7 +625,8 @@ class DataCenterRepository {
       networkBalance: asDouble(results[10]),
       textbookFee: asDouble(results[11]),
       textbookCount: asDouble(results[12]),
-      borrowCounts: (results[13] as Map<String, int>?) ?? const {},
+      borrowCounts: borrowCounts ?? const {},
+      borrowCountsAvailable: borrowCounts != null,
       consumeRecords: consumeRecords,
       awards: (results[16] as List<String>?) ?? const [],
       weekTitle: weekTitle,

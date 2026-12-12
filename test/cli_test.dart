@@ -12926,6 +12926,12 @@ void main() {
       expect(mismatched.out, isNot(contains(readerAccount)));
       readerAccount = account;
       secondRowAccount = '2202500002';
+      final mismatchedByDefault = await detail([]);
+      expect(mismatchedByDefault.code, CliErrorCode.unavailable.exitCode);
+      expect(jsonDecode(mismatchedByDefault.out)['error']['details'], {
+        'reason': 'identity_mismatch',
+      });
+      expect(mismatchedByDefault.out, isNot(contains('示例书甲')));
       final laterRowMismatch = await detail(['--show-sensitive', '--force', '--json']);
       expect(laterRowMismatch.code, CliErrorCode.unavailable.exitCode);
       expect(jsonDecode(laterRowMismatch.out)['error']['code'], 'unavailable');
@@ -12960,7 +12966,7 @@ void main() {
       });
       final emptyHuman = await detail(['--human']);
       expect(emptyHuman.out, contains('平台暂无明细记录'));
-      expect(adapter.requests, 9);
+      expect(adapter.requests, 10);
     },
   );
 
@@ -20920,6 +20926,11 @@ void main() {
     expect(mismatchedCredit['error']['code'], 'unavailable');
     expect(mismatchedIdentity.out, isNot(contains('同学甲')));
     expect(mismatchedIdentity.out, isNot(contains('2202500002')));
+    final mismatchedByDefault = await screen();
+    final defaultPanels = jsonDecode(mismatchedByDefault.out)['data'];
+    expect(defaultPanels['overview']['status'], 'ok');
+    expect(defaultPanels['classicCredit']['error']['code'], 'unavailable');
+    expect(mismatchedByDefault.out, isNot(contains('学分示例书')));
     creditHtml = creditHtml.replaceAll('2202500002', account);
 
     creditHtml = '<table><tr><th>一卡通号</th><th>一卡通号</th><th>姓名</th>'

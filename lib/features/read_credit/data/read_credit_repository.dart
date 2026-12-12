@@ -4,6 +4,7 @@ library;
 import 'package:smarter_jxufe/features/read_credit/data/datasources/read_credit_api_remote_datasource.dart';
 import 'package:smarter_jxufe/features/read_credit/data/datasources/read_credit_auth_remote_datasource.dart';
 import 'package:smarter_jxufe/features/read_credit/data/read_credit_auth_repository.dart';
+import 'package:smarter_jxufe/features/read_credit/domain/read_credit_detail_ownership.dart';
 import 'package:smarter_jxufe/features/read_credit/domain/read_credit_models.dart';
 
 class ReadCreditRepository {
@@ -34,6 +35,15 @@ class ReadCreditRepository {
       _withSession(account, _api.fetchScore);
 
   /// 某一项的明细表。
-  Future<ReadCreditDetail> fetchDetail(String account, ReadCreditKind kind) =>
-      _withSession(account, (cookie) => _api.fetchDetail(cookie, kind));
+  Future<ReadCreditDetail> fetchDetail(String account, ReadCreditKind kind) async {
+    final detail = await _withSession(
+      account,
+      (cookie) => _api.fetchDetail(cookie, kind),
+    );
+    if (readCreditDetailOwnership(detail, account) ==
+        ReadCreditDetailOwnership.mismatch) {
+      throw const ReadCreditIdentityMismatchException();
+    }
+    return detail;
+  }
 }

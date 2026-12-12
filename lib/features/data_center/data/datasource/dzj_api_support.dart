@@ -334,7 +334,8 @@ Map<String, int>? dzjChartRowsToMap(dynamic data) {
     final label = row[0].toString();
     if (label == 'product') continue;
     final v = row[1];
-    result[label] = v is num ? v.toInt() : int.tryParse(v.toString()) ?? 0;
+    final count = v is num ? v.toInt() : int.tryParse(v.toString());
+    if (count != null) result[label] = count;
   }
   return result;
 }

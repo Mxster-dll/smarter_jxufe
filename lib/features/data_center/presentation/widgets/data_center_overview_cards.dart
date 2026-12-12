@@ -12,9 +12,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
+import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/features/data_center/data/models/data_center_models.dart';
 import 'package:smarter_jxufe/features/data_center/data/providers/data_center_providers.dart';
+import 'package:smarter_jxufe/features/data_center/domain/borrow_statistics.dart';
 import 'package:smarter_jxufe/features/data_center/domain/dzj_page_tree.dart';
 import 'package:smarter_jxufe/features/data_center/presentation/dzj_sub_page_screen.dart';
 import 'package:smarter_jxufe/features/data_center/presentation/widgets/data_center_common.dart';
@@ -524,7 +526,6 @@ Widget dcTextbookCard(BuildContext context, DataCenterOverview o) {
 // ---- 图书借阅 ----
 
 Widget dcBorrowCard(BuildContext context, DataCenterOverview o) {
-  const order = ['本周', '本月', '本年'];
   return AppCard(
     shape: appCardShape(context),
     child: Padding(
@@ -539,32 +540,39 @@ Widget dcBorrowCard(BuildContext context, DataCenterOverview o) {
             accent: AppColors.tone(context, Colors.teal[700]!),
           ),
           const SizedBox(height: 10),
-          Row(
-            children: order.map((label) {
-              final count = o.borrowCounts[label] ?? 0;
-              return Expanded(
-                child: Column(
-                  children: [
-                    Text(
-                      '$count 本',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: count > 0
-                            ? AppColors.tone(context, Colors.teal[700]!)
-                            : AppColors.textMuted(context),
+          if (!o.borrowCountsAvailable)
+            AppErrorState(
+              error: StateError('图书借阅统计读取失败'),
+              title: '借阅统计读取失败',
+              compact: true,
+            )
+          else
+            Row(
+              children: projectBorrowStatistics(o.borrowCounts).map((row) {
+                final count = row.displayCount;
+                return Expanded(
+                  child: Column(
+                    children: [
+                      Text(
+                        '$count 本',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: count > 0
+                              ? AppColors.tone(context, Colors.teal[700]!)
+                              : AppColors.textMuted(context),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      label,
-                      style: TextStyle(fontSize: 11, color: AppColors.textMuted(context)),
-                    ),
-                  ],
-                ),
-              );
-            }).toList(),
-          ),
+                      const SizedBox(height: 2),
+                      Text(
+                        row.label,
+                        style: TextStyle(fontSize: 11, color: AppColors.textMuted(context)),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
         ],
       ),
     ),

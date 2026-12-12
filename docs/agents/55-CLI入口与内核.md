@@ -26,7 +26,12 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
   「数据层 + 装配」，不需要 provider 的缓存/生命周期。故 CLI 走内核，
   GUI 走 provider + 内核（见 55.6 的迁移进度）。
 
-## 55.2 命令表（不含通用 help/version；完整注册表见 capabilities --json）
+## 55.2 命令表与 GUI 能力台账
+
+`help --json` 和 `capabilities --json` 的 `data.commands` 使用同一命令表，包含
+`capabilities` 与两条浏览器命令。通用 `help`、`version` 由入口直接处理，不出现在列表里。
+`capabilities --json` 的 `data.features` 按 GUI 首页入口和其他界面列出覆盖状态，每个业务命令
+归入至少一个能力条目。查询台账的 `capabilities` 自身只列在 `data.commands`。
 
 
 | 命令 | 作用 | 联网 | 需要登录 |
@@ -246,6 +251,10 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 公共查询的 `free-time` 返回 GUI 同口径的最长连续空档 `longestFreePeriods`（没有空档为 0、课表不全为 null）；空教室按时间查询返回每间的 `allFree` 及汇总 `allFreeCount`，按教室查则返回 `weeklyLongestFreePeriods`。
 `volunteer` 的 `score` 和 `milestones[]` 与志愿时长页共用累计认定进度，不是综测学年志愿分；记录保留原有数字 `hours`，并提供页面原样展示的 `recognizedHours`。
 项目 GUI 展示的借阅计数已由 `data-center overview` 和 `read-credit` 覆盖，未发现独立的原生借阅历史或续借页。
+
+`data-center overview` 保留原始 `borrowCounts`，并通过 `borrowStatistics.rows` 返回 GUI 同源的本周、本月、本年。`count: null` 表示该周期缺项，`count: 0` 表示来源明确返回零，`displayCount` 对两者都显示为零。借阅来源失败时返回 `borrowStatistics.status: error` 和 `network_failed`，省略三行并保留其他概览数据。
+
+GUI 阅读学分、`read-credit detail` 和 `cxstar screen` 的经典阅读学分区块共用明细归属核验。读取所有行及重复身份列，优先使用一卡通号，其次为读者学号、学号。所选身份列中的任一非空值明确属于其他账号时，整份明细均不提供。身份依据不足时保留 CLI 默认的脱敏结果，显式请求身份卡仍须全部匹配。CXStar 的独立阅读统计可照常返回。
 `data-center peer-list RELATION [--query TEXT]` 读取 GUI 关系名单：`class` 和 `dorm` 合并两份名单并标注每行来源，其他关系只读一份。`listedCount` 是已取回的去重人数，`matchedCount` 是按姓名、学号或副标题本地筛选后的数量；`sources[].total` 是各来源报告的总数，不可相加当作合并总人数。`truncated: null` 表示无法确认名单是否完整。旧的 `peers DIMENSION` 仍只返回指定维度，返回结构不变。
 `data-center relations` 按 GUI 关系卡的顺序返回人数。`countSource` 为 `merged-roster` 时是两份已取名单合并去重后的人数（`rosterTruncated: true` 时不是完整人数，`null` 表示无法确认名单是否完整）；名单失败则标为 `aggregate-fallback`，其他关系直接用聚合数 `aggregate`。`gradeRatio` 为 0 到 1 的比例；不适用或分母不可用时为 `null`。`unavailableSources` 标注未取得的整组聚合来源。既有 `related-counts` 的原始计数结构不变。
 `data-center relogin` 复用 GUI 的操作：先清除当前所选账号的旧数据中心会话，再通过统一认证换取新会话；成功返回 `renewed: true`。若统一认证需要交互式验证，先运行 `sjxufe login --user <学号>`，再重试；CLI 不在换会话时启动 MFA 交互。结束后按需重新执行数据读取命令。

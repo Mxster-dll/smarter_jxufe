@@ -36,6 +36,7 @@ class DataCenterOverview {
 
   /// 图书借阅：本周 / 本月 / 本年
   final Map<String, int> borrowCounts;
+  final bool borrowCountsAvailable;
 
   /// 门户登录趋势（周一到周日次数）
   final List<DzjLoginDay> loginTrend;
@@ -67,6 +68,7 @@ class DataCenterOverview {
     this.textbookFee = 0,
     this.textbookCount = 0,
     this.borrowCounts = const {},
+    this.borrowCountsAvailable = true,
     this.loginTrend = const [],
     this.weekTitle = '',
     this.weekDays = const [],

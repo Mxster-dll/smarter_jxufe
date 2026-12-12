@@ -4,6 +4,7 @@ import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
 import 'package:smarter_jxufe/features/data_center/data/datasource/dzj_api_remote_datasource.dart' show DzjApiException;
 import 'package:smarter_jxufe/features/data_center/data/datasource/dzj_auth_remote_datasource.dart';
+import 'package:smarter_jxufe/features/data_center/domain/borrow_statistics.dart';
 import 'package:smarter_jxufe/features/data_center/domain/dzj_peer.dart';
 
 /// Personal data-center views and account-scoped session renewal.
@@ -60,6 +61,22 @@ class DataCenterCommand extends CliCommand {
             'textbookFee': v.textbookFee,
             'textbookCount': v.textbookCount,
             'borrowCounts': v.borrowCounts,
+            'borrowStatistics': v.borrowCountsAvailable
+                ? {
+                    'status': 'ok',
+                    'rows': [
+                      for (final row in projectBorrowStatistics(v.borrowCounts))
+                        {
+                          'label': row.label,
+                          'count': row.count,
+                          'displayCount': row.displayCount,
+                        },
+                    ],
+                  }
+                : {
+                    'status': 'error',
+                    'error': {'code': CliErrorCode.network.wire},
+                  },
             'consumeRecords': v.consumeRecords
                 .map(
                   (r) => {
