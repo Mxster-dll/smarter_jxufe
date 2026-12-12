@@ -269,14 +269,30 @@ class LibrarySyncCommand extends CliCommand {
       case 'restore':
         return _restore(ctx, await service(), account, snapshotId!);
       case 'clear':
-        final sync = await service();
-        final storage = await ctx.kernel.libspSyncStorage();
-        ctx.ensureActive();
-        final result = await storage.clearCloud(
-          sync,
-          account: account,
-          beforeRemoteWrite: _remoteWriteGuard(ctx, '清除'),
-        );
+        final guard = _remoteWriteGuard(ctx, '清除');
+        var attempts = 0;
+        final LibspClearResult result;
+        try {
+          final sync = await service();
+          final storage = await ctx.kernel.libspSyncStorage();
+          ctx.ensureActive();
+          result = await storage.clearCloud(
+            sync,
+            account: account,
+            beforeRemoteWrite: () {
+              guard();
+              attempts++;
+            },
+          );
+        } on CliException {
+          rethrow;
+        } catch (error) {
+          ctx.ensureActive();
+          throw CliException(
+            CliErrorCode.network,
+            libspClearFailureMessage(error, attempts: attempts),
+          );
+        }
         ctx.endRemoteWrite();
         final counts = {'deleted': result.deleted, 'remaining': result.remaining};
         if (!result.clean) {

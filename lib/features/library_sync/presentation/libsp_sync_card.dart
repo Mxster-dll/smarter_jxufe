@@ -227,7 +227,7 @@ class LibspSyncCard extends ConsumerWidget {
     if (go != true || !context.mounted) return;
     await controller.clearCloud(expectedAccount: account);
     if (!context.mounted) return;
-    _snack(context, controller.message ?? '清除完成');
+    if (controller.message case final message?) _snack(context, message);
   }
 
   Future<bool> _showDisclosure(BuildContext context) async {

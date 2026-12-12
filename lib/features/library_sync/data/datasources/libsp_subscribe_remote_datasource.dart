@@ -26,11 +26,6 @@ class LibspSessionExpiredException extends SessionExpiredException {
   LibspSessionExpiredException([super.message = '图书馆会话已失效']);
 }
 
-/// 写入被服务端拒绝（配额 / 参数）。
-class LibspWriteRejectedException extends AppException {
-  LibspWriteRejectedException(super.message);
-}
-
 /// 订阅词列表未能验证，不等同于空列表。
 class LibspInvalidListException extends AppException {
   LibspInvalidListException() : super('未能读取图书馆订阅词列表');

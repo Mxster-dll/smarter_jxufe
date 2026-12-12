@@ -2,6 +2,7 @@
 library;
 
 import 'package:smarter_jxufe/features/library_sync/data/libsp_payload.dart';
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/features/library_sync/domain/libsp_chunk.dart';
 
 /// 服务端的一条订阅词。
@@ -162,6 +163,23 @@ class LibspUploadResult {
   String? get redundancyWarning => ok && slotsWritten.length == 1
       ? '最新版只剩一份（第二份未通过校验）'
       : null;
+}
+
+const kLibspClearNotStarted = '准备清除云端数据失败，未发送删除请求。';
+const kLibspClearRejected = '服务端拒绝删除云端同步数据，请先查询云端状态。';
+const kLibspClearUnconfirmed = '未能确认云端清除结果，请先查询云端状态，不要直接重试。';
+
+/// 写入被服务端拒绝（配额 / 参数）。
+class LibspWriteRejectedException extends AppException {
+  LibspWriteRejectedException(super.message);
+}
+
+String libspClearFailureMessage(Object error, {required int attempts}) {
+  return switch (attempts) {
+    0 => kLibspClearNotStarted,
+    1 when error is LibspWriteRejectedException => kLibspClearRejected,
+    _ => kLibspClearUnconfirmed,
+  };
 }
 
 /// 清理结果。

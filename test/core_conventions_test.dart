@@ -487,7 +487,7 @@ void main() {
         'LibspSessionExpiredException':
             'lib/features/library_sync/data/datasources/libsp_subscribe_remote_datasource.dart',
         'LibspWriteRejectedException':
-            'lib/features/library_sync/data/datasources/libsp_subscribe_remote_datasource.dart',
+            'lib/features/library_sync/domain/libsp_remote.dart',
         'MyMailApiException':
             'lib/features/my_mail/data/datasources/my_mail_remote_datasource.dart',
         'NetFeeApiException':

@@ -217,9 +217,14 @@ class LibspSyncController extends ChangeNotifier {
     }
     _status = LibspSyncStatus.running;
     notifyListeners();
+    var attempts = 0;
     try {
       final service = await _service(account);
-      final result = await (await _prefs.storage).clearCloud(service, account: account);
+      final result = await (await _prefs.storage).clearCloud(
+        service,
+        account: account,
+        beforeRemoteWrite: () { attempts++; },
+      );
       if (result.clean) _dirty = false;
       _status = result.clean
           ? LibspSyncStatus.ok
@@ -229,9 +234,9 @@ class LibspSyncController extends ChangeNotifier {
           : '清除未完成：仍有 ${result.remaining} 条残留，请重试';
       notifyListeners();
       return result;
-    } catch (e) {
+    } catch (error) {
       _status = LibspSyncStatus.failed;
-      _message = '清除失败：$e';
+      _message = libspClearFailureMessage(error, attempts: attempts);
       notifyListeners();
       return null;
     }
