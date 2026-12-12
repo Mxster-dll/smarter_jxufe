@@ -249,7 +249,7 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
           children: [
             geCardTitle(
               context,
-              text: '选课状态',
+              text: SelectionSession.statusTitle,
               accent: accent,
               trailing: sessionAsync.isLoading
                   ? const SizedBox(
@@ -282,18 +282,18 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
                 Icons.event_available_outlined,
                 session.windowLabel,
               ),
-            if (session.dailyLabel.isNotEmpty)
+            if (session.dailyWindowLine.isNotEmpty)
               _infoRow(
                 context,
                 Icons.schedule_outlined,
-                '每日 ${session.dailyLabel}',
+                session.dailyWindowLine,
               ),
             if (quotaDisplay != null) _quotaRow(context, quotaDisplay),
-            if (session.kcfwmc.isNotEmpty)
+            if (session.scopeLine.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
-                  '可选范围：${session.kcfwmc}',
+                  session.scopeLine,
                   style: TextStyle(fontSize: 12, color: scheme.outline),
                 ),
               ),
@@ -322,7 +322,7 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
         borderRadius: BorderRadius.circular(10),
       ),
       child: Text(
-        open ? '选课开放中' : '不在选课时间',
+        session.statusPillLabel,
         style: TextStyle(
           fontSize: 11.5,
           color: color,

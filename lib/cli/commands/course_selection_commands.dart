@@ -30,6 +30,7 @@ class CourseSelectionCommand extends CliCommand {
       '[--channel plan|cross-grade] [--scope CODE] [--department CODE] [--njzy CODE]\n'
       '  result|all [--with-drop-status]  附带正选窗口和各课程的退选菜单状态，不执行退选\n'
       '  credit-gap [--cached] [--human]  查看毕业学分缺口与未修必修课明细，不进入选课轮次\n'
+      '  session [--human]  按选课状态卡查看轮次、时段与可选范围\n'
       '  optional [--keyword TEXT] [--vacancy true|false] [--category-key KEY] [--attribute TEXT] [--with-credit-targets]\n'
       '    --department only for zxknj; category-key = kclb2_kclb1 from returned categoryOptions\n'
       '    category-key / attribute filter the fetched list locally\n'
@@ -142,7 +143,11 @@ class CourseSelectionCommand extends CliCommand {
 
       final session = await application.session(channel);
       if (mode == 'session') {
-        return CliCommandResult(_sessionJson(session, channel), meta: {'source': 'network'});
+        return CliCommandResult(
+          _sessionJson(session, channel),
+          human: session.statusCardLines.join('\n'),
+          meta: {'source': 'network'},
+        );
       }
       if (mode == 'scopes') {
         final sessionScopes = session.scopeOptions;

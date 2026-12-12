@@ -207,6 +207,22 @@ class SelectionSession {
   String get dailyLabel =>
       (rxksjqs.isEmpty || rxksjjs.isEmpty) ? '' : '$rxksjqs → $rxksjjs';
 
+  static const statusTitle = '选课状态';
+
+  String get statusPillLabel => open ? '选课开放中' : '不在选课时间';
+
+  String get dailyWindowLine => dailyLabel.isEmpty ? '' : '每日 $dailyLabel';
+
+  String get scopeLine => kcfwmc.isEmpty ? '' : '可选范围：$kcfwmc';
+
+  /// 选课状态卡中由轮次提供的文字，供终端按同样的顺序展示。
+  List<String> get statusCardLines => [
+    '$statusTitle：$statusPillLabel',
+    for (final line in [xnxqDesc, lcmc, windowLabel, dailyWindowLine, scopeLine])
+      if (line.isNotEmpty) line,
+    if (availabilityNotice case final notice?) notice.message,
+  ];
+
   static const SelectionSession unknown = SelectionSession(
     xktype: 2,
     xn: '',
