@@ -111,6 +111,7 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
     'cxstar screen 一次读取页面两套数据源，单区读取失败不丢弃另一侧；经典阅读明细与 read-credit detail classic 共用投影，身份卡须双重确认并匹配本人读者号，无法核验时该分区标记 unavailable。'
     '四类明细包含与 GUI 共用的页首统计、记录标题、时长文案和合法空表提示，同时保留不含身份列的原始表；--human 使用同源的统计与记录文本；身份卡须双重确认并匹配本人读者号；'
     'read-credit progress 返回与 GUI 共用的学分与蛟湖文化活动状态标签，保留平台原始状态；总学分状态未取到时标为未知，仍返回可用的分项进度；'
+    'read-credit score --human 展示总学分状态、平台分项判定、更新时间及计数；'
     'cxstar books CATEGORY_ID --shelf-group 核对指定体系里 GUI 可选的根分类或直属子分类，返回分类路径及同源结果栏标题；无法唯一核对时不取书单。'
     '平台总览、四类明细及 GUI 同源四部分实时进度可读；学分说明免登录、可离线读取；畅想之星支持统计、阅读记录、书架分类、热搜、分页书单/检索（共用书卡副标题、空态与分页规则）、逐书目录/续读位置/报告；两端共用个人会话重建和本机手工回退令牌管理，CLI 只从 stdin 接收令牌；可显式开启一次个人阅读会话并保存续读位置、导出单页加密 PDF 或用本机 PDFium 渲染 PNG，也可在终端或显式 --stdin 管道查看同源目录、按页定位和来回翻页；'
     '连续阅读复用 GUI 的续读规则；缺总页数时用续读页（无续读位时用第 1 页）作为本次导航上限，而不将其报为总页数。'
@@ -132,6 +133,7 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
     'campus-card --with-room-reading 在受理后可读回同一房间的电量与记录；读回失败或超时不会覆盖已确认的受理状态或再次扣款；'
     'recharge-options 与 GUI 共用已知充值渠道及可用状态；微信只展示、不下单，校园卡渠道地址不符或重复时，两端均不可提交；'
     'validQuickAmountsYuan 单列符合房间金额限制的快选档位，defaultQuickAmountYuan 返回 GUI 实际预选的金额或 null；充值选项和预览与 GUI 共用校方房名，房名缺失时只展示校方绑定编号；'
+    'electricity recharge-options form 复用 GUI 判定，返回表单初始状态和「继续」是否可用；'
     'recharge-preview 返回与 GUI 共用的扣款确认标题、说明和按钮文案，不下单、不扣款；'
     'bind-preview 复用正式绑定的目标核验，可离线核对本机记住房间，不写线上绑定或本机记忆；'
     'screen 区分缺本机选房与 GUI 所提示的校方未绑定，并标明未绑定发生在充值房间查找还是电量查询；分别返回 GUI 余额卡上的宿舍名称和实际查询目标；'
@@ -165,6 +167,7 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
     'home-overview',
     'supported',
     ['net-fee'],
+    'net-fee recharge-preview USER --amount YUAN --payment-method card 返回与 GUI 同源的确认文案；可加 --use-cached-network-account 比对计费快照里的上网账号，全程离线且不扣款；'
     '余额、与上次成功余额的变化量（balanceChange，元；无变化或缓存不可得时为 null）及充值记录复用 GUI 双源汇总；--cached 严格只读本地快照；另可读取充值答疑/须知，离线读取与 GUI 同源的常用金额、目标余额档位及支付方式，预览充值金额及给定余额时的预计到账余额；'
     'web-pay 离线生成 GUI 同源的校方备用充值网页地址，预填账号与金额，不启动浏览器、不下单；微信订单和校园卡扣款功能见校园网',
   ),
