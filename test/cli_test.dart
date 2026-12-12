@@ -5724,6 +5724,110 @@ void main() {
     expect(result.out, isNot(contains('synthetic')));
   });
 
+  for (final scenario in ['network records', 'network empty', 'cache fallback', 'refresh failure',
+    'owner mismatch', 'timeout']) {
+    test('net-fee campus-card with-reading preserves paid on $scenario', () async {
+      const owner = '2202500001';
+      const guid = 'synthetic-guid';
+      await seedAccount();
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      var charges = 0;
+      var authReads = 0;
+      var balanceReads = 0;
+      var recordReads = 0;
+      final adapter = _SspTestAdapter((request) async {
+        switch (request.uri.path) {
+          case '/platForm/api/littleProgram/application/checkAppAuth':
+            authReads++;
+            return '{"code":200,"result":{"username":"synthetic-enc","pageUrl":"/view?openId=synthetic+oid="}}';
+          case '/1585799510593/pay/account':
+            balanceReads++;
+            expect(request.queryParameters['username'], 'synthetic-enc');
+            if (charges == 0) return '{"code":"E00","username":"$owner","balance":10}';
+            if (scenario == 'timeout') {
+              entered.complete();
+              await release.future;
+            }
+            if (scenario == 'owner mismatch') {
+              return '{"code":"E00","username":"another-owner","balance":30}';
+            }
+            return '{"code":"E00","username":"$owner","balance":22.5}';
+          case '/interface/api/interface/getWfczPayType':
+            return '{"result":{"result":{"result":[{"dict_key":"card","dict_value":"https://wxcourse.jxufe.cn/1585799510593/pay/cardPay"}]}}}';
+          case '/1585799510593/pay/cardPay':
+            charges++;
+            return '{"code":0}';
+          case '/1585799510593/pay/detail':
+            expect(charges, 1);
+            expect(request.queryParameters['username'], 'synthetic-enc');
+            recordReads++;
+            if (scenario == 'network records') {
+              return '{"code":200,"list":[{"pay_id":1,"account":"$owner","pay_money":12.5,"pay_time":"2026-12-12 12:00:00"}]}';
+            }
+            return scenario == 'network empty' ? '{"code":200,"list":[]}' : '{"code":500}';
+          default:
+            fail('Unexpected campus card reading request');
+        }
+      }, contentType: Headers.jsonContentType);
+      final pending = run([
+        'net-fee', 'campus-card', owner, '--amount', '12.50', '--force', '--with-reading',
+        if (scenario == 'timeout') ...['--timeout', '1'],
+      ], kernelOpener: ({dataDir, account}) async {
+        final kernel = await opener()(dataDir: dataDir, account: account);
+        await writePlatformGuid(await openPlatformGuidBox(), guid);
+        if (scenario == 'cache fallback' || scenario == 'owner mismatch') {
+          await const NetFeeSummaryCache().write(owner, guid, const NetFeeSummary(
+            source: NetFeeSource.wxLive, hasGuid: true, balance: 10,
+            username: owner, billingUsername: owner,
+          ));
+        }
+        kernel.wxCourseDio.httpClientAdapter = adapter;
+        return kernel;
+      });
+      try {
+        if (scenario == 'timeout') {
+          await entered.future.timeout(const Duration(seconds: 3));
+        }
+        final result = await pending;
+        expect(result.code, 0, reason: result.out);
+        final data = netFeePayload(result.out);
+        expect(data['paymentStatus'], 'paid');
+        expect(data['amountYuan'], 12.5);
+        final reading = data['reading'];
+        switch (scenario) {
+          case 'network records':
+            expect(reading['source'], 'network');
+            expect(reading['balance'], 22.5);
+            expect(reading['recordsStatus'], 'ok');
+            expect(reading['records'].single['amountYuan'], 12.5);
+          case 'network empty':
+            expect(reading['source'], 'network');
+            expect(reading['balance'], 22.5);
+            expect(reading['recordsStatus'], 'empty');
+            expect(reading['records'], isEmpty);
+          case 'cache fallback':
+            expect(reading['source'], 'cache');
+            expect(reading['balance'], 10);
+            expect(reading['recordsStatus'], 'empty');
+            expect(reading['refreshError'], isNotNull);
+          default:
+            expect(reading['status'], scenario == 'timeout' ? 'timed_out' : 'error');
+            expect(reading['recordsStatus'], 'unconfirmed');
+            expect(reading['records'], isNull);
+        }
+        expect(result.out, isNot(contains('synthetic')));
+      } finally {
+        release.complete();
+      }
+      await Future<void>.delayed(Duration.zero);
+      expect(charges, 1);
+      expect(authReads, 1);
+      expect(balanceReads, 2);
+      expect(recordReads, scenario == 'timeout' || scenario == 'owner mismatch' ? 0 : 1);
+    });
+  }
+
   for (final scenario in [
     (name: 'without confirmation', args: <String>[], error: 'usage', requests: 0),
     (name: 'offline', args: ['--force', '--cached'], error: 'usage', requests: 0),
@@ -21385,7 +21489,9 @@ void main() {
           readerRequests++;
           return '{"title":"示例书","totalPage":24,"logId":"synthetic-log"}';
         case '/api/books/book-1/catalog':
-          return '{"data":[{"title":"目录","children":[{"title":"示例章","page":8}]}]}';
+          return '{"data":[{"title":"目录","children":['
+              '{"title":"示例章","page":8,"children":['
+              '{"title":"深层条目","page":9,"children":[{"title":"深层越界","page":26}]}]}]}]}';
         case '/api/books/book-1/read/progress':
           if (request.method == 'GET') return '{"page":$savedPage}';
           savedPage = (request.data as Map)['page'] as int;
@@ -21468,6 +21574,10 @@ void main() {
     expect(savedPage, 2);
     expect(result.err, contains('第 2/24 页（已导出）'));
     expect(result.err, contains('示例章（goto 8）'));
+    expect(result.err, contains('目录（—）'));
+    expect(result.err, contains('\n    深层条目（goto 9）'));
+    expect(result.err, contains('\n      深层越界（第 26 页）'));
+    expect(result.err, isNot(contains('深层越界（goto')));
     expect(result.err, contains('已到第一页'));
     expect(result.err, contains('页码超出该书范围'));
     expect(data['progressSaved'], true);

@@ -529,8 +529,8 @@ class CxstarCommand extends CliCommand {
         }
         void printNode(CxstarCatalogNode node, String indent) {
           final target = node.jumpable && node.page <= paging.navigationLastPage
-              ? '（goto ${node.page}）' : '';
-          ctx.diagnostics.writeln('$indent${node.title}$target');
+              ? 'goto ${node.page}' : node.pageLabel;
+          ctx.diagnostics.writeln('$indent${node.title}（$target）');
           for (final child in node.children) {
             printNode(child, '$indent  ');
           }

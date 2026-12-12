@@ -99,7 +99,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 | `net-fee recharge-preview USER (--amount YUAN [--balance YUAN] \| --target YUAN --balance YUAN) [--cached]` | 共用 GUI 的账号格式、金额校验、目标余额差额和充值后余额估算；显式提供余额时返回 `balanceBeforeYuan` 和 `estimatedBalanceAfterYuan`，不联网、不创建订单、不扣款 | 否 | 否 |
 | `net-fee checkout USER --amount YUAN --qr-out PATH --force [--wait-seconds 1..600 \| --interactive]` | 微信扫码：显式确认后向校方提交一次，导出该笔订单的 JPG；可在同次调用中自动轮询，或交互查单和补导。不覆盖文件、不自动付款、不保存会话 | 是 | 否 |
 | `net-fee web-pay USER --amount YUAN [--cached]` | 与 GUI 的备用入口共用账号、金额校验和校方网页地址（`paymentPageUrl` 含用户显式提供的上网账号及预填金额，不含会话凭据）。CLI 只生成链接，不联网、不启动浏览器、不提交订单；打开后由用户在网页操作。上一笔结果不明时先核对，不要重复下单 | 否 | 否 |
-| `net-fee campus-card USER --amount YUAN --force` | 校园卡直接扣款：须选择本机已保存的账号，且收款账号与校方实时计费账号均匹配；只提交一次，不自动重试，回执不明时先核对充值记录 | 是 | 是 |
+| `net-fee campus-card USER --amount YUAN --force [--with-reading]` | 校园卡直接扣款：须选择本机已保存的账号，且收款账号与校方实时计费账号均匹配；只提交一次，不自动重试，回执不明时先核对充值记录。显式加 `--with-reading` 可在校方确认扣款后读回同一账号的余额和充值记录；读取失败或超时仍保留已确认的扣款回执 | 是 | 是 |
 | `network [overview\|usage\|bills\|payments\|sessions\|history\|records\|devices\|plans\|operations\|stop-logs\|reopen-logs\|package-logs\|package-options]` | 本人校园网概览、周期用量、年度账单、充值、在线会话、近期/区间上网记录、绑定设备、资费、业务办理/报停/复通/套餐记录及可选套餐；`records` 支持 `--from YYYY-MM-DD --to YYYY-MM-DD`（默认近一年）；`usage` 返回套餐名、已用时长、周期流量及与上次成功快照的变化文案，`--cached` 返回该账号当前周期的首页同源快照与保存时间，不联网。省略密码、证件号、MAC/IP、设备会话标识、终端/备注、内部 ID 与 csrfToken 等敏感信息 | 视模式 | 需本地保存账号及本人平台标识 |
 | `network profile [--show-password --force]` | 从 GUI 同一内核方法读取本人上网账号、姓名、掩码证件号、套餐、计费周期和在线设备限额；不更新流量快照。上网密码默认掩码，同时指定两个参数才在结果中输出明文。不返回完整证件号、联系字段或会话凭据；账号不匹配时不返回资料 | 联网 | 需本地保存账号及本人平台标识 |
 | `network reserve-package PLAN_NAME --force` | 从 `package-options` 取完整且唯一的套餐名。GUI / CLI 共用内核：同一会话核验账号、读可选项、只提交一次，以新增套餐变更记录确认。结果为 `outcome_unknown` 时先查 `package-logs`，不要重复提交 | 联网 | 需本地保存账号及本人平台标识 |
@@ -164,6 +164,8 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 图书馆云同步首次云端写请求前超时是普通超时；发出写请求后超时返回 `outcome_unknown`。后者应先核对云端状态（恢复还需核对本机数据），不要直接重试。命令超时后不再发送新的云端写请求，但已发出的请求无法撤回。
 
 `library-sync local-status --cached` 的 `lastUploadResult` 是 GUI / CLI 共用、安装级的最近一笔上传回执：`status` 为 `confirmed`（有已验证副本）或 `unconfirmed`（未能确认成功，不代表云端未被修改），带完成时间 `finishedAt`（epoch ms）及是否自动触发 `automatic`；确认成功时可带 `verifiedCopies` 和 `trim`。没有回执（包括旧版数据）或成功清除云端后为 `null`。回执不含订阅词或异常原文；它也不代表此刻本机与云端一致。
+
+`library-sync auto-upload --cached` 在开关、冷却和配额都允许，但本机没有当前账号时，返回 `eligible: false`、`skippedReason: no_current_account` 和本机状态。
 
 同一命令的 `localChangesSinceVerifiedUpload` 与 GUI 的本机改动行共用内核：`different` / `unchanged` 表示本机同步范围内的数据不同于 / 等于本安装、同账号上次读回验证的完整上传；`unknown` 表示缺少可信基准或无法读取本机数据。比较完全离线，不核对当前云端，不输出数据内容或指纹；旧回执不能充当基准。上传被裁剪、未能确认或成功清理会使相关账号的原基准失效。GUI 的防抖监听仍独立负责自动上传，不是这项比对的信号来源。
 | `aa [--account ID] [--cached]` / `aa members list|add|edit ID|delete ID|self|import-roommates|backfill` / `aa expenses list|add|edit ID|delete ID` | 本人 AA 账本、净额与转账建议；成员和开销本地增删改；self 读取本地本人资料并导入，import-roommates 导入舍友，backfill 补全现有成员标识；金额以整数分输出 | self 仅本地；import-roommates / backfill 联网 | 需本地保存账号；联网动作不支持 --cached |
@@ -451,6 +453,7 @@ stdout **只放结果**；诊断一律进 stderr（`--verbose` 才出）。
   2026-12-08 用空数据目录和正常 GUI 入口复测：短、长两种本机应用数据路径均可查询窗口和显式退出（进程退出码 0）；
   两类测试通知均获 Windows 接受，未确认实际显示；两类正式检查均返回 `noAccount`，未尝试投递或写账。
   `settings window history` 查询运行中 Windows 窗口的应用路由历史：`entries` 返回标题、节点 ID、父节点 ID、是否可恢复及是否在当前祖先链上；`currentId`、`appForwardId` 分别标记当前节点和应用前进分支，`backTarget` / `forwardTarget` 为 `app`、`webview` 或 null。应用和 WebView 各保留原有历史，不返回 WebView 地址或标题。
+  `--human` 标出前进、后退当前可用的目标，以及不可恢复的历史节点。
   `settings window history back|forward` 与标题栏共用 WebView 优先、应用历史兜底的导航；`settings window history go ID` 选中应用历史节点，ID 仅在该次运行的历史中有效，不可用的目标返回 `navigation_unavailable`。导航回执只确认已请求（`executionConfirmed: false`），不证明页面已切换；未确认时返回 `outcome_unknown`，不自动重试。不落盘，不接受 `--cached`。
   `settings window history` 的 `pages` 列出 GUI 跳转注册表中显式开放的独立页面（稳定 ID 与标题），不依赖是否访问过。`settings window history open PAGE_ID` 复用同一 GUI 跳转并记入标题栏历史，只接受已开放的 ID，不接收 URL、路径或页面参数。成功回执带 `pageId`，仍不确认页面已完成转场。
   `pages` 同时发现完整设置（`settings`）与单节设置：如 `settings window history open settingsSchedule` 只打开课表设置，与课表页齿轮共用设置页。分节页面 ID 为 `settings` 加首字母大写的分节 ID（见 `settings sections`）；直达不改变偏好，也不代表 Windows 支持该节的其他平台操作。
@@ -630,6 +633,8 @@ dart 的 native-assets hook 要起子进程、还要走命名管道，被沙箱�
 `set-progress` 是显式在线写入，需 `--force`。只使用选定账号绑定的个人会话，不回退到未绑定的手工令牌或校园网公用号。一次命令会开启一次阅读会话取得总页数；这一步可能已记入平台阅读记录，即使最终因页码越界而未写入。有效页码从 1 起，收到明确回执才返回 `{bookId, page, saved: true}`；如果发出写请求后回执不明确，返回 `outcome_unknown`，应先用 `progress` 核对，不要盲目重试。命令不会下载正文或持续发送心跳。
 
 GUI 阅读器只用个人会话，在线渲染服务端返回的受保护单页 PDF，并定时发送阅读会话心跳。CLI 的 `page BOOK_ID PAGE --output PATH --force` 可导出单页；`read BOOK_ID --output-dir DIR --force` 在前台交互终端中支持连续翻页、逐页导出、自动保存续读位与 60 秒心跳，`set-progress` 可单独上报续读位置。开启会话或取页可能计入个人阅读时长，因此三项都要求 `--force`；交互阅读仅接收终端 stdin，不覆盖已有文件，退出或超时会停止心跳。内嵌 PDF 渲染仍由 GUI 提供。
+
+交互阅读中的 `catalog` 保留完整目录层级。当前会话可跳转的条目显示 `goto N`，超出本次可读范围的条目显示页码。
 
 ### Windows 关闭与退出回执验证
 
