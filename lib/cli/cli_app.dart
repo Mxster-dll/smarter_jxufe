@@ -66,6 +66,16 @@ import 'package:smarter_jxufe/core/errors/app_exception.dart';
 /// CLI 自身的契约版本（与 App 版本解耦：这里是**输出格式**的版本）。
 const String kCliVersion = '0.1.0';
 
+const _browserActionPolicy = {
+  'flag': '--allow-actions',
+  'enabledByDefault': false,
+  'gatedOperations': [
+    'eval', 'click', 'scroll', 'click-text', 'fill-text', 'select-option',
+    'select-options', 'set-checkbox', 'select-radio', 'press-key', 'set-file-input',
+  ],
+  'mayChangeRemoteState': true,
+};
+
 const _discoveryCommands = <String, Map<String, Object?>>{
   'capabilities': {
     'name': 'capabilities',
@@ -82,6 +92,7 @@ const _discoveryCommands = <String, Map<String, Object?>>{
     'needsLogin': true,
     'protocol': 'jsonl',
     'supportsCached': false,
+    'actionPolicy': _browserActionPolicy,
   },
   'chaoxing-browser': {
     'name': 'chaoxing-browser',
@@ -91,6 +102,7 @@ const _discoveryCommands = <String, Map<String, Object?>>{
     'needsLogin': true,
     'protocol': 'jsonl',
     'supportsCached': false,
+    'actionPolicy': _browserActionPolicy,
   },
 };
 
@@ -217,6 +229,14 @@ Future<int> runCli(
   void emitJson(Object? value) =>
       out.writeln(const JsonEncoder.withIndent('  ').convert(value));
 
+  void writeCommandUsage(Map<String, Object?> command) {
+    out.writeln(command['usage']);
+    if (command.containsKey('actionPolicy')) {
+      out.writeln('默认允许页面读取和导航。点击、表单编辑、文件选择和脚本等操作'
+          '须显式启用 --allow-actions，可能改变平台数据。');
+    }
+  }
+
   // ── 没有子命令 / 要帮助 ──────────────────────────────────────────────
   if (commandName == null || options.boolOf('help') || options.boolOf('h')) {
     if (commandName != null && commandName != 'help') {
@@ -231,7 +251,7 @@ Future<int> runCli(
             'data': c,
           });
         } else {
-          out.writeln(c['usage']);
+          writeCommandUsage(c);
         }
         return kExitOk;
       }
@@ -281,7 +301,7 @@ Future<int> runCli(
         });
       } else {
         out.writeln('${c['name']} —— ${c['summary']}\n');
-        out.writeln(c['usage']);
+        writeCommandUsage(c);
       }
       return kExitOk;
     }

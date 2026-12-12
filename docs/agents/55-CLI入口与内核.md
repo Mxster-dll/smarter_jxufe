@@ -33,6 +33,10 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 `capabilities --json` 的 `data.features` 按 GUI 首页入口和其他界面列出覆盖状态，每个业务命令
 归入至少一个能力条目。查询台账的 `capabilities` 自身只列在 `data.commands`。
 
+两个浏览器命令的 JSON 目录与单命令帮助均提供 `actionPolicy`，列出须显式指定
+`--allow-actions` 才能调用的 `gatedOperations`，以及这些操作可能改变平台数据的说明。
+文字帮助也会提示这个前置条件。帮助与能力查询无需登录或启动浏览器。
+
 
 | 命令 | 作用 | 联网 | 需要登录 |
 |---|---|---|---|
