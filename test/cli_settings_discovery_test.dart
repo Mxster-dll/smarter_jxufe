@@ -1,9 +1,72 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smarter_jxufe/cli/cli_app.dart';
 import 'package:smarter_jxufe/cli/commands/library_sync_commands.dart';
 import 'package:smarter_jxufe/cli/commands/settings_section_catalog.dart';
 import 'package:smarter_jxufe/design/settings_section.dart';
 
+Future<Map<String, dynamic>> _discover(List<String> args, {String? dataDir}) async {
+  final out = StringBuffer();
+  final err = StringBuffer();
+  final code = await runCli(
+    [...args, '--json', if (dataDir != null) ...['--data-dir', dataDir]],
+    out: out,
+    err: err,
+    openKernel: dataDir == null
+        ? ({dataDir, account}) => fail('Help opened the app kernel')
+        : null,
+  );
+  expect(code, 0, reason: '$args: $err');
+  final result = jsonDecode(out.toString()) as Map<String, dynamic>;
+  expect(result['ok'], isTrue, reason: args.join(' '));
+  return result['data'] as Map<String, dynamic>;
+}
+
 void main() {
+  test('both help paths match every command in capabilities', () async {
+    final commands = (await _discover(['capabilities']))['commands'] as List;
+    expect(commands, isNotEmpty);
+    expect((await _discover(['help']))['commands'], commands);
+    final seen = <String>{};
+    for (final command in commands) {
+      final name = command['name'] as String;
+      expect(seen.add(name), isTrue, reason: 'Duplicate command: $name');
+      expect(await _discover(['help', name]), command, reason: name);
+      expect(await _discover([name, '--help']), command, reason: name);
+    }
+  });
+
+  test('section queries agree with the full catalog and settings keys', () async {
+    final dir = await Directory.systemTemp.createTemp('sjxufe-discovery-');
+    addTearDown(() => dir.delete(recursive: true));
+    Future<Map<String, dynamic>> sections([String? id]) => HttpOverrides.runZoned(
+      () => _discover(
+        ['settings', 'sections', ?id, '--cached'],
+        dataDir: dir.path,
+      ),
+      createHttpClient: (_) => fail('Settings discovery attempted network'),
+    );
+    final all = await sections();
+    final keys = <String>{};
+    for (final section in all['sections'] as List) {
+      final id = section['id'] as String;
+      final single = await sections(id);
+      expect(single, containsPair('entries', section['entries']), reason: id);
+      for (final entry in section['entries'] as List) {
+        final usage = entry['usage'] as String;
+        if (usage.startsWith('sjxufe settings set ')) {
+          keys.add(usage.split(' ')[3]);
+        }
+      }
+    }
+    final usage = (await _discover(['help', 'settings']))['usage'] as String;
+    final block = usage.split('keys: ').last.split('values:').first.trim();
+    expect(keys, isNotEmpty);
+    expect(keys, unorderedEquals(block.split(RegExp(r'[,\s]+'))));
+  });
+
   test('appearance lists Windows commands with the host requirement', () {
     const prefix = 'sjxufe settings window ';
     const commands = {
