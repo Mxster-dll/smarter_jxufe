@@ -145,6 +145,25 @@ Map<String, Object?> readCreditScoreJson(ReadCreditScore value) {
   };
 }
 
+String _readCreditScoreText(ReadCreditScore score) {
+  final overview = ReadCreditProgressBundle(creditText: score.creditText);
+  return [
+    '阅读学分：${overview.creditStatusLabel}',
+    if (score.items.isEmpty) '平台暂无分项状态',
+    for (final item in score.items)
+      [
+        item.kind.label,
+        item.statusText.isNotEmpty ? item.statusText : switch (item.passed) {
+          true => '通过',
+          false => '未通过',
+          null => '未提供',
+        },
+        if (item.updatedAt case final date? when date.isNotEmpty) '更新于 $date',
+        for (final count in item.counts) '${count.label}：${count.value}',
+      ].join(' · '),
+  ].join('\n');
+}
+
 Map<String, Object?> readCreditRulesJson() => {
   'title': readCreditRulesTitle,
   'subtitle': readCreditRulesSubtitle,
@@ -336,7 +355,11 @@ class ReadCreditCommand extends CliCommand {
     }
 
     final value = await repository.fetchScore(account.cardNumber);
-    return CliCommandResult(readCreditScoreJson(value), meta: {'source': 'network'});
+    return CliCommandResult(
+      readCreditScoreJson(value),
+      meta: {'source': 'network'},
+      human: _readCreditScoreText(value),
+    );
   }
 
   ReadCreditKind? _kind(String raw) {
