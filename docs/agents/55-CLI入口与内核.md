@@ -586,6 +586,10 @@ AI 工具验收覆盖两端注册的 19 项工具。除名称外，守卫还逐�
 
 PDFium 条件用例分两次实跑：提供本机 GUI 构建使用的 PDFium 时，三项渲染与错误处理用例通过；指定不存在的库时，两项“请求前返回不可用”用例通过。两组均使用合成数据。
 
+`read-credit progress` 和 `jh-read screen` 的四个学分类分项返回 `completionStatus`。按实际判定优先、平台判定兜底，取值为 `complete`、`incomplete` 或 `unknown`。两种判定均不可用时，`--human` 显示「完成状态：未取得」。`completed` 仍对应 GUI 圆环。`read-credit score` 也返回与 GUI 总览同源的 `creditStatusLabel`。
+
+2026-12-13，从已有账号的默认数据目录做只读 CLI 探测。智慧江财和学习通分别返回 `auth_failed` / `mfa_required`，选课轮次返回 `auth_failed`。校园网账号、图书馆云端状态和强制刷新学籍返回 `network_failed`。普通学籍卡查询从本机缓存成功读取 10 张卡片。探测仅记录退出状态、来源和数量，认证后的门户入口盘点与 GUI 数据对照仍待完成。
+
 ```powershell
 # 开发期（需要 Dart SDK；跑在纯 Dart VM 上）
 $dart run bin\sjxufe.dart status
