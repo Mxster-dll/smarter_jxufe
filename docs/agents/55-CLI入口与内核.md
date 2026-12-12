@@ -252,6 +252,12 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 
 核对业务覆盖时，以应用实际可读、可执行的行为为准。宿舍电费的微信支付仅作为不可用选项展示，GUI 和 CLI 都只发起校园卡扣款；选课的扩容页在原生 GUI 中也只读，正式申请要去教务网页。上述两项不算 CLI 独有缺口。智慧江财可通过 CLI 读取页面与 DOM，但嵌入的校方子服务没有逐项结构化契约；访问门户不等于验证了每项子服务。
 
+验收记录与能力清单分别维护。例如「我的」即使已列出全部对应命令，仍需用真实账号核对学籍归属。查看当前版本的覆盖状态请用 `capabilities --json`。
+
+- **窗口、托盘与页面过渡**。离线运行 `settings sections appearance --cached` 可发现窗口和历史命令。带 `requiresRunningWindowsGui: true` 的条目要在同一数据目录下有运行中的 Windows 应用才能执行。标题栏和 CLI 都优先使用当前网页的前进后退，网页不能继续时才使用应用历史。组件测试覆盖了两个方向和旧网页延迟销毁的情况。导航回执只确认宿主收到请求，页面切换结果仍需在实际窗口核对。
+- **设置**。`settings sections publicQuery` 列出直接写入默认教学楼的参数。`settings sections cloudSync` 列出 `library-sync clear --cached [--account ID]`，这条预览命令不会清理云端数据。
+- **校园网**。`net-fee campus-card --with-reading` 的合成测试覆盖了扣款成功后余额无效、缺少充值记录列表和记录损坏。CLI 保留 `paymentStatus: paid`，不会再次扣款。若回退到缓存，查看 `reading.source` 和 `reading.refreshError`。无可用结果时 `reading.recordsStatus` 为 `unconfirmed`，成功读到空列表才可判定当次查询没有记录。
+
 `net-fee checkout --interactive` 从 stdin 逐行接收 `check`（查同一笔订单）、`qr [PATH]`（补导同一笔订单的二维码，省略路径则尝试最初指定的路径）、`quit`（结束）。确认已付款、stdin EOF 或超时也会结束。只创建一笔订单，补导不会覆盖已存在的文件。`--interactive` 和 `--wait-seconds` 互斥；总时限包括发起下单、操作和等待 stdin，较长时可显式增加 `--timeout`。提示和中间查单状态走 stderr，stdout 只输出最终结果（`--json` 下为一个 JSON 信封）。查单不可读标记 `unknown`，不代表未付款；已知订单在超时或 stdin 出错时随 `error.details` 返回。校方收银台会话只保留在当前进程中，不能恢复旧进程或接管 GUI 中已打开的订单。
 
 公共查询的 `free-time` 返回 GUI 同口径的最长连续空档 `longestFreePeriods`（没有空档为 0、课表不全为 null）；空教室按时间查询返回每间的 `allFree` 及汇总 `allFreeCount`，按教室查则返回 `weeklyLongestFreePeriods`。
