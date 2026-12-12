@@ -618,13 +618,21 @@ class SettingsCommand extends CliCommand {
     }
     final entries = (history['entries'] as List).cast<Map>();
     final pages = (history['pages'] as List? ?? []).cast<Map>();
+    String targetLabel(Object? target) => switch (target) {
+      'app' => '应用历史',
+      'webview' => '内嵌网页',
+      _ => '不可用',
+    };
     return CliCommandResult(
       history,
       meta: meta,
       human: [
+        '后退：${targetLabel(history['backTarget'])}',
+        '前进：${targetLabel(history['forwardTarget'])}',
         if (entries.isEmpty) '没有路由历史。',
         for (final entry in entries)
-          "${entry['id'] == history['currentId'] ? '*' : ' '} ${entry['label']} [${entry['id']}]",
+          "${entry['id'] == history['currentId'] ? '*' : ' '} ${entry['label']} [${entry['id']}]"
+              "${entry['canRestore'] == false ? '（不可恢复）' : ''}",
         if (pages.isNotEmpty) '可直接打开的页面（open PAGE_ID）：',
         for (final page in pages) "  ${page['label']} [${page['id']}]",
       ].join('\n'),
