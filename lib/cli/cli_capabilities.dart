@@ -49,6 +49,7 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
     'ai chat 遵循配置档的常驻快照开关，与 GUI 共用离线时间、学期、教学周及可选学期；CLI 快照不附带本机学籍身份。'
     'ai chat --account ID --with-fallback-context 显式授权本次工具不可用时从同账号本机数据补充本周课表、近期截止事项和综测摘要；不自动联网补取、不扩大默认发送范围。'
     'ai history / clear-history 支持显式选择 --guest，与 GUI 游客记录同源，和已保存账号相互隔离；ai chat --guest 不使用个人工具，仅加 --continue 才发送游客历史并保存完整问答。'
+    'ai history --human 按角色显示 GUI 同源的可见对话、保留多行正文和本机提示；'
     'ai clear-history-preview 离线核对显式选择的账号或游客范围，返回 GUI 同源的清空确认说明，不读取或删除对话。'
     '本人课表缓存与 GUI 共用内核的账号归属规则，不读取其他账号的缓存。'
     '可新增、局部编辑、切换及明确确认后删除 GUI 共用的配置档；API Key 从标准输入接收且不回显。连接测试与实时模型候选复用 GUI 客户端，离线仅返回预设。可离线读取或确认后清除显式指定账号的 GUI 本机对话；也可显式续聊，发送可见历史并追加完整问答，不重发历史工具协议数据。多轮对话共用编排，只从 CLI 命令表发现只读工具，含教师/班级/课程/教室课表名称解析；教室查询必须唯一匹配校区和教室，个人工具按账号显隐。GUI 注册的领域工具均有 CLI 对应项；GUI 确认式设置变更与页面跳转按钮属于仅 GUI 交互，不暴露为 CLI AI 工具（覆盖守卫：test/cli_ai_tool_coverage_test.dart）',
@@ -243,6 +244,7 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
     '选课和退选预览的 JSON confirmation 与 GUI 确认框共用标题、课程、核对明细、提示和勾选文案；--human 保留同源核对摘要。'
     'optional --with-credit-targets 的 creditTarget.displayText 复用 GUI 的逐门学分抵扣说明。'
     'sections 同次查询返回学期、轮次名称、选课窗口和 GUI 同源表单默认值；教材没有默认选择，窗口关闭不等同于没有教学班。'
+    'submit-preview --human 与 GUI 确认框共用课程及教学班核对语句；'
     '本学期与入学以来结果（含 GUI 同口径剩余学分）、被取消课程、可选课程、教学班、开课课表和扩容审核列表均可读；result/all --with-drop-status 附带 GUI 同口径的正选窗口及逐门退选菜单状态；sections 接受 optional 返回的课程范围，沿同一范围读取教学班；session、scopes、quota 提供 GUI 同源轮次时段、课程范围及应修学分进度；credit-gap 可独立或离线读取 GUI 同源缺口卡和未修必修明细，无需选课轮次，optional --with-credit-targets 另附逐门课归类；依据不全时不猜；submit-preview 与 drop-preview 只读核对目标，正式选课与退选仍须显式确认、写前核验与写后对账；扩容申请仍由教务网页处理',
   ),
   _home(
@@ -351,6 +353,7 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
     ['settings'],
     'settings window history 还列出 GUI 显式开放的页面；history open PAGE_ID 可通过同一跳转入口打开尚未访问的页面。'
     'settings window toggle-maximize 共用标题栏最大化按钮的切换规则；返回 targetMaximized 和实测窗口状态，窗口隐藏或最小化时须先 show。'
-    '可通过同数据目录下运行中的 Windows GUI 查询窗口状态，最小化、最大化、还原、隐藏到托盘或重新显示；settings window close 遵循当前 GUI 的关闭偏好，quit --force 与托盘退出相同。settings window history 查询当前会话的应用路由历史，支持后退、前进及跳转到可恢复节点，不输出 WebView 地址。动作回执只确认宿主接收，不确认动作完成；托盘菜单呈现与页面过渡仍属于 GUI 交互；窗口与托盘偏好见 settings，业务通知不属于此项',
+    '新版宿主的 close 和 quit 回执确认 Windows 已接受关闭消息入队。原生明确拒绝时返回 unavailable，收不到回执时返回 outcome_unknown。'
+    '可通过同数据目录下运行中的 Windows GUI 查询窗口状态，最小化、最大化、还原、隐藏到托盘或重新显示；settings window close 遵循当前 GUI 的关闭偏好，quit --force 与托盘退出相同。settings window history 查询当前会话的应用路由历史，支持后退、前进及跳转到可恢复节点，不输出 WebView 地址。关闭或退出后可另查窗口或进程状态，导航回执只确认宿主接收；托盘菜单呈现与页面过渡仍属于 GUI 交互；窗口与托盘偏好见 settings，业务通知不属于此项',
   ),
 ]);
