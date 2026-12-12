@@ -515,7 +515,7 @@ class SettingsCommand extends CliCommand {
       if (blocked == 'hidden' || blocked == 'minimized') {
         throw CliException(
           CliErrorCode.unavailable,
-          '标题栏中键当前不可用；请先执行 settings window show。',
+          '当前无法切换窗口的最大化状态，请先执行 settings window show。',
           details: {'reason': blocked},
         );
       }
