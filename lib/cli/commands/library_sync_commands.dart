@@ -205,15 +205,25 @@ class LibrarySyncCommand extends CliCommand {
       final state = storage.read();
       final now = clock();
       final block = LibspSyncStorage.gate.automaticUploadBlock(state, now);
-      if (block == null) await _currentAutoSyncAccount(ctx);
+      var noCurrentAccount = false;
+      if (block == null) {
+        try {
+          await _currentAutoSyncAccount(ctx);
+        } on CliException catch (error) {
+          if (ctx.options.has('account') || error.code != CliErrorCode.notLoggedIn) {
+            rethrow;
+          }
+          noCurrentAccount = true;
+        }
+      }
       return CliCommandResult({
         ..._localStatus(state, now).data,
         'preview': true,
-        'eligible': block == null,
+        'eligible': block == null && !noCurrentAccount,
         'uploaded': false,
-        'skippedReason': _autoUploadReason(block),
+        'skippedReason': noCurrentAccount ? 'no_current_account' : _autoUploadReason(block),
         'confirmation': '--force',
-      });
+      }, human: noCurrentAccount ? '本机没有当前账号，无法自动上传。' : null);
     }
     final result = await storage.uploadAutomatically(
       account: () => _currentAutoSyncAccount(ctx),
