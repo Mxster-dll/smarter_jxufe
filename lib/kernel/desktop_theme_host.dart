@@ -22,7 +22,14 @@ enum DesktopTestNotification {
   final String operation;
 }
 
-enum DesktopWindowAction { minimize, maximize, restore, hide, show }
+enum DesktopWindowAction {
+  minimize, maximize, restore, hide, show, toggleMaximize;
+
+  String get command => this == toggleMaximize ? 'toggle-maximize' : name;
+
+  static DesktopWindowAction? fromCommand(String command) =>
+      values.where((action) => action.command == command).firstOrNull;
+}
 
 enum DesktopWindowCloseAction { close, quit }
 
@@ -354,7 +361,7 @@ class DesktopThemeHost {
     String? action,
     required void Function() beforeDispatch,
   }) async {
-    if (action != null && !DesktopWindowAction.values.any((item) => item.name == action)) {
+    if (action != null && DesktopWindowAction.fromCommand(action) == null) {
       return null;
     }
     final reply = await _dispatch<({Map<String, Object?>? state})>(
@@ -602,7 +609,7 @@ class DesktopThemeHost {
           (json.length == 2 || json.length == 3)) {
         final action = json['action'];
         if ((action != null && (action is! String ||
-            !DesktopWindowAction.values.any((item) => item.name == action))) ||
+            DesktopWindowAction.fromCommand(action) == null)) ||
             (action == null && json.length != 2) ||
             (action != null && json.length != 3)) return;
         final control = _controlWindow;

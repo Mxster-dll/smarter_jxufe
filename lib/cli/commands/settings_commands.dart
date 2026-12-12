@@ -179,7 +179,7 @@ class SettingsCommand extends CliCommand {
   @override
   String get usage =>
       'sjxufe settings [show|background|set KEY VALUE|reset KEY]\n'
-      'sjxufe settings window [status|minimize|maximize|restore|hide|show|close]\n'
+      'sjxufe settings window [status|minimize|maximize|restore|toggle-maximize|hide|show|close]\n'
       'sjxufe settings window quit --force\n'
       'sjxufe settings window history [back|forward|go ID|open PAGE_ID]\n'
       'sjxufe settings sections [SECTION_ID] [--cached]\n'
@@ -468,6 +468,7 @@ class SettingsCommand extends CliCommand {
       'quit' => DesktopWindowCloseAction.quit,
       _ => null,
     };
+    final windowAction = DesktopWindowAction.fromCommand(action);
     if (action == 'history' &&
         ctx.options.flags.keys.every(allowedFlags.contains)) {
       return _windowHistory(ctx);
@@ -475,8 +476,7 @@ class SettingsCommand extends CliCommand {
     if (rest.length > 2 ||
         ctx.options.flags.keys.any((key) => !allowedFlags.contains(key)) ||
         (action == 'quit' && !ctx.options.boolOf('force')) ||
-        (action != 'status' && closeAction == null &&
-            !DesktopWindowAction.values.any((item) => item.name == action))) {
+        (action != 'status' && closeAction == null && windowAction == null)) {
       throw CliUsageException(usage);
     }
     final mutating = action != 'status';
@@ -509,6 +509,20 @@ class SettingsCommand extends CliCommand {
     }
     final maximized = state['maximized'] == true;
     final minimized = state['minimized'] == true;
+    bool? executionConfirmed;
+    if (windowAction == DesktopWindowAction.toggleMaximize) {
+      final blocked = state['toggleUnavailable'];
+      if (blocked == 'hidden' || blocked == 'minimized') {
+        throw CliException(
+          CliErrorCode.unavailable,
+          '标题栏中键当前不可用；请先执行 settings window show。',
+          details: {'reason': blocked},
+        );
+      }
+      final target = state['targetMaximized'];
+      executionConfirmed = target is bool && state['visible'] == true &&
+          !minimized && maximized == target;
+    }
     final statusText = switch ((state['visible'], minimized, maximized)) {
       (false, _, _) => '隐藏',
       (_, true, _) => '最小化',
@@ -516,16 +530,27 @@ class SettingsCommand extends CliCommand {
       _ => '普通窗口',
     };
     return CliCommandResult(
-      {...state, 'action': action, 'accepted': true},
+      {
+        ...state,
+        'action': action,
+        'accepted': true,
+        if (executionConfirmed != null) 'executionConfirmed': executionConfirmed,
+      },
       meta: const {'account': null, 'desktopHost': true},
       human: mutating
           ? 'Windows 已接受窗口${switch (action) {
               'minimize' => '最小化',
               'maximize' => '最大化',
+              'toggle-maximize' => '最大化 / 还原切换',
               'hide' => '隐藏',
               'show' => '显示',
               _ => '还原',
             }}请求；当前状态：$statusText。'
+            '${switch (executionConfirmed) {
+              true => '已观察到目标状态。',
+              false => '未确认达到目标状态。',
+              null => '',
+            }}'
           : '窗口状态：$statusText。',
     );
   }

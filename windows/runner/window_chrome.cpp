@@ -53,6 +53,10 @@ constexpr const char* kButtonMinimize = "minimize";
 constexpr const char* kButtonMaximize = "maximize";
 constexpr const char* kButtonClose = "close";
 
+WPARAM MaximizeButtonCommand(HWND window) {
+  return IsZoomed(window) ? SC_RESTORE : SC_MAXIMIZE;
+}
+
 constexpr const char* kChannelName = "smarter_jxufe/window_chrome";
 
 // 通道方法名（原生 → Dart）。
@@ -194,6 +198,8 @@ void WindowChrome::OnMethodCall(
     return;
   }
   if (call.method_name() == "controlWindow") {
+    std::optional<bool> target_maximized;
+    std::optional<std::string> toggle_unavailable;
     if (top_level_ == nullptr) {
       result->Error("window_unavailable", "桌面窗口尚未就绪");
       return;
@@ -217,6 +223,16 @@ void WindowChrome::OnMethodCall(
         ShowWindow(top_level_, SW_MAXIMIZE);
       } else if (*action == "restore") {
         ShowWindow(top_level_, SW_RESTORE);
+      } else if (*action == "toggle-maximize") {
+        if (!IsWindowVisible(top_level_)) {
+          toggle_unavailable = "hidden";
+        } else if (IsIconic(top_level_)) {
+          toggle_unavailable = "minimized";
+        } else {
+          const auto command = MaximizeButtonCommand(top_level_);
+          target_maximized = command == SC_MAXIMIZE;
+          SendMessage(top_level_, WM_SYSCOMMAND, command, 0);
+        }
       } else if (*action == "hide") {
         HideDesktopWindow(top_level_);
       } else if (*action == "show") {
@@ -231,8 +247,16 @@ void WindowChrome::OnMethodCall(
     }
     flutter::EncodableMap reply;
     reply[flutter::EncodableValue("accepted")] = flutter::EncodableValue(true);
-    reply[flutter::EncodableValue("state")] =
-        flutter::EncodableValue(StateValue());
+    auto state = StateValue();
+    if (target_maximized.has_value()) {
+      state[flutter::EncodableValue("targetMaximized")] =
+          flutter::EncodableValue(*target_maximized);
+    }
+    if (toggle_unavailable.has_value()) {
+      state[flutter::EncodableValue("toggleUnavailable")] =
+          flutter::EncodableValue(*toggle_unavailable);
+    }
+    reply[flutter::EncodableValue("state")] = flutter::EncodableValue(state);
     result->Success(flutter::EncodableValue(reply));
     return;
   }
@@ -667,7 +691,7 @@ void WindowChrome::PerformButtonAction(const std::string& button) {
   }
   if (button == kButtonMaximize) {
     PostMessage(top_level_, WM_SYSCOMMAND,
-                IsZoomed(top_level_) ? SC_RESTORE : SC_MAXIMIZE, 0);
+                MaximizeButtonCommand(top_level_), 0);
     return;
   }
   if (button == kButtonClose) {
