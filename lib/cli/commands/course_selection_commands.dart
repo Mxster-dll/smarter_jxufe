@@ -223,18 +223,21 @@ class CourseSelectionCommand extends CliCommand {
             meta: {'source': 'network'},
           );
         }
-        final scope = ctx.options.opt('scope')?.trim() ?? '';
-        if (scope.isEmpty) {
+        if ((ctx.options.opt('scope')?.trim() ?? '').isEmpty) {
           throw CliUsageException('grade-majors 必须指定 --scope CODE');
         }
-        final rows = await application.gradeMajors(
-          session: session,
-          query: GradeMajorQuery(
-            channel: channel,
-            scope: scope,
-            department: ctx.options.optOr('department', ''),
-          ),
-        );
+        final scope = await _readCourseScope(ctx, application, session, channel);
+        final department = await _readCourseDepartment(ctx, application, scope);
+        final rows = selectionScopeUsesGradeMajor(scope)
+            ? await application.gradeMajors(
+                session: session,
+                query: GradeMajorQuery(
+                  channel: channel,
+                  scope: scope,
+                  department: department,
+                ),
+              )
+            : const <CourseScope>[];
         return CliCommandResult({
           'count': rows.length,
           'options': [for (final row in rows) {'code': row.code, 'name': row.name}],
@@ -576,6 +579,23 @@ Future<String> _readCourseScope(
   return requested;
 }
 
+Future<String> _readCourseDepartment(
+  CliRunContext context,
+  CourseSelectionApplication application,
+  String scope,
+) async {
+  final department = context.options.optOr('department', '').trim();
+  if (department.isEmpty) return department;
+  if (scope != kSelectionScopeCrossTerm) {
+    throw CliUsageException('--department 仅适用于 --scope zxknj。');
+  }
+  final departments = await application.departments();
+  if (!departments.any((item) => item.code == department)) {
+    throw CliUsageException('--department 必须是教务返回的院系代码。');
+  }
+  return department;
+}
+
 Future<CliCommandResult> _readOptionalCourses(
   CliRunContext context,
   CourseSelectionApplication application,
@@ -597,17 +617,7 @@ Future<CliCommandResult> _readOptionalCourses(
   final scope = await _readCourseScope(context, application, session, channel);
 
   final usesGradeMajor = selectionScopeUsesGradeMajor(scope);
-  final isCrossTerm = scope == kSelectionScopeCrossTerm;
-  var department = context.options.optOr('department', '').trim();
-  if (!isCrossTerm && department.isNotEmpty) {
-    throw CliUsageException('--department 仅适用于 --scope zxknj。');
-  }
-  if (isCrossTerm && department.isNotEmpty) {
-    final departments = await application.departments();
-    if (!departments.any((item) => item.code == department)) {
-      throw CliUsageException('--department 必须是教务返回的院系代码。');
-    }
-  }
+  final department = await _readCourseDepartment(context, application, scope);
 
   var njzy = context.options.optOr('njzy', '').trim();
   if (!usesGradeMajor && njzy.isNotEmpty) {

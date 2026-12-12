@@ -594,6 +594,17 @@ class AiCommand extends CliCommand {
         ctx.log('未能保存本次 AI 对话；仍返回模型回复。');
       }
     }
+    final human = StringBuffer(text);
+    if (toolTraces.isNotEmpty) {
+      human.writeln('\n');
+      human.write(toolTraces.map((trace) {
+        final status = trace['ok'] == true ? '成功' : '失败';
+        return '工具执行$status：${trace['label']}';
+      }).join('\n'));
+    }
+    if (historyAccount != null && !historySaved) {
+      human.write('\n\n（本轮未写入本机对话记录。）');
+    }
     return CliCommandResult(
       {
         'reply': text,
@@ -616,7 +627,7 @@ class AiCommand extends CliCommand {
         'partial': outcome.toolRoundLimitReached,
       },
       meta: const {'source': 'ai-network'},
-      human: historyAccount != null && !historySaved ? '$text\n\n（本轮未写入本机对话记录。）' : text,
+      human: human.toString(),
     );
   }
 

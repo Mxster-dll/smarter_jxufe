@@ -16374,6 +16374,7 @@ void main() {
       const account = '2202500001';
       const privateStudentId = 'synthetic-private-student-id';
       await seedAccount(cardNumber: account);
+      var gradeMajorRequests = 0;
       var crossGradeMessage = '不在选课时间内。';
       final quotaFields = {
         'zdxf': '25.5',
@@ -16422,11 +16423,15 @@ void main() {
               'result': jsonEncode(quotaFields),
             });
           case '/frame/droplist/getDropLists.action':
+            if ((request.data as String).contains('comboBoxName=MsDepartmentYXB')) {
+              return jsonEncode([{'code': 'DEMO', 'name': '示例院系'}]);
+            }
             return jsonEncode([
               {'code': 'zxbnj', 'name': '本年级'},
               {'code': 'fx', 'name': '辅修'},
             ]);
           case '/taglib/DroplistControl.jsp':
+            gradeMajorRequests++;
             expect(request.uri.queryParameters['xh'], privateStudentId);
             return '<root><item><key>2025|DEMO</key><value>2025|示例专业</value></item></root>';
           default:
@@ -16564,6 +16569,22 @@ void main() {
         {'code': '2025|DEMO', 'name': '2025|示例专业'},
       ]);
       expect(majorsResult.out, isNot(contains(privateStudentId)));
+      expect(gradeMajorRequests, 1);
+
+      final hidden = await runWithAdapter([
+        'course-selection', 'grade-majors', '--scope', 'zxggrx',
+      ]);
+      expect(hidden.code, 0, reason: hidden.out);
+      expect(jsonDecode(hidden.out)['data'], {'count': 0, 'options': []});
+      for (final args in [
+        ['--scope', 'zxknj', '--department', 'unlisted'],
+        ['--scope', 'zxbnj', '--department', 'DEMO'],
+        ['--scope', 'unlisted'],
+      ]) {
+        final invalid = await runWithAdapter(['course-selection', 'grade-majors', ...args]);
+        expect(jsonDecode(invalid.out)['error']['code'], 'usage');
+      }
+      expect(gradeMajorRequests, 1);
     },
   );
 
