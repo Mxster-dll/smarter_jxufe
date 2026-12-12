@@ -349,6 +349,7 @@ class CourseSelectionCommand extends CliCommand {
               '选课轮次：$roundName',
             ...confirmation.details,
             '未执行教务预检，未提交。',
+            confirmation.acknowledgement,
             '确认轮次引用：${prepared.roundRef}',
           ].join('\n'));
       } on SelectionSessionExpired {

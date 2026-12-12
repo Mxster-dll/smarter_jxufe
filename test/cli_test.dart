@@ -15978,7 +15978,8 @@ void main() {
             '6142' => '''<meta charset="utf-8"><table><tr id="tr0">
 <td name="skbjdm">DEMO101-001</td><td name="skbjmc">示例教学班</td>
 <td name="rkjs">教师甲</td><td name="sksj">周一第1节</td><td name="skdd">示例教室</td>
-<td name="skbzdm">DEMO101-011</td><td name="xqdm">3</td></tr></table>''',
+<td name="skbzdm">DEMO101-011</td><td name="xqdm">3</td></tr></table>
+<script>parent.showTotalRecord('6142', '1');</script>''',
             _ => fail('Unexpected synthetic table: ${request.uri}'),
           };
         case '/jw/common/isSelectableSkbjdm.action':
@@ -16066,6 +16067,9 @@ void main() {
     expect(preview.out, isNot(contains(serial)));
     final humanPreview = await submit(preview: true, force: false, human: true);
     expect(humanPreview.code, 0, reason: humanPreview.out);
+    final acknowledgement = data['confirmation']['acknowledgement'] as String;
+    final roundReference = '确认轮次引用：${data['roundRef']}';
+    expect(humanPreview.out, contains('$acknowledgement\n$roundReference'));
     for (final line in [
       '示例课程（DEMO101）', '教学班：DEMO101-001', '任课教师：教师甲',
       '上课时间地点：周一第1节 示例教室', '购买教材：否', '学期：$term',
