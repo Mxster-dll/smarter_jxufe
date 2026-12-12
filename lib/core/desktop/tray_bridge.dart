@@ -34,15 +34,18 @@ class DesktopTrayBridge {
   static bool get isSupported => !kIsWeb && Platform.isWindows;
 
   /// 与标题栏关闭或托盘「退出」走同一条原生路径。
-  static Future<void> requestWindowClose({required bool quit}) async {
-    if (!isSupported) return;
+  /// A null reply leaves the outcome unknown after dispatch.
+  static Future<bool?> requestWindowClose({required bool quit}) async {
+    if (!isSupported) return null;
     try {
       final queued = await channel
           .invokeMethod<bool>(quit ? 'quit' : 'closeWindow')
           .timeout(_timeout);
       if (queued != true) debugPrint('[tray] Windows 未接受关闭请求');
+      return queued;
     } catch (e) {
       debugPrint('[tray] 关闭请求未确认: $e');
+      return null;
     }
   }
 

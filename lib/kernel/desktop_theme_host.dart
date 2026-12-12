@@ -126,7 +126,7 @@ class DesktopThemeHost {
   final Future<DesktopAlertCheckReceipt?> Function()? _checkAlerts;
   final Future<DesktopChaoxingCheckReceipt?> Function()? _checkNoticePush;
   final Future<Map<String, Object?>?> Function(String?)? _controlWindow;
-  final Future<void> Function(DesktopWindowCloseAction)? _requestWindowClose;
+  final Future<bool?> Function(DesktopWindowCloseAction)? _requestWindowClose;
   final DesktopWindowHistory? _windowHistory;
   StreamSubscription<FileSystemEvent>? _watch;
   Future<void> _queue = Future.value();
@@ -168,7 +168,7 @@ class DesktopThemeHost {
     Future<DesktopAlertCheckReceipt?> Function()? checkAlerts,
     Future<DesktopChaoxingCheckReceipt?> Function()? checkNoticePush,
     Future<Map<String, Object?>?> Function(String?)? controlWindow,
-    Future<void> Function(DesktopWindowCloseAction)? requestWindowClose,
+    Future<bool?> Function(DesktopWindowCloseAction)? requestWindowClose,
     DesktopWindowHistory? windowHistory,
   }) async {
     RandomAccessFile? owner;
@@ -387,7 +387,7 @@ class DesktopThemeHost {
     return reply?.state;
   }
 
-  /// True confirms host acceptance, not the native action or process exit.
+  /// Current hosts acknowledge native queueing. Older hosts acknowledge receipt.
   /// False is an explicit rejection; null means no matching live host.
   static Future<bool?> tryRequestWindowClose({
     required String dataDir,
@@ -629,13 +629,14 @@ class DesktopThemeHost {
         };
         if (action == null) return;
         final close = _requestWindowClose;
-        // Publish before touching the native window: it may tear down this
-        // process immediately. This acknowledges the host's intent only.
+        final queued = await close?.call(action);
+        // The native message may destroy the window before we can publish.
+        // A missing native reply or mailbox response leaves the outcome unknown.
+        if (close != null && queued == null) return;
         await _publish(
           File(p.join(_inbox.path, '$id.response')),
-          jsonEncode({'accepted': close != null}),
+          jsonEncode({'accepted': queued == true}),
         );
-        if (close != null) await close(action);
         return;
       }
       if (json['op'] == _windowHistoryOperation) {

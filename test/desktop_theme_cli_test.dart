@@ -152,6 +152,7 @@ void main() {
       };
       final windowActions = <String?>[];
       final windowCloseActions = <DesktopWindowCloseAction>[];
+      bool? nativeCloseQueued = true;
       final routeHistory = RouteHistory();
       addTearDown(routeHistory.dispose);
       addTearDown(clearServiceScreens);
@@ -165,7 +166,10 @@ void main() {
         kernel,
         localAppData: localAppData,
         applyCloseToTray: window.syncCloseToTray,
-        requestWindowClose: (action) async => windowCloseActions.add(action),
+        requestWindowClose: (action) async {
+          windowCloseActions.add(action);
+          return nativeCloseQueued;
+        },
         windowHistory: windowNavigation.dispatch,
         controlWindow: (action) async {
           windowActions.add(action);
@@ -361,6 +365,19 @@ void main() {
         });
       }
       expect(windowCloseActions, [
+        DesktopWindowCloseAction.close,
+        DesktopWindowCloseAction.quit,
+      ]);
+      nativeCloseQueued = false;
+      final rejectedClose = await cli(['window', 'close'], code: 6);
+      expect(rejectedClose['error'], containsPair('code', 'unavailable'));
+      expect(rejectedClose['error']['details'], {'reason': 'host_rejected'});
+      nativeCloseQueued = null;
+      final unknownQuit = await cli(['window', 'quit', '--force'], code: 7);
+      expect(unknownQuit['error'], containsPair('code', 'outcome_unknown'));
+      expect(windowCloseActions, [
+        DesktopWindowCloseAction.close,
+        DesktopWindowCloseAction.quit,
         DesktopWindowCloseAction.close,
         DesktopWindowCloseAction.quit,
       ]);

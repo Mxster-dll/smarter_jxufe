@@ -653,7 +653,7 @@ class SettingsCommand extends CliCommand {
         CliErrorCode.unavailable,
         accepted == null
             ? '需要同一数据目录下运行中的 Windows GUI 才能关闭或退出窗口。'
-            : '运行中的 Windows GUI 不支持通过 CLI 关闭窗口。',
+            : '运行中的 Windows GUI 拒绝了窗口关闭或退出请求。',
         details: {'reason': accepted == null ? 'no_desktop_host' : 'host_rejected'},
       );
     }
