@@ -231,7 +231,7 @@ class _InAppWebScreenState extends ConsumerState<InAppWebScreen> {
 
   @override
   void dispose() {
-    browserNavService.detach();
+    browserNavService.detach(owner: this);
     _controller?.dispose();
     super.dispose();
   }
@@ -243,13 +243,14 @@ class _InAppWebScreenState extends ConsumerState<InAppWebScreen> {
   void _syncBrowserRegistration() {
     final route = ModalRoute.of(context);
     final current = route?.isCurrent ?? true;
-    if (current == _isCurrentRoute && current == browserNavService.isActive) return;
+    if (current == _isCurrentRoute && current == browserNavService.isAttachedTo(this)) return;
     _isCurrentRoute = current;
     if (!current) {
-      browserNavService.detach();
+      browserNavService.detach(owner: this);
       return;
     }
     browserNavService.attach(
+      owner: this,
       onBack: () => unawaited(_goBack()),
       onForward: () => unawaited(_goForward()),
       state: BrowserNavState(
@@ -386,6 +387,7 @@ class _InAppWebScreenState extends ConsumerState<InAppWebScreen> {
     if (_isCurrentRoute) {
       browserNavService.update(
         BrowserNavState(canGoBack: canBack, canGoForward: canForward),
+        owner: this,
       );
     }
   }

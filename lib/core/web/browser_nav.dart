@@ -6,7 +6,7 @@
 /// 手动把每个 URL 记成一笔会把顶部那份"访问过的位置"冲垮；而且 WebView **自己就有**
 /// 前进/后退（`canGoBack` / `goBack` / `canGoForward` / `goForward`），本就不该由我们再存一遍。
 ///
-/// **做法**：当前可见的内嵌网页在挂载时把自己登记成 [_active]，顶部那两枚按钮在动手之前
+/// **做法**：当前可见的内嵌网页在挂载时登记自身，顶部那两枚按钮在动手之前
 /// 先问一句 [browserNavService]：
 /// - 能回网页 → 回网页（**不碰** `route_history`）；
 /// - 回不了了 → 才走原来的位置回退。
@@ -62,31 +62,41 @@ class BrowserNavState {
 /// `ModalRoute.of(context)?.isCurrent` 判自己是不是**可见的那一层**，可见才登记；
 /// 被别的页面盖住时 `isCurrent` 变假 → 自动让位（否则被盖住的那层会继续抢顶部按钮）。
 class BrowserNavService extends ChangeNotifier {
+  Object? _owner;
   VoidCallback? _onBack;
   VoidCallback? _onForward;
   BrowserNavState _state = BrowserNavState.none;
 
   /// 此刻有没有内嵌网页在管顶部的前进/后退。
   bool get isActive => _onBack != null || _onForward != null;
+  bool isAttachedTo(Object owner) => identical(_owner, owner);
 
   BrowserNavState get state => _state;
 
   /// 内嵌网页挂上自己（[onBack] / [onForward] 至少要给一个）。
   void attach({
+    Object? owner,
     VoidCallback? onBack,
     VoidCallback? onForward,
     BrowserNavState state = BrowserNavState.none,
   }) {
+    _owner = owner;
     _onBack = onBack;
     _onForward = onForward;
     _setState(state);
   }
 
   /// 内嵌网页更新自己此刻的能力（每次导航事件后调一次）。
-  void update(BrowserNavState state) => _setState(state);
+  void update(BrowserNavState state, {Object? owner}) {
+    if (!identical(_owner, owner)) return;
+    _setState(state);
+  }
 
   /// 内嵌网页离场（dispose / 被盖住）。
-  void detach() {
+  void detach({Object? owner}) {
+    // A route can finish its exit animation after the next WebView attached.
+    if (!identical(_owner, owner)) return;
+    _owner = null;
     _onBack = null;
     _onForward = null;
     _setState(BrowserNavState.none);
