@@ -15961,6 +15961,7 @@ void main() {
     var reportBrokenAfterWrite = false;
     var preflights = 0;
     var round = 'synthetic-round';
+    var sectionsUnavailable = false;
     final adapter = _SspTestAdapter((request) {
       switch (request.uri.path) {
         case '/jw/common/getWsxkTimeRange.action':
@@ -15975,7 +15976,8 @@ void main() {
             '2568' => '''<meta charset="utf-8"><table><tr id="tr0">
 <td name="kc">[DEMO101]示例课程</td><td name="kcdm">D101</td><td name="xf">3.0</td>
 </tr></table>''',
-            '6142' => '''<meta charset="utf-8"><table><tr id="tr0">
+            '6142' => sectionsUnavailable ? '<p>教务系统维护中</p>' : '''
+<meta charset="utf-8"><table><tr id="tr0">
 <td name="skbjdm">DEMO101-001</td><td name="skbjmc">示例教学班</td>
 <td name="rkjs">教师甲</td><td name="sksj">周一第1节</td><td name="skdd">示例教室</td>
 <td name="skbzdm">DEMO101-011</td><td name="xqdm">3</td></tr></table>
@@ -16093,6 +16095,15 @@ void main() {
     expect(preflights, 0, reason: '换轮次后不能进入选课预检');
     expect(writes, 0);
     round = 'synthetic-round';
+
+    sectionsUnavailable = true;
+    final failedPreview = await submit(preview: true, force: false);
+    expect(failedPreview.code, CliErrorCode.network.exitCode);
+    expect(jsonDecode(failedPreview.out)['error']['details'], {'writeAttempted': false});
+    expect((await submit()).code, CliErrorCode.network.exitCode);
+    expect(preflights, 0, reason: '读不到有效教学班列表时不得预检或提交');
+    expect(writes, 0);
+    sectionsUnavailable = false;
 
     expect((await submit()).code, CliErrorCode.unavailable.exitCode);
     expect(preflights, 1);

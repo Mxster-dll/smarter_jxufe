@@ -9,7 +9,7 @@ import 'package:smarter_jxufe/features/ims/course_selection/data/course_selectio
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_extra_row.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_models.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_parsers.dart'
-    show CourseSection;
+    show CourseSection, SelectionReportException;
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_write_check.dart';
 
 typedef CourseSelectionStudentIdResolver =
@@ -136,16 +136,24 @@ class CourseSelectionApplication {
       );
     }
     final course = matching.single;
-    final sections = await _repository.fetchSections(
-      session: current,
-      studentId: id,
-      query: CourseSectionQuery(
-        channel: query.channel,
-        internalCode: internalCode,
-        courseName: courseName,
-        scope: scope,
-      ),
-    );
+    final List<CourseSection> sections;
+    try {
+      sections = await _repository.fetchSections(
+        session: current,
+        studentId: id,
+        query: CourseSectionQuery(
+          channel: query.channel,
+          internalCode: internalCode,
+          courseName: courseName,
+          scope: scope,
+        ),
+      );
+    } on SelectionReportException catch (error) {
+      return SelectionSubmitPreparation._rejected(
+        '${error.message} 未发送选课请求。',
+        freshReadFailed: true,
+      );
+    }
     final matchingSections = sections.where((section) => section.classCode == classCode).toList();
     if (classCode.isEmpty || matchingSections.length != 1 ||
         matchingSections.single.classGroupCode.isEmpty) {
