@@ -497,6 +497,7 @@ void main() {
       expect(warning, containsPair('code', 'single_verified_copy'));
       expect(warning, containsPair('message', contains('只剩一份')));
       expect(result.human, contains('只剩一份'));
+      expect(result.data['message'], result.human);
       expect(storage.read().lastUploadResult?.verifiedCopies, 1);
       expect(jsonEncode(result.data), isNot(contains(_FakeRemote.privateWord)));
       expect(result.human, isNot(contains(_FakeRemote.privateWord)));

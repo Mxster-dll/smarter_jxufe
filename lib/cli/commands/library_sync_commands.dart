@@ -310,6 +310,7 @@ class LibrarySyncCommand extends CliCommand {
     }
     return {
       'ok': true,
+      'message': outcome.summary,
       'slotsWritten': outcome.up?.slotsWritten.length ?? 0,
       'chunkCount': outcome.up?.chunkCount ?? 0,
       'envelopeBytes': outcome.up?.envelopeBytes ?? 0,
