@@ -36,7 +36,7 @@ class AiCommand extends CliCommand {
       'sjxufe ai delete PROFILE_ID --force\n'
       'sjxufe ai models [PROFILE_ID|--stdin] [--cached]\n'
       'sjxufe ai test [PROFILE_ID|--stdin]\n'
-      'sjxufe ai history (--account ID | --guest) [--cached]\n'
+      'sjxufe ai history (--account ID | --guest) [--cached] [--human]\n'
       'sjxufe ai clear-history-preview (--account ID | --guest) [--cached]\n'
       'sjxufe ai clear-history (--account ID | --guest) --force\n'
       'sjxufe ai chat (--account ID | --guest) --continue PROMPT...\n'
@@ -260,7 +260,15 @@ class AiCommand extends CliCommand {
         'createdAt': message.createdAt.toIso8601String(),
         'isError': message.isError,
       }],
-    }, meta: const {'source': 'local'});
+    }, meta: const {'source': 'local'}, human: [
+      '本机 AI 对话 · ${account.isEmpty ? '游客' : account}',
+      if (messages.isEmpty) '暂无对话记录。',
+      for (final message in messages) ...[
+        '',
+        message.isError ? '提示' : (message.role == AiRole.user ? '你' : '助手'),
+        message.content,
+      ],
+    ].join('\n'));
   }
 
   Future<CliCommandResult> _probeModels(
