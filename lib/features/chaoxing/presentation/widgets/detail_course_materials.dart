@@ -55,12 +55,12 @@ class _ChaoxingCourseMaterialsState extends ConsumerState<ChaoxingCourseMaterial
                 onPressed: _goBack,
                 icon: const Icon(Icons.arrow_back),
               ),
-              Expanded(child: Text(data.folderName.isEmpty ? '课程资料' : data.folderName,
+              Expanded(child: Text(data.displayTitle,
                 style: FluentType.bodyStrong.copyWith(color: p.textPrimary))),
             ]),
           ),
-        if (data.isEmpty)
-          chaoxingDetailPlain(context, '这个资料夹里没有可解析的条目。')
+        if (data.emptyMessage case final message?)
+          chaoxingDetailPlain(context, message)
         else
           FluentCard(
             padding: const EdgeInsets.symmetric(vertical: FluentSpacing.sm),
@@ -73,7 +73,7 @@ class _ChaoxingCourseMaterialsState extends ConsumerState<ChaoxingCourseMaterial
           ),
         const SizedBox(height: FluentSpacing.sm),
         Text(
-          '仅提供站方标记允许下载的文件；资料夹可进入查看。不会移动或删除课程资料。',
+          ChaoxingCourseMaterial.accessNotice,
           style: FluentType.caption.copyWith(height: 1.45, color: p.textTertiary),
         ),
       ],
@@ -86,7 +86,7 @@ class _ChaoxingCourseMaterialsState extends ConsumerState<ChaoxingCourseMaterial
     final busy = _busyKeys.contains(row.dataId);
     final isFolder = row.isFolder;
     return InkWell(
-      onTap: isFolder && !busy ? () => unawaited(_openFolder(material, row)) : null,
+      onTap: row.canOpenFolder && !busy ? () => unawaited(_openFolder(material, row)) : null,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: FluentSpacing.md,
           vertical: FluentSpacing.sm),
@@ -100,15 +100,12 @@ class _ChaoxingCourseMaterialsState extends ConsumerState<ChaoxingCourseMaterial
               Text(row.name, maxLines: 2, overflow: TextOverflow.ellipsis,
                 style: FluentType.body.copyWith(color: p.textPrimary)),
               const SizedBox(height: FluentSpacing.xs),
-              Text([
-                if (row.size.isNotEmpty && row.size != '-') row.size,
-                if (row.creator.isNotEmpty) row.creator,
-                if (row.time.isNotEmpty) row.time,
-                if (!isFolder && !row.canDownload) '不可下载',
-              ].join(' · '), style: FluentType.caption.copyWith(color: p.textTertiary)),
+              Text(row.displaySubtitle,
+                style: FluentType.caption.copyWith(color: p.textTertiary)),
             ])),
           if (isFolder)
-            IconButton(tooltip: '打开资料夹', onPressed: busy ? null : () => unawaited(_openFolder(material, row)),
+            IconButton(tooltip: row.canOpenFolder ? '打开资料夹' : '无法打开资料夹',
+              onPressed: busy || !row.canOpenFolder ? null : () => unawaited(_openFolder(material, row)),
               icon: const Icon(Icons.chevron_right))
           else
             IconButton(
@@ -124,7 +121,7 @@ class _ChaoxingCourseMaterialsState extends ConsumerState<ChaoxingCourseMaterial
   }
 
   Future<void> _openFolder(ChaoxingCourseMaterial current, ChaoxingMaterialRow row) async {
-    if (_busyKeys.contains(row.dataId)) return;
+    if (!row.canOpenFolder || _busyKeys.contains(row.dataId)) return;
     setState(() => _busyKeys.add(row.dataId));
     try {
       final repository = await ref.read(chaoxingRepositoryProvider.future);

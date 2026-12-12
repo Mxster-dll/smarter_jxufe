@@ -79,7 +79,16 @@ class ChaoxingMaterialRow {
   final bool downloadAllowed;
 
   bool get isFolder => type == 'afolder';
+  bool get canOpenFolder => isFolder && dataId.isNotEmpty;
   bool get canDownload => !isFolder && downloadAllowed && dataId.isNotEmpty;
+
+  String get displaySubtitle => [
+    if (size.isNotEmpty && size != '-') size,
+    if (creator.isNotEmpty) creator,
+    if (time.isNotEmpty) time,
+    if (isFolder && !canOpenFolder) '无法打开资料夹',
+    if (!isFolder && !canDownload) '不可下载',
+  ].join(' · ');
 
   bool get hasData => name.isNotEmpty;
 
@@ -121,6 +130,9 @@ class ChaoxingCourseMaterial {
   int get count => rows.length;
 
   bool get isEmpty => rows.isEmpty;
+  String? get emptyMessage => isEmpty ? '这个资料夹里没有可解析的条目。' : null;
+  String get displayTitle => folderName.isEmpty ? '课程资料' : folderName;
+  static const accessNotice = '仅提供站方标记允许下载的文件；资料夹可进入查看。不会移动或删除课程资料。';
 
   /// 按扩展名粗分：文档 / 视频 / 图片 / 其它（界面分组用）。
   int get documentCount => rows.where((r) => _docExts.contains(r.extension)).length;

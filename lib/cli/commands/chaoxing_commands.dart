@@ -1124,6 +1124,9 @@ class ChaoxingCommand extends CliCommand {
     for (final selector in folderPath) {
       final parent = current;
       final folder = _selectMaterial(parent, selector, keyOf, folder: true);
+      if (!folder.canOpenFolder) {
+        throw CliException(CliErrorCode.unavailable, '无法打开资料夹。');
+      }
       ctx.ensureActive();
       current = await request(() => repository.courseMaterial(
         course, current: parent, folder: folder,
@@ -1148,9 +1151,12 @@ class ChaoxingCommand extends CliCommand {
       'section': 'materials',
       'folderName': current.folderName,
       'folderPath': pathNames,
+      'displayTitle': current.displayTitle,
+      'accessNotice': ChaoxingCourseMaterial.accessNotice,
       'count': current.count,
       'documentCount': current.documentCount,
       'mediaCount': current.mediaCount,
+      if (current.emptyMessage case final message?) 'emptyState': {'message': message},
       // Deliberately omit station IDs, signed URLs/tokens and enc values.
       'rows': [for (final row in current.rows) {
         'name': row.name,
@@ -1160,9 +1166,22 @@ class ChaoxingCommand extends CliCommand {
         'time': row.time,
         'type': row.type,
         'folder': row.isFolder,
+        'openAllowed': row.canOpenFolder,
         'downloadAllowed': row.canDownload,
+        'displaySubtitle': row.displaySubtitle,
       }],
-    }, meta: {'source': 'live', 'scope': 'single-course'});
+    }, meta: {'source': 'live', 'scope': 'single-course'}, human: [
+      current.displayTitle,
+      if (current.emptyMessage case final message?) message,
+      for (final row in current.rows)
+        [
+          row.name,
+          if (row.displaySubtitle.isNotEmpty) row.displaySubtitle,
+          if (row.canOpenFolder) '可打开资料夹',
+          if (row.canDownload) '可下载',
+        ].join(' · '),
+      ChaoxingCourseMaterial.accessNotice,
+    ].join('\n'));
   }
 
   ChaoxingMaterialRow _selectMaterial(
