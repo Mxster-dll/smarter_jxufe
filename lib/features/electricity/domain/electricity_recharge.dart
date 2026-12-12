@@ -120,6 +120,35 @@ String electricityAmountText(double amount) {
       .replaceFirstMapped(RegExp(r'(\.\d)0$'), (match) => match[1]!);
 }
 
+enum ElectricityRechargeFormStatus {
+  noChannels('no_channels', '校方当前未返回电费充值渠道'),
+  noCampusCard('no_available_campus_card', '校方当前未提供唯一可用的校园卡充值渠道'),
+  amountUnavailable('amount_unavailable', '房间最低金额高于本应用充值上限'),
+  amountRequired('amount_required', '请选择或输入充值金额'),
+  invalidAmount('invalid_amount', '充值金额不符合要求'),
+  ready('ready', '可进入校园卡充值确认');
+
+  const ElectricityRechargeFormStatus(this.code, this.label);
+  final String code;
+  final String label;
+}
+
+ElectricityRechargeFormStatus electricityRechargeFormStatus({
+  required ElectricityRechargeChannels channels,
+  required double minAmount,
+  required String amount,
+}) {
+  if (channels.displayed.isEmpty) return ElectricityRechargeFormStatus.noChannels;
+  if (channels.campusCard == null) return ElectricityRechargeFormStatus.noCampusCard;
+  if (minAmount > kElectricityRechargeMaxAmount) {
+    return ElectricityRechargeFormStatus.amountUnavailable;
+  }
+  if (amount.trim().isEmpty) return ElectricityRechargeFormStatus.amountRequired;
+  return electricityRechargeAmountError(amount, minAmount: minAmount) == null
+      ? ElectricityRechargeFormStatus.ready
+      : ElectricityRechargeFormStatus.invalidAmount;
+}
+
 double? electricityParseAmount(String raw) {
   final error = electricityRechargeAmountError(raw);
   if (error != null) return null;

@@ -57,6 +57,8 @@ class _ElectricityRechargeSheetState extends State<ElectricityRechargeSheet> {
 
   ElectricityPayType? get _selectedType => widget.channels.campusCard;
 
+  String get _rawAmount => _quickAmount?.toString() ?? _customController.text;
+
   double? get _amount {
     final quick = _quickAmount;
     if (quick != null) return quick;
@@ -85,7 +87,7 @@ class _ElectricityRechargeSheetState extends State<ElectricityRechargeSheet> {
   }
 
   void _submit() {
-    final rawAmount = _quickAmount?.toString() ?? _customController.text;
+    final rawAmount = _rawAmount;
     final error = electricityRechargeAmountError(
       rawAmount,
       minAmount: widget.minAmount,
@@ -108,14 +110,11 @@ class _ElectricityRechargeSheetState extends State<ElectricityRechargeSheet> {
     final scheme = Theme.of(context).colorScheme;
     final validQuickAmounts = electricityValidQuickAmounts(widget.minAmount);
     final amount = _amount;
-    final canSubmit =
-        amount != null &&
-        electricityRechargeAmountError(
-              amount.toString(),
-              minAmount: widget.minAmount,
-            ) ==
-            null &&
-        _selectedType != null;
+    final canSubmit = electricityRechargeFormStatus(
+      channels: widget.channels,
+      minAmount: widget.minAmount,
+      amount: _rawAmount,
+    ) == ElectricityRechargeFormStatus.ready;
 
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),

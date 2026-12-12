@@ -53,7 +53,7 @@ class ElectricityCommand extends CliCommand {
       'sjxufe electricity binding [--cached]  # 查看本地记忆\n'
       'sjxufe electricity screen  # 按电费详情页规则读取实际房间的电量和最近充值记录\n'
       'sjxufe electricity records [--recharge-room] [--page N] [--record-count 20]  # 独立查充值记录\n'
-      'sjxufe electricity recharge-options  # 查看线上绑定房间及充值条件，不扣款\n'
+      'sjxufe electricity recharge-options [form]  # 查看线上绑定房间及充值条件，form 同时返回继续状态，不扣款\n'
       'sjxufe electricity recharge-preview ROOM_ID --amount YUAN  # 核对扣款目标和金额，不扣款\n'
       'sjxufe electricity campus-card ROOM_ID --amount YUAN --force [--with-room-reading]\n'
       '  校园卡直接扣款；--with-room-reading 在校方受理后尝试读取同一房间电量与最近充值记录\n'
@@ -102,8 +102,10 @@ class ElectricityCommand extends CliCommand {
           if (args.length != 1) throw CliUsageException(usage);
           return _screen(ctx);
         case 'recharge-options':
-          if (args.length != 1) throw CliUsageException(usage);
-          return _rechargeOptions(ctx);
+          if (args.length != 1 && !(args.length == 2 && args[1] == 'form')) {
+            throw CliUsageException(usage);
+          }
+          return _rechargeOptions(ctx, includeForm: args.length == 2);
         case 'records':
           if (args.length != 1) throw CliUsageException(usage);
           return _records(ctx);
@@ -526,7 +528,9 @@ class ElectricityCommand extends CliCommand {
     return (account, guid);
   }
 
-  Future<CliCommandResult> _rechargeOptions(CliRunContext ctx) async {
+  Future<CliCommandResult> _rechargeOptions(
+    CliRunContext ctx, {required bool includeForm}
+  ) async {
     final (account, guid) = await _rechargeCredentials(ctx);
     final application = ctx.kernel.electricityRechargeApplication();
     try {
@@ -538,6 +542,11 @@ class ElectricityCommand extends CliCommand {
           ? kElectricityRechargeMinAmount : room.minAmount;
       final validQuickAmounts = electricityValidQuickAmounts(minAmount);
       final defaultQuickAmount = electricityDefaultQuickAmount(minAmount);
+      final formStatus = includeForm ? electricityRechargeFormStatus(
+        channels: channels,
+        minAmount: minAmount,
+        amount: defaultQuickAmount?.toString() ?? '',
+      ) : null;
       final defaultAmountText = defaultQuickAmount == null
           ? '未预选金额'
           : '预选 ${electricityAmountText(defaultQuickAmount)} 元';
@@ -557,6 +566,11 @@ class ElectricityCommand extends CliCommand {
         'quickAmountsYuan': kElectricityRechargeQuickAmounts,
         'validQuickAmountsYuan': validQuickAmounts,
         'defaultQuickAmountYuan': defaultQuickAmount,
+        if (formStatus != null) 'form': {
+          'status': formStatus.code,
+          'continueEnabled': formStatus == ElectricityRechargeFormStatus.ready,
+          'message': formStatus.label,
+        },
         'methods': [if (method != null) {'key': method.key, 'label': method.name}],
         'channels': [for (final type in channels.displayed) {
           'key': type.key,
@@ -564,7 +578,8 @@ class ElectricityCommand extends CliCommand {
           'available': channels.isAvailable(type),
         }],
       }, meta: {'source': 'network'},
-        human: '充值目标：${room.paymentTargetLabel}（${room.id}）；$amountRange；$quickAmountsText；$defaultAmountText；$labels');
+        human: '充值目标：${room.paymentTargetLabel}（${room.id}）；$amountRange；$quickAmountsText；$defaultAmountText；$labels'
+            '${formStatus == null ? '' : '\n${formStatus.label}'}');
     } on ElectricityRechargeAccountMismatchException {
       throw CliException(CliErrorCode.unavailable, '当前微信平台标识与所选账号不一致。',
         hint: '在 App 中核对账号与平台标识。');
