@@ -21,6 +21,7 @@ import 'package:pdfrx/pdfrx.dart';
 
 import 'package:smarter_jxufe/design/status_palette.dart';
 import 'package:smarter_jxufe/features/cxstar/data/cxstar_page_document.dart';
+import 'package:smarter_jxufe/features/cxstar/data/datasources/cxstar_reader_remote_datasource.dart';
 import 'package:smarter_jxufe/features/cxstar/data/providers/cxstar_providers.dart';
 import 'package:smarter_jxufe/features/cxstar/data/providers/cxstar_reader_providers.dart';
 import 'package:smarter_jxufe/features/cxstar/domain/cxstar_reader.dart';
@@ -28,6 +29,19 @@ import 'package:smarter_jxufe/design/app_states.dart';
 
 /// 翻页后上报续读位的防抖时长。
 const Duration cxstarReaderProgressDebounce = Duration(seconds: 2);
+
+typedef _CxstarPageOpener = Future<PdfDocument> Function(
+  Uint8List bytes, {
+  required String bookId,
+  required int pageNo,
+});
+
+final cxstarReaderPageOpenerProvider = Provider<_CxstarPageOpener>(
+  (ref) => (bytes, {required bookId, required pageNo}) async {
+    await pdfrxFlutterInitialize();
+    return openCxstarPage(bytes, bookId: bookId, pageNo: pageNo);
+  },
+);
 
 class CxstarReaderScreen extends ConsumerStatefulWidget {
   const CxstarReaderScreen({super.key, required this.bookId, this.title = ''});
@@ -44,9 +58,11 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
   PageController? _controller;
   CxstarReaderContext? _context;
   CxstarReadSession? _session;
+  ({String bookId, CxstarReaderRemoteDataSource source})? _reader;
   String? _error;
   bool _loading = true;
   int _currentPage = 1;
+  int _lastProgressPage = 1;
   int _navigationLastPage = 1;
   int? _totalPages;
   int? _todayMinutes;
@@ -89,24 +105,28 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
   }
 
   Future<void> _bootstrap() async {
+    final bookId = widget.bookId;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final context = await ref.read(cxstarReaderContextProvider.future);
+      if (!mounted) return;
       final dataSource = ref.read(cxstarReaderDataSourceProvider);
       final (:session, :paging) = await dataSource.openReading(
         context: context,
-        bookId: widget.bookId,
+        bookId: bookId,
       );
       if (!mounted) return;
       setState(() {
         _context = context;
         _session = session;
+        _reader = (bookId: bookId, source: dataSource);
         _navigationLastPage = paging.navigationLastPage;
         _totalPages = paging.totalPages;
         _currentPage = paging.initialPage;
+        _lastProgressPage = paging.initialPage;
         _controller = PageController(initialPage: paging.initialPage - 1);
         _loading = false;
       });
@@ -180,29 +200,55 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
   /// `_jumpTo(2)` 停在原页、`onPrev` 的 `_currentPage > 1` 恒 false 而被禁用。
   void _onPageChanged(int index) {
     final page = index + 1;
+    if (page == _currentPage) return;
+    _progressDebounce?.cancel();
     setState(() {
       _currentPage = page;
       _zoomed = false; // 换页即退出缩放，避免缩放态把翻页手势吃掉
     });
+  }
+
+  void _onPageAcquired(
+    int page,
+    String bookId,
+    CxstarReaderContext context,
+    CxstarReadSession session,
+    CxstarReaderRemoteDataSource source,
+  ) {
+    if (!mounted || page != _currentPage || page == _lastProgressPage) return;
     _progressDebounce?.cancel();
     _progressDebounce = Timer(cxstarReaderProgressDebounce, () {
-      unawaited(_reportProgress(page));
+      if (!mounted ||
+          page != _currentPage ||
+          bookId != widget.bookId ||
+          !identical(session, _session) ||
+          !identical(source, ref.read(cxstarReaderDataSourceProvider))) {
+        return;
+      }
+      final activeContext = ref.read(cxstarReaderContextProvider);
+      if (activeContext.isLoading ||
+          !identical(activeContext.asData?.value, context)) {
+        return;
+      }
+      _lastProgressPage = page;
+      unawaited(_reportProgress(page, bookId, context, session, source));
     });
   }
 
-  Future<void> _reportProgress(int page) async {
-    final context = _context;
-    final session = _session;
-    if (context == null || session == null) return;
+  Future<void> _reportProgress(
+    int page,
+    String bookId,
+    CxstarReaderContext context,
+    CxstarReadSession session,
+    CxstarReaderRemoteDataSource source,
+  ) async {
     try {
-      await ref
-          .read(cxstarReaderDataSourceProvider)
-          .saveReadingPosition(
-            context: context,
-            bookId: widget.bookId,
-            page: page,
-            session: session,
-          );
+      await source.saveReadingPosition(
+        context: context,
+        bookId: bookId,
+        page: page,
+        session: session,
+      );
     } catch (_) {
       // 进度上报失败不影响阅读。
     }
@@ -217,14 +263,7 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
     final controller = _controller;
     if (controller == null) return;
     if (controller.hasClients) controller.jumpToPage(target - 1);
-    setState(() {
-      _currentPage = target;
-      _zoomed = false;
-    });
-    _progressDebounce?.cancel();
-    _progressDebounce = Timer(cxstarReaderProgressDebounce, () {
-      unawaited(_reportProgress(target));
-    });
+    _onPageChanged(target - 1);
   }
 
   /// 相对翻页（方向键 / PageUp / PageDown 用）。
@@ -391,7 +430,12 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
     }
     final context = _context;
     final controller = _controller;
-    if (context == null || controller == null) {
+    final reader = _reader;
+    final session = _session;
+    if (context == null ||
+        controller == null ||
+        reader == null ||
+        session == null) {
       return const AppLoadingState();
     }
 
@@ -420,11 +464,20 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
                         : const PageScrollPhysics(),
                     onPageChanged: _onPageChanged,
                     itemBuilder: (_, index) => _CxstarPageView(
-                      key: ValueKey('cxstar-page-$index'),
-                      bookId: widget.bookId,
+                      key: ValueKey((session, reader.bookId, index)),
+                      bookId: reader.bookId,
                       pageNo: index + 1,
                       context: context,
-                      pinst: context.pinst,
+                      source: reader.source,
+                      onAcquired: index + 1 == _currentPage
+                          ? () => _onPageAcquired(
+                              index + 1,
+                              reader.bookId,
+                              context,
+                              session,
+                              reader.source,
+                            )
+                          : null,
                       onZoomChanged: (zoomed) {
                         if (zoomed != _zoomed) {
                           setState(() => _zoomed = zoomed);
@@ -476,14 +529,16 @@ class _CxstarPageView extends ConsumerStatefulWidget {
     required this.bookId,
     required this.pageNo,
     required this.context,
-    required this.pinst,
+    required this.source,
+    this.onAcquired,
     this.onZoomChanged,
   });
 
   final String bookId;
   final int pageNo;
   final CxstarReaderContext context;
-  final String pinst;
+  final CxstarReaderRemoteDataSource source;
+  final VoidCallback? onAcquired;
 
   /// 放大态变化时通知父级（父级据此开关 `PageView` 的翻页手势）。
   final ValueChanged<bool>? onZoomChanged;
@@ -505,6 +560,14 @@ class _CxstarPageViewState extends ConsumerState<_CxstarPageView> {
   }
 
   @override
+  void didUpdateWidget(covariant _CxstarPageView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.onAcquired == null && _document != null) {
+      widget.onAcquired?.call();
+    }
+  }
+
+  @override
   void dispose() {
     _transform.dispose();
     final document = _document;
@@ -519,32 +582,29 @@ class _CxstarPageViewState extends ConsumerState<_CxstarPageView> {
       _document = null;
     });
     try {
-      final bytes = await ref
-          .read(cxstarReaderDataSourceProvider)
-          .fetchPagePdf(
-            token: widget.context.token,
-            bookId: widget.bookId,
-            pinst: widget.pinst,
-            pageNo: widget.pageNo,
-          );
-      final document = await _open(bytes);
+      final open = ref.read(cxstarReaderPageOpenerProvider);
+      final bytes = await widget.source.fetchPagePdf(
+        token: widget.context.token,
+        bookId: widget.bookId,
+        pinst: widget.context.pinst,
+        pageNo: widget.pageNo,
+      );
+      if (!mounted) return;
+      final document = await open(
+        bytes,
+        bookId: widget.bookId,
+        pageNo: widget.pageNo,
+      );
       if (!mounted) {
         await document.dispose();
         return;
       }
       setState(() => _document = document);
+      widget.onAcquired?.call();
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = '$e');
     }
-  }
-
-  Future<PdfDocument> _open(Uint8List bytes) async {
-    // pdfrx 要先初始化才会设置 Pdfrx.getCacheDirectory / loadAsset，
-    // 否则 openData 抛 `Bad state: Pdfrx getCacheDirectory is not set.`
-    // （main.dart 已调用一次，这里兜底，函数本身幂等）。
-    await pdfrxFlutterInitialize();
-    return openCxstarPage(bytes, bookId: widget.bookId, pageNo: widget.pageNo);
   }
 
   @override

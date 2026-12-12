@@ -7,12 +7,14 @@
 /// `onPrev` 恒禁用。本测试用假数据源驱动真实 `CxstarReaderScreen` 守住这条。
 library;
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pdfrx/pdfrx.dart';
 
 import 'package:smarter_jxufe/features/cxstar/data/datasources/cxstar_reader_remote_datasource.dart';
 import 'package:smarter_jxufe/features/cxstar/data/datasources/cxstar_remote_datasource.dart';
@@ -28,6 +30,7 @@ class _FakeReaderDataSource extends CxstarReaderRemoteDataSource {
   _FakeReaderDataSource() : super(Dio());
 
   final List<int> reportedPages = [];
+  Future<Uint8List> Function(int page)? loadPage;
 
   @override
   Future<CxstarReadSession> fetchSession({
@@ -51,7 +54,11 @@ class _FakeReaderDataSource extends CxstarReaderRemoteDataSource {
     required String bookId,
     required String pinst,
     required int pageNo,
-  }) async => throw const CxstarApiException('单测不取正文');
+  }) async {
+    final load = loadPage;
+    if (load == null) throw const CxstarApiException('单测不取正文');
+    return load(pageNo);
+  }
 
   @override
   Future<int?> fetchProgress({
@@ -82,14 +89,33 @@ class _FakeRemoteDataSource extends CxstarRemoteDataSource {
       throw const CxstarApiException('单测不联网');
 }
 
-Future<void> _pumpReader(WidgetTester tester, _FakeReaderDataSource ds) async {
+class _FakeDocument extends Fake implements PdfDocument {
+  @override
+  List<PdfPage> get pages => const [];
+
+  @override
+  Stream<PdfDocumentEvent> get events => const Stream.empty();
+
+  @override
+  Future<void> dispose() async {}
+}
+
+Future<void> _pumpReader(
+  WidgetTester tester,
+  _FakeReaderDataSource ds, {
+  Future<PdfDocument> Function(int page)? openPage,
+}) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         cxstarReaderContextProvider.overrideWith(
-          (ref) async => const CxstarReaderContext(token: 't', pinst: 'p'),
+          (ref) async => CxstarReaderContext(token: 't', pinst: 'p'),
         ),
         cxstarReaderDataSourceProvider.overrideWithValue(ds),
+        if (openPage != null)
+          cxstarReaderPageOpenerProvider.overrideWithValue(
+            (_, {required bookId, required pageNo}) => openPage(pageNo),
+          ),
         cxstarRemoteDataSourceProvider.overrideWithValue(
           _FakeRemoteDataSource(),
         ),
@@ -112,6 +138,58 @@ IconButton _bottomButton(WidgetTester tester, String tooltip) =>
     );
 
 void main() {
+  testWidgets('仅成功打开的当前翻页写入续读位', (tester) async {
+    final latePage = Completer<Uint8List>();
+    final ds = _FakeReaderDataSource()
+      ..loadPage = (page) async {
+        if (page == 3) return latePage.future;
+        return Uint8List(1);
+      };
+    var failPageTwo = true;
+    await _pumpReader(tester, ds, openPage: (page) async {
+      if (page == 2 && failPageTwo) throw const FormatException('坏页');
+      return _FakeDocument();
+    });
+    await tester.pump(cxstarReaderProgressDebounce);
+    expect(find.byType(PdfPageView), findsOneWidget);
+    expect(ds.reportedPages, isEmpty);
+
+    await tester.tap(find.byTooltip('下一页'));
+    await tester.pumpAndSettle();
+    await tester.pump(cxstarReaderProgressDebounce);
+    expect(find.textContaining('第 2 页加载失败'), findsOneWidget);
+    expect(ds.reportedPages, isEmpty);
+
+    failPageTwo = false;
+    await tester.tap(find.text('重试本页'));
+    await tester.pumpAndSettle();
+    await tester.pump(cxstarReaderProgressDebounce);
+    expect(ds.reportedPages, [2]);
+
+    await tester.tap(find.byTooltip('下一页'));
+    await tester.pump();
+    await tester.pump(cxstarReaderProgressDebounce);
+    expect(ds.reportedPages, [2]);
+    await tester.tap(find.byTooltip('下一页'));
+    await tester.pumpAndSettle();
+    latePage.complete(Uint8List(1));
+    await tester.pump();
+    await tester.pump(cxstarReaderProgressDebounce);
+    expect(ds.reportedPages, [2, 4]);
+
+    await tester.tap(find.byTooltip('下一页'));
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(CxstarReaderScreen)),
+    );
+    container.invalidate(cxstarReaderContextProvider);
+    await container.read(cxstarReaderContextProvider.future);
+    await tester.pump(cxstarReaderProgressDebounce);
+    expect(ds.reportedPages, [2, 4]);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('拖拽翻页后页码同步（0 基索引 off-by-one 守卫）', (tester) async {
     final ds = _FakeReaderDataSource();
     await _pumpReader(tester, ds);
