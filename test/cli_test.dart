@@ -16741,6 +16741,8 @@ void main() {
       expect(filteredData['courses'], isEmpty);
       expect(filteredData['emptyState'], {
         'reason': 'filtered_out', 'suggestedAction': 'clear_category_attribute',
+        'message': '当前「课程类别 / 课程属性」筛选下没有课程',
+        'actionLabel': '清除类别/属性筛选',
       });
 
       final strict = await runWithAdapter([
@@ -16761,10 +16763,11 @@ void main() {
       expect(reconciledData['courses'], everyElement(containsPair('categoryKey', '2302_04')));
 
       emptyCourses = true;
-      for (final (open, vacancy, reason, action) in [
-        (true, true, 'no_matches', 'include_full_courses'),
-        (true, false, 'no_matches', null),
-        (false, true, 'window_closed', null),
+      for (final (open, vacancy, reason, action, message, label) in [
+        (true, true, 'no_matches', 'include_full_courses', '没有检索到记录！',
+          '已勾选「限未选满的课程」，取消勾选可看到已选满的课程'),
+        (true, false, 'no_matches', null, '没有检索到记录！', null),
+        (false, true, 'window_closed', null, '不在选课时间，暂无可选课程', null),
       ]) {
         windowOpen = open;
         final empty = await runWithAdapter([
@@ -16774,7 +16777,10 @@ void main() {
         final data = jsonDecode(empty.out)['data'];
         expect(data['windowOpen'], open);
         expect(data['returnedCount'], 0);
-        expect(data['emptyState'], {'reason': reason, 'suggestedAction': action});
+        expect(data['emptyState'], {
+          'reason': reason, 'suggestedAction': action,
+          'message': message, 'actionLabel': label,
+        });
         expect(requests.last.data.toString().contains('xwxmkc=on'), vacancy);
       }
       final emptyWithOldFilters = await runWithAdapter([
@@ -16784,7 +16790,10 @@ void main() {
       expect(emptyWithOldFilters.code, 0, reason: emptyWithOldFilters.out);
       final emptyData = jsonDecode(emptyWithOldFilters.out)['data'];
       expect(emptyData['appliedFilters'], {'categoryKey': null, 'attribute': null});
-      expect(emptyData['emptyState'], {'reason': 'window_closed', 'suggestedAction': null});
+      expect(emptyData['emptyState'], {
+        'reason': 'window_closed', 'suggestedAction': null,
+        'message': '不在选课时间，暂无可选课程', 'actionLabel': null,
+      });
       emptyCourses = false;
       windowOpen = true;
 
