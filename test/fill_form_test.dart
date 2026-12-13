@@ -1298,11 +1298,19 @@ void _cliTests() {
       _tr([_tc(_p('姓名')), _tc(_emptyP())]),
       _tr([_tc(_p('填表日期')), _tc(_emptyP())]),
     ]))));
+    final now = DateTime(2026, 11, 29);
+    final kernel = await AppKernel.open(dataDir: dir.path);
+    final guest = await kernel.fillFormData(' ', 2026, now: now);
+    expect(guest.data.now, now);
+    expect(guest.data.name, isEmpty);
+    expect(guest.data.zc, isNull);
+    expect(guest.volunteerCachedAt, isNull);
+    await kernel.close();
     Future<Map<String, dynamic>> read(List<String> args, {String? values}) async {
       final out = StringBuffer();
       final code = await runCli([
         'fill-form', ...args, '--cached', '--file', source.path, '--data-dir', dir.path,
-      ], out: out, err: StringBuffer(), now: DateTime(2026, 11, 29),
+      ], out: out, err: StringBuffer(), now: now,
         readInputLine: values == null ? null : () async => values,
       );
       expect(code, 0, reason: out.toString());

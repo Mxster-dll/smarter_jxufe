@@ -2965,6 +2965,14 @@ class AppKernel {
     bool refreshVolunteer = false,
   }) async {
     final acct = account.trim();
+    if (acct.isEmpty) {
+      return (
+        data: FillFormData(yearEnd: yearEnd, now: now),
+        volunteerLive: false,
+        volunteerRefreshUnavailable: refreshVolunteer,
+        volunteerCachedAt: null,
+      );
+    }
     StudentInfo? info;
     try {
       final repo = await studentInfoRepository(account: acct);

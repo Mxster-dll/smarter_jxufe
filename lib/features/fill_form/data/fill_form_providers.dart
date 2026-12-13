@@ -17,6 +17,14 @@ final fillFormDataProvider = FutureProvider.family<FillFormData, int>((
   yearEnd,
 ) async {
   final account = ref.watch(currentAccountProvider).trim();
+  if (account.isEmpty) {
+    final snapshot = await AppKernel.instance.fillFormData(
+      account,
+      yearEnd,
+      now: DateTime.now(),
+    );
+    return snapshot.data;
+  }
   // These providers remain lifecycle/refresh dependencies for the GUI. The
   // actual snapshot assembly below belongs to AppKernel so CLI and GUI share
   // the same data path. A stale or unavailable cache must not block the form.
