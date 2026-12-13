@@ -13821,8 +13821,13 @@ void main() {
       expect(bills.out, isNot(contains('synthetic-only')));
 
       await install(own);
-      final human = await run(['network', 'bills', '--year', '2026', '--human']);
+      final human = await run(
+        ['network', 'bills', '--year', '2026', '--human'],
+        now: DateTime(2027, 1, 1),
+      );
       expect(human.code, 0, reason: human.out);
+      expect(human.out, contains('账单年份：2026（快捷年份：2027、2026、2025、2024）'));
+      expect(human.out, contains('sjxufe network bills --year YYYY --human [--account ID]'));
       expect(human.out, contains('2026 年合计：15.00 元'));
       expect(human.out, contains('2026-09-01 ~ 2026-09-30'));
       expect(human.out, contains('用量 1 小时 · 1.00 GB'));
@@ -13896,7 +13901,11 @@ void main() {
       expect(adapter.billYears, everyElement(2026));
       final human = await query(['--human']);
       expect(human.code, 0, reason: human.out);
-      expect(human.out.trim(), '2026 年没有出账记录。');
+      expect(human.out.trim().split('\n'), [
+        '账单年份：2026（快捷年份：2026、2025、2024、2023）',
+        '切换年份：sjxufe network bills --year YYYY --human [--account ID]',
+        '2026 年没有出账记录。',
+      ]);
 
       final older = await query(['--year', '2018']);
       expect(older.code, 0, reason: older.out);
@@ -16654,6 +16663,7 @@ void main() {
         '示例课程（DEMO101）', '学期：$term', '任课教师：教师甲', '学分：2.5',
         '上课时间地点：周一第1节 示例教室', '退选码（提交给教务）：DEMO101-001',
         '以上信息取自刚刚重新读取的选课结果。', '退选后需要重新选课才能恢复。',
+        previewData['confirmation']['acknowledgement'] as String,
         '未退选；正式操作仍会重新核对。',
       ]) {
         expect(humanPreview.out, contains(line));

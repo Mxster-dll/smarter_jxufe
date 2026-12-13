@@ -263,6 +263,8 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 | `ehall request [URL] [--max-body-bytes N]` | 复用 GUI 的统一认证登录态，读取智慧江财 HTML / JS / 同域 GET 响应 | 是 | 是 |
 | `ehall-browser [--account ID] [--data-dir PATH] [--allow-actions]` | 启动隔离的无头 Edge/Chrome，通过 JSONL 检查和操作门户 DOM | 是 | 是 |
 
+- `network bills --human` 显示所查年份、与 GUI 共用的四个快捷年份，以及指定年份的命令。没有账单时同时显示 GUI 同源的空态文案。
+
 ### 教室别名撤销
 
 `classroom-aliases remember` 返回 `data.undoToken`（登记没有改变任何键时为 `null`）。在同一数据目录调用 `classroom-aliases undo TOKEN`，不联网、不需要账号；返回 `changed: true, status: "undone"` 表示已撤销，`changed: false, status: "conflict"` 表示至少一个受影响的键已不再匹配登记结果，整次不写入。凭据格式无效返回 `usage`。GUI 和 CLI 共用按键比较、回滚的领域规则，不恢复整表，也不回退无关改动。`forget ALIAS` 仍只删除一个键，不等同于撤销。凭据包含受影响的本地别名及教室快照，不应上传或跨数据目录使用。
@@ -391,7 +393,7 @@ AI 配置档的 `--stdin` 只接受管道或重定向的一行 UTF-8 JSON；不�
 历史结果优先使用选课轮次提供的学号，否则只回退到能确认归属的本人学籍缓存，取不到则返回 `unavailable`。
 `timetable` 与 `expansion` 支持 `--channel plan|cross-grade`，返回 `total`（教务总数，可能为空）、当前返回 `count` 和结构化 `rows`；缺有效轮次或本人学号时返回 `unavailable`。两端共用允许显示的字段；CLI 保留原有数字字段，另在 `rows[].displayValues` 返回非空的学分、已选/可选/限选人数原文（例如「2（待审核）」）；无法转换的数字为 `null`，不猜数值，也不输出整行原始表格。
 选课结果的 `remainingCredits` 复用 GUI 的剩余可选学分算法。除 `credit-gap` 外，选课子命令使用 `--cached` 会返回 `cache_miss`。
-`sjxufe course-selection drop-preview --item-code CODE --course-name NAME` 与 GUI 退选确认弹窗共用只读核对：从最新结果唯一匹配退选码和课程名，返回课程详情、学期及 `writeAttempted:false`。预览不检查当前退选窗口，不接受 `--force`，也不等于获准退选。结果缺失或不完整返回 `network_failed`；目标找不到、重码或名称不符返回 `unavailable`。
+`sjxufe course-selection drop-preview --item-code CODE --course-name NAME` 与 GUI 退选确认弹窗共用只读核对：从最新结果唯一匹配退选码和课程名，返回课程详情、学期及 `writeAttempted:false`。`--human` 同样显示逐门核对文案「我已核对：要退选的是《课程名》」。预览不检查当前退选窗口，不接受 `--force`，也不等于获准退选。结果缺失或不完整返回 `network_failed`；目标找不到、重码或名称不符返回 `unavailable`。
 `sjxufe course-selection drop --item-code CODE --course-name NAME --term LABEL --force` 可退选；确认参数取自 `result` 或 `drop-preview`。GUI 和 CLI 共用退选用例：写前重新读取结果，核对课程码唯一、课程名、学期和当前退选窗口；核对失败不发写请求。请求只发一次，即使回执丢失也会重新读取同学期结果对账。若无法验证或发现非目标课程被退，返回 `outcome_unknown`；发现非目标课程被退时附带 `verdict`、`droppedNames` 和 `extraDroppedNames`。
 `sjxufe course-selection submit-preview --internal-code CODE --course-code CODE --course-name NAME --class-code CODE --term LABEL --buy-book true|false` 只读核对拟选课程、教学班、学期及当前窗口，返回 `course`、`section`、`options` 和 `writeAttempted:false`。接受与 `submit` 相同的范围和布尔选项，但不接受 `--force`，不调用教务预检或提交接口。预览不是提交许可，正式命令仍重新读取并核验。
 `sjxufe course-selection submit --internal-code CODE --course-code CODE --course-name NAME --class-code CODE --term LABEL --buy-book true|false --force` 可提交选课；命令要求显式给教材选项和确认，其他布尔选项也须明确为 `true|false`。GUI 与 CLI 共用 `CourseSelectionApplication.submitChecked`：刷新并核对学期/轮次、课程与教学班，读取提交前结果并执行教务预检；任一核验失败都不发写请求。提交仅发送一次，再刷新结果并按课程代码及教学班精确对账；无法确认时返回 `outcome_unknown`，先用同账号运行 `course-selection result` 核对，不要直接重试。扩容审核列表可读，但申请仍须在教务网页操作。

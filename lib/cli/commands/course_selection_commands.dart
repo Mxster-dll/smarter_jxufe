@@ -448,6 +448,7 @@ class CourseSelectionCommand extends CliCommand {
         confirmation.courseLabel,
         ...confirmation.details,
         ...confirmation.notices,
+        confirmation.acknowledgement,
         '未退选；正式操作仍会重新核对。',
       ].join('\n'));
   }

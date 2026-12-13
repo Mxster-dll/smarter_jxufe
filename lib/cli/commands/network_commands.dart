@@ -307,13 +307,14 @@ class NetworkCommand extends CliCommand {
         }
       }
       if (view == 'bills') {
+        final availableYears = billYears!;
         final bills = await ctx.kernel.networkBills(account, guid, year!);
         final summary = bills.summary;
         final display = bills.display;
         final rows = [for (final bill in bills.items) (bill: bill, display: bill.display)];
         return CliCommandResult({
           'year': bills.year,
-          'availableYears': billYears!,
+          'availableYears': availableYears,
           'emptyReason': bills.items.isEmpty ? 'no_records' : null,
           'emptyText': bills.emptyText,
           'summary': _billTotals(summary.baseMoney, summary.usageMoney,
@@ -335,13 +336,17 @@ class NetworkCommand extends CliCommand {
               'display': {'title': row.title, 'subtitle': row.subtitle, 'trailing': row.trailing},
             },
           ],
-        }, meta: const {'source': 'network'}, human: display == null ? bills.emptyText : [
-          '${display.baseLabel}：${display.baseValue} ${display.unit}',
-          '${display.usageLabel}：${display.usageValue} ${display.unit}',
-          '${display.totalLabel}：${display.totalValue} ${display.unit}',
-          display.usageText,
-          for (final row in rows)
-            '${row.display.title} · ${row.display.trailing}\n${row.display.subtitle}',
+        }, meta: const {'source': 'network'}, human: [
+          '账单年份：${bills.year}（快捷年份：${availableYears.join('、')}）',
+          '切换年份：sjxufe network bills --year YYYY --human [--account ID]',
+          if (display == null) bills.emptyText! else ...[
+            '${display.baseLabel}：${display.baseValue} ${display.unit}',
+            '${display.usageLabel}：${display.usageValue} ${display.unit}',
+            '${display.totalLabel}：${display.totalValue} ${display.unit}',
+            display.usageText,
+            for (final row in rows)
+              '${row.display.title} · ${row.display.trailing}\n${row.display.subtitle}',
+          ],
         ].join('\n'));
       }
       if (view == 'payments') {
