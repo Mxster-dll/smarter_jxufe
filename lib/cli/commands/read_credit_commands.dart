@@ -56,6 +56,8 @@ String readCreditProgressText(ReadCreditProgressBundle bundle) => [
     for (final bar in part.bars) _progressBarText(bar, part.remoteMet),
     for (final line in part.lines) '  $line',
     if (part.actualSourceNote case final note?) '  实际口径：$note',
+    if (_progressDestination(part.kind) case final destination?)
+      '  查看：sjxufe ${destination.argv.join(' ')}',
   ],
 ].join('\n');
 
@@ -66,6 +68,13 @@ String _progressBarText(ReadCreditProgressBar bar, bool? remoteMet) {
 }
 
 Map<String, Object?>? _progressDestinationJson(ReadCreditKind kind) {
+  final destination = _progressDestination(kind);
+  if (destination == null) return null;
+  return {'target': destination.target.name, 'argv': destination.argv};
+}
+
+({ReadCreditProgressDestination target, List<String> argv})?
+_progressDestination(ReadCreditKind kind) {
   final destination = readCreditProgressDestination(kind);
   if (destination == null) return null;
   final argv = switch (destination) {
@@ -73,7 +82,7 @@ Map<String, Object?>? _progressDestinationJson(ReadCreditKind kind) {
     ReadCreditProgressDestination.platformDetail => ['read-credit', 'detail', kind.name],
     ReadCreditProgressDestination.libraryEducation => ['library-edu', 'screen'],
   };
-  return {'target': destination.name, 'argv': argv};
+  return (target: destination, argv: argv);
 }
 
 bool? _completionOutcome(ReadCreditPartProgress part) =>

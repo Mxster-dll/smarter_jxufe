@@ -4,14 +4,16 @@ import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_mod
 String selectionResultHuman(
   SelectionResult result, {
   SelectionDropWindowState? dropWindow,
+  SelectionResultScope? scope,
 }) => [
+  if (scope != null) scope.label,
   if (result.termLabel.isNotEmpty) result.termLabel,
   for (final metric in result.displayMetrics)
     '${metric.label}：${metric.value}',
   ...result.displayCategoryLabels,
   ?dropWindow?.notice,
   if (result.courses.isEmpty)
-    SelectionResult.emptyMessage
+    scope?.emptyMessage ?? SelectionResult.emptyMessage
   else ...[
     result.coursesTitle,
     for (final course in result.courses) ...[

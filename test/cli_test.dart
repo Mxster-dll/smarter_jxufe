@@ -31,6 +31,7 @@ import 'package:smarter_jxufe/cli/commands/overview_commands.dart';
 import 'package:smarter_jxufe/cli/commands/read_credit_commands.dart';
 import 'package:smarter_jxufe/cli/commands/rules_commands.dart';
 import 'package:smarter_jxufe/cli/commands/ssp_commands.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/data/models/jh_read_record.dart' show jhReadRecordsEmptyState;
 import 'package:smarter_jxufe/cli/commands/transcript_commands.dart';
 import 'package:smarter_jxufe/core/constants/hive_box_names.dart';
 import 'package:smarter_jxufe/core/network/dio_providers.dart';
@@ -16271,6 +16272,7 @@ void main() {
       expect(data['totalCredits'], 2.5);
       expect(data['totalCount'], 1);
       expect(data['categoryCredits'], {'已选': 2.5});
+      expect(data['display'], containsPair('scopeLabel', '本学期'));
       expect(data.containsKey('dropWindow'), isFalse);
       final course = (data['courses'] as List).single as Map;
       expect(course['courseCode'], 'EX001');
@@ -17135,7 +17137,7 @@ void main() {
         expect(body['xktype'], '88');
         expect(body['xh'], studentId);
       }
-      if (invalidHtml != null) return invalidHtml!;
+      if (invalidHtml != null) return invalidHtml;
       if (empty) return "<script>parent.showTotalRecord('$table','0')</script>";
       return '''
         <script>parent.showTotalRecord('$table','5')</script>
@@ -17178,6 +17180,10 @@ void main() {
     };
     final timetable = await runWithAdapter(['course-selection', 'timetable']);
     expect(timetable.code, 0, reason: timetable.out);
+    const sharedDisplay = {
+      'title': 'Demo Course',
+      'subtitle': 'DEMO01 · Demo Teacher · Mon 1-2 · Demo Room',
+    };
     expect(jsonDecode(timetable.out)['data'], {
       'channel': 'plan',
       'term': '示例学期',
@@ -17193,6 +17199,17 @@ void main() {
           'campus': 'Demo Campus',
           'weeks': '1-16',
           'totalHours': '32',
+          'display': {
+            ...sharedDisplay,
+            'trailing': '2.50 学分 · 已选 28 · 可选 2（待审核）',
+            'details': [
+              {'label': '课程类别', 'value': 'Demo Category'},
+              {'label': '承担单位', 'value': 'Demo Department'},
+              {'label': '开课校区', 'value': 'Demo Campus'},
+              {'label': '周次', 'value': '1-16'},
+              {'label': '总学时', 'value': '32'},
+            ],
+          },
           'displayValues': {
             'enrolled': '28',
             'credits': '2.50',
@@ -17226,6 +17243,14 @@ void main() {
           'limit': null,
           'reviewStatus': 'Reviewed',
           'reviewOpinion': 'Demo Opinion',
+          'display': {
+            ...sharedDisplay,
+            'trailing': '限选 暂未公布 · 已选 28',
+            'details': [
+              {'label': '审核状态', 'value': 'Reviewed'},
+              {'label': '审核意见', 'value': 'Demo Opinion'},
+            ],
+          },
           'displayValues': {'enrolled': '28', 'limit': '暂未公布'},
         },
       ],
@@ -20415,7 +20440,16 @@ void main() {
     final progressFailed = await screen();
     expect(progressFailed['progress']['status'], 'error');
     expect(progressFailed['progress']['error']['code'], 'network_failed');
-    expect(progressFailed['ssp'], {'status': 'empty', 'data': {'records': []}});
+    expect(progressFailed['ssp'], {
+      'status': 'empty',
+      'data': {
+        'records': [],
+        'emptyState': {
+          'title': jhReadRecordsEmptyState.title,
+          'message': jhReadRecordsEmptyState.message,
+        },
+      },
+    });
     expect(ssp.requests, 2);
 
     progressAvailable = true;
@@ -23665,6 +23699,10 @@ void main() {
               {
                 'courseCode': code,
                 'courseName': '示例课程 $code',
+                if (code == 'FRIDAY') ...{
+                  'classCode': 'CLASS-FRIDAY',
+                  'teacherName': '教师 FRIDAY',
+                },
                 'classTimes': [
                   {
                     'startWeek': week,

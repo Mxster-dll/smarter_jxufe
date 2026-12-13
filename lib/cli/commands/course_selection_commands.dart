@@ -101,7 +101,12 @@ class CourseSelectionCommand extends CliCommand {
             ? await application.session(SelectionChannel.plan)
             : null;
         final result = await application.history(planSession: planSession);
-        return _selectionResult(result, withDropStatus: withDropStatus, session: planSession);
+        return _selectionResult(
+          result,
+          withDropStatus: withDropStatus,
+          session: planSession,
+          scope: SelectionResultScope.history,
+        );
       }
       if (mode == 'departments') {
         final rows = await application.departments();
@@ -138,7 +143,11 @@ class CourseSelectionCommand extends CliCommand {
         final planSession = withDropStatus
             ? await _readDropWindowSession(application)
             : null;
-        return _selectionResult(result, withDropStatus: withDropStatus, session: planSession);
+        return _selectionResult(
+          result,
+          withDropStatus: withDropStatus,
+          session: planSession,
+        );
       }
 
       final session = await application.session(channel);
@@ -814,6 +823,7 @@ Future<SelectionSession?> _readDropWindowSession(
 
 CliCommandResult _selectionResult(
   SelectionResult result, {
+  SelectionResultScope scope = SelectionResultScope.currentTerm,
   required bool withDropStatus,
   required SelectionSession? session,
 }) {
@@ -821,8 +831,9 @@ CliCommandResult _selectionResult(
   return CliCommandResult({
     ...result.toJson(),
     'remainingCredits': result.remainingCredits,
-    if (result.courses.isEmpty) 'emptyMessage': SelectionResult.emptyMessage,
+    if (result.courses.isEmpty) 'emptyMessage': scope.emptyMessage,
     'display': {
+      'scopeLabel': scope.label,
       'coursesTitle': result.courses.isEmpty ? null : result.coursesTitle,
       'metrics': [
         for (final metric in result.displayMetrics)
@@ -850,6 +861,7 @@ CliCommandResult _selectionResult(
     human: selectionResultHuman(
       result,
       dropWindow: withDropStatus ? dropWindow : null,
+      scope: scope,
     ),
     meta: {'source': 'network'},
   );

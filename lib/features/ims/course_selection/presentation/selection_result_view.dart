@@ -14,7 +14,13 @@ import 'package:smarter_jxufe/features/ims/auth/data/providers/ims_session_provi
 import 'package:smarter_jxufe/features/ims/course_selection/data/datasources/course_selection_remote_datasource.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/providers/course_selection_providers.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_confirmation.dart';
-import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_models.dart';
+import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_models.dart'
+    show
+        SelectedCourse,
+        SelectionChannel,
+        SelectionDropWindowState,
+        SelectionResult,
+        SelectionResultScope;
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_write_check.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
@@ -62,9 +68,15 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
         padding: const EdgeInsets.fromLTRB(24, 16, 24, 72),
         children: [
           AppSegmentedControl<bool>(
-            segments: const [
-              ButtonSegment(value: false, label: Text('本学期')),
-              ButtonSegment(value: true, label: Text('入学以来')),
+            segments: [
+              ButtonSegment(
+                value: false,
+                label: Text(SelectionResultScope.currentTerm.label),
+              ),
+              ButtonSegment(
+                value: true,
+                label: Text(SelectionResultScope.history.label),
+              ),
             ],
             selected: {_history},
             onSelectionChanged: (values) =>
@@ -101,7 +113,10 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
                       padding: const EdgeInsets.symmetric(vertical: 28),
                       child: Center(
                         child: Text(
-                          '该学期没有已选课程',
+                          (_history
+                                  ? SelectionResultScope.history
+                                  : SelectionResultScope.currentTerm)
+                              .emptyMessage,
                           style: TextStyle(fontSize: 13, color: scheme.outline),
                         ),
                       ),
