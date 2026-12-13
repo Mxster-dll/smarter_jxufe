@@ -24357,6 +24357,15 @@ void main() {
           expect(staleEnvelope['data']['contextDisplay'], containsPair(
             'scheduleSource', '本地缓存（联网失败）',
           ));
+          final staleToday = await runFixture(['today']);
+          expect(staleToday.code, 0, reason: staleToday.out);
+          final meta = jsonDecode(staleToday.out)['meta'];
+          expect(meta['source'], 'cache');
+          expect(meta['refreshFailed'], isTrue);
+          expect(DateTime.tryParse(meta['fetchedAt']), isNotNull);
+          expect(staleToday.out, isNot(contains('synthetic IMS unavailable')));
+          final human = await runFixture(['today', '--human']);
+          expect(human.out, contains('课表来源：本地缓存（联网失败）'));
         },
         createHttpClient: (_) {
           attemptedExternalHttp++;
@@ -24365,7 +24374,7 @@ void main() {
       );
       // All HTTP is handled by in-memory adapters; never open a socket.
       expect(attemptedExternalHttp, 0);
-      expect(wxCalendar.requests, 9);
+      expect(wxCalendar.requests, 11);
     },
   );
 
@@ -26212,6 +26221,48 @@ void main() {
       expect(data['noClassReason'], '周末');
     },
   );
+
+  test('summer break never borrows a teaching week or classes from another term', () async {
+    await seedAccount();
+    const date = '2026-08-20';
+    final cache = await AppKernel.instance.box(scheduleCacheBoxName);
+    await cache.put('schedule|2026|0|2202500001', jsonEncode({
+      'entries': [
+        {
+          'courseName': '示例秋季课程', 'courseCode': 'DEMO-BREAK',
+          'classTimes': [
+            {'startWeek': 1, 'endWeek': 30, 'startPeriod': 1, 'endPeriod': 2,
+              'dayOfWeek': 'thursday', 'classroom': '示例教室'},
+          ],
+        },
+      ],
+    }));
+    for (final command in ['today', 'overview']) {
+      final result = await run([command, '--date', date, '--cached']);
+      expect(result.code, 0, reason: result.out);
+      final data = jsonDecode(result.out)['data'];
+      final today = command == 'today' ? data : data['cards']['today']['data'];
+      expect(today['term']['xn'], 2026);
+      expect(today['teachingWeek'], isNull);
+      expect(today['courses'], isEmpty);
+      expect(today['noClassReason'], isNotNull);
+      if (command == 'overview') {
+        final cal = data['cards']['calendar']['data'];
+        expect(cal['teachingWeek']['isBeforeTerm'], isTrue);
+        expect(cal['teachingWeek']['firstMonday'], '2026-09-07');
+      }
+    }
+    final result = await run(['calendar', '--cached'], now: DateTime.parse(date));
+    expect(jsonDecode(result.out)['data']['teachingWeek']['week'], 0);
+    final preview = await run(['settings', 'home-widgets', 'dashboard', '--cached'],
+        now: DateTime.parse(date));
+    expect(preview.code, 0, reason: preview.out);
+    expect(jsonDecode(preview.out)['data']['cells'],
+        contains(equals({'label': '今日', 'value': '无课'})));
+    final afterBreak = await run(['today', '--date', '2026-09-17', '--cached']);
+    expect(jsonDecode(afterBreak.out)['data']['count'], 1);
+    expect(jsonDecode(afterBreak.out)['meta']['refreshFailed'], isFalse);
+  });
 
   test('guest overview returns the bundled calendar without personal requests', () async {
     var attempts = 0;

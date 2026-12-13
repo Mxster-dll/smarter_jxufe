@@ -151,8 +151,8 @@ final dashboardTodayCoursesProvider = FutureProvider<List<TodayCourse>>((
     entries: entries,
     reschedules: reschedules,
     date: now,
-    week: calendar.effects?.weekOf(now) ??
-        resolveTeachingWeek(now, terms: terms)?.week,
+    week: resolveTeachingWeek(now, terms: terms, forTerm: term)?.week ??
+        calendar.effects?.weekOf(now),
     calendar: calendar,
   );
 });

@@ -1002,10 +1002,7 @@ class TodayCommand extends CliCommand {
       }
     }
 
-    final weekInfo = resolveTeachingWeek(date, terms: _terms());
-    final week = (weekInfo == null || weekInfo.isBeforeTerm)
-        ? null
-        : weekInfo.week;
+    final weekInfo = resolveTeachingWeek(date, terms: _terms(), forTerm: term);
     final weekdayIndex = date.weekday;
 
     final calendarEffects = ctx.options.boolOf('no-effects')
@@ -1013,6 +1010,8 @@ class TodayCommand extends CliCommand {
         : await ctx.kernel.calendarEffects(cachedOnly: ctx.offline || _guest);
     final effects = calendarEffects?.index;
     final effect = effects?.effectOf(date);
+    // Week zero is before the term. Only an unknown week uses weekday fallback.
+    final week = weekInfo?.week ?? effects?.weekOf(date);
 
     final courses = <Map<String, Object?>>[];
 
@@ -1095,7 +1094,7 @@ class TodayCommand extends CliCommand {
     final data = <String, Object?>{
       'date': dateText,
       'weekday': weekdayIndex,
-      'teachingWeek': week,
+      'teachingWeek': week == 0 ? null : week,
       'term': {
         'xn': term.xn,
         'xq': term.xq,
@@ -1124,6 +1123,8 @@ class TodayCommand extends CliCommand {
     };
     final meta = <String, Object?>{
       if (schedule != null) 'source': schedule.fromCache ? 'cache' : 'network',
+      if (schedule != null) 'refreshFailed': schedule.refreshError != null,
+      if (schedule?.fetchedAt != null) 'fetchedAt': schedule!.fetchedAt!.toIso8601String(),
       'calendar': calendarEffects == null
           ? 'ignored(--no-effects)'
           : _calendarSource(calendarEffects.isLive),
@@ -1139,7 +1140,11 @@ class TodayCommand extends CliCommand {
     return CliCommandResult(
       data,
       meta: meta,
-      human: _humanToday(courses, week, effect, noClassReason),
+      human: [
+        if (schedule != null)
+          '课表来源：${scheduleSourceLabel(fromCache: schedule.fromCache, refreshFailed: schedule.refreshError != null)}',
+        _humanToday(courses, week, effect, noClassReason),
+      ].join('\n'),
     );
   }
 
@@ -1167,7 +1172,8 @@ class TodayCommand extends CliCommand {
     }
     if (courses.isEmpty) {
       final reason = noClassReason == null ? '' : ' · $noClassReason';
-      head.add('当天没有课$reason（第 ${week ?? '-'} 教学周）');
+      final label = week == 0 ? '开学前' : '第 ${week ?? '-'} 教学周';
+      head.add('当天没有课$reason（$label）');
       return head.join('\n');
     }
     head.addAll(

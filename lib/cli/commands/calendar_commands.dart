@@ -172,7 +172,7 @@ class CalendarCommand extends CliCommand {
     final current = currentSchoolTerm(ctx.now, terms: offlineTerms);
     final date = dashboardDate;
     final selected = date == null ? current : currentSchoolTerm(date, terms: offlineTerms);
-    final teaching = resolveTeachingWeek(date ?? ctx.now, terms: offlineTerms);
+    final teaching = resolveTeachingWeek(date ?? ctx.now, terms: offlineTerms, forTerm: selected);
 
     final xn = ctx.options.intOpt('year') ?? selected.xn;
     final xq = ctx.options.intOpt('term') ?? selected.xq;

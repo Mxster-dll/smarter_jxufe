@@ -35,7 +35,7 @@ List<TodayCourse> dashboardTodayCourses({
   required ScheduleCalendarContext calendar,
 }) {
   // 校历与教学周都拿不到（离线快照过旧等）→ 退回旧口径：只按星期过滤。
-  if (week == null || week < 1) {
+  if (week == null) {
     final weekday = date.weekday; // 1=周一 … 7=周日
     final legacy = <TodayCourse>[];
     for (final entry in entries) {

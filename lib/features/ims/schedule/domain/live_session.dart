@@ -44,10 +44,11 @@ import 'package:smarter_jxufe/features/school_calendar/domain/teaching_week.dart
   // remote 表示由教务提供，读取时也可能命中作息表缓存。
   periodTable: table.source == 'remote' ? '${table.label}（教务作息）' : table.label,
   term: schoolTermLabel(term.xn, term.xq),
-  scheduleSource: fromCache
-      ? (refreshFailed ? '本地缓存（联网失败）' : '本地缓存')
-      : '教务系统',
+  scheduleSource: scheduleSourceLabel(fromCache: fromCache, refreshFailed: refreshFailed),
 );
+
+String scheduleSourceLabel({required bool fromCache, required bool refreshFailed}) =>
+    fromCache ? (refreshFailed ? '本地缓存（联网失败）' : '本地缓存') : '教务系统';
 
 /// 单个课次的状态，与全天实况窗的状态分开（停课永远不算上课中）。
 enum ScheduledSessionStatus { upcoming, inClass, ended, cancelled }

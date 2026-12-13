@@ -4349,7 +4349,8 @@ class AppKernel {
           account: account, year: '${term.xn}', semester: '${term.xq}',
         ),
         date: now,
-        week: effects.weekOf(now) ?? resolveTeachingWeek(now, terms: terms)?.week,
+        week: resolveTeachingWeek(now, terms: terms, forTerm: term)?.week ??
+            effects.weekOf(now),
         calendar: ScheduleCalendarContext(effects: effects),
       ).length;
     },
