@@ -164,7 +164,7 @@ class LibspSyncCard extends ConsumerWidget {
     if (!context.mounted) return;
     final snapshot = summary;
     if (snapshot == null) {
-      _snack(context, '$kLibspNoRestorableSnapshot，先点「立即同步」');
+      _snack(context, kLibspRestoreEmptyMessage);
       return;
     }
     final go = await showDialog<bool>(

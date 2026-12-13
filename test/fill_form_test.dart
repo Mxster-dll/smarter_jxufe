@@ -1287,7 +1287,7 @@ void _cliTests() {
     expect(doc.readUtf8(kDocxDocumentPart), contains('2.5'));
   });
 
-  test('填表 CLI 无账号时仍可扫描模板，不读取志愿缓存', () async {
+  test('填表 CLI 无账号也建议日期，不读取个人数据', () async {
     final dir = await Directory.systemTemp.createTemp('sjxufe-fill-form-guest');
     addTearDown(() async {
       await AppKernel.current?.close();
@@ -1296,17 +1296,37 @@ void _cliTests() {
     final source = File('${dir.path}/template.docx');
     await source.writeAsBytes(_buildDocx(_doc(_tbl([
       _tr([_tc(_p('姓名')), _tc(_emptyP())]),
+      _tr([_tc(_p('填表日期')), _tc(_emptyP())]),
     ]))));
-    final out = StringBuffer();
-    final code = await runCli([
-      'fill-form', 'inspect', '--cached', '--file', source.path, '--data-dir', dir.path,
-    ], out: out, err: StringBuffer(), now: DateTime(2026, 11, 29));
-    expect(code, 0, reason: out.toString());
-    final envelope = jsonDecode(out.toString());
+    Future<Map<String, dynamic>> read(List<String> args, {String? values}) async {
+      final out = StringBuffer();
+      final code = await runCli([
+        'fill-form', ...args, '--cached', '--file', source.path, '--data-dir', dir.path,
+      ], out: out, err: StringBuffer(), now: DateTime(2026, 11, 29),
+        readInputLine: values == null ? null : () async => values,
+      );
+      expect(code, 0, reason: out.toString());
+      return jsonDecode(out.toString()) as Map<String, dynamic>;
+    }
+
+    final envelope = await read(['inspect']);
     expect(envelope['data']['account'], isNull);
     expect(envelope['data']['yearEnd'], 2026);
-    expect(envelope['data']['fields'].single['suggestedValue'], isNull);
+    final fields = envelope['data']['fields'] as List;
+    expect(fields.first['label'], '姓名');
+    expect(fields.first['suggestedValue'], isNull);
+    expect(fields.last['label'], '填表日期');
+    expect(fields.last['suggestedValue'], '2026年11月29日');
     expect(envelope['meta'], isNot(contains('volunteer')));
+
+    final id = fields.last['id'];
+    final preview = await read(['preview', '--values-stdin'], values: jsonEncode({id: ''}));
+    expect(preview['data']['fields'].last['effectiveValue'], '');
+    final output = File('${dir.path}/filled.docx');
+    final exported = await read(['export', '--output', output.path]);
+    expect(exported['data']['filledFieldIds'], [id]);
+    final doc = DocxPackage.fromBytes(await output.readAsBytes())!;
+    expect(doc.readUtf8(kDocxDocumentPart), contains('2026年11月29日'));
   });
 
   test('填表 CLI 扫描、自动填与 GUI 同源，并导出新文件', () async {

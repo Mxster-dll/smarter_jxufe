@@ -36,6 +36,7 @@ enum LibspRestoreBlock { noSnapshot, snapshotChanged, backupFailed }
 
 const kLibspRestorePreviewFailed = '读取云端失败，请稍后重试。';
 const kLibspNoRestorableSnapshot = '云端还没有可恢复的快照';
+const kLibspRestoreEmptyMessage = '$kLibspNoRestorableSnapshot，先点「立即同步」';
 
 /// 同步结果（成功与失败共用一个形状，界面不必分支解析）。
 class LibspSyncOutcome {

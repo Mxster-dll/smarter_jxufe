@@ -213,6 +213,8 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 
 图书馆云同步首次云端写请求前超时是普通超时；发出写请求后超时返回 `outcome_unknown`。后者应先核对云端状态（恢复还需核对本机数据），不要直接重试。命令超时后不再发送新的云端写请求，但已发出的请求无法撤回。
 
+`library-sync status`（也是省略子命令时的默认动作）只读取一次云端，保留槽位校验与订阅词计数，并返回与 GUI 恢复确认框及 CLI 恢复预览共用的 `snapshot` 摘要。读取成功但没有可恢复快照时为 `snapshot: null`，`emptyState.message` 与 GUI 共用。读取失败仍返回网络错误。`--human` 同时显示摘要（或无快照提示）与槽位校验结果。两种输出都不包含订阅词原文，不写入云端或本机同步数据。
+
 `library-sync local-status --cached` 的 `lastUploadResult` 是 GUI / CLI 共用、安装级的最近一笔上传回执：`status` 为 `confirmed`（有已验证副本）或 `unconfirmed`（未能确认成功，不代表云端未被修改），带完成时间 `finishedAt`（epoch ms）及是否自动触发 `automatic`；确认成功时可带 `verifiedCopies` 和 `trim`。没有回执（包括旧版数据）或成功清除云端后为 `null`。回执不含订阅词或异常原文；它也不代表此刻本机与云端一致。
 
 `library-sync auto-upload --cached` 在开关、冷却和配额都允许，但本机没有当前账号时，返回 `eligible: false`、`skippedReason: no_current_account` 和本机状态。
@@ -587,7 +589,7 @@ stdout **只放结果**；诊断一律进 stderr（`--verbose` 才出）。
 ### 填表助手的 CLI 契约
 
 - `sjxufe fill-form inspect --file PATH` 扫描 DOCX 字段，并按 GUI 同源默认学年（可用 `--year YYYY` 覆盖）
-  通过 `AppKernel.fillFormData()` 从已解析账号的本地缓存生成建议值。无账号时仍可扫描并返回空建议值。
+  通过 `AppKernel.fillFormData()` 从已解析账号的本地缓存生成建议值。无账号仍能给出填表日期等公共建议，姓名等个人字段留空。
   `--refresh-volunteer` 仍须显式指定 `--year`。
 - `inspect` 与 `export` 均可在指定学年时加 `--refresh-volunteer`，走 GUI 共用的志愿仓库与校历学年口径；
   不得与 `--cached` / `--no-refresh` 同用。若刷新失败或活动日期不可判定，使用仍有效的同账号同学年快照；

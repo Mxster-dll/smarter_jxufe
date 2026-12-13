@@ -89,6 +89,7 @@ List<_Entry> _entries(SettingsSection section) => switch (section) {
   SettingsSection.aiAssistant => [
     _read('settings show'),
     _read('ai profiles'),
+    _read('ai profile PROFILE_ID --show-sensitive'),
     _read('ai presets'),
     _write('ai create --stdin'),
     _write('ai edit PROFILE_ID --stdin'),

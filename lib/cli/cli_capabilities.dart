@@ -47,6 +47,7 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
     '--live-reasoning 独立开启供应商返回的临时推理预览，仅写 stderr，不改变最终回复或本机历史。'
     'ai presets 离线列出 GUI 同源的内置供应商与默认模型；ai models/test --stdin 复用同一客户端检测未保存草稿，不读取已保存密钥、不改本机配置，只请求模型列表。'
     'ai starters 离线列出 GUI 新对话的建议问题，不会发送给模型。'
+    'ai profile PROFILE_ID --show-sensitive 离线读取单个已存档的端点路径及附加提示词，过滤已保存的密钥。'
     'ai delete-preview 离线预览删除指定配置档的影响，与 GUI 共用确认文案和后继生效档判定；不修改配置。'
     'ai chat 遵循配置档的常驻快照开关，与 GUI 共用离线时间、学期、教学周及可选学期；CLI 快照不附带本机学籍身份。'
     'ai chat --account ID --with-fallback-context 显式授权本次工具不可用时从同账号本机数据补充本周课表、近期截止事项和综测摘要；不自动联网补取、不扩大默认发送范围。'

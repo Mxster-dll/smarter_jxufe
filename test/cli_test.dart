@@ -4589,6 +4589,16 @@ void main() {
     expect(jsonDecode(invalid.out)['error']['code'], 'usage');
   });
 
+  test('settings sections discovers the explicit offline AI profile read', () async {
+    final result = await run(['settings', 'sections', 'aiAssistant', '--cached']);
+    expect(result.code, 0, reason: result.out);
+    final entries = jsonDecode(result.out)['data']['entries'] as List;
+    expect(entries, contains(allOf(
+      containsPair('kind', 'read'),
+      containsPair('usage', 'sjxufe ai profile PROFILE_ID --show-sensitive'),
+    )));
+  });
+
   test('settings sections discovers GUI settings offline in display order', () async {
     await HttpOverrides.runZoned(() async {
       final result = await run(['settings', 'sections', '--cached']);

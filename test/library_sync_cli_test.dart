@@ -1065,6 +1065,48 @@ void main() {
     expect(nextPreview.data['snapshot'], isNot(equals(snapshot)));
   });
 
+  test('cloud status reads once and shares the GUI restore summary without writing', () async {
+    const account = '2202500001';
+    final cmd = command();
+    expect((await service.upload(account: account, nowMs: 1000)).ok, isTrue);
+    final preview = await cmd.run(context(['restore', '--account', account]));
+    final expected = await service.latestSummary();
+    final before = (remote.addCount, remote.deleteCount, store.localWrites);
+    var reads = 0;
+    remote.beforeList = () async { reads++; };
+
+    final status = await cmd.run(context(['status', '--account', account]));
+
+    expect(reads, 1);
+    expect(status.data['snapshot'], preview.data['snapshot']);
+    expect(status.data['ownedWords'], greaterThan(0));
+    expect(status.data['unrelatedWordsUntouched'], 1);
+    expect(status.data['slots'], isNotEmpty);
+    expect(status.human, contains(expected!.label));
+    expect(jsonEncode(status.data), isNot(contains(_FakeRemote.privateWord)));
+    expect(status.human, isNot(contains(_FakeRemote.privateWord)));
+    expect((remote.addCount, remote.deleteCount, store.localWrites), before);
+  });
+
+  test('cloud status distinguishes an absent snapshot from a read failure', () async {
+    const account = '2202500001';
+    final cmd = command();
+    final status = await cmd.run(context(['--account', account]));
+    expect(status.data, containsPair('snapshot', null));
+    expect(status.data['emptyState'], {'message': kLibspRestoreEmptyMessage});
+    expect(status.human, contains(kLibspRestoreEmptyMessage));
+    expect(status.data['unrelatedWordsUntouched'], 1);
+
+    remote.beforeList = () async => throw StateError(_FakeRemote.privateWord);
+    await expectLater(
+      cmd.run(context(['status', '--account', account])),
+      throwsA(isA<CliException>()
+          .having((e) => e.code, 'code', CliErrorCode.network)
+          .having((e) => e.message, 'message', kLibspRestorePreviewFailed)),
+    );
+    expect((remote.addCount, remote.deleteCount, store.localWrites), (0, 0, 0));
+  });
+
   test('restore does not write locally if pre-restore backup fails', () async {
     const account = '2202500001';
     final uploaded = await service.upload(

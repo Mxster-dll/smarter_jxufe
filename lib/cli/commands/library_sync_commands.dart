@@ -140,7 +140,7 @@ class LibrarySyncCommand extends CliCommand {
     } catch (_) {
       throw CliException(
         CliErrorCode.network,
-        action == 'restore' && !restoring
+        action == 'status' || (action == 'restore' && !restoring)
             ? kLibspRestorePreviewFailed
             : '图书馆云同步操作失败，请查询状态后再试。',
       );
@@ -280,7 +280,8 @@ class LibrarySyncCommand extends CliCommand {
     switch (action) {
       case 'status':
         final sync = await service();
-        return _status(await sync.inspect());
+        final state = await sync.inspect();
+        return _status(state, await sync.latestSummary(state));
       case 'upload':
         final storage = await ctx.kernel.libspSyncStorage();
         ctx.ensureActive();
@@ -477,7 +478,7 @@ class LibrarySyncCommand extends CliCommand {
     }
   }
 
-  CliCommandResult _status(LibspCloudState state) => CliCommandResult({
+  CliCommandResult _status(LibspCloudState state, LibspCloudSummary? summary) => CliCommandResult({
     'ownedWords': state.mine.length,
     'unrelatedWordsUntouched': state.foreign.length,
     'slots': [
@@ -490,7 +491,15 @@ class LibrarySyncCommand extends CliCommand {
           if (slot.generatedAt != null) 'generatedAt': slot.generatedAt,
         },
     ],
-  });
+    'snapshot': _summaryJson(summary),
+    if (summary == null) 'emptyState': {'message': kLibspRestoreEmptyMessage},
+  }, human: [
+    summary?.label ?? kLibspRestoreEmptyMessage,
+    '云端同步词：${state.mine.length} 条；其他订阅词：${state.foreign.length} 条（不改动）',
+    for (final slot in state.slots)
+      '槽位 ${slot.slot}：${slot.chunks.length}/${slot.total} 个分片 · '
+      '${slot.verified ? '校验通过' : '未通过校验'}',
+  ].join('\n'));
 
   CliCommandResult _localStatus(LibspSyncState state, DateTime now) {
     const gate = LibspSyncStorage.gate;

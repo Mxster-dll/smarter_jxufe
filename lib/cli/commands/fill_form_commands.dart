@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
+import 'package:smarter_jxufe/features/fill_form/domain/fill_form_data.dart';
 import 'package:smarter_jxufe/features/fill_form/domain/docx_fields.dart';
 import 'package:smarter_jxufe/features/fill_form/domain/fill_form_years.dart';
 import 'package:smarter_jxufe/features/zongce/domain/zc_models.dart' show zcYearLabel;
@@ -88,7 +89,12 @@ class FillFormCommand extends CliCommand {
     }
     final meta = <String, Object?>{'source': 'docx-and-local-cache'};
     Future<Map<String, String>> autoValues() async {
-      if (account.isEmpty) return const {};
+      if (account.isEmpty) {
+        return ctx.kernel.autoFillForm(
+          form,
+          FillFormData(yearEnd: year, now: ctx.now),
+        );
+      }
       final snapshot = await ctx.kernel.fillFormData(
         account, year, now: ctx.now, refreshVolunteer: refreshVolunteer,
       );
