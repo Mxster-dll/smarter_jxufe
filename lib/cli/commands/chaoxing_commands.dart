@@ -1404,7 +1404,45 @@ class ChaoxingCommand extends CliCommand {
           else
             {'name': name, 'hasFile': false},
       ],
-    }, meta: {'source': 'live', 'scope': 'single-work'});
+    }, meta: {'source': 'live', 'scope': 'single-work'}, human: [
+      work.title.isEmpty ? '（无标题）' : work.title,
+      if (course.displayName.isNotEmpty) course.displayName,
+      '作业键：$key',
+      '课程键：${course.key}',
+      '状态：${chaoxingWorkStatusText(work)}',
+      '开始时间：${chaoxingMomentText(work.startAt)}',
+      '截止时间：${chaoxingMomentText(work.dueAt)}',
+      if (work.status.isOpen)
+        '剩余时间：${chaoxingCountdownText(work.dueAt, ctx.now)}',
+      if (!paper.gate.open)
+        paper.gate.blockedMessage
+      else if (paper.hasQuestions) ...[
+        '题目（${paper.questionCount}）',
+        if (answered != null)
+          '已答 $answered / ${paper.questionCount} · 未答 ${paper.questionCount - answered}',
+        if (paper.scoreText.isNotEmpty) paper.scoreText,
+        for (final question in paper.questions) ...[
+          '第 ${question.index} 题'
+              '${question.id.isEmpty ? '' : ' · ID ${question.id}'}',
+          if (question.typeName.isNotEmpty) question.typeName
+          else if (question.label.isNotEmpty) question.label,
+          ...question.stems,
+          for (final option in question.options) '· $option',
+          if (showAnswers && question.answered)
+            '我的作答：${question.answerPlainText}',
+        ],
+      ] else
+        '题页未返回可读题目。',
+      if (paper.attachments.isNotEmpty) ...[
+        '作业附件（${paper.attachments.length}）',
+        for (final name in paper.attachments)
+          if (attachments.any((entry) => entry.file.name == name))
+            for (final entry in attachments.where((entry) => entry.file.name == name))
+              '$name · ${entry.key}'
+          else
+            name,
+      ],
+    ].join('\n'));
   }
 
   Future<Map<String, String>> _loadWorkValues(String path) async {
