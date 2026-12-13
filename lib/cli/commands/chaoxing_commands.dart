@@ -497,7 +497,7 @@ class ChaoxingCommand extends CliCommand {
           'skippedCourseKeys': snapshot.skippedCourseKeys,
         } else ...{
           'notices': [for (final item in chaoxingFilteredNotices(snapshot.notices,
-            filter: noticeFilter!, query: query)) _noticeJson(item)],
+            filter: noticeFilter!, query: query)) _noticeJson(item, snapshot: snapshot)],
           'noticesAvailable': snapshot.noticesAvailable,
           'unreadNoticeCount': snapshot.unreadNoticeCount,
         },
@@ -657,7 +657,8 @@ class ChaoxingCommand extends CliCommand {
           'noticesAvailable': overview.noticesAvailable,
           'noticeSummary': overview.noticeSummary,
           'noticeEmptyMessage': overview.noticeEmptyMessage,
-          'notices': [for (final notice in overview.notices) _noticeJson(notice)],
+          'notices': [for (final notice in overview.notices)
+            _noticeJson(notice, snapshot: snapshot)],
         }, meta: {
           'source': 'cache', 'scope': 'single-course',
           'fetchedAt': snapshot.fetchedAt?.toIso8601String(),
@@ -978,9 +979,9 @@ class ChaoxingCommand extends CliCommand {
     final finishedWorks = [for (final work in today.finishedWorks)
       (item: work, argv: _workDetailArgv(snapshot, work))];
     final unreadNotices = [for (final notice in today.unreadNotices)
-      (item: notice, argv: _todayNoticeArgv(snapshot, notice))];
+      (item: notice, argv: _cachedNoticeDetailArgv(snapshot, notice))];
     final noticeWorkHints = [for (final notice in today.noticeWorkHints)
-      (item: notice, argv: _todayNoticeArgv(snapshot, notice))];
+      (item: notice, argv: _cachedNoticeDetailArgv(snapshot, notice))];
     final safeShellToken = RegExp(r'^[A-Za-z0-9_./=-]+$');
     String? detailLine(List<String>? argv) {
       if (argv == null) return null;
@@ -1097,7 +1098,7 @@ class ChaoxingCommand extends CliCommand {
     ];
   }
 
-  List<String>? _todayNoticeArgv(ChaoxingSnapshot snapshot, ChaoxingNotice notice) {
+  List<String>? _cachedNoticeDetailArgv(ChaoxingSnapshot snapshot, ChaoxingNotice notice) {
     if (notice.id.trim().isEmpty ||
         snapshot.notices.where((item) => item.id == notice.id).singleOrNull == null) {
       return null;
@@ -1144,7 +1145,7 @@ class ChaoxingCommand extends CliCommand {
     };
   }
 
-  Map<String, Object?> _noticeJson(ChaoxingNotice notice) => {
+  Map<String, Object?> _noticeJson(ChaoxingNotice notice, {ChaoxingSnapshot? snapshot}) => {
     'id': notice.id,
     'title': notice.title,
     'content': notice.content,
@@ -1154,6 +1155,7 @@ class ChaoxingCommand extends CliCommand {
     'top': notice.top,
     'courseId': notice.courseId,
     'attachmentCount': notice.attachments.length,
+    if (snapshot != null) 'detailArgv': ?_cachedNoticeDetailArgv(snapshot, notice),
   };
 
   Future<CliCommandResult> _noticeDetail(

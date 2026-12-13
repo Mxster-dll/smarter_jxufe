@@ -428,6 +428,11 @@ class ScheduleCommand extends CliCommand {
         ? week ?? termContext.currentWeek ?? 1
         : null;
 
+    // Match the GUI's term-level empty state even when a week is selected.
+    final termNotStarted = termContext.isCurrent && termContext.currentWeek == null;
+    final emptyMessage = schedule.entries.isEmpty
+        ? (termNotStarted ? '课表还没出来' : '暂无课表数据')
+        : null;
     final data = <String, Object?>{
       'term': {
         'xn': term.xn,
@@ -438,6 +443,7 @@ class ScheduleCommand extends CliCommand {
       'week': week,
       'lastWeek': lastWeek,
       'count': byEntry.length,
+      if (emptyMessage case final message?) 'emptyMessage': message,
       'periodTable': periodTable.toJson(),
       'days': [for (final column in columns) _dayJson(column.plan)],
       'courses': [
@@ -462,7 +468,13 @@ class ScheduleCommand extends CliCommand {
         if (schedule.refreshError != null)
           'refreshError': schedule.refreshError,
       },
-      human: _human(byEntry, columns, term, week, lastWeek, onceMarks, periodTable),
+      human: [
+        _human(byEntry, columns, term, week, lastWeek, onceMarks, periodTable),
+        if (emptyMessage != null) ...[
+          emptyMessage,
+          if (termNotStarted) '${term.xn}-${term.xq} 学期课表尚未发布，可稍后重新查询。',
+        ],
+      ].join('\n'),
     );
   }
 

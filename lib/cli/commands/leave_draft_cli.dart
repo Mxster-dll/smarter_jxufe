@@ -106,6 +106,9 @@ Future<CliCommandResult> runLeaveDraft(CliRunContext ctx) async {
     );
   }
   if (action == 'save') {
+    if (draft.end.isBefore(draft.start)) {
+      throw CliUsageException('结束日期不能早于开始日期。');
+    }
     await store.save(account, draft);
     return CliCommandResult(_draftJson(draft), meta: local);
   }

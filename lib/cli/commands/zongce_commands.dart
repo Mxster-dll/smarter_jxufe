@@ -650,6 +650,8 @@ class ZongceCommand extends CliCommand {
     );
     final moralIds = zcMoralContributingIds(materials, open: manual.openAccumulate);
     final contestIds = zcContestContributingIds(materials, open: manual.openAccumulate);
+    final hasVolunteerHours = manual.volunteerHours != null || autoVolunteer != null;
+    final volunteerPoints = hasVolunteerHours ? zcVolunteerScore(result.volunteerUsed) : null;
     Map<String, Object?> score(double value, String grade) => {'score': value, 'grade': grade};
 
     return _MaterialsRead({
@@ -676,15 +678,20 @@ class ZongceCommand extends CliCommand {
         'source': result.weightMissing ? 'unavailable' : (result.weightAuto ? 'cache' : 'manual'),
       },
       'volunteer': {
-        'value': manual.volunteerHours == null
-            ? (autoVolunteer == null ? null : result.volunteerUsed)
-            : result.volunteerUsed,
+        'value': hasVolunteerHours ? result.volunteerUsed : null,
         'source': manual.volunteerHours != null
             ? 'manual'
             : (liveVolunteer != null ? 'live' : (cachedVolunteer != null ? 'cache' : 'unavailable')),
         if (cachedVolunteer != null) 'fetchedAt': cachedVolunteer.savedAt.toIso8601String(),
         if (shouldRefreshVolunteer && liveVolunteer == null) 'refresh': 'unavailable',
       },
+      'volunteerTiers': [
+        for (final (hours, points) in zcVolunteerTiers.reversed) {
+          'hours': hours,
+          'points': points,
+          'reached': volunteerPoints == null ? null : volunteerPoints >= points,
+        },
+      ],
       'tice': {
         'value': manual.tMian ? 60 : (autoTice ?? manual.tScore),
         'source': manual.tMian ? 'exempt' : (autoTice == null ? 'local' : 'live'),

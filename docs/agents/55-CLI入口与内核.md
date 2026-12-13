@@ -449,6 +449,10 @@ AI 配置档的 `--stdin` 只接受管道或重定向的一行 UTF-8 JSON；不�
 | 培养方案 · 理论课、实践环节及开课学期 | `curriculum` / `practice-curriculum` 的 `browse.emptyState`，以及按学期分组时的 `termsNotice` | 区分源表无条目、筛选无命中、学期读取失败和成功读取但整列未排定。合成浏览结果和本机侧表核对；真实教务回包仍待验收。 |
 | 数据中心 · 子页指标和明细 | `data-center page PAGE_KEY --human` | 合成页区分空模块、读取失败和敏感项过滤后的无可输出字段。明细保留同名列，每模块最多显示 50 条可读明细，余量单列。沿用 JSON 的敏感字段判据。 |
 | 设置 · 游客查看预警及学习通推送偏好 | `settings alerts-status`、`settings notice-push-status` | 未选账号时返回设备级开关和频率，最近记录为 `null`，不读取账本。显式未知账号仍为 `not_logged_in`。桌面预警执行仍要求账号。 |
+| 课表 · 学期课表为空 | `schedule` 的 `emptyMessage` 及人读提示 | 合成数据区分开学前尚未发布与开学后无课表。已有学期课表而所选周无课时，不返回学期空态。 |
+| 请假 · 草稿日期范围 | `leave draft save --values FILE` | 合成草稿验证同日和正序日期可以存读。倒序日期返回 `usage`，保留原草稿。 |
+| 学习通 · 缓存通知列表及课程概览 | `chaoxing notices --cached`、`chaoxing detail COURSE_KEY --section overview --cached` 的 `notices[].detailArgv` | 合成快照验证命令可离线打开正文。即使筛选后只剩一条，整份快照内重号的通知也不提供跳转。 |
+| 综测 · 志愿时长档位 | `zongce` 的 `volunteerTiers` | 按 GUI 从低到高列出时长门槛与分值，复用计分函数的边界。合成账本验证部分达成、明确为零、接近门槛和时长未知。 |
 | 校区地图 · 校区切换、点楼、图层及地址复制 | `campus list`、`campus-map list` / `building-at` / `vector` / `official` / `style` | 审计核对原生页与命令入口。矢量结果提供建筑、道路、水体、绿地、运动场和标注。当前原生页没有名称搜索、楼层及房间入口。 |
 
 独立 CLI 验收还覆盖了智慧江财和学习通的离线命令帮助，以及用独立进程保存并读回主题后，地图风格跟随所存主题。已登录门户入口、校方业务字段及真实权限继续按上文的逐项验收表核对。
