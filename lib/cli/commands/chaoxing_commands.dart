@@ -1366,8 +1366,8 @@ class ChaoxingCommand extends CliCommand {
     return CliCommandResult({
       'course': _courseJson(course),
       'work': _workJson(work),
-      'title': paper.title,
-      'scoreText': paper.scoreText,
+      'title': paper.gate.open ? paper.title : '',
+      'scoreText': paper.gate.open ? paper.scoreText : '',
       if (answered != null) 'answerProgress': {
         'questionCount': paper.questionCount,
         'answeredCount': answered,
@@ -1383,7 +1383,7 @@ class ChaoxingCommand extends CliCommand {
         'finishStandard': paper.gate.finishStandard,
         if (!paper.gate.open) 'message': paper.gate.blockedMessage,
       },
-      'questions': [for (final question in paper.questions) {
+      'questions': [if (paper.gate.open) for (final question in paper.questions) {
         'id': question.id,
         'index': question.index,
         'label': question.label,
@@ -1414,6 +1414,12 @@ class ChaoxingCommand extends CliCommand {
       '截止时间：${chaoxingMomentText(work.dueAt)}',
       if (work.status.isOpen)
         '剩余时间：${chaoxingCountdownText(work.dueAt, ctx.now)}',
+      if (submissionBlock == null)
+        '当前题页可暂存或提交。'
+      else if (paper.gate.open)
+        '${submissionBlock.message}，暂不可保存或提交。',
+      if (paper.gate.open && paper.gate.notShowLastAnswer)
+        '平台已隐藏上次作答。',
       if (!paper.gate.open)
         paper.gate.blockedMessage
       else if (paper.hasQuestions) ...[

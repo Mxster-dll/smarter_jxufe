@@ -27,6 +27,18 @@ final _work = ChaoxingWork(
 );
 
 void main() {
+  test('chaoxing work previews a writable form without exposing fields', () async {
+    const gate = ChaoxingWorkGate(open: true);
+    final text = await _readWork(gate, completeForm: true);
+    expect(text, contains('当前题页可暂存或提交。'));
+    expect(text, isNot(contains('synthetic-private')));
+    final json = await _readWork(gate, completeForm: true, format: '--json');
+    expect(jsonDecode(json)['data']['submission'], {
+      'canDraft': true, 'canSubmit': true,
+    });
+    expect(json, isNot(contains('synthetic-private')));
+  });
+
   test('chaoxing work human shows detail metadata and respects answer visibility', () async {
     const open = ChaoxingWorkGate(open: true);
     final visible = await _readWork(open);
@@ -45,6 +57,7 @@ void main() {
       '状态：已完成 95 分',
       '开始时间：2026-08-15 09:00',
       '截止时间：2026-08-16 10:00',
+      '作答表单不完整，暂不可保存或提交。',
       '题目（1）',
       '已答 1 / 1 · 未答 0',
       '共 1 题，100 分',
@@ -63,6 +76,7 @@ void main() {
       const ChaoxingWorkGate(open: true, notShowLastAnswer: true),
     );
     expect(hidden, contains('示例题干'));
+    expect(hidden, contains('平台已隐藏上次作答。'));
     expect(hidden, contains('第 1 题 · ID 4'));
     expect(hidden, contains('参考资料.pdf · $firstKey'));
     expect(hidden, isNot(contains('示例答案')));
@@ -75,26 +89,40 @@ void main() {
     expect(blocked, isNot(contains('已答')));
     expect(blocked, isNot(contains('未答')));
     expect(blocked, contains('参考资料.pdf'));
+    final blockedJson = await _readWork(
+      const ChaoxingWorkGate(finishStandard: 80), format: '--json',
+    );
+    final data = jsonDecode(blockedJson)['data'] as Map;
+    expect(data['questions'], isEmpty);
+    expect(data['answerProgress'], isNull);
+    expect(data['submission']['reason'], 'gate_blocked');
+    expect(data['attachments'], isNotEmpty);
+    expect(blockedJson, isNot(contains('示例题干')));
+    expect(blockedJson, isNot(contains('示例答案')));
+    expect(blockedJson, isNot(contains('共 1 题')));
   });
 }
 
-Future<String> _readWork(ChaoxingWorkGate gate, {String format = '--human'}) async {
+Future<String> _readWork(ChaoxingWorkGate gate, {
+  String format = '--human', bool completeForm = false,
+}) async {
   final out = StringBuffer();
   final err = StringBuffer();
   final code = await runCli([
     'chaoxing', 'work', _work.key, '--live', '--course-key', _course.key,
     '--account', _account, format,
   ], out: out, err: err, commands: [ChaoxingCommand()],
-    openKernel: ({dataDir, account}) async => _WorkKernel(gate),
+    openKernel: ({dataDir, account}) async => _WorkKernel(gate, completeForm),
   );
   expect(code, 0, reason: '$out\n$err');
   return out.toString();
 }
 
 class _WorkKernel implements AppKernel {
-  _WorkKernel(this.gate);
+  _WorkKernel(this.gate, this.completeForm);
 
   final ChaoxingWorkGate gate;
+  final bool completeForm;
 
   @override
   String get dataDir => 'synthetic-data';
@@ -108,7 +136,7 @@ class _WorkKernel implements AppKernel {
 
   @override
   Future<ChaoxingRepository> chaoxingRepository({required String account}) async =>
-      _WorkRepository(gate);
+      _WorkRepository(gate, completeForm);
 
   @override
   Future<void> close() async {}
@@ -118,9 +146,10 @@ class _WorkKernel implements AppKernel {
 }
 
 class _WorkRepository implements ChaoxingRepository {
-  _WorkRepository(this.gate);
+  _WorkRepository(this.gate, this.completeForm);
 
   final ChaoxingWorkGate gate;
+  final bool completeForm;
 
   @override
   Future<({ChaoxingCourse course, ChaoxingWork work})> learningSpaceWork(
@@ -136,6 +165,11 @@ class _WorkRepository implements ChaoxingRepository {
     ChaoxingCourse course, ChaoxingWork work,
   ) async => ChaoxingWorkPaper(
     gate: gate,
+    pageUrl: 'https://example.invalid/synthetic-private',
+    formFields: completeForm ? const {
+      'courseId': '1', 'classId': '2', 'workRelationId': '3',
+      'totalQuestionNum': '1', 'answertype4': '4', 'enc_work': 'synthetic-private',
+    } : const {},
     scoreText: '共 1 题，100 分',
     attachments: const ['参考资料.pdf', '仅名称.pdf'],
     attachmentFiles: const [
