@@ -7,7 +7,7 @@ import 'package:smarter_jxufe/core/web/visible_text_click.dart';
 void main() {
   final browser = Platform.environment['SJXUFE_TEST_BROWSER'];
   test(
-    'text click operates only visible, unique, available disclosures and menu items',
+    'text actions target unique, available menus and labelled form controls',
     () async {
       final profile = await Directory.systemTemp.createTemp('sjxufe-click-test-');
       addTearDown(() => profile.delete(recursive: true));
@@ -39,6 +39,26 @@ void main() {
   <div role="tab" onclick="hits++">Shared tab label</div>
 </div>
 <pre id="result"></pre>
+<label>Campus<select id="campus">
+  <option value="same">Main</option>
+  <option value="same" label="North campus">Internal name</option>
+  <optgroup disabled label="Closed"><option>South</option></optgroup>
+  <option hidden>Hidden campus</option>
+</select></label>
+<fieldset disabled><select title="Closed"><option>First</option><option>Second</option></select></fieldset>
+<select title="Modules" multiple>
+  <option label="Course A">A</option><option label="Course B">B</option>
+  <optgroup disabled label="Closed"><option>Blocked</option></optgroup>
+</select>
+<fieldset disabled>
+  <input title="Locked check" type="checkbox">
+  <input title="Locked radio" type="radio">
+</fieldset>
+<div style="opacity:0"><input title="Query"></div>
+<div aria-disabled="true"><input title="Locked query"></div>
+<label>Query<textarea id="query">Draft</textarea></label>
+<label>Notify<input id="notify" type="checkbox"></label>
+<label>Evening<input id="evening" type="radio"></label>
 <script>
   let hits = 0;
   const target = document.getElementById('target');
@@ -60,6 +80,20 @@ void main() {
     ${visibleTextClickScript('Unavailable tab')},
     ${visibleTextClickScript('Shared tab label')},
     hits, document.querySelectorAll('details[open]').length,
+    ${visibleTextSelectOptionScript('Campus', 'North campus')},
+    document.getElementById('campus').selectedIndex,
+    ${visibleTextSelectOptionScript('Campus', 'South')},
+    ${visibleTextSelectOptionScript('Campus', 'Hidden campus')},
+    ${visibleTextSelectOptionScript('Closed', 'Second')},
+    ${visibleTextSelectOptionsScript('Modules', ['Course B'])},
+    ${visibleTextSelectOptionsScript('Modules', ['Course A', 'Blocked'])},
+    document.querySelector('select[multiple]').selectedIndex,
+    ${visibleTextFillScript('Query', 'New')}, document.getElementById('query').value === 'New',
+    ${visibleTextSetCheckboxScript('Notify', true)}, document.getElementById('notify').checked,
+    ${visibleTextSelectRadioScript('Evening')}, document.getElementById('evening').checked,
+    ${visibleTextFillScript('Locked query', 'Never')},
+    ${visibleTextSetCheckboxScript('Locked check', true)},
+    ${visibleTextSelectRadioScript('Locked radio')},
   ];
   document.getElementById('result').textContent = encodeURIComponent(JSON.stringify(results));
 </script>''');
@@ -101,6 +135,18 @@ void main() {
         {'ok': false, 'error': 'not_found'},
         {'ok': false, 'error': 'ambiguous'},
         3, 0,
+        {'ok': true}, 1,
+        {'ok': false, 'error': 'option_not_found'},
+        {'ok': false, 'error': 'option_not_found'},
+        {'ok': false, 'error': 'not_found'},
+        {'ok': true},
+        {'ok': false, 'error': 'option_not_found'}, 1,
+        {'ok': true}, true,
+        {'ok': true}, true,
+        {'ok': true}, true,
+        {'ok': false, 'error': 'not_found'},
+        {'ok': false, 'error': 'not_found'},
+        {'ok': false, 'error': 'not_found'},
       ]);
     },
     skip: browser == null ? 'Set SJXUFE_TEST_BROWSER to a Chromium executable.' : false,

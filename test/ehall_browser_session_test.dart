@@ -276,6 +276,24 @@ void main() {
     }), throwsStateError);
   });
 
+  test('snapshot limits native choices per control and document and strips internal values', () {
+    const option = {'label': 'North', 'disabled': false, 'selected': true, 'value': 'private-code'};
+    Map<String, Object?> select(List<Object?> options) => {
+      'role': 'select', 'label': 'Campus', 'disabled': false, 'selectedOptions': ['North'],
+      'options': options, 'multiple': false, 'required': true, 'optionsTruncated': false,
+    };
+    Map<String, Object?> project(List<Object?> controls) => projectCdpPageSnapshot({
+      'title': '', 'text': '', 'headings': [], 'links': [], 'controls': controls, 'truncated': {},
+    }, includeValues: true);
+    final full = select(List.filled(50, option));
+    final data = project(List.filled(4, full));
+    expect(data.toString(), isNot(contains('private-code')));
+    expect(() => project(List.filled(5, full)), throwsStateError);
+    expect(() => project([select(List.filled(51, option))]), throwsStateError);
+    expect(() => project([select([{...option, 'selected': 'true'}])]), throwsStateError);
+    expect(() => project([{...full, 'optionsTruncated': null}]), throwsStateError);
+  });
+
   test('page snapshot projection keeps semantic fields and drops private fields', () {
     final result = projectCdpPageSnapshot({
       'title': '办事大厅',

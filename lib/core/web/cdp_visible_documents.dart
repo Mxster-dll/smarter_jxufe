@@ -39,6 +39,27 @@ const cdpVisibleTextJs = r'''
     }
     return text;
   };
+  const normalized = text => (text || '').trim().replace(/\s+/g, ' ');
+  const visibleLabel = (e, limit) => normalized(renderedText(e, limit)) ||
+    normalized(e.getAttribute('aria-label')) || normalized(e.getAttribute('title'));
+  const fieldLabels = (e, limit) => [
+    ...Array.from(e.labels || [], item => normalized(renderedText(item, limit))),
+    normalized(e.getAttribute('aria-label')), normalized(e.getAttribute('title'))
+  ].filter(Boolean);
+''';
+
+/// Native dropdown entries do not have layout boxes when the popup is closed.
+/// Use their displayed labels, never their submission values.
+const cdpSelectJs = r'''
+  const optionLabel = option => normalized(option.label || option.textContent);
+  const listedOption = option => {
+    if (option.closest(concealed)) return false;
+    for (let n = option; n && n.localName !== 'select'; n = n.parentElement) {
+      const style = n.ownerDocument.defaultView.getComputedStyle(n);
+      if (style.display === 'none' || style.visibility !== 'visible' || style.opacity === '0') return false;
+    }
+    return true;
+  };
 ''';
 
 /// Shared JavaScript helpers for isolated, read-only document probes.

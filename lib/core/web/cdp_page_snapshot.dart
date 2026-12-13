@@ -8,6 +8,8 @@ const _maxTextLength = 20000;
 const _maxChildFrames = cdpVisibleChildDocumentLimit;
 const _maxChildFrameItems = 50;
 const _maxChildFrameTextLength = 5000;
+const _optionsPerSelect = 50;
+const _optionsPerDocument = 200;
 
 /// Reads bounded, visible semantic content in an isolated world tied to the
 /// verified main document. Form values are opt-in and type-filtered.
@@ -30,6 +32,9 @@ Future<Map<String, Object?>> readCdpPageSnapshot({
     send: send,
     expression: _snapshotProbe
         .replaceFirst(r'$VISIBLE_DOCUMENTS', cdpVisibleDocumentsJs)
+        .replaceFirst(r'$SELECT_HELPERS', cdpSelectJs)
+        .replaceFirst(r'$SELECT_LIMIT', '$_optionsPerSelect')
+        .replaceFirst(r'$DOCUMENT_OPTIONS', '$_optionsPerDocument')
         .replaceAll(r'$ITEM_LIMIT', '$limit')
         .replaceAll(r'$INCLUDE_VALUES', '$includeValues')
         .replaceAll(r'$MAIN_TEXT_LIMIT', '$_maxTextLength')
@@ -45,9 +50,29 @@ const _snapshotProbe = r'''
   const maxItems = $ITEM_LIMIT;
   const includeValues = $INCLUDE_VALUES;
   $VISIBLE_DOCUMENTS
-  const label = e => (renderedText(e, 500) || e.getAttribute('aria-label') || e.getAttribute('title') || '')
-    .trim().replace(/\s+/g, ' ').slice(0, 500);
+  $SELECT_HELPERS
+  const label = e => visibleLabel(e, 500).slice(0, 500);
   const summarize = (doc, maxItems, maxText) => {
+  let remainingOptions = $DOCUMENT_OPTIONS;
+  const dropdown = e => {
+    const options = [];
+    let optionsTruncated = false;
+    for (let i = 0; i < e.options.length; i++) {
+      if (i >= 2000 || options.length >= $SELECT_LIMIT || !remainingOptions) {
+        optionsTruncated = true;
+        break;
+      }
+      const option = e.options[i];
+      if (!listedOption(option)) continue;
+      const text = optionLabel(option);
+      if (text.length > 500) { optionsTruncated = true; continue; }
+      if (!text) continue;
+      options.push({label: text, selected: option.selected,
+        disabled: declaredDisabled(e) || declaredDisabled(option)});
+      remainingOptions--;
+    }
+    return {multiple: e.multiple, required: e.required, options, optionsTruncated};
+  };
   const collect = (selector, map) => {
     const all = doc.querySelectorAll(selector);
     const items = [];
@@ -63,7 +88,7 @@ const _snapshotProbe = r'''
   })()}));
   const controls = collect('button,input,select,textarea,' + detailsSummarySelector + ',' + tabSelector + ',[role="button"],[role="link"],[role="menuitem"],[role="checkbox"],[role="radio"],[role="switch"],[contenteditable=""],[contenteditable="true" i],[contenteditable="plaintext-only" i]', e => ({
     role: (e.getAttribute('role') || e.tagName.toLowerCase()).slice(0, 500),
-    label: label(e) || (e.getAttribute('placeholder') || '').slice(0, 500),
+    label: label(e) || (fieldLabels(e, 500)[0] || e.getAttribute('placeholder') || '').slice(0, 500),
     disabled: declaredDisabled(e),
     expanded: disclosureState(e),
     ...(e.matches(tabSelector) ? {selected: tabSelectionState(e)} : {}),
@@ -73,8 +98,9 @@ const _snapshotProbe = r'''
       if (e.matches('input[type="checkbox"],input[type="radio"]')) return Boolean(e.checked);
       return null;
     })(),
+    ...(e.localName === 'select' ? dropdown(e) : {}),
     selectedOptions: e.localName === 'select'
-      ? [...e.selectedOptions].map(option => (option.label || option.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 500)).filter(Boolean).slice(0, 20)
+      ? [...e.selectedOptions].filter(listedOption).map(option => optionLabel(option).slice(0, 500)).filter(Boolean).slice(0, 20)
       : [],
     valueKind: (() => {
       if (e.localName === 'textarea') return 'textarea';
@@ -154,6 +180,7 @@ Map<String, Object?> _projectDocument(
       'sameOrigin': item['sameOrigin'],
     };
   }, maxItems: maxItems);
+  var remainingOptions = _optionsPerDocument;
   final controls = _maps(value['controls'], (item) {
     if (item['role'] is! String ||
         item['label'] is! String ||
@@ -169,6 +196,21 @@ Map<String, Object?> _projectDocument(
         (item['value'] != null && item['value'] is! String)) {
       throw StateError('页面控件摘要无效。');
     }
+    final hasOptions = item.containsKey('options');
+    if (hasOptions && (item['multiple'] is! bool || item['required'] is! bool ||
+        item['optionsTruncated'] is! bool)) {
+      throw StateError('页面下拉框状态无效。');
+    }
+    final options = hasOptions ? _maps(item['options'], (option) {
+      final label = option['label'];
+      if (label is! String || label.trim().isEmpty || label.length > 500 ||
+          option['disabled'] is! bool || option['selected'] is! bool) {
+        throw StateError('页面下拉框选项无效。');
+      }
+      return {'label': label, 'disabled': option['disabled'], 'selected': option['selected']};
+    }, maxItems: _optionsPerSelect) : null;
+    remainingOptions -= options?.length ?? 0;
+    if (remainingOptions < 0) throw StateError('页面下拉框选项超出读取上限。');
     return {
       'role': _clip(item['role'] as String, 500),
       'label': _clip(item['label'] as String, 500),
@@ -177,6 +219,12 @@ Map<String, Object?> _projectDocument(
       if (item['role'] == 'tab') 'selected': item['selected'],
       'checked': item['checked'],
       'selectedOptions': _strings(item['selectedOptions'], maxItems: 20),
+      if (options != null) ...{
+        'multiple': item['multiple'],
+        'required': item['required'],
+        'options': options,
+        'optionsTruncated': item['optionsTruncated'],
+      },
       'valueKind': item['valueKind'],
       'value': includeValues && item['valueKind'] != null && item['value'] is String
           ? _clip(item['value'] as String, 500)

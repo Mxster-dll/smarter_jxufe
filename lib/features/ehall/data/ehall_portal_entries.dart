@@ -44,9 +44,7 @@ final ehallPortalEntriesProbe = '''
     for (let i = 0; i < Math.min(controls.length, budget); i++) {
       const element = controls[i];
       if (!visible(element)) continue;
-      const text = renderedText(element, labelLimit);
-      const label = (text || element.getAttribute('aria-label') || '')
-        .trim().replace(/\\s+/g, ' ');
+      const label = visibleLabel(element, labelLimit);
       if (!label) continue;
       if (label.length > labelLimit) { navigationTruncated = true; continue; }
       const index = labels.indexOf(label);

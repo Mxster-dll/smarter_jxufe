@@ -35,6 +35,14 @@ void main() {
         final body = switch (request.uri.path) {
           '/' => '''
 <button>Top menu</button>
+<button title="Icon menu"></button>
+<label for="campus">Campus <span hidden>Ignored</span></label>
+<select id="campus" required>
+  <option value="private-code" selected>Main</option>
+  <option value="private-code" label="North campus">Internal name</option>
+  <optgroup disabled label="Unavailable"><option>South</option></optgroup>
+  <option hidden>Hidden campus</option>
+</select>
 <button disabled>Inactive menu</button>
 <fieldset disabled><button>Inherited native</button></fieldset>
 <button aria-expanded="false" aria-controls="private-target">Collapsed menu</button>
@@ -70,6 +78,7 @@ void main() {
 <a href="/service?ticket=synthetic-probe-marker">网上办事大厅</a>
 <button aria-expanded="true"><span>Business menu</span><span contenteditable>Private draft</span></button>
 <div aria-disabled="true"><a href="/service">Unavailable link</a></div>
+<label>Modules<select multiple>${List.generate(51, (i) => '<option>Module $i</option>').join()}</select></label>
 <iframe src="/nested"></iframe>''',
           '/nested' => '<div role="menuitem" aria-disabled="true">个人中心</div>',
           '/hidden' => '<button>Hidden menu</button>',
@@ -104,6 +113,25 @@ void main() {
       });
       final page = await snapshot;
       final controls = page['controls'] as List<Map<String, Object?>>;
+      final campus = controls.singleWhere((c) => c['role'] == 'select');
+      expect(campus['label'], 'Campus');
+      expect(campus['multiple'], false);
+      expect(campus['required'], true);
+      expect(campus['optionsTruncated'], false);
+      expect(campus['options'], [
+        {'label': 'Main', 'disabled': false, 'selected': true},
+        {'label': 'North campus', 'disabled': false, 'selected': false},
+        {'label': 'South', 'disabled': true, 'selected': false},
+      ]);
+      final frameControls = (page['frames'] as List).first['controls'] as List;
+      final modules = frameControls.singleWhere((c) => c['role'] == 'select');
+      expect(modules['label'], 'Modules');
+      expect(modules['multiple'], true);
+      expect(modules['options'], hasLength(50));
+      expect(modules['optionsTruncated'], true);
+      expect(jsonEncode(page), isNot(contains('private-code')));
+      expect(jsonEncode(page), isNot(contains('Hidden campus')));
+      expect(jsonEncode(page), isNot(contains('Internal name')));
       expect({
         for (final control in controls.where((control) => control['role'] == 'tab'))
           control['label']: control['selected'],
@@ -113,6 +141,7 @@ void main() {
       expect(jsonEncode(page), isNot(contains('private-tab-panel')));
       expect(data['navigation'], [
         {'label': 'Top menu', 'kind': 'control', 'disabled': false, 'expanded': null},
+        {'label': 'Icon menu', 'kind': 'control', 'disabled': false, 'expanded': null},
         {'label': 'Inactive menu', 'kind': 'control', 'disabled': true, 'expanded': null},
         {'label': 'Inherited native', 'kind': 'control', 'disabled': true, 'expanded': null},
         {'label': 'Collapsed menu', 'kind': 'control', 'disabled': false, 'expanded': false},

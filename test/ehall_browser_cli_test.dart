@@ -108,7 +108,8 @@ void main() {
     expect(script, contains('const expected = "@@VALUE@@"'));
     expect(script, contains('const nextValue = "2026-02-30"'));
     expect(script, contains("['date','datetime-local','month','week','time']"));
-    expect(script, contains("element.matches(':disabled')"));
+    expect(script, contains('declaredDisabled(element)'));
+    expect(script, contains("e.matches(':disabled')"));
     final validation = script.indexOf("error:'invalid_value'");
     expect(validation, greaterThan(script.indexOf('valueProperty.set.call(probe, nextValue)')));
     expect(validation, lessThan(script.indexOf('valueProperty.set.call(field, nextValue)')));
