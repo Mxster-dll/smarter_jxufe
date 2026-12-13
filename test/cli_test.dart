@@ -13556,6 +13556,12 @@ void main() {
       }
       expect(human.out, contains(readCreditNotice));
       expect(human.out, contains(readCreditUpdateHint));
+      for (final flags in [
+        ['--show-sensitive'], ['--force'], ['--show-sensitive', '--force'],
+      ]) {
+        final invalid = await run(['read-credit', 'rules', '--cached', ...flags]);
+        expect(invalid.code, CliErrorCode.usage.exitCode, reason: invalid.out);
+      }
     },
   );
 
@@ -21206,7 +21212,7 @@ void main() {
       expect(empty['ssp'], progressFailed['ssp']);
       final records = await query(['jh-read']);
       expect(records.code, 0, reason: records.out);
-      expect(jsonDecode(records.out)['data']['records'], isEmpty);
+      expect(jsonDecode(records.out)['data'], empty['ssp']['data']);
     }
 
     final validRow = recordRow(account);
@@ -30158,6 +30164,19 @@ void main() {
     expect(notice.code, 0, reason: notice.out);
     expect(jsonDecode(notice.out)['data']['attachments'], [containsPair('id', 'rule')]);
 
+    final outlineArgs = ['rules', 'outline', 'rule', '--assets-dir', tmp.path, '--cached'];
+    final outline = await run(outlineArgs);
+    expect(outline.code, 0, reason: outline.out);
+    final actions = jsonDecode(outline.out)['data']['originalActions'] as Map;
+    expect(actions, {
+      'openArgv': ['rules', 'original', 'rule', '--assets-dir', tmp.path, '--open'],
+      'previewArgv': ['rules', 'original', 'rule', '--assets-dir', tmp.path, '--preview', '--json'],
+    });
+    expect(data['originalActions'], actions);
+    final humanOutline = await run([...outlineArgs, '--human']);
+    expect(humanOutline.code, 0, reason: humanOutline.out);
+    expect(humanOutline.out, contains('打开原件：rules original rule --open'));
+
     final originalArgs = ['rules', 'original', 'rule', '--assets-dir', tmp.path];
     final opened = <String>[];
     final command = RulesCommand(openPdf: (path) async => opened.add(path));
@@ -30186,7 +30205,7 @@ void main() {
     expect(await originalCommand([...originalArgs, '--open', '--path', pdf.path]),
         CliErrorCode.usage.exitCode);
     expect(opened, isEmpty);
-    expect(await originalCommand([...originalArgs, '--open', '--cached']),
+    expect(await originalCommand([...(actions['openArgv'] as List).cast<String>(), '--cached']),
         0, reason: output.toString());
     final handoff = jsonDecode(output.toString())['data'];
     expect(handoff['launchRequested'], isTrue);

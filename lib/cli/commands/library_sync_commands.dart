@@ -366,8 +366,8 @@ class LibrarySyncCommand extends CliCommand {
   }
 
   Future<CliCommandResult> _preview(CliRunContext ctx, String action) async {
-    final account = await ctx.ensureAccount();
     if (action == 'clear' && ctx.offline) return _clearPreview(ctx);
+    final account = await ctx.ensureAccount();
     final service = await _service(ctx.kernel, account);
     final state = await service.inspect();
     if (action == 'clear') {

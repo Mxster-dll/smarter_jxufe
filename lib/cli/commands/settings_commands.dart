@@ -532,6 +532,9 @@ class SettingsCommand extends CliCommand {
     }
     final statusText = switch ((state['visible'], minimized, maximized)) {
       (false, _, _) => '隐藏',
+      (null, true, _) => '最小化（可见性未知）',
+      (null, _, true) => '最大化（可见性未知）',
+      (null, _, _) => '可见性未知',
       (_, true, _) => '最小化',
       (_, _, true) => '最大化',
       _ => '普通窗口',

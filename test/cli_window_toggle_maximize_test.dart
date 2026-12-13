@@ -9,6 +9,44 @@ import 'package:smarter_jxufe/kernel/app_kernel.dart';
 import 'package:smarter_jxufe/kernel/desktop_theme_host.dart';
 
 void main() {
+  test('window status keeps unknown visibility distinct from visible or hidden', () async {
+    final data = await Directory.systemTemp.createTemp('sjxufe-window-visibility-');
+    addTearDown(() => data.delete(recursive: true));
+    final kernel = await AppKernel.open(dataDir: data.path);
+    addTearDown(kernel.close);
+    var window = <String, Object?>{};
+    final host = await DesktopThemeHost.start(kernel, controlWindow: (action) async {
+      expect(action, isNull);
+      return window;
+    });
+    expect(host, isNotNull);
+    addTearDown(host!.close);
+
+    for (final (visible, minimized, maximized, label) in [
+      (null, false, false, '可见性未知'),
+      (null, true, false, '最小化（可见性未知）'),
+      (null, false, true, '最大化（可见性未知）'),
+      (true, false, false, '普通窗口'),
+      (false, false, false, '隐藏'),
+    ]) {
+      window = {
+        'active': false,
+        'minimized': minimized,
+        'maximized': maximized,
+        if (visible != null) 'visible': visible,
+      };
+      final result = await SettingsCommand().run(CliRunContext(
+        kernel: kernel,
+        options: parseCliArgs(['settings', 'window', 'status']),
+        verbose: false,
+        diagnostics: StringBuffer(),
+      ));
+      expect(result.human, contains(label));
+      expect(result.data.containsKey('visible'), visible != null);
+      expect(result.data['visible'], visible);
+    }
+  }, skip: !Platform.isWindows);
+
   test('window toggle dispatches once and confirms the observed target', () async {
     final data = await Directory.systemTemp.createTemp('sjxufe-window-toggle-');
     addTearDown(() => data.delete(recursive: true));

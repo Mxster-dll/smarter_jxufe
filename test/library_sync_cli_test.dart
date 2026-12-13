@@ -837,6 +837,8 @@ void main() {
     expect(clear, containsPair('confirmationText', kLibspSyncClearExplanation));
     expect(clear, containsPair('ownedWords', null));
     expect(clear, containsPair('unrelatedWordsUntouched', null));
+    expect(clear, containsPair('requiresAccount', true));
+    expect((await invoke(['clear']))['data'], clear);
     await invoke(['clear', '--force'], code: CliErrorCode.cacheMiss.exitCode);
   });
 

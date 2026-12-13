@@ -76,6 +76,8 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 
 `jh-read` 与 `jh-read screen` 共用 GUI 的学工平台记录解析。有效空表、独立的 11 列「暂无数据／暂无记录」占位或按学号过滤后无本人记录才显示空态。列数异常、学号空白、嵌套表格或占位与记录混杂时，整份列表读取失败，不返回部分行。独立命令返回 `network_failed`（退出码 4）；整页只将 `ssp` 标记为 `error`，保留可用进度和学分说明。这些分支使用合成响应验证。
 
+独立 `jh-read` 的 `emptyState` 与 `jh-read screen` 的 `ssp.data.emptyState` 使用同一标题和说明，仅在确认没有本人记录时返回。`read-credit rules` 是公开说明入口，身份确认参数只适用于单项明细。
+
 `jh-read screen` 的 `settings.argv` 对应 GUI 页头的入馆教育设置，指向 `settings sections libraryEdu`。游客及离线模式也可查看答题模式的选项和设置命令。
 
 两个浏览器命令的 JSON 目录与单命令帮助均提供 `actionPolicy`，列出须显式指定
@@ -168,7 +170,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 | `graduation [--cached]` | 毕业学分进度、差额与逐门课；必修、实践、选修卡复用 GUI 的完成门数与进度比例，包含实践方案标识和选修分项计入/溢出学分；缺数据的分项统计为 `null`，三路资料不齐时返回 `ready:false` 与 `missing`；离线复用同账号要求表快照 | 视模式 | 是 |
 | `course-selection credit-gap [--cached]` | 单独读取选课页「毕业学分缺口」卡及明细，不进入选课轮次。复用 `optional --with-credit-targets` 的 `creditGap` 结构，含各项要求、课程池门数与学分、未修必修课及其学分合计。离线只读同账号的成绩和要求表快照及本地培养方案；依据不足时 `ready:false`、`remaining:null` | 视模式 | 是 |
 | `rules [list\|search\|read]` | 校规库检索与读全文（**完全离线**，读随包 `assets/`） | 否 | 否 |
-| `rules outline DOC_ID [--human]` | 只返回 GUI 阅读器的跳转目录、版本、所属通知与附件关系，不输出正文。人读模式列出跳转命令；无目录项时提示读全文 | 否 | 否 |
+| `rules outline DOC_ID [--human]` | 返回 GUI 阅读器的跳转目录、版本、所属通知与附件关系。与完整 `rules read DOC_ID` 一样，通过 `originalActions` 返回打开和预览原件的参数，沿用显式的 `--assets-dir`。人读目录也显示对应 GUI「原件」按钮的打开命令。执行原件命令时才检查 PDF；无目录项时提示读全文 | 否 | 否 |
 | `rules read DOC_ID --block-index N [--human]` | N 是该文档 `outline` 项的 `blockIndex`（从 0 起，不是目录序号）。只返回所选章节（止于下一章前）或单张分类表，JSON 的 `selection` 标明目标，`blocks` 保留合并单元格。不按同名标题猜测；非目录位置返回 `usage` | 否 | 否 |
 | `wiki [list\|search\|read\|image]` | 校园百科目录、标题及正文搜索、搜索 JSON 的 `titleHits[].location` 和 `display` 复用 GUI 的标题位置（无可显示位置时为空字符串）、空态、下一步建议和缺页提示；原始 Markdown、GUI 同源正文块及出处、按页内序号定位随包图片；`image --preview --json` 离线返回单张 WebP 的 `mimeType` 和 `base64`（最多 4 MiB），不返回本机路径 | 否 | 否 |
 | `sites [list\|favorite\|unfavorite]` | 网站目录、筛选和 GUI 共用的全局收藏 | 否 | 否 |
@@ -218,6 +220,8 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 `library-sync local-status --cached` 的 `lastUploadResult` 是 GUI / CLI 共用、安装级的最近一笔上传回执：`status` 为 `confirmed`（有已验证副本）或 `unconfirmed`（未能确认成功，不代表云端未被修改），带完成时间 `finishedAt`（epoch ms）及是否自动触发 `automatic`；确认成功时可带 `verifiedCopies` 和 `trim`。没有回执（包括旧版数据）或成功清除云端后为 `null`。回执不含订阅词或异常原文；它也不代表此刻本机与云端一致。
 
 `library-sync auto-upload --cached` 在开关、冷却和配额都允许，但本机没有当前账号时，返回 `eligible: false`、`skippedReason: no_current_account` 和本机状态。
+
+`library-sync clear --cached` 在没有保存账号时也可读清除说明与本机同步开关。条数为 `null`，执行清除仍须显式指定账号并确认。
 
 同一命令的 `localChangesSinceVerifiedUpload` 与 GUI 的本机改动行共用内核：`different` / `unchanged` 表示本机同步范围内的数据不同于 / 等于本安装、同账号上次读回验证的完整上传；`unknown` 表示缺少可信基准或无法读取本机数据。比较完全离线，不核对当前云端，不输出数据内容或指纹；旧回执不能充当基准。上传被裁剪、未能确认或成功清理会使相关账号的原基准失效。GUI 的防抖监听仍独立负责自动上传，不是这项比对的信号来源。
 | `aa [--account ID] [--cached]` / `aa members list|add|edit ID|delete ID|self|import-roommates|backfill` / `aa expenses list|add|edit ID|delete ID` | 本人 AA 账本、净额与转账建议；成员和开销本地增删改；self 读取本地本人资料并导入，import-roommates 导入舍友，backfill 补全现有成员标识；金额以整数分输出 | self 仅本地；import-roommates / backfill 联网 | 需本地保存账号；联网动作不支持 --cached |

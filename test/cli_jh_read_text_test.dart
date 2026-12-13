@@ -55,7 +55,7 @@ void main() {
     expect(kernel.reads, 1);
   });
 
-  test('standalone empty records share the GUI message and keep JSON intact', () async {
+  test('standalone empty records share the GUI message in text and JSON', () async {
     final kernel = _ReadingKernel();
     final result = await run(kernel, [], screen: false);
     const empty = jhReadRecordsEmptyState;
@@ -66,7 +66,10 @@ void main() {
     final json = await run(kernel, [], screen: false, json: true);
     expect(json.code, 0);
     final envelope = jsonDecode(json.text) as Map;
-    expect(envelope['data'], {'records': []});
+    expect(envelope['data'], {
+      'records': [],
+      'emptyState': {'title': empty.title, 'message': empty.message},
+    });
     expect(envelope['meta'], containsPair('source', 'network'));
     expect(kernel.reads, 2);
   });

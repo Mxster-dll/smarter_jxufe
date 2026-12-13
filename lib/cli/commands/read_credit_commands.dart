@@ -290,17 +290,11 @@ class ReadCreditCommand extends CliCommand {
   @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
     final rest = ctx.options.rest;
-    if (_isRules(rest)) {
-      return CliCommandResult(
-        readCreditRulesJson(),
-        meta: {'source': 'built-in'},
-        human: readCreditRulesText(),
-      );
-    }
+    final rules = _isRules(rest);
     final detail = rest.isNotEmpty && rest.first == 'detail';
     final progress = rest.length == 1 && rest.single == 'progress';
     final score = rest.isEmpty || (rest.length == 1 && rest.single == 'score');
-    if (!score && !progress && (!detail || rest.length != 2)) {
+    if (!rules && !score && !progress && (!detail || rest.length != 2)) {
       throw CliUsageException(usage);
     }
     final kind = detail ? _kind(rest[1]) : null;
@@ -315,6 +309,14 @@ class ReadCreditCommand extends CliCommand {
         ctx.options.boolOf('show-sensitive') != ctx.options.boolOf('force') ||
         (ctx.options.has('force') && !detail)) {
       throw CliUsageException('阅读学分身份信息须在 detail 中同时指定 --show-sensitive 与 --force。');
+    }
+
+    if (rules) {
+      return CliCommandResult(
+        readCreditRulesJson(),
+        meta: {'source': 'built-in'},
+        human: readCreditRulesText(),
+      );
     }
 
     try {

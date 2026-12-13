@@ -433,8 +433,16 @@ class RulesCommand extends CliCommand {
     final parentId = doc.parentId;
     final parent = parentId == null ? null : catalog.byId(parentId);
     final children = catalog.childrenOf(id);
+    final original = [
+      'rules', 'original', id,
+      if (assetsDir != null) ...['--assets-dir', assetsDir],
+    ];
     final navigation = {
       'outline': [for (final entry in outline) _outlineJson(entry)],
+      'originalActions': {
+        'openArgv': [...original, '--open'],
+        'previewArgv': [...original, '--preview', '--json'],
+      },
       if (parent != null) 'parentNotice': _docJson(parent),
       'attachments': [for (final child in children) _docJson(child)],
       if (family != null) 'family': _familyJson(family),
@@ -444,6 +452,8 @@ class RulesCommand extends CliCommand {
         ..._docJson(doc), ...navigation,
       }, meta: const {'source': 'assets'}, human: [
         '${doc.title} [$id]',
+        '打开原件：rules original $id --open'
+            '${assetsDir == null ? '' : '（沿用同一 --assets-dir）'}',
         if (outline.isEmpty) '没有可跳转的目录项，查看全文：rules read $id',
         for (final entry in outline) '${entry.label} → rules read $id --block-index ${entry.blockIndex}',
         if (parent != null) '所属通知：${parent.title} → rules read ${parent.id}',

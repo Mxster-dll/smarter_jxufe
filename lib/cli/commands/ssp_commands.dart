@@ -887,15 +887,10 @@ class JhReadCommand extends _SspCommand {
       }),
       _screenSection(() async {
         final records = await _records(ctx, id);
-        final empty = records.isEmpty ? jhReadRecordsEmptyState : null;
         return (
           json: {
-            'status': empty == null ? 'ok' : 'empty',
-            'data': {
-              'records': records,
-              if (empty != null)
-                'emptyState': {'title': empty.title, 'message': empty.message},
-            },
+            'status': records.isEmpty ? 'empty' : 'ok',
+            'data': _recordsJson(records),
           },
           human: _recordsText(records),
         );
@@ -941,6 +936,14 @@ class JhReadCommand extends _SspCommand {
     ].join('\n')).join('\n\n');
   }
 
+  Map<String, Object?> _recordsJson(List<Map<String, Object?>> records) => {
+    'records': records,
+    if (records.isEmpty) 'emptyState': {
+      'title': jhReadRecordsEmptyState.title,
+      'message': jhReadRecordsEmptyState.message,
+    },
+  };
+
   Future<_JhReadSection> _screenSection(
     Future<_JhReadSection> Function() read,
   ) async {
@@ -976,7 +979,7 @@ class JhReadCommand extends _SspCommand {
   @override
   Future<Map<String, Object?>> load(CliRunContext ctx, Account account) async {
     try {
-      return {'records': await _records(ctx, account.cardNumber)};
+      return _recordsJson(await _records(ctx, account.cardNumber));
     } on KernelDataUnavailableError catch (e) {
       throw CliException(CliErrorCode.unavailable, e.message,
         hint: '先在 App 打开「我的」，加载学籍信息。');
