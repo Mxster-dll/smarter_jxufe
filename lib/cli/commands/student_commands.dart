@@ -15,6 +15,8 @@ import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
 
 /// `sjxufe student` —— 学籍信息。
 class StudentCommand extends CliCommand {
+  static const platformArgv = ['student'];
+
   @override
   CliAiToolDescriptor? get aiToolDescriptor => CliAiToolDescriptor(
     spec: const AiToolSpec(

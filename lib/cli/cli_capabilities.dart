@@ -1,3 +1,5 @@
+import 'package:smarter_jxufe/features/platform/domain/native_platform_catalog.dart';
+
 // CLI 覆盖台账，不参与 GUI 路由或业务装配。首页条目由目录守卫双向核对。
 class CliFeatureCoverage {
   const CliFeatureCoverage(
@@ -346,6 +348,12 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
     '正式清理须用 --account ID --force 显式指定已确认的账号；GUI 在确认期间切换账号则中止。'
     '手动与自动上传沿用内核的容量与读回校验分类，通过 error.details.reason 区分未写入和写后未确认。'
     'CLI 可离线查看本机开关、上传时间、最近一次上传回执与自动配额，并与 GUI 共用账号级比对：报告本机是否有别于上次读回验证的完整上传，不保证与当前云端一致。按同一告知清单明确开启或直接关闭自动同步；可查看云端快照、手动上传、预览并确认恢复或清理。恢复预览与 GUI 共用快照摘要、覆盖范围和留档说明；正式恢复共用版本核对和留档流程，确认须回传预览的 snapshotId，版本变化或留档失败均中止；auto-upload 可离线预览或显式执行一次，两端共用开启、冷却及每日配额判断。云端写入开始后超时返回 outcome_unknown，不再发送后续写请求；变更后防抖与回前台自动上传仍由 GUI 执行',
+  ),
+  CliFeatureCoverage(
+    'platform-picker', '原生平台选择器', 'navigation', 'supported', const ['platforms'],
+    'platforms --cached 离线列出${NativePlatform.values.map((p) => p.title).join('、')}。'
+    '教务和综合管理菜单与 GUI 共用标签和顺序，数据中心直达概览。'
+    '仅返回下一步命令参数，不自动取数。智慧江财网页子服务另行验收。',
   ),
   const CliFeatureCoverage(
     'window-chrome',

@@ -9,6 +9,8 @@ import 'package:smarter_jxufe/features/data_center/domain/dzj_peer.dart';
 
 /// Personal data-center views and account-scoped session renewal.
 class DataCenterCommand extends CliCommand {
+  static const platformArgv = ['data-center', 'overview'];
+
   @override
   String get name => 'data-center';
   @override

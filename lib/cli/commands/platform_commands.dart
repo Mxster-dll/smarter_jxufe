@@ -1,5 +1,7 @@
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
+import 'package:smarter_jxufe/cli/commands/data_center_commands.dart';
+import 'package:smarter_jxufe/cli/commands/student_commands.dart';
 import 'package:smarter_jxufe/features/platform/domain/native_platform_catalog.dart';
 
 class PlatformsCommand extends CliCommand {
@@ -61,7 +63,7 @@ Map<String, Object?> _platform(NativePlatform platform) => {
 };
 
 List<String> _argv(NativePlatform platform) => switch (platform) {
-  NativePlatform.dataCenter => const ['data-center', 'screen'],
+  NativePlatform.dataCenter => DataCenterCommand.platformArgv,
   _ => ['platforms', platform.id],
 };
 
@@ -75,7 +77,7 @@ List<_Entry> _entries(NativePlatform platform) => switch (platform) {
         ImsMenuEntry.schedule => const ['schedule'],
         ImsMenuEntry.grade => const ['grades'],
         ImsMenuEntry.graduationRequirements => const ['graduation'],
-        ImsMenuEntry.studentInfo => const ['student', '--profile-cards'],
+        ImsMenuEntry.studentInfo => StudentCommand.platformArgv,
       }),
   ],
   NativePlatform.comprehensive => [
