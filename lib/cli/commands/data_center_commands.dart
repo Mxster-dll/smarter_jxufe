@@ -345,6 +345,7 @@ class DataCenterCommand extends CliCommand {
     return {
       'relation': entry.relation.key,
       'label': entry.relation.label,
+      'rosterArgv': ['data-center', 'peer-list', entry.relation.key],
       'dimension': entry.dimension.key,
       'count': count,
       'countSource': roster != null ? 'merged-roster'

@@ -27230,9 +27230,21 @@ void main() {
     final rows = {for (final row in data['items']) row['relation']: row};
     expect(rows['class'], {
       'relation': 'class', 'label': '同班同学', 'dimension': 'class',
+      'rosterArgv': ['data-center', 'peer-list', 'class'],
       'count': 2, 'countSource': 'merged-roster', 'rosterTruncated': true,
       'gradeRatio': .02,
     });
+    for (final entry in rows.entries) {
+      expect(entry.value['rosterArgv'], ['data-center', 'peer-list', entry.key]);
+    }
+    final roster = await run(
+      [...List<String>.from(rows['class']['rosterArgv'] as List), '--query', '同学甲'],
+      kernelOpener: openWithRelations,
+    );
+    expect(roster.code, 0, reason: roster.out);
+    final rosterData = jsonDecode(roster.out)['data'];
+    expect(rosterData['listedCount'], 2);
+    expect(rosterData['items'].single['name'], '同学甲');
     expect(rows['dorm']['count'], 0);
     expect(rows['dorm']['gradeRatio'], isNull);
     expect(rows['gradeCollege']['gradeRatio'], .4);
@@ -27244,6 +27256,7 @@ void main() {
     final degraded = await read();
     expect(degraded['unavailableSources'], ['relatedPeople']);
     final classRow = (degraded['items'] as List).singleWhere((row) => row['relation'] == 'class');
+    expect(classRow['rosterArgv'], ['data-center', 'peer-list', 'class']);
     expect(classRow['count'], 6);
     expect(classRow['countSource'], 'aggregate-fallback');
     expect(classRow['rosterTruncated'], isNull);

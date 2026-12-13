@@ -159,7 +159,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 | `leave draft upload --file PATH --force` / `attachment --output PATH` / `leave submit --approver USERNAME --force [--values FILE] [--prefill FILE]` | 从文件上传材料到现有草稿；下载草稿材料（不覆盖）；显式指定本次校方候选并确认提交。提交成功才清草稿，结果不明先查列表，不得自动重试 | 联网 | 账号、平台 GUID |
 | `data-center <overview [--show-sensitive]|peers|peer-list RELATION [--query TEXT]|peer-count|related-counts|extra|pages|page|basic-info|my-fields>` | GUI 数据中心的个人概览、关系数据、扩展模块与子页面；概览班主任电话默认脱敏，仅 overview 显式 `--show-sensitive` 才显示；基础信息/子页面敏感字段始终省略 | 是 | 是 |
 | `data-center relogin [--account ID]` | 与 GUI「重新登录」共用会话续签，清除并换取指定账号的数据中心会话，不切换当前账号，不输出凭证 | 是 | 是；不接受离线标志 |
-| `data-center relations` | GUI 关系卡的排序、同班／舍友合并人数、数据来源及同年级占比；不返回名单 | 是 | 是；需联网 |
+| `data-center relations` | GUI 关系卡的排序、同班／舍友合并人数、数据来源及同年级占比。每条 `items[].rosterArgv` 指向对应的 `peer-list`，沿用同一账号可另行读取名单并按 `--query` 筛选。查询关系卡不会输出名单条目 | 是 | 是；需联网 |
 | `curriculum colleges` / `curriculum majors --year YYYY --college-code CODE` | 年级、学院与专业目录；两个子命令均支持 `--cached`、`--refresh` | 视缓存 | 是 |
 | `curriculum [--year YYYY --college-code CODE --major-code CODE] [--cached] [--refresh] [--with-terms] [--with-practice] [--query TEXT] [--group category\|term\|flat] [--filter all\|compulsory\|elective\|core]` | 默认本专业，也可显式选择；含完整理论课程详情，`browse` 复用 GUI 搜索 / 快筛 / 分组；按学期分组自动读取学期侧表，可合并实践环节与重叠项数 | 视缓存 | 是 |
 | `teaching-plan [--theory-only \| --practice-only]` | 本人主修教学进度计划表；默认同时返回理论课程与实践环节，筛选项互斥 | 是 | 是 |
