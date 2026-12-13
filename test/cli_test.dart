@@ -25956,6 +25956,20 @@ void main() {
     expect(human.out, contains('课表来源：本地缓存'));
     expect(human.out, contains('作息表：江西财经大学作息时间（内置兜底表）'));
     expect(human.out, isNot(contains('今日课程（0 节）')));
+    for (final command in ['today', 'overview']) {
+      final response = await run([command, '--cached'], now: now);
+      expect(response.code, 0, reason: response.out);
+      final payload = jsonDecode(response.out);
+      final today = command == 'today' ? payload : payload['data']['cards']['today'];
+      expect(today['meta']['weekdayOnly'], isTrue);
+      expect(today['data']['teachingWeek'], isNull);
+      expect(today['data']['courses'].single['courseName'], '示例未来课程');
+    }
+    final empty = await run(['today', '--cached', '--date', '2099-03-05']);
+    expect(jsonDecode(empty.out)['data'], containsPair('noClassReason', null));
+    final text = await run(['today', '--cached', '--human', '--date', '2099-03-05']);
+    expect(text.out, contains('未匹配到教学周，仅按星期列出课表模板'));
+    expect(text.out, isNot(contains('当天没有课')));
     expect(noNetwork.requests, 0);
   });
 

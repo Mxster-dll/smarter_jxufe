@@ -1083,7 +1083,7 @@ class TodayCommand extends CliCommand {
         '${date.year.toString().padLeft(4, '0')}-'
         '${date.month.toString().padLeft(2, '0')}-'
         '${date.day.toString().padLeft(2, '0')}';
-    final noClassReason = schedule != null && courses.isEmpty && effects != null
+    final noClassReason = schedule != null && week != null && courses.isEmpty && effects != null
         ? noClassReasonText(
             effect: effect,
             isWeekend: date.weekday >= DateTime.saturday,
@@ -1124,6 +1124,7 @@ class TodayCommand extends CliCommand {
     final meta = <String, Object?>{
       if (schedule != null) 'source': schedule.fromCache ? 'cache' : 'network',
       if (schedule != null) 'refreshFailed': schedule.refreshError != null,
+      if (schedule != null) 'weekdayOnly': week == null,
       if (schedule?.fetchedAt != null) 'fetchedAt': schedule!.fetchedAt!.toIso8601String(),
       'calendar': calendarEffects == null
           ? 'ignored(--no-effects)'
@@ -1170,9 +1171,13 @@ class TodayCommand extends CliCommand {
       head.add('课表未取得：${scheduleError?.message ?? "暂无数据"}');
       return head.join('\n');
     }
+    if (week == null) {
+      head.add('未匹配到教学周，仅按星期列出课表模板，无法确认当天实际安排。');
+      if (courses.isEmpty) return [...head, '模板中该星期没有课程。'].join('\n');
+    }
     if (courses.isEmpty) {
       final reason = noClassReason == null ? '' : ' · $noClassReason';
-      final label = week == 0 ? '开学前' : '第 ${week ?? '-'} 教学周';
+      final label = week == 0 ? '开学前' : '第 $week 教学周';
       head.add('当天没有课$reason（$label）');
       return head.join('\n');
     }

@@ -741,7 +741,9 @@ CLI 与 GUI 周选择器共用学期上界：选中学期的教务校历周次 �
    —— 唯一实现 = `features/ims/schedule/domain/schedule_board.dart` 的
    `effectiveClassesOfDate`，与 GUI 首页「今日课程」、实况窗、课前提醒**同一份代码**。
    在线校历效应实时优先，失败或空响应退回内置快照；`--cached` 全程不联网。
-   教学周锚点仍来自内置学期安排，快照覆盖范围外无法建立锚点时，只按星期过滤课程。
+   教学周优先使用所选学期的内置锚点，缺失时可用当日实时校历的周次。两者都不可用时，
+   `today` 和首页课程卡保留按星期筛选的模板，标明 `meta.weekdayOnly: true`，
+   `noClassReason` 返回 `null`。此时 `count` 只统计模板中的课次，无法确认当天实际安排。
 2. `free-classroom` 与 GUI 共用教室占用模型：查整校区时用清单补足整学期没排课的房间；
    按楼查时只能用该楼报表（教务清单不支持可靠的楼房过滤）。输出 `classroomSource`
    区分这两种来源。未指定 `--week` 时，不把当前教学周套到其他学期的报表上。
