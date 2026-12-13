@@ -76,6 +76,8 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 
 `jh-read` 与 `jh-read screen` 共用 GUI 的学工平台记录解析。有效空表、独立的 11 列「暂无数据／暂无记录」占位或按学号过滤后无本人记录才显示空态。列数异常、学号空白、嵌套表格或占位与记录混杂时，整份列表读取失败，不返回部分行。独立命令返回 `network_failed`（退出码 4）；整页只将 `ssp` 标记为 `error`，保留可用进度和学分说明。这些分支使用合成响应验证。
 
+`jh-read screen` 的 `settings.argv` 对应 GUI 页头的入馆教育设置，指向 `settings sections libraryEdu`。游客及离线模式也可查看答题模式的选项和设置命令。
+
 两个浏览器命令的 JSON 目录与单命令帮助均提供 `actionPolicy`，列出须显式指定
 `--allow-actions` 才能调用的 `gatedOperations`，以及这些操作可能改变平台数据的说明。
 文字帮助也会提示这个前置条件。帮助与能力查询无需登录或启动浏览器。

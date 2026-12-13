@@ -9,6 +9,7 @@ import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
 import 'package:smarter_jxufe/cli/commands/read_credit_commands.dart';
 import 'package:smarter_jxufe/cli/external_url_opener.dart';
+import 'package:smarter_jxufe/design/settings_section.dart';
 import 'package:smarter_jxufe/features/auth/domain/entities/account.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/anti_corruption/competition_parser.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/competition_repository.dart'
@@ -905,15 +906,22 @@ class JhReadCommand extends _SspCommand {
 
   CliCommandResult _screenResult(
     _JhReadSection progress, _JhReadSection ssp, {required String source}
-  ) => CliCommandResult({
-    'rules': {'status': 'ok', 'data': readCreditRulesJson()},
-    'progress': progress.json,
-    'ssp': ssp.json,
-  }, meta: {'source': source}, human: [
-    '蛟湖阅读', '', readCreditRulesText(), '',
-    '四部分进度', progress.human, '',
-    '学工平台加分记录', ssp.human,
-  ].join('\n'));
+  ) {
+    const section = SettingsSection.libraryEdu;
+    final settingsArgv = ['settings', 'sections', section.name];
+    return CliCommandResult({
+      'rules': {'status': 'ok', 'data': readCreditRulesJson()},
+      'progress': progress.json,
+      'ssp': ssp.json,
+      'settings': {'label': section.label, 'argv': settingsArgv},
+    }, meta: {'source': source}, human: [
+      '蛟湖阅读',
+      '${section.label}设置：sjxufe ${settingsArgv.join(' ')}',
+      '', readCreditRulesText(), '',
+      '四部分进度', progress.human, '',
+      '学工平台加分记录', ssp.human,
+    ].join('\n'));
+  }
 
   String _recordsText(List<Map<String, Object?>> records) {
     if (records.isEmpty) {

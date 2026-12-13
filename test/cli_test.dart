@@ -20909,6 +20909,14 @@ void main() {
       expect(result.code, 0, reason: result.out);
       final data = jsonDecode(result.out)['data'];
       expect(data['rules'], {'status': 'ok', 'data': rules});
+      final settings = data['settings'];
+      expect(settings['label'], '入馆教育');
+      expect(settings['argv'], ['settings', 'sections', 'libraryEdu']);
+      final catalog = await run([
+        ...List<String>.from(settings['argv'] as List), '--cached',
+      ], kernelOpener: local);
+      expect(catalog.code, 0, reason: catalog.out);
+      expect(catalog.out, contains('library_edu_answer_mode'));
       for (final section in ['progress', 'ssp']) {
         expect(data[section]['status'], 'unavailable');
         expect(data[section]['error']['code'], errorCode);
@@ -20920,6 +20928,9 @@ void main() {
     await seedAccount(displayName: '同学甲');
     await check(['--cached'], 'cache_miss');
     await check(['--account', '2202500002'], 'not_logged_in');
+    final human = await run(['jh-read', 'screen', '--cached', '--human'],
+        kernelOpener: local);
+    expect(human.out, contains('入馆教育设置：sjxufe settings sections libraryEdu'));
     expect(noNetwork.requests, 0);
   });
 
