@@ -345,6 +345,8 @@ GUI 阅读学分、`read-credit detail` 和 `cxstar screen` 的经典阅读学�
 
 AI 配置档的 `--stdin` 只接受管道或重定向的一行 UTF-8 JSON；不要把密钥写进命令行。新建时默认采用 GUI 的首个供应商预设，也可传 `presetId`（如 `ollama` 或 `custom`；自定义需给 `baseUrl`）。编辑是局部更新，未传字段保持原值；显式传空 `apiKey` 清除已保存的密钥时须加 `--force`。删除须加 `--force`，删除当前配置后按 GUI 规则回落到第一套。三个写操作都不用网络，不接受 `--cached` / `--no-refresh`。
 
+`ai profile PROFILE_ID --show-sensitive [--cached]` 离线读取单个已保存配置档的编辑字段。JSON 的 `endpoint` 保留 HTTP(S) 地址的路径，省略 URL 用户信息、查询参数和片段。`extraSystemPrompt` 保留存档中的换行和空白。输出排除已配置的 API Key，`--human` 只显示摘要。
+
 - `ai models` 与 GUI 一样把实时模型放在前面、供应商预设补在后面并去重。`connected` 为 `true`（请求成功）、`false`（请求失败，回落预设）或 `null`（离线或缺地址/密钥，未发请求）。
 - `ai test` 只请求该配置档的模型列表，不发送对话；连接成功即返回 `connected: true`，即使模型列表为空。缺配置返回 `unavailable`，连接失败返回 `network_failed`，离线参数返回 `cache_miss`。
 

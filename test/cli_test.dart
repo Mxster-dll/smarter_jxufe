@@ -1818,6 +1818,64 @@ void main() {
     },
   );
 
+  test('ai profile reads one saved editor draft only with explicit access', () async {
+    const key = 'synthetic-profile-private-key';
+    const prompt = ' 第一行\n第二行  ';
+    const profile = AiConfig(
+      id: 'local-profile', name: '示例配置', presetId: 'custom',
+      baseUrl: 'https://example-user:example-pass@models.example.invalid:8443'
+          '/private/path?token=example-query-value#example-fragment',
+      model: 'demo-model', apiKey: key, extraSystemPrompt: prompt,
+    );
+    final keyInDraft = profile.copyWith(
+      id: 'key-in-draft',
+      baseUrl: 'https://models.example.invalid/synthetic%2Dprofile-private-key',
+      extraSystemPrompt: '示例 $key',
+    );
+    final kernel = await AppKernel.open(dataDir: tmp.path);
+    await (await kernel.box(aiSettingsBoxName)).put(aiSettingsStorageKey, jsonEncode(
+      AiSettings(profiles: [profile, keyInDraft], activeId: profile.id).toJson(),
+    ));
+
+    await HttpOverrides.runZoned(() async {
+      final denied = await run(['ai', 'profile', profile.id, '--cached']);
+      expect(denied.code, CliErrorCode.usage.exitCode);
+      expect(denied.out + denied.err, isNot(contains('/private/path')));
+      final deniedFalse = await run(['ai', 'profile', profile.id, '--show-sensitive=false']);
+      expect(deniedFalse.code, CliErrorCode.usage.exitCode);
+      final unreadable = await run([
+        'ai', 'profile', 'missing-profile', '--show-sensitive', '--cached',
+      ]);
+      expect(unreadable.code, CliErrorCode.unavailable.exitCode);
+
+      final result = await run([
+        'ai', 'profile', profile.id, '--show-sensitive', '--cached',
+      ]);
+      expect(result.code, 0, reason: result.out);
+      final data = jsonDecode(result.out)['data'];
+      expect(data['id'], profile.id);
+      expect(data['endpoint'], 'https://models.example.invalid:8443/private/path');
+      expect(data['extraSystemPrompt'], prompt);
+      expect(data['apiKeyConfigured'], isTrue);
+      for (final value in [key, 'example-user', 'example-pass', 'example-query-value', 'example-fragment']) {
+        expect(result.out + result.err, isNot(contains(value)));
+      }
+
+      final redacted = await run(['ai', 'profile', keyInDraft.id, '--show-sensitive']);
+      expect(redacted.code, 0);
+      expect(redacted.out + redacted.err, isNot(contains(key)));
+      expect(jsonDecode(redacted.out)['data'], containsPair('endpoint', null));
+      expect(jsonDecode(redacted.out)['data'], containsPair('extraSystemPrompt', null));
+      final human = await run(['ai', 'profile', profile.id, '--show-sensitive', '--human']);
+      expect(human.code, 0);
+      expect(human.out, contains(profile.name));
+      expect(human.out + human.err, isNot(contains(prompt)));
+      expect(human.out + human.err, isNot(contains('/private/path')));
+      final reopened = await AppKernel.open(dataDir: tmp.path);
+      expect((await reopened.aiSettings()).active?.id, profile.id);
+    }, createHttpClient: (_) => fail('saved profile inspection must not use HTTP'));
+  });
+
   test('CLI AI profile management shares GUI profiles without leaking stdin', () async {
     const secret = 'synthetic-stdin-private-key';
     const prompt = 'synthetic-private-system-prompt';

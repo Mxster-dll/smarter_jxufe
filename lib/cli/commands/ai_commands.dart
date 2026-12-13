@@ -31,6 +31,8 @@ class AiCommand extends CliCommand {
   String get usage =>
       'sjxufe ai [status|profiles|presets|starters|use PROFILE_ID|chat [--live|--live-tools] [--live-reasoning] PROMPT...]\n'
       'sjxufe ai create --stdin\n'
+      'sjxufe ai profile PROFILE_ID --show-sensitive [--cached] [--human]\n'
+      '  JSON 显示单个本机配置档的端点与附加系统提示词；--human 仅输出摘要。\n'
       'sjxufe ai edit PROFILE_ID --stdin [--force]\n'
       'sjxufe ai delete-preview PROFILE_ID [--cached]\n'
       'sjxufe ai delete PROFILE_ID --force\n'
@@ -88,6 +90,7 @@ class AiCommand extends CliCommand {
     if (ctx.options.flags.keys.any((key) =>
         !allowedFlags.contains(key) &&
         !(key == 'stdin' && (inputAction || probeAction)) &&
+        !(key == 'show-sensitive' && action == 'profile' && ctx.options.boolOf(key)) &&
         !(key == 'force' && forceAction) &&
         !(key == 'guest' && historyAction && ctx.options.boolOf('guest')) &&
         !(const {'continue', 'live', 'live-tools', 'live-reasoning', 'with-fallback-context'}.contains(key) && action == 'chat' &&
@@ -96,6 +99,8 @@ class AiCommand extends CliCommand {
     }
 
     final valid = switch (action) {
+      'profile' => rest.length == 2 && rest[1].trim().isNotEmpty &&
+          ctx.options.boolOf('show-sensitive'),
       'use' || 'edit' || 'delete' || 'delete-preview' =>
           rest.length == 2 && rest[1].trim().isNotEmpty,
       'models' || 'test' => rest.length == 1 ||
@@ -128,6 +133,7 @@ class AiCommand extends CliCommand {
     if (action == 'clear-history-preview') return _previewClearHistory(ctx);
     if (action == 'clear-history') return _clearHistory(ctx);
     if (action == 'presets') return _presets();
+    if (action == 'profile') return _readProfile(ctx, rest[1]);
     if (action == 'starters') {
       return CliCommandResult(
         const {'questions': kAiStarterQuestions},
@@ -649,6 +655,49 @@ class AiCommand extends CliCommand {
       meta: const {'source': 'ai-network'},
       human: human.toString(),
     );
+  }
+
+  Future<CliCommandResult> _readProfile(CliRunContext ctx, String id) async {
+    final settings = await ctx.kernel.aiSettings();
+    final profile = settings.profiles.where((profile) => profile.id == id).firstOrNull;
+    if (profile == null) {
+      throw CliException(CliErrorCode.unavailable, '没有这个 AI 配置档。');
+    }
+
+    final key = profile.apiKey.trim();
+    String? redactKey(String value) =>
+        key.isNotEmpty && value.contains(key) ? null : value;
+
+    final data = _profileJson(profile, settings);
+    data.updateAll((_, value) => value is String ? redactKey(value) : value);
+    final endpoint = _disclosedEndpoint(profile.baseUrl, key);
+    data['endpoint'] = endpoint;
+    data['extraSystemPrompt'] = redactKey(profile.extraSystemPrompt);
+    return CliCommandResult(
+      data,
+      meta: const {'source': 'local-settings'},
+      human: redactKey('AI 配置档：${profile.name}') ??
+          '已读取 AI 配置档。',
+    );
+  }
+
+  String? _disclosedEndpoint(String baseUrl, String key) {
+    final uri = Uri.tryParse(baseUrl.trim());
+    if (uri == null || uri.host.isEmpty ||
+        (uri.scheme != 'http' && uri.scheme != 'https')) {
+      return null;
+    }
+    final endpoint = '${uri.origin}${uri.path}';
+    if (key.isEmpty) return endpoint;
+    // Inspect the decoded path too so percent encoding cannot hide the key.
+    try {
+      if (endpoint.contains(key) || Uri.decodeComponent(endpoint).contains(key)) {
+        return null;
+      }
+    } on FormatException {
+      return null;
+    }
+    return endpoint;
   }
 
   Map<String, Object?> _profileJson(AiConfig profile, AiSettings settings) {
