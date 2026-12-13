@@ -49,6 +49,7 @@ class AiCommand extends CliCommand {
       '  --live 将临时正文片段写为 stderr JSON 行；最终结果仍走 stdout。\n'
       '  --live-tools 同时输出已开放工具的开始、结束与成功状态，不输出工具参数或结果。\n'
       '  最终 JSON 的 toolTraces 包含本轮已开放工具的名称、动作说明和成败。\n'
+      '  请求失败或 Ctrl+C 停止时，JSON 的 error.details.toolTraces（若有）以相同格式列出已完成的工具调用。\n'
       '  --live-reasoning 仅在 stderr 输出供应商返回的临时推理片段，默认关闭；不保存。\n'
       '  生成中按 Ctrl+C 停止；退出码 130，不写入未完成的续聊。\n'
       '  --stdin 从管道或重定向读取一行 UTF-8 JSON，敏感字段不回显。\n'
@@ -590,8 +591,13 @@ class AiCommand extends CliCommand {
     });
     ctx.ensureActive();
 
+    final traceDetails = toolTraces.isEmpty ? null : {'toolTraces': toolTraces};
     if (outcome.cancelled || cancellation.isCancelled) {
-      throw CliException(CliErrorCode.cancelled, '已停止生成；本轮未写入本机对话记录。');
+      throw CliException(
+        CliErrorCode.cancelled,
+        '已停止生成；本轮未写入本机对话记录。',
+        details: traceDetails,
+      );
     }
     if (outcome.error != null) {
       ctx.log('AI 请求失败；端点与认证错误细节已隐藏。');
@@ -599,6 +605,7 @@ class AiCommand extends CliCommand {
         CliErrorCode.network,
         'AI 请求失败；为保护本地配置，CLI 未回显端点或认证错误细节。',
         hint: '检查 GUI「设置 → AI 助手」中的端点和 API Key；需要排查时可用 --verbose 查看本机诊断。',
+        details: traceDetails,
       );
     }
     final newMessages = messages.skip(initialLength);
@@ -616,7 +623,11 @@ class AiCommand extends CliCommand {
             ? '工具调用轮次已达上限；已查到的内容如下：\n${toolResults.join('\n\n')}'
             : '');
     if (text.isEmpty) {
-      throw CliException(CliErrorCode.network, 'AI 请求未返回文本结果。');
+      throw CliException(
+        CliErrorCode.network,
+        'AI 请求未返回文本结果。',
+        details: traceDetails,
+      );
     }
     var historySaved = false;
     if (historyAccount != null && assistant != null && !outcome.toolRoundLimitReached) {

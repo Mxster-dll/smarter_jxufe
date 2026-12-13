@@ -2318,6 +2318,87 @@ void main() {
     },
   );
 
+  for (final cancelled in [false, true]) {
+    final terminalCode = cancelled ? 'cancelled' : 'network_failed';
+    test('ai chat returns completed tool traces on $terminalCode', () async {
+      final kernel = await opener()();
+      const config = AiConfig(
+        id: 'terminal-trace-profile', name: '合成配置', presetId: 'custom',
+        baseUrl: 'https://models.example.invalid/v1', model: 'test-model',
+        apiKey: 'synthetic-trace-key', stream: true, includeSnapshot: false,
+      );
+      await (await kernel.box(aiSettingsBoxName)).put(aiSettingsStorageKey,
+        jsonEncode(AiSettings(profiles: const [config], activeId: config.id).toJson()));
+      await saveAiChat('', [AiChatMessage(
+        id: 'existing-reply', role: AiRole.assistant, content: '已有回复',
+        createdAt: DateTime.utc(2026, 11, 4),
+      )]);
+
+      Uint8List frame(Map<String, Object?> payload) =>
+          Uint8List.fromList(utf8.encode('data: ${jsonEncode(payload)}\n\n'));
+      const preview = '未完成的正文';
+      final partial = frame({'choices': [{'delta': {'content': preview}}]});
+      final pending = StreamController<Uint8List>.broadcast();
+      pending.onListen = () => pending.add(partial);
+      final interrupts = StreamController<void>.broadcast();
+      addTearDown(() async {
+        await pending.close();
+        await interrupts.close();
+      });
+
+      var requests = 0;
+      final adapter = _AiStreamTestAdapter(() {
+        if (++requests == 1) {
+          return Stream.value(frame({
+            'choices': [{
+              'delta': {'tool_calls': [{
+                'index': 0, 'id': 'synthetic-trace-call', 'type': 'function',
+                'function': {'name': 'search_rules', 'arguments': '{"query":"合成检索词"}'},
+              }]},
+              'finish_reason': 'tool_calls',
+            }],
+          }));
+        }
+        if (cancelled) return pending.stream;
+        return Stream.fromIterable([
+          partial,
+          frame({'error': {'message': 'synthetic upstream failure'}}),
+        ]);
+      });
+
+      final result = await run(
+        ['ai', 'chat', '--guest', '--continue', if (cancelled) '--live', '合成提问'],
+        kernelOpener: ({String? dataDir, String? account}) async {
+          final opened = await opener()(dataDir: dataDir, account: account);
+          opened.aiDio.httpClientAdapter = adapter;
+          return opened;
+        },
+        watchInterrupt: () => interrupts.stream,
+        onDiagnostic: (line) {
+          if (cancelled && line.toString().contains(preview)) interrupts.add(null);
+        },
+      ).timeout(const Duration(seconds: 5));
+
+      expect(result.code, cancelled ? 130 : 4, reason: result.out + result.err);
+      expect(requests, 2, reason: result.out + result.err);
+      final envelope = jsonDecode(result.out);
+      expect(envelope['ok'], isFalse);
+      expect(envelope['error']['code'], terminalCode);
+      expect(envelope['error']['details'], {
+        'toolTraces': [{'tool': 'search_rules', 'label': '检索规章制度', 'ok': true}],
+      });
+      for (final privateText in [preview, 'synthetic-trace-call', '合成检索词',
+        'synthetic upstream failure']) {
+        expect(result.out, isNot(contains(privateText)));
+      }
+      expect(result.err, isNot(contains('ai.tool.')));
+
+      final history = await run(['ai', 'history', '--guest', '--cached']);
+      final messages = jsonDecode(history.out)['data']['messages'] as List;
+      expect(messages.map((message) => message['content']), ['已有回复']);
+    });
+  }
+
   test('interrupting ai chat cancels an idle stream without saving history', () async {
     const account = '2202500001';
     await seedAccount(cardNumber: account);

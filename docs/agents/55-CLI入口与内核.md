@@ -427,7 +427,7 @@ AI 配置档的 `--stdin` 只接受管道或重定向的一行 UTF-8 JSON；不�
   用 `tice estimate list --cached` 离线查看估分，`put` 可用原始成绩或单项分数换算并保存，
   `remove` 删除一个项目、`remove-year` 删除整学年估分。评分表与原文不需要登录或联网。
 
-`ai chat --live` 已发送正文片段时，取消、请求失败或达到工具轮次上限会用 `ai.reset` 清空仍显示的预览。收到终态错误后应丢弃临时正文，超时也按这个规则处理。
+`ai chat --live` 已发送正文片段时，取消、请求失败或达到工具轮次上限会用 `ai.reset` 清空仍显示的预览。收到终态错误后应丢弃临时正文，超时也按这个规则处理。取消或模型请求失败前已经结束的工具调用可从 `error.details.toolTraces` 读取，每条包含 `tool`、`label` 和 `ok`，无需开启 `--live-tools`。
 
 学习通课程概览返回 `workScanStatus`、`workEmptyMessage`、`noticeSummary` 与 `noticeEmptyMessage`，可区分已确认空列表和取数失败。学习记录的 `hasData` 与 `emptyMessage` 区分已读取的统计卡与解析空态，卡片内的零值原样保留。作业题页的 `questionStatus` 取 `blocked`、`no_parseable_questions` 或 `available`，暂存与提交资格仍以 `submission` 为准。
 
