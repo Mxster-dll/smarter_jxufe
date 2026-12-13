@@ -93,6 +93,19 @@ class LibrarySyncCommand extends CliCommand {
         'lastUploadResult': status.lastUploadResult,
       };
       const comparisonLabel = LibspSyncStatusView.localChangesLabel;
+      final canToggle = state.enabled || accountView.allowsActions;
+      final actionCommands = {
+        if (canToggle)
+          'toggleAutomaticSync': state.enabled
+              ? 'sjxufe library-sync disable'
+              : 'sjxufe library-sync enable --cached',
+        if (accountView.allowsActions) ...{
+          'cloudStatus': 'sjxufe library-sync status',
+          'upload': 'sjxufe library-sync upload',
+          'restore': 'sjxufe library-sync restore',
+          'clear': 'sjxufe library-sync clear --cached',
+        },
+      };
       return CliCommandResult({
         ...localStatus,
         'comparisonAccountScope': account.isEmpty
@@ -100,11 +113,12 @@ class LibrarySyncCommand extends CliCommand {
             : (matchesCurrent ? 'current_account' : 'selected_account'),
         'localChangesSinceVerifiedUpload': changes.name,
         'guiActions': {
-          'toggleAutomaticSync': accountView.allowsActions,
+          'toggleAutomaticSync': canToggle,
           'upload': accountView.allowsActions,
           'restore': accountView.allowsActions,
           'clear': accountView.allowsActions,
         },
+        'actionCommands': actionCommands,
         'display': display(view),
         'guiCurrentAccount': {
           'hasAccount': accountView.allowsActions,
@@ -124,6 +138,14 @@ class LibrarySyncCommand extends CliCommand {
           '命令指定账号 · $comparisonLabel：${view.localChangesSinceVerifiedUpload}',
         ],
         if (receipt != null) '${LibspSyncStatusView.lastUploadResultLabel}：$receipt',
+        if (canToggle)
+          '${state.enabled ? '关闭自动同步' : '查看开启说明'}：${actionCommands['toggleAutomaticSync']}',
+        if (accountView.allowsActions) ...[
+          '查询云端快照：${actionCommands['cloudStatus']}',
+          '立即同步预览：${actionCommands['upload']}',
+          '从云端恢复预览：${actionCommands['restore']}',
+          '查看清除说明：${actionCommands['clear']}',
+        ],
       ].join('\n'));
     }
     if (action == 'enable' || action == 'disable') return _setEnabled(ctx, action);
@@ -143,6 +165,9 @@ class LibrarySyncCommand extends CliCommand {
         action == 'status' || (action == 'restore' && !restoring)
             ? kLibspRestorePreviewFailed
             : '图书馆云同步操作失败，请查询状态后再试。',
+        hint: action == 'status' || (action == 'restore' && !restoring)
+            ? '查看本机概况：sjxufe library-sync local-status --cached'
+            : null,
       );
     }
   }

@@ -262,6 +262,7 @@ class AccountsCommand extends CliCommand {
                 .map(
                   (a) =>
                       '${a.cardNumber}${a.cardNumber == current?.cardNumber ? '（当前）' : ''}'
+                      '${a.cardNumber != current?.cardNumber ? '（登录后切换）' : ''}'
                       '${a.displayName.isEmpty ? '' : ' ${a.displayName}'}',
                 )
                 .join('\n'),

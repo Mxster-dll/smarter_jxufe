@@ -522,7 +522,7 @@ class ElectricityCommand extends CliCommand {
     )));
     try {
       return accepted(await _querySelectedRoom(ctx, account: account, roomId: roomId,
-          readRecordsOnBalanceFailure: true));
+            readRecordsOnBalanceFailure: true, recordsRetryFromRecharge: true));
     } catch (_) {
       ctx.log('校方已确认受理，但未能完成充值后的房间查询。');
       return accepted((
@@ -828,17 +828,21 @@ class ElectricityCommand extends CliCommand {
     if (!withReading) return result();
     if (!bind) {
       return result(await _querySelectedRoom(
-        ctx, account: account, roomId: room.roomId, offerLocalRecordsRetry: true,
+        ctx, account: account, roomId: room.roomId, recordsRetryFromRecharge: false,
       ));
     }
     ctx.endRemoteWrite(timeoutResult: result(timedOut));
-    return result(await _readAfterBinding(ctx, account: account, directoryRoomId: room.roomId));
+    return result(await _readAfterBinding(
+      ctx, account: account, directoryRoomId: room.roomId,
+      hasRememberedRoom: useRemembered || remembered,
+    ));
   }
 
   Future<({Map<String, Object?> data, String human})> _readAfterBinding(
     CliRunContext ctx, {
     required String account,
     required int directoryRoomId,
+    required bool hasRememberedRoom,
   }) async {
     try {
       final target = await _readRechargeLookup(() async {
@@ -850,7 +854,11 @@ class ElectricityCommand extends CliCommand {
         ctx.ensureActive();
         return ctx.kernel.electricityReadbackRoom(directoryRoomId, recharge: recharge);
       });
-      final reading = await _querySelectedRoom(ctx, account: account, roomId: target.roomId);
+      final reading = await _querySelectedRoom(
+        ctx, account: account, roomId: target.roomId,
+        recordsRetryFromRecharge: target.rechargeRoom != null
+            ? true : hasRememberedRoom && target.roomId == directoryRoomId ? false : null,
+      );
       return (data: {
         'roomId': target.roomId,
         'roomSource': target.rechargeRoom == null ? 'directory' : 'recharge',
@@ -873,15 +881,33 @@ class ElectricityCommand extends CliCommand {
     required String account,
     required int roomId,
     bool readRecordsOnBalanceFailure = false,
-    bool offerLocalRecordsRetry = false,
+    bool? recordsRetryFromRecharge,
   }) async {
+    Future<({Map<String, Object?> data, String human})> readRecords() async {
+      ctx.ensureActive();
+      final history = await _recentChargingRecords(ctx, account: account, roomId: roomId);
+      if (recordsRetryFromRecharge == null ||
+          history.data['recordsStatus'] != 'error') {
+        return history;
+      }
+      final argv = [
+        'electricity', 'records',
+        if (recordsRetryFromRecharge) '--recharge-room',
+        '--expect-room', roomId.toString(),
+      ];
+      const label = '重试';
+      return (data: {
+        ...history.data,
+        'recordsRetry': {'label': label, 'argv': argv, 'sameAccountRequired': true},
+      }, human: '${history.human}\n$label（沿用同一账号）：sjxufe ${argv.join(' ')}');
+    }
+
     Future<({Map<String, Object?> data, String human})> failed(String status, String message) async {
       if (!readRecordsOnBalanceFailure) {
         return (data: {'status': status, 'balance': null, 'recordsStatus': 'not_requested'},
           human: status == 'binding_required' ? '$message，未查询充值记录。' : message);
       }
-      ctx.ensureActive();
-      final history = await _recentChargingRecords(ctx, account: account, roomId: roomId);
+      final history = await readRecords();
       return (data: {'status': status, 'balance': null, ...history.data},
         human: '$message\n${history.human}');
     }
@@ -900,24 +926,12 @@ class ElectricityCommand extends CliCommand {
     } on FormatException {
       return failed('network_failed', '无法解析电量查询结果。');
     }
-    ctx.ensureActive();
-    final history = await _recentChargingRecords(ctx, account: account, roomId: roomId);
-    final retryArgs = offerLocalRecordsRetry && history.data['recordsStatus'] == 'error'
-        ? ['electricity', 'records', '--expect-room', roomId.toString()]
-        : null;
-    final recordsText = retryArgs == null
-        ? history.human
-        : '${history.human}\n重试（沿用同一账号）：sjxufe ${retryArgs.join(' ')}';
+    final history = await readRecords();
     return (
       data: {
         'status': 'ok', 'balance': _balanceData(balance), ...history.data,
-        if (retryArgs != null) 'recordsRetry': {
-          'label': '重试',
-          'argv': retryArgs,
-          'sameAccountRequired': true,
-        },
       },
-      human: '${balance.balance} ${balance.unit}\n$recordsText',
+      human: '${balance.balance} ${balance.unit}\n${history.human}',
     );
   }
 

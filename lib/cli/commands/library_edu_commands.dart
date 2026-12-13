@@ -128,6 +128,16 @@ class LibraryEduCommand extends CliCommand {
         return CliCommandResult(
           _chapter(chapter, index, visited, home.chapterIds, answerMode),
           meta: const {'source': 'network', 'view': 'chapter'},
+          human: [
+            '${chapter.displayTitle(index)} · ${chapter.statusLabel}',
+            if (TsgxsChapterEntryPoints(chapter, answerMode).showClues)
+              for (final (nodeIndex, node) in chapter.nodes.indexed) ...[
+                '${node.name ?? '线索 ${nodeIndex + 1}'} · '
+                '${visited.contains(node.id) ? '本机已学习' : '本机无学习记录'}',
+                if (_clueOpenArgv(node) case final argv?)
+                  '  打开线索：sjxufe ${argv.join(' ')}（同一账号，需显式加 --force）',
+              ],
+          ].join('\n'),
         );
       case 'ranking':
         final TsgxsRanking ranking;
@@ -513,18 +523,27 @@ class LibraryEduCommand extends CliCommand {
         'canOpenExamIfNotPassed': entries.canOpenExam(passed: false),
       },
       'visitedNodeCount': chapter.nodes.where((node) => visited.contains(node.id)).length,
-      'nodes': [for (final node in chapter.nodes) _node(node, visited)],
+      'nodes': [
+        for (final node in chapter.nodes) _node(node, visited, showClues: entries.showClues),
+      ],
     };
   }
 
-  Map<String, Object?> _node(TsgxsNode node, Set<String> visited) {
+  List<String>? _clueOpenArgv(TsgxsNode node) =>
+      isGuid(node.id) ? ['library-edu', 'content', node.id] : null;
+
+  Map<String, Object?> _node(TsgxsNode node, Set<String> visited, {required bool showClues}) {
     final image = node.imageUri;
+    final openArgv = showClues ? _clueOpenArgv(node) : null;
     return {
       'id': node.id,
       'name': node.name,
       'imageUrl': image?.path,
       'imageSource': image?.toString(),
       'visitedLocally': visited.contains(node.id),
+      'openArgv': openArgv,
+      'openRequiresForce': openArgv != null,
+      'openRequiresSameAccount': openArgv != null,
     };
   }
 

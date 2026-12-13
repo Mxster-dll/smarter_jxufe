@@ -7129,6 +7129,45 @@ void main() {
       }
     });
 
+    test('retries failed records without repeating an accepted payment', () async {
+      for (final failBalance in [false, true]) {
+        final adapter = _ElectricityTestAdapter()
+          ..failBalanceConnection = failBalance
+          ..chargingRecordsResponse = (200, {'code': 0, 'message': '记录暂不可用'})
+          ..rechargePaymentResponse = () => (200, {
+            'code': 0, 'success': true, 'result': {'remark': 'SYNTHETIC_RECEIPT'},
+          });
+        final open = electricityOpener(adapter);
+        final result = await run([...args, '--force', '--with-room-reading'], kernelOpener: open);
+        expect(result.code, 0, reason: result.out);
+        final data = jsonDecode(result.out)['data'];
+        expect(data['paymentStatus'], 'accepted');
+        expect(data['query']['recordsStatus'], 'error');
+        final retry = List<String>.from(data['query']['recordsRetry']['argv']);
+        expect(retry, ['electricity', 'records', '--recharge-room', '--expect-room', '987']);
+        expect(data['query']['recordsRetry']['sameAccountRequired'], isTrue);
+
+        adapter.requests.clear();
+        adapter.chargingRecordsResponse = (200, {'code': 1, 'result': {'allCount': 0, 'data': []}});
+        final recovered = await run(retry, kernelOpener: open);
+        expect(recovered.code, 0, reason: recovered.out);
+        expect(adapter.requests.map((request) => request.uri.pathSegments.last), [
+          'checkAppAuth', 'account', 'findUserBindedRoom', 'findRoomChargesRecord',
+        ]);
+
+        adapter.requests.clear();
+        adapter.rechargeRoomResponse = (200, {
+          'success': true, 'result': {'id': 986, 'longName': '示例新房间', 'min_money': 15},
+        });
+        final changed = await run(retry, kernelOpener: open);
+        expect(changed.code, 6, reason: changed.out);
+        expect(jsonDecode(changed.out)['error']['details']['reason'], 'room_changed');
+        expect(adapter.requests.map((request) => request.uri.pathSegments.last), [
+          'checkAppAuth', 'account', 'findUserBindedRoom',
+        ]);
+      }
+    });
+
     test('keeps the confirmed receipt if only the room reading times out', () async {
       final entered = Completer<void>();
       final release = Completer<void>();
@@ -7389,6 +7428,35 @@ void main() {
         expect(adapter.requests[adapter.requests.length - 2].uri.queryParameters['roomId'], '$expectedRoom');
         expect(Map.fromEntries((adapter.requests.last.data as FormData).fields)['roomId'], '$expectedRoom');
         expect(await AppKernel.instance.cachedElectricityBalance('2202500001', expectedRoom), isNull);
+      }
+    });
+
+    test('offers a read-only records retry for the confirmed binding target', () async {
+      await seedAccount();
+      for (final hasRecharge in [false, true]) {
+        if (hasRecharge) await writePlatformGuid(await openPlatformGuidBox(), 'synthetic-guid');
+        final adapter = _ElectricityTestAdapter()
+          ..chargingRecordsResponse = (200, {'code': 0, 'message': '记录暂不可用'})
+          ..bindResponse = () => (200, {'code': 1});
+        final open = electricityOpener(adapter);
+        final result = await run(args, kernelOpener: open);
+        expect(result.code, 0, reason: result.out);
+        final data = jsonDecode(result.out)['data'];
+        expect(data['remoteBindingChanged'], isTrue);
+        expect(data['query']['recordsStatus'], 'error');
+        final retry = List<String>.from(data['query']['recordsRetry']['argv']);
+        expect(retry, [
+          'electricity', 'records', if (hasRecharge) '--recharge-room',
+          '--expect-room', hasRecharge ? '987' : '4',
+        ]);
+        adapter.requests.clear();
+        adapter.chargingRecordsResponse = (200, {'code': 1, 'result': {'allCount': 0, 'data': []}});
+        final recovered = await run(retry, kernelOpener: open);
+        expect(recovered.code, 0, reason: recovered.out);
+        expect(adapter.requests.map((request) => request.uri.pathSegments.last), [
+          if (hasRecharge) ...['checkAppAuth', 'account', 'findUserBindedRoom'],
+          'findRoomChargesRecord',
+        ]);
       }
     });
 
@@ -24072,6 +24140,9 @@ void main() {
     expect(data['visitedNodeCount'], 1);
     expect(data['nodes'], hasLength(4));
     expect(data['nodes'][0]['id'], node);
+    expect(data['nodes'][0]['openArgv'], ['library-edu', 'content', node]);
+    expect(data['nodes'][0]['openRequiresForce'], isTrue);
+    expect(data['nodes'][0]['openRequiresSameAccount'], isTrue);
     expect(data['nodes'][0]['visitedLocally'], isTrue);
     expect(data['nodes'][1]['visitedLocally'], isFalse);
     expect(adapter.requests, 2);
@@ -24097,8 +24168,22 @@ void main() {
       'showPassChapter': true,
       'canOpenExamIfNotPassed': true,
     });
-    expect(incomplete['nodes'], data['nodes']);
+    for (final (index, hidden) in (incomplete['nodes'] as List).indexed) {
+      expect(hidden, {
+        ...data['nodes'][index] as Map,
+        'openArgv': null,
+        'openRequiresForce': false,
+        'openRequiresSameAccount': false,
+      });
+    }
     expect(adapter.requests, 6);
+    final human = await chapterMap([chapter, '--human']);
+    expect(human.code, 0);
+    expect(human.out, isNot(contains('sjxufe library-edu content')));
+    await (await AppKernel.instance.box('tsgxsPrefs')).put('answerMode', 'normal');
+    final visibleHuman = await chapterMap([chapter, '--human']);
+    expect(visibleHuman.code, 0);
+    expect(visibleHuman.out, contains('sjxufe library-edu content $node（同一账号，需显式加 --force）'));
     expect((await AppKernel.instance.tsgxsVisitedStore(account: account)).load(), {node});
   });
 
