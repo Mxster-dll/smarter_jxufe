@@ -94,6 +94,7 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
     '离线共用 GUI 的竞赛奖励报告、日期范围、材料自动带入与金额计算；ranges 无需账号即可列出同源日期预设和区间；可搜索目录并预填、登记前测算、增删改手填记录、忽略或恢复材料及维护经验系数；规则原文可按文档 ID 读取',
   ),
   _home('jh-read', '蛟湖阅读', 'partial', ['jh-read', 'read-credit', 'library-edu', 'cxstar'],
+    'jh-read --human 单独显示本人加分记录或空态；行结构损坏时不把残缺结果当成无记录。'
     'jh-read screen 一次读取同源四部分进度、学分说明和学工平台加分记录，区分分区成功、空记录和失败；SSP 缺少考核表或表体时算读取失败。离线或未登录仍可读学分说明。本人记录复用 GUI 的名称及未录入标签。'
     '章节列表和详情返回与 GUI 共用的状态标签、上一章 ID 和当前答题模式下的章节入口状态，不探测考试；'
     'library-edu screen 分区读取首页学分卡、成绩和章节地图，并返回与 GUI 共用的批量入口可见/可用状态；学分进度只依据只读证据，不打开考试；'

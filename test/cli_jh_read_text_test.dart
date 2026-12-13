@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smarter_jxufe/cli/cli_app.dart';
 import 'package:smarter_jxufe/cli/commands/ssp_commands.dart';
@@ -8,20 +10,77 @@ import 'package:smarter_jxufe/features/read_credit/domain/read_credit_progress.d
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 void main() {
-  Future<({int code, String text})> run(
+  Future<({int code, String text, String error})> run(
     _ReadingKernel kernel,
-    List<String> flags,
-  ) async {
+    List<String> flags, {
+    bool screen = true,
+    bool json = false,
+  }) async {
     final output = StringBuffer();
+    final errors = StringBuffer();
     final code = await runCli(
-      ['jh-read', 'screen', '--human', ...flags],
+      ['jh-read', if (screen) 'screen', json ? '--json' : '--human', ...flags],
       out: output,
-      err: StringBuffer(),
+      err: errors,
       commands: [JhReadCommand()],
       openKernel: ({dataDir, account}) async => kernel,
     );
-    return (code: code, text: output.toString());
+    return (code: code, text: output.toString(), error: errors.toString());
   }
+
+  test('standalone records render once with identity hidden by default', () async {
+    final kernel = _ReadingKernel(records: [_record]);
+    final result = await run(kernel, [], screen: false);
+
+    expect(JhReadCommand().usage.split('\n').first, contains('--human'));
+    expect(result.code, 0);
+    expect(result.text, '蛟湖阅读 · 1 学分\n入馆学习：未录入；借阅合格：是\n学工平台已生成该记录详单\n');
+    expect(kernel.reads, 1);
+  });
+
+  test('standalone identity needs both flags before reading records', () async {
+    final kernel = _ReadingKernel(records: [_record]);
+    for (final flag in ['--show-sensitive', '--force']) {
+      final rejected = await run(kernel, [flag], screen: false);
+      expect(rejected.code, 2);
+      expect(rejected.text, isEmpty);
+    }
+    expect(kernel.reads, 0);
+
+    final confirmed = await run(kernel, ['--show-sensitive', '--force'], screen: false);
+    expect(confirmed.code, 0);
+    expect(confirmed.text, contains('学号：${_record.studentId}\n姓名：${_record.name}'));
+    expect(confirmed.text, contains('学院：${_record.college}\n班级：${_record.className}'));
+    expect(confirmed.text, isNot(contains(_record.detailId)));
+    expect(kernel.reads, 1);
+  });
+
+  test('standalone empty records share the GUI message and keep JSON intact', () async {
+    final kernel = _ReadingKernel();
+    final result = await run(kernel, [], screen: false);
+    const empty = jhReadRecordsEmptyState;
+    expect(result.code, 0);
+    expect(result.text, '${empty.title}\n${empty.message}\n');
+    expect(kernel.reads, 1);
+
+    final json = await run(kernel, [], screen: false, json: true);
+    expect(json.code, 0);
+    final envelope = jsonDecode(json.text) as Map;
+    expect(envelope['data'], {'records': []});
+    expect(envelope['meta'], containsPair('source', 'network'));
+    expect(kernel.reads, 2);
+  });
+
+  test('standalone SSP error stays on stderr without exposing server details', () async {
+    final kernel = _ReadingKernel(sspFails: true);
+    final result = await run(kernel, [], screen: false);
+    expect(result.code, 4);
+    expect(result.text, isEmpty);
+    expect(result.error, contains('network_failed'));
+    expect(result.error, contains('综合管理平台未能返回可用数据。'));
+    expect(result.error, isNot(contains('synthetic-private-server-error')));
+    expect(kernel.reads, 1);
+  });
 
   test('offline overview keeps readable rules and explains missing live data', () async {
     final kernel = _ReadingKernel();

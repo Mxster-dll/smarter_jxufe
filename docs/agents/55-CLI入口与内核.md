@@ -41,6 +41,8 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 
 `settings alerts-status --cached` 需要本机已保存的账号。`test/cli_homework_prefs_process_test.dart` 用独立进程验证：可写空目录返回 `not_logged_in`；切换预警开关后，同一账号仍可读到此前的检查结果，另一账号不会继承这份历史。预警偏好由本机共用，状态查询不改写桌面账本。此测试不检查系统通知投递。
 
+`jh-read` 与 `jh-read screen` 共用 GUI 的学工平台记录解析。有效空表、独立的 11 列「暂无数据／暂无记录」占位或按学号过滤后无本人记录才显示空态。列数异常、学号空白、嵌套表格或占位与记录混杂时，整份列表读取失败，不返回部分行。独立命令返回 `network_failed`（退出码 4）；整页只将 `ssp` 标记为 `error`，保留可用进度和学分说明。这些分支使用合成响应验证。
+
 两个浏览器命令的 JSON 目录与单命令帮助均提供 `actionPolicy`，列出须显式指定
 `--allow-actions` 才能调用的 `gatedOperations`，以及这些操作可能改变平台数据的说明。
 文字帮助也会提示这个前置条件。帮助与能力查询无需登录或启动浏览器。
@@ -148,7 +150,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 | `recommendation record` / `competition-award record`：`add --values FILE`、`edit ID --values FILE`、`remove ID` | 离线维护与 GUI 共用的手填记录；写入不接受 `--cached` / `--no-refresh` | 否 | 需本地保存账号 |
 | `<competition-award\|recommendation> material <exclude\|restore> MATERIAL_ID [--account ID]` | 忽略或恢复该页从材料库自动带入的记录，不修改原材料 | 否 | 需本地保存账号；写入不接受 `--cached` |
 | `competition-award coefficient set NAME FACTOR [--account ID]` / `competition-award coefficient remove NAME [--account ID]` | 设置或移除赛事经验系数 | 否 | 需本地保存账号；写入不接受 `--cached` |
-| `jh-read [--account ID] [--show-sensitive]` | 本人 SSP 蛟湖阅读考核记录，按完整学号匹配；姓名、学号、学院及班级仅显式请求时输出 | 是 | 是 |
+| `jh-read [--account ID] [--show-sensitive --force] [--human]` | 单独读取本人学工平台加分记录，按完整学号过滤同名结果。JSON 保留原字段及 GUI 共用的 `bonusLabel`、`entryLearningLabel`、`borrowQualifiedLabel`；`--human` 区分「未录入」与「否」，无本人记录时显示 GUI 的空态说明。姓名、学号、学院和班级须双重确认；已生成详单时返回 `hasDetail: true`，不返回详单 ID | 是 | 是 |
 | `read-credit [score|progress] [--account ID]` | 阅读学分平台总览、GUI 同源四部分实际进度；进度由 AppKernel 共用聚合。进度总卡的 `creditDescription`、`progressNote`、`cultureNote` 与 GUI 同源，`jh-read screen` 复用同一投影；人读输出不为文化活动判定四部分完成状态，平台认定完成但无计数时仍显示「平台 已完成」 | 是 | 需本地保存账号 |
 | `read-credit detail KIND [--account ID] [--show-sensitive]` | 四类实时明细；行数据不含身份列，仅显式请求时单独返回 GUI 同源的页首身份卡 | 是 | 需本地保存账号 |
 | `read-credit rules [--cached]` | GUI 同源的四部分学分说明、认定和更新提示 | 否 | 否 |

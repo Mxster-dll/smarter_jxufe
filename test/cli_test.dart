@@ -20430,7 +20430,8 @@ void main() {
       final result = await query(['jh-read', 'screen']);
       expect(result.code, 0, reason: result.out);
       expect(result.out, isNot(contains('<REDACTED>')));
-      expect(result.out, isNot(contains('synthetic-private-server-error')));
+      expect(result.out, isNot(contains('synthetic-private-')));
+      expect(result.err, isNot(contains('synthetic-private-')));
       final data = jsonDecode(result.out)['data'] as Map<String, dynamic>;
       expect(data['rules']['status'], 'ok');
       return data;
@@ -20478,19 +20479,57 @@ void main() {
     expect(ssp.requests, 2);
 
     progressAvailable = true;
-    for (final invalidBody in [
-      '<html><body>synthetic-private-server-error</body></html>',
-      '<table id="listTable"><thead><tr><th>学号</th></tr></thead></table>',
-    ]) {
-      sspBodyOverride = invalidBody;
+    String table(String rows) => '<table id="listTable"><tbody>$rows</tbody></table>';
+    String placeholder(String text) => '<tr><td colspan="11">$text</td></tr>';
+    String recordRow(String studentId, {bool short = false}) =>
+        '<tr><td></td><td>1</td><td>$studentId</td><td>同学甲</td>'
+        '<td>synthetic-private-college</td><td>班级甲</td>'
+        '<td>蛟湖阅读学分</td><td>是</td><td>是</td><td>1</td>'
+        '${short ? '' : '<td>查看</td>'}</tr>';
+
+    for (final rows in ['', placeholder('暂无记录'), placeholder('暂无数据')]) {
+      sspBodyOverride = table(rows);
+      final empty = await screen();
+      expect(empty['progress']['status'], 'ok');
+      expect(empty['ssp'], progressFailed['ssp']);
+      final records = await query(['jh-read']);
+      expect(records.code, 0, reason: records.out);
+      expect(jsonDecode(records.out)['data']['records'], isEmpty);
+    }
+
+    final validRow = recordRow(account);
+    final shortRow = recordRow(account, short: true);
+    sspBodyOverride = table(validRow);
+    final valid = await screen();
+    expect(valid['ssp']['status'], 'ok');
+    expect(valid['ssp']['data']['records'], hasLength(1));
+
+    final invalidBodies = {
+      'error page': '<html><body>synthetic-private-server-error</body></html>',
+      'missing tbody': '<table id="listTable"><thead><tr><th>学号</th></tr></thead></table>',
+      'short row': table(shortRow),
+      'blank student ID': table(recordRow('   ')),
+      'short row after record': table('$validRow$shortRow'),
+      'single error cell': table('<tr><td>synthetic-private-server-error</td></tr>'),
+      'error spanning all columns': table(placeholder('synthetic-private-server-error')),
+      'placeholder before record': table('${placeholder('暂无记录')}$validRow'),
+      'placeholder after record': table('$validRow${placeholder('暂无数据')}'),
+      'nested table': table('<tr><td><table><tbody>$validRow</tbody></table></td></tr>'),
+    };
+    for (final entry in invalidBodies.entries) {
+      sspBodyOverride = entry.value;
       final invalidSsp = await screen();
-      expect(invalidSsp['progress']['status'], 'ok');
-      expect(invalidSsp['ssp']['status'], 'error');
-      expect(invalidSsp['ssp']['error']['code'], 'network_failed');
+      expect(invalidSsp['progress']['status'], 'ok', reason: entry.key);
+      expect(invalidSsp['ssp']['status'], 'error', reason: entry.key);
+      expect(invalidSsp['ssp']['error']['code'], 'network_failed', reason: entry.key);
+      expect(invalidSsp['ssp'].containsKey('data'), isFalse, reason: entry.key);
       final invalidRecords = await query(['jh-read']);
-      expect(invalidRecords.code, 4, reason: invalidRecords.out);
-      expect(jsonDecode(invalidRecords.out)['error']['code'], 'network_failed');
-      expect(invalidRecords.out, isNot(contains('synthetic-private-server-error')));
+      expect(invalidRecords.code, 4, reason: entry.key);
+      final failure = jsonDecode(invalidRecords.out) as Map<String, dynamic>;
+      expect(failure['error']['code'], 'network_failed', reason: entry.key);
+      expect(failure.containsKey('data'), isFalse, reason: entry.key);
+      expect(invalidRecords.out, isNot(contains('synthetic-private-')), reason: entry.key);
+      expect(invalidRecords.err, isNot(contains('synthetic-private-')), reason: entry.key);
     }
     sspBodyOverride = null;
 

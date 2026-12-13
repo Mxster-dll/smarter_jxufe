@@ -44,19 +44,37 @@ class JhReadRemoteDataSource {
   }
 
   List<JhReadRecord> _parseHtml(String html) {
+    const invalidList = SspApiException('未能识别蛟湖阅读考核列表，请稍后重试。');
     final document = html_parser.parse(html);
-    final tbody = document.querySelector('table#listTable')?.querySelector('tbody');
-    if (tbody == null) {
-      throw const SspApiException('未能识别蛟湖阅读考核列表，请稍后重试。');
-    }
+    final tables = document.querySelectorAll('table#listTable');
+    if (tables.length != 1) throw invalidList;
+    final bodies = tables.single.children.where(
+      (child) => child.localName == 'tbody',
+    );
+    if (bodies.length != 1) throw invalidList;
+    final tbody = bodies.single;
+    if (tbody.querySelector('table') != null) throw invalidList;
 
-    final rows = tbody.querySelectorAll('tr');
+    final rows = tbody.children;
     final List<JhReadRecord> records = [];
 
     for (final row in rows) {
-      final cells = row.querySelectorAll('td');
-      // 需要 >= 11 列：checkbox + 10 个数据列
-      if (cells.length < 11) continue;
+      final cells = row.children;
+      if (row.localName != 'tr' || cells.any((cell) =>
+          cell.localName != 'td' || (cell.attributes['rowspan'] ?? '1') != '1')) {
+        throw invalidList;
+      }
+      if (rows.length == 1 && cells.length == 1 &&
+          cells.single.attributes['colspan'] == '11' &&
+          const {'暂无记录', '暂无数据'}.contains(cells.single.text.trim())) {
+        return records;
+      }
+      if (cells.length != 11 ||
+          cells.any((cell) => (cell.attributes['colspan'] ?? '1') != '1')) {
+        throw invalidList;
+      }
+      final studentId = cells[2].text.trim();
+      if (studentId.isEmpty) throw invalidList;
 
       try {
         // 详情 id：操作列 onclick="showDetail(<id>)"，与复选框 value 一致。
@@ -76,7 +94,7 @@ class JhReadRemoteDataSource {
         records.add(
           JhReadRecord(
             index: cells[1].text.trim(),
-            studentId: cells[2].text.trim(),
+            studentId: studentId,
             name: cells[3].text.trim(),
             college: cells[4].text.trim(),
             className: cells[5].text.trim(),
@@ -88,7 +106,7 @@ class JhReadRemoteDataSource {
           ),
         );
       } catch (_) {
-        // 跳过解析失败的行
+        throw invalidList;
       }
     }
 
