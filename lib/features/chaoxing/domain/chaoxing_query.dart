@@ -318,6 +318,25 @@ bool chaoxingMatchesQuery(String query, Iterable<String> values) {
   return terms.every(text.contains);
 }
 
+/// The live learning space and the saved list have different empty-state copy.
+({String summary, ({String reason, String text})? empty}) chaoxingCourseListDisplay({
+  required int matched,
+  required int total,
+  required bool unknownTerm,
+  required String query,
+  required bool live,
+}) {
+  final empty = switch (matched) {
+    > 0 => null,
+    _ when unknownTerm => (reason: 'unknown_term',
+      text: live ? '当前课程列表中没有该学期的课程' : '快照中没有该学期的课程'),
+    _ when query.trim().isNotEmpty =>
+      (reason: 'no_matches', text: '没有匹配的课程，试试其他关键词'),
+    _ => (reason: 'no_courses', text: '没有读到课程'),
+  };
+  return (summary: '显示 $matched / $total 门课程', empty: empty);
+}
+
 /// Courses visible in the GUI course list, filtered by exact term and shared search.
 /// Terms actually present in the list, newest first. No inferred terms.
 List<String> chaoxingCourseTerms(Iterable<ChaoxingCourse> courses) => {

@@ -1656,23 +1656,36 @@ class ChaoxingCommand extends CliCommand {
         subject: '课程列表',
       );
       final courses = chaoxingFilteredCourses(allCourses, term: term, query: query ?? '');
+      final terms = chaoxingCourseTerms(allCourses);
+      final result = chaoxingCourseListDisplay(
+        matched: courses.length, total: allCourses.length,
+        unknownTerm: term != null && !terms.contains(term),
+        query: query ?? '', live: true,
+      );
       return CliCommandResult({
         'term': term,
         'query': query ?? '',
-        'availableTerms': chaoxingCourseTerms(allCourses),
+        'availableTerms': terms,
         'totalCount': allCourses.length,
+        'matchedCount': courses.length,
+        'summary': result.summary,
+        'emptyReason': result.empty?.reason,
+        'emptyText': result.empty?.text,
         'courses': [for (final course in courses) _courseJson(course)],
-      }, meta: {'source': 'live', 'scope': 'learning-space-courses'});
+      }, meta: {'source': 'live', 'scope': 'learning-space-courses'}, human: [
+        result.summary,
+        if (term != null) '学期：$term',
+        if (terms.isNotEmpty) '可选学期：${terms.join('、')}',
+        ?result.empty?.text,
+        for (final course in courses) '${course.displayName} [${course.key}]',
+      ].join('\n'));
     }
     final space = await requestChaoxingData(
       repository.learningSpace,
       subject: '学习空间菜单',
     );
-    return CliCommandResult({
-      'title': space.title,
-      'url': ChaoxingEndpoints.spaceBase,
-      'menu': space.menu,
-      'menuEntries': [for (final entry in space.entries) {
+    final entries = [
+      for (final entry in space.entries) {
         'label': entry.label,
         'relatedCommand': switch (entry.destination) {
           ChaoxingSpaceDestination.inbox => 'chaoxing space inbox',
@@ -1680,8 +1693,18 @@ class ChaoxingCommand extends CliCommand {
           null => null,
         },
         if (entry.destination == null) 'browserCommand': 'chaoxing-browser',
-      }],
-    }, meta: {'source': 'live'}, human: [space.title, ...space.menu].join('\n'));
+      },
+    ];
+    return CliCommandResult({
+      'title': space.title,
+      'url': ChaoxingEndpoints.spaceBase,
+      'menu': space.menu,
+      'menuEntries': entries,
+    }, meta: {'source': 'live'}, human: [
+      space.title,
+      for (final entry in entries)
+        '${entry['label']} → ${entry['relatedCommand'] ?? entry['browserCommand']}',
+    ].join('\n'));
   }
 
   ChaoxingNoticeFilter? _noticeFilterOf(String? name) =>

@@ -7972,6 +7972,12 @@ void main() {
       ],
     });
     expect(result.out + result.err, isNot(contains('synthetic-private-menu-target')));
+    final menuText = await space(['--human']);
+    expect(menuText.code, 0, reason: menuText.err);
+    expect(menuText.out, contains('收件箱 → chaoxing space inbox'));
+    expect(menuText.out, contains('课程 → chaoxing space courses'));
+    expect(menuText.out, contains('其他入口 → chaoxing-browser'));
+    expect(menuText.out, isNot(contains('synthetic-private-menu-target')));
     for (final secret in [passport, signedLink, redirectToken, 'ST-fake', hiddenLabel]) {
       expect(result.out + result.err, isNot(contains(secret)));
     }
@@ -8089,8 +8095,24 @@ void main() {
     expect(filteredCourseData['totalCount'], 4);
     expect(filteredCourseData['availableTerms'], ['261学期']);
     expect(filteredCourseData['courses'].single['key'], '100000002/200000002');
+    expect(filteredCourseData['matchedCount'], 1);
+    expect(filteredCourseData['summary'], '显示 1 / 4 门课程');
+    expect(filteredCourseData['emptyReason'], isNull);
+    final courseText = await space(['courses', '--term', '261学期', '--query', '线性代数', '--human']);
+    expect(courseText.code, 0, reason: courseText.err);
+    expect(courseText.out, contains('显示 1 / 4 门课程'));
+    expect(courseText.out, contains('可选学期：261学期'));
+    expect(courseText.out, contains('线性代数(工) [100000002/200000002]'));
+    expect(courseText.out, isNot(contains('计算机组成原理')));
+    final missingTerm = await space(['courses', '--term', '999学期', '--human']);
+    expect(missingTerm.out, contains('当前课程列表中没有该学期的课程'));
+    expect(missingTerm.out, isNot(contains('快照')));
+    final missingName = await space(['courses', '--query', '未开设的课程', '--human']);
+    expect(missingName.out, contains('没有匹配的课程'));
     final noCourses = await space(['courses', '--term', '261学期', '--query', '国家安全']);
     expect(jsonDecode(noCourses.out)['data']['courses'], isEmpty);
+    expect(jsonDecode(noCourses.out)['data']['emptyReason'], 'no_matches');
+    expect(jsonDecode(noCourses.out)['data']['emptyText'], '没有匹配的课程，试试其他关键词');
     expect(await store.load(), isNull);
 
     final key = courseData['courses'].first['key'] as String;
