@@ -28,16 +28,6 @@ void main() {
       ChaoxingMaterialRow(name: '参考.pdf', dataId: 'synthetic-locked', size: '-'),
     ]);
 
-    final human = await _readMaterials(material, '--human');
-    expect(human.trim().split('\n'), [
-      '第一章',
-      '课件 · 可打开资料夹',
-      '未取得入口 · 无法打开资料夹',
-      '讲义.pdf · 12 KB · 示例作者 · 示例日期 · 可下载',
-      '参考.pdf · 不可下载',
-      _accessNotice,
-    ]);
-
     final data = jsonDecode(await _readMaterials(material, '--json'))['data'] as Map;
     expect(data['displayTitle'], '第一章');
     expect(data['accessNotice'], _accessNotice);
@@ -51,6 +41,20 @@ void main() {
     expect(rows[2]['displaySubtitle'], '12 KB · 示例作者 · 示例日期');
     expect(rows[3]['downloadAllowed'], isFalse);
     expect(rows[3]['displaySubtitle'], '不可下载');
+    final folderKey = rows[0]['entryKey'];
+    final fileKey = rows[2]['entryKey'];
+    expect(folderKey, matches(RegExp(r'^cx-material:[a-f0-9]{64}$')));
+    expect(fileKey, matches(RegExp(r'^cx-material:[a-f0-9]{64}$')));
+
+    final human = await _readMaterials(material, '--human');
+    expect(human.trim().split('\n'), [
+      '第一章',
+      '课件 · 可打开资料夹 · entryKey $folderKey',
+      '未取得入口 · 无法打开资料夹',
+      '讲义.pdf · 12 KB · 示例作者 · 示例日期 · 可下载 · entryKey $fileKey',
+      '参考.pdf · 不可下载',
+      _accessNotice,
+    ]);
   });
 
   test('chaoxing materials shows the default title and empty directory message', () async {
