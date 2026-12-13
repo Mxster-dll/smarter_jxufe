@@ -1831,6 +1831,7 @@ void main() {
       id: 'key-in-draft',
       baseUrl: 'https://models.example.invalid/synthetic%2Dprofile-private-key',
       extraSystemPrompt: '示例 $key',
+      apiKey: 'synthetic-second-profile-key',
     );
     final kernel = await AppKernel.open(dataDir: tmp.path);
     await (await kernel.box(aiSettingsBoxName)).put(aiSettingsStorageKey, jsonEncode(

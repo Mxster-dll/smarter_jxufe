@@ -664,34 +664,35 @@ class AiCommand extends CliCommand {
       throw CliException(CliErrorCode.unavailable, '没有这个 AI 配置档。');
     }
 
-    final key = profile.apiKey.trim();
-    String? redactKey(String value) =>
-        key.isNotEmpty && value.contains(key) ? null : value;
+    final keys = settings.profiles.map((item) => item.apiKey.trim())
+        .where((key) => key.isNotEmpty).toSet();
+    String? redactKeys(String value) => keys.any(value.contains) ? null : value;
 
     final data = _profileJson(profile, settings);
-    data.updateAll((_, value) => value is String ? redactKey(value) : value);
-    final endpoint = _disclosedEndpoint(profile.baseUrl, key);
+    data.updateAll((_, value) => value is String ? redactKeys(value) : value);
+    final endpoint = _disclosedEndpoint(profile.baseUrl, keys);
     data['endpoint'] = endpoint;
-    data['extraSystemPrompt'] = redactKey(profile.extraSystemPrompt);
+    data['extraSystemPrompt'] = redactKeys(profile.extraSystemPrompt);
     return CliCommandResult(
       data,
       meta: const {'source': 'local-settings'},
-      human: redactKey('AI 配置档：${profile.name}') ??
+      human: redactKeys('AI 配置档：${profile.name}') ??
           '已读取 AI 配置档。',
     );
   }
 
-  String? _disclosedEndpoint(String baseUrl, String key) {
+  String? _disclosedEndpoint(String baseUrl, Set<String> keys) {
     final uri = Uri.tryParse(baseUrl.trim());
     if (uri == null || uri.host.isEmpty ||
         (uri.scheme != 'http' && uri.scheme != 'https')) {
       return null;
     }
     final endpoint = '${uri.origin}${uri.path}';
-    if (key.isEmpty) return endpoint;
+    if (keys.isEmpty) return endpoint;
     // Inspect the decoded path too so percent encoding cannot hide the key.
     try {
-      if (endpoint.contains(key) || Uri.decodeComponent(endpoint).contains(key)) {
+      final decoded = Uri.decodeComponent(endpoint);
+      if (keys.any((key) => endpoint.contains(key) || decoded.contains(key))) {
         return null;
       }
     } on FormatException {
