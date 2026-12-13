@@ -640,6 +640,17 @@ class SettingsCommand extends CliCommand {
     }
     final entries = (history['entries'] as List).cast<Map>();
     final pages = (history['pages'] as List? ?? []).cast<Map>();
+    const prefix = ['settings', 'window', 'history'];
+    final actions = <List<String>>[
+      for (final direction in ['back', 'forward'])
+        if (const {'app', 'webview'}.contains(history['${direction}Target']))
+          [...prefix, direction],
+      for (final entry in entries)
+        if (entry['id'] case final String id when entry['canRestore'] == true &&
+            id != history['currentId'] && DesktopThemeHost.validWindowHistoryId(id))
+          [...prefix, 'go', id],
+      for (final page in pages) [...prefix, 'open', page['id'] as String],
+    ];
     final nodeNumbers = {
       for (final (index, entry) in entries.indexed)
         if (entry['id'] != null) entry['id']: index + 1,
@@ -663,7 +674,7 @@ class SettingsCommand extends CliCommand {
       _ => '不可用',
     };
     return CliCommandResult(
-      history,
+      {...history, 'navigationArgv': actions},
       meta: meta,
       human: [
         '后退：${targetLabel(history['backTarget'])}',

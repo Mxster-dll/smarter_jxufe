@@ -284,6 +284,9 @@ void main() {
       expect(windowHistory['data'], containsPair('pages', [
         {'id': kServiceMaterials, 'label': '材料库'},
       ]));
+      expect(windowHistory['data']['navigationArgv'], [
+        ['settings', 'window', 'history', 'open', kServiceMaterials],
+      ]);
       final unavailablePage = await cli(
         ['window', 'history', 'open', kServiceOverview], code: 6,
       );
@@ -357,6 +360,13 @@ void main() {
       expect(branches.last['parentId'], entries[1]['id']);
       expect(fork['appForwardId'], branches.last['id']);
       expect(fork['forwardTarget'], 'app');
+      final navigation = (fork['navigationArgv'] as List).cast<List>();
+      expect(navigation, [
+        ['settings', 'window', 'history', 'forward'],
+        ['settings', 'window', 'history', 'go', branches[2]['id']],
+        ['settings', 'window', 'history', 'go', branches[3]['id']],
+        ['settings', 'window', 'history', 'open', kServiceMaterials],
+      ]);
       expect(branches.map((entry) => entry['activePath']), [true, true, false, false]);
       final forkText = await readHistoryText();
       expect(forkText, contains('课表 [${entries.last['id']}] ← #2'));
@@ -373,7 +383,7 @@ void main() {
       expect(appForward, containsPair('source', 'app'));
       expect(routeHistory.current?.label, '设置');
       final previousBranch = entries.last['id'] as String;
-      final jumped = (await cli(['window', 'history', 'go', previousBranch]))['data'];
+      final jumped = (await cli(navigation[1].skip(1).cast<String>().toList()))['data'];
       expect(jumped, containsPair('source', 'app'));
       expect(visits, ['webview', '概览', '概览', '设置', '课表']);
       routeHistory.clear();
