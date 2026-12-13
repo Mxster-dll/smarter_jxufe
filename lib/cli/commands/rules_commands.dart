@@ -144,12 +144,14 @@ class RulesCommand extends CliCommand {
   String get name => 'rules';
 
   @override
-  String get summary => '校规库检索与读全文（完全离线）';
+  String get summary => '校规库检索、目录跳转与全文阅读（完全离线）';
 
   @override
   String get usage =>
       'sjxufe rules search <关键词> [--group 分类] [--limit 10]\n'
-      'sjxufe rules read <文档 id>\n'
+      'sjxufe rules outline <文档 id> [--human]\n'
+      'sjxufe rules read <文档 id> [--block-index N] [--human]\n'
+      '  --block-index N   只读目录中 blockIndex 为 N 的章节或分类表（从 0 开始）\n'
       'sjxufe rules original <文档 id> [--open | --preview --json]\n'
       'sjxufe rules list [--group 分类] [--query 目录关键词]\n'
       '  --assets-dir <路径>   assets/ 的位置（默认从当前目录/可执行文件处向上找）';
@@ -160,6 +162,15 @@ class RulesCommand extends CliCommand {
   @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
     final sub = ctx.options.rest.isEmpty ? 'list' : ctx.options.rest.first;
+    if (sub == 'outline' || ctx.options.has('block-index')) {
+      final allowed = {'assets-dir', 'data-dir', 'timeout', 'json', 'human',
+        'verbose', 'cached', 'no-refresh', if (sub == 'read') 'block-index'};
+      if (ctx.options.rest.length != 2 || ctx.options.rest.last.trim().isEmpty ||
+          ctx.options.flags.keys.any((key) => !allowed.contains(key)) ||
+          (sub == 'read' && (ctx.options.intOpt('block-index') ?? -1) < 0)) {
+        throw CliUsageException(usage);
+      }
+    }
     final preview = ctx.options.boolOf('preview');
     if (ctx.options.has('preview')) {
       const allowed = {'preview', 'assets-dir', 'data-dir', 'timeout', 'json',
@@ -192,6 +203,8 @@ class RulesCommand extends CliCommand {
     }
 
     switch (sub) {
+      case 'outline':
+        return _read(ctx, catalog, assetsDir);
       case 'read':
         if (ctx.options.boolOf('ai-rule-read')) return _readForAi(ctx, catalog, assetsDir);
         return _read(ctx, catalog, assetsDir);
@@ -203,7 +216,7 @@ class RulesCommand extends CliCommand {
         return _list(ctx, catalog);
       default:
         throw CliUsageException(
-          'rules 只认 list / search / read / original（收到 "$sub"）',
+          'rules 只认 list / search / outline / read / original（收到 "$sub"）',
           hint: '例子：`sjxufe rules search 竞赛 --limit 5`、`sjxufe rules read r01`',
         );
     }
@@ -374,7 +387,7 @@ class RulesCommand extends CliCommand {
     return _AiRuleDocument(const {}, const []);
   }
 
-  /// `rules read <id>` —— 返回 Markdown 原文及阅读器数据。
+  /// 目录、局部阅读与原文共用一次解析及 GUI 的跳转目标。
   Future<CliCommandResult> _read(
     CliRunContext ctx,
     RulesCatalog catalog,
@@ -391,9 +404,55 @@ class RulesCommand extends CliCommand {
     } catch (e) {
       throw CliException(CliErrorCode.unavailable, '读正文失败：$e');
     }
+    final outline = ruleReaderOutline(result.article, doc.template);
+    final index = ctx.options.intOpt('block-index');
+    if (index != null) {
+      final position = outline.indexWhere((entry) => entry.blockIndex == index);
+      if (position < 0) {
+        throw CliUsageException('该位置不是阅读器的目录项。', hint: '用 rules outline $id 查看可选的 blockIndex。');
+      }
+      final entry = outline[position];
+      final end = entry.kind == RuleOutlineKind.section ? index + 1
+          : outline.elementAtOrNull(position + 1)?.blockIndex ?? result.article.blocks.length;
+      final blocks = result.article.blocks.sublist(index, end);
+      return CliCommandResult({
+        ..._docJson(doc),
+        'selection': _outlineJson(entry),
+        'blocks': [for (final block in blocks) _blockJson(block)],
+      }, meta: const {'source': 'assets'}, human: [
+        doc.title,
+        entry.label,
+        for (final block in blocks.skip(entry.kind == RuleOutlineKind.chapter ? 1 : 0))
+          if (block.table case final table?) ...[
+            table.headers.join(' | '),
+            for (final row in table.rows) row.join(' | '),
+          ] else block.text,
+      ].join('\n'));
+    }
     final family = catalog.familyOf(id);
     final parentId = doc.parentId;
     final parent = parentId == null ? null : catalog.byId(parentId);
+    final children = catalog.childrenOf(id);
+    final navigation = {
+      'outline': [for (final entry in outline) _outlineJson(entry)],
+      if (parent != null) 'parentNotice': _docJson(parent),
+      'attachments': [for (final child in children) _docJson(child)],
+      if (family != null) 'family': _familyJson(family),
+    };
+    if (ctx.options.rest.first == 'outline') {
+      return CliCommandResult({
+        ..._docJson(doc), ...navigation,
+      }, meta: const {'source': 'assets'}, human: [
+        '${doc.title} [$id]',
+        if (outline.isEmpty) '没有可跳转的目录项，查看全文：rules read $id',
+        for (final entry in outline) '${entry.label} → rules read $id --block-index ${entry.blockIndex}',
+        if (parent != null) '所属通知：${parent.title} → rules read ${parent.id}',
+        for (final child in children) '附件：${child.title} → rules read ${child.id}',
+        if (family != null)
+          for (final member in family.members)
+            if (member.doc.id != id) '其他版本：${member.label} → rules read ${member.doc.id}',
+      ].join('\n'));
+    }
     return CliCommandResult({
       ..._docJson(doc),
       'markdown': result.markdown,
@@ -403,13 +462,7 @@ class RulesCommand extends CliCommand {
         for (final chapter in result.article.chapters)
           {'label': chapter.label, 'blockIndex': chapter.blockIndex},
       ],
-      'outline': [
-        for (final entry in ruleReaderOutline(result.article, doc.template))
-          {'kind': entry.kind.name, 'label': entry.label, 'blockIndex': entry.blockIndex},
-      ],
-      if (parent != null) 'parentNotice': _docJson(parent),
-      'attachments': [for (final child in catalog.childrenOf(id)) _docJson(child)],
-      if (family != null) 'family': _familyJson(family),
+      ...navigation,
     }, meta: {'source': 'assets', 'chars': result.markdown.length}, human: result.markdown);
   }
 
@@ -462,6 +515,10 @@ class RulesCommand extends CliCommand {
     'members': [
       for (final member in family.members) {..._docJson(member.doc), 'label': member.label},
     ],
+  };
+
+  static Map<String, Object?> _outlineJson(RuleOutlineEntry entry) => {
+    'kind': entry.kind.name, 'label': entry.label, 'blockIndex': entry.blockIndex,
   };
 
   static Map<String, Object?> _blockJson(DocBlock block) => {

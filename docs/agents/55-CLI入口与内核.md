@@ -153,6 +153,8 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 | `graduation [--cached]` | 毕业学分进度、差额与逐门课；必修、实践、选修卡复用 GUI 的完成门数与进度比例，包含实践方案标识和选修分项计入/溢出学分；缺数据的分项统计为 `null`，三路资料不齐时返回 `ready:false` 与 `missing`；离线复用同账号要求表快照 | 视模式 | 是 |
 | `course-selection credit-gap [--cached]` | 单独读取选课页「毕业学分缺口」卡及明细，不进入选课轮次。复用 `optional --with-credit-targets` 的 `creditGap` 结构，含各项要求、课程池门数与学分、未修必修课及其学分合计。离线只读同账号的成绩和要求表快照及本地培养方案；依据不足时 `ready:false`、`remaining:null` | 视模式 | 是 |
 | `rules [list\|search\|read]` | 校规库检索与读全文（**完全离线**，读随包 `assets/`） | 否 | 否 |
+| `rules outline DOC_ID [--human]` | 只返回 GUI 阅读器的跳转目录、版本、所属通知与附件关系，不输出正文。人读模式列出跳转命令；无目录项时提示读全文 | 否 | 否 |
+| `rules read DOC_ID --block-index N [--human]` | N 是该文档 `outline` 项的 `blockIndex`（从 0 起，不是目录序号）。只返回所选章节（止于下一章前）或单张分类表，JSON 的 `selection` 标明目标，`blocks` 保留合并单元格。不按同名标题猜测；非目录位置返回 `usage` | 否 | 否 |
 | `wiki [list\|search\|read\|image]` | 校园百科目录、标题及正文搜索、搜索 JSON 的 `titleHits[].location` 和 `display` 复用 GUI 的标题位置（无可显示位置时为空字符串）、空态、下一步建议和缺页提示；原始 Markdown、GUI 同源正文块及出处、按页内序号定位随包图片；`image --preview --json` 离线返回单张 WebP 的 `mimeType` 和 `base64`（最多 4 MiB），不返回本机路径 | 否 | 否 |
 | `sites [list\|favorite\|unfavorite]` | 网站目录、筛选和 GUI 共用的全局收藏 | 否 | 否 |
 | `campus [list\|set ID\|clear\|sync]` | 校区地址、邮编和 GUI 共用的「我的校区」偏好。`sync` 查询本机当前账号在学工系统的校区（`centerCampus`），仅补齐空设置（`filledFromCenter`），不覆盖已有偏好；`list` 不联网 | 仅 `sync` | 仅 `sync` |
