@@ -39,6 +39,8 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 - `network records --range last-year` 只查询去年；JSON 的 `rangeOptions` 始终列出与 GUI 共用的近一年、今年、去年及日期边界，查无记录时也可切换范围。
 - `library-sync upload --human` 在线读取云端订阅词数量，分别显示同步词和要保留的其他订阅词数量，不输出词条正文。不加 `--force` 不上传。
 
+`settings alerts-status --cached` 需要本机已保存的账号。`test/cli_homework_prefs_process_test.dart` 用独立进程验证：可写空目录返回 `not_logged_in`；切换预警开关后，同一账号仍可读到此前的检查结果，另一账号不会继承这份历史。预警偏好由本机共用，状态查询不改写桌面账本。此测试不检查系统通知投递。
+
 两个浏览器命令的 JSON 目录与单命令帮助均提供 `actionPolicy`，列出须显式指定
 `--allow-actions` 才能调用的 `gatedOperations`，以及这些操作可能改变平台数据的说明。
 文字帮助也会提示这个前置条件。帮助与能力查询无需登录或启动浏览器。
