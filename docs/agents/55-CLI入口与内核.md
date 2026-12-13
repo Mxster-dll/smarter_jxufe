@@ -616,7 +616,7 @@ stdout **只放结果**；诊断一律进 stderr（`--verbose` 才出）。
 
 - `score-estimate course add --name NAME` 创建课程；`course update COURSE_ID` 编辑，`course delete COURSE_ID` 删除整门课程及其分项和截止事项。用 `--clear-final-score` 清除期末分。
 - `part add COURSE_ID --name NAME` 和 `deadline add COURSE_ID --title TITLE --due-at ISO-8601` 创建子项；`update`、`delete` 以及截止事项的 `done` / `undone` 需要依次提供课程和子项 ID。详细选项见 `sjxufe score-estimate --help`。
-- CLI 的 `deadline add/update/done/undone` 与截止事项删除均返回 `systemRemindersUpdated: false`。账本写入后，由 GUI 对账系统通知排期。
+- CLI 的 `deadline add/update/done/undone` 与截止事项删除均返回 `systemRemindersUpdated: false`。Android GUI 在相关页面加载和数据变更时从账本重建并对账系统通知。外部 CLI 写入不会即时触发页面刷新或排期。Windows GUI 当前使用空通知服务，估分截止提醒无系统排期。
 - `score-estimate deadline reminders [--course-id ID] [--cached]` 与 GUI 共用提醒计划，返回通知 id、课程 id、截止事项 id、标题、正文及触发时间。先计算全账本的编号、排序和上限，再按课程过滤。`scheduled: false` 表示本次调用没有执行系统排期，不代表系统当前排期状态。
 - 课程查询的 `deadlines` 沿用 GUI 排序，待办按实际截止时间升序排列，已完成或已过期事项排在后面。每条保留规则锚点 `dueAt` 和上次完成时间 `doneAt`，另返回 `effectiveDueAt`（实际截止）、`doneThisPeriod` 和 `status`，重复事项跨期会重新计算完成状态。
 - `part presets --cached` 不需账号，列出 GUI 共用的分项预设及稳定 ID。`part add COURSE_ID --preset ID` 使用预设，显式字段覆盖默认值；`custom` 仍需 `--name`。负计数默认从有效目标值起步；作业预设写学习通来源标记，不发请求。`part bump COURSE_ID PART_ID --delta=-1` 在账本写队列内按最新计数增减，直接分数项返回 `unavailable`。
