@@ -618,7 +618,16 @@ class NetworkCommand extends CliCommand {
         'source': 'network',
         if (usageSnapshot != null)
           'fetchedAt': usageSnapshot.savedAt.toIso8601String(),
-      });
+      }, human: view == 'usage'
+          ? _usageText(
+              result.useFlow,
+              planName: result.planName,
+              useTime: result.useTime,
+              feedback: change?.text,
+              fetchedAt: usageSnapshot?.savedAt,
+              cycle: result.serviceBillingCycle,
+            )
+          : _overviewText(result));
     } on NetworkServiceException catch (e) {
       if (e.accountMismatch) {
         return handleRequestFailure(CliException(
@@ -688,17 +697,45 @@ class NetworkCommand extends CliCommand {
     '预约复通日期范围：sjxufe network reopen-options。',
   ].join('\n'));
 
+  String _overviewText(NetworkAccount account) => [
+    '网络服务 · ${account.statusLabel}',
+    if (account.leftMoney.isFinite)
+      '账户余额：${account.leftMoney.toStringAsFixed(2)} 元',
+    if (account.planName.isNotEmpty) '套餐：${account.planName}',
+    '计费方式：${[account.payStyleLabel, if (account.planGroupDesc.isNotEmpty) account.planGroupDesc].join(' · ')}',
+    if (account.serviceBillingCycle case final cycle?) '$kNetFeeCycleLabel：$cycle',
+    '本周期时长：${networkFormatMinutes(account.useTime)}',
+    if (account.useFlow.isFinite && account.useFlow >= 0)
+      '本周期流量：${networkFormatFlow(account.useFlow)}',
+    if (account.planArea.isNotEmpty) '适用范围：${account.planArea}',
+  ].join('\n');
+
+  String _usageText(double mb, {
+    String planName = '',
+    int useTime = 0,
+    String? feedback,
+    DateTime? fetchedAt,
+    String? cycle,
+  }) => [
+    '${networkFormatFlow(mb)} · ${networkUsageMessage(
+      planName: planName, useTime: useTime, feedback: feedback, fetchedAt: fetchedAt,
+    )}',
+    if (cycle != null && cycle.isNotEmpty) '$kNetFeeCycleLabel：$cycle',
+  ].join('\n');
+
   CliCommandResult _cachedUsageResult(
     ({NetworkUsageSnapshot value, DateTime savedAt}) snapshot, {
     CliException? refreshError,
   }) {
-    String? date(int? value) => value == null ? null :
-        DateTime.fromMillisecondsSinceEpoch(value).toIso8601String();
+    DateTime? date(int? value) => value == null ? null :
+        DateTime.fromMillisecondsSinceEpoch(value);
     final usage = snapshot.value;
+    final start = date(usage.start);
+    final end = date(usage.end);
     return CliCommandResult({
       'usedFlowMb': usage.mb,
-      'cycleStartsAt': date(usage.start),
-      'cycleEndsAt': date(usage.end),
+      'cycleStartsAt': start?.toIso8601String(),
+      'cycleEndsAt': end?.toIso8601String(),
     }, meta: {
       'source': 'cache',
       'fetchedAt': snapshot.savedAt.toIso8601String(),
@@ -706,7 +743,12 @@ class NetworkCommand extends CliCommand {
         'code': refreshError.code.wire,
         'message': refreshError.message,
       },
-    }, human: refreshError == null ? null : '${usage.mb} MB 已用（流量更新失败，当前显示缓存）');
+    }, human: _usageText(
+      usage.mb,
+      feedback: refreshError == null ? '本地缓存' : '流量更新失败，当前显示缓存',
+      fetchedAt: snapshot.savedAt,
+      cycle: netFeeCycleText(startAt: start, expireAt: end),
+    ));
   }
 
   Map<String, Object?> _sessionItem(

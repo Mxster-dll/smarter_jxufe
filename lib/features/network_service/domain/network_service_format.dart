@@ -11,6 +11,26 @@ String networkFormatFlow(double mb) {
   return '${_trimNum(mb)} MB';
 }
 
+/// Shared by the home traffic tooltip and the CLI, including partial snapshots.
+String networkUsageMessage({
+  String planName = '',
+  int useTime = 0,
+  String? feedback,
+  DateTime? fetchedAt,
+}) {
+  final time = fetchedAt?.toLocal();
+  final clock = time == null ? null : [time.hour, time.minute, time.second]
+      .map((part) => part.toString().padLeft(2, '0'))
+      .join(':');
+  return [
+    '本计费周期已用流量',
+    if (planName.isNotEmpty) '套餐 $planName',
+    if (useTime > 0) '已用 ${networkFormatMinutes(useTime)}',
+    ?feedback,
+    if (clock != null) '更新于 $clock',
+  ].join(' · ');
+}
+
 /// 时长（分钟）→ 「X 天 Y 小时 Z 分」（服务端用量口径为分钟）。
 String networkFormatMinutes(int minutes) {
   if (minutes <= 0) return '0 分钟';

@@ -11,9 +11,14 @@ library;
 
 import 'dart:io';
 
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:smarter_jxufe/features/network_service/data/providers/network_service_providers.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_format.dart';
+import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
+import 'package:smarter_jxufe/features/network_service/presentation/network_profile_screen.dart';
 
 String _read(String path) => File(path).readAsStringSync().replaceAll('\r\n', '\n');
 
@@ -40,18 +45,29 @@ void main() {
       if (entity.readAsStringSync().contains('失效日期')) hits.add(entity.path);
     }
     expect(hits, isEmpty);
-    // 两处界面都改成走唯一出处（而不是各写一个字面量）
-    for (final path in const [
-      'lib/features/network_service/presentation/network_services_screen.dart',
-      'lib/features/network_service/presentation/network_profile_screen.dart',
-    ]) {
-      final src = _read(path);
-      expect(src.contains('kNetFeeCycleLabel'), isTrue, reason: path);
-      expect(
-        src.contains('networkFormatDate(account.expireAt)'),
-        isFalse,
-        reason: '$path 只显示「止」→ 要改成「起 ~ 止」',
-      );
+    final services = _read('lib/features/network_service/presentation/network_services_screen.dart');
+    expect(services, contains('kNetFeeCycleLabel'));
+    expect(services, isNot(contains('networkFormatDate(account.expireAt)')));
+  });
+
+  testWidgets('账号设置显示计费周期起止，缺少日期时隐藏该行', (tester) async {
+    tester.view.physicalSize = const Size(1000, 2200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    for (final hasDates in [true, false]) {
+      final account = NetworkAccount.fromUserJson({
+        if (hasDates) 'startDate': DateTime(2026, 9, 13).millisecondsSinceEpoch,
+        if (hasDates) 'stopDate': DateTime(2026, 10, 12).millisecondsSinceEpoch,
+      });
+      await tester.pumpWidget(ProviderScope(
+        key: ValueKey(hasDates),
+        overrides: [networkAccountProvider.overrideWith((ref) async => account)],
+        child: const MaterialApp(home: NetworkProfileScreen()),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('账号信息'), findsOneWidget);
+      expect(find.text(kNetFeeCycleLabel), hasDates ? findsOneWidget : findsNothing);
+      expect(find.text('2026-09-13 ~ 2026-10-12'), hasDates ? findsOneWidget : findsNothing);
     }
   });
 

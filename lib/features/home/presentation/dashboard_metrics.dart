@@ -519,17 +519,12 @@ Widget _homeworkPreview(
             NetworkUsageChangeKind.updated => Icons.update,
             null => null,
           };
-    final time = state.fetchedAt?.toLocal();
-    final clock = time == null ? null : [time.hour, time.minute, time.second]
-        .map((part) => part.toString().padLeft(2, '0'))
-        .join(':');
-    final message = [
-      '本计费周期已用流量',
-      if (state.planName.isNotEmpty) '套餐 ${state.planName}',
-      if (state.useTime > 0) '已用 ${networkFormatMinutes(state.useTime)}',
-      ?feedback,
-      if (clock != null) '更新于 $clock',
-    ].join(' · ');
+    final message = networkUsageMessage(
+      planName: state.planName,
+      useTime: state.useTime,
+      feedback: feedback,
+      fetchedAt: state.fetchedAt,
+    );
     return Tooltip(
       message: message,
       excludeFromSemantics: true,
