@@ -940,6 +940,24 @@ class ChaoxingCommand extends CliCommand {
       },
     ];
     final coverage = today.workScanCoverage;
+    final openSigns = [for (final sign in today.openSigns)
+      (item: sign, argv: _todaySignArgv(snapshot, sign))];
+    final openWorks = [for (final work in today.openWorks)
+      (item: work, argv: _workDetailArgv(snapshot, work))];
+    final finishedWorks = [for (final work in today.finishedWorks)
+      (item: work, argv: _workDetailArgv(snapshot, work))];
+    final unreadNotices = [for (final notice in today.unreadNotices)
+      (item: notice, argv: _todayNoticeArgv(snapshot, notice))];
+    final noticeWorkHints = [for (final notice in today.noticeWorkHints)
+      (item: notice, argv: _todayNoticeArgv(snapshot, notice))];
+    final safeShellToken = RegExp(r'^[A-Za-z0-9_./=-]+$');
+    String? detailLine(List<String>? argv) {
+      if (argv == null) return null;
+      final label = argv[1] == 'work' ? '详情（联网）' : '详情（缓存）';
+      return argv.every((token) => safeShellToken.stringMatch(token) == token)
+          ? '    $label → sjxufe ${argv.join(' ')}'
+          : '    $label → 使用 JSON 的 detailArgv';
+    }
     return CliCommandResult({
       'asOf': ctx.now.toIso8601String(),
       'immediateCount': today.openSignCount + today.todoCount,
@@ -961,11 +979,21 @@ class ChaoxingCommand extends CliCommand {
       'noticesAvailable': today.noticesAvailable,
       'unreadNoticeCount': today.noticesAvailable ? today.cachedUnreadNoticeCount : null,
       'cachedUnreadNoticeCount': today.cachedUnreadNoticeCount,
-      'openSigns': [for (final sign in today.openSigns) {...sign.toJson(), 'key': sign.key}],
-      'openWorks': [for (final work in today.openWorks) _workJson(work)],
-      'finishedWorks': [for (final work in today.finishedWorks) _workJson(work)],
-      'unreadNotices': [for (final notice in today.unreadNotices) _noticeJson(notice)],
-      'noticeWorkHints': [for (final notice in today.noticeWorkHints) _noticeJson(notice)],
+      'openSigns': [for (final row in openSigns) {
+        ...row.item.toJson(), 'key': row.item.key, 'detailArgv': ?row.argv,
+      }],
+      'openWorks': [for (final row in openWorks) {
+        ..._workJson(row.item), 'detailArgv': ?row.argv,
+      }],
+      'finishedWorks': [for (final row in finishedWorks) {
+        ..._workJson(row.item), 'detailArgv': ?row.argv,
+      }],
+      'unreadNotices': [for (final row in unreadNotices) {
+        ..._noticeJson(row.item), 'detailArgv': ?row.argv,
+      }],
+      'noticeWorkHints': [for (final row in noticeWorkHints) {
+        ..._noticeJson(row.item), 'detailArgv': ?row.argv,
+      }],
       'failedCourseKeys': snapshot.failedCourseKeys,
       'failedSignCourseKeys': snapshot.failedSignCourseKeys,
       'pendingCourseKeys': snapshot.pendingCourseKeys,
@@ -981,29 +1009,40 @@ class ChaoxingCommand extends CliCommand {
       if (!today.noticesAvailable) '通知这次没取到，保留上次数据。',
       '现在要处理：${today.openSignCount + today.todoCount} 项（快照内）',
       if (today.openSigns.isNotEmpty) '正在进行的签到（共 ${today.openSignCount} 场）：',
-      for (final sign in today.openSigns)
+      for (final (item: sign, :argv) in openSigns) ...[
         '  ${[
           sign.courseName, sign.typeName, chaoxingSignStatusText(sign),
           chaoxingSignTimeText(sign.startAt, sign.endAt), sign.key,
           if (sign.classId.isNotEmpty) '班级 ${sign.classId}',
         ].where((part) => part.isNotEmpty).join(' · ')}',
+        ?detailLine(argv),
+      ],
       '签到记录：共 ${today.signCount} 条 · 已确认未签 ${today.absentSignCount}',
       if (today.openWorks.isNotEmpty) '待做作业（共 ${today.todoCount} 项，按截止时间排列）：',
-      for (final work in today.openWorks)
+      for (final (item: work, :argv) in openWorks) ...[
         '  ${work.title} · ${work.courseName} · ${chaoxingCountdownText(work.dueAt, ctx.now)} · ${work.key}',
+        ?detailLine(argv),
+      ],
       if (today.noticeWorkHints.isNotEmpty) ...[
         '通知里的作业提醒（尚未匹配到本地作业）：',
-        for (final notice in today.noticeWorkHints) '  ${notice.title} · ${notice.id}',
+        for (final (item: notice, :argv) in noticeWorkHints) ...[
+          '  ${notice.title} · ${notice.id}',
+          ?detailLine(argv),
+        ],
       ],
       if (today.unreadNotices.isNotEmpty) ...[
         '${today.noticesAvailable ? '未读通知' : '上次缓存的未读通知'}：${today.cachedUnreadNoticeCount} 条',
-        for (final notice in today.unreadNotices)
+        for (final (item: notice, :argv) in unreadNotices) ...[
           '  ${notice.title} · ${chaoxingNoticeSenderText(notice)} · ${notice.id}',
+          ?detailLine(argv),
+        ],
       ],
       if (today.finishedWorks.isNotEmpty) ...[
         '最近完成（共 ${today.finishedWorkCount} 条）：',
-        for (final work in today.finishedWorks)
+        for (final (item: work, :argv) in finishedWorks) ...[
           '  ${chaoxingWorkStatusText(work)} · ${work.title} · ${work.key}',
+          ?detailLine(argv),
+        ],
       ],
       '扫描范围与数据完整性：${coverage.summary}',
       coverage.description,
@@ -1012,6 +1051,27 @@ class ChaoxingCommand extends CliCommand {
         '  ${metric.label} ${metric.count(today) ?? '—'} → ${destination(metric.destination).join(' ')}',
       '  仅看进行中签到 → ${ongoing.join(' ')}',
     ].join('\n'));
+  }
+
+  List<String>? _todaySignArgv(ChaoxingSnapshot snapshot, ChaoxingSign sign) {
+    if (sign.courseId.isEmpty || sign.activeId.isEmpty) return null;
+    final classId = sign.classId;
+    final canSelectClass = classId.isNotEmpty && classId == classId.trim() && classId != 'true';
+    final matches = snapshot.signs.where((item) => item.key == sign.key &&
+        (!canSelectClass || item.classId == classId));
+    if (matches.singleOrNull == null) return null;
+    return ['chaoxing', 'sign', '--cached',
+      if (canSelectClass) '--class-id=$classId',
+      if (sign.key.startsWith('-')) '--', sign.key,
+    ];
+  }
+
+  List<String>? _todayNoticeArgv(ChaoxingSnapshot snapshot, ChaoxingNotice notice) {
+    if (notice.id.trim().isEmpty ||
+        snapshot.notices.where((item) => item.id == notice.id).singleOrNull == null) {
+      return null;
+    }
+    return ['chaoxing', 'notice', '--cached', if (notice.id.startsWith('-')) '--', notice.id];
   }
 
   Map<String, Object?> _snapshotJson(ChaoxingSnapshot snapshot) => {
@@ -1082,7 +1142,7 @@ class ChaoxingCommand extends CliCommand {
       export: export, exportImage: exportImage);
   }
 
-  List<String>? _noticeWorkArgv(ChaoxingSnapshot snapshot, ChaoxingWork? work) {
+  List<String>? _workDetailArgv(ChaoxingSnapshot snapshot, ChaoxingWork? work) {
     if (work == null || !RegExp(r'^[A-Za-z0-9_][A-Za-z0-9_-]*/[A-Za-z0-9_-]+$').hasMatch(work.key)) {
       return null;
     }
@@ -1176,13 +1236,13 @@ class ChaoxingCommand extends CliCommand {
         'downloadAllowed': entry.work == null && !entry.item.isWorkLike && entry.item.canDownloadFile,
         'senderForbidsDownload': entry.item.cloudDownloadForbidden,
         if (entry.work != null) 'workKey': entry.work!.key,
-        'workArgv': ?_noticeWorkArgv(context, entry.work),
+        'workArgv': ?_workDetailArgv(context, entry.work),
       }],
       if (attachments.isEmpty) 'relatedWorkKeys': [for (final work in relatedWorks) work.key],
       if (attachments.isEmpty) 'relatedWorks': [
         for (final work in relatedWorks) {
           ..._workJson(work),
-          'workArgv': ?_noticeWorkArgv(context, work),
+          'workArgv': ?_workDetailArgv(context, work),
         },
       ],
     }, meta: liveRepository == null

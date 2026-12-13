@@ -11361,6 +11361,75 @@ void main() {
     },
   );
 
+  test('chaoxing today provides read-only detail arguments for the same cached rows', () async {
+    const account = '2202500001';
+    await seedAccount(cardNumber: account);
+    const course = ChaoxingCourse(courseId: '101', classId: 'first', cpi: '', name: '示例课');
+    const otherClass = ChaoxingCourse(courseId: '101', classId: 'second', cpi: '', name: '另一个班');
+    const work = ChaoxingWork(courseId: '101', courseName: '示例课', workId: 'work', title: '示例作业',
+      status: ChaoxingWorkStatus.todo);
+    const notice = ChaoxingNotice(id: r'--notice-$sample', title: '通知', content: '测试正文', sender: '');
+    const signs = [
+      ChaoxingSign(activeId: 'activity', courseId: '101', classId: 'first', activityStatus: 1),
+      ChaoxingSign(activeId: 'activity', courseId: '101', classId: 'second', activityStatus: 1),
+    ];
+    Future<void> save({bool ambiguous = false}) async {
+      final kernel = await AppKernel.open(dataDir: tmp.path);
+      final store = await kernel.chaoxingStore(account);
+      await store.save(ChaoxingSnapshot(
+        courses: [course, if (ambiguous) otherClass], works: const [work],
+        signs: [if (ambiguous) signs.first, ...signs],
+        notices: [notice, if (ambiguous) notice],
+      ));
+    }
+    final repository = _WorkPaperRepository(const ChaoxingWorkPaper());
+    var repositoryOpens = 0;
+    Future<({int code, String out, String err})> call(List<String> args) =>
+        run(['--account', account, ...args],
+          kernelOpener: ({dataDir, account}) async => _ChaoxingKernel(
+            await AppKernel.open(dataDir: tmp.path), repository,
+            onRepository: () => repositoryOpens++,
+          ));
+    Future<Map> read(List<String> argv) async {
+      final result = await call(argv);
+      expect(result.code, 0, reason: result.out);
+      return jsonDecode(result.out)['data'] as Map;
+    }
+    Future<Map> readDetail(Map row) => read(List<String>.from(row['detailArgv'] as List));
+
+    await save();
+    final today = await read(['chaoxing', 'today']);
+    final signRows = today['openSigns'] as List;
+    expect(signRows, hasLength(2));
+    for (final row in signRows) {
+      final detail = await readDetail(row as Map);
+      expect(detail['sign']['classId'], row['classId']);
+    }
+    final noticeRow = (today['unreadNotices'] as List).single as Map;
+    expect(noticeRow['detailArgv'], ['chaoxing', 'notice', '--cached', '--', notice.id]);
+    expect((await readDetail(noticeRow))['id'], notice.id);
+    final human = await call(['chaoxing', 'today', '--human']);
+    expect(human.code, 0, reason: human.out);
+    expect(human.out, contains('详情（缓存） → 使用 JSON 的 detailArgv'));
+    expect(human.out, isNot(contains('sjxufe chaoxing notice')));
+    expect(human.out, contains('详情（联网） → sjxufe chaoxing work 101/work'));
+    expect(repositoryOpens, 0);
+    final workRow = (today['openWorks'] as List).single as Map;
+    expect(workRow['detailArgv'], ['chaoxing', 'work', work.key]);
+    await readDetail(workRow);
+    expect(repository.lookups, [(course.key, work.key)]);
+    expect(repository.writes, isEmpty);
+
+    await save(ambiguous: true);
+    final ambiguous = await read(['chaoxing', 'today']);
+    expect((ambiguous['openWorks'] as List).single, isNot(contains('detailArgv')));
+    expect((ambiguous['unreadNotices'] as List).every((row) =>
+      !(row as Map).containsKey('detailArgv')), isTrue);
+    expect((ambiguous['openSigns'] as List).where((row) => row['classId'] == 'first')
+      .every((row) => !(row as Map).containsKey('detailArgv')), isTrue);
+    expect(repositoryOpens, 1);
+  });
+
   test('chaoxing today exposes the offline workspace instead of a raw snapshot', () async {
     const own = '2202500001';
     const other = '2202500002';

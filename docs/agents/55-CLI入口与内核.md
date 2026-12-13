@@ -411,6 +411,8 @@ AI 配置档的 `--stdin` 只接受管道或重定向的一行 UTF-8 JSON；不�
 
 ## 55.3 输出契约（**agent 优先**）
 
+`chaoxing today --cached` 的签到、通知和作业预览行在能唯一定位时附带 `detailArgv`。按数组原样传递参数，沿用同一账号和数据目录；如需补 `--account` 或 `--data-dir`，放在数组之前。签到按教学班区分，签到和通知详情命令均带 `--cached`。作业详情命令需另行执行并联网读取。运行「今天」仍只读本地快照。
+
 `chaoxing notice ID --cached` 返回附件的 `workKey`，无附件时另提供 `relatedWorkKeys` 和 `relatedWorks`。作业卡优先按课程、教学班及平台作业 ID 匹配。旧缓存缺少作业 ID 时，优先使用规范化后的完整标题，再尝试唯一的包含匹配。考试卡保留原类型，不推断为作业。能唯一定位到同一账号缓存中的课程和作业时，对应附件或作业条目附带 `workArgv`。该参数数组可另行运行 `chaoxing work` 在线读取详情，读取通知本身不会请求作业详情或提交答案。
 
 stdout **只放结果**；诊断一律进 stderr（`--verbose` 才出）。
