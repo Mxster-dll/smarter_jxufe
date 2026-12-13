@@ -331,6 +331,7 @@ class MaterialsCommand extends CliCommand {
           'attachmentCount': plan.attachmentCount,
           'cleanupCandidateCount': plan.cleanupCandidateCount,
           'retainedAttachmentCount': plan.retainedAttachmentCount,
+          'unverifiedAttachmentCount': plan.unverifiedAttachmentCount,
           'title': plan.title,
           'message': plan.message,
         },
@@ -338,6 +339,8 @@ class MaterialsCommand extends CliCommand {
         human: [plan.title, plan.message].join('\n'),
       );
     } on ZcMaterialNotFoundException catch (error) {
+      throw CliException(CliErrorCode.unavailable, error.message);
+    } on ZcFileException catch (error) {
       throw CliException(CliErrorCode.unavailable, error.message);
     }
   }

@@ -7,6 +7,7 @@
 library;
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
@@ -44,6 +45,9 @@ class _MemoryStore extends ZcStore {
   Future<List<ZcMaterial>> loadMaterials() async => List.of(items);
 
   @override
+  Future<List<ZcMaterial>> loadMaterialsForEdit() => loadMaterials();
+
+  @override
   Future<void> saveMaterials(List<ZcMaterial> list) async {
     items
       ..clear()
@@ -60,7 +64,7 @@ void main() {
   setUpAll(() async {
     dir = Directory.systemTemp.createTempSync('materials_wizard_test');
     Hive.init(dir.path);
-    box = await Hive.openBox<String>('zongce_wizard_test');
+    box = await Hive.openBox<String>('zongce_wizard_test', bytes: Uint8List(0));
   });
 
   setUp(() async {

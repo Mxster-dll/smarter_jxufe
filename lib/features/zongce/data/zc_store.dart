@@ -14,6 +14,8 @@ import '../domain/zc_material_edit.dart';
 
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/core/logging/app_log.dart';
+import 'package:smarter_jxufe/core/storage/account_scoped_box.dart';
+import 'package:smarter_jxufe/core/storage/open_string_box_quietly.dart';
 
 const _kMaterials = 'materials';
 const zcBoxName = 'zongce';
@@ -36,11 +38,13 @@ class ZcMaterialDeletion {
     this.material,
     this.cleanupCandidateCount,
     this.retainedAttachmentCount,
+    this.unverifiedAttachmentCount,
   );
 
   final ZcMaterial material;
   final int cleanupCandidateCount;
   final int retainedAttachmentCount;
+  final int unverifiedAttachmentCount;
 
   int get attachmentCount => material.files.length;
   String get title => '删除材料';
@@ -52,6 +56,8 @@ class ZcMaterialDeletion {
       '不再被引用的 $cleanupCandidateCount 个本地附件将尝试一并删除。',
     if (retainedAttachmentCount > 0)
       '仍由其他材料引用的 $retainedAttachmentCount 个附件会保留。',
+    if (unverifiedAttachmentCount > 0)
+      '无法核实是否仍被引用的 $unverifiedAttachmentCount 个附件会保留。',
   ].join();
 }
 
@@ -84,6 +90,32 @@ class ZcStore {
   Future<void> saveMaterials(List<ZcMaterial> list) =>
       box.put(_kMaterials, zcMaterialsJson(list));
 
+  /// Mutation paths must observe the full ledger or leave it untouched.
+  Future<List<ZcMaterial>> loadMaterialsForEdit() async {
+    try {
+      return _materialRows(box).map(ZcMaterial.fromJson).toList();
+    } on Object {
+      throw const ZcFileException('无法读取材料账本，未修改材料或附件。');
+    }
+  }
+
+  static List<Map<String, dynamic>> _materialRows(Box<String> source) {
+    final raw = source.get(_kMaterials);
+    if (raw == null || raw.isEmpty) return const [];
+    final entries = jsonDecode(raw);
+    if (entries is! List) throw const FormatException('Invalid material ledger');
+    return [for (final entry in entries) _materialRow(entry)];
+  }
+
+  static Map<String, dynamic> _materialRow(Object? entry) {
+    if (entry is! Map<String, dynamic>) throw const FormatException('Invalid material record');
+    final files = entry['files'];
+    if (files != null && (files is! List || files.any((file) => file is! String))) {
+      throw const FormatException('Invalid attachment references');
+    }
+    return entry;
+  }
+
   /// Save against the latest account ledger. The callback edits metadata only;
   /// existing attachments are preserved unless explicitly removed.
   Future<ZcMaterial> saveMaterial({
@@ -92,7 +124,7 @@ class ZcStore {
     List<String> importPaths = const [],
     List<String> removeFiles = const [],
   }) => _writeMaterial(() async {
-    final all = await loadMaterials();
+    final all = await loadMaterialsForEdit();
     final before = id == null ? null : _findMaterial(all, id);
     final candidate = edit(before);
     final issue = zcMaterialEditIssue(candidate);
@@ -111,7 +143,7 @@ class ZcStore {
     List<String> importPaths = const [],
     int? removeIndex,
   }) => _writeMaterial(() async {
-    final all = await loadMaterials();
+    final all = await loadMaterialsForEdit();
     final before = _findMaterial(all, id);
     if (removeIndex != null &&
         (removeIndex < 0 || removeIndex >= before.files.length)) {
@@ -150,10 +182,10 @@ class ZcStore {
       }
       await saveMaterials(next);
     } catch (_) {
-      await _cleanAttachments(added, const []);
+      await _deleteAttachments(added);
       rethrow;
     }
-    await _cleanAttachments(removed, next);
+    await _cleanRemovedAttachments(removed, next);
     return saved;
   }
 
@@ -222,7 +254,7 @@ class ZcStore {
       await src.copy(dest.path);
       return rel;
     } catch (_) {
-      await _cleanAttachments([rel], const []);
+      await _deleteAttachments([rel]);
       rethrow;
     }
   }
@@ -242,16 +274,147 @@ class ZcStore {
     if (await f.exists()) await f.delete();
   }
 
-  Set<String> _unreferencedAttachments(
+  Future<({Set<String> candidates, int retained, int unverified})> _planAttachmentCleanup(
     Iterable<String> names,
     List<ZcMaterial> kept,
-  ) {
-    final retained = {for (final item in kept) ...item.files};
-    return names.toSet().difference(retained);
+  ) async {
+    final candidates = names.toSet();
+    final originalCount = candidates.length;
+    if (candidates.isEmpty) return (candidates: candidates, retained: 0, unverified: 0);
+    final ledgerPath = box.path;
+    if (ledgerPath == null) {
+      candidates.removeAll(kept.expand((item) => item.files));
+      return (candidates: candidates, retained: originalCount - candidates.length, unverified: 0);
+    }
+    try {
+      final paths = <String, String>{};
+      final attachmentRoot = await _attachmentIdentity(filesDir);
+      for (final name in candidates) {
+        final path = await _attachmentIdentity(fileAbsPath(name));
+        if (!p.isWithin(attachmentRoot, path)) {
+          throw const ZcFileException('附件路径无效。');
+        }
+        paths[name] = path;
+      }
+      Future<void> retainReferences(ZcStore store, Iterable<String> references) async {
+        for (final reference in references.toSet()) {
+          final path = await _attachmentIdentity(store.fileAbsPath(reference));
+          candidates.removeWhere((name) => p.equals(paths[name]!, path));
+        }
+      }
+
+      await retainReferences(this, kept.expand((item) => item.files));
+      if (candidates.isNotEmpty) {
+        // Include every ledger in this Hive directory, even after its account
+        // has been removed. Take the legacy snapshot before scoped ledgers so
+        // that an import in progress cannot hide its earlier references.
+        final directory = Directory(p.dirname(ledgerPath));
+        final ledgers = <String, List<FileSystemEntity>>{};
+        await for (final file in directory.list(followLinks: false)) {
+          final extension = p.extension(file.path).toLowerCase();
+          if (extension != '.hive' && extension != '.hivec') continue;
+          final name = p.basenameWithoutExtension(file.path).toLowerCase();
+          if (name == box.name || (name != zcBoxName && !name.startsWith('${zcBoxName}_'))) continue;
+          ledgers.putIfAbsent(name, () => []).add(file);
+        }
+        final legacy = ledgers.remove(zcBoxName);
+        if (legacy != null) {
+          await _readAttachmentLedger(zcBoxName, legacy, retainReferences,
+            claimedAccounts: {box.name, ...ledgers.keys});
+        }
+        for (final entry in ledgers.entries) {
+          if (candidates.isEmpty) break;
+          await _readAttachmentLedger(entry.key, entry.value, retainReferences);
+        }
+        // Another data directory can point to the same external root. There
+        // is no complete ledger inventory outside this application's Hive root.
+        final dataRoot = await directory.resolveSymbolicLinks();
+        if (candidates.isNotEmpty && !p.equals(dataRoot, attachmentRoot) &&
+            !p.isWithin(dataRoot, attachmentRoot)) {
+          throw const ZcFileException('材料附件目录不在当前账本的数据目录内。');
+        }
+      }
+      return (candidates: candidates, retained: originalCount - candidates.length, unverified: 0);
+    } on Object {
+      appLog('无法核实材料附件引用，保留待清理附件。');
+      return (candidates: <String>{}, retained: originalCount - candidates.length,
+        unverified: candidates.length);
+    }
   }
 
-  Future<void> _cleanAttachments(Iterable<String> names, List<ZcMaterial> kept) async {
-    for (final rel in _unreferencedAttachments(names, kept)) {
+  Future<void> _readAttachmentLedger(
+    String name,
+    List<FileSystemEntity> files,
+    Future<void> Function(ZcStore store, Iterable<String> references) retainReferences, {
+    Set<String> claimedAccounts = const {},
+  }) async {
+    Future<void> read(Box<String> source) async {
+      final claimed = name == zcBoxName ? source.get(claimedKey) : null;
+      if (claimed != null && claimedAccounts.contains(accountScopedBoxName(zcBoxName, claimed).toLowerCase())) {
+        return;
+      }
+      final references = <String>[];
+      for (final entry in _materialRows(source)) {
+        if (entry['files'] case final List<dynamic> stored) {
+          references.addAll(stored.cast<String>());
+        }
+      }
+      // Some legacy ledgers lack a saved directory. Check both the normal
+      // fallback and the active directory those attachments could share.
+      await retainReferences(ZcStore(source, _defaultFilesDir), references);
+      if ((source.get(zcFilesDirectoryKey)?.trim().isEmpty ?? true) &&
+          !p.equals(_defaultFilesDir, filesDir)) {
+        await retainReferences(ZcStore(source, filesDir), references);
+      }
+    }
+
+    if (Hive.isBoxOpen(name)) {
+      await read(Hive.box<String>(name));
+      return;
+    }
+    if (files.length != 1 || files.single is! File) {
+      throw const FormatException('Material ledger is unavailable');
+    }
+    final file = files.single as File;
+    final lockPath = p.setExtension(file.path, '.lock');
+    Future<void> ensureClosed() async {
+      if (await FileSystemEntity.type(lockPath, followLinks: false) != FileSystemEntityType.notFound) {
+        throw const FormatException('Material ledger is in use');
+      }
+    }
+
+    await ensureClosed();
+    final bytes = await file.readAsBytes();
+    await ensureClosed();
+    // Decode without creating, repairing, or taking ownership of a peer box.
+    final snapshotName = 'zc-attachment-scan-${_uuid.v4()}';
+    final snapshot = await openStringBoxQuietly(snapshotName,
+      openBox: () => Hive.openBox<String>(snapshotName, bytes: bytes));
+    if (snapshot == null) throw const FormatException('Material ledger is unreadable');
+    try {
+      await read(snapshot);
+    } finally {
+      await snapshot.close();
+    }
+  }
+
+  Future<String> _attachmentIdentity(String path) async {
+    try {
+      return await File(path).resolveSymbolicLinks();
+    } on PathNotFoundException {
+      final parent = p.dirname(path);
+      if (parent == path) return p.canonicalize(path);
+      return p.join(await _attachmentIdentity(parent), p.basename(path));
+    }
+  }
+
+  Future<void> _cleanRemovedAttachments(Iterable<String> names, List<ZcMaterial> kept) async {
+    final cleanup = await _planAttachmentCleanup(names, kept);
+    await _deleteAttachments(cleanup.candidates);
+  }
+
+  Future<void> _deleteAttachments(Iterable<String> names) async {
+    for (final rel in names) {
       try {
         await deleteFile(rel);
       } on Object {
@@ -260,27 +423,27 @@ class ZcStore {
     }
   }
 
-  /// Does not touch the attachment directory or save the ledger.
+  /// Read-only, including when checking references in other ledgers.
   Future<ZcMaterialDeletion> previewMaterialDeletion(String id) async {
-    final all = await loadMaterials();
+    final all = await loadMaterialsForEdit();
     final material = _findMaterial(all, id);
     final kept = all.where((item) => item.id != id).toList();
-    final files = material.files.toSet();
-    final cleanupCount = _unreferencedAttachments(files, kept).length;
+    final cleanup = await _planAttachmentCleanup(material.files, kept);
     return ZcMaterialDeletion._(
       material,
-      cleanupCount,
-      files.length - cleanupCount,
+      cleanup.candidates.length,
+      cleanup.retained,
+      cleanup.unverified,
     );
   }
 
   /// 删除材料，账本保存成功后再清理它不再使用的附件。
   Future<ZcMaterial> deleteMaterial(String id) => _writeMaterial(() async {
-    final all = await loadMaterials();
+    final all = await loadMaterialsForEdit();
     final removed = _findMaterial(all, id);
     final kept = all.where((item) => item.id != id).toList();
     await saveMaterials(kept);
-    await _cleanAttachments(removed.files, kept);
+    await _cleanRemovedAttachments(removed.files, kept);
     return removed;
   });
 }

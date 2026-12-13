@@ -10780,7 +10780,10 @@ void main() {
         files: ['proof.pdf'],
       );
       await ownStore.saveMaterials(const [material]);
-      final otherStore = await AppKernel.instance.zcStore(other);
+      final otherStore = await AppKernel.instance.zcStore(
+        other,
+        filesDir: '${tmp.path}${Platform.pathSeparator}other-attachments',
+      );
       await otherStore.saveMaterials(const [material]);
 
       final unconfirmed = await run([

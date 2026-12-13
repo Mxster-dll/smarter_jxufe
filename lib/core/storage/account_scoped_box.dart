@@ -1,4 +1,3 @@
-import 'package:meta/meta.dart';
 import 'package:smarter_jxufe/core/logging/app_log.dart';
 import 'package:hive/hive.dart';
 
@@ -44,7 +43,6 @@ Future<Box<String>> openAccountScopedBox(String base, String? account) async {
 }
 
 /// 旧 box 里记录"已被某账号认领"的键。
-@visibleForTesting
 const claimedKey = '__migratedTo';
 
 Future<void> _migrateLegacy({

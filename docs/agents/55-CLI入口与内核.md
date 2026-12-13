@@ -431,6 +431,8 @@ AI 配置档的 `--stdin` 只接受管道或重定向的一行 UTF-8 JSON；不�
 
 学习通课程概览返回 `workScanStatus`、`workEmptyMessage`、`noticeSummary` 与 `noticeEmptyMessage`，可区分已确认空列表和取数失败。学习记录的 `hasData` 与 `emptyMessage` 区分已读取的统计卡与解析空态，卡片内的零值原样保留。作业题页的 `questionStatus` 取 `blocked`、`no_parseable_questions` 或 `available`，暂存与提交资格仍以 `submission` 为准。
 
+`materials delete-preview` 的附件计数包含当前数据目录中其他材料账本的引用，也包括移除账号后保留的账本。`unverifiedAttachmentCount` 表示因账本忙、数据损坏或附件目录位于数据目录之外而暂时保留的附件。预览只读，确认删除和移除附件时会重新核对引用。
+
 ## 55.3 输出契约（**agent 优先**）
 
 课程资料列表中的 `openArgv` 打开可唯一定位的子目录，非根目录的 `parentArgv` 返回上一级。两者都保留课程和 `--live` 选择，沿用同一账号和数据目录，并在另行运行时读取目录。相同标识的重复行仍在列表中，省略歧义 `entryKey` 和 `openArgv`。
