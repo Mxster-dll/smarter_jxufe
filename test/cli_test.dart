@@ -11635,12 +11635,23 @@ void main() {
     final key = chapter['sections'].single['entryKey'];
     expect(key, isA<String>());
     expect(result.out + result.err, isNot(contains('synthetic-')));
+    final human = await query([...detail, '--human'],
+      const ChaoxingCourseProgress(chapters: chapters, enc: 'synthetic-enc'));
+    expect(human.code, 0, reason: human.err);
+    expect(human.out, contains('1.1 示例课件 · 2 个待完成'));
+    expect(human.out, contains('课件 entryKey：$key'));
+    expect(human.out + human.err, isNot(contains('synthetic-')));
 
     const noSignature = ChaoxingCourseProgress(chapters: chapters);
     final withoutSignature = await query(detail, noSignature);
     expect(withoutSignature.code, 0, reason: withoutSignature.out + withoutSignature.err);
     expect(jsonDecode(withoutSignature.out)['data']['chapters'].single['sections']
         .single['entryKey'], isNull);
+    final noKey = await query([...detail, '--human'], noSignature);
+    expect(noKey.code, 0, reason: noKey.err);
+    expect(noKey.out, contains('1.1 示例课件'));
+    expect(noKey.out, isNot(contains('entryKey')));
+    expect(noKey.out, isNot(contains(key)));
     final slide = await query(['slides', target, key as String], noSignature);
     expect(slide.code, CliErrorCode.unavailable.exitCode, reason: slide.out + slide.err);
   });
@@ -17122,6 +17133,21 @@ void main() {
         expect(jsonDecode(result.out)['data']['njzy'], expected);
         expect(Uri.splitQueryString(requests.last.data.toString())['njzy'], expected);
       }
+
+      final beforeHuman = requests.length;
+      final annotatedHuman = await runWithAdapter([
+        'course-selection', 'optional', '--with-credit-targets', '--human',
+      ]);
+      expect(annotatedHuman.code, 0, reason: annotatedHuman.err);
+      expect(annotatedHuman.out, contains('sections --channel plan --scope zxbnj'));
+      expect(annotatedHuman.out, contains('--internal-code 000160'));
+      expect(annotatedHuman.out, isNot(contains('--internal-code 1004001943')));
+      expect(annotatedHuman.out, contains('顶「必修课」· 该项还差 4 学分'));
+      expect(annotatedHuman.out, contains(unknown['creditTarget']['displayText']));
+      expect(requests.skip(beforeHuman)
+          .where((r) => r.uri.path == '/taglib/DataTable.jsp')
+          .map((r) => r.uri.queryParameters['tableId'])
+          .where((id) => id != '6033'), ['2568']);
     },
   );
 

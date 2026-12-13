@@ -715,9 +715,14 @@ Future<CliCommandResult> _readOptionalCourses(
       : null;
   final credit = report?.selectionCredit;
   final targets = credit?.targets;
+  final channelName = channel == SelectionChannel.plan ? 'plan' : 'cross-grade';
+  final rows = [
+    for (final course in filtered)
+      (course, targets?.resolve(code: course.courseCode, name: course.name)),
+  ];
   return CliCommandResult(
     {
-      'channel': channel == SelectionChannel.plan ? 'plan' : 'cross-grade',
+      'channel': channelName,
       'term': session.xnxqDesc,
       'scope': scope,
       'department': department,
@@ -746,12 +751,21 @@ Future<CliCommandResult> _readOptionalCourses(
         'creditGap': _selectionCreditGapJson(credit.gap),
         'creditTargetsReady': targets != null,
       },
-      'courses': [for (final course in filtered) _optionalCourseJson(course, targets)],
+      'courses': [
+        for (final (course, target) in rows) _optionalCourseJson(course, target),
+      ],
     },
-    human: empty == null ? null : [
-      empty.reason.message,
+    human: [
+      if (empty != null) empty.reason.message,
       if (emptyAction != null) '${emptyAction.label}：$emptyActionHelp',
       if (credit != null) '毕业学分缺口：${credit.gap.headlineText}',
+      if (filtered.any((course) => course.internalCode.isNotEmpty))
+        '查询教学班：course-selection sections --channel $channelName --scope $scope（另加下方课程的 --internal-code）',
+      for (final (course, target) in rows) ...[
+        course.name,
+        if (course.internalCode.isNotEmpty) '  --internal-code ${course.internalCode}',
+        if (target != null) '  ${selectionCourseCreditTagText(target)}',
+      ],
     ].join('\n'),
     meta: {'source': 'network'},
   );
@@ -924,9 +938,8 @@ Map<String, Object?> _selectionCreditGapJson(CreditGap gap) => {
 
 Map<String, Object?> _optionalCourseJson(
   OptionalCourse course,
-  CreditTargetResolver? targets,
+  CreditCourseTarget? target,
 ) {
-  final target = targets?.resolve(code: course.courseCode, name: course.name);
   return {
     'courseCode': course.courseCode,
     'internalCode': course.internalCode,

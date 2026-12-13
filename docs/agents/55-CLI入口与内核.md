@@ -33,6 +33,11 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 `capabilities --json` 的 `data.features` 按 GUI 首页入口和其他界面列出覆盖状态，每个业务命令
 归入至少一个能力条目。查询台账的 `capabilities` 自身只列在 `data.commands`。
 
+文字输出也能衔接下一步只读查询：
+
+- `chaoxing detail COURSE_KEY --section progress --human` 在可打开的小节下显示与 JSON 相同的 `entryKey`，供 `chaoxing slides COURSE_KEY SECTION_KEY` 查询页数。不可打开的小节不显示标识。
+- `course-selection optional --human` 显示本次查询的 `--channel`、`--scope` 及各课程的 `--internal-code`，可用于 `course-selection sections`。内部码不同于课程代码。加 `--with-credit-targets` 时，有匹配依据就逐门显示与 JSON `creditTarget.displayText` 相同的学分标签。列出课程不会自动查询教学班或提交选课。
+
 以下三项只读能力不需要额外的写入确认：
 
 - `ai history 2 --guest --cached --human` 读取游客历史中第二条可见消息的原文；可将 `--guest` 换为 `--account ID`。序号从 1 开始，不计内部工具消息。省略序号仍列出全部可见历史，越界返回 `unavailable`。

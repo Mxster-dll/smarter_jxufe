@@ -692,6 +692,12 @@ class ChaoxingCommand extends CliCommand {
             () => repository.courseProgress(course), subject: '课程进度',
           );
           final progressLabel = value.progressLabel;
+          final entryKeys = {
+            for (final chapter in value.chapters)
+              for (final item in chapter.sections)
+                if (value.canOpenSection(course, item))
+                  (chapter, item): _sectionEntryKey(account, course, chapter, item),
+          };
           return CliCommandResult({
             'course': _courseJson(course),
             'section': section,
@@ -716,8 +722,7 @@ class ChaoxingCommand extends CliCommand {
                 'code': item.code,
                 'name': item.name,
                 'display': item.display,
-                'entryKey': value.canOpenSection(course, item)
-                    ? _sectionEntryKey(account, course, chapter, item) : null,
+                'entryKey': entryKeys[(chapter, item)],
                 'pendingPoints': item.pendingPoints,
                 'complete': item.cleared,
               }],
@@ -728,8 +733,10 @@ class ChaoxingCommand extends CliCommand {
             value.coverageNotice,
             for (final chapter in value.chapters) ...[
               chapter.display,
-              for (final item in chapter.sections)
+              for (final item in chapter.sections) ...[
                 '  ${item.display}${item.cleared ? '' : ' · ${item.pendingPoints} 个待完成'}',
+                if (entryKeys[(chapter, item)] case final key?) '    课件 entryKey：$key',
+              ],
             ],
           ].join('\n'));
         case 'study':
