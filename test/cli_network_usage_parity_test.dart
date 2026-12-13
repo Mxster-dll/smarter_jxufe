@@ -54,7 +54,7 @@ void main() {
     expect(await kernel.human('device-screen'), startsWith('$sessions\n$devices'));
   });
 
-  test('overview and usage render the shared card without personal fields', () async {
+  test('overview shows the verified account while usage omits identity', () async {
     final kernel = _UsageKernel();
     Future<CliCommandResult> read(List<String> args, {bool fallback = false}) =>
         NetworkCommand(allowUsageCacheFallback: fallback).run(CliRunContext(
@@ -72,6 +72,12 @@ void main() {
     expect(overview.human, contains('本周期流量：1.50 GB'));
     expect(overview.human, contains('适用范围：测试校区'));
     expect(overview.human, contains('计费周期：自 2026-12-01 起'));
+    expect(overview.data['userName'], 'synthetic-login');
+    expect(overview.human, contains('上网账号：synthetic-login'));
+    for (final hidden in ['synthetic-name', 'synthetic-guid', 'synthetic-error']) {
+      expect(overview.human, isNot(contains(hidden)));
+      expect(overview.data.values, isNot(contains(hidden)));
+    }
     final usage = await read(['usage']);
     expect(usage.data['usedFlowMb'], 1536);
     expect(usage.human, contains('1.50 GB · 本计费周期已用流量 · 套餐 测试套餐'));
@@ -86,7 +92,8 @@ void main() {
     final stale = await read(['usage'], fallback: true);
     expect(stale.human, contains('流量更新失败，当前显示缓存'));
     expect(stale.meta, contains('refreshError'));
-    for (final result in [overview, usage, cached, stale]) {
+    for (final result in [usage, cached, stale]) {
+      expect(result.data, isNot(contains('userName')));
       expect(result.human, isNot(contains('synthetic-')));
     }
   });
