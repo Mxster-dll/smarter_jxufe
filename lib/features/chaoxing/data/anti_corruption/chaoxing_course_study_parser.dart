@@ -126,6 +126,7 @@ class ChaoxingUnavailableStudyCard {
 
 /// 一门课的**学习记录**视图。
 class ChaoxingCourseStudy {
+  static const emptyMessage = '学习记录页里没有可解析的统计卡。';
   static const unavailableTitle = '部分统计没取到';
   static const coverageNote = '统计已从学习通读取，页面上的空占位不作为数据。'
       '没有活动的指标可能为 0；未读取到的数据会单独说明。';

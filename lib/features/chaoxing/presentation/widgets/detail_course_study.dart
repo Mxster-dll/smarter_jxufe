@@ -28,7 +28,7 @@ class ChaoxingCourseStudyView extends ConsumerWidget {
   Widget _studyView(BuildContext context, ChaoxingCourseStudy data) {
     final p = fluent(context);
     if (!data.hasData) {
-      return chaoxingDetailPlain(context, '学习记录页里没有可解析的统计卡。');
+      return chaoxingDetailPlain(context, ChaoxingCourseStudy.emptyMessage);
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

@@ -77,6 +77,7 @@ import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_notice
 import 'package:smarter_jxufe/features/chaoxing/data/datasources/chaoxing_sign_remote_datasource.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_attachment.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/anti_corruption/chaoxing_course_study_parser.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course_progress.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_push.dart'
@@ -489,6 +490,15 @@ class _SignRefreshRepository implements ChaoxingRepository {
       throttled: throttled,
     );
   }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _EmptyCourseStudyRepository implements ChaoxingRepository {
+  @override
+  Future<ChaoxingCourseStudy> courseStudy(ChaoxingCourse course) async =>
+      ChaoxingCourseStudy(courseId: course.courseId);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -2333,12 +2343,14 @@ void main() {
     });
     kernel.aiDio.httpClientAdapter = _AiStreamTestAdapter(() => chunks.stream);
     const partial = '仅用于进度的推理';
+    const partialText = '未完成的正文';
     chunks.add(Uint8List.fromList(utf8.encode(
+      'data: {"choices":[{"delta":{"content":"$partialText"}}]}\n\n'
       'data: {"choices":[{"delta":{"reasoning_content":"$partial"}}]}\n\n',
     )));
 
     final result = await run(
-      ['ai', 'chat', '--account', account, '--continue', '--live-reasoning', '中断测试'],
+      ['ai', 'chat', '--account', account, '--continue', '--live', '--live-reasoning', '中断测试'],
       watchInterrupt: () => interrupts.stream,
       onDiagnostic: (line) {
         if (line.toString().contains(partial)) interrupts.add(null);
@@ -2348,9 +2360,12 @@ void main() {
     expect(result.code, 130, reason: result.out + result.err);
     expect(jsonDecode(result.out)['error']['code'], 'cancelled');
     expect(result.out, isNot(contains(partial)));
+    expect(result.out, isNot(contains(partialText)));
     expect(result.err.trim().split('\n').map(jsonDecode), [
+      {'event': 'ai.text', 'delta': partialText},
       {'event': 'ai.reasoning', 'delta': partial},
       {'event': 'ai.reasoning.reset'},
+      {'event': 'ai.reset'},
     ]);
     expect(detached.isCompleted, isTrue);
     expect(interrupts.hasListener, isFalse);
@@ -11899,6 +11914,34 @@ void main() {
     },
   );
 
+  test('chaoxing course study reports an empty parsed record explicitly', () async {
+    const account = '2202500001';
+    const course = ChaoxingCourse(
+      courseId: 'sample-course', classId: 'sample-class', cpi: '', name: '示例课程',
+    );
+    await seedAccount(cardNumber: account);
+    final store = await AppKernel.instance.chaoxingStore(account);
+    await store.save(const ChaoxingSnapshot(courses: [course]));
+
+    for (final format in ['--json', '--human']) {
+      final result = await run([
+        'chaoxing', 'detail', course.key, '--section', 'study', format,
+      ], kernelOpener: ({dataDir, account}) async => _ChaoxingKernel(
+        await AppKernel.open(dataDir: tmp.path), _EmptyCourseStudyRepository(),
+      ));
+      expect(result.code, 0, reason: result.out + result.err);
+      if (format == '--human') {
+        expect(result.out, contains(ChaoxingCourseStudy.emptyMessage));
+        expect(result.out, isNot(contains(ChaoxingCourseStudy.coverageNote)));
+      } else {
+        final data = jsonDecode(result.out)['data'];
+        expect(data['hasData'], isFalse);
+        expect(data['emptyMessage'], ChaoxingCourseStudy.emptyMessage);
+        expect(data['cards'], isEmpty);
+      }
+    }
+  });
+
   test('chaoxing course study distinguishes unread cards from real zeroes', () async {
     const account = '2202500001';
     await seedAccount(cardNumber: account);
@@ -11968,6 +12011,8 @@ void main() {
     expect(result.code, 0, reason: result.out + result.err);
     final data = jsonDecode(result.out)['data'];
     expect(data['cards'].map((card) => card['title']), ['章节任务点', '在线学习']);
+    expect(data['hasData'], isTrue);
+    expect(data['emptyMessage'], isNull);
     expect(data['cards'].first['metrics'].first, containsPair('value', '0'));
     expect(data['cards'].first['metrics'].first, containsPair('display', '0 个'));
     expect(data['cards'].last['seriesLabels'], isEmpty);
@@ -12494,8 +12539,12 @@ void main() {
       expect(data['signs'].single['activeId'], 'activity-a');
       expect(data['signCount'], 1);
       expect(data['scanNote'], '本轮扫描失败，显示的是上次数据');
+      expect(data['workScanStatus'], 'failed');
+      expect(data['workEmptyMessage'], isNull);
       expect(data['signCoverage'], '本轮没取到，显示上次记录');
       expect(data['noticesAvailable'], isFalse);
+      expect(data['noticeSummary'], '本轮通知没取到');
+      expect(data['noticeEmptyMessage'], isNull);
       expect(data['notices'].single['id'], 'notice-a');
       expect(result.out, isNot(contains('private-cpi')));
     }

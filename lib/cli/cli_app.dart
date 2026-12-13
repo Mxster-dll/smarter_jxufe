@@ -252,6 +252,15 @@ Future<int> runCli(
   void emitJson(Object? value) =>
       out.writeln(const JsonEncoder.withIndent('  ').convert(value));
 
+  int usageError(String command, String message, {String? hint}) {
+    _writeError(err, out, asJson, command, CliUsageException(message, hint: hint));
+    return CliErrorCode.usage.exitCode;
+  }
+
+  int unknownCommand(String command, String target) => usageError(
+    command, '没有这个命令：$target', hint: '`sjxufe help` 列出全部命令。',
+  );
+
   void writeCommandUsage(Map<String, Object?> command) {
     out.writeln(command['usage']);
     if (command['cachedExamples'] case final List<List<String>> examples) {
@@ -268,22 +277,21 @@ Future<int> runCli(
 
   // ── 没有子命令 / 要帮助 ──────────────────────────────────────────────
   if (commandName == null || options.boolOf('help') || options.boolOf('h')) {
-    if (commandName != null && commandName != 'help') {
+    if (commandName != null && commandName != 'help' && commandName != 'version') {
       // `sjxufe grades --help` → 只打该命令的用法（JSON 形态）
       final c = commandInfo(commandName);
-      if (c != null) {
-        if (asJson) {
-          emitJson({
-            'ok': true,
-            'command': commandName,
-            'version': kCliVersion,
-            'data': c,
-          });
-        } else {
-          writeCommandUsage(c);
-        }
-        return kExitOk;
+      if (c == null) return unknownCommand(commandName, commandName);
+      if (asJson) {
+        emitJson({
+          'ok': true,
+          'command': commandName,
+          'version': kCliVersion,
+          'data': c,
+        });
+      } else {
+        writeCommandUsage(c);
       }
+      return kExitOk;
     }
     _writeHelp(out, table, asJson: asJson);
     return kExitOk;
@@ -304,23 +312,13 @@ Future<int> runCli(
     return kExitOk;
   }
   if (commandName == 'help') {
+    if (options.rest.length > 1) {
+      return usageError(commandName, '用法：sjxufe help [命令]');
+    }
     final target = options.rest.isEmpty ? null : options.rest.first;
     if (target != null) {
       final c = commandInfo(target);
-      if (c == null) {
-        _writeError(
-          err,
-          out,
-          asJson,
-          commandName,
-          CliException(
-            CliErrorCode.usage,
-            '没有这个命令：$target',
-            hint: '`sjxufe help` 列出全部命令。',
-          ),
-        );
-        return CliErrorCode.usage.exitCode;
-      }
+      if (c == null) return unknownCommand(commandName, target);
       if (asJson) {
         emitJson({
           'ok': true,
@@ -339,6 +337,9 @@ Future<int> runCli(
   }
 
   if (commandName == 'capabilities') {
+    if (options.rest.isNotEmpty) {
+      return usageError(commandName, '用法：sjxufe capabilities [--json]');
+    }
     final available = {...byName.keys, ..._discoveryCommands.keys};
     final features = [
       for (final f in cliFeatureCoverage)
@@ -369,18 +370,7 @@ Future<int> runCli(
   // ── 找命令 ───────────────────────────────────────────────────────────
   final command = byName[commandName];
   if (command == null) {
-    _writeError(
-      err,
-      out,
-      asJson,
-      commandName,
-      CliException(
-        CliErrorCode.usage,
-        '没有这个命令：$commandName',
-        hint: '`sjxufe help` 列出全部命令。',
-      ),
-    );
-    return CliErrorCode.usage.exitCode;
+    return unknownCommand(commandName, commandName);
   }
 
   final stopwatch = Stopwatch()..start();

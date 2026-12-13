@@ -427,6 +427,10 @@ AI 配置档的 `--stdin` 只接受管道或重定向的一行 UTF-8 JSON；不�
   用 `tice estimate list --cached` 离线查看估分，`put` 可用原始成绩或单项分数换算并保存，
   `remove` 删除一个项目、`remove-year` 删除整学年估分。评分表与原文不需要登录或联网。
 
+`ai chat --live` 已发送正文片段时，取消、请求失败或达到工具轮次上限会用 `ai.reset` 清空仍显示的预览。收到终态错误后应丢弃临时正文，超时也按这个规则处理。
+
+学习通课程概览返回 `workScanStatus`、`workEmptyMessage`、`noticeSummary` 与 `noticeEmptyMessage`，可区分已确认空列表和取数失败。学习记录的 `hasData` 与 `emptyMessage` 区分已读取的统计卡与解析空态，卡片内的零值原样保留。作业题页的 `questionStatus` 取 `blocked`、`no_parseable_questions` 或 `available`，暂存与提交资格仍以 `submission` 为准。
+
 ## 55.3 输出契约（**agent 优先**）
 
 课程资料列表中的 `openArgv` 打开可唯一定位的子目录，非根目录的 `parentArgv` 返回上一级。两者都保留课程和 `--live` 选择，沿用同一账号和数据目录，并在另行运行时读取目录。相同标识的重复行仍在列表中，省略歧义 `entryKey` 和 `openArgv`。

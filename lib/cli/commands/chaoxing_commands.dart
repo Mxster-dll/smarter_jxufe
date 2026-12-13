@@ -647,12 +647,16 @@ class ChaoxingCommand extends CliCommand {
           'section': section,
           'workCount': overview.works.length,
           'openWorkCount': overview.openWorkCount,
+          'workScanStatus': overview.workScanStatus.name,
+          'workEmptyMessage': overview.workEmptyMessage,
           'works': [for (final work in overview.works) _workJson(work)],
           'signCount': overview.signs.length,
           'signs': [for (final sign in overview.signs) sign.toJson()],
           'scanNote': overview.scanNote,
           'signCoverage': overview.signCoverage,
           'noticesAvailable': overview.noticesAvailable,
+          'noticeSummary': overview.noticeSummary,
+          'noticeEmptyMessage': overview.noticeEmptyMessage,
           'notices': [for (final notice in overview.notices) _noticeJson(notice)],
         }, meta: {
           'source': 'cache', 'scope': 'single-course',
@@ -721,9 +725,13 @@ class ChaoxingCommand extends CliCommand {
           );
           final header = showStudyHeader && value.headerText.isNotEmpty
               ? value.headerText : null;
+          final emptyMessage = value.hasData
+              ? null : ChaoxingCourseStudy.emptyMessage;
           return CliCommandResult({
             'course': _courseJson(course),
             'section': section,
+            'hasData': value.hasData,
+            'emptyMessage': emptyMessage,
             'reminder': value.remindText,
             if (showStudyHeader) 'headerText': header,
             'requests': value.requests,
@@ -753,6 +761,7 @@ class ChaoxingCommand extends CliCommand {
             }],
           }, meta: {'source': 'live', 'scope': 'single-course'}, human: [
             '${course.displayName} · 学习记录',
+            ?emptyMessage,
             ?header,
             if (value.remindText.isNotEmpty) '智能提醒：${value.remindText}',
             for (final card in value.cards) ...[
@@ -770,7 +779,7 @@ class ChaoxingCommand extends CliCommand {
             if (value.unavailableCards.isNotEmpty)
               '${ChaoxingCourseStudy.unavailableTitle}：'
               '${value.unavailableCards.map((card) => card.title).join('、')}',
-            ChaoxingCourseStudy.coverageNote,
+            if (value.hasData) ChaoxingCourseStudy.coverageNote,
           ].join('\n'));
         case 'materials':
           return _courseMaterials(ctx, account, repository, course, args.sublist(2),
@@ -1563,11 +1572,14 @@ class ChaoxingCommand extends CliCommand {
     }
     final showAnswers = paper.gate.open && !paper.gate.notShowLastAnswer;
     final answered = showAnswers && paper.hasQuestions ? paper.answeredCount : null;
+    final questionStatus = !paper.gate.open
+        ? 'blocked' : paper.hasQuestions ? 'available' : 'no_parseable_questions';
     return CliCommandResult({
       'course': _courseJson(course),
       'work': _workJson(work),
       'title': paper.gate.open ? paper.title : '',
       'scoreText': paper.gate.open ? paper.scoreText : '',
+      'questionStatus': questionStatus,
       if (answered != null) 'answerProgress': {
         'questionCount': paper.questionCount,
         'answeredCount': answered,

@@ -39,10 +39,22 @@ void main() {
     expect(json, isNot(contains('synthetic-private')));
   });
 
+  test('chaoxing work distinguishes an open page without parseable questions', () async {
+    final json = jsonDecode(await _readWork(
+      const ChaoxingWorkGate(open: true), format: '--json', hasQuestions: false,
+    ))['data'] as Map;
+    expect(json['questionStatus'], 'no_parseable_questions');
+    expect(json['questions'], isEmpty);
+    expect(json, isNot(contains('answerProgress')));
+    expect(json['submission']['canDraft'], isFalse);
+    expect(json['submission']['canSubmit'], isFalse);
+  });
+
   test('chaoxing work human shows detail metadata and respects answer visibility', () async {
     const open = ChaoxingWorkGate(open: true);
     final visible = await _readWork(open);
     final json = jsonDecode(await _readWork(open, format: '--json'))['data'] as Map;
+    expect(json['questionStatus'], 'available');
     final attachments = json['attachments'] as List;
     final firstKey = attachments[0]['entryKey'] as String;
     final secondKey = attachments[1]['entryKey'] as String;
@@ -93,6 +105,7 @@ void main() {
       const ChaoxingWorkGate(finishStandard: 80), format: '--json',
     );
     final data = jsonDecode(blockedJson)['data'] as Map;
+    expect(data['questionStatus'], 'blocked');
     expect(data['questions'], isEmpty);
     expect(data['answerProgress'], isNull);
     expect(data['submission']['reason'], 'gate_blocked');
@@ -104,7 +117,7 @@ void main() {
 }
 
 Future<String> _readWork(ChaoxingWorkGate gate, {
-  String format = '--human', bool completeForm = false,
+  String format = '--human', bool completeForm = false, bool hasQuestions = true,
 }) async {
   final out = StringBuffer();
   final err = StringBuffer();
@@ -112,17 +125,18 @@ Future<String> _readWork(ChaoxingWorkGate gate, {
     'chaoxing', 'work', _work.key, '--live', '--course-key', _course.key,
     '--account', _account, format,
   ], out: out, err: err, commands: [ChaoxingCommand()],
-    openKernel: ({dataDir, account}) async => _WorkKernel(gate, completeForm),
+    openKernel: ({dataDir, account}) async => _WorkKernel(gate, completeForm, hasQuestions),
   );
   expect(code, 0, reason: '$out\n$err');
   return out.toString();
 }
 
 class _WorkKernel implements AppKernel {
-  _WorkKernel(this.gate, this.completeForm);
+  _WorkKernel(this.gate, this.completeForm, this.hasQuestions);
 
   final ChaoxingWorkGate gate;
   final bool completeForm;
+  final bool hasQuestions;
 
   @override
   String get dataDir => 'synthetic-data';
@@ -136,7 +150,7 @@ class _WorkKernel implements AppKernel {
 
   @override
   Future<ChaoxingRepository> chaoxingRepository({required String account}) async =>
-      _WorkRepository(gate, completeForm);
+      _WorkRepository(gate, completeForm, hasQuestions);
 
   @override
   Future<void> close() async {}
@@ -146,10 +160,11 @@ class _WorkKernel implements AppKernel {
 }
 
 class _WorkRepository implements ChaoxingRepository {
-  _WorkRepository(this.gate, this.completeForm);
+  _WorkRepository(this.gate, this.completeForm, this.hasQuestions);
 
   final ChaoxingWorkGate gate;
   final bool completeForm;
+  final bool hasQuestions;
 
   @override
   Future<({ChaoxingCourse course, ChaoxingWork work})> learningSpaceWork(
@@ -176,7 +191,7 @@ class _WorkRepository implements ChaoxingRepository {
       ChaoxingWorkAttachment(name: '参考资料.pdf', url: 'https://example.invalid/one.pdf'),
       ChaoxingWorkAttachment(name: '参考资料.pdf', url: 'https://example.invalid/two.pdf'),
     ],
-    questions: const [
+    questions: hasQuestions ? const [
       ChaoxingWorkQuestion(
         id: '4',
         index: 1,
@@ -185,7 +200,7 @@ class _WorkRepository implements ChaoxingRepository {
         options: ['示例选项'],
         myAnswer: '<p>示例答案</p>',
       ),
-    ],
+    ] : const [],
   );
 
   @override

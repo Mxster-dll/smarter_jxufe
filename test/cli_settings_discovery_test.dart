@@ -29,6 +29,25 @@ Future<Map<String, dynamic>> _discover(List<String> args, {String? dataDir}) asy
 }
 
 void main() {
+  test('discovery rejects unknown commands and unexpected arguments before opening the kernel', () async {
+    for (final args in [
+      ['unknown-command', '--help'],
+      ['unknown-command', '-h'],
+      ['help', 'unknown-command'],
+      ['help', 'rules', 'unexpected'],
+      ['capabilities', 'unexpected'],
+    ]) {
+      final out = StringBuffer();
+      final err = StringBuffer();
+      final code = await runCli([...args, '--json'], out: out, err: err,
+        openKernel: ({dataDir, account}) => fail('Discovery opened the kernel'));
+      expect(code, 2, reason: args.join(' '));
+      final result = jsonDecode(out.toString()) as Map<String, dynamic>;
+      expect(result['ok'], isFalse);
+      expect(result['error']['code'], 'usage');
+    }
+  });
+
   test('both help paths match every command in capabilities', () async {
     final commands = (await _discover(['capabilities']))['commands'] as List;
     expect(commands, isNotEmpty);

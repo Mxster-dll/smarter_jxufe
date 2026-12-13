@@ -77,8 +77,12 @@ class _ChaoxingCourseDetailScreenState extends ConsumerState<ChaoxingCourseDetai
   }
 
   Widget _overview(ChaoxingCourseOverview overview, DateTime now) {
-    final (:works, :openWorkCount, :signs, :notices, scanNote: note,
-      :signCoverage, :noticesAvailable) = overview;
+    final works = overview.works;
+    final openWorkCount = overview.openWorkCount;
+    final signs = overview.signs;
+    final notices = overview.notices;
+    final note = overview.scanNote;
+    final signCoverage = overview.signCoverage;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       ChaoxingDetailSection(
         title: '课程学习工具',
@@ -138,11 +142,11 @@ class _ChaoxingCourseDetailScreenState extends ConsumerState<ChaoxingCourseDetai
           onTap: () => setState(() => _tab = ChaoxingCourseTab.signs),
         ),
         ExpansionTile(title: const Text('通知'),
-          subtitle: Text(noticesAvailable ? '${notices.length} 条' : '本轮通知没取到'),
+          subtitle: Text(overview.noticeSummary),
           tilePadding: const EdgeInsets.symmetric(horizontal: FluentSpacing.md),
           children: [
-            if (notices.isEmpty) Padding(padding: const EdgeInsets.all(FluentSpacing.lg),
-              child: Text(noticesAvailable ? '当前收件箱没有这门课的通知' : '通知暂不可用')),
+            if (overview.noticeEmptyMessage case final message?)
+              Padding(padding: const EdgeInsets.all(FluentSpacing.lg), child: Text(message)),
             for (final notice in notices) ChaoxingNoticeRow(notice: notice, now: now,
               onTap: () => openChaoxingNoticeDetail(context, notice,
                 courseName: course.displayName)),
@@ -157,8 +161,8 @@ class _ChaoxingCourseDetailScreenState extends ConsumerState<ChaoxingCourseDetai
   Widget _works(ChaoxingCourseOverview overview, DateTime now) {
     final works = overview.works;
     final note = overview.scanNote;
-    if (works.isEmpty) {
-      return chaoxingDetailPlain(context, note.isEmpty ? '这门课没有作业记录。' : note);
+    if (overview.workEmptyMessage case final message?) {
+      return chaoxingDetailPlain(context, message);
     }
     return ChaoxingDetailSection(title: '课程作业', description: note.isEmpty
         ? '点开作业查看题目、编辑与提交' : note,

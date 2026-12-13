@@ -515,10 +515,20 @@ class AiCommand extends CliCommand {
       });
     }
 
+    void updateTextPreview(String delta) {
+      if (!liveText || (delta.isEmpty && !hasTextPreview)) return;
+      hasTextPreview = delta.isNotEmpty;
+      emitLive({
+        'event': hasTextPreview ? 'ai.text' : 'ai.reset',
+        if (hasTextPreview) 'delta': delta,
+      });
+    }
+
     ctx.ensureActive();
     final cancellation = AiTurnCancellation();
     final interrupt = ctx.watchInterrupt?.call().listen((_) => cancellation.cancel());
     unawaited(ctx.whenTimedOut.then((_) => cancellation.cancel()));
+    var completedWithReply = false;
     final outcome = await conversation.runTurn(
       config: config,
       history: messages,
@@ -547,14 +557,7 @@ class AiCommand extends CliCommand {
           );
       },
       executeTool: toolSet.execute,
-      onText: (delta) {
-        if (!liveText || (delta.isEmpty && !hasTextPreview)) return;
-        hasTextPreview = delta.isNotEmpty;
-        emitLive({
-          'event': hasTextPreview ? 'ai.text' : 'ai.reset',
-          if (hasTextPreview) 'delta': delta,
-        });
-      },
+      onText: updateTextPreview,
       onReasoning: updateReasoningPreview,
       onToolStarted: (call) {
         if (liveTools && publicToolNames.contains(call.name)) {
@@ -576,9 +579,14 @@ class AiCommand extends CliCommand {
       onToolMessage: messages.add,
       onNotice: (_) {},
       newId: () => const Uuid().v4(),
-    ).whenComplete(() async {
+    ).then((outcome) {
+      completedWithReply = !outcome.cancelled && outcome.error == null &&
+          !outcome.toolRoundLimitReached;
+      return outcome;
+    }).whenComplete(() async {
       updateReasoningPreview('');
       await interrupt?.cancel();
+      if (!completedWithReply || cancellation.isCancelled) updateTextPreview('');
     });
     ctx.ensureActive();
 

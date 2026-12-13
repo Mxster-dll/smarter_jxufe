@@ -267,9 +267,21 @@ typedef ChaoxingCourseOverview = ({
   List<ChaoxingSign> signs,
   List<ChaoxingNotice> notices,
   String scanNote,
+  ChaoxingWorkScanStatus workScanStatus,
   String signCoverage,
   bool noticesAvailable,
 });
+
+extension ChaoxingCourseOverviewDisplay on ChaoxingCourseOverview {
+  String? get workEmptyMessage => works.isNotEmpty ? null
+      : scanNote.isEmpty ? '这门课没有作业记录。' : scanNote;
+
+  String get noticeSummary =>
+      noticesAvailable ? '${notices.length} 条' : '本轮通知没取到';
+
+  String? get noticeEmptyMessage => notices.isNotEmpty ? null
+      : noticesAvailable ? '当前收件箱没有这门课的通知' : '通知暂不可用';
+}
 
 /// The course overview is a projection of the existing account snapshot.
 /// Works and notices are course-wide; signs belong to a teaching class.
@@ -278,7 +290,8 @@ ChaoxingCourseOverview chaoxingCourseOverview(
   ChaoxingCourse course,
 ) {
   final works = chaoxingOrderedCourseWorks(snapshot.works, course);
-  final scanNote = chaoxingCourseScanNote(snapshot, course.key);
+  final workScanStatus = chaoxingWorkScanStatus(snapshot, course.key);
+  final scanNote = workScanStatus.note;
   final signCoverage = snapshot.failedSignCourseKeys.contains(course.key)
       ? '本轮没取到，显示上次记录'
       : scanNote.isNotEmpty ? '本轮扫描不完整，记录可能有遗漏' : '';
@@ -288,6 +301,7 @@ ChaoxingCourseOverview chaoxingCourseOverview(
     signs: snapshot.signs.where((sign) => sign.belongsToCourse(course)).toList(),
     notices: chaoxingNoticesOfCourse(snapshot.notices, course),
     scanNote: scanNote,
+    workScanStatus: workScanStatus,
     signCoverage: signCoverage,
     noticesAvailable: snapshot.noticesAvailable,
   );
