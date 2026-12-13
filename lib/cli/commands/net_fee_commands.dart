@@ -642,6 +642,7 @@ class NetFeeCommand extends CliCommand {
         (summary.source == NetFeeSource.none || summary.balance?.isFinite != true)) {
       throw CliException(CliErrorCode.unavailable, '暂无可用网费余额。');
     }
+    const rechargeOptionsArgv = ['net-fee', 'recharge-options', '--cached'];
     final data = <String, Object?>{
       'balance': summary.balance,
       'balanceChange': summary.balanceChange,
@@ -656,6 +657,11 @@ class NetFeeCommand extends CliCommand {
         'updatedAtText': summary.updatedAtText,
         'refreshFailureText': summary.refreshFailureText,
         'liveSourceWarningText': summary.liveSourceWarningText,
+      },
+      if (!balanceCardOnly) 'rechargeAction': {
+        'label': NetFeeSummary.rechargeLabel,
+        'enabled': summary.canOpenRecharge,
+        'optionsArgv': summary.canOpenRecharge ? rechargeOptionsArgv : null,
       },
       'records': [
         for (final record in summary.records)
@@ -674,9 +680,15 @@ class NetFeeCommand extends CliCommand {
             ? 'cache'
             : summary.source.name,
       },
-      human: summary.balance == null
-          ? '暂无可用网费余额'
-          : '网费余额：${fmtYuan(summary.balance!)} 元（${summary.source.label}）',
+      human: [
+        summary.balance == null
+            ? '暂无可用网费余额'
+            : '网费余额：${fmtYuan(summary.balance!)} 元（${summary.source.label}）',
+        if (!balanceCardOnly)
+          summary.canOpenRecharge
+              ? '${NetFeeSummary.rechargeLabel}：sjxufe ${rechargeOptionsArgv.join(' ')}'
+              : '${NetFeeSummary.rechargeLabel}：暂无可用网费账号',
+      ].join('\n'),
     );
   }
 

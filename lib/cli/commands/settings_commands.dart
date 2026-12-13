@@ -539,9 +539,29 @@ class SettingsCommand extends CliCommand {
       (_, _, true) => '最大化',
       _ => '普通窗口',
     };
+    final trayMenu = switch (state['trayMenu']) {
+      final List items => items.whereType<Map>().toList(),
+      _ => null,
+    };
+    const trayCommands = {
+      'show': ['settings', 'window', 'show'],
+      'hide': ['settings', 'window', 'hide'],
+      'quit': ['settings', 'window', 'quit', '--force'],
+    };
+    final trayArgv = trayMenu == null ? null : [
+      for (final item in trayMenu)
+        if (item['enabled'] == true)
+          if (trayCommands[item['id']] case final List<String> argv) argv,
+    ];
+    final menuText = trayMenu?.map((item) =>
+      "${item['label']}（${item['enabled'] == true ? '可用' : '禁用'}"
+      "${item['default'] == true ? '，默认项' : ''}）",
+    ).join('、');
+    final trayCommandText = trayArgv?.map((argv) => 'sjxufe ${argv.join(' ')}').join('\n');
     return CliCommandResult(
       {
         ...state,
+        'trayArgv': ?trayArgv,
         'action': action,
         'accepted': true,
         if (executionConfirmed != null) 'executionConfirmed': executionConfirmed,
@@ -561,7 +581,9 @@ class SettingsCommand extends CliCommand {
               false => '未确认达到目标状态。',
               null => '',
             }}'
-          : '窗口状态：$statusText。',
+          : '窗口状态：$statusText。'
+            '${menuText == null ? '' : '\n托盘菜单：$menuText。'}'
+            '${trayCommandText?.isNotEmpty == true ? '\n$trayCommandText' : ''}',
     );
   }
 

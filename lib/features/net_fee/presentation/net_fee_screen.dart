@@ -205,7 +205,6 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
     NetFeeSummary summary,
     NetFeeCardState card,
   ) {
-    final account = summary.username?.trim() ?? '';
     final failure = card.failureText;
     final updatedAt = card.updatedAtText;
     return _whiteCard(
@@ -361,15 +360,15 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
                 const SizedBox(width: 8),
                 FilledButton.icon(
                   key: const Key('netfee_recharge'),
-                  onPressed: account.isEmpty
-                      ? null
-                      : () => _startRecharge(summary),
+                  onPressed: summary.canOpenRecharge
+                      ? () => _startRecharge(summary)
+                      : null,
                   style: FilledButton.styleFrom(
                     visualDensity: VisualDensity.compact,
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                   ),
                   icon: const Icon(Icons.add_card_outlined, size: 18),
-                  label: const Text('充值'),
+                  label: const Text(NetFeeSummary.rechargeLabel),
                 ),
               ],
             ),

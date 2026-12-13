@@ -9,6 +9,8 @@ import 'package:smarter_jxufe/features/read_credit/domain/read_credit_progress.d
 export 'package:smarter_jxufe/features/read_credit/domain/read_credit_detail_ownership.dart'
     show ReadCreditIdentityMismatchException, readCreditIdentityMatches;
 
+const _readCreditRulesArgv = ['read-credit', 'rules', '--cached'];
+
 /// Stable JSON projection for the GUI-shared real-time progress aggregate.
 Map<String, Object?> readCreditProgressJson(ReadCreditProgressBundle bundle) => {
   'actualMetCount': bundle.actualMetCount,
@@ -25,6 +27,10 @@ Map<String, Object?> readCreditProgressJson(ReadCreditProgressBundle bundle) => 
       ? null
       : readCreditCultureNote,
   'cultureStatusLabel': bundle.partOf(ReadCreditKind.culture)?.remoteOutcomeLabel,
+  'rulesShortcut': {
+    'label': readCreditRulesTitle,
+    'argv': _readCreditRulesArgv,
+  },
   'parts': [
     for (final part in bundle.parts)
       {...readCreditPartJson(part), 'open': _progressDestinationJson(part.kind)},
@@ -59,6 +65,8 @@ String readCreditProgressText(ReadCreditProgressBundle bundle) => [
     if (_progressDestination(part.kind) case final destination?)
       '  查看：sjxufe ${destination.argv.join(' ')}',
   ],
+  '',
+  '$readCreditRulesTitle：sjxufe ${_readCreditRulesArgv.join(' ')}',
 ].join('\n');
 
 String _progressBarText(ReadCreditProgressBar bar, bool? remoteMet) {

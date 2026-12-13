@@ -210,8 +210,14 @@ class AiCommand extends CliCommand {
         'note': preset.note,
       },
     ],
-  }, meta: const {'source': 'preset'}, human: aiPresets
-      .map((preset) => [preset.id, preset.name].join('  ')).join('\n'));
+  }, meta: const {'source': 'preset'}, human: [
+    for (final preset in aiPresets) ...[
+      '${preset.id}  ${preset.name}',
+      if (preset.baseUrl.isNotEmpty) '  接口地址：${preset.baseUrl}',
+      if (preset.defaultModel.isNotEmpty) '  默认模型：${preset.defaultModel}',
+      if (preset.note.isNotEmpty) '  ${preset.note}',
+    ],
+  ].join('\n'));
 
   Future<String> _historyAccount(CliRunContext ctx) async {
     // The shared GUI store uses an empty account for the guest transcript.

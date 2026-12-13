@@ -92,6 +92,8 @@ DateTime _parsePaidAt(String raw) =>
 
 /// 网费双源汇总结果。
 class NetFeeSummary {
+  static const rechargeLabel = '充值';
+
   /// 实际展示来源。
   final NetFeeSource source;
 
@@ -146,6 +148,8 @@ class NetFeeSummary {
     this.snapshotKey,
     this.recordsChanged = false,
   });
+
+  bool get canOpenRecharge => username?.trim().isNotEmpty == true;
 
   Map<String, dynamic> toJson() => {
     'source': source.name,

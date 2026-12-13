@@ -980,12 +980,15 @@ Map<String, Object?> _selectionCreditGapJson(CreditGap gap) => {
       'satisfied': line.recognized ? line.satisfied : null,
       'recognized': line.recognized, 'rule': line.rule,
       'poolCount': line.poolCount, 'poolCredits': line.poolCredits,
+      'detailText': line.detailText,
+      'detailStatusText': line.detailStatusText,
     }],
     'pendingCompulsoryCredits': gap.pendingCompulsoryCredits,
     'pendingCompulsory': [for (final course in gap.pendingCompulsory) {
       'code': course.code, 'name': course.name, 'credit': course.credit,
       'inProgress': course.inProgress, 'failed': course.failed,
       'category': course.category, 'score': course.score,
+      'detailText': selectionPendingCompulsoryDetailText(course),
     }],
   },
 };
