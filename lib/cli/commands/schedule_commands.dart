@@ -11,6 +11,7 @@ import 'dart:convert';
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
+import 'package:smarter_jxufe/cli/commands/live_class_watch.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/schedule_cache_repository.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/reschedule_application.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_time.dart';
@@ -1193,14 +1194,23 @@ class LiveClassCommand extends CliCommand {
   String get summary => '查看正在上的课、下一节课与倒计时（认校历和调课）';
 
   @override
-  String get usage => 'sjxufe live-class [--cached | --prefer-cache]\n'
+  String get usage => 'sjxufe live-class [--cached | --prefer-cache] [--watch-seconds N]\n'
+      '  --watch-seconds 1..3600  在前台用同一份课表每秒向 stderr 显示倒计时，Ctrl+C 提前结束。\n'
+      '  stdout 只返回最后一次实况。--timeout 默认 90 秒，需覆盖加载与观察时间。\n'
       '  --prefer-cache  优先读本机课表，没缓存才刷新课表；校历与作息仍可联网。\n'
       '  未匹配到教学周时保留课表来源与作息，返回 status: unknown。';
 
   @override
+  void validateOptions(CliOptions options) {
+    liveClassWatchSeconds(options);
+  }
+
+  @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
+    final seconds = liveClassWatchSeconds(ctx.options);
+    final elapsed = seconds == null ? null : (Stopwatch()..start());
     final account = await ctx.ensureAccount();
-    final now = ctx.now;
+    var now = ctx.now;
     final terms = _terms();
     final term = currentSchoolTerm(now, terms: terms);
     final teachingWeek = resolveTeachingWeek(now, terms: terms, forTerm: term);
@@ -1229,6 +1239,10 @@ class LiveClassCommand extends CliCommand {
         termFirstMonday: teachingWeek.firstMonday,
       ),
     );
+    final watch = seconds == null ? null : await watchLiveClass(
+      ctx, today, seconds: seconds, elapsed: elapsed!,
+    );
+    if (watch != null) now = watch.asOf;
     final state = today == null ? null : resolveLiveSessionForDay(today, now: now);
     final (status, current, next, remaining) = switch (state) {
       LiveInClass(:final session, :final next) =>
@@ -1258,6 +1272,10 @@ class LiveClassCommand extends CliCommand {
     return CliCommandResult(
       {
         'asOf': now.toIso8601String(),
+        if (watch != null) 'watch': {
+          'requestedSeconds': seconds,
+          'stopReason': watch.stopReason,
+        },
         'term': {'xn': term.xn, 'xq': term.xq},
         'teachingWeek': teachingWeek?.week,
         'teachingWeekContext': {

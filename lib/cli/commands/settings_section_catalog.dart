@@ -182,7 +182,10 @@ List<_Entry> _entries(SettingsSection section) => switch (section) {
     _write('settings guid set --stdin'),
     _write('settings guid clear --force'),
   ],
-  SettingsSection.liveClass => [_read('live-class [--cached|--prefer-cache]')],
+  SettingsSection.liveClass => [
+    _read('live-class [--cached|--prefer-cache]'),
+    _read('live-class --watch-seconds N [--timeout SECONDS] [--cached|--prefer-cache]'),
+  ],
   SettingsSection.imsSession => [
     _read('settings ims-session status [--account ID]'),
     _write('settings ims-session refresh [--account ID]'),

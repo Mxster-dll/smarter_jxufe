@@ -25805,6 +25805,18 @@ void main() {
     expect(noNetwork.requests, 0);
   });
 
+  test('live-class rejects invalid foreground lengths before opening the kernel', () async {
+    for (final args in [
+      ['--watch-seconds'], ['--watch-seconds=0'], ['--watch-seconds=-1'],
+      ['--watch-seconds=1.5'], ['--watch-seconds=3601', '--timeout=4000'],
+      ['--watch-seconds=90'], ['--watch-seconds=3', '--timeout=3'],
+    ]) {
+      final result = await run(['live-class', ...args],
+          kernelOpener: ({dataDir, account}) => fail('opened kernel'));
+      expect(result.code, CliErrorCode.usage.exitCode, reason: args.join(' '));
+    }
+  });
+
   test('live-class --cached shows current and next class without network', () async {
     await seedAccount();
     const account = '2202500001';
@@ -25875,6 +25887,57 @@ void main() {
     expect(data['countdownSeconds'], 40 * 60);
     expect(data['next'], containsPair('courseCode', 'SYNTHETIC-B'));
     expect(data['next']['startAt'], '2026-11-04T14:00:00.000');
+    expect(data, isNot(contains('watch')));
+    final watch = await run(
+      ['live-class', '--cached', '--watch-seconds', '1', '--json'],
+      now: DateTime(2026, 11, 4, 9, 54, 59),
+    );
+    expect(watch.code, 0, reason: watch.err);
+    final observed = jsonDecode(watch.out)['data'];
+    expect(observed['status'], 'in_class');
+    expect(observed['current']['courseCode'], 'SYNTHETIC-A');
+    expect(observed['next']['courseCode'], 'SYNTHETIC-B');
+    expect(observed['watch']['stopReason'], 'duration');
+    expect(watch.err, contains('距上课 00:00:01'));
+    expect(watch.err, contains('距下课 00:45:00'));
+    expect(watch.err, isNot(contains('示例课程')));
+    expect(watch.err, isNot(contains('合成教室')));
+
+    final interrupts = StreamController<void>();
+    final stopped = await run(
+      ['live-class', '--cached', '--watch-seconds', '20'],
+      watchInterrupt: () => interrupts.stream,
+      onDiagnostic: (line) {
+        if ('$line'.contains('距下课')) interrupts.add(null);
+      },
+    );
+    expect(stopped.code, 0, reason: stopped.err);
+    expect(jsonDecode(stopped.out)['data']['watch']['stopReason'], 'interrupted');
+    expect(interrupts.hasListener, isFalse);
+    await interrupts.close();
+    final idle = await run(['live-class', '--cached', '--watch-seconds', '10'],
+        now: DateTime(2026, 11, 4, 23));
+    expect(jsonDecode(idle.out)['data']['watch']['stopReason'], 'idle');
+    final timedInterrupts = StreamController<void>();
+    final timedOutput = StringBuffer();
+    final timedContext = CliRunContext(
+      kernel: await opener()(dataDir: tmp.path),
+      options: parseCliArgs(['live-class', '--cached', '--watch-seconds', '20']),
+      now: DateTime(2026, 11, 4, 10),
+      verbose: false,
+      diagnostics: timedOutput,
+      watchInterrupt: () => timedInterrupts.stream,
+    );
+    final command = defaultCliCommands().singleWhere((c) => c.name == 'live-class');
+    await expectLater(
+      executeCliCommand(command, timedContext, timeout: const Duration(seconds: 1)),
+      throwsA(isA<CliException>().having((e) => e.code, 'code', CliErrorCode.network)),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(timedOutput.toString(), contains('距下课'));
+    expect(timedInterrupts.hasListener, isFalse);
+    await timedInterrupts.close();
+    await timedContext.kernel.close();
     final sessions = data['todaySessions'] as List;
     Map<String, dynamic> session(List rows, String code) =>
         rows.cast<Map<String, dynamic>>().singleWhere((row) => row['courseCode'] == code);
