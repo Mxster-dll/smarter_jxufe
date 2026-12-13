@@ -375,6 +375,8 @@ AI 配置档的 `--stdin` 只接受管道或重定向的一行 UTF-8 JSON；不�
 
 `data.recommendation` 是按成绩页原成绩计算的推免加权与主干/非主干明细；没有课程地位表或没有可计入课程时为 `null`。行级 `courseImportance` 为 `core`、`general`、`unknown` 或 `null`（未匹配到培养方案条目）。`grades --cached --retake-json '{"DEMO-CORE":95}'` 按课程代码设置本次模拟分数，离线要求精确命中，未知课程代码返回 `usage`。模拟值仅反映在 `simulatedScore`、课程加权、GPA、贡献值和对应排序中，不写回、不改变教务原成绩、绩点、挂科口径或推免加权。省略该参数即按原成绩计算。
 
+`grades` 联网刷新发现新增或撤回课程时，`changeNotice` 与 GUI 共用标题和摘要，`--human` 也显示提示。`changes.new` 和 `changes.removed` 仍提供原始名单。首次查询、成绩无变动和离线读缓存时，`changeNotice` 为 `null`。
+
 选课命令读取教务「本学期选课结果」「入学以来正选结果」「被取消课程」及 GUI 已使用的轮次、额度、筛选项查询；JSON 业务数据仅输出解析后的学期、学分统计与课程字段，
 取消课程含原因，不输出原始 HTML、表格格子、内部备注、学号或轮次内部标识。
 

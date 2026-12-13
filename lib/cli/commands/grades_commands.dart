@@ -17,6 +17,7 @@ import 'package:smarter_jxufe/features/ims/grades/domain/grades_result.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/time_limit.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/weighted_grade.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
+import 'package:smarter_jxufe/shared/domain/grade_change_text.dart';
 
 /// `sjxufe grades` —— 成绩单（含汇总：加权平均分 / 平均学分绩点 / 挂科）。
 ///
@@ -284,6 +285,9 @@ class GradesCommand extends CliCommand {
     );
     final grades = report.sort(result.grades, sort?.column, ascending: sort?.ascending ?? true);
     final summary = _summarize(result.grades);
+    final added = result.newCourseNames ?? const <String>[];
+    final removed = result.removedCourseNames ?? const <String>[];
+    final changeNotice = gradeChangeText(addedNames: added, removedNames: removed);
     final data = <String, Object?>{
       'count': grades.length,
       'summary': summary,
@@ -298,9 +302,12 @@ class GradesCommand extends CliCommand {
         null => null,
       },
       'changes': {
-        'new': result.newCourseNames ?? const <String>[],
-        'removed': result.removedCourseNames ?? const <String>[],
+        'new': added,
+        'removed': removed,
       },
+      'changeNotice': changeNotice.isEmpty
+          ? null
+          : {'title': changeNotice.title, 'summary': changeNotice.summary},
       'courses': [
         for (final grade in grades)
           {
@@ -336,7 +343,7 @@ class GradesCommand extends CliCommand {
         'cacheKey': ?cacheKey,
         'cacheExactMatch': ?cacheExactMatch,
       },
-      human: _human(grades, summary, report),
+      human: _human(grades, summary, report, changeNotice),
     );
   }
 
@@ -379,7 +386,12 @@ class GradesCommand extends CliCommand {
     };
   }
 
-  static String _human(List<Grade> grades, Map<String, Object?> summary, GradesReport report) {
+  static String _human(
+    List<Grade> grades,
+    Map<String, Object?> summary,
+    GradesReport report,
+    GradeChangeText changeNotice,
+  ) {
     final lines = <String>[
       '共 ${grades.length} 门｜学分 ${summary['credits']}（已得 ${summary['earnedCredits']}）'
           '｜加权平均 ${summary['weightedAverage'] ?? '-'}'
@@ -391,6 +403,7 @@ class GradesCommand extends CliCommand {
         '${report.hasRetake ? '（含临时重修）' : ''}',
       if (report.recommendation case final recommendation?)
         '推免加权（原成绩）：${recommendation.score.toStringAsFixed(5)}',
+      if (!changeNotice.isEmpty) '${changeNotice.title}：${changeNotice.summary}',
       '',
     ];
     for (final g in grades) {

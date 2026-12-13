@@ -27506,7 +27506,10 @@ void main() {
     ).saveStudentInfo(const StudentInfoXmlParser().parse(
       '<data><rxnj>2025</rxnj></data>',
     ));
-    final remote = _SspTestAdapter((request) {
+    var courseName = '示例课程';
+    var remoteRequests = 0;
+    String gradeResponse(RequestOptions request) {
+      remoteRequests++;
       expect(request.uri.path, '/student/xscj.stuckcj_data10421.jsp');
       expect(request.method, 'POST');
       final body = Uri.splitQueryString(request.data as String, encoding: latin1);
@@ -27520,18 +27523,27 @@ void main() {
       expect(body, containsPair('wzC', 'on'));
       expect(body, containsPair('xwtg', '1'));
       return '<table style="border:none"><tr><td>学年学期：2025-2026学年第一学期</td></tr></table>'
-          '<table><tbody><tr><td>1</td><td>[DEMO1] 示例课程</td><td>2</td>'
+          '<table><tbody><tr><td>1</td><td>[DEMO1] $courseName</td><td>2</td>'
           '<td>选修课</td><td>初修</td><td>考试</td><td>51</td>'
           '<td>0</td><td>0</td><td>0</td><td>示例备注</td></tr></tbody></table>';
-    });
-    (await kernel.imsDio(account: account)).httpClientAdapter = remote;
+    }
 
-    final response = await run([
+    Future<AppKernel> openWithRemote({String? dataDir, String? account}) async {
+      final opened = await opener()(dataDir: dataDir, account: account);
+      (await opened.imsDio(account: account ?? '2202500001')).httpClientAdapter =
+          _SspTestAdapter(gradeResponse);
+      return opened;
+    }
+
+    const queryArgs = [
       'grades', '--term', 'semester', '--academic-year', '2025',
       '--semester', 'stage2', '--programs', 'minor,micro', '--raw', '--only-failed',
-    ]);
+    ];
+    final response = await run(queryArgs, kernelOpener: openWithRemote);
     expect(response.code, 0, reason: response.out);
-    final course = jsonDecode(response.out)['data']['courses'].single;
+    final initial = jsonDecode(response.out)['data'];
+    expect(initial['changeNotice'], isNull);
+    final course = initial['courses'].single;
     expect(course['courseName'], '示例课程');
     expect(course['category'], '选修课');
     expect(course['nature'], '初修');
@@ -27543,9 +27555,35 @@ void main() {
       timeLimit: TimeLimit.semester, academicYear: 2025, semesterXq: '2',
       showRawGrade: true, selectMajor: false, onlyNotPassed: true,
     );
-    final repo = await kernel.gradesRepository(account: account);
+    final reopened = await opener()();
+    final repo = await reopened.gradesRepository(account: account);
     expect(repo.getCachedGrades(selection.params)?.grades.single.courseName, '示例课程');
-    expect(remote.requests, 1);
+    await reopened.close();
+    expect(remoteRequests, 1);
+
+    courseName = '新示例课程';
+    final refreshed = await run(queryArgs, kernelOpener: openWithRemote);
+    expect(refreshed.code, 0, reason: refreshed.out);
+    final changes = jsonDecode(refreshed.out)['data'];
+    expect(changes['changes'], {'new': ['新示例课程'], 'removed': ['示例课程']});
+    expect(changes['changeNotice'], {
+      'title': '成绩更新',
+      'summary': '新示例课程 出成绩了；示例课程 成绩已撤回',
+    });
+
+    courseName = '另一门示例课程';
+    final human = await run([...queryArgs, '--human'], kernelOpener: openWithRemote);
+    expect(human.code, 0, reason: human.out);
+    expect(human.out, contains('成绩更新：另一门示例课程 出成绩了；新示例课程 成绩已撤回'));
+    final cached = await run([...queryArgs, '--cached'], kernelOpener: openWithRemote);
+    expect(cached.code, 0, reason: cached.out);
+    expect(jsonDecode(cached.out)['data']['changeNotice'], isNull);
+    expect(remoteRequests, 3);
+
+    final unchanged = await run(queryArgs, kernelOpener: openWithRemote);
+    expect(unchanged.code, 0, reason: unchanged.out);
+    expect(jsonDecode(unchanged.out)['data']['changeNotice'], isNull);
+    expect(remoteRequests, 4);
   });
 
   test('GUI 取过的毕业学分要求表可由同账号 CLI 离线读取', () async {
