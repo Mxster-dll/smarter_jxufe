@@ -186,6 +186,32 @@ void main() {
     );
   });
 
+  test('取数失败不沿用上次新通知数，恢复后仍按原账本去重', () async {
+    var failed = false;
+    final c = container(fetch: () async => failed ? null : notices);
+    addTearDown(c.dispose);
+    final runtime = c.read(chaoxingNoticePushRuntimeProvider)
+        as ChaoxingNoticePushDesktopRuntime;
+    notices = [_notice('first', '历史')];
+    await runtime.tick(force: true);
+    notices.insert(0, _notice('second', '新通知'));
+    expect(await runtime.tick(force: true), 1);
+    final success = await runtime.readState();
+    expect(success.lastNewCount, 1);
+
+    failed = true;
+    expect((await runtime.checkAndSend()).status.name, 'fetchFailed');
+    final failure = await runtime.readState();
+    expect(failure.lastNewCount, isNull);
+    expect(failure.seenIds, success.seenIds);
+    expect(failure.seeded, isTrue);
+
+    failed = false;
+    expect(await runtime.tick(force: true), 0);
+    expect((await runtime.readState()).lastNewCount, 0);
+    expect(notifyCalls(), hasLength(1));
+  });
+
   test('取数失败（返回 null）时如实记账，不把「没取到」当成「没有新通知」', () async {
     // 假取数口返回 null = 风控 / 会话失效 / 网络失败（真实实现里就是这一档）。
     final failing = ProviderContainer(

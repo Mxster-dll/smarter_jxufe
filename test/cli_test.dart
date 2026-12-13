@@ -4909,6 +4909,36 @@ void main() {
     expect((await reopened.typedBox<String>('chaoxingPrefs')).get('noticePushState'), raw);
   });
 
+  test('settings notice push status distinguishes failed checks from zero new notices', () async {
+    const account = '2202500001';
+    await seedAccount(cardNumber: account);
+    for (final (text, count, expected) in [
+      ('本次没取到通知（网络或学习通限额），下一趟再试', 3, null), // 旧桌面账本残留的上次计数。
+      ('取数失败', null, null),
+      ('本次没有新通知', 0, 0),
+    ]) {
+      final kernel = await opener()();
+      final box = await kernel.typedBox<String>('chaoxingPrefs');
+      await box.put('noticePush', '{"enabled":true,"intervalMinutes":60}');
+      final raw = jsonEncode({
+        'account': account, 'lastCheckAt': '2026-09-22T08:00:00.000Z',
+        'lastNewCount': count, 'lastResult': text, 'seenIds': ['private-id'],
+      });
+      await box.put('noticePushState', raw);
+      const args = ['settings', 'notice-push-status', '--cached'];
+      final result = await run(args);
+      expect(result.code, 0, reason: result.err);
+      expect(jsonDecode(result.out)['data'], containsPair('lastNewCount', expected));
+      final human = await run([...args, '--human']);
+      expect(human.code, 0, reason: human.err);
+      expect(human.out, contains('检查频率：每 1 小时'));
+      expect(human.out, contains(text));
+      expect(human.out, isNot(contains('private-id')));
+      final reopened = await opener()();
+      expect((await reopened.typedBox<String>('chaoxingPrefs')).get('noticePushState'), raw);
+    }
+  });
+
   test('settings notice push status reports the active reason, not just saved cooldowns', () async {
     const account = '2202500001';
     await seedAccount(cardNumber: account);

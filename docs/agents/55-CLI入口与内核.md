@@ -38,6 +38,10 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 - `chaoxing detail COURSE_KEY --section progress --human` 在可打开的小节下显示与 JSON 相同的 `entryKey`，供 `chaoxing slides COURSE_KEY SECTION_KEY` 查询页数。不可打开的小节不显示标识。
 - `course-selection optional --human` 显示本次查询的 `--channel`、`--scope` 及各课程的 `--internal-code`，可用于 `course-selection sections`。内部码不同于课程代码。加 `--with-credit-targets` 时，有匹配依据就逐门显示与 JSON `creditTarget.displayText` 相同的学分标签。列出课程不会自动查询教学班或提交选课。
 
+`settings sections [SECTION_ID] --human` 按 `entries[].choices` 的顺序在各命令下列出参数值和显示名称。`chaoxingNotice` 分区另提供与 GUI 共用的 `intervalPicker` 和 `platformGuidance`，分列通用、Android 和桌面说明，不检查系统权限或排程。
+
+`settings notice-push-status --cached` 中，`lastNewCount` 只反映本次检查。未检查、取数失败或计数无效时为 `null`，成功且无新通知时为 `0`。旧桌面账本在取数失败后遗留的历史计数也按未知处理。`--human` 另列检查频率，关闭或暂停时仍可查看同账号的历史结果。
+
 以下三项只读能力不需要额外的写入确认：
 
 - `ai history 2 --guest --cached --human` 读取游客历史中第二条可见消息的原文；可将 `--guest` 换为 `--account ID`。序号从 1 开始，不计内部工具消息。省略序号仍列出全部可见历史，越界返回 `unavailable`。

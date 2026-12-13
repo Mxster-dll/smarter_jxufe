@@ -286,11 +286,32 @@ Map<String, Object> settingsSectionJson(SettingsSection section) => {
       },
   ],
   'notInCli': _notInCli(section),
+  if (section == SettingsSection.chaoxingNotice) ...{
+    'intervalPicker': const {
+      'title': ChaoxingNoticePushGuide.intervalTitle,
+      'note': ChaoxingNoticePushGuide.intervalNote,
+    },
+    'platformGuidance': {
+      'common': ChaoxingNoticePushGuide.common,
+      'android': ChaoxingNoticePushGuide.android,
+      'desktop': ChaoxingNoticePushGuide.desktop,
+    },
+  },
 };
 
 String settingsSectionHuman(SettingsSection section) => [
   '${section.label}（${section.name}）',
-  for (final entry in _entries(section))
+  for (final entry in _entries(section)) ...[
     '  ${entry.usage}${entry.requiresRunningWindowsGui ? '（需运行中的 Windows 应用）' : ''}',
+    for (final choice in entry.choices ?? const <_Choice>[])
+      '    ${choice.value}：${choice.label}',
+  ],
   for (final operation in _notInCli(section)) '  CLI 不提供：$operation',
+  if (section == SettingsSection.chaoxingNotice) ...[
+    '  ${ChaoxingNoticePushGuide.intervalTitle}：${ChaoxingNoticePushGuide.intervalNote}',
+    '  平台说明（不读取设备状态）：',
+    for (final line in ChaoxingNoticePushGuide.common) '    $line',
+    for (final line in ChaoxingNoticePushGuide.android) '    Android：$line',
+    for (final line in ChaoxingNoticePushGuide.desktop) '    桌面：$line',
+  ],
 ].join('\n');

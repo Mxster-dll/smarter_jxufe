@@ -117,7 +117,7 @@ void main() {
       expect(back.seenIds, ['a', 'b'], reason: 'null / 空串键直接丢弃');
       expect(back.seeded, isFalse, reason: '字符串 "true" 不算 true');
       expect(back.lastCheckAt, isNull, reason: '非 ISO 串解析不出来 → null，不抛');
-      expect(back.lastNewCount, 0);
+      expect(back.lastNewCount, isNull, reason: '损坏的计数不能当作确认没有新通知');
       expect(back.lastResult, '');
     });
 

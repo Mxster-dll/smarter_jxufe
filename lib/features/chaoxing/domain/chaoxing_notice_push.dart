@@ -32,6 +32,8 @@ const String chaoxingNoticePushTestTitle = '学习通推送测试';
 const String chaoxingNoticePushAndroidTestBody = '看到这条说明系统通知这条路是通的。';
 const String chaoxingNoticePushWindowsTestBody = '看到这条说明桌面通知这条路是通的。';
 
+const String _desktopFetchFailure = '本次没取到通知（网络或学习通限额），下一趟再试';
+
 /// 一次最多单独发几条通知。
 ///
 /// 超过部分**并成一条汇总**（「另有 N 条新通知」）：长时间没打开 App 后
@@ -53,6 +55,23 @@ const Duration chaoxingNoticePushChallengeCooldown = Duration(hours: 2);
 /// 会话/登录态失效后的冷却：TGC 过期只有「用户在 App 里重新登录」能解，
 /// 在那之前每 15 分钟重试一次没有意义。
 const Duration chaoxingNoticePushSessionCooldown = Duration(hours: 6);
+
+/// 设置卡和命令目录共用的静态说明，不表示设备已经授权或排程。
+abstract final class ChaoxingNoticePushGuide {
+  static const intervalTitle = '多久检查一次';
+  static const intervalNote = 'Android 后台任务的周期下限就是 15 分钟，再短系统也会抬到 15 分钟；'
+      '实际触发时间由系统在省电策略下决定，可能推迟。';
+  static const common = [
+    '首次检查只记账、不补推历史通知，避免一次弹一屏。',
+    '只在 App 里取数、只读通知，不会动学习通上的任何数据。',
+  ];
+  static final android = List<String>.unmodifiable([
+    '手机端是系统后台任务，需要在系统设置里允许本应用自启动 / 后台活动，并允许发送通知。',
+    '后台检查遇到学习通安全验证会暂停 ${chaoxingNoticePushChallengeCooldown.inHours} 小时；'
+        '登录态失效会暂停 ${chaoxingNoticePushSessionCooldown.inHours} 小时，请打开 App 重新登录。',
+  ]);
+  static const desktop = ['桌面端靠本应用运行期间的轮询：关掉 App 就收不到（纯客户端没有服务端推送）。'];
+}
 
 /// 通知 id 区间的起点。
 ///
@@ -136,7 +155,7 @@ class ChaoxingNoticePushState {
     this.seenIds = const [],
     this.seeded = false,
     this.lastCheckAt,
-    this.lastNewCount = 0,
+    this.lastNewCount,
     this.lastResult = '',
     this.challengeUntil,
     this.sessionBlockedUntil,
@@ -159,8 +178,8 @@ class ChaoxingNoticePushState {
   /// 上一次真的跑完检查的时刻。
   final DateTime? lastCheckAt;
 
-  /// 上一次抓到几条新通知。
-  final int lastNewCount;
+  /// 本次检查的新通知数。失败时未知，不能沿用前一次的计数。
+  final int? lastNewCount;
 
   /// 上一次的结果文案（给设置页显示，**不含任何凭据**）。
   final String lastResult;
@@ -187,7 +206,8 @@ class ChaoxingNoticePushState {
     seenIds: seenIds ?? this.seenIds,
     seeded: seeded ?? this.seeded,
     lastCheckAt: lastCheckAt ?? this.lastCheckAt,
-    lastNewCount: lastNewCount ?? this.lastNewCount,
+    // 只改偏好或冷却信息时保留计数；记录新一轮检查时计数必须来自同一轮。
+    lastNewCount: lastNewCount ?? (lastCheckAt == null ? this.lastNewCount : null),
     lastResult: lastResult ?? this.lastResult,
     challengeUntil: clearChallenge ? null : (challengeUntil ?? this.challengeUntil),
     sessionBlockedUntil:
@@ -208,6 +228,8 @@ class ChaoxingNoticePushState {
   /// 容错解析：任何字段坏掉都只影响它自己。
   factory ChaoxingNoticePushState.fromJson(Map<String, dynamic> json) {
     final rawSeen = json['seenIds'];
+    final result = json['lastResult']?.toString() ?? '';
+    final count = json['lastNewCount'];
     return ChaoxingNoticePushState(
       account: json['account']?.toString().trim() ?? '',
       seenIds: rawSeen is List
@@ -218,10 +240,10 @@ class ChaoxingNoticePushState {
           : const [],
       seeded: json['seeded'] == true,
       lastCheckAt: _date(json['lastCheckAt']),
-      lastNewCount: json['lastNewCount'] is num
-          ? (json['lastNewCount'] as num).toInt()
-          : 0,
-      lastResult: json['lastResult']?.toString() ?? '',
+      // 旧桌面版本失败时会把上次成功的数字和本次失败文案一起写回。
+      lastNewCount: result != _desktopFetchFailure && count is int && count >= 0
+          ? count : null,
+      lastResult: result,
       challengeUntil: _date(json['challengeUntil']),
       sessionBlockedUntil: _date(json['sessionBlockedUntil']),
     );

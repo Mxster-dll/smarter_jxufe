@@ -6,6 +6,7 @@ import 'package:smarter_jxufe/cli/cli_app.dart';
 import 'package:smarter_jxufe/cli/commands/library_sync_commands.dart';
 import 'package:smarter_jxufe/cli/commands/settings_section_catalog.dart';
 import 'package:smarter_jxufe/design/settings_section.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_push.dart';
 
 Future<Map<String, dynamic>> _discover(List<String> args, {String? dataDir}) async {
   final out = StringBuffer();
@@ -113,6 +114,44 @@ void main() {
         'usage': 'sjxufe settings set public_query_default_building JSON|none',
       })),
     );
+  });
+
+  test('human settings list shows each preset under its own command in JSON order', () {
+    for (final section in SettingsSection.values) {
+      final lines = settingsSectionHuman(section).split('\n');
+      for (final entry in settingsSectionJson(section)['entries'] as List) {
+        final choices = entry['choices'] as List?;
+        if (choices == null) continue;
+        final usage = entry['usage'] as String;
+        final start = lines.indexWhere((line) => line.startsWith('  $usage'));
+        expect(start, isNonNegative, reason: usage);
+        final block = lines.skip(start + 1).takeWhile((line) => line.startsWith('    '));
+        expect(block, [
+          if (entry['title'] != null) '    ${entry['title']}：${entry['note']}',
+          for (final choice in choices) '    ${choice['value']}：${choice['label']}',
+        ], reason: usage);
+      }
+    }
+  });
+
+  test('notice push discovery shares static platform notes and picker with the GUI', () {
+    const section = SettingsSection.chaoxingNotice;
+    final data = settingsSectionJson(section);
+    final human = settingsSectionHuman(section);
+    expect(data['intervalPicker'], {
+      'title': ChaoxingNoticePushGuide.intervalTitle,
+      'note': ChaoxingNoticePushGuide.intervalNote,
+    });
+    expect(human, contains(ChaoxingNoticePushGuide.intervalNote));
+    final guidance = data['platformGuidance'] as Map;
+    expect(guidance['common'], contains(contains('不补推历史通知')));
+    expect(guidance['desktop'], contains(contains('关掉 App 就收不到')));
+    expect(guidance['android'], contains(contains('系统后台任务')));
+    for (final lines in guidance.values) {
+      for (final line in lines as List) {
+        expect(human, contains(line));
+      }
+    }
   });
 
   test('cloud sync help and catalog show account selection for cached clear', () {

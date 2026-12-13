@@ -169,13 +169,11 @@ class _SettingsChaoxingNoticeCardState
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
             child: Text(
-              '· 首次开启只记账、不补推历史通知，避免一次弹一屏；\n'
-              '· 学习通有请求配额：撞上安全验证会自动暂停 2 小时，登录态过期会暂停到'
-              '你下次打开 App；\n'
-              '· 只在 App 里取数、只读通知，不会动学习通上的任何数据；\n'
-              '· 桌面端靠本应用运行期间的轮询：关掉 App 就收不到（纯客户端没有服务端'
-              '推送）；手机端是系统后台任务，需要在系统设置里允许本应用自启动 / '
-              '后台活动，并允许发送通知。',
+              [
+                ...ChaoxingNoticePushGuide.common,
+                ...ChaoxingNoticePushGuide.desktop,
+                ...ChaoxingNoticePushGuide.android,
+              ].map((line) => '· $line').join('\n'),
               style: TextStyle(
                 fontSize: 11.5,
                 height: 1.4,
@@ -269,7 +267,7 @@ class _SettingsChaoxingNoticeCardState
               const Padding(
                 padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
                 child: Text(
-                  '多久检查一次',
+                  ChaoxingNoticePushGuide.intervalTitle,
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                 ),
               ),
@@ -290,8 +288,7 @@ class _SettingsChaoxingNoticeCardState
               const Padding(
                 padding: EdgeInsets.fromLTRB(20, 4, 20, 12),
                 child: Text(
-                  'Android 后台任务的周期下限就是 15 分钟，再短系统也会抬到 15 分钟；'
-                  '实际触发时间由系统在省电策略下决定，可能推迟。',
+                  ChaoxingNoticePushGuide.intervalNote,
                   style: TextStyle(fontSize: 11.5, height: 1.4),
                 ),
               ),

@@ -1313,7 +1313,12 @@ class SettingsCommand extends CliCommand {
         'sessionBlockedUntil': sessionBlockedUntil?.toIso8601String(),
       },
       meta: {'account': account, 'source': 'desktop-notice-push-ledger'},
-      human: status.text,
+      human: [
+        status.text,
+        '检查频率：${chaoxingNoticePushIntervalLabel(config.safeIntervalMinutes)}',
+        if (checkedAt != null && status.code != 'checked')
+          '历史记录：$checkedAt${lastResult == null ? '' : ' · $lastResult'}',
+      ].join('\n'),
     );
   }
 
