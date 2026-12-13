@@ -50,6 +50,8 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 
 `test/cli_homework_prefs_process_test.dart` 以隔离目录跨进程验收 AI 轮次边界与悬浮球、手动校区与来源、地图风格、直接写入的默认教学楼、七类预警开关、电费模式与双阈值、网费提前天数与手动到期日。清除手动到期日沿用空字符串；校区、地图风格、教学楼分别清除。此验证不查询在线楼房目录、不调用模型或发送通知。
 
+**可写设置的跨进程回归**：把 `SJXUFE_TEST_EXE` 指向刚构建的 CLI，运行 `test/cli_settings_roundtrip_test.dart`（未指定时跳过）。测试将 `settings sections` 所列 `settings set` 键与 54 项读回映射双向核对。在全新目录内，每写入一个非默认值、每单独重置一个外观值（共 5 项）都重启 CLI，再用 `settings show --cached` 比对全部映射。图片只核对有无设置，不验证渲染。此项不覆盖运行中的 GUI、外部服务或其他子命令。
+
 以下三项只读能力不需要额外的写入确认：
 
 - `ai history 2 --guest --cached --human` 读取游客历史中第二条可见消息的原文；可将 `--guest` 换为 `--account ID`。序号从 1 开始，不计内部工具消息。省略序号仍列出全部可见历史，越界返回 `unavailable`。
