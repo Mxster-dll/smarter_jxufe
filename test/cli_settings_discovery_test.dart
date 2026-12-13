@@ -6,6 +6,7 @@ import 'package:smarter_jxufe/cli/cli_app.dart';
 import 'package:smarter_jxufe/cli/commands/library_sync_commands.dart';
 import 'package:smarter_jxufe/cli/commands/settings_section_catalog.dart';
 import 'package:smarter_jxufe/design/settings_section.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_config.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_push.dart';
 
 Future<Map<String, dynamic>> _discover(List<String> args, {String? dataDir}) async {
@@ -114,6 +115,20 @@ void main() {
         'usage': 'sjxufe settings set public_query_default_building JSON|none',
       })),
     );
+  });
+
+  test('AI tool-round choices cover the GUI slider and help names its default', () async {
+    final entries = settingsSectionJson(SettingsSection.aiAssistant)['entries'] as List;
+    final slider = entries.singleWhere(
+      (entry) => entry['usage'] == 'sjxufe settings set ai_max_tool_rounds VALUE',
+    );
+    expect(slider['choices'], [
+      for (var n = kAiMinToolRounds; n <= kAiMaxToolRoundsLimit; n++)
+        {'value': '$n', 'label': '$n 轮'},
+    ]);
+    final help = await _discover(['help', 'settings']);
+    expect(help['usage'], contains('ai_max_tool_rounds $kAiMinToolRounds..$kAiMaxToolRoundsLimit '
+        '(integer, default $kAiDefaultMaxToolRounds)'));
   });
 
   test('human settings list shows each preset under its own command in JSON order', () {

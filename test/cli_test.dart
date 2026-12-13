@@ -4475,6 +4475,7 @@ void main() {
     expect(human.code, 0, reason: human.err);
     expect(human.out, contains('开关都关着'));
     expect(human.out, contains('历史记录：${checkedAt.toIso8601String()} · 检查完成'));
+    expect(human.out, contains('成绩（历史记录）：成绩状态示例'));
 
     expect((await run(['settings', 'set', 'alerts_grade_enabled', 'true'])).code, 0);
     final checked = await run(['settings', 'alerts-status', '--account', owner]);
@@ -4482,6 +4483,13 @@ void main() {
     expect(checkedData['enabled'], isTrue);
     expect(checkedData['status'], 'checked');
     expect(checkedData['statusText'], '上次检查 08:00 · 检查完成');
+    final mixed = await run(['settings', 'alerts-status', '--account', owner, '--cached', '--human']);
+    expect(mixed.out, contains('电费（历史记录）：电费状态示例'));
+    expect(mixed.out, contains('成绩：成绩状态示例'));
+    final shown = await run(['settings', 'show', '--cached', '--human']);
+    expect(shown.out, contains('工具调用轮次上限'));
+    expect(shown.out, contains('成绩 开启、分数 关闭'));
+    expect(shown.out, contains('检查间隔'));
     final other = await run(['settings', 'alerts-status']);
     expect(other.code, 0, reason: other.out);
     final otherData = jsonDecode(other.out)['data'];

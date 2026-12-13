@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:smarter_jxufe/features/ai/domain/ai_config.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_state.dart';
 import 'package:smarter_jxufe/features/auth/domain/entities/account.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
@@ -133,6 +134,89 @@ Future<void> _seedSyntheticCache(Directory dataDir) async {
 }
 
 void main() {
+  test('independent CLI processes keep campus, map and default building separate', () async {
+    final dir = await Directory('.dart_tool').createTemp('sjxufe-campus-prefs-');
+    addTearDown(() => dir.delete(recursive: true));
+    const building = {
+      'campusCode': '3', 'campusName': '示例校区',
+      'buildingCode': '35', 'buildingName': '示例教学楼',
+    };
+    const show = ['settings', 'show', '--cached'];
+    await _setPreference(dir, 'my_campus', 'mailu');
+    await _setPreference(dir, 'campus_map_style', 'dark');
+    await _setPreference(dir, 'public_query_default_building', jsonEncode(building));
+    final saved = await _runJson(dir, show);
+    expect(saved['myCampus'], 'mailu');
+    expect(saved['myCampusSource'], 'manual');
+    expect(saved['campusMapStyle'], 'dark');
+    expect(saved['publicQueryDefaultBuilding'], building);
+
+    await _setPreference(dir, 'my_campus', 'none');
+    final cleared = await _runJson(dir, show);
+    expect(cleared, containsPair('myCampus', null));
+    expect(cleared, containsPair('myCampusSource', null));
+    expect(cleared['campusMapStyle'], 'dark');
+    expect(cleared['publicQueryDefaultBuilding'], building);
+    await _setPreference(dir, 'campus_map_style', 'follow-theme');
+    await _setPreference(dir, 'public_query_default_building', 'none');
+    final restored = await _runJson(dir, show);
+    expect(restored, containsPair('campusMapStyle', null));
+    expect(restored, containsPair('publicQueryDefaultBuilding', null));
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
+  test('independent CLI processes preserve alert thresholds and manual expiry', () async {
+    final dir = await Directory('.dart_tool').createTemp('sjxufe-alert-prefs-');
+    addTearDown(() => dir.delete(recursive: true));
+    const show = ['settings', 'show', '--cached'];
+    for (final key in ['electricity', 'net_fee', 'grade_score', 'rank', 'tice', 'volunteer']) {
+      await _setPreference(dir, 'alerts_${key}_enabled', 'true');
+    }
+    await _setPreference(dir, 'alerts_electricity_mode', 'd');
+    await _setPreference(dir, 'alerts_electricity_threshold', '13.5');
+    await _setPreference(dir, 'alerts_electricity_days_threshold', '1.5');
+    await _setPreference(dir, 'alerts_net_fee_days', '7');
+    const expiry = 'alerts_net_fee_manual_expire_on';
+    await _setPreference(dir, expiry, '2028-02-29');
+    final invalid = await _runCli(dir, ['settings', 'set', expiry, '2027-02-29']);
+    expect(invalid.exitCode, 2);
+    final data = await _runJson(dir, show);
+    expect(data['alertsAnyEnabled'], isTrue);
+    final saved = data['alerts'] as Map;
+    expect(saved, {
+      'electricityEnabled': true, 'electricityMode': 'd', 'electricityThreshold': 13.5,
+      'electricityDaysThreshold': 1.5, 'netFeeEnabled': true, 'netFeeDays': 7,
+      'netFeeManualExpireOn': '2028-02-29', 'gradeEnabled': false,
+      'gradeScoreEnabled': true, 'rankEnabled': true, 'ticeEnabled': true,
+      'volunteerEnabled': true,
+    });
+    await _setPreference(dir, expiry, 'none');
+    expect((await _runJson(dir, show))['alerts'], {...saved, 'netFeeManualExpireOn': ''});
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
+  test('independent CLI processes share AI limits and reject out-of-range writes', () async {
+    final dir = await Directory('.dart_tool').createTemp('sjxufe-ai-prefs-');
+    addTearDown(() => dir.delete(recursive: true));
+    const key = 'ai_max_tool_rounds';
+    const show = ['settings', 'show', '--cached'];
+    expect((await _runJson(dir, show))['ai']['maxToolRounds'], kAiDefaultMaxToolRounds);
+    await _setPreference(dir, 'ai_floating_ball', 'false');
+    for (final (limit, invalid) in [
+      (kAiMinToolRounds, kAiMinToolRounds - 1),
+      (kAiMaxToolRoundsLimit, kAiMaxToolRoundsLimit + 1),
+    ]) {
+      await _setPreference(dir, key, '$limit');
+      final rejected = await _runCli(dir, ['settings', 'set', key, '$invalid']);
+      expect(rejected.exitCode, 2);
+      expect(jsonDecode(rejected.stdout as String)['error']['code'], 'usage');
+      final ai = (await _runJson(dir, show))['ai'];
+      final profiles = await _runJson(dir, ['ai', 'profiles', '--cached']);
+      for (final prefs in [ai, profiles]) {
+        expect(prefs['maxToolRounds'], limit);
+        expect(prefs['floatingBall'], isFalse);
+      }
+    }
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   test(
     'independent CLI processes separate alert switches from account history',
     () async {
@@ -167,15 +251,21 @@ void main() {
       const ownerArgs = [...args, '--account', owner];
       final disabled = await _runJson(dir, ownerArgs);
       expect(disabled['enabled'], isFalse);
+      expect((disabled['enabledByType'] as Map).values, everyElement(isFalse));
       expect(disabled['status'], 'disabled');
       expect(disabled['lastResult'], ledger.lastResult);
       await _setPreference(dir, 'alerts_grade_enabled', 'true');
       final checked = await _runJson(dir, ownerArgs);
+      expect(checked['enabledByType'], {
+        'electricity': false, 'netFee': false, 'grade': true, 'gradeScore': false,
+        'rank': false, 'tice': false, 'volunteer': false,
+      });
       expect(checked['status'], 'checked');
       expect(checked['statuses']['grade'], ledger.gradeStatus);
       expect(jsonEncode(checked), isNot(contains('内部样本')));
       final unseen = await _runJson(dir, args);
       expect(unseen['account'], other);
+      expect(unseen['enabledByType'], checked['enabledByType']);
       expect(unseen['enabled'], isTrue);
       expect(unseen['status'], 'not_checked');
       expect(unseen['lastCheckAt'], isNull);

@@ -11,6 +11,7 @@ import 'package:smarter_jxufe/core/errors/app_exception.dart' show LocalDataBusy
 import 'package:smarter_jxufe/core/navigation/bottom_nav_catalog.dart';
 import 'package:smarter_jxufe/design/glass_values.dart';
 import 'package:smarter_jxufe/design/settings_section.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_config.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_state.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_status.dart';
@@ -246,6 +247,7 @@ class SettingsCommand extends CliCommand {
       '          window_buttons_style windows|mac; desktop applies stored window/tray preferences on startup\n'
       '          campus_map_style light|dark|follow-theme\n'
       '          library_edu_answer_mode normal|backdoor\n'
+      '          ai_max_tool_rounds $kAiMinToolRounds..$kAiMaxToolRoundsLimit (integer, default $kAiDefaultMaxToolRounds)\n'
       '          home_sidebar_side top|bottom|left|right; home_card_style none|sidebar|content|both\n'
       '          home card integers: gap ${kCardGapMin.toInt()}..${kCardGapMax.toInt()}; radius ${kCardRadiusMin.toInt()}..${kCardRadiusMax.toInt()}; blur 0..${kGlassBlurMax.toInt()}\n'
       '          background images PATH|none; overlay alpha $kAppBackgroundOverlayMin..$kAppBackgroundOverlayMax|default; blur 0..${kGlassBlurMax.toInt()} (integer)\n'
@@ -418,6 +420,8 @@ class SettingsCommand extends CliCommand {
     final home = settings['homeAppearance'] as Map;
     final schedule = settings['scheduleDisplay'] as Map;
     final reminder = settings['classReminder'] as Map;
+    final ai = settings['ai'] as Map;
+    final push = settings['chaoxingNoticePush'] as Map;
     final bottomNav = settings['bottomNav'] as Map;
     final bottomSides = bottomNav['sides'] as Map;
     String navLabel(Object? id) =>
@@ -451,9 +455,9 @@ class SettingsCommand extends CliCommand {
           '上课提醒 ${onOff(reminder['enabled'])}（提前 ${reminder['leadMinutes']} 分钟）；'
           '底部导航：${navItems.isEmpty ? '无' : navItems}（左 ${navLabel(bottomSides['left'])}、右 ${navLabel(bottomSides['right'])}）；'
           '作业倒计时：阈值 ${deadline.thresholdDays} 天、阈值前 ${deadline.beforeThreshold.label}、超过阈值后 ${deadline.afterThreshold.label}；'
-          'AI 悬浮球 ${((settings['ai'] as Map)['floatingBall'] as bool) ? '开启' : '关闭'}；'
-          '通知预警 ${settings['alertsAnyEnabled'] == true ? '开启' : '关闭'}；'
-          '学习通推送 ${((settings['chaoxingNoticePush'] as Map)['enabled'] == true) ? '开启' : '关闭'}',
+          'AI 悬浮球 ${onOff(ai['floatingBall'])}，工具调用轮次上限 ${ai['maxToolRounds']} 轮；'
+          '通知预警 ${onOff(settings['alertsAnyEnabled'])}（${_alertSwitchText(_alertSwitches(settings['alerts'] as Map))}）；'
+          '学习通推送 ${onOff(push['enabled'])}（检查间隔 ${push['intervalMinutes']} 分钟）',
     );
   }
 
@@ -1096,6 +1100,16 @@ class SettingsCommand extends CliCommand {
     'gradeScore': '分数', 'rank': '排名', 'tice': '体测', 'volunteer': '志愿',
   };
 
+  /// The keys match the account ledger, but these switches are device-wide.
+  Map<String, bool> _alertSwitches(Map prefs) => {
+    for (final key in _alertLabels.keys) key: prefs['${key}Enabled'] == true,
+  };
+
+  String _alertSwitchText(Map<String, bool> switches) => [
+    for (final entry in _alertLabels.entries)
+      '${entry.value} ${switches[entry.key] == true ? '开启' : '关闭'}',
+  ].join('、');
+
   Future<CliCommandResult> _alertsCheck(CliRunContext ctx) async {
     if (ctx.offline) {
       throw CliUsageException('alerts-check 需要联网；离线请改用 alerts-status。');
@@ -1261,6 +1275,7 @@ class SettingsCommand extends CliCommand {
     final state = alertStateForAccount(stored, account);
     final prefs = await ctx.kernel.alertPreferences();
     final status = alertStatus(prefs: prefs, state: state, background: false);
+    final switches = _alertSwitches(prefs.toJson());
     final statuses = _alertStatuses(state);
     final checkedAt = state.lastCheckAt?.toIso8601String();
     final lastResult = _nonEmptyStatus(state.lastResult);
@@ -1268,6 +1283,7 @@ class SettingsCommand extends CliCommand {
       {
         'account': account,
         'enabled': prefs.anyEnabled,
+        'enabledByType': switches,
         'intervalMinutes': status.intervalMinutes,
         'status': status.code,
         'statusText': status.text,
@@ -1278,11 +1294,13 @@ class SettingsCommand extends CliCommand {
       meta: {'account': account, 'source': 'desktop-alert-ledger'},
       human: [
         status.text,
+        '本机开关：${_alertSwitchText(switches)}',
         if (checkedAt != null && !prefs.anyEnabled)
           '历史记录：$checkedAt · ${lastResult ?? '检查完成'}'
         else if (checkedAt != null) '检查时间：$checkedAt',
         for (final entry in statuses.entries)
-          if (entry.value != null) '${_alertLabels[entry.key]}：${entry.value}',
+          if (entry.value != null)
+            '${_alertLabels[entry.key]}${switches[entry.key] == true ? '' : '（历史记录）'}：${entry.value}',
       ].join('\n'),
     );
   }

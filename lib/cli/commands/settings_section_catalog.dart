@@ -3,6 +3,7 @@
 library;
 
 import 'package:smarter_jxufe/design/settings_section.dart';
+import 'package:smarter_jxufe/features/ai/domain/ai_config.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_prefs.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_push.dart';
 import 'package:smarter_jxufe/features/home/data/homework_deadline_prefs_storage.dart';
@@ -85,6 +86,7 @@ List<_Entry> _entries(SettingsSection section) => switch (section) {
     _write('settings window history open PAGE_ID', requiresRunningWindowsGui: true),
   ],
   SettingsSection.aiAssistant => [
+    _read('settings show'),
     _read('ai profiles'),
     _read('ai presets'),
     _write('ai create --stdin'),
@@ -96,7 +98,10 @@ List<_Entry> _entries(SettingsSection section) => switch (section) {
     _read('ai test [PROFILE_ID|--stdin]'),
     _write('ai chat PROMPT...'),
     _set('ai_floating_ball'),
-    _set('ai_max_tool_rounds'),
+    _set('ai_max_tool_rounds', choices: [
+      for (var rounds = kAiMinToolRounds; rounds <= kAiMaxToolRoundsLimit; rounds++)
+        (value: '$rounds', label: '$rounds 轮'),
+    ]),
   ],
   SettingsSection.campus => [
     _read('campus list'),
