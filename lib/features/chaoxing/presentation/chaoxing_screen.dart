@@ -31,6 +31,7 @@ import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_endpoints.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_query.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_today_links.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_common.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_courses_screen.dart';
@@ -391,13 +392,13 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
     });
   }
 
-  void _selectOverviewMetric(int index) {
-    switch (index) {
-      case 1:
+  void _selectOverviewMetric(ChaoxingTodayDestination destination) {
+    switch (destination) {
+      case ChaoxingTodayDestination.todoWorks:
         _requestWorkFilter(ChaoxingWorkFilter.todo);
-      case 2:
+      case ChaoxingTodayDestination.unreadNotices:
         _requestNoticeFilter(1);
-      default:
+      case ChaoxingTodayDestination.courses:
         _selectTab(_ChaoxingTab.courses);
     }
   }

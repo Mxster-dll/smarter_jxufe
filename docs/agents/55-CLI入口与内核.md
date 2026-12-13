@@ -52,6 +52,8 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 
 **可写设置的跨进程回归**：把 `SJXUFE_TEST_EXE` 指向刚构建的 CLI，运行 `test/cli_settings_roundtrip_test.dart`（未指定时跳过）。测试将 `settings sections` 所列 `settings set` 键与 54 项读回映射双向核对。在全新目录内，每写入一个非默认值、每单独重置一个外观值（共 5 项）都重启 CLI，再用 `settings show --cached` 比对全部映射。图片只核对有无设置，不验证渲染。此项不覆盖运行中的 GUI、外部服务或其他子命令。
 
+`chaoxing today --cached` 的 `shortcuts` 与 GUI 共用四项计数与跳转：待做、未读分别打开对应筛选，进行中、课程都打开课程列表；进行中另附 `filteredArgv` 直接筛选签到记录。所有 `argv` 均带 `--cached`，须沿用同一账号和数据目录。通知本轮不可用时未读计数为 `null`，文字版显示「—」并单独标注上次缓存，不把旧记录算成本轮未读。`--human` 只列原快照限量预览、扫描范围与入口，不额外请求详情。
+
 以下三项只读能力不需要额外的写入确认：
 
 - `ai history 2 --guest --cached --human` 读取游客历史中第二条可见消息的原文；可将 `--guest` 换为 `--account ID`。序号从 1 开始，不计内部工具消息。省略序号仍列出全部可见历史，越界返回 `unavailable`。

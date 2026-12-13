@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:smarter_jxufe/design/breakpoints.dart';
 import 'package:smarter_jxufe/design/fluent/fluent.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_query.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_today_links.dart';
 
 class ChaoxingOverviewLinks extends StatelessWidget {
   const ChaoxingOverviewLinks({
@@ -14,41 +15,18 @@ class ChaoxingOverviewLinks extends StatelessWidget {
   });
 
   final ChaoxingToday today;
-  final ValueChanged<int> onSelected;
+  final ValueChanged<ChaoxingTodayDestination> onSelected;
 
   @override
   Widget build(BuildContext context) {
     final p = fluent(context);
-    final entries = [
-      (
-        label: '待做',
-        value: '${today.todoCount}',
-        icon: Icons.assignment_outlined,
-        key: 'chaoxingTodoCount',
-        tab: 1,
-      ),
-      (
-        label: '未读',
-        value: today.noticesAvailable ? '${today.cachedUnreadNoticeCount}' : '—',
-        icon: Icons.notifications_none,
-        key: 'chaoxingUnreadCount',
-        tab: 2,
-      ),
-      (
-        label: '进行中',
-        value: '${today.openSignCount}',
-        icon: Icons.how_to_reg_outlined,
-        key: 'chaoxingSignCount',
-        tab: 3,
-      ),
-      (
-        label: '课程',
-        value: '${today.courseCount}',
-        icon: Icons.menu_book_outlined,
-        key: 'chaoxingCourseCount',
-        tab: 4,
-      ),
-    ];
+    (IconData, String) style(ChaoxingTodayMetric metric) => switch (metric) {
+      ChaoxingTodayMetric.todo => (Icons.assignment_outlined, 'chaoxingTodoCount'),
+      ChaoxingTodayMetric.unread => (Icons.notifications_none, 'chaoxingUnreadCount'),
+      ChaoxingTodayMetric.ongoing => (Icons.how_to_reg_outlined, 'chaoxingSignCount'),
+      ChaoxingTodayMetric.courses => (Icons.menu_book_outlined, 'chaoxingCourseCount'),
+    };
+    const entries = ChaoxingTodayMetric.values;
 
     return LayoutBuilder(builder: (context, constraints) {
       // 手机始终两列紧凑显示，不能把四张大统计卡纵排在行动项之前。
@@ -62,7 +40,7 @@ class ChaoxingOverviewLinks extends StatelessWidget {
             SizedBox(
               width: width,
               child: FluentCard(
-                key: Key(entry.key),
+                key: Key(style(entry).$2),
                 padding: EdgeInsets.zero,
                 child: FluentTappableRow(
                   margin: EdgeInsets.zero,
@@ -71,22 +49,22 @@ class ChaoxingOverviewLinks extends StatelessWidget {
                     vertical: FluentSpacing.sm,
                   ),
                   minHeight: 80,
-                  onTap: () => onSelected(entry.tab),
+                  onTap: () => onSelected(entry.destination),
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
                     Row(children: [
-                      Icon(entry.icon, size: 20, color: p.accent),
+                      Icon(style(entry).$1, size: 20, color: p.accent),
                       const SizedBox(width: FluentSpacing.sm),
                       Expanded(child: Text(entry.label,
                         maxLines: 1, overflow: TextOverflow.ellipsis,
                         style: FluentType.bodyStrong.copyWith(color: p.textPrimary))),
                       const SizedBox(width: FluentSpacing.xs),
-                      Text(entry.value,
-                        key: entry.tab == 3 ? const Key('chaoxingOpenSignCount') : null,
+                      Text(entry.count(today)?.toString() ?? '—',
+                        key: entry == ChaoxingTodayMetric.ongoing ? const Key('chaoxingOpenSignCount') : null,
                         style: FluentType.subtitle.copyWith(color: p.textPrimary)),
                       const SizedBox(width: FluentSpacing.xs),
                       Icon(Icons.chevron_right, size: 16, color: p.textTertiary),
                     ]),
-                    if (entry.tab == 3) Padding(
+                    if (entry == ChaoxingTodayMetric.ongoing) Padding(
                       padding: const EdgeInsets.only(top: FluentSpacing.xs),
                       child: SizedBox(
                         width: double.infinity,

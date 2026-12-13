@@ -29,6 +29,7 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_sign.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_space.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_today_links.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_paper.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_submit.dart';
@@ -42,7 +43,7 @@ class ChaoxingCommand extends CliCommand {
 
   @override
   String get usage => 'sjxufe chaoxing [--account ID] [--cached]\n'
-      '       sjxufe chaoxing today [--account ID] [--cached]\n'
+      '       sjxufe chaoxing today [--account ID] [--cached] [--human]  今天的快照预览和离线快捷入口\n'
       '       sjxufe chaoxing works [--filter all|todo|pending-review|done] [--query TEXT] [--account ID] [--cached]\n'
       '       sjxufe chaoxing notices [--filter all|unread|pinned] [--query TEXT] [--account ID] [--cached]\n'
       '       sjxufe chaoxing signs [COURSE_KEY] [--filter all|unknown|known|ongoing] [--query TEXT] [--account ID] [--cached]\n'
@@ -921,10 +922,28 @@ class ChaoxingCommand extends CliCommand {
     final snapshot = await store.load();
     if (snapshot == null) _missingSnapshot();
     final today = chaoxingToday(snapshot, ctx.now);
+    List<String> destination(ChaoxingTodayDestination target) => switch (target) {
+      ChaoxingTodayDestination.todoWorks => const ['chaoxing', 'works', '--filter', 'todo', '--cached'],
+      ChaoxingTodayDestination.unreadNotices => const ['chaoxing', 'notices', '--filter', 'unread', '--cached'],
+      ChaoxingTodayDestination.courses => const ['chaoxing', 'courses', '--cached'],
+    };
+    const ongoing = ['chaoxing', 'signs', '--filter', 'ongoing', '--cached'];
+    final shortcuts = [
+      for (final metric in ChaoxingTodayMetric.values) {
+        'id': metric.name,
+        'label': metric.label,
+        'count': metric.count(today),
+        'destination': metric.destination.name,
+        'argv': destination(metric.destination),
+        'requiresSameAccount': true,
+        if (metric == ChaoxingTodayMetric.ongoing) 'filteredArgv': ongoing,
+      },
+    ];
     final coverage = today.workScanCoverage;
     return CliCommandResult({
       'asOf': ctx.now.toIso8601String(),
       'immediateCount': today.openSignCount + today.todoCount,
+      'shortcuts': shortcuts,
       'openSignCount': today.openSignCount,
       'signCount': today.signCount,
       'absentSignCount': today.absentSignCount,
@@ -955,7 +974,44 @@ class ChaoxingCommand extends CliCommand {
     }, meta: {
       'source': 'cache',
       'fetchedAt': snapshot.fetchedAt?.toIso8601String(),
-    });
+    }, human: [
+      '学习通 · 今天（本地快照：${chaoxingMomentText(snapshot.fetchedAt)}）',
+      if (snapshot.throttled) '学习通限流，沿用上次数据。',
+      if (snapshot.failedSignCourseKeys.isNotEmpty) '部分课程的签到未取到。',
+      if (!today.noticesAvailable) '通知这次没取到，保留上次数据。',
+      '现在要处理：${today.openSignCount + today.todoCount} 项（快照内）',
+      if (today.openSigns.isNotEmpty) '正在进行的签到（共 ${today.openSignCount} 场）：',
+      for (final sign in today.openSigns)
+        '  ${[
+          sign.courseName, sign.typeName, chaoxingSignStatusText(sign),
+          chaoxingSignTimeText(sign.startAt, sign.endAt), sign.key,
+          if (sign.classId.isNotEmpty) '班级 ${sign.classId}',
+        ].where((part) => part.isNotEmpty).join(' · ')}',
+      '签到记录：共 ${today.signCount} 条 · 已确认未签 ${today.absentSignCount}',
+      if (today.openWorks.isNotEmpty) '待做作业（共 ${today.todoCount} 项，按截止时间排列）：',
+      for (final work in today.openWorks)
+        '  ${work.title} · ${work.courseName} · ${chaoxingCountdownText(work.dueAt, ctx.now)} · ${work.key}',
+      if (today.noticeWorkHints.isNotEmpty) ...[
+        '通知里的作业提醒（尚未匹配到本地作业）：',
+        for (final notice in today.noticeWorkHints) '  ${notice.title} · ${notice.id}',
+      ],
+      if (today.unreadNotices.isNotEmpty) ...[
+        '${today.noticesAvailable ? '未读通知' : '上次缓存的未读通知'}：${today.cachedUnreadNoticeCount} 条',
+        for (final notice in today.unreadNotices)
+          '  ${notice.title} · ${chaoxingNoticeSenderText(notice)} · ${notice.id}',
+      ],
+      if (today.finishedWorks.isNotEmpty) ...[
+        '最近完成（共 ${today.finishedWorkCount} 条）：',
+        for (final work in today.finishedWorks)
+          '  ${chaoxingWorkStatusText(work)} · ${work.title} · ${work.key}',
+      ],
+      '扫描范围与数据完整性：${coverage.summary}',
+      coverage.description,
+      '快捷入口（沿用同一账号和数据目录）：',
+      for (final metric in ChaoxingTodayMetric.values)
+        '  ${metric.label} ${metric.count(today) ?? '—'} → ${destination(metric.destination).join(' ')}',
+      '  仅看进行中签到 → ${ongoing.join(' ')}',
+    ].join('\n'));
   }
 
   Map<String, Object?> _snapshotJson(ChaoxingSnapshot snapshot) => {

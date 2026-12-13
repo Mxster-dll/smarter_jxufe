@@ -11363,6 +11363,46 @@ void main() {
     expect(envelope['meta']['fetchedAt'], now.subtract(const Duration(hours: 1)).toIso8601String());
     expect(data['asOf'], now.toIso8601String());
     expect(data['immediateCount'], 5);
+    final shortcuts = data['shortcuts'] as List;
+    expect(shortcuts.map((link) => link['label']), ['待做', '未读', '进行中', '课程']);
+    expect(shortcuts.map((link) => link['count']), [4, null, 1, 3]);
+    expect(shortcuts.map((link) => link['destination']),
+        ['todoWorks', 'unreadNotices', 'courses', 'courses']);
+    expect(shortcuts.every((link) => link['requiresSameAccount'] == true), isTrue);
+    expect(jsonEncode(shortcuts), isNot(contains(own)));
+    expect(shortcuts.map((link) => link['argv']), [
+      ['chaoxing', 'works', '--filter', 'todo', '--cached'],
+      ['chaoxing', 'notices', '--filter', 'unread', '--cached'],
+      ['chaoxing', 'courses', '--cached'],
+      ['chaoxing', 'courses', '--cached'],
+    ]);
+    expect(shortcuts[2]['filteredArgv'], ['chaoxing', 'signs', '--filter', 'ongoing', '--cached']);
+    for (final link in shortcuts) {
+      for (final argv in [link['argv'], ?link['filteredArgv']]) {
+        final next = await run([...List<String>.from(argv as List), '--account', own], now: now,
+          kernelOpener: ({dataDir, account}) async => _ChaoxingKernel(
+            await AppKernel.open(dataDir: tmp.path), _SignRefreshRepository(),
+            onRepository: () => fail('shortcut must not open the remote repository'),
+          ));
+        expect(next.code, 0, reason: '$argv: ${next.err}');
+        final rows = jsonDecode(next.out)['data'][argv[1]] as List;
+        expect(rows, hasLength(const {'works': 4, 'notices': 2, 'courses': 3, 'signs': 1}[argv[1]]!));
+      }
+    }
+    final human = await today(['--account', own, '--cached', '--human']);
+    expect(human.code, 0, reason: human.err);
+    expect(human.out, contains('现在要处理：5 项（快照内）'));
+    expect(human.out, contains('上次缓存的未读通知：2 条'));
+    expect(human.out, contains('未读 — → chaoxing notices --filter unread --cached'));
+    expect(human.out, contains('进行中 1 → chaoxing courses --cached'));
+    expect(human.out, contains('仅看进行中签到 → chaoxing signs --filter ongoing --cached'));
+    expect(human.out, contains('sample/active · 班级 class'));
+    expect(human.out, contains('sample/soon'));
+    expect(human.out, isNot(contains('sample/later')));
+    expect(human.out, contains('sample/finished'));
+    expect(human.out, contains('作业：《示例课》尚未扫描'));
+    expect(human.out, contains(data['workScanCoverage']['summary']));
+    expect(human.out, isNot(contains(own)));
     expect(data['openSignCount'], 1);
     expect(data['openSigns'].single['key'], 'sample/active');
     expect(data['todoCount'], 4);
