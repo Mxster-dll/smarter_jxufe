@@ -105,6 +105,10 @@ class OverviewCommand extends CliCommand {
 
     final dashboard = <Map<String, Object?>>[];
     final shortcuts = <String>[];
+    // Window navigation uses the GUI's current account, never the CLI override.
+    final sameAccount = !guest &&
+        (await ctx.kernel.currentAccountRecord())?.cardNumber == await ctx.ensureAccount();
+    final desktopShortcuts = <String>[];
     for (final card in DashboardCard.values) {
       final (keys, command, onlineOnly) = switch (card) {
         DashboardCard.electricity => (['electricity'], ['electricity', 'screen'], true),
@@ -116,14 +120,28 @@ class OverviewCommand extends CliCommand {
       };
       final blocked = guest ? 'not_logged_in' : offline && onlineOnly ? 'online_required' : null;
       final argv = [...command, if (offline && !onlineOnly) '--cached'];
+      final pageId = card.destination.desktopPageId;
+      final desktopArgv = sameAccount && pageId != null
+          ? ['settings', 'window', 'history', 'open-service', card.destination.name]
+          : null;
       dashboard.add({
         'id': card.name,
         'label': card.label,
         'cardKeys': keys,
         'destination': card.destination.title,
         'requiresSameAccount': true,
+        if (desktopArgv != null)
+          'desktopOpen': {
+            'serviceId': card.destination.name,
+            'pageId': pageId,
+            'argv': desktopArgv,
+            'requiresRunningWindowsGui': true,
+          },
         if (blocked == null) 'argv': argv else 'unavailableReason': blocked,
       });
+      if (desktopArgv != null) {
+        desktopShortcuts.add('  ${card.label} → sjxufe ${desktopArgv.join(' ')}');
+      }
       if (!guest) {
         shortcuts.add('${card.label} → ${blocked == null ? argv.join(' ') : '需联网'}');
       }
@@ -143,6 +161,9 @@ class OverviewCommand extends CliCommand {
         '首页数据一览：$successful/${cards.length} 项可用',
         ...humanCards,
         if (!guest) '详情（沿用同一账号和数据目录）：${shortcuts.join('；')}',
+        if (desktopShortcuts.isNotEmpty)
+          '桌面跳转（另行执行，需同一数据目录下运行的 Windows GUI，请先核对当前账号）：',
+        ...desktopShortcuts,
       ].join('\n'),
     );
   }

@@ -48,6 +48,8 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 
 `settings notice-push-status --cached` 中，`lastNewCount` 只反映本次检查。未检查、取数失败或计数无效时为 `null`，成功且无新通知时为 `0`。旧桌面账本在取数失败后遗留的历史计数也按未知处理。`--human` 另列检查频率，关闭或暂停时仍可查看同账号的历史结果。
 
+`overview` 查询本机当前账号时，六张卡还提供 `desktopOpen`，包含首页 `serviceId`、桌面 `pageId` 和可另行执行的 `argv`。例如课程加权卡的 `open-service grade` 对应桌面 `grades`。查询本身不会跳转。请先核对同一数据目录下运行的 Windows GUI 当前账号，跳转命令不继承 `--account` 和 `--cached`，打开的页面可能联网。游客与指定其他账号时省略该字段。
+
 `overview --date` 的今日课程和随卡校历按同一天查询。`cards.calendar.data` 中的 `queryDate`、`queriedTerm`、`teachingWeek` 和学期安排对应所选日期，`now` 和 `currentTerm` 仍指运行时刻及当下学期。其他卡片和打开默认课表的参数保持不变。
 
 寒暑假切到新学期后，`calendar` 显示开学前（第 0 周），`today`、首页和小组件不套用上学期的周次，也不会按星期列出尚未开学的常规课。`today` 和首页课程卡在读到课表时用 `meta.refreshFailed` 区分主动离线与刷新失败，缓存有保存时间时附 `meta.fetchedAt`。人读输出标明课表来源。

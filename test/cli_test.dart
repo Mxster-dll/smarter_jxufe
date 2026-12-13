@@ -341,6 +341,8 @@ class _ChaoxingKernel implements AppKernel {
   @override
   Future<Account?> savedAccount(String account) => shared.savedAccount(account);
   @override
+  Future<Account?> currentAccountRecord() => shared.currentAccountRecord();
+  @override
   Future<HomeworkDeadlinePrefs> homeworkDeadlinePrefs() => shared.homeworkDeadlinePrefs();
   @override
   ChaoxingNoticePushStateStore desktopNoticePushStateStore() =>
@@ -7645,6 +7647,19 @@ void main() {
     expect(entries.expand((e) => e['cardKeys'] as List), unorderedEquals(data['cards'].keys));
     expect(entries.every((e) => e['requiresSameAccount'] == true), isTrue);
     expect(jsonEncode(entries), isNot(contains('2202500001')));
+    const services = {
+      'electricity': 'electricity', 'network': 'netFee', 'weighted': 'grade',
+      'volunteer': 'volunteer', 'homework': 'chaoxing', 'today': 'schedule',
+    };
+    for (final entry in entries) {
+      final service = services[entry['id']]!;
+      expect(entry['desktopOpen'], {
+        'serviceId': service,
+        'pageId': service == 'grade' ? 'grades' : service,
+        'argv': ['settings', 'window', 'history', 'open-service', service],
+        'requiresRunningWindowsGui': true,
+      });
+    }
     expect({for (final e in entries) e['label']: e['argv'] ?? e['unavailableReason']}, {
       '电费余额': 'online_required',
       '校园网': ['net-fee', '--cached'],
@@ -7656,11 +7671,18 @@ void main() {
     final human = await run(['overview', '--cached', '--human']);
     expect(human.out, contains('作业 → chaoxing today --cached'));
     expect(human.out, contains('电费余额 → 需联网'));
+    expect(human.out, contains('课程加权 → sjxufe settings window history open-service grade'));
     final unknown = await run(['overview', '--cached', '--account', '2202500002']);
     for (final e in jsonDecode(unknown.out)['data']['dashboard']) {
       expect(e['unavailableReason'], 'not_logged_in');
       expect(e.containsKey('argv'), isFalse);
+      expect(e.containsKey('desktopOpen'), isFalse);
     }
+    await seedAccount(cardNumber: '2202500002');
+    final other = await run(['overview', '--cached', '--account', '2202500001']);
+    final cards = jsonDecode(other.out)['data']['dashboard'] as List;
+    expect(cards.every((e) => !e.containsKey('desktopOpen')), isTrue);
+    expect(cards.singleWhere((e) => e['id'] == 'today')['argv'], ['schedule', '--cached']);
   });
 
   test('overview only confirms an empty homework list after a complete scan', () async {
