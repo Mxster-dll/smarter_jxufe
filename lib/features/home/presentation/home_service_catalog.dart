@@ -141,15 +141,13 @@ List<_HomeService> _homeServices(Brightness brightness) {
 
   _HomeService entry(
     HomeServiceId service,
-    // Null means the desktop bridge must not open this page by ID.
-    String? desktopPageId,
     IconData icon,
     String subtitle,
     HomeServiceGroup group,
     Color accent,
     ServiceScreenBuilder screen,
   ) => (
-    desktopPageId: desktopPageId,
+    desktopPageId: service.desktopPageId,
     icon: icon,
     title: service.title,
     subtitle: subtitle,
@@ -169,7 +167,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     // **宫格不动**（用户明确「对宫格不动」）：仍按目录顺序排第一格。
     HomeServiceId.ai => entry(
       service,
-      kServiceAi,
       Icons.auto_awesome_outlined,
       '用对话查成绩 / 课表 / 校规，也能改设置',
       HomeServiceGroup.info,
@@ -180,7 +177,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     // （不抢 AI 助手 2026-09-19 定下的第一格），侧栏自成一组「评优评先」。
     HomeServiceId.fillForm => entry(
       service,
-      'fillForm',
       Icons.assignment_turned_in_outlined,
       '上传学校下发的 docx · 自动识别待填项并填好',
       HomeServiceGroup.fillForm,
@@ -189,7 +185,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     ),
     HomeServiceId.curriculum => entry(
       service,
-      'curriculum',
       ImsTab.curriculum.icon,
       ImsTab.curriculum.subtitle,
       HomeServiceGroup.ims,
@@ -198,7 +193,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     ),
     HomeServiceId.schedule => entry(
       service,
-      'schedule',
       ImsTab.schedule.icon,
       ImsTab.schedule.subtitle,
       HomeServiceGroup.ims,
@@ -207,7 +201,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     ),
     HomeServiceId.grade => entry(
       service,
-      kServiceGrades,
       ImsTab.grade.icon,
       ImsTab.grade.subtitle,
       HomeServiceGroup.ims,
@@ -216,7 +209,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     ),
     HomeServiceId.graduationRequirements => entry(
       service,
-      'graduationRequirements',
       ImsTab.graduationRequirements.icon,
       ImsTab.graduationRequirements.subtitle,
       HomeServiceGroup.ims,
@@ -232,7 +224,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     // 「门户」挨着「教务」最符合找东西的顺序。
     HomeServiceId.ehall => entry(
       service,
-      null,
       Icons.apps_outlined,
       '综合服务门户 · 复用统一认证登录态直接进',
       HomeServiceGroup.campus,
@@ -241,7 +232,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     ),
     HomeServiceId.campusAddress => entry(
       service,
-      'campusAddress',
       Icons.place_outlined,
       '四校区地址与邮编一览',
       HomeServiceGroup.campus,
@@ -250,7 +240,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     ),
     HomeServiceId.campusMap => entry(
       service,
-      'campusMap',
       Icons.map_outlined,
       '官网四校区地图与交通示意图',
       HomeServiceGroup.campus,
@@ -259,7 +248,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     ),
     HomeServiceId.volunteer => entry(
       service,
-      'volunteer',
       Icons.volunteer_activism,
       '查看学生志愿活动时长统计',
       HomeServiceGroup.campus,
@@ -268,7 +256,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     ),
     HomeServiceId.secondClass => entry(
       service,
-      'secondClass',
       Icons.school_outlined,
       '成绩单与学分预警 · 毕业达标进度',
       HomeServiceGroup.study,
@@ -277,7 +264,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     ),
     HomeServiceId.competition => entry(
       service,
-      'competition',
       Icons.emoji_events_outlined,
       '竞赛申请与公示 · 证书上传 · 团队报名',
       HomeServiceGroup.study,
@@ -286,7 +272,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     ),
     HomeServiceId.recommendation => entry(
       service,
-      'recommendation',
       Icons.flight_takeoff,
       '推免加权 + 附加分测算 · 加分项取自规章制度',
       HomeServiceGroup.study,
@@ -295,7 +280,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     ),
     HomeServiceId.competitionAward => entry(
       service,
-      'competitionAward',
       Icons.military_tech_outlined,
       '学科竞赛目录与奖励标准 · 手选时间范围合计',
       HomeServiceGroup.study,
@@ -304,7 +288,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     ),
     HomeServiceId.jhRead => entry(
       service,
-      'jhRead',
       Icons.auto_stories_outlined,
       '阅读学分四部分进度 · 入馆教育与借阅达标',
       HomeServiceGroup.study,
@@ -313,7 +296,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     ),
     HomeServiceId.dataCenter => entry(
       service,
-      kServiceDataCenter,
       Icons.insights,
       '学业成绩 · 消费 · 图书 · 校园卡全景',
       HomeServiceGroup.info,
@@ -322,7 +304,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     ),
     HomeServiceId.electricity => entry(
       service,
-      'electricity',
       Icons.electrical_services,
       '选择宿舍查询剩余电量 · 未绑定可一键绑定',
       HomeServiceGroup.campus,
@@ -331,7 +312,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     ),
     HomeServiceId.netFee => entry(
       service,
-      'netFee',
       Icons.wifi_outlined,
       '余额充值 · 网络服务',
       HomeServiceGroup.campus,
@@ -340,7 +320,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     ),
     HomeServiceId.myMail => entry(
       service,
-      'myMail',
       Icons.mark_email_read_outlined,
       '学校学生邮箱账号与初始密码 · 一键复制',
       HomeServiceGroup.campus,
@@ -349,7 +328,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     ),
     HomeServiceId.leave => entry(
       service,
-      'leave',
       Icons.event_note_outlined,
       '学生请假申请记录 · 审批进度查看',
       HomeServiceGroup.campus,
@@ -359,7 +337,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     // AA 算账（用户 2026-09-19 立项）：纯本地记账，与教务无关，归「校园生活」。
     HomeServiceId.aa => entry(
       service,
-      'aa',
       Icons.receipt_long_outlined,
       '聚餐 / 出行分摊 · 自动算出谁该给谁转多少钱',
       HomeServiceGroup.campus,
@@ -368,7 +345,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     ),
     HomeServiceId.zongce => entry(
       service,
-      'zongce',
       Icons.workspace_premium_outlined,
       '证明材料自动测算 · 五育等次参考',
       HomeServiceGroup.study,
@@ -377,7 +353,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     ),
     HomeServiceId.scoreEstimate => entry(
       service,
-      'scoreEstimate',
       Icons.calculate_outlined,
       '平时分项计数 · 期末反推 · 达线预警',
       HomeServiceGroup.study,
@@ -386,7 +361,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     ),
     HomeServiceId.tice => entry(
       service,
-      'tice',
       Icons.fitness_center,
       '国家体质测试总分与分项 · 本人成绩查询',
       HomeServiceGroup.study,
@@ -395,7 +369,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     ),
     HomeServiceId.materials => entry(
       service,
-      kServiceMaterials,
       Icons.folder_outlined,
       '证明文件归档 · 自动带入综测',
       HomeServiceGroup.study,
@@ -404,7 +377,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     ),
     HomeServiceId.calendar => entry(
       service,
-      'calendar',
       Icons.calendar_month,
       '学期教学周历 · 开学与假期起止一览',
       HomeServiceGroup.info,
@@ -413,7 +385,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     ),
     HomeServiceId.rules => entry(
       service,
-      'rules',
       Icons.rule_folder_outlined,
       '校规校纪 · 学分学籍 · 竞赛目录 · 奖助办法',
       HomeServiceGroup.info,
@@ -426,7 +397,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     // 口径见 docs/agents/53-江财校园百科.md。
     HomeServiceId.campusWiki => entry(
       service,
-      'campusWiki',
       Icons.menu_book_outlined,
       '新生手册 · 吃住行与办事指南 · 全篇可搜',
       HomeServiceGroup.info,
@@ -439,7 +409,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     // **一律用系统浏览器打开**（用户同日拍板否掉内嵌 WebView）。
     HomeServiceId.siteNav => entry(
       service,
-      'siteNav',
       Icons.hub_outlined,
       '全校官网一站直达 · 学院 / 部门 / 服务系统 / 科研机构',
       HomeServiceGroup.info,
@@ -449,7 +418,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     // 「上课实况窗」2026-09-15 从宫格迁到设置页（用户裁定：主页不要显示）。
     HomeServiceId.publicQuery => entry(
       service,
-      'publicQuery',
       Icons.travel_explore_outlined,
       '按教师/班级/教室/课程查课表 · 多班对照找共同空课时间',
       HomeServiceGroup.ims,
@@ -461,7 +429,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     // 公共查询页也留了一张入口卡；「多班对照找无课时间」仍走公共查询页那张卡。
     HomeServiceId.classroomFree => entry(
       service,
-      'classroomFree',
       Icons.meeting_room_outlined,
       '按时间挑教室 · 按教室看整学期空闲时段',
       HomeServiceGroup.ims,
@@ -470,7 +437,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     ),
     HomeServiceId.courseSelection => entry(
       service,
-      'courseSelection',
       Icons.how_to_reg_outlined,
       '网上选课与选课结果 · 可选课程/教学班 · 退选与扩容申请',
       HomeServiceGroup.ims,
@@ -483,7 +449,6 @@ List<_HomeService> _homeServices(Brightness brightness) {
     // **只读**：课程 / 作业 / 通知，不写任何学习通数据。
     HomeServiceId.chaoxing => entry(
       service,
-      'chaoxing',
       Icons.assignment_outlined,
       '课程 · 待做作业与截止时间 · 通知消息（只读）',
       HomeServiceGroup.study,

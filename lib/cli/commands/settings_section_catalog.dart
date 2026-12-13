@@ -84,6 +84,7 @@ List<_Entry> _entries(SettingsSection section) => switch (section) {
     _write('settings window history forward', requiresRunningWindowsGui: true),
     _write('settings window history go ID', requiresRunningWindowsGui: true),
     _write('settings window history open PAGE_ID', requiresRunningWindowsGui: true),
+    _write('settings window history open-service SERVICE_ID', requiresRunningWindowsGui: true),
   ],
   SettingsSection.aiAssistant => [
     _read('settings show'),

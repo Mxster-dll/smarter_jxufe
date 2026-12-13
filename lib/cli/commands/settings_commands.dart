@@ -22,6 +22,7 @@ import 'package:smarter_jxufe/features/home/data/homework_deadline_prefs_storage
 import 'package:smarter_jxufe/features/home/domain/home_card_gap.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_radius.dart';
 import 'package:smarter_jxufe/features/home/domain/home_grid_layout.dart';
+import 'package:smarter_jxufe/features/home/domain/home_service_ids.dart';
 import 'package:smarter_jxufe/features/home_widget/domain/home_widget_snapshot.dart';
 import 'package:smarter_jxufe/features/ims/auth/domain/ims_token_refresh.dart';
 import 'package:smarter_jxufe/features/ims/public_query/data/public_query_prefs_storage.dart';
@@ -184,6 +185,7 @@ class SettingsCommand extends CliCommand {
       'sjxufe settings window [status|minimize|maximize|restore|toggle-maximize|hide|show|close]\n'
       'sjxufe settings window quit --force\n'
       'sjxufe settings window history [back|forward|go ID|open PAGE_ID]\n'
+      'sjxufe settings window history open-service SERVICE_ID  按 ai page 或 pageHints 的 serviceId 请求桌面跳转\n'
       'sjxufe settings sections [SECTION_ID] [--cached]\n'
       'sjxufe settings home-widgets [catalog]\n'
       'sjxufe settings home-widgets (dashboard|electricity|grades) [--size TAG] [--account ID] [--cached]\n'
@@ -562,6 +564,18 @@ class SettingsCommand extends CliCommand {
 
   Future<CliCommandResult> _windowHistory(CliRunContext ctx) async {
     final rest = ctx.options.rest;
+    final service = switch (rest) {
+      [_, _, 'open-service', final name] =>
+        HomeServiceId.values.where((item) => item.name == name).firstOrNull,
+      _ => null,
+    };
+    if (service != null && service.desktopPageId == null) {
+      throw CliException(
+        CliErrorCode.unavailable,
+        '该首页服务不支持桌面直达。',
+        details: const {'reason': 'navigation_unavailable'},
+      );
+    }
     final (action, id) = switch (rest) {
       [_, _] => (null, null),
       [_, _, 'back'] => (DesktopHistoryAction.back, null),
@@ -570,6 +584,8 @@ class SettingsCommand extends CliCommand {
         (DesktopHistoryAction.go, id),
       [_, _, 'open', final id] when DesktopThemeHost.validWindowPageId(id) =>
         (DesktopHistoryAction.open, id),
+      [_, _, 'open-service', _] when service != null =>
+        (DesktopHistoryAction.open, service.desktopPageId!),
       _ => throw CliUsageException(usage),
     };
     const meta = {'account': null, 'desktopHost': true};
@@ -614,6 +630,7 @@ class SettingsCommand extends CliCommand {
           'action': action.name,
           'source': source,
           if (action == DesktopHistoryAction.open) 'pageId': id,
+          if (service != null) 'serviceId': service.name,
           'accepted': true,
           'executionConfirmed': false,
         },

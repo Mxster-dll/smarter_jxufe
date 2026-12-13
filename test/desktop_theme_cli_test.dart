@@ -161,6 +161,7 @@ void main() {
       registerServiceScreen(kServiceOverview, () => const SizedBox.shrink(),
           label: '数据一览');
       final windowNavigation = WindowNavigation(routeHistory);
+      final openRequests = <String?>[];
       final finishNoticeCheck = Completer<DesktopChaoxingCheckReceipt>();
       final host = await DesktopThemeHost.start(
         kernel,
@@ -178,7 +179,13 @@ void main() {
           }
           return nativeCloseQueued;
         },
-        windowHistory: windowNavigation.dispatch,
+        windowHistory: (action, id) {
+          if (action?.name == 'open') {
+            openRequests.add(id);
+            if (id == kServiceGrades) return {'source': 'app'};
+          }
+          return windowNavigation.dispatch(action, id);
+        },
         controlWindow: (action) async {
           windowActions.add(action);
           if (action == 'minimize') {
@@ -283,6 +290,20 @@ void main() {
       expect((unavailablePage['error'] as Map)['details'],
           {'reason': 'navigation_unavailable'});
       await cli(['window', 'history', 'open', 'https://example.test'], code: 2);
+      final opened = await cli(['window', 'history', 'open-service', 'grade']);
+      expect(opened['data'], {
+        'action': 'open', 'source': 'app', 'pageId': kServiceGrades,
+        'serviceId': 'grade', 'accepted': true, 'executionConfirmed': false,
+      });
+      await cli(['window', 'history', 'open-service', 'ehall'], code: 6);
+      for (final invalid in ['grades', '成绩', 'https://example.test']) {
+        await cli(['window', 'history', 'open-service', invalid], code: 2);
+      }
+      final rejectedService = await cli(
+        ['window', 'history', 'open-service', 'schedule'], code: 6,
+      );
+      expect(rejectedService['error']['details'], {'reason': 'navigation_unavailable'});
+      expect(openRequests, [kServiceOverview, kServiceGrades, 'schedule']);
       final visits = <String>[];
       routeHistory.record(const RouteHistoryEntry(label: '临时页面'));
       for (final label in ['概览', '课表']) {

@@ -14,6 +14,8 @@ import 'package:smarter_jxufe/core/navigation/route_history.dart';
 import 'package:smarter_jxufe/core/navigation/service_nav.dart';
 import 'package:smarter_jxufe/core/navigation/window_navigation.dart';
 import 'package:smarter_jxufe/design/settings_section.dart';
+import 'package:smarter_jxufe/features/home/domain/home_service_ids.dart';
+import 'package:smarter_jxufe/features/home/presentation/home_service_catalog.dart';
 import 'package:smarter_jxufe/features/settings/presentation/settings_screen.dart';
 import 'package:smarter_jxufe/main.dart' as app;
 
@@ -31,6 +33,26 @@ Widget _host(void Function(BuildContext) onTap) => MaterialApp(
 void main() {
   setUp(clearServiceScreens);
   tearDown(clearServiceScreens);
+
+  test('首页服务 ID 与桌面直达注册逐项对应，未开放页面不推断', () {
+    app.installServiceScreens();
+    final pages = homeDesktopPages();
+    final registered = desktopServiceScreens();
+    final expected = <String>{};
+    for (final service in HomeServiceId.values) {
+      if (service == HomeServiceId.ehall) {
+        expect(service.desktopPageId, isNull);
+        expect(registered, isNot(contains(kServiceEhall)));
+        continue;
+      }
+      final id = service == HomeServiceId.grade ? kServiceGrades : service.name;
+      expect(service.desktopPageId, id);
+      expect(expected.add(id), isTrue);
+      expect(pages[id]?.label, service.title);
+      expect(registered, contains(id));
+    }
+    expect(pages.keys, unorderedEquals(expected));
+  });
 
   test('主程序装配公开完整设置和独立分节，分节只构建指定内容', () {
     app.installServiceScreens();

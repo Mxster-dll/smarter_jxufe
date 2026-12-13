@@ -86,6 +86,7 @@ void main() {
       '${prefix}history forward': 'write',
       '${prefix}history go ID': 'write',
       '${prefix}history open PAGE_ID': 'write',
+      '${prefix}history open-service SERVICE_ID': 'write',
     };
     final json = settingsSectionJson(SettingsSection.appearance);
     final entries = (json['entries'] as List).cast<Map<String, Object?>>();
