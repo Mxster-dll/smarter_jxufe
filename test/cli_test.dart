@@ -20349,18 +20349,18 @@ void main() {
     final page = <String, Object?>{
       'pageNo': 2, 'pageSize': 10, 'totalCount': 11,
       'result': [{
-        'instance_id': 'synthetic-page-two', 'status_flag': 100,
+        'instance_id': '--synthetic-page-two', 'status_flag': 100,
         'def_description': '学生请假申请流程', 'sequence_name': '班主任审核',
         'start_time': DateTime(2026, 11, 4, 8, 5, 42).millisecondsSinceEpoch,
       }],
     };
     var requestedPage = 2;
-    final adapter = _LeaveProofAdapter(listResult: (request) {
+    final adapter = _LeaveProofAdapter(detailId: '--synthetic-page-two', listResult: (request) {
       expect(request.data, allOf(containsPair('pageNo', requestedPage), containsPair('pageSize', 10)));
       return {'statusCode': 200, 'page': page};
     });
-    Future<({int code, String out, String err})> invoke(List<String> args) => run(
-      ['leave', 'list', ...args],
+    Future<({int code, String out, String err})> invokeLeave(List<String> args) => run(
+      args,
       kernelOpener: ({dataDir, account}) async {
         final kernel = await opener()(dataDir: dataDir, account: account);
         await writePlatformGuid(await openPlatformGuidBox(), 'synthetic-guid');
@@ -20368,13 +20368,25 @@ void main() {
         return kernel;
       },
     );
+    Future<({int code, String out, String err})> invoke(List<String> flags) =>
+        invokeLeave(['leave', 'list', ...flags]);
     final bad = await invoke(['--page', '0']);
     expect(bad.code, CliErrorCode.usage.exitCode);
     expect(adapter.requests, isEmpty);
     final result = await invoke(['--page', '2']);
     expect(result.code, 0, reason: result.out + result.err);
     final data = jsonDecode(result.out)['data'];
-    expect(data['items'].single['instanceId'], 'synthetic-page-two');
+    expect(data['items'].single['instanceId'], '--synthetic-page-two');
+    expect(data, isNot(contains('emptyState')));
+    final detailArgv = data['items'].single['detailArgv'];
+    expect(detailArgv, ['leave', 'detail', '--', '--synthetic-page-two']);
+    expect(adapter.requests.any((r) => r.path.endsWith('/getApplicationForLeaveInfo')), isFalse);
+    final detail = await invokeLeave(List<String>.from(detailArgv as List));
+    expect(detail.code, 0, reason: detail.out);
+    expect(jsonDecode(detail.out)['data']['detail']['instanceId'], '--synthetic-page-two');
+    final text = await invoke(['--page', '2', '--human']);
+    expect(text.out, contains('学生请假申请流程 · 已结束'));
+    expect(text.out, contains('2026-11-04 08:05 · 当前：班主任审核'));
     expect(data['items'].single['display'], {
       'title': '学生请假申请流程',
       'status': '已结束',
@@ -20393,6 +20405,8 @@ void main() {
     page['totalCount'] = 0;
     final validEmpty = await invoke(['--page', '1']);
     expect(validEmpty.code, 0, reason: validEmpty.out);
+    expect(jsonDecode(validEmpty.out)['data']['emptyState'], {'message': '暂无请假记录'});
+    expect((await invoke(['--human'])).out.trim(), '暂无请假记录');
     expect(jsonDecode(validEmpty.out)['data']['pagination'], {
       'page': 1, 'pageSize': 10, 'totalCount': 0, 'hasNext': false,
     });

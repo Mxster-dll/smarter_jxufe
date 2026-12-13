@@ -10,6 +10,7 @@ library;
 import 'dart:typed_data';
 
 const leaveListPageSize = 10;
+const leaveListEmptyMessage = '暂无请假记录';
 
 /// A single verified page of the caller's workflow history.
 class LeaveListPage {

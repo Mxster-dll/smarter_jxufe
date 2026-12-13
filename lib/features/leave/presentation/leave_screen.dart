@@ -269,7 +269,7 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
           ),
           const SizedBox(height: 12),
           Text(
-            '暂无请假记录',
+            leaveListEmptyMessage,
             style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant),
           ),
         ],

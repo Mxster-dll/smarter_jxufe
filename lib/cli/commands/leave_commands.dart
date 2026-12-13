@@ -17,7 +17,7 @@ class LeaveCommand extends CliCommand {
   String get summary => '查看请假流程图、查询本人请假、下载签章证明、管理草稿及提交申请';
   @override
   String get usage =>
-      'sjxufe leave list [--page N]\n'
+      'sjxufe leave list [--page N] [--human]\n'
       'sjxufe leave approvals INSTANCE_ID\n'
       'sjxufe leave detail INSTANCE_ID [--with-approvals] [--show-sensitive --force]\n'
       'sjxufe leave flowchart [--cached]\n'
@@ -105,6 +105,7 @@ class LeaveCommand extends CliCommand {
       case 'list':
         ctx.ensureActive();
         final result = await ctx.kernel.leaveListPage(guid: guid, account: account, page: page);
+        final records = result.records;
         return CliCommandResult(
           {
             'pagination': {
@@ -113,10 +114,12 @@ class LeaveCommand extends CliCommand {
               'totalCount': result.totalCount,
               'hasNext': result.hasNext,
             },
-            'items': result.records
+            if (records.isEmpty) 'emptyState': {'message': leaveListEmptyMessage},
+            'items': records
                 .map(
                   (r) => {
                     'instanceId': r.instanceId,
+                    'detailArgv': ['leave', 'detail', '--', r.instanceId],
                     'statusFlag': r.statusFlag,
                     'inProgress': r.inProgress,
                     'defDescription': r.defDescription,
@@ -138,6 +141,14 @@ class LeaveCommand extends CliCommand {
                 .toList(),
           },
           meta: {'source': 'network'},
+          human: records.isEmpty ? leaveListEmptyMessage : [
+            '请假记录 · 第 ${result.page} 页 · ${records.length} 条',
+            for (final record in records) ...[
+              '${record.displayTitle} · ${record.displayStatus}',
+              if (record.displaySubtitle.isNotEmpty) '  ${record.displaySubtitle}',
+            ],
+            '详情命令见 JSON 的 items[].detailArgv。',
+          ].join('\n'),
         );
       case 'detail':
       case 'approvals':

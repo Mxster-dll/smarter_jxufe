@@ -154,6 +154,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 | `network stop now\|scheduled --force`、`network reopen now --force`、`network reopen scheduled --date YYYY-MM-DD --force` | 立即办理回查同一账号的状态确实改变才返回 `effective`；预约只在明确受理时返回 `accepted`，不代表已生效。复通预约日期须为明天或以后。结果为 `outcome_unknown` 时查看概览和办理记录，不要重复提交 | 联网 | 需本地保存账号及本人平台标识 |
 | `mail [--show-password]` | 本人邮箱地址与学校下发的初始密码；默认掩码，显式 `--show-password` 才返回明文 | 是 | 是 |
 | `leave list` / `detail INSTANCE_ID` / `approvals INSTANCE_ID` / `proof INSTANCE_ID --output PATH` | 查询本人请假及审批；通过审批可导出校方签章 PDF 原件（默认）或 300 DPI PNG，不覆盖已有文件 | 只读联网 | 账号、平台 GUID；PNG 另需本地 PDFium |
+| `leave list --human` / `items[].detailArgv` | 文本输出使用 GUI 卡片的标题、状态及副标题。合法空页显示「暂无请假记录」，JSON 同时提供 `emptyState.message`。每条 `detailArgv` 可直接读取该申请的详情，列出记录时不会自动查详情。如需沿用显式账号，将 `--account ID` 放在参数里的 `--` 之前 | 同 `leave list` | 同 `leave list` |
 | `leave draft show` / `save --values FILE` / `clear --force` / `preview [--values FILE] [--prefill FILE]` | GUI 共用的按账号草稿；预览复用校方默认值和表单校验，不保存或提交，默认隐藏电话 | 本地读写；预览联网 | 账号；预览另需平台 GUID |
 | `leave draft upload --file PATH --force` / `attachment --output PATH` / `leave submit --approver USERNAME --force [--values FILE] [--prefill FILE]` | 从文件上传材料到现有草稿；下载草稿材料（不覆盖）；显式指定本次校方候选并确认提交。提交成功才清草稿，结果不明先查列表，不得自动重试 | 联网 | 账号、平台 GUID |
 | `data-center <overview [--show-sensitive]|peers|peer-list RELATION [--query TEXT]|peer-count|related-counts|extra|pages|page|basic-info|my-fields>` | GUI 数据中心的个人概览、关系数据、扩展模块与子页面；概览班主任电话默认脱敏，仅 overview 显式 `--show-sensitive` 才显示；基础信息/子页面敏感字段始终省略 | 是 | 是 |
