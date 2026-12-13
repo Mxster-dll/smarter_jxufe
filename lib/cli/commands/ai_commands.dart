@@ -36,7 +36,8 @@ class AiCommand extends CliCommand {
       'sjxufe ai delete PROFILE_ID --force\n'
       'sjxufe ai models [PROFILE_ID|--stdin] [--cached]\n'
       'sjxufe ai test [PROFILE_ID|--stdin]\n'
-      'sjxufe ai history (--account ID | --guest) [--cached] [--human]\n'
+      'sjxufe ai history [MESSAGE_NUMBER] (--account ID | --guest) [--cached] [--human]\n'
+      '  MESSAGE_NUMBER 从 1 起，按可见历史顺序取一条；--human 输出该条原文。\n'
       'sjxufe ai clear-history-preview (--account ID | --guest) [--cached]\n'
       'sjxufe ai clear-history (--account ID | --guest) --force\n'
       'sjxufe ai chat (--account ID | --guest) --continue PROMPT...\n'
@@ -101,7 +102,8 @@ class AiCommand extends CliCommand {
           (!draft && rest.length == 2 && rest[1].trim().isNotEmpty),
       'chat' => rest.length >= 2 && rest.length <= 64 &&
           rest.skip(1).join(' ').trim().isNotEmpty,
-      'status' || 'profiles' || 'presets' || 'starters' || 'create' || 'history' ||
+      'history' => rest.length <= 2,
+      'status' || 'profiles' || 'presets' || 'starters' || 'create' ||
       'clear-history' || 'clear-history-preview' => rest.length <= 1,
       _ => false,
     };
@@ -116,7 +118,13 @@ class AiCommand extends CliCommand {
         ctx.options.opt('account')?.trim().isNotEmpty != true) {
       throw CliUsageException('--with-fallback-context 必须显式指定 --account ID。');
     }
-    if (action == 'history') return _history(ctx);
+    if (action == 'history') {
+      final number = rest.length == 2 ? int.tryParse(rest[1], radix: 10) : null;
+      if (rest.length == 2 && (number == null || number < 1)) {
+        throw CliUsageException('消息序号必须是从 1 开始的整数。');
+      }
+      return _history(ctx, number);
+    }
     if (action == 'clear-history-preview') return _previewClearHistory(ctx);
     if (action == 'clear-history') return _clearHistory(ctx);
     if (action == 'presets') return _presets();
@@ -248,10 +256,14 @@ class AiCommand extends CliCommand {
   Map<String, String> _historyScope(String account) =>
       account.isEmpty ? const {'scope': 'guest'} : {'account': account};
 
-  Future<CliCommandResult> _history(CliRunContext ctx) async {
+  Future<CliCommandResult> _history(CliRunContext ctx, int? number) async {
     final account = await _historyAccount(ctx);
     final history = await ctx.kernel.aiChatHistory(account);
-    final messages = history.where((message) => message.isVisibleInTranscript).toList();
+    final visible = history.where((message) => message.isVisibleInTranscript).toList();
+    if (number != null && number > visible.length) {
+      throw CliException(CliErrorCode.unavailable, '所选历史中没有第 $number 条消息。');
+    }
+    final messages = number == null ? visible : [visible[number - 1]];
     return CliCommandResult({
       ..._historyScope(account),
       'messages': [for (final message in messages) {
@@ -260,7 +272,7 @@ class AiCommand extends CliCommand {
         'createdAt': message.createdAt.toIso8601String(),
         'isError': message.isError,
       }],
-    }, meta: const {'source': 'local'}, human: [
+    }, meta: const {'source': 'local'}, human: number != null ? messages.single.content : [
       '本机 AI 对话 · ${account.isEmpty ? '游客' : account}',
       if (messages.isEmpty) '暂无对话记录。',
       for (final message in messages) ...[

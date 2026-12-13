@@ -33,6 +33,12 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 `capabilities --json` 的 `data.features` 按 GUI 首页入口和其他界面列出覆盖状态，每个业务命令
 归入至少一个能力条目。查询台账的 `capabilities` 自身只列在 `data.commands`。
 
+以下三项只读能力不需要额外的写入确认：
+
+- `ai history 2 --guest --cached --human` 读取游客历史中第二条可见消息的原文；可将 `--guest` 换为 `--account ID`。序号从 1 开始，不计内部工具消息。省略序号仍列出全部可见历史，越界返回 `unavailable`。
+- `network records --range last-year` 只查询去年；JSON 的 `rangeOptions` 始终列出与 GUI 共用的近一年、今年、去年及日期边界，查无记录时也可切换范围。
+- `library-sync upload --human` 在线读取云端订阅词数量，分别显示同步词和要保留的其他订阅词数量，不输出词条正文。不加 `--force` 不上传。
+
 两个浏览器命令的 JSON 目录与单命令帮助均提供 `actionPolicy`，列出须显式指定
 `--allow-actions` 才能调用的 `gatedOperations`，以及这些操作可能改变平台数据的说明。
 文字帮助也会提示这个前置条件。帮助与能力查询无需登录或启动浏览器。
@@ -52,7 +58,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 | `ai clear-history --account ID --force` | 与 GUI 共用删除逻辑，只清除指定账号的本机对话记录，不影响其他账号、游客记录或 AI 配置。不联网；存储失败时返回 `unavailable` | 否；修改本机存储，不接受 `--cached` | 必须显式指定已保存账号并用 `--force` 确认；清除无法恢复 |
 | `settings [show|set KEY VALUE]` / `settings guid [status|set --stdin|clear --force]` | 查看或修改 GUI 共用的外观模式、五档主题强调色（`campusRed` / `blue` / `purple` / `stoneBlue` / `graphite`）、窗口与托盘偏好、主页布局、底部导航、我的校区、校历角标/人群显示、课表周末/网格线显示、上课提醒、首页作业倒计时格式、公共查询默认教学楼、AI 偏好、通知预警与学习通推送偏好；平台 GUID 状态仅返回掩码，设置从 stdin 读取 JSON，清除需 `--force`；不输出密钥；系统通知由 GUI 调度 | 否 | 否 |
 | `settings sections [SECTION_ID] [--cached]` | 离线按 GUI 原有顺序列出共用的设置分节 ID、中文标题及 CLI 用法；指定 ID 读取单节。每节含 `entries: [{kind, usage}]`（读、写或预览）和 `notInCli`（未开放的操作）。仅列目录，不执行命令、不登录，不代表设置控件逐项等价 | 否 | 否 |
-| `settings alerts-status [--account ID] [--cached]` | 只读 GUI 同源本机桌面预警账本：上次检查时间、结果与七类状态；无此账号记录时为空，不读取其他账号的状态，不执行检查或发送通知；不读 Android 原生账本 | 否 | 是 |
+| `settings alerts-status [--account ID] [--cached]` | 只读本机预警偏好和同账号桌面账本。`enabled` 表示至少一项开启，`intervalMinutes` 表示配置周期；`status` 和 `statusText` 与 GUI 共用，全部关闭为 `disabled`，否则按是否有检查记录返回 `not_checked` / `checked`（不保证取数或投递成功）。关闭不抹去上次检查时间、结果与七类历史状态；不读 Android 原生账本，不执行检查或发送通知 | 否 | 是 |
 | `settings alerts-check [--account ID]` | 与 Windows GUI 共用七类预警的在线取数和判定；返回 `preview: true`、`checkStatus`、`checkedAt`、`statuses` 与 `candidates`（`id/title/body/route`）。全关闭时返回 `disabled`，不执行检查，时间和分项状态为空；`checked` 表示完成评估（不保证每项取数成功）。状态是模拟结果，不是投递或写账回执。关闭项不取数；不发送通知、不记录检查、不消耗去重，不更新成绩页及电费/流量快照；离线请用 `alerts-status` | 是 | 是 |
 | `settings class-reminder-plan [--account ID] [--cached]` | 与 Android GUI 共用课前提醒计算：使用本人课表缓存、作息表、本地调课与内置校历生成未来七天的预览，返回触发时间、上课时间和通知内容。缺资料与已计算但无提醒分开返回；不读写系统排期、不发送通知 | 否 | 计算需要；无账号时返回 `no_account`（关闭时返回 `disabled`） |
 | `settings notice-push-status [--account ID] [--cached]` | 只读 GUI 同源桌面学习通推送账本：上次检查、结果、新通知数及保存的冷却时间；新通知数不代表成功投递，没检查为 `null`，不返回通知 ID，不联网、不轮询、不发通知，不读 Android 原生账本 | 否 | 是 |

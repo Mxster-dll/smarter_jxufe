@@ -1744,6 +1744,15 @@ void main() {
       {'role': 'assistant', 'content': '示例回答', 'createdAt': now.toIso8601String(), 'isError': false},
     ]);
     expect(result.out, isNot(contains('另一个账号的提问')));
+    final answer = await HttpOverrides.runZoned(
+      () => run(['ai', 'history', '2', '--account', target, '--cached', '--human']),
+      createHttpClient: (_) => fail('single history message must not use HTTP'),
+    );
+    expect(answer.code, 0, reason: answer.err);
+    expect(answer.out.trim(), '示例回答');
+    final missing = await run(['ai', 'history', '2', '--account', other, '--cached']);
+    expect(missing.code, CliErrorCode.unavailable.exitCode);
+    expect(missing.out, isNot(contains('示例回答')));
     expect((await run(['ai', 'history'])).code, CliErrorCode.usage.exitCode);
     expect((await run(['ai', 'history', '--account', '2202500003'])).code,
         CliErrorCode.notLoggedIn.exitCode);
@@ -4452,6 +4461,9 @@ void main() {
     expect(offline.code, 0, reason: offline.out);
     final payload = jsonDecode(offline.out);
     expect(payload['meta']['source'], 'desktop-alert-ledger');
+    expect(payload['data']['enabled'], isFalse);
+    expect(payload['data']['status'], 'disabled');
+    expect(payload['data']['statusText'], contains('开关都关着'));
     expect(payload['data']['lastCheckAt'], checkedAt.toIso8601String());
     expect(payload['data']['lastResult'], '检查完成');
     expect(payload['data']['statuses'], {
@@ -4459,11 +4471,24 @@ void main() {
       'gradeScore': null, 'rank': null, 'tice': null, 'volunteer': null,
     });
     expect(offline.out, isNot(contains('不应输出的内部课程样本')));
+    final human = await run(['settings', 'alerts-status', '--account', owner, '--human']);
+    expect(human.code, 0, reason: human.err);
+    expect(human.out, contains('开关都关着'));
+    expect(human.out, contains('历史记录：${checkedAt.toIso8601String()} · 检查完成'));
 
+    expect((await run(['settings', 'set', 'alerts_grade_enabled', 'true'])).code, 0);
+    final checked = await run(['settings', 'alerts-status', '--account', owner]);
+    final checkedData = jsonDecode(checked.out)['data'];
+    expect(checkedData['enabled'], isTrue);
+    expect(checkedData['status'], 'checked');
+    expect(checkedData['statusText'], '上次检查 08:00 · 检查完成');
     final other = await run(['settings', 'alerts-status']);
     expect(other.code, 0, reason: other.out);
     final otherData = jsonDecode(other.out)['data'];
     expect(otherData['account'], active);
+    expect(otherData['status'], 'not_checked');
+    expect(otherData['intervalMinutes'], 16);
+    expect(otherData['statusText'], contains('本应用运行期间每 16 分钟'));
     expect(otherData['lastCheckAt'], isNull);
     expect(otherData['lastResult'], isNull);
     expect((otherData['statuses'] as Map).values, everyElement(isNull));

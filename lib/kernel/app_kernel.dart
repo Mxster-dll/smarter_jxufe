@@ -817,6 +817,8 @@ class AppKernel {
   Future<MyCampusStorage> myCampusStorage() async =>
       MyCampusStorage(await typedBox<String>(myCampusPrefsBoxName));
 
+  Future<AlertPrefs> alertPreferences() => _alertPrefs();
+
   AlertStateStore desktopAlertStateStore() => AlertStateStore(
     openBox: () => typedBox<String>(alertsPrefsBoxName),
   );

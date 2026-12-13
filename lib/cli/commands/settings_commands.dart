@@ -13,6 +13,7 @@ import 'package:smarter_jxufe/design/glass_values.dart';
 import 'package:smarter_jxufe/design/settings_section.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_state.dart';
+import 'package:smarter_jxufe/features/alerts/domain/alert_status.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_prefs.dart'
     show alertTestNotificationBody, alertTestNotificationTitle;
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_push.dart';
@@ -204,7 +205,7 @@ class SettingsCommand extends CliCommand {
       'sjxufe settings class-reminder-test-preview [--cached]\n'
       'sjxufe settings notice-push-status [--account ID] [--cached]\n'
       'sjxufe settings ims-session [status|refresh] [--account ID]\n'
-      '  alerts-status / notice-push-status 只读本机桌面账本，不执行检查或发送通知\n'
+      '  alerts-status / notice-push-status 只读本机偏好与桌面账本，不执行检查或发送通知\n'
       '  alerts-check 在线预览已开启的预警；全关闭时跳过，不发送通知或更新预警账本\n'
       '  alerts-check-send 由运行中的 Windows 应用为当前账号立即检查、投递并写账；可能需要在 GUI 完成认证\n'
       '  alerts-test-preview 离线查看 GUI 测试通知内容，不发送通知\n'
@@ -1258,20 +1259,28 @@ class SettingsCommand extends CliCommand {
     final account = await _desktopStatusAccount(ctx);
     final stored = await ctx.kernel.desktopAlertStateStore().read();
     final state = alertStateForAccount(stored, account);
+    final prefs = await ctx.kernel.alertPreferences();
+    final status = alertStatus(prefs: prefs, state: state, background: false);
     final statuses = _alertStatuses(state);
     final checkedAt = state.lastCheckAt?.toIso8601String();
     final lastResult = _nonEmptyStatus(state.lastResult);
     return CliCommandResult(
       {
         'account': account,
+        'enabled': prefs.anyEnabled,
+        'intervalMinutes': status.intervalMinutes,
+        'status': status.code,
+        'statusText': status.text,
         'lastCheckAt': checkedAt,
         'lastResult': lastResult,
         'statuses': statuses,
       },
       meta: {'account': account, 'source': 'desktop-alert-ledger'},
       human: [
-        if (checkedAt == null) '没有此账号的本机桌面预警检查记录'
-        else '上次检查：$checkedAt · ${lastResult ?? '检查完成'}',
+        status.text,
+        if (checkedAt != null && !prefs.anyEnabled)
+          '历史记录：$checkedAt · ${lastResult ?? '检查完成'}'
+        else if (checkedAt != null) '检查时间：$checkedAt',
         for (final entry in statuses.entries)
           if (entry.value != null) '${_alertLabels[entry.key]}：${entry.value}',
       ].join('\n'),

@@ -367,7 +367,12 @@ class LibrarySyncCommand extends CliCommand {
         'ownedWords': state.mine.length,
         'unrelatedWordsUntouched': state.foreign.length,
         'confirmation': '--force',
-      });
+      }, human: [
+        '立即同步预览（尚未上传）',
+        '云端同步词：${state.mine.length} 条',
+        '其他订阅词：${state.foreign.length} 条（保留）',
+        '确认上传：sjxufe library-sync upload --force --account ID（使用预览时的账号）',
+      ].join('\n'));
     }
     final summary = await service.latestSummary(state);
     return CliCommandResult({

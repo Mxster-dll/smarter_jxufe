@@ -790,6 +790,13 @@ class NetworkPackageChoice {
 class NetworkUsageQuery {
   const NetworkUsageQuery({required this.from, required this.to});
 
+  /// 上网记录页和 CLI 共用的查询范围，按界面顺序排列。
+  static Map<String, (String, NetworkUsageQuery)> presets(DateTime now) => {
+    'recent-year': ('近一年', recentYear(now)),
+    'this-year': ('今年', yearOf(now.year)),
+    'last-year': ('去年', yearOf(now.year - 1)),
+  };
+
   final DateTime from;
   final DateTime to;
 
