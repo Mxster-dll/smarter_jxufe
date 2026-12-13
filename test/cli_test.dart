@@ -8006,6 +8006,10 @@ void main() {
     expect(filteredData['pageNoticeCount'], 3);
     expect(filteredData['noticeCount'], 1);
     expect(filteredData['notices'].single['id'], 'unread-class');
+    final inboxText = await space(['inbox', '--filter', 'unread', '--query', '课堂', '--human']);
+    expect(inboxText.code, 0, reason: inboxText.err);
+    expect(inboxText.out, contains('unread-class'));
+    expect(inboxText.out, isNot(contains('read-pinned-class')));
     expect(filteredData['hasNew'], isTrue);
     final pinnedInbox = await space(['inbox', '--filter', 'pinned']);
     expect(jsonDecode(pinnedInbox.out)['data']['notices'].single['id'], 'read-pinned-class');
@@ -8135,6 +8139,9 @@ void main() {
     expect(courseNoticeEnvelope['data']['notices'].single['id'], 'course-notice');
     expect(adapter.requests - beforeCourseNotices, 2,
         reason: 'only the course list and inbox page, not badge or detail requests');
+    final noticeText = await invoke(['detail', key, ...courseNoticeOptions, '--human']);
+    expect(noticeText.out, contains('course-notice'));
+    expect(noticeText.out, isNot(contains('other-notice')));
 
     final beforeProgress = adapter.requests;
     final progress = await invoke(['detail', key, '--section', 'progress', '--live']);
@@ -11452,6 +11459,43 @@ void main() {
     expect(jsonDecode(missing.out)['error']['code'], 'cache_miss');
     final invalid = await today(['--account', own, '--force']);
     expect(jsonDecode(invalid.out)['error']['code'], 'usage');
+  });
+
+  test('chaoxing human lists retain the detail keys and distinguish same-activity classes', () async {
+    const account = '2202500001';
+    await seedAccount(cardNumber: account);
+    final now = DateTime(2026, 11, 4, 10);
+    await (await AppKernel.instance.chaoxingStore(account)).save(ChaoxingSnapshot(
+      fetchedAt: now,
+      courses: const [
+        ChaoxingCourse(courseId: 'subject', classId: 'group-a', cpi: 'private-cpi', name: '甲班'),
+        ChaoxingCourse(courseId: 'subject', classId: 'group-b', cpi: 'private-cpi', name: '乙班'),
+      ],
+      notices: const [ChaoxingNotice(id: 'notice-ref', title: '课程安排', content: '', sender: '')],
+      works: const [ChaoxingWork(workId: 'work-ref', courseId: 'subject',
+        title: '报告', courseName: '示例课', status: ChaoxingWorkStatus.todo)],
+      signs: [
+        for (final id in ['group-a', 'group-b'])
+          ChaoxingSign(activeId: 'shared', courseId: 'subject', classId: id, startAt: now),
+      ],
+    ));
+    Future<String> list(String action) async {
+      final result = await run(['chaoxing', action, '--account', account, '--cached', '--human'], now: now);
+      expect(result.code, 0, reason: result.err);
+      expect(result.out, isNot(contains('private-cpi')));
+      return result.out;
+    }
+    expect(await list('notices'), contains('notice-ref'));
+    expect(await list('works'), contains('subject/work-ref'));
+    final signs = await list('signs');
+    expect(signs, contains('subject/shared'));
+    for (final id in ['group-a', 'group-b']) {
+      expect(signs, contains(id));
+      final detail = await run(['chaoxing', 'sign', 'subject/shared', '--class-id', id,
+        '--account', account, '--cached'], now: now);
+      expect(detail.code, 0, reason: detail.out);
+      expect(jsonDecode(detail.out)['data']['sign']['classId'], id);
+    }
   });
 
   test('chaoxing lists apply GUI search and filters to the saved snapshot', () async {
