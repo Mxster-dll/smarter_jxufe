@@ -15,6 +15,7 @@ import 'package:dio/dio.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/datasource/ssp_auth_remote_datasource.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/ssp_exception.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/domain/volunteer_hours_stats.dart';
+import 'package:smarter_jxufe/features/home/domain/dashboard_cards.dart';
 import 'package:smarter_jxufe/features/home/domain/dashboard_homework_status.dart';
 
 /// Stable JSON projection of the GUI dashboard's volunteer-hours card.
@@ -101,6 +102,31 @@ class OverviewCommand extends CliCommand {
       await _collectPersonalCards(cards, humanCards, ctx, refresh: refresh);
     }
 
+    final dashboard = <Map<String, Object?>>[];
+    final shortcuts = <String>[];
+    for (final card in DashboardCard.values) {
+      final (keys, command, onlineOnly) = switch (card) {
+        DashboardCard.electricity => (['electricity'], ['electricity', 'screen'], true),
+        DashboardCard.network => (['net-fee', 'networkUsage'], ['net-fee'], false),
+        DashboardCard.weighted => (['weighted', 'grades'], ['grades'], false),
+        DashboardCard.volunteer => (['volunteer'], ['volunteer'], true),
+        DashboardCard.homework => (['homework'], ['chaoxing', 'today'], false),
+        DashboardCard.today => (['today', 'calendar'], ['schedule'], false),
+      };
+      final blocked = guest ? 'not_logged_in' : offline && onlineOnly ? 'online_required' : null;
+      final argv = [...command, if (offline && !onlineOnly) '--cached'];
+      dashboard.add({
+        'id': card.name,
+        'label': card.label,
+        'cardKeys': keys,
+        'destination': card.destination.title,
+        'requiresSameAccount': true,
+        if (blocked == null) 'argv': argv else 'unavailableReason': blocked,
+      });
+      if (!guest) {
+        shortcuts.add('${card.label} → ${blocked == null ? argv.join(' ') : '需联网'}');
+      }
+    }
     final successful = cards.values
         .where((card) => (card as Map<String, Object?>)['status'] == 'ok')
         .length;
@@ -109,11 +135,13 @@ class OverviewCommand extends CliCommand {
         'status': successful == cards.length ? 'complete' : 'partial',
         'asOf': ctx.now.toIso8601String(),
         'cards': cards,
+        'dashboard': dashboard,
       },
       meta: {'source': guest ? 'bundled' : offline ? 'cache-and-bundled' : 'mixed'},
       human: [
         '首页数据一览：$successful/${cards.length} 项可用',
         ...humanCards,
+        if (!guest) '详情（沿用同一账号和数据目录）：${shortcuts.join('；')}',
       ].join('\n'),
     );
   }
@@ -197,6 +225,9 @@ class OverviewCommand extends CliCommand {
         humanCards.add('作业：$message');
         return;
       }
+      final emptyMessage = refreshError == null
+          ? DashboardHomeworkStatus.emptyMessage(warning)
+          : '刷新失败，缓存中未见待交作业，进入学习通核对';
       final deadlinePrefs = await parent.kernel.homeworkDeadlinePrefs();
       cards['homework'] = {
         'status': 'ok',
@@ -210,6 +241,10 @@ class OverviewCommand extends CliCommand {
         },
         'data': {
           'todoCount': works.length,
+          if (works.isEmpty) ...{
+            'confirmedEmpty': warning == null && refreshError == null,
+            'emptyMessage': emptyMessage,
+          },
           'fetchedAt': snapshot.fetchedAt?.toIso8601String(),
           'warning': warning?.text,
           'warningCode': warning?.name,
@@ -230,8 +265,10 @@ class OverviewCommand extends CliCommand {
         },
       };
       humanCards.add(
-        '作业：${works.length} 项待交${warning == null ? '' : '（${warning.text}）'}'
-        '${refreshError == null ? '' : '（刷新失败，显示缓存）'}',
+        works.isEmpty
+            ? '作业：$emptyMessage'
+            : '作业：${works.length} 项待交${warning == null ? '' : '（${warning.text}）'}'
+              '${refreshError == null ? '' : '（刷新失败，显示缓存）'}',
       );
     } on CliException catch (error) {
       cards['homework'] = {
@@ -424,6 +461,7 @@ class OverviewCommand extends CliCommand {
     'grades' => '成绩',
     'weighted' => '加权排名',
     'volunteer' => '志愿时长',
+    'homework' => DashboardCard.homework.label,
     _ => key,
   };
 

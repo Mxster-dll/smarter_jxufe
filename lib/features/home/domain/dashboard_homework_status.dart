@@ -11,6 +11,10 @@ enum DashboardHomeworkStatus {
 
   final String text;
 
+  static String emptyMessage(DashboardHomeworkStatus? warning) => warning == null
+      ? '本学期暂无待交作业'
+      : '${warning.text}，进入学习通查看';
+
   static DashboardHomeworkStatus? fromSnapshot(ChaoxingSnapshot? snapshot) {
     if (snapshot == null) return notUpdated;
     if (snapshot.throttled) return throttled;

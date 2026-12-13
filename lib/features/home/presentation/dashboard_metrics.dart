@@ -38,6 +38,7 @@ import 'package:smarter_jxufe/features/home/data/providers/dashboard_providers.d
 import 'package:smarter_jxufe/features/home/data/providers/electricity_card_state.dart';
 
 import 'package:smarter_jxufe/features/home/domain/grade_rank_badge.dart';
+import 'package:smarter_jxufe/features/home/domain/dashboard_cards.dart';
 import 'package:smarter_jxufe/features/home/domain/dashboard_homework_status.dart';
 
 import 'package:smarter_jxufe/features/ims/grades/data/providers/weighted_grade_repository_provider.dart';
@@ -106,7 +107,7 @@ Widget dashboardMetrics(
                 texture: cardTextureAt(0),
                 icon: Icons.electrical_services,
                 color: f.electricity,
-                label: '电费余额',
+                label: DashboardCard.electricity.label,
                 refreshing: electricityCard?.loading == true &&
                     electricityCard?.balance != null,
                 onTap: () => dashboardPush(context, const ElectricityScreen()),
@@ -136,7 +137,7 @@ Widget dashboardMetrics(
                 texture: cardTextureAt(1),
                 icon: Icons.wifi_outlined,
                 color: f.netFee,
-                label: '校园网',
+                label: DashboardCard.network.label,
                 refreshing: (netBalance != null && netFee!.loading) ||
                     (network?.useFlow != null && network!.loading),
                 onTap: () => dashboardPush(context, const NetFeeScreen()),
@@ -169,7 +170,7 @@ Widget dashboardMetrics(
                 texture: cardTextureAt(2),
                 icon: Icons.auto_graph_outlined,
                 color: f.grade,
-                label: '课程加权',
+                label: DashboardCard.weighted.label,
                 refreshing: grade != null && gradeAsync!.isLoading,
                 onTap: () => dashboardPush(
                   context,
@@ -196,7 +197,7 @@ Widget dashboardMetrics(
                 texture: cardTextureAt(3),
                 icon: Icons.volunteer_activism,
                 color: f.volunteer,
-                label: '志愿时长',
+                label: DashboardCard.volunteer.label,
                 refreshing: volunteer != null && volunteerAsync!.isLoading,
                 onTap: () => dashboardPush(context, const VolunteerHoursScreen()),
                 // 本学年时长塞右上角胶囊（与排名胶囊同位置，不占卡片高度）。
@@ -249,7 +250,7 @@ Widget dashboardHomework(BuildContext context, WidgetRef ref) {
         icon: Icons.assignment_outlined,
         texture: cardTextureAt(4),
         color: fp(context).chaoxing,
-        label: '作业',
+        label: DashboardCard.homework.label,
         showHeader: false,
         refreshing: refreshing,
         onTap: canOpen
@@ -282,8 +283,8 @@ Widget dashboardHomework(BuildContext context, WidgetRef ref) {
   }
   final works = snapshot?.openWorks ?? const <ChaoxingWork>[];
   final error = async.error;
-  final status = error != null ? errorMessage(error)
-      : DashboardHomeworkStatus.fromSnapshot(snapshot)?.text;
+  final warning = DashboardHomeworkStatus.fromSnapshot(snapshot);
+  final status = error != null ? errorMessage(error) : warning?.text;
   if (works.isEmpty) {
     final Widget content;
     if (async.isLoading || initialSync) {
@@ -291,7 +292,7 @@ Widget dashboardHomework(BuildContext context, WidgetRef ref) {
     } else if (error != null) {
       content = failure(error);
     } else {
-      content = empty(status == null ? '本学期暂无待交作业' : '$status，进入学习通查看');
+      content = empty(DashboardHomeworkStatus.emptyMessage(warning));
     }
     return card(content, canOpen: true);
   }

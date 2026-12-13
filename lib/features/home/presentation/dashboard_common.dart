@@ -10,7 +10,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_screen.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/presentation/volunteer_hours_screen.dart';
 import 'package:smarter_jxufe/features/electricity/presentation/electricity_screen.dart';
+import 'package:smarter_jxufe/features/home/domain/dashboard_cards.dart';
 import 'package:smarter_jxufe/features/ims/menu/domain/ims_tab.dart';
 import 'package:smarter_jxufe/features/ims/splash/presentation/ims_splash_screen.dart';
 import 'package:smarter_jxufe/features/net_fee/presentation/net_fee_screen.dart';
@@ -51,11 +53,10 @@ String? dashboardPaneKeyOf(Widget screen) {
     // 两者天然不撞（底部固定区的 id 是 `HomeSidebarFooter.name`）。
     return screen.initialTab?.title ?? ImsTab.curriculum.title;
   }
-  if (screen is ElectricityScreen) return '宿舍电费';
-  if (screen is NetFeeScreen) return '校园网';
-  if (screen is ChaoxingScreen) return '学习通';
-  // 志愿时长等其余卡片目前不从这里推（它们走目录条目自己的 onTap），
-  // 认不出来就老实整页 push。
+  if (screen is ElectricityScreen) return DashboardCard.electricity.destination.title;
+  if (screen is NetFeeScreen) return DashboardCard.network.destination.title;
+  if (screen is ChaoxingScreen) return DashboardCard.homework.destination.title;
+  if (screen is VolunteerHoursScreen) return DashboardCard.volunteer.destination.title;
   return null;
 }
 

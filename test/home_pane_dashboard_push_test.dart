@@ -18,6 +18,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 
 import 'package:smarter_jxufe/core/navigation/service_nav.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/presentation/volunteer_hours_screen.dart';
 import 'package:smarter_jxufe/features/electricity/presentation/electricity_screen.dart';
 import 'package:smarter_jxufe/features/home/data/home_grid_prefs.dart';
 import 'package:smarter_jxufe/features/home/data/home_layout_prefs.dart';
@@ -229,6 +230,7 @@ void main() {
     test('电费 / 校园网 = 目录里的标题（不是随手写的简称）', () {
       expect(dashboardPaneKeyOf(const ElectricityScreen()), '宿舍电费');
       expect(dashboardPaneKeyOf(const NetFeeScreen()), '校园网');
+      expect(dashboardPaneKeyOf(const VolunteerHoursScreen()), '志愿时长');
     });
 
     test('目录里没有的页面 → null（调用方退回整页 push）', () {

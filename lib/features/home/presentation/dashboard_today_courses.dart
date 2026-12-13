@@ -17,6 +17,7 @@ import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 
 import 'package:smarter_jxufe/features/home/data/providers/dashboard_providers.dart';
+import 'package:smarter_jxufe/features/home/domain/dashboard_cards.dart';
 
 import 'package:smarter_jxufe/features/ims/menu/domain/ims_tab.dart';
 
@@ -108,7 +109,7 @@ Widget dashboardTodayCourses(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '今日课程',
+                              DashboardCard.today.label,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(

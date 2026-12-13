@@ -7623,6 +7623,58 @@ void main() {
     expect(data['yearKnown'], isFalse);
   });
 
+  test('overview maps all readings to six account-scoped dashboard destinations', () async {
+    await seedAccount();
+    final result = await run(['overview', '--cached', '--account', '2202500001']);
+    expect(result.code, 0, reason: result.out + result.err);
+    final data = jsonDecode(result.out)['data'];
+    final entries = data['dashboard'] as List;
+    expect(entries, hasLength(6));
+    expect(entries.expand((e) => e['cardKeys'] as List), unorderedEquals(data['cards'].keys));
+    expect(entries.every((e) => e['requiresSameAccount'] == true), isTrue);
+    expect(jsonEncode(entries), isNot(contains('2202500001')));
+    expect({for (final e in entries) e['label']: e['argv'] ?? e['unavailableReason']}, {
+      '电费余额': 'online_required',
+      '校园网': ['net-fee', '--cached'],
+      '课程加权': ['grades', '--cached'],
+      '志愿时长': 'online_required',
+      '作业': ['chaoxing', 'today', '--cached'],
+      '今日课程': ['schedule', '--cached'],
+    });
+    final human = await run(['overview', '--cached', '--human']);
+    expect(human.out, contains('作业 → chaoxing today --cached'));
+    expect(human.out, contains('电费余额 → 需联网'));
+    final unknown = await run(['overview', '--cached', '--account', '2202500002']);
+    for (final e in jsonDecode(unknown.out)['data']['dashboard']) {
+      expect(e['unavailableReason'], 'not_logged_in');
+      expect(e.containsKey('argv'), isFalse);
+    }
+  });
+
+  test('overview only confirms an empty homework list after a complete scan', () async {
+    await seedAccount();
+    final now = DateTime(2026, 11, 4, 10);
+    for (final (snapshot, message, confirmed) in [
+      (ChaoxingSnapshot(fetchedAt: now), '本学期暂无待交作业', true),
+      (ChaoxingSnapshot(fetchedAt: now, pendingCourseKeys: const ['a/b']),
+          '部分课程尚未扫描，进入学习通查看', false),
+      (ChaoxingSnapshot(fetchedAt: now, failedCourseKeys: const ['a/b']),
+          '部分课程作业未取到，进入学习通查看', false),
+      (ChaoxingSnapshot(fetchedAt: now, throttled: true),
+          '作业数据暂不完整，进入学习通查看', false),
+    ]) {
+      await (await AppKernel.instance.chaoxingStore('2202500001')).save(snapshot);
+      final result = await run(['overview', '--cached']);
+      final data = jsonDecode(result.out)['data']['cards']['homework']['data'];
+      expect(data['todoCount'], 0);
+      expect(data['confirmedEmpty'], confirmed);
+      expect(data['emptyMessage'], message);
+      final human = await run(['overview', '--cached', '--human']);
+      expect(human.out, contains('作业：$message'));
+      expect(human.out, isNot(contains('0 项待交')));
+    }
+  });
+
   test('overview projects cached Chaoxing homework without refreshing it', () async {
     await seedAccount();
     final now = DateTime(2026, 11, 4, 10);
@@ -8468,6 +8520,15 @@ void main() {
 
     final freshResult = await query(['--refresh', '--verbose']);
     final fresh = cards(freshResult)['homework'];
+    final dashboard = jsonDecode(freshResult.out)['data']['dashboard'] as List;
+    expect({for (final e in dashboard) e['id']: e['argv']}, {
+      'electricity': ['electricity', 'screen'],
+      'network': ['net-fee'],
+      'weighted': ['grades'],
+      'volunteer': ['volunteer'],
+      'homework': ['chaoxing', 'today'],
+      'today': ['schedule'],
+    });
     expect(fresh['status'], 'ok', reason: '$fresh ${freshResult.err}');
     expect(fresh['meta']['source'], 'live');
     expect(fresh['data']['todoCount'], 1);
@@ -8493,6 +8554,12 @@ void main() {
     // An explicit dashboard refresh must still respect the repository cooldown.
     final cooling = cards(await query(['--refresh']))['homework'];
     expect(cooling['meta']['refreshError']['code'], 'network_failed');
+    expect(adapter.requests, afterChallenge);
+
+    await store.save(ChaoxingSnapshot(fetchedAt: now));
+    final stale = cards(await query(['--refresh']))['homework'];
+    expect(stale['data']['confirmedEmpty'], isFalse);
+    expect(stale['data']['emptyMessage'], contains('刷新失败'));
     expect(adapter.requests, afterChallenge);
 
     await store.clear();
