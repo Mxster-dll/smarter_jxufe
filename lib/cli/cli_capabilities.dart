@@ -96,6 +96,7 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
     '离线共用 GUI 的竞赛奖励报告、日期范围、材料自动带入与金额计算；ranges 无需账号即可列出同源日期预设和区间；可搜索目录并预填、登记前测算、增删改手填记录、忽略或恢复材料及维护经验系数；规则原文可按文档 ID 读取',
   ),
   _home('jh-read', '蛟湖阅读', 'partial', ['jh-read', 'read-credit', 'library-edu', 'cxstar'],
+    'jh-read screen 的 settings.argv 对应页头入馆教育设置，离线或未登录时也可发现。'
     'jh-read --human 单独显示本人加分记录或空态；行结构损坏时不把残缺结果当成无记录。'
     'jh-read screen 一次读取同源四部分进度、学分说明和学工平台加分记录，区分分区成功、空记录和失败；SSP 缺少考核表或表体时算读取失败。离线或未登录仍可读学分说明。本人记录复用 GUI 的名称及未录入标签。'
     '章节列表和详情返回与 GUI 共用的状态标签、上一章 ID 和当前答题模式下的章节入口状态，不探测考试；'
@@ -126,6 +127,7 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
     '数据中心',
     'supported',
     ['data-center'],
+    'relations 的 rosterArgv 指向对应关系的名单，可在同一账号下另行读取并筛选。'
     '个人概览、扩展模块、子页面及基础信息可读；关系卡与 GUI 共用排序、同班/舍友合并人数及同年级占比，名单可筛选；可重新建立指定账号的会话；班主任电话默认脱敏，基础信息与子页面敏感字段省略',
   ),
   _home('electricity', '宿舍电费', 'partial', [
@@ -148,6 +150,7 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
     '校园网',
     'partial',
     ['network', 'net-fee'],
+    'network overview 提供本人核验后的 userName，与 GUI 账号卡和微信充值预填来源一致。'
     'network status-options 可离线读取与 GUI 共用的报停、复通效果、立即/预约方式及日期要求；reopen-options 返回共用日期窗口，两端提交前校验同一范围。'
     'network bills 在保留原始金额和日期的同时，data.display 与 items[].display 返回 GUI 同源的年度与逐期账单文案；--human 同源，确认空表时年度 display 为 null。'
     'stop-preview/reopen-preview 可离线核对选中的办理方式、效果及预约复通日期；与正式命令共用日期校验，不查询账号或提交。'
@@ -180,7 +183,8 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
   ], 'mail info --cached 离线读取 GUI 同源的使用说明；读取邮箱账号前核验所选学号与平台返回的地址一致，初始密码默认掩码，显式 --show-password 才返回明文'),
   _home('leave', '请假', 'supported', [
     'leave',
-  ], 'flowchart 离线读取与 GUI 同源的内置请假审批流程图，无需账号或平台 GUID，不代表实时审批路径；本人请假列表、详情与审批记录可读，detail --with-approvals 返回同 GUI 的审批时间线，区分空记录和未能读取；详情默认省略学号、宿舍、性别及本人/家长电话，仅同时指定 --show-sensitive --force 且核验申请人与记录匹配后才返回；详情报告材料是否已上传及 GUI 是否显示签章证明入口，不返回材料引用，也不保证 PDF 已生成；GUI 共用草稿可查询、保存、清除和联网预览，并支持上传和导出材料；draft detach --force 仅移除选定账号本机草稿的材料引用，保留表单、不删除校方文件；提交须显式选择班主任并确认，回执不明时先核对列表；通过审批后可导出签章 PDF 原件或共用渲染的 PNG（需本地 PDFium）；不覆盖已有文件，不提供撤回'),
+  ], 'leave list 提供逐条 detailArgv 和与 GUI 同源的空态。'
+    'flowchart 离线读取与 GUI 同源的内置请假审批流程图，无需账号或平台 GUID，不代表实时审批路径；本人请假列表、详情与审批记录可读，detail --with-approvals 返回同 GUI 的审批时间线，区分空记录和未能读取；详情默认省略学号、宿舍、性别及本人/家长电话，仅同时指定 --show-sensitive --force 且核验申请人与记录匹配后才返回；详情报告材料是否已上传及 GUI 是否显示签章证明入口，不返回材料引用，也不保证 PDF 已生成；GUI 共用草稿可查询、保存、清除和联网预览，并支持上传和导出材料；draft detach --force 仅移除选定账号本机草稿的材料引用，保留表单、不删除校方文件；提交须显式选择班主任并确认，回执不明时先核对列表；通过审批后可导出签章 PDF 原件或共用渲染的 PNG（需本地 PDFium）；不覆盖已有文件，不提供撤回'),
   _home(
     'aa',
     'AA算账',

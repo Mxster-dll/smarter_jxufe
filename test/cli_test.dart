@@ -27978,6 +27978,10 @@ void main() {
     expect(features['zongce']['commands'], contains('materials'));
     expect(features['mail']['status'], 'supported');
     expect(features['data-center']['status'], 'supported');
+    expect(features['data-center']['note'], contains('rosterArgv'));
+    expect(features['jh-read']['note'], contains('settings.argv'));
+    expect(features['network']['note'], contains('userName'));
+    expect(features['leave']['note'], contains('detailArgv'));
     expect(commands['data-center']['usage'], contains('relations'));
     expect(features['read-credit']['commands'], contains('cxstar'));
     expect(features['leave']['status'], 'supported');
