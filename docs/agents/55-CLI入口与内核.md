@@ -706,6 +706,8 @@ GUI 阅读器只用个人会话，在线渲染服务端返回的受保护单页 
 
 2026-12-13 用隔离数据目录和本轮源码构建 Windows 调试宿主。独立 CLI 的 `settings window close` 返回 `accepted: true`，另一次 `status` 确认窗口已收进托盘。随后执行 `settings window quit --force`，宿主结束前未写回执，CLI 返回 `outcome_unknown`，由独立进程观察到宿主以退出码 0 结束。原生拒绝分支由合成回执覆盖。
 
+2026-12-14 从 `06346251` 与保留的工作区改动重新构建 Windows 调试宿主，使用空账号数据目录和独立的本机 IPC 目录复测。三个请求均收到 `accepted: true`、`executionConfirmed: false`。开启关闭到托盘时，`close` 后的独立 `status` 确认窗口隐藏，进程仍在，菜单可显示主窗口；随后 `quit --force` 和另一个实例关闭托盘行为后执行的 `close`，均独立观察到进程以退出码 0 结束。回执确认原生请求已入队，实际结束由进程状态验证。
+
 ### Android 模拟器小组件与测试通知对照
 
 2026-12-13 在隔离的 API 36 模拟器安装了以 `72b67da7` 和当时工作树构建的调试 APK。验收所用的三张设置卡、三个通知与提醒领域文件、Android `MainActivity` 和清单与当前工作树逐文件核对一致。
