@@ -114,8 +114,10 @@ import 'package:smarter_jxufe/features/ims/course/data/models/course_requirement
 import 'package:smarter_jxufe/features/ims/course/data/models/credit_hour.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/providers/course_selection_providers.dart';
 import 'package:smarter_jxufe/features/ims/curriculum/data/datasources/curriculum_local_datasource.dart';
+import 'package:smarter_jxufe/features/ims/curriculum/data/datasources/curriculum_terms_local_datasource.dart';
 import 'package:smarter_jxufe/features/ims/curriculum/domain/curriculum.dart';
 import 'package:smarter_jxufe/features/ims/curriculum/domain/curriculum_browse.dart';
+import 'package:smarter_jxufe/features/ims/curriculum/domain/curriculum_terms.dart';
 import 'package:smarter_jxufe/features/ims/grades/data/datasources/grades_local_datasource.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/grade.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/grades_query_params.dart';
@@ -28293,6 +28295,18 @@ void main() {
       expect(text.out, contains('不做去重'));
       expect(combined['practice']['stageCount'], 2);
       expect(combined['practice']['browse']['matchedCount'], 0);
+      await CurriculumTermsLocalDataSource(await kernel.box(curriculumTermsBoxName)).save(
+        year: 2024, collegeName: collegeName, majorName: majorName,
+        terms: const CurriculumTerms(
+          year: 2024, collegeName: collegeName, majorName: majorName,
+          entries: [CurriculumTermEntry(code: 'DEMO-PLAN', name: '示例课程', semester: '')],
+        ),
+      );
+      final unscheduled = (await envelope(['curriculum', ...selection, '--group', 'term'], 0))['data'];
+      expect(unscheduled['termsError'], isNull);
+      expect(unscheduled['termsNotice']['reason'], 'unassigned');
+      final unscheduledText = await run(['curriculum', ...selection, '--group', 'term', '--cached', '--human']);
+      expect(unscheduledText.out, contains('课程归在「未排定」里'));
       for (final cmd in ['curriculum', 'practice-curriculum']) {
         final incomplete = await envelope([cmd, '--year', '2024'], 2);
         expect(incomplete['error']['code'], 'usage');

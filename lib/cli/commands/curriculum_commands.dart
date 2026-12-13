@@ -145,6 +145,11 @@ class CurriculumCommand extends CliCommand {
       }
     }
 
+    final termsUnassigned = mode == CurriculumGroupMode.term &&
+        termsError == null && curriculum.courses.isNotEmpty &&
+        terms.every((term) => term.trim().isEmpty);
+    const termsUnassignedText = '教务这一版理论课程表的「学年学期」列是空的，'
+        '课程归在「未排定」里。';
     final courses = _coursesJson(curriculum, terms: terms);
     final query = ctx.options.opt('query') ?? '';
     final browse = browseCurriculum(
@@ -206,6 +211,9 @@ class CurriculumCommand extends CliCommand {
       },
       'browse': curriculumBrowseJson(browse),
       'termsError': ?termsError,
+      if (termsUnassigned) 'termsNotice': {
+        'reason': 'unassigned', 'message': termsUnassignedText,
+      },
       if (withPractice) ...{
         'practice': practice == null || practiceBrowse == null ? null : {
           ...practiceCurriculumJson(practice),
@@ -241,6 +249,7 @@ class CurriculumCommand extends CliCommand {
             : '共 ${browse.totalCount} 门 / ${browse.totalCredits} 学分',
         '',
         if (termsError != null) '开课学期没取到（$termsError）。',
+        if (termsUnassigned) termsUnassignedText,
         ..._curriculumBrowseHumanLines(browse, mode: mode, limit: 40),
         if (practice != null && practiceBrowse != null) ...[
           '',
@@ -519,6 +528,7 @@ Map<String, Object?> curriculumBrowseJson(CurriculumBrowseResult result) => {
   'matchedCount': result.matchedCount,
   'matchedCredits': (result.matchedCredits * 100).round() / 100,
   'filtered': result.filtered,
+  if (result.isEmpty) 'emptyState': _curriculumEmptyState(result),
   'sections': [
     for (final section in result.sections)
       {
@@ -555,6 +565,7 @@ Map<String, Object?> practiceBrowseJson(PracticeBrowseResult result) => {
   'matchedCount': result.matchedCount,
   'matchedCredits': (result.matchedCredits * 100).round() / 100,
   'filtered': result.filtered,
+  if (result.isEmpty) 'emptyState': _practiceEmptyState(result),
   'groups': [
     for (final group in result.groups)
       {
@@ -576,11 +587,26 @@ Map<String, Object?> practiceBrowseJson(PracticeBrowseResult result) => {
   ],
 };
 
+Map<String, String> _curriculumEmptyState(CurriculumBrowseResult result) => {
+  'reason': result.totalCount == 0 ? 'no_courses' : 'no_matches',
+  'message': result.totalCount == 0
+      ? '这个专业的培养方案里没有理论课程条目。'
+      : '当前的搜索 / 筛选下没有命中的课程（共 ${result.totalCount} 门）。',
+};
+
+Map<String, String> _practiceEmptyState(PracticeBrowseResult result) => {
+  'reason': result.totalCount == 0 ? 'no_stages' : 'no_matches',
+  'message': result.totalCount == 0
+      ? '教务「实践环节」表里没有条目。'
+      : '当前的搜索 / 筛选下没有命中的实践环节（共 ${result.totalCount} 项）。',
+};
+
 List<String> _curriculumBrowseHumanLines(
   CurriculumBrowseResult result, {
   required CurriculumGroupMode mode,
   required int limit,
 }) {
+  if (result.isEmpty) return [_curriculumEmptyState(result)['message']!];
   final lines = <String>[];
   var written = 0;
   for (final section in result.sections) {
@@ -613,6 +639,7 @@ List<String> _practiceBrowseHumanLines(
   required CurriculumGroupMode mode,
   required int limit,
 }) {
+  if (result.isEmpty) return [_practiceEmptyState(result)['message']!];
   final lines = <String>[];
   var written = 0;
   for (final group in result.groups) {

@@ -5,6 +5,7 @@ import 'package:smarter_jxufe/cli/cli_options.dart';
 import 'package:smarter_jxufe/features/data_center/data/datasource/dzj_api_remote_datasource.dart' show DzjApiException;
 import 'package:smarter_jxufe/features/data_center/data/datasource/dzj_auth_remote_datasource.dart';
 import 'package:smarter_jxufe/features/data_center/domain/borrow_statistics.dart';
+import 'package:smarter_jxufe/features/data_center/domain/dzj_page_body.dart';
 import 'package:smarter_jxufe/features/data_center/domain/dzj_peer.dart';
 
 /// Personal data-center views and account-scoped session renewal.
@@ -266,6 +267,7 @@ class DataCenterCommand extends CliCommand {
                 .toList(),
           },
           meta: {'source': 'network'},
+          human: subPageHuman(page),
         );
       case 'basic-info':
         _arity(args, 1);
@@ -375,6 +377,43 @@ class DataCenterCommand extends CliCommand {
 
   static bool isSensitiveFieldLabel(String label) =>
       _sensitiveLabel.hasMatch(label);
+
+  static String subPageHuman(DzjSubPageData page) {
+    const displayedRowLimit = 50;
+    final lines = <String>[page.title, '数据来源：学校「个人数据中心 › ${page.title}」'];
+    if (page.truncated > 0) {
+      lines.add('另有 ${page.truncated} 个模块未展开');
+    }
+    if (page.blocks.isEmpty) {
+      lines.add('这一页暂时没有可展示的数据');
+    } else if (page.isEmpty && !page.blocks.any((block) => block.failed)) {
+      lines.add('这一页的模块学校侧暂无数据');
+    }
+    Iterable<MapEntry<String, String>> visibleCells(
+      List<MapEntry<String, String>> cells,
+    ) => cells.where((cell) => !isSensitiveFieldLabel(cell.key));
+
+    for (final block in page.blocks) {
+      if (block.isEmpty && !block.failed) continue;
+      final fields = visibleCells(block.fields);
+      final rows = block.rows.map(visibleCells).where((row) => row.isNotEmpty);
+      final title = block.block.title;
+      lines.add('── ${title.isEmpty ? '数据' : title} ──');
+      if (block.failed) lines.add('模块数据未取到');
+      if (!block.isEmpty && fields.isEmpty && rows.isEmpty) {
+        lines.add('本模块没有可输出的字段');
+      }
+      for (final cell in fields) {
+        lines.add('${cell.key}：${cell.value}');
+      }
+      for (final row in rows.take(displayedRowLimit)) {
+        lines.add(row.map((cell) => '${cell.key}：${cell.value}').join('｜'));
+      }
+      final omitted = rows.length - displayedRowLimit;
+      if (omitted > 0) lines.add('另有 $omitted 条明细未展开');
+    }
+    return lines.join('\n');
+  }
 
   /// 默认遮住班主任电话；只有调用方显式指定 --show-sensitive 才返回原值。
   /// 空值保持为空；短号码全部遮盖，避免短号码被原样暴露。

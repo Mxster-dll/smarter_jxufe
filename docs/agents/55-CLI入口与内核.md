@@ -433,6 +433,26 @@ AI 配置档的 `--stdin` 只接受管道或重定向的一行 UTF-8 JSON；不�
 
 `materials delete-preview` 的附件计数包含当前数据目录中其他材料账本的引用，也包括移除账号后保留的账本。`unverifiedAttachmentCount` 表示因账本忙、数据损坏或附件目录位于数据目录之外而暂时保留的附件。预览只读，确认删除和移除附件时会重新核对引用。
 
+#### 操作入口与字段的验收记录
+
+| GUI 入口 | CLI 对应字段或动作 | 已验证的行为 |
+|---|---|---|
+| 宿舍电费 · 绑房或扣款受理后重试充值记录 | `electricity bind` 或 `campus-card --with-room-reading` 的 `query.recordsRetry` | 合成回执验证重试只读记录，房间变化时停止。余额读取失败时，已受理的扣款仍保留回执和可用的记录重试。 |
+| 入馆教育 · 章节地图中的线索 | `library-edu chapter` 的 `nodes[].openArgv`、`openRequiresForce` 和 `openRequiresSameAccount` | 合成章节验证 GUI 隐藏线索时省略动作参数。查看地图不记为已读，打开线索须另行确认。 |
+| 图书馆云同步 · 设置卡上的操作 | `library-sync local-status --cached` 的 `actionCommands` 和人读提示 | 合成账号验证按 GUI 当前账号给出入口，改变本次本地比对账号不会改变入口归属。云端状态或恢复预览失败时提示读取本机概况。隔离 Windows 独立 CLI 验证访客初始状态不提供云端动作。 |
+| 我的 · 已保存账号登录按钮 | `accounts list --cached --human` 的「登录后切换」 | 两个合成账号验证动作只提示给非当前账号，`--account` 不改变持久化选择。 |
+| 校园网 · 余额卡上的充值按钮 | `net-fee --cached` 的 `rechargeAction`，可用时链接 `net-fee recharge-options --cached` | 同源判据在有网费账号时才提供入口，核对了空账号、只含空白的账号及有效账号。读取选项不创建订单。 |
+| 选课 · 学分缺口明细 | `credit-gap` 和带 `--with-credit-gap` 的报表共用 `detailText`、`detailStatusText` | 合成报告验证未识别要求不会被显示为已修零学分，同时在修且挂过科的必修课保留两种状态。 |
+| 蛟湖阅读 · 进度下方的学分说明 | `read-credit progress` 的 `rulesShortcut`，指向 `read-credit rules --cached` | 空进度夹具仍提供入口。规则命令已用隔离 Windows 独立 CLI 离线运行。 |
+| Windows · 托盘右键菜单 | `settings window status` 的 `trayArgv` 和人读命令 | 合成 Windows 宿主按菜单顺序返回可用动作，过滤禁用项和未知项。读取后另行执行显示、隐藏或带 `--force` 的退出。仍需实际 Windows 窗口验收。 |
+| AI 助手 · 配置编辑器的供应商预设 | `ai presets --cached --human` 的接口地址、默认模型及配置说明 | 隔离 Windows 独立 CLI 核对内置预设文本。此次不调用供应商。 |
+| 培养方案 · 理论课、实践环节及开课学期 | `curriculum` / `practice-curriculum` 的 `browse.emptyState`，以及按学期分组时的 `termsNotice` | 区分源表无条目、筛选无命中、学期读取失败和成功读取但整列未排定。合成浏览结果和本机侧表核对；真实教务回包仍待验收。 |
+| 数据中心 · 子页指标和明细 | `data-center page PAGE_KEY --human` | 合成页区分空模块、读取失败和敏感项过滤后的无可输出字段。明细保留同名列，每模块最多显示 50 条可读明细，余量单列。沿用 JSON 的敏感字段判据。 |
+| 设置 · 游客查看预警及学习通推送偏好 | `settings alerts-status`、`settings notice-push-status` | 未选账号时返回设备级开关和频率，最近记录为 `null`，不读取账本。显式未知账号仍为 `not_logged_in`。桌面预警执行仍要求账号。 |
+| 校区地图 · 校区切换、点楼、图层及地址复制 | `campus list`、`campus-map list` / `building-at` / `vector` / `official` / `style` | 审计核对原生页与命令入口。矢量结果提供建筑、道路、水体、绿地、运动场和标注。当前原生页没有名称搜索、楼层及房间入口。 |
+
+独立 CLI 验收还覆盖了智慧江财和学习通的离线命令帮助，以及用独立进程保存并读回主题后，地图风格跟随所存主题。已登录门户入口、校方业务字段及真实权限继续按上文的逐项验收表核对。
+
 ## 55.3 输出契约（**agent 优先**）
 
 课程资料列表中的 `openArgv` 打开可唯一定位的子目录，非根目录的 `parentArgv` 返回上一级。两者都保留课程和 `--live` 选择，沿用同一账号和数据目录，并在另行运行时读取目录。相同标识的重复行仍在列表中，省略歧义 `entryKey` 和 `openArgv`。

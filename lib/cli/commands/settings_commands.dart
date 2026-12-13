@@ -209,6 +209,7 @@ class SettingsCommand extends CliCommand {
       'sjxufe settings notice-push-status [--account ID] [--cached]\n'
       'sjxufe settings ims-session [status|refresh] [--account ID]\n'
       '  alerts-status / notice-push-status 只读本机偏好与桌面账本，不执行检查或发送通知\n'
+      '  未选账号时，alerts-status / notice-push-status 只显示本机偏好\n'
       '  alerts-check 在线预览已开启的预警；全关闭时跳过，不发送通知或更新预警账本\n'
       '  alerts-check-send 由运行中的 Windows 应用为当前账号立即检查、投递并写账；可能需要在 GUI 完成认证\n'
       '  alerts-test-preview 离线查看 GUI 测试通知内容，不发送通知\n'
@@ -1124,12 +1125,18 @@ class SettingsCommand extends CliCommand {
     throw CliUsageException(usage);
   }
 
-  Future<String> _desktopStatusAccount(CliRunContext ctx) async {
+  Future<String?> _desktopStatusAccount(
+    CliRunContext ctx, {
+    bool allowNoAccount = false,
+  }) async {
     if (ctx.options.rest.length != 1 ||
         ctx.options.has('stdin') || ctx.options.has('force')) {
       throw CliUsageException(usage);
     }
-    final account = await ctx.ensureAccount();
+    final account = allowNoAccount && !ctx.options.has('account')
+        ? await ctx.kernel.resolveAccount()
+        : await ctx.ensureAccount();
+    if (account.isEmpty) return null;
     if (await ctx.kernel.savedAccount(account) == null) {
       throw CliException(CliErrorCode.notLoggedIn, '指定账号未保存在本机。');
     }
@@ -1167,7 +1174,7 @@ class SettingsCommand extends CliCommand {
     if (ctx.offline) {
       throw CliUsageException('alerts-check 需要联网；离线请改用 alerts-status。');
     }
-    final account = await _desktopStatusAccount(ctx);
+    final account = (await _desktopStatusAccount(ctx))!;
     final result = await ctx.kernel.previewDesktopAlerts(account, ctx.now);
     final statuses = _alertStatuses(result?.state ?? const AlertState());
     final candidates = result?.notifications ?? const [];
@@ -1323,9 +1330,12 @@ class SettingsCommand extends CliCommand {
   }
 
   Future<CliCommandResult> _alertsStatus(CliRunContext ctx) async {
-    final account = await _desktopStatusAccount(ctx);
-    final stored = await ctx.kernel.desktopAlertStateStore().read();
-    final state = alertStateForAccount(stored, account);
+    final account = await _desktopStatusAccount(ctx, allowNoAccount: true);
+    final state = account == null
+        ? const AlertState()
+        : alertStateForAccount(
+            await ctx.kernel.desktopAlertStateStore().read(), account,
+          );
     final prefs = await ctx.kernel.alertPreferences();
     final status = alertStatus(prefs: prefs, state: state, background: false);
     final switches = _alertSwitches(prefs.toJson());
@@ -1344,7 +1354,10 @@ class SettingsCommand extends CliCommand {
         'lastResult': lastResult,
         'statuses': statuses,
       },
-      meta: {'account': account, 'source': 'desktop-alert-ledger'},
+      meta: {
+        'account': account,
+        'source': account == null ? 'local-settings' : 'desktop-alert-ledger',
+      },
       human: [
         status.text,
         '本机开关：${_alertSwitchText(switches)}',
@@ -1359,10 +1372,13 @@ class SettingsCommand extends CliCommand {
   }
 
   Future<CliCommandResult> _noticePushStatus(CliRunContext ctx) async {
-    final account = await _desktopStatusAccount(ctx);
+    final account = await _desktopStatusAccount(ctx, allowNoAccount: true);
     final config = await ctx.kernel.chaoxingNoticePushConfig();
-    final stored = await ctx.kernel.desktopNoticePushStateStore().read();
-    final state = chaoxingNoticePushStateForAccount(stored, account);
+    final state = account == null
+        ? const ChaoxingNoticePushState()
+        : chaoxingNoticePushStateForAccount(
+            await ctx.kernel.desktopNoticePushStateStore().read(), account,
+          );
     final status = chaoxingNoticePushStatus(
       config: config, state: state, now: ctx.now, background: false,
     );
@@ -1383,7 +1399,10 @@ class SettingsCommand extends CliCommand {
         'challengeUntil': challengeUntil?.toIso8601String(),
         'sessionBlockedUntil': sessionBlockedUntil?.toIso8601String(),
       },
-      meta: {'account': account, 'source': 'desktop-notice-push-ledger'},
+      meta: {
+        'account': account,
+        'source': account == null ? 'local-settings' : 'desktop-notice-push-ledger',
+      },
       human: [
         status.text,
         '检查频率：${chaoxingNoticePushIntervalLabel(config.safeIntervalMinutes)}',
