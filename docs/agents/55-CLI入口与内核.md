@@ -38,7 +38,8 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 文字输出也能衔接下一步只读查询：
 
 - `chaoxing detail COURSE_KEY --section progress --human` 在可打开的小节下显示与 JSON 相同的 `entryKey`，供 `chaoxing slides COURSE_KEY SECTION_KEY` 查询页数。不可打开的小节不显示标识。
-- `course-selection optional --human` 显示本次查询的 `--channel`、`--scope` 及各课程的 `--internal-code`，可用于 `course-selection sections`。内部码不同于课程代码。加 `--with-credit-targets` 时，有匹配依据就逐门显示与 JSON `creditTarget.displayText` 相同的学分标签。列出课程不会自动查询教学班或提交选课。
+- `course-selection optional` 的 `courses[].sectionsArgv` 给出逐门查询教学班的只读参数，`--human` 同时显示完整命令。已选课程或缺内部码时为 `null`。教务未给出范围列表时省略 `--scope`，由下一次查询重新解析默认范围。显式选择账号时请沿用同一 `--account`。加 `--with-credit-targets` 时，有匹配依据就逐门显示与 JSON `creditTarget.displayText` 相同的学分标签。列出课程不会自动查询教学班或提交选课。
+- `network overview --human` 显示账户状态、余额、套餐、计费方式、周期和用量。`network usage --human` 与首页共用流量单位、套餐、时长、变化提示和更新时间。`--cached` 明示本地缓存，仅展示快照中已有的流量及周期信息。
 
 `settings sections [SECTION_ID] --human` 按 `entries[].choices` 的顺序在各命令下列出参数值和显示名称。`chaoxingNotice` 分区另提供与 GUI 共用的 `intervalPicker` 和 `platformGuidance`，分列通用、Android 和桌面说明，不检查系统权限或排程。
 

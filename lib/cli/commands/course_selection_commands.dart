@@ -237,7 +237,7 @@ class CourseSelectionCommand extends CliCommand {
         if ((ctx.options.opt('scope')?.trim() ?? '').isEmpty) {
           throw CliUsageException('grade-majors 必须指定 --scope CODE');
         }
-        final scope = await _readCourseScope(ctx, application, session, channel);
+        final scope = (await _readCourseScope(ctx, application, session, channel)).code;
         final department = await _readCourseDepartment(ctx, application, scope);
         final rows = selectionScopeUsesGradeMajor(scope)
             ? await application.gradeMajors(
@@ -576,7 +576,7 @@ String _filterChoices(String title, String flag, List<CourseScope> rows) => [
   for (final row in rows) '${row.name} · --$flag ${_filterArg(row.code)}',
 ].join('\n');
 
-Future<String> _readCourseScope(
+Future<({String code, bool fallback})> _readCourseScope(
   CliRunContext context,
   CourseSelectionApplication application,
   SelectionSession session,
@@ -591,7 +591,10 @@ Future<String> _readCourseScope(
       ? sessionScopes
       : await application.scopes(channel);
   if (requested == null) {
-    return options.isEmpty ? kSelectionDefaultScope : options.first.code;
+    return (
+      code: options.isEmpty ? kSelectionDefaultScope : options.first.code,
+      fallback: options.isEmpty,
+    );
   }
   if (options.isEmpty) {
     throw CliException(
@@ -602,7 +605,7 @@ Future<String> _readCourseScope(
   if (!options.any((item) => item.code == requested)) {
     throw CliUsageException('--scope 必须是该选课轮次提供的课程范围代码。');
   }
-  return requested;
+  return (code: requested, fallback: false);
 }
 
 Future<String> _readCourseDepartment(
@@ -640,8 +643,8 @@ Future<CliCommandResult> _readOptionalCourses(
     );
   }
 
-  final scope = await _readCourseScope(context, application, session, channel);
-
+  final resolvedScope = await _readCourseScope(context, application, session, channel);
+  final scope = resolvedScope.code;
   final usesGradeMajor = selectionScopeUsesGradeMajor(scope);
   final department = await _readCourseDepartment(context, application, scope);
 
@@ -732,6 +735,19 @@ Future<CliCommandResult> _readOptionalCourses(
   final credit = report?.selectionCredit;
   final targets = credit?.targets;
   final channelName = channel == SelectionChannel.plan ? 'plan' : 'cross-grade';
+  List<String>? sectionsArgv(OptionalCourse course) {
+    if (course.alreadySelected || course.internalCode.trim().isEmpty) return null;
+    // A default used without a scope list cannot be validated as an explicit
+    // --scope on the next read. Let sections use the same defaulting rule.
+    List<String> option(String flag, String value) =>
+        value.startsWith('-') ? ['$flag=$value'] : [flag, value];
+    return [
+      'course-selection', 'sections', '--channel', channelName,
+      if (!resolvedScope.fallback) ...option('--scope', scope),
+      ...option('--internal-code', course.internalCode),
+      if (course.name.isNotEmpty) ...option('--course-name', course.name),
+    ];
+  }
   final rows = [
     for (final course in filtered)
       (course, targets?.resolve(code: course.courseCode, name: course.name)),
@@ -768,14 +784,18 @@ Future<CliCommandResult> _readOptionalCourses(
         'creditTargetsReady': targets != null,
       },
       'courses': [
-        for (final (course, target) in rows) _optionalCourseJson(course, target),
+        for (final (course, target) in rows) {
+          ..._optionalCourseJson(course, target),
+          'sectionsArgv': sectionsArgv(course),
+        },
       ],
     },
     human: [
       if (empty != null) empty.reason.message,
       if (emptyAction != null) '${emptyAction.label}：$emptyActionHelp',
       [
-        '检索条件：--channel $channelName --scope ${_filterArg(scope)}',
+        '检索条件：--channel $channelName',
+        resolvedScope.fallback ? '（默认范围 $scope）' : '--scope ${_filterArg(scope)}',
         if (department.isNotEmpty) '--department ${_filterArg(department)}',
         if (njzy.isNotEmpty) '--njzy ${_filterArg(njzy)}',
         if (keyword.isNotEmpty) '--keyword ${_filterArg(keyword)}',
@@ -790,11 +810,10 @@ Future<CliCommandResult> _readOptionalCourses(
       if (attributes.isNotEmpty)
         '课程属性：${attributes.map((item) => '--attribute ${_filterArg(item)}').join(' / ')}',
       if (credit != null) '毕业学分缺口：${credit.gap.headlineText}',
-      if (filtered.any((course) => course.internalCode.isNotEmpty))
-        '查询教学班：course-selection sections --channel $channelName --scope $scope（另加下方课程的 --internal-code）',
       for (final (course, target) in rows) ...[
         course.name,
-        if (course.internalCode.isNotEmpty) '  --internal-code ${course.internalCode}',
+        if (sectionsArgv(course) case final argv?)
+          '  查询教学班：sjxufe ${argv.map(_filterArg).join(' ')}',
         if (target != null) '  ${selectionCourseCreditTagText(target)}',
       ],
     ].join('\n'),
@@ -815,7 +834,7 @@ Future<CliCommandResult> _readCourseSections(
   if (internalCode.isEmpty) {
     throw CliUsageException('sections 必须指定 --internal-code CODE。');
   }
-  final scope = await _readCourseScope(context, application, session, channel);
+  final scope = (await _readCourseScope(context, application, session, channel)).code;
   final courseName = context.options.optOr('course-name', '');
   final sections = await application.sections(
     session: session,

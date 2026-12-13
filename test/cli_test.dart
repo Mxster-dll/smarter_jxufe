@@ -17108,6 +17108,10 @@ void main() {
         final row = optionalCourses.singleWhere((row) => row['internalCode'] == code);
         expect(row, containsPair('status', status));
         expect(row, containsPair('alreadySelected', alreadySelected));
+        expect(row['sectionsArgv'], alreadySelected ? isNull : equals([
+          'course-selection', 'sections', '--channel', 'plan', '--scope', 'zxbnj',
+          '--internal-code', code, '--course-name', row['name'],
+        ]));
       }
       expect(
         optionalData['courses'],
@@ -17371,7 +17375,8 @@ void main() {
       expect(annotatedHuman.out, contains('--attribute 理论课'));
       expect(annotatedHuman.out, contains("--njzy '2025|DEMO'"));
       expect(annotatedHuman.out, contains('限未选满的课程'));
-      expect(annotatedHuman.out, contains('--internal-code 000160'));
+      expect(annotatedHuman.out, isNot(contains('--internal-code 000160')));
+      expect(annotatedHuman.out, contains('--internal-code 000591 --course-name 金融学'));
       expect(annotatedHuman.out, isNot(contains('--internal-code 1004001943')));
       expect(annotatedHuman.out, contains('顶「必修课」· 该项还差 4 学分'));
       expect(annotatedHuman.out, contains(unknown['creditTarget']['displayText']));
