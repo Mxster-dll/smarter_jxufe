@@ -89,33 +89,18 @@ ReadCreditDetail parseReadCreditDetail(String html, ReadCreditKind kind) {
   if (table == null) {
     return ReadCreditDetail(kind: kind);
   }
-  var headers = table
-      .querySelectorAll('thead th')
+  final headerRow = table.querySelector('thead tr') ?? table.querySelector('tr');
+  final headers = (headerRow?.children ?? const <Element>[])
+      .where((cell) => cell.localName == 'th' || cell.localName == 'td')
       .map((e) => _norm(e.text))
       .toList();
-  var bodyRows = table.querySelectorAll('tbody tr').toList();
-  if (headers.isEmpty) {
-    final firstRow = table.querySelector('tr');
-    if (firstRow != null) {
-      headers = firstRow
-          .querySelectorAll('th')
-          .map((e) => _norm(e.text))
-          .toList();
-      if (headers.isEmpty) {
-        headers = firstRow
-            .querySelectorAll('td')
-            .map((e) => _norm(e.text))
-            .toList();
-      }
-    }
-  }
-  if (bodyRows.isEmpty) {
-    final all = table.querySelectorAll('tr').toList();
-    bodyRows = all.length > 1 ? all.sublist(1) : const <Element>[];
-  }
   final rows = <List<String>>[];
-  for (final tr in bodyRows) {
-    final cells = tr.querySelectorAll('td').map((e) => _norm(e.text)).toList();
+  for (final tr in table.querySelectorAll('tbody tr')) {
+    if (identical(tr, headerRow)) continue;
+    final cells = tr.children
+        .where((cell) => cell.localName == 'td' || cell.localName == 'th')
+        .map((e) => _norm(e.text))
+        .toList();
     if (cells.isEmpty) continue;
     if (cells.every((c) => c.isEmpty)) continue;
     rows.add(cells);

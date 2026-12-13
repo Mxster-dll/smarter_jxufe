@@ -80,6 +80,25 @@ void main() {
   });
 
   group('明细表解析', () {
+    test('tbody 中使用 td 的表头不会被计为阅读记录', () {
+      const header = '<tr><td>读者学号</td><td>书名</td><td>时长(秒)</td></tr>';
+      const row = '<tr><td>synthetic-reader</td><td>示例书</td><td>7200</td></tr>';
+      for (final body in [
+        '<tbody>$header$row</tbody>',
+        '<thead>$header</thead><tbody>$row</tbody>',
+        '$header$row',
+      ]) {
+        final detail = parseReadCreditDetail('<table>$body</table>', ReadCreditKind.ordinary);
+        expect(detail.headers, ['读者学号', '书名', '时长(秒)']);
+        expect(detail.rows, [['synthetic-reader', '示例书', '7200']]);
+        expect(detail.summary.booksRead, 1);
+        expect(detail.identity.single.value, 'synthetic-reader');
+      }
+      final empty = parseReadCreditDetail('<table><tbody>$header</tbody></table>', ReadCreditKind.ordinary);
+      expect(empty.isEmpty, isTrue);
+      expect(empty.summary.booksRead, 0);
+    });
+
     test('普通阅读明细：9 列 3 行', () {
       final detail = parseReadCreditDetail(
         _fixture('jhread_detail_pt.html'),

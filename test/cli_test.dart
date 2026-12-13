@@ -13437,12 +13437,17 @@ void main() {
       const cookie = 'uid=synthetic-reader; token=<REDACTED>';
       await ReadCreditAuthLocalDataSource(box).saveCookie(account, cookie);
       var empty = false;
+      var headerInBody = false;
       var readerAccount = account;
       var duplicateReaderAccount = '';
       var secondRowAccount = account;
       final adapter = _SspTestAdapter((request) {
         expect(request.uri.path, '/Web/Read/Index/pt');
         expect(request.headers['Cookie'], cookie);
+        if (headerInBody) {
+          return '<table><tbody><tr><td>读者学号</td><td>书名</td><td>时长(秒)</td></tr>'
+              '<tr><td>$account</td><td>示例书</td><td>7200</td></tr></tbody></table>';
+        }
         if (empty) return '<table><thead><tr><th>书名</th></tr></thead><tbody></tbody></table>';
         if (duplicateReaderAccount.isNotEmpty) {
           return '<table><thead><tr><th>一卡通号</th><th>一卡通号</th><th>姓名</th>'
@@ -13491,6 +13496,14 @@ void main() {
         ],
       });
       expect(visible.out, isNot(contains('<REDACTED>')));
+      headerInBody = true;
+      final legacyLayout = await detail([]);
+      expect(legacyLayout.code, 0, reason: legacyLayout.out);
+      final legacyData = jsonDecode(legacyLayout.out)['data'] as Map;
+      expect(legacyData['rows'], [['示例书', '7200']]);
+      expect(legacyData['summary'], {'recordCount': 1, 'booksRead': 1, 'readingSeconds': 7200});
+      expect(legacyData, isNot(contains('identity')));
+      headerInBody = false;
       readerAccount = '2202500002';
       final mismatched = await detail(['--show-sensitive', '--force']);
       expect(jsonDecode(mismatched.out)['error']['code'], 'unavailable');
@@ -13538,7 +13551,7 @@ void main() {
       });
       final emptyHuman = await detail(['--human']);
       expect(emptyHuman.out, contains('平台暂无明细记录'));
-      expect(adapter.requests, 10);
+      expect(adapter.requests, 11);
     },
   );
 
