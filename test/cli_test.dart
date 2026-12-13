@@ -12437,6 +12437,63 @@ void main() {
     expect(failed.out + failed.err, isNot(contains('private-synthetic-detail-diagnostic')));
   });
 
+  test('chaoxing notice links survive storage and only open an unambiguous work', () async {
+    const account = '2202500001';
+    await seedAccount(cardNumber: account);
+    const course = ChaoxingCourse(courseId: '101', classId: '201', cpi: '', name: '示例课程');
+    const first = ChaoxingWork(courseId: '101', workId: '1', courseName: '示例课程', title: '作业一');
+    const second = ChaoxingWork(courseId: '101', workId: '2', courseName: '示例课程',
+        title: '作业一补交', status: ChaoxingWorkStatus.done, score: 95, answerId: 'private-answer');
+    ChaoxingNoticeAttachment card(String title, {int? workId, int classId = 201}) =>
+        ChaoxingNoticeAttachment.fromJson({'att_web': {
+          'title': title, 'courseId': 101, 'clazzId': classId, 'examOrWork': '作业',
+          if (workId != null) 'examOrWorkId': workId,
+        }});
+    final notice = ChaoxingNotice(id: 'cards', title: '作业提醒', content: '', sender: '',
+        courseId: '101', attachments: [
+          card(second.title), card('作业'), card('已改名', workId: 2),
+          card(first.title, workId: 404), card(first.title, classId: 202),
+        ]);
+    const mention = ChaoxingNotice(id: 'mention', title: '请完成作业一补交',
+        content: '', sender: '', courseId: '101');
+    final repository = _WorkPaperRepository(const ChaoxingWorkPaper());
+    Future<void> save(List<ChaoxingCourse> courses) async {
+      final kernel = await AppKernel.open(dataDir: tmp.path);
+      await (await kernel.chaoxingStore(account)).save(ChaoxingSnapshot(
+        courses: courses, works: const [first, second], notices: [notice, mention],
+      ));
+    }
+    Future<Map> read(List<String> args) async {
+      final result = await run(args, kernelOpener: ({dataDir, account}) async =>
+          _ChaoxingKernel(await AppKernel.open(dataDir: tmp.path), repository));
+      expect(result.code, 0, reason: result.out);
+      expect(result.out, isNot(contains('private-answer')));
+      return jsonDecode(result.out)['data'] as Map;
+    }
+    await save([course]);
+    final cards = (await read(['chaoxing', 'notice', 'cards', '--cached']))['attachments'];
+    expect(cards[0]['workKey'], second.key);
+    expect(cards[2]['workKey'], second.key);
+    for (final index in [1, 3, 4]) {
+      expect(cards[index], isNot(contains('workKey')));
+      expect(cards[index], isNot(contains('workArgv')));
+    }
+    final related = await read(['chaoxing', 'notice', 'mention', '--cached']);
+    expect(related['relatedWorkKeys'], [first.key, second.key]);
+    final row = related['relatedWorks'].last;
+    expect(row['title'], second.title);
+    expect(row['score'], 95);
+    expect(row['workArgv'], ['chaoxing', 'work', second.key]);
+    expect(cards[0]['workArgv'], row['workArgv']);
+    expect(repository.lookups, isEmpty);
+    await read((row['workArgv'] as List).cast<String>());
+    expect(repository.lookups, [(course.key, second.key)]);
+    expect(repository.writes, isEmpty);
+    await save([course, const ChaoxingCourse(courseId: '101', classId: '202', cpi: '', name: '另一个班')]);
+    final ambiguous = await read(['chaoxing', 'notice', 'mention', '--cached']);
+    expect(ambiguous['relatedWorks'].last, isNot(contains('workArgv')));
+  });
+
   test('chaoxing notice details are cached and only platform-permitted attachments export', () async {
     const account = '2202500001';
     await seedAccount(cardNumber: account);

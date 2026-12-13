@@ -175,6 +175,8 @@ class ChaoxingNoticeAttachment {
     this.summary = '',
     this.url = '',
     this.courseId = '',
+    this.examOrWorkId = '',
+    this.classId = '',
     this.iconUrl = '',
     this.cloudObjectId = '',
     this.cloudResid = '',
@@ -200,6 +202,10 @@ class ChaoxingNoticeAttachment {
 
   /// `att_web.courseId`（关联作业/考试时有）。
   final String courseId;
+
+  /// Preserve the card identity across cache round trips, including renamed work.
+  final String examOrWorkId;
+  final String classId;
 
   /// `att_web.logo`（图标，仅留档）。
   final String iconUrl;
@@ -230,6 +236,8 @@ class ChaoxingNoticeAttachment {
     'summary': summary,
     'url': url,
     'courseId': courseId,
+    if (examOrWorkId.isNotEmpty) 'examOrWorkId': examOrWorkId,
+    if (classId.isNotEmpty) 'classId': classId,
     'iconUrl': iconUrl,
     'cloudObjectId': cloudObjectId,
     'cloudResid': cloudResid,
@@ -282,6 +290,8 @@ class ChaoxingNoticeAttachment {
       summary: pick('summary', 'content'),
       url: pick('url', 'url'),
       courseId: pick('courseId', 'courseId'),
+      examOrWorkId: pick('examOrWorkId', 'examOrWorkId'),
+      classId: pick('classId', 'clazzId'),
       iconUrl: pick('iconUrl', 'logo'),
       cloudObjectId: cloudPick('cloudObjectId', 'objectId'),
       cloudResid: cloudPick('cloudResid', 'resid'),

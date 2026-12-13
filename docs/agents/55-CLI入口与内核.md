@@ -411,6 +411,8 @@ AI 配置档的 `--stdin` 只接受管道或重定向的一行 UTF-8 JSON；不�
 
 ## 55.3 输出契约（**agent 优先**）
 
+`chaoxing notice ID --cached` 返回附件的 `workKey`，无附件时另提供 `relatedWorkKeys` 和 `relatedWorks`。作业卡优先按课程、教学班及平台作业 ID 匹配。旧缓存缺少作业 ID 时，优先使用规范化后的完整标题，再尝试唯一的包含匹配。考试卡保留原类型，不推断为作业。能唯一定位到同一账号缓存中的课程和作业时，对应附件或作业条目附带 `workArgv`。该参数数组可另行运行 `chaoxing work` 在线读取详情，读取通知本身不会请求作业详情或提交答案。
+
 stdout **只放结果**；诊断一律进 stderr（`--verbose` 才出）。
 
 成功：

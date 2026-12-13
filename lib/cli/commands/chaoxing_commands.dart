@@ -1082,6 +1082,18 @@ class ChaoxingCommand extends CliCommand {
       export: export, exportImage: exportImage);
   }
 
+  List<String>? _noticeWorkArgv(ChaoxingSnapshot snapshot, ChaoxingWork? work) {
+    if (work == null || !RegExp(r'^[A-Za-z0-9_][A-Za-z0-9_-]*/[A-Za-z0-9_-]+$').hasMatch(work.key)) {
+      return null;
+    }
+    final course = snapshot.courses.where((c) => c.courseId == work.courseId).singleOrNull;
+    if (course == null || course.classId.trim().isEmpty ||
+        snapshot.works.where((w) => w.key == work.key).singleOrNull == null) {
+      return null;
+    }
+    return ['chaoxing', 'work', work.key];
+  }
+
   Future<CliCommandResult> _renderNotice(
     CliRunContext ctx, String account, ChaoxingNotice notice, ChaoxingSnapshot context, {
     ({File output, String name})? export,
@@ -1136,6 +1148,7 @@ class ChaoxingCommand extends CliCommand {
     }
     final showSensitive = ctx.options.boolOf('show-sensitive');
     final courseName = chaoxingCourseNameOf(context, notice.courseId);
+    final relatedWorks = attachments.isEmpty ? chaoxingNoticeRelatedWorks(context, notice) : const <ChaoxingWork>[];
     return CliCommandResult({
       ..._noticeJson(notice),
       'senderDisplay': chaoxingNoticeSenderText(notice),
@@ -1163,9 +1176,14 @@ class ChaoxingCommand extends CliCommand {
         'downloadAllowed': entry.work == null && !entry.item.isWorkLike && entry.item.canDownloadFile,
         'senderForbidsDownload': entry.item.cloudDownloadForbidden,
         if (entry.work != null) 'workKey': entry.work!.key,
+        'workArgv': ?_noticeWorkArgv(context, entry.work),
       }],
-      if (attachments.isEmpty) 'relatedWorkKeys': [
-        for (final work in chaoxingNoticeRelatedWorks(context, notice)) work.key,
+      if (attachments.isEmpty) 'relatedWorkKeys': [for (final work in relatedWorks) work.key],
+      if (attachments.isEmpty) 'relatedWorks': [
+        for (final work in relatedWorks) {
+          ..._workJson(work),
+          'workArgv': ?_noticeWorkArgv(context, work),
+        },
       ],
     }, meta: liveRepository == null
         ? {'source': 'cache', 'scope': 'single-notice', 'fetchedAt': context.fetchedAt?.toIso8601String()}

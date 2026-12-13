@@ -490,6 +490,47 @@ void main() {
     expect(find.text('老师甲'), findsOneWidget);
   });
 
+  testWidgets('通知只打开同教学班内标识匹配的作业', (tester) async {
+    _size(tester);
+    var paperReads = 0;
+    await tester.pumpWidget(_app(
+      child: const ChaoxingNoticeDetailScreen(notice: ChaoxingNotice(
+        id: 'notice-a', title: '作业提醒', content: '', sender: '',
+        courseId: 'course-a', attachments: [
+          ChaoxingNoticeAttachment(title: '示例作业', kind: '作业',
+            examOrWorkId: 'work-b', classId: 'class-a'),
+          ChaoxingNoticeAttachment(title: '改名前的作业', kind: '作业',
+            examOrWorkId: 'work-a', classId: 'class-a'),
+        ],
+      )),
+      loadPaper: () async {
+        paperReads++;
+        return _paper('原答案');
+      },
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('示例作业'));
+    await tester.pumpAndSettle();
+    expect(paperReads, 0);
+    expect(find.text('作业详情'), findsNothing);
+
+    await tester.tap(find.text('改名前的作业'));
+    await tester.pumpAndSettle();
+    expect(paperReads, 1);
+    expect(find.text('作业详情'), findsOneWidget);
+    expect(find.text('示例作业'), findsOneWidget);
+  });
+
+  test('通知考试标识不与同名作业混用', () {
+    final snapshot = ChaoxingSnapshot(courses: const [_course], works: const [_work]);
+    const notice = ChaoxingNotice(id: 'notice-a', title: '', content: '', sender: '',
+      courseId: 'course-a');
+    const attachment = ChaoxingNoticeAttachment(title: '示例作业', kind: '考试',
+      examOrWorkId: 'work-a', classId: 'class-a');
+    expect(chaoxingNoticeAttachmentWork(snapshot, attachment, notice), isNull);
+  });
+
   test('通知附件缺课程标识不跨课猜测关联', () {
     final snapshot = ChaoxingSnapshot(works: const [_work]);
     final result = chaoxingNoticeAttachmentWork(snapshot,
