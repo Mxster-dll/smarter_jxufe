@@ -417,6 +417,9 @@ class AaCommand extends CliCommand {
     if (value == null || value <= 0) {
       throw CliUsageException('--cents 必须是大于 0 的整数（单位：分）。');
     }
+    if (aaCentsOf(aaYuanOf(value)) != value) {
+      throw CliUsageException('--cents 必须能够按分准确保存。');
+    }
     return value;
   }
 

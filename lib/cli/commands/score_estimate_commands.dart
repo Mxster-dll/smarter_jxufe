@@ -869,7 +869,7 @@ class ScoreEstimateCommand extends CliCommand {
         for (final part in course.parts) _partFieldsJson(part),
       ],
       'deadlines': [
-        for (final deadline in course.deadlines) {
+        for (final deadline in geSortedDeadlines(course.deadlines, now)) {
           ...deadline.toJson(),
           'effectiveDueAt': geDeadlineEffectiveDue(deadline, now).toIso8601String(),
           'doneThisPeriod': geDeadlineDoneNow(deadline, now),

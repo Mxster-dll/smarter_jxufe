@@ -609,7 +609,7 @@ stdout **只放结果**；诊断一律进 stderr（`--verbose` 才出）。
 - `part add COURSE_ID --name NAME` 和 `deadline add COURSE_ID --title TITLE --due-at ISO-8601` 创建子项；`update`、`delete` 以及截止事项的 `done` / `undone` 需要依次提供课程和子项 ID。详细选项见 `sjxufe score-estimate --help`。
 - CLI 的 `deadline add/update/done/undone` 与截止事项删除均返回 `systemRemindersUpdated: false`。账本写入后，由 GUI 对账系统通知排期。
 - `score-estimate deadline reminders [--course-id ID] [--cached]` 与 GUI 共用提醒计划，返回通知 id、课程 id、截止事项 id、标题、正文及触发时间。先计算全账本的编号、排序和上限，再按课程过滤。`scheduled: false` 表示本次调用没有执行系统排期，不代表系统当前排期状态。
-- 课程查询的 `deadlines` 保留存档规则锚点 `dueAt` 和上次完成时间 `doneAt`，另返回与 GUI 同口径的 `effectiveDueAt`（实际截止）、`doneThisPeriod` 和 `status`，重复事项跨期不会误报已完成。
+- 课程查询的 `deadlines` 沿用 GUI 排序，待办按实际截止时间升序排列，已完成或已过期事项排在后面。每条保留规则锚点 `dueAt` 和上次完成时间 `doneAt`，另返回 `effectiveDueAt`（实际截止）、`doneThisPeriod` 和 `status`，重复事项跨期会重新计算完成状态。
 - `part presets --cached` 不需账号，列出 GUI 共用的分项预设及稳定 ID。`part add COURSE_ID --preset ID` 使用预设，显式字段覆盖默认值；`custom` 仍需 `--name`。负计数默认从有效目标值起步；作业预设写学习通来源标记，不发请求。`part bump COURSE_ID PART_ID --delta=-1` 在账本写队列内按最新计数增减，直接分数项返回 `unavailable`。
 - `score-estimate memo show|set-text|clear-text|add-images|image-path|remove-image` 读写 GUI 共用的本地备忘录；图片命令返回本地路径，不把图片内容放入 stdout。
 - `score-estimate sync-credits preview [--cached]` 预览本专业培养方案学分差异；`sync-credits apply [--from-cache]` 写入仍与预览时课程身份及旧学分匹配的课程，避免覆盖预览期间的修改。

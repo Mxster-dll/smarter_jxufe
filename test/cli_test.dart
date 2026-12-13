@@ -8749,6 +8749,26 @@ void main() {
         1205,
       );
 
+      const inexactAmount = ['--cents', '9007199254740993'];
+      final participants = [
+        '--payer',
+        first['id'] as String,
+        '--participants',
+        '${first['id']},${second['id']}',
+      ];
+      for (final args in [
+        ['preview', ...participants, ...inexactAmount],
+        ['add', '--title', '金额精度验证', ...participants, ...inexactAmount],
+        ['edit', expense['id'] as String, ...inexactAmount],
+      ]) {
+        final rejected = await run(['aa', 'expenses', ...args]);
+        expect(rejected.code, 2, reason: rejected.out);
+        expect(
+          jsonDecode(rejected.out)['error']['message'],
+          contains('按分准确保存'),
+        );
+      }
+
       final shared = await (await AppKernel.instance.aaStore(
         '2202500001',
       )).loadLedger();
@@ -10007,6 +10027,35 @@ void main() {
     final ledger = await run(['score-estimate', '--account', own, '--cached']);
     expect(jsonDecode(ledger.out)['data']['courses'].single['id'], 'keep');
     expect(await image.exists(), false);
+  });
+
+  test('score estimate lists deadlines in the same order as the GUI card', () async {
+    await seedAccount();
+    final now = DateTime(2026, 11, 4, 10);
+    Future<Map<String, dynamic>> command(List<String> args) async {
+      final result = await run(['score-estimate', ...args], now: now);
+      expect(result.code, 0, reason: result.out);
+      return jsonDecode(result.out)['data'] as Map<String, dynamic>;
+    }
+
+    final course = await command(['course', 'add', '--name', '示例课程']);
+    final courseId = course['id'] as String;
+    Future<String> addDeadline(String title, String dueAt) async =>
+        (await command([
+          'deadline', 'add', courseId, '--title', title, '--due-at', dueAt,
+        ]))['id'] as String;
+
+    final done = await addDeadline('已完成事项', '2026-11-04T12:00:00');
+    final later = await addDeadline('较晚截止', '2026-11-06T12:00:00');
+    final overdue = await addDeadline('已过期事项', '2026-11-03T12:00:00');
+    final sooner = await addDeadline('较早截止', '2026-11-05T12:00:00');
+    await command(['deadline', 'done', courseId, done]);
+
+    for (final flags in [<String>[], ['--course-id', courseId]]) {
+      final report = await command(['--cached', ...flags]);
+      final deadlines = report['courses'].single['deadlines'] as List<dynamic>;
+      expect(deadlines.map((row) => row['id']), [sooner, later, overdue, done]);
+    }
   });
 
   test('score estimate previews the same deadline reminders as the GUI', () async {
