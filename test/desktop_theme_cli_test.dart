@@ -166,8 +166,16 @@ void main() {
         kernel,
         localAppData: localAppData,
         applyCloseToTray: window.syncCloseToTray,
-        requestWindowClose: (action) async {
+        requestWindowClose: (action, response) async {
+          final staged = File('$response.tmp');
+          expect(await File(response).exists(), isFalse);
+          expect(jsonDecode(await staged.readAsString()), {'accepted': true});
           windowCloseActions.add(action);
+          if (nativeCloseQueued == true && action == DesktopWindowCloseAction.quit) {
+            // Simulate a native publish followed by loss of the Dart reply.
+            await staged.rename(response);
+            return null;
+          }
           return nativeCloseQueued;
         },
         windowHistory: windowNavigation.dispatch,

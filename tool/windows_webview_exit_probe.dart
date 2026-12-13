@@ -21,9 +21,15 @@ Future<void> main() async {
     kernel,
     controlWindow: controlDesktopWindow,
     applyCloseToTray: (enabled) => DesktopTrayBridge.setCloseToTray(enabled: enabled),
-    requestWindowClose: (action) => DesktopTrayBridge.requestWindowClose(
-      quit: action == DesktopWindowCloseAction.quit,
-    ),
+    requestWindowClose: (action, response) async {
+      final queued = await DesktopTrayBridge.requestWindowClose(
+        responsePath: response,
+        quit: action == DesktopWindowCloseAction.quit,
+      );
+      // Exercise native publication even when close only hides the window:
+      // don't let the Dart fallback turn a broken native receipt into a pass.
+      return queued == true ? null : queued;
+    },
   );
   if (host == null) throw StateError('Desktop mailbox did not start.');
 

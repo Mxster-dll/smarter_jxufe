@@ -35,11 +35,16 @@ class DesktopTrayBridge {
 
   /// 与标题栏关闭或托盘「退出」走同一条原生路径。
   /// A null reply leaves the outcome unknown after dispatch.
-  static Future<bool?> requestWindowClose({required bool quit}) async {
+  static Future<bool?> requestWindowClose({
+    required bool quit,
+    required String responsePath,
+  }) async {
     if (!isSupported) return null;
     try {
       final queued = await channel
-          .invokeMethod<bool>(quit ? 'quit' : 'closeWindow')
+          .invokeMethod<bool>(quit ? 'quit' : 'closeWindow', {
+            'responsePath': responsePath,
+          })
           .timeout(_timeout);
       if (queued != true) debugPrint('[tray] Windows 未接受关闭请求');
       return queued;

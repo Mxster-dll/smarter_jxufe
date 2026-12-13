@@ -65,6 +65,41 @@ std::string ReadString(const flutter::EncodableMap& args, const char* key) {
   return value == nullptr ? std::string() : *value;
 }
 
+// Only publish a GUI-staged receipt inside this process's local mailbox.
+// The caller cannot supply a separate source path or replace a destination.
+void PublishCloseReceipt(const flutter::EncodableValue* arguments) {
+  if (arguments == nullptr) return;
+  const auto* args = std::get_if<flutter::EncodableMap>(arguments);
+  if (args == nullptr) return;
+  const auto path = Utf8ToWide(ReadString(*args, "responsePath"));
+  const DWORD capacity = GetEnvironmentVariableW(L"LOCALAPPDATA", nullptr, 0);
+  if (capacity == 0) return;
+  std::wstring root(capacity, L'\0');
+  const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", root.data(), capacity);
+  if (length < 3 || length >= capacity || root[1] != L':' || root[2] != L'\\') return;
+  root.resize(length);
+  if (root.back() != L'\\') root += L'\\';
+  root += L"SmarterJxUFE\\theme-host-v1\\";
+  if (path.compare(0, root.size(), root) != 0) return;
+  // <sha256>\\<epoch uuid>\\<request uuid>.response
+  const auto relative = path.substr(root.size());
+  constexpr size_t scope_end = 64;
+  constexpr size_t epoch_end = scope_end + 1 + 36;
+  constexpr size_t request_end = epoch_end + 1 + 36;
+  constexpr auto id_chars = L"0123456789abcdef-";
+  if (relative.find_first_not_of(L"0123456789abcdef") != scope_end ||
+      relative[scope_end] != L'\\' ||
+      relative.find_first_not_of(id_chars, scope_end + 1) != epoch_end ||
+      relative[epoch_end] != L'\\' ||
+      relative.find_first_not_of(id_chars, epoch_end + 1) != request_end ||
+      relative.substr(request_end) != L".response") {
+    return;
+  }
+  const std::wstring target = L"\\\\?\\" + path;
+  // If the move fails, the Dart host can still use its normal fallback.
+  MoveFileW((target + L".tmp").c_str(), target.c_str());
+}
+
 bool ReadBool(const flutter::EncodableMap& args, const char* key,
               bool fallback) {
   const auto it = args.find(flutter::EncodableValue(key));
@@ -269,6 +304,10 @@ void TrayIcon::OnMethodCall(
                             ? Quit()
                             : top_level_ != nullptr &&
                                   PostMessage(top_level_, WM_CLOSE, 0, 0) != FALSE;
+    // This handler runs on the same platform thread that will process WM_CLOSE.
+    // Publish only after Windows accepted the message, while the engine is still
+    // alive. The GUI staged the receipt in its own mailbox; never replace a file.
+    if (queued) PublishCloseReceipt(call.arguments());
     result->Success(flutter::EncodableValue(queued));
     return;
   }

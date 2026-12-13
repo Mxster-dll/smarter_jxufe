@@ -33,6 +33,12 @@ enum DesktopWindowAction {
 
 enum DesktopWindowCloseAction { close, quit }
 
+/// The host, never the client, chooses the path. A native runner may atomically
+/// rename `<response>.tmp` to `<response>` after successfully queueing WM_CLOSE.
+typedef DesktopWindowCloseRequest = Future<bool?> Function(
+  DesktopWindowCloseAction action, String response,
+);
+
 /// The Windows GUI remains the only Hive writer for its open preference box.
 /// This same-user mailbox lives under LocalAppData, never under --data-dir
 /// (which may be shared). The mailbox exposes the public settings snapshot and
@@ -126,7 +132,7 @@ class DesktopThemeHost {
   final Future<DesktopAlertCheckReceipt?> Function()? _checkAlerts;
   final Future<DesktopChaoxingCheckReceipt?> Function()? _checkNoticePush;
   final Future<Map<String, Object?>?> Function(String?)? _controlWindow;
-  final Future<bool?> Function(DesktopWindowCloseAction)? _requestWindowClose;
+  final DesktopWindowCloseRequest? _requestWindowClose;
   final DesktopWindowHistory? _windowHistory;
   StreamSubscription<FileSystemEvent>? _watch;
   Future<void> _queue = Future.value();
@@ -168,7 +174,7 @@ class DesktopThemeHost {
     Future<DesktopAlertCheckReceipt?> Function()? checkAlerts,
     Future<DesktopChaoxingCheckReceipt?> Function()? checkNoticePush,
     Future<Map<String, Object?>?> Function(String?)? controlWindow,
-    Future<bool?> Function(DesktopWindowCloseAction)? requestWindowClose,
+    DesktopWindowCloseRequest? requestWindowClose,
     DesktopWindowHistory? windowHistory,
   }) async {
     RandomAccessFile? owner;
@@ -629,14 +635,28 @@ class DesktopThemeHost {
         };
         if (action == null) return;
         final close = _requestWindowClose;
-        final queued = await close?.call(action);
-        // The native message may destroy the window before we can publish.
-        // A missing native reply or mailbox response leaves the outcome unknown.
-        if (close != null && queued == null) return;
-        await _publish(
-          File(p.join(_inbox.path, '$id.response')),
-          jsonEncode({'accepted': queued == true}),
-        );
+        final response = File(p.join(_inbox.path, '$id.response'));
+        if (close != null) {
+          // WM_CLOSE can tear down the engine before its Dart callback runs.
+          // Stage an invisible receipt first, then let the native UI thread
+          // publish it between PostMessage and processing that message.
+          final staged = File('${response.path}.tmp');
+          try {
+            await staged.writeAsString(jsonEncode({'accepted': true}), flush: true);
+            if (_closed || DateTime.now().millisecondsSinceEpoch >= json['until']) return;
+            final queued = await close(action, response.path);
+            if (queued == null) return;
+            if (queued) {
+              // Older runners only reply on the method channel. Never recreate
+              // a receipt already published natively and consumed by the CLI.
+              if (await staged.exists()) await staged.rename(response.path);
+              return;
+            }
+          } finally {
+            await _discard(staged);
+          }
+        }
+        await _publish(response, jsonEncode({'accepted': false}));
         return;
       }
       if (json['op'] == _windowHistoryOperation) {

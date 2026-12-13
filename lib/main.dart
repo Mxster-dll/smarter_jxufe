@@ -332,7 +332,8 @@ void main() async {
           return ProviderScope.containerOf(context)
               .read(windowNavigationProvider).dispatch(action, id);
         },
-        requestWindowClose: (action) => DesktopTrayBridge.requestWindowClose(
+        requestWindowClose: (action, response) => DesktopTrayBridge.requestWindowClose(
+          responsePath: response,
           quit: action == DesktopWindowCloseAction.quit,
         ),
         testPresenters: {

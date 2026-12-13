@@ -47,7 +47,7 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'Could not compile the CLI.' }
 
   $env:LOCALAPPDATA = $ipc.FullName
-  foreach ($scenario in 'quit', 'cli-close', 'native-close') {
+  foreach ($scenario in 'quit', 'tray-then-quit', 'cli-close', 'native-close') {
     $marker = Join-Path $run "$scenario.txt"
     $app = Start-Process -FilePath $runner -WorkingDirectory (Split-Path $runner) -PassThru -WindowStyle Hidden -Environment @{ SJXUFE_WEBVIEW_EXIT_MARKER = $marker }
     try {
@@ -60,9 +60,18 @@ try {
         (Get-Content -LiteralPath $marker -Raw -ErrorAction SilentlyContinue) -ceq 'webview-dom-value'
       } 'the WebView DOM round-trip'
 
-      $toTray = $scenario -eq 'quit'
+      $toTray = $scenario -in 'quit', 'tray-then-quit'
       if ((Invoke-Settings @('set', 'window_close_to_tray', "$toTray".ToLowerInvariant())).windowBar.closeToTray -ne $toTray) {
         throw 'Could not set close-to-tray for the scenario.'
+      }
+      if ($scenario -eq 'tray-then-quit') {
+        $hide = Invoke-Settings @('window', 'close')
+        if ($hide.accepted -ne $true -or $hide.executionConfirmed -ne $false) {
+          throw 'Close-to-tray needs a queue receipt, not an execution guarantee.'
+        }
+        Wait-Until $app {
+          (Invoke-Settings @('window', 'status')).visible -eq $false
+        } 'the window to hide to the tray'
       }
       if ($scenario -eq 'native-close') {
         $app.Refresh()
@@ -73,7 +82,9 @@ try {
         } else {
           Invoke-Settings @('window', 'close')
         }
-        if (!$receipt.accepted) { throw 'The desktop host did not accept the command.' }
+        if ($receipt.accepted -ne $true -or $receipt.executionConfirmed -ne $false) {
+          throw 'Expected a queue receipt before independently checking process exit.'
+        }
       }
       if (!$app.WaitForExit(15000)) { throw "Runner did not exit after $scenario" }
       if ($app.ExitCode -ne 0) { throw "Runner exited with code $($app.ExitCode) after $scenario" }
