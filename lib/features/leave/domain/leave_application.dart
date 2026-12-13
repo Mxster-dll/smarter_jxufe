@@ -1,6 +1,12 @@
 /// 原生请假申请领域模型。
 library;
 
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
+
+class LeaveApiException extends AppException {
+  const LeaveApiException(super.message);
+}
+
 enum LeaveApplicationType {
   personal('事假'),
   sick('病假'),

@@ -473,7 +473,7 @@ void main() {
         'TranscriptApiException':
             'lib/features/ims/grades/data/datasources/transcript_remote_datasource.dart',
         'LeaveApiException':
-            'lib/features/leave/data/datasources/leave_remote_datasource.dart',
+            'lib/features/leave/domain/leave_application.dart',
         'TsgxsApiException':
             'lib/features/library_edu/data/tsgxs_api_remote_datasource.dart',
         'TsgxsAccessDeniedException':
@@ -590,7 +590,7 @@ void main() {
         'lib/features/electricity/data/models/electricity_models.dart',
         'lib/features/ims/course_selection/data/datasources/course_selection_remote_datasource.dart',
         'lib/features/ims/grades/data/datasources/transcript_remote_datasource.dart',
-        'lib/features/leave/data/datasources/leave_remote_datasource.dart',
+        'lib/features/leave/domain/leave_application.dart',
         'lib/features/library_edu/data/tsgxs_api_remote_datasource.dart',
         'lib/features/library_edu/data/tsgxs_auth_remote_datasource.dart',
         'lib/features/library_sync/data/datasources/libsp_auth_remote_datasource.dart',
