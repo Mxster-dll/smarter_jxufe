@@ -6,6 +6,7 @@ import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/network_service/data/providers/network_service_providers.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
+import 'package:smarter_jxufe/features/network_service/domain/network_usage_record_display.dart';
 import 'package:smarter_jxufe/features/network_service/presentation/network_actions.dart';
 import 'package:smarter_jxufe/features/network_service/presentation/network_common.dart';
 import 'package:smarter_jxufe/features/network_service/presentation/network_devices_screen.dart';
@@ -448,7 +449,7 @@ class _RecentRecordsCard extends ConsumerWidget {
       children: [
         networkSectionTitle(
           context,
-          '近期上网记录',
+          networkHistoryTitle,
           trailing: TextButton(
             key: const Key('netsvc_records_all'),
             onPressed: () => Navigator.of(context).push(
@@ -472,8 +473,9 @@ class _RecentRecordsCard extends ConsumerWidget {
           ),
           data: (records) {
             if (records.isEmpty) {
-              return networkEmptyCard(context, text: '暂无上网记录。');
+              return networkEmptyCard(context, text: networkHistoryEmptyText);
             }
+            final rows = [for (final record in records) record.display(showAddresses: true)];
             return networkCard(
               context,
               padding: EdgeInsets.zero,
@@ -491,14 +493,10 @@ class _RecentRecordsCard extends ConsumerWidget {
                       icon: records[i].online
                           ? Icons.play_circle_outline
                           : Icons.history_outlined,
-                      title: records[i].online
-                          ? '${records[i].terminalLabel} · 在线中'
-                          : networkFormatDateTime(records[i].loginAt),
-                      subtitle:
-                          '${records[i].ip} · ${networkFormatMac(records[i].mac)}'
-                          '${records[i].online ? '' : ' → ${networkFormatDateTime(records[i].logoutAt)}'}',
-                      trailing: networkFormatFlow(records[i].flowMb),
-                      trailingNote: networkFormatMinutes(records[i].minutes),
+                      title: rows[i].title,
+                      subtitle: rows[i].subtitle,
+                      trailing: rows[i].trailing,
+                      trailingNote: rows[i].trailingNote,
                     ),
                   ],
                 ],

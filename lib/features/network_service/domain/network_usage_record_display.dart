@@ -1,6 +1,22 @@
 import 'network_service_format.dart';
 import 'network_service_models.dart';
 
+const networkHistoryTitle = '近期上网记录';
+const networkHistoryEmptyText = '暂无上网记录。';
+
+extension NetworkLoginRecordDisplay on NetworkLoginRecord {
+  ({String title, String subtitle, String trailing, String trailingNote})
+      display({required bool showAddresses}) => (
+    title: online ? '$terminalLabel · 在线中' : networkFormatDateTime(loginAt),
+    subtitle: [
+      if (showAddresses) '$ip · ${networkFormatMac(mac)}',
+      if (!online) '→ ${networkFormatDateTime(logoutAt)}',
+    ].join(' '),
+    trailing: _flow(flowMb),
+    trailingNote: networkFormatMinutes(minutes),
+  );
+}
+
 extension NetworkUsageTotalsDisplay on NetworkUsageTotals {
   ({
     String countLabel, String countValue, String durationLabel, String durationValue,

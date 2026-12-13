@@ -379,11 +379,27 @@ class NetworkServiceRemoteDataSource {
 
   /// 近期上网记录（首页表，最多 5 条）。
   Future<List<NetworkLoginRecord>> fetchLoginHistory(String guid) async {
-    final data = await _getJson(guid, 'dashboard/getLoginHistory');
-    return [
-      for (final row in networkList(data))
-        if (row is List) NetworkLoginRecord.fromRow(row),
-    ];
+    final data = await _getJson(guid, 'dashboard/getLoginHistory', requireSuccess: true);
+    const invalid = NetworkServiceException('校园网近期上网记录响应格式异常');
+    if (data is! List) throw invalid;
+    final records = <NetworkLoginRecord>[];
+    for (final row in data) {
+      // The dashboard uses columns 0..9. Extra columns are allowed.
+      if (row is! List || row.length < 10) throw invalid;
+      try {
+        final record = NetworkLoginRecord.fromRow(row);
+        if (record.loginAt == null ||
+            (record.online && !const {null, '', 0, '0'}.contains(row[1]))) {
+          throw invalid;
+        }
+        records.add(record);
+      } on RangeError {
+        throw invalid;
+      } on UnsupportedError {
+        throw invalid;
+      }
+    }
+    return records;
   }
 
   /// 上网记录明细（**必须带日期范围**，否则服务端返回空）。

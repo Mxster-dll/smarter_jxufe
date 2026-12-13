@@ -397,8 +397,15 @@ class NetworkCommand extends CliCommand {
       }
       if (view == 'history') {
         final records = await ctx.kernel.networkLoginHistory(account, guid);
-        return CliCommandResult({'items': [
-          for (final record in records) {
+        final rows = [
+          for (final record in records)
+            (record, record.display(showAddresses: showDeviceAddresses)),
+        ];
+        return CliCommandResult({
+          'emptyReason': rows.isEmpty ? 'no_records' : null,
+          'emptyText': rows.isEmpty ? networkHistoryEmptyText : null,
+          'allRecordsArgv': ['network', 'records'],
+          'items': [for (final (record, row) in rows) {
             'loginAt': record.loginAt?.toIso8601String(),
             'logoutAt': record.logoutAt?.toIso8601String(),
             'online': record.online,
@@ -409,8 +416,20 @@ class NetworkCommand extends CliCommand {
             'terminalType': record.terminalLabel,
             if (showDeviceAddresses) 'ip': record.ip,
             if (showDeviceAddresses) 'mac': networkFormatMac(record.mac),
-          },
-        ]}, meta: const {'source': 'network'});
+            'display': {
+              'title': row.title, 'subtitle': row.subtitle,
+              'trailing': row.trailing, 'trailingNote': row.trailingNote,
+            },
+          }],
+        }, meta: const {'source': 'network'}, human: [
+          networkHistoryTitle,
+          if (rows.isEmpty) networkHistoryEmptyText,
+          for (final (_, row) in rows) ...[
+            '${row.title} · ${row.trailing} · ${row.trailingNote}',
+            if (row.subtitle.isNotEmpty) row.subtitle,
+          ],
+          '全部记录：sjxufe network records',
+        ].join('\n'));
       }
       if (view == 'records') {
         final selectedRange = hasCustomRange ? 'custom' : rangePreset ?? 'recent-year';

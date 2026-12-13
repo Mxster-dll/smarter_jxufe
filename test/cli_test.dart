@@ -803,6 +803,7 @@ class _CampusNetworkAdapter implements HttpClientAdapter {
   List<Map<String, Object?>> extraUsageRows = [];
   bool emptyUsage = false;
   ({int status, String body})? usageOverride;
+  ({int status, String body})? historyOverride;
   ({int status, String body})? billsOverride;
   final billYears = <int>[];
   ({int status, String body})? sessionsOverride;
@@ -982,6 +983,9 @@ class _CampusNetworkAdapter implements HttpClientAdapter {
       );
     }
     if (path.endsWith('/dashboard/getLoginHistory')) {
+      if (historyOverride case final reply?) {
+        return ResponseBody.fromString(reply.body, reply.status);
+      }
       return ResponseBody.fromString(
         jsonEncode([
           [
@@ -13549,6 +13553,54 @@ void main() {
       expect(adapter.billYears.last, 2018);
     },
   );
+
+  test('network history distinguishes valid empty, inactive and invalid rows', () async {
+    const own = '2202500001';
+    await seedAccount(cardNumber: own);
+    await (await AppKernel.instance.box('wxPlatform')).put('guid', 'synthetic-guid');
+    final adapter = _CampusNetworkAdapter(own);
+    Future<({int code, String out, String err})> history([List<String> args = const []]) => run(
+      ['network', 'history', ...args],
+      kernelOpener: ({dataDir, account}) async {
+        final kernel = await opener()(dataDir: dataDir, account: account);
+        kernel.wxCourseDio.httpClientAdapter = adapter;
+        return kernel;
+      },
+    );
+    final active = await history();
+    final data = jsonDecode(active.out)['data'];
+    expect(data['allRecordsArgv'], ['network', 'records']);
+    expect(data['items'].single['display'], {
+      'title': 'PC · 在线中', 'subtitle': '', 'trailing': '20.5 MB', 'trailingNote': '10 分',
+    });
+    final start = DateTime(2026, 12, 1, 9).millisecondsSinceEpoch;
+    final row = [start, start + 600000, '192.0.2.10', 'AABBCCDDEEFF', 10, 1024, 3, 0,
+      'private-host', '#PC'];
+    adapter.historyOverride = (status: 200, body: jsonEncode([row]));
+    final text = await history(['--human']);
+    expect(text.out, contains('2026-12-01 09:00 · 1.00 GB'));
+    expect(text.out, contains('→ 2026-12-01 09:10'));
+    expect(text.out, contains('全部记录：sjxufe network records'));
+    for (final omitted in ['192.0.2.10', 'AA:BB:CC:DD:EE:FF', 'private-host']) {
+      expect(active.out + text.out, isNot(contains(omitted)));
+    }
+    adapter.historyOverride = (status: 200, body: '[]');
+    expect(jsonDecode((await history()).out)['data']['emptyReason'], 'no_records');
+    expect((await history(['--human'])).out, contains('暂无上网记录。'));
+    for (final reply in [
+      (status: 503, body: '[]'),
+      (status: 200, body: '<html>private-maintenance</html>'),
+      (status: 200, body: '{"error":"private-maintenance"}'),
+      (status: 200, body: jsonEncode([row, []])),
+      (status: 200, body: jsonEncode([[start, 'invalid', ...row.skip(2)]])),
+      (status: 200, body: jsonEncode([['1e30', ...row.skip(1)]])),
+    ]) {
+      adapter.historyOverride = reply;
+      final failed = await history();
+      expect(jsonDecode(failed.out)['error']['code'], 'network_failed');
+      expect(failed.out + failed.err, isNot(contains('private-')));
+    }
+  });
 
   test(
     'network exposes GUI read views while omitting personal device and memo fields',
