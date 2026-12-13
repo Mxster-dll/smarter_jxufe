@@ -27445,6 +27445,19 @@ void main() {
         'curriculum', ...selection, '--with-practice', '--filter', 'core',
       ], 0))['data'];
       expect(combined['theoryPracticeOverlap'], 1);
+      expect(combined['totalCredits'], 2);
+      expect(combined['combinedCreditsBeforeDeduplication'], 5);
+      expect(theory.containsKey('combinedCreditsBeforeDeduplication'), isFalse);
+      final text = await run([
+        'curriculum', ...selection, '--with-practice', '--with-terms',
+        '--filter', 'core', '--cached', '--human',
+      ]);
+      expect(text.code, 0, reason: text.out);
+      expect(text.out, contains('开课学期没取到（cache_miss）'));
+      expect(text.out, contains('实践环节：命中 0 / 2 项'));
+      expect(text.out, contains('学分合计：理论课程 2 学分 + 实践环节 3 学分 = 5 学分。'));
+      expect(text.out, contains('其中 1 门课两张表都有'));
+      expect(text.out, contains('不做去重'));
       expect(combined['practice']['stageCount'], 2);
       expect(combined['practice']['browse']['matchedCount'], 0);
       for (final cmd in ['curriculum', 'practice-curriculum']) {
@@ -27470,6 +27483,7 @@ void main() {
       expect(theoryOnly['courseCount'], 1);
       expect(theoryOnly['practice'], isNull);
       expect(theoryOnly['theoryPracticeOverlap'], isNull);
+      expect(theoryOnly, containsPair('combinedCreditsBeforeDeduplication', isNull));
       expect(theoryOnly['practiceError'], 'cache_miss');
       final practiceOnly = await envelope(['practice-curriculum', ...selection], 5);
       expect(practiceOnly['error']['code'], 'cache_miss');

@@ -768,7 +768,7 @@ CLI 与 GUI 周选择器共用学期上界：选中学期的教务校历周次 �
    （不是账号键），`--cached` 保证不联网。理论明细含学时、课程地位和各级分类。
    `--with-practice` 额外返回 `practice`（含 `categoryCredits`）和 `theoryPracticeOverlap`；
    若实践表不可用，这两个值为 `null`，`practiceError` 给出错误码，理论部分照常返回；独立
-   `practice-curriculum` 在离线缺表时返回 `cache_miss`。两表有重叠时不能直接相加学分。
+   `practice-curriculum` 在离线缺表时返回 `cache_miss`。`curriculum --with-practice` 的 `totalCredits` 仍只计理论课程。`combinedCreditsBeforeDeduplication` 与 GUI 页脚一致，按两张完整表相加，筛选不影响合计，实践表缺失时为 `null`。`theoryPracticeOverlap` 标明两表重叠门数。合计未去重，不能用作已修或毕业学分。
 5. `login` 在统一认证要求 MFA 时，默认只返回 `auth_failed`，并在 `details` 列出 `mfaRequired`
    和 `methods`；不会发码，也不会公开会话挑战或凭据。两种交互均在同一次 CAS 登录内完成：
    - `sjxufe login --saved --user <学号>` 先验证目标账号的 CAS 会话；只有失效才用该账号的已存口令

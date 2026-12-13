@@ -16,11 +16,7 @@ import 'package:smarter_jxufe/features/ims/curriculum/domain/practice_stage.dart
 ///
 /// 刻意**没有**跨 feature 去 import 那边 presentation 里的那个函数
 /// （跨模块 import 别家 widget 文件不值当），规则就一行，两边都别改口径。
-String crCreditText(double value) {
-  if (value == value.roundToDouble()) return value.toStringAsFixed(0);
-  final text = value.toStringAsFixed(2);
-  return text.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
-}
+String crCreditText(double value) => curriculumCreditText(value);
 
 /// 修读性质徽标（必修 / 选修 / 限选 …）。
 ///

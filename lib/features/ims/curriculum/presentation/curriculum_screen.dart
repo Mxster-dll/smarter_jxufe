@@ -12,7 +12,6 @@ import 'package:smarter_jxufe/features/ims/curriculum/domain/curriculum_browse.d
 import 'package:smarter_jxufe/features/ims/curriculum/domain/practice_stage.dart';
 import 'package:smarter_jxufe/features/ims/curriculum/presentation/curriculum_state.dart';
 import 'package:smarter_jxufe/features/ims/curriculum/presentation/curriculum_viewmodel.dart';
-import 'package:smarter_jxufe/features/ims/curriculum/presentation/widgets/curriculum_common.dart';
 import 'package:smarter_jxufe/features/ims/curriculum/presentation/widgets/curriculum_sections.dart';
 import 'package:smarter_jxufe/features/ims/curriculum/presentation/widgets/curriculum_summary_cards.dart';
 import 'package:smarter_jxufe/features/ims/curriculum/presentation/widgets/curriculum_toolbar.dart';
@@ -369,15 +368,12 @@ class _SourceFootnote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = fluent(context);
-    final practiceCredits = practice?.totalCredits ?? 0;
     final lines = <String>[
       '数据来源：教务「培养方案」下的「理论课程」与「实践环节」两张表；'
           '开课学期取自理论课程表的「学年学期」列。',
-      '学分合计：理论课程 ${crCreditText(summary.totalCredits)} 学分'
-          '${practice == null ? '' : ' + 实践环节 ${crCreditText(practiceCredits)} 学分'}'
-          '${practice == null ? '' : ' = ${crCreditText(summary.totalCredits + practiceCredits)} 学分'}。',
-      if (overlap > 0)
-        '其中 $overlap 门课两张表都有（如「劳动教育」）—— 两张表各算各的学分，这里不做去重。',
+      ...curriculumCreditFootnote(
+        summary: summary, practice: practice, overlap: overlap,
+      ).lines,
       '「主干课程」= 教务的课程地位为「主干」；学时明细点开每一门课即可看到。',
     ];
 

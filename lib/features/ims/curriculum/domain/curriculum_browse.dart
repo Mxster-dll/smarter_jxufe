@@ -396,10 +396,35 @@ CurriculumSummary summarizeCurriculum(List<Course> courses) {
 
 // ─── 实践环节（培养方案第二张表）─────────────────────────────────────
 
+String curriculumCreditText(double value) {
+  if (value == value.roundToDouble()) return value.toStringAsFixed(0);
+  final text = value.toStringAsFixed(2);
+  return text.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
+}
+
+/// Full tables, independent of search results. Missing practice is not zero.
+({double? combinedCredits, List<String> lines}) curriculumCreditFootnote({
+  required CurriculumSummary summary,
+  required PracticeCurriculum? practice,
+  required int? overlap,
+}) {
+  final theory = summary.totalCredits;
+  final combined = practice == null ? null : theory + practice.totalCredits;
+  return (
+    combinedCredits: combined,
+    lines: [
+      '学分合计：理论课程 ${curriculumCreditText(theory)} 学分'
+          '${practice == null ? '' : ' + 实践环节 ${curriculumCreditText(practice.totalCredits)} 学分'}'
+          '${combined == null ? '' : ' = ${curriculumCreditText(combined)} 学分'}。',
+      if (practice != null && overlap != null && overlap > 0)
+        '其中 $overlap 门课两张表都有（如「劳动教育」）—— 两张表各算各的学分，这里不做去重。',
+    ],
+  );
+}
+
 /// 两张表**都出现**的条目数（按环节代码、其次按名称对上理论课程）。
 ///
-/// §13.6 记过口径：一门课若理论课程与实践环节都有，**不重复计入**、两张表各算各的。
-/// 这里只统计「有几条重叠」，供页面脚注如实说明，不做去重。
+/// 两张表各自计学分，这里只统计重叠门数，供页脚说明合计未去重。
 int curriculumPracticeOverlap({
   required List<Course> courses,
   required PracticeCurriculum practice,

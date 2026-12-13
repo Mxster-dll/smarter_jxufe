@@ -171,9 +171,8 @@ class CurriculumCommand extends CliCommand {
     final overlap = practice == null ? null : curriculumPracticeOverlap(
       courses: curriculum.courses, practice: practice,
     );
-    final totalCredits = curriculum.courses.fold<double>(
-      0,
-      (sum, c) => sum + c.credit,
+    final footnote = curriculumCreditFootnote(
+      summary: summary, practice: practice, overlap: overlap,
     );
 
     final data = <String, Object?>{
@@ -186,7 +185,7 @@ class CurriculumCommand extends CliCommand {
       },
       'lastUpdated': curriculum.lastUpdated?.toIso8601String(),
       'courseCount': courses.length,
-      'totalCredits': (totalCredits * 100).round() / 100,
+      'totalCredits': (summary.totalCredits * 100).round() / 100,
       'courses': courses,
       'summary': {
         'totalCount': summary.totalCount,
@@ -213,6 +212,10 @@ class CurriculumCommand extends CliCommand {
           'browse': practiceBrowseJson(practiceBrowse),
         },
         'theoryPracticeOverlap': overlap,
+        'combinedCreditsBeforeDeduplication': switch (footnote.combinedCredits) {
+          null => null,
+          final credits => (credits * 100).round() / 100,
+        },
         'practiceError': ?practiceError,
       },
     };
@@ -237,13 +240,15 @@ class CurriculumCommand extends CliCommand {
             ? '命中 ${browse.matchedCount} / ${browse.totalCount} 门 · ${browse.matchedCredits} 学分（总计 ${browse.totalCredits} 学分）'
             : '共 ${browse.totalCount} 门 / ${browse.totalCredits} 学分',
         '',
+        if (termsError != null) '开课学期没取到（$termsError）。',
         ..._curriculumBrowseHumanLines(browse, mode: mode, limit: 40),
         if (practice != null && practiceBrowse != null) ...[
           '',
-          '实践环节：共 ${practice.stages.length} 项 / ${practice.totalCredits} 学分',
-          if (overlap != null && overlap > 0)
-            '理论与实践表重叠 $overlap 项，学分不能直接相加。',
+          practiceBrowse.filtered
+              ? '实践环节：命中 ${practiceBrowse.matchedCount} / ${practiceBrowse.totalCount} 项 · ${practiceBrowse.matchedCredits} 学分'
+              : '实践环节：共 ${practice.stages.length} 项 / ${practice.totalCredits} 学分',
           ..._practiceBrowseHumanLines(practiceBrowse, mode: mode, limit: 40),
+          ...footnote.lines,
         ] else if (withPractice)
           '实践环节未取到（$practiceError）。',
       ].join('\n'),
