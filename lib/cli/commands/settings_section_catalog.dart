@@ -278,9 +278,17 @@ List<String> _notInCli(SettingsSection section) => switch (section) {
   _ => const [],
 };
 
+List<String> _openSectionArgv(SettingsSection section) =>
+    ['settings', 'window', 'history', 'open', section.desktopPageId];
+
 Map<String, Object> settingsSectionJson(SettingsSection section) => {
   'id': section.name,
   'label': section.label,
+  'desktopOpen': {
+    'pageId': section.desktopPageId,
+    'argv': _openSectionArgv(section),
+    'requiresRunningWindowsGui': true,
+  },
   'entries': [
     for (final entry in _entries(section))
       {
@@ -310,6 +318,7 @@ Map<String, Object> settingsSectionJson(SettingsSection section) => {
 
 String settingsSectionHuman(SettingsSection section) => [
   '${section.label}（${section.name}）',
+  '  打开此节：sjxufe ${_openSectionArgv(section).join(' ')}（需运行中的 Windows 应用）',
   for (final entry in _entries(section)) ...[
     '  ${entry.usage}${entry.requiresRunningWindowsGui ? '（需运行中的 Windows 应用）' : ''}',
     for (final choice in entry.choices ?? const <_Choice>[])

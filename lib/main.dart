@@ -141,9 +141,8 @@ void installServiceScreens() {
   );
   // 桌面直达用稳定的分节 ID；与页面齿轮一样只给 SettingsScreen 传目标节。
   for (final section in SettingsSection.values) {
-    final name = section.name;
     registerServiceScreen(
-      '$kServiceSettings${name[0].toUpperCase()}${name.substring(1)}',
+      section.desktopPageId,
       () => SettingsScreen(sections: [section]),
       label: '设置 · ${section.label}',
       allowDesktopOpen: true,

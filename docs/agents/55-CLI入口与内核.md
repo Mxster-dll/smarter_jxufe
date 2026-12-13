@@ -497,6 +497,7 @@ stdout **只放结果**；诊断一律进 stderr（`--verbose` 才出）。
   `settings window history` 的 `pages` 列出 GUI 跳转注册表中显式开放的独立页面（稳定 ID 与标题），不依赖是否访问过。`settings window history open PAGE_ID` 复用同一 GUI 跳转并记入标题栏历史，只接受已开放的 ID，不接收 URL、路径或页面参数。成功回执带 `pageId`，仍不确认页面已完成转场。
   `settings window history open-service SERVICE_ID` 接受首页服务的精确 `serviceId`（例如 `ai page 成绩` 或 `pageHints` 返回的 `grade`），按 GUI 同源目录转换为桌面 `pageId`（`grades`）。必须由用户另行调用，AI 工具本身不会发起导航。智慧江财未开放桌面直达；其他页面仍须由运行中的 Windows GUI 接受，成功时返回两个 ID，`executionConfirmed` 仍为 `false`。
   `pages` 同时发现完整设置（`settings`）与单节设置：如 `settings window history open settingsSchedule` 只打开课表设置，与课表页齿轮共用设置页。分节页面 ID 为 `settings` 加首字母大写的分节 ID（见 `settings sections`）；直达不改变偏好，也不代表 Windows 支持该节的其他平台操作。
+  `settings sections [SECTION_ID] --cached` 在每个分节的 `desktopOpen` 中列出 GUI 注册时使用的 `pageId`、可直接传给 CLI 的 `argv` 和 `requiresRunningWindowsGui: true`。`--human` 同时显示完整命令。查目录不会打开页面，实际可用页面由运行中的 GUI 返回的 `pages` 决定。
   2026-12-08 从 `59dbd5f8` 独立构建 Windows 调试入口，以空账号数据实测：CLI 可发现并依次打开 `settingsSchedule`、`settingsCalendar`；Flutter 当前路由转场结束后各只挂载指定一节，标题栏历史与目录标题一致。未注册的分节 ID 被拒绝，历史不变；显式退出后进程退出码为 0。仅验收导航，不验证偏好变更或系统动作。
   2026-12-08 从 `115cbb4a` 独立构建正常 Windows 调试入口，使用空账号数据：经应用注册入口打开设置和材料库后，独立 CLI 后退、前进、指定节点跳转均切换到预期页面。探针在 Flutter 当前路由确认目标组件已挂载、转场已完成，并核对历史节点 ID；不是从回执推断页面切换。此次仅验应用路由，未验真实会话的 WebView 导航。
   同日从 `96cb4d32` 独立构建正常 Windows 调试入口，用空账号数据验证：初始历史为空但 `pages` 已列出设置和材料库；合法格式的未注册 ID 返回 `navigation_unavailable`，历史不变。独立 CLI 依次执行 `open settings`、`open materials`，探针只观察并确认目标组件挂载、转场完成及历史父节点正确，随后显式退出，进程退出码为 0。仍不涵盖真实账号和内嵌网页。

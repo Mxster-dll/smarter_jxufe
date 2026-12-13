@@ -17,6 +17,7 @@ import 'package:smarter_jxufe/design/settings_section.dart';
 import 'package:smarter_jxufe/features/home/domain/home_service_ids.dart';
 import 'package:smarter_jxufe/features/home/presentation/home_service_catalog.dart';
 import 'package:smarter_jxufe/features/settings/presentation/settings_screen.dart';
+import 'package:smarter_jxufe/kernel/desktop_theme_host.dart' show DesktopThemeHost;
 import 'package:smarter_jxufe/main.dart' as app;
 
 Widget _host(void Function(BuildContext) onTap) => MaterialApp(
@@ -61,6 +62,19 @@ void main() {
     final navigation = WindowNavigation(history);
     final pages = navigation.snapshot()['pages'] as List;
 
+    final expectedIds = {
+      ...homeDesktopPages().keys,
+      kServiceSettings,
+      for (final section in SettingsSection.values) section.desktopPageId,
+      kServiceIms,
+      kServiceTeachingPlan,
+      kServiceComprehensive,
+      kServiceStudentInfo,
+    };
+    expect(pages.map((page) => page['id']), unorderedEquals(expectedIds));
+    for (final id in expectedIds) {
+      expect(DesktopThemeHost.validWindowPageId(id), isTrue, reason: id);
+    }
     expect(pages, contains(equals({'id': kServiceSettings, 'label': '设置'})));
     final sectionPages = <String, SettingsSection>{};
     for (final page in pages.whereType<Map<String, Object?>>()) {
@@ -68,6 +82,7 @@ void main() {
       if (id == kServiceSettings || !id.startsWith(kServiceSettings)) continue;
       final screen = serviceScreenBuilder(id)!() as SettingsScreen;
       final section = screen.sections.single;
+      expect(id, section.desktopPageId);
       expect(page['label'], '设置 · ${section.label}');
       sectionPages[id] = section;
     }

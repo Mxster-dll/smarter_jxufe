@@ -56,6 +56,16 @@ void main() {
       final id = section['id'] as String;
       final single = await sections(id);
       expect(single, containsPair('entries', section['entries']), reason: id);
+      final pageId = SettingsSection.values.byName(id).desktopPageId;
+      final argv = ['settings', 'window', 'history', 'open', pageId];
+      expect(section['desktopOpen'], {
+        'pageId': pageId,
+        'argv': argv,
+        'requiresRunningWindowsGui': true,
+      });
+      expect(single['desktopOpen'], section['desktopOpen'], reason: id);
+      expect(settingsSectionHuman(SettingsSection.values.byName(id)),
+          contains('sjxufe ${argv.join(' ')}（需运行中的 Windows 应用）'));
       for (final entry in section['entries'] as List) {
         final usage = entry['usage'] as String;
         if (usage.startsWith('sjxufe settings set ')) {

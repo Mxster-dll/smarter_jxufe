@@ -54,4 +54,7 @@ enum SettingsSection {
 
   /// 该节的标题（与设置页里 `geCardTitle` 的文本一致）。
   final String label;
+
+  /// Stable ID for the Windows host and offline CLI discovery.
+  String get desktopPageId => 'settings${name[0].toUpperCase()}${name.substring(1)}';
 }
