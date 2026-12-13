@@ -216,21 +216,22 @@ class NetworkCommand extends CliCommand {
 
     try {
       if (view == 'services') {
+        final card = await _readSection(() async {
+          final result = await ctx.kernel.networkAccount(account, guid);
+          return {
+            'status': 'ok',
+            'data': {
+              'active': result.active,
+              'statusLabel': result.statusLabel,
+              'balanceYuan': _finite(result.leftMoney),
+              'planName': result.planName,
+              'billingModeLabel': result.payStyleLabel,
+              'billingCycleText': result.serviceBillingCycle,
+            },
+          };
+        });
         return CliCommandResult({
-          'account': await _readSection(() async {
-            final result = await ctx.kernel.networkAccount(account, guid);
-            return {
-              'status': 'ok',
-              'data': {
-                'active': result.active,
-                'statusLabel': result.statusLabel,
-                'balanceYuan': _finite(result.leftMoney),
-                'planName': result.planName,
-                'billingModeLabel': result.payStyleLabel,
-                'billingCycleText': result.serviceBillingCycle,
-              },
-            };
-          }),
+          'account': card,
           'actions': [
             for (final entry in NetworkAccountServiceEntry.values)
               {
@@ -240,7 +241,7 @@ class NetworkCommand extends CliCommand {
                 'enabled': entry.enabled,
               },
           ],
-        }, meta: const {'source': 'network'});
+        }, meta: const {'source': 'network'}, human: _humanServices(card));
       }
       if (profile) {
         final result = await ctx.kernel.networkAccount(account, guid);
@@ -381,9 +382,18 @@ class NetworkCommand extends CliCommand {
               '使用 JSON 中的 key 执行 sjxufe network unbind-preview <key>（$networkDeviceUnbindEffect）。',
           ].join('\n'));
         }
-        return CliCommandResult({
-          'items': view == 'sessions' ? await online() : await bound(),
-        }, meta: const {'source': 'network'});
+        final isOnline = view == 'sessions';
+        final items = isOnline ? await online() : await bound();
+        return CliCommandResult({'items': items}, meta: const {'source': 'network'},
+          human: _humanDeviceSection(
+            isOnline ? networkOnlineDevicesTitle : networkBoundDevicesTitle,
+            {
+              'items': items,
+              if (items.isEmpty)
+                'emptyText': isOnline ? networkNoOnlineDevicesText : networkNoBoundDevicesText,
+            },
+          ),
+        );
       }
       if (view == 'history') {
         final records = await ctx.kernel.networkLoginHistory(account, guid);
@@ -808,6 +818,22 @@ class NetworkCommand extends CliCommand {
       if (items.isEmpty) 'emptyText': emptyText,
     };
   });
+
+  String _humanServices(Map<String, Object?> account) => [
+        if (account['error'] case {'message': final String message}) message,
+        if (account['data'] case final Map<String, Object?> data) ...[
+          '账号状态：${data['statusLabel']}',
+          if (data['balanceYuan'] case final num balance)
+            '余额 ${balance.toStringAsFixed(2)} 元',
+          '当前套餐：${data['planName']}',
+          '计费方式：${data['billingModeLabel']}',
+          if (data['billingCycleText'] case final String cycle) '$kNetFeeCycleLabel：$cycle',
+        ],
+        for (final entry in NetworkAccountServiceEntry.values)
+          '${entry.title}${entry.enabled ? '' : '（不可用）'} · ${entry.description}',
+        '查看报停与复通方式：sjxufe network status-options',
+        '查看可选套餐：sjxufe network package-options',
+      ].join('\n');
 
   Future<Map<String, Object?>> _readSection(
     Future<Map<String, Object?>> Function() read,
