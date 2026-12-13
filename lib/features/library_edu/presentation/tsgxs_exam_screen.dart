@@ -399,15 +399,14 @@ class _TsgxsExamScreenState extends ConsumerState<TsgxsExamScreen> {
     _question = question;
 
     if (_mode == TsgxsAnswerMode.backdoor) {
-      final entry = _bank?.entryFor(questionId);
+      final entry = _bank?.entryFor(question.id);
+      final prefill = question.bankPrefill(entry);
+      if (prefill != null) {
+        final text = prefill.text;
+        if (text != null) _textCtrl.text = text;
+        _selected.addAll(prefill.options.map((option) => option.id));
+      }
       if (entry != null && entry.answer.trim().isNotEmpty) {
-        if (question.kind.isText) {
-          _textCtrl.text = entry.answer;
-        } else {
-          for (final id in entry.optionIds) {
-            if (question.optionById(id) != null) _selected.add(id);
-          }
-        }
         _addLog(
           '第 ${i + 1} 题:题库命中,已自动填入'
           '${entry.codes.isEmpty ? '答案' : entry.codes.join('、')}',

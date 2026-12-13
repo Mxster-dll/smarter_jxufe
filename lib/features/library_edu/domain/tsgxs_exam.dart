@@ -135,6 +135,22 @@ class TsgxsQuestion {
     return null;
   }
 
+  /// 手动作答预填：只保留本次题目仍有的选项，文本保留原样。
+  ({String? text, List<TsgxsExamOption> options})? bankPrefill(
+    TsgxsBankEntry? entry,
+  ) {
+    if (entry == null || entry.answer.trim().isEmpty) return null;
+    if (kind.isText) return (text: entry.answer, options: const []);
+
+    final matches = entry.optionIds
+        .toSet()
+        .map(optionById)
+        .whereType<TsgxsExamOption>()
+        .toList();
+    if (matches.isEmpty) return null;
+    return (text: null, options: matches);
+  }
+
   /// 选项 id 列表 → 代号文本(如 `A、C`)。
   String codesOf(Iterable<String> optionIds) {
     final out = <String>[];

@@ -23451,10 +23451,37 @@ void main() {
     expect(jsonDecode(resumed.out)['data']['question']['id'], first);
     expect(requests, ['GET /Web/Exam', 'GET /web/Exam/GetQueOpt', 'GET /web/Exam/GetQueOpt']);
 
+    const staleOption = '77777777-2222-4333-8444-555555555555';
+    Future<void> configurePrefill(String mode, String firstAnswer) async {
+      final kernel = await opener()();
+      await (await kernel.box('tsgxsPrefs')).put('answerMode', mode);
+      final bank = await kernel.tsgxsAnswerBank();
+      await bank.record(TsgxsBankEntry(questionId: first, answer: firstAnswer));
+      await bank.record(const TsgxsBankEntry(questionId: second, answer: ' 示例答案 '));
+      await kernel.close();
+    }
+
+    Future<Object?> readPrefill() async {
+      final result = await exam(['exam-question', chapter]);
+      expect(result.code, 0, reason: result.out);
+      expect(result.out + result.err, isNot(contains(staleOption)));
+      expect(result.out + result.err, isNot(contains(option)));
+      return jsonDecode(result.out)['data']['question']['prefill'];
+    }
+
+    final beforePrefill = requests.length;
+    await configurePrefill('normal', '$option,$staleOption');
+    expect(await readPrefill(), isNull);
+    await configurePrefill('backdoor', staleOption);
+    expect(await readPrefill(), isNull);
+    await configurePrefill('backdoor', '$option,$staleOption');
+    expect(await readPrefill(), {'text': null, 'optionCodes': ['A']});
+    expect(requests.skip(beforePrefill), List.filled(3, 'GET /web/Exam/GetQueOpt'));
+
     Future<({int code, String out, String err})> answer(String id, [String? value]) => exam([
       'exam-answer', chapter, '--question', id, value == null ? '--answer' : '--answer=$value', '--force',
     ]);
-    Future<void> gradeAll() async {
+    Future<void> gradeAll({bool verifyPrefill = false}) async {
       final graded = await answer(first, ' a ');
       expect(graded.code, 0, reason: graded.out);
       final result = jsonDecode(graded.out)['data'];
@@ -23463,7 +23490,11 @@ void main() {
       expect(graded.out, isNot(contains(record)));
       expect(graded.out, isNot(contains(option)));
       final next = await exam(['exam-question', chapter]);
-      expect(jsonDecode(next.out)['data']['question']['id'], second);
+      final question = jsonDecode(next.out)['data']['question'];
+      expect(question['id'], second);
+      if (verifyPrefill) {
+        expect(question['prefill'], {'text': ' 示例答案 ', 'optionCodes': []});
+      }
       final missingText = await answer(second);
       expect(missingText.code, 2, reason: missingText.out);
       final last = await answer(second, 'true');
@@ -23479,7 +23510,7 @@ void main() {
     expect((await answer(first, 'Z')).code, 2);
     expect((await exam(['exam-answer', chapter, '--question', first, '--answer=A'])).code, 2);
     expect(posts(), 0);
-    await gradeAll();
+    await gradeAll(verifyPrefill: true);
     final settled = await finish();
     expect(settled.code, 0, reason: settled.out);
     expect(jsonDecode(settled.out)['data']['state'], 'passed');

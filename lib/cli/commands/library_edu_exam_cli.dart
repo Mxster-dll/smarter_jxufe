@@ -387,6 +387,12 @@ class LibraryEduExamCli {
       questionId = run.questionId;
     }
     final question = await _question(questionId);
+    final mode = await ctx.kernel.libraryEducationAnswerMode();
+    final prefill = mode == TsgxsAnswerMode.backdoor
+        ? question.bankPrefill(
+            (await ctx.kernel.tsgxsAnswerBank()).entryFor(question.id),
+          )
+        : null;
     return _result(action, {
       'state': run.readyToFinish ? 'ready_to_finish' : 'in_progress',
       ..._progress(run),
@@ -397,6 +403,10 @@ class LibraryEduExamCli {
         'content': question.content,
         'answerTip': question.answerTip,
         'options': [for (final o in question.options) {'code': o.code, 'content': o.content}],
+        'prefill': prefill == null ? null : {
+          'text': prefill.text,
+          'optionCodes': [for (final option in prefill.options) option.code],
+        },
       },
     });
   }
