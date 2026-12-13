@@ -12843,13 +12843,35 @@ void main() {
         _ChaoxingKernel(await AppKernel.open(dataDir: tmp.path), repository));
 
     final root = await materials([]);
-    final rows = jsonDecode(root.out)['data']['rows'] as List;
+    final rootData = jsonDecode(root.out)['data'] as Map;
+    final rows = rootData['rows'] as List;
+    expect(rootData, isNot(contains('parentArgv')));
     final folderKey = rows[1]['entryKey'] as String;
+    const rootArgv = ['chaoxing', 'detail', '--section', 'materials', 'sample-course/sample-class'];
+    expect(rows[1]['openArgv'], [...rootArgv, folderKey]);
     expect(folderKey, isNot(rows[0]['entryKey']));
+    expect(rows[1]['openAllowed'], isTrue);
     expect(root.out, isNot(contains('private-')));
     final directory = await materials([folderKey]);
     expect(directory.code, 0, reason: directory.out);
-    final files = jsonDecode(directory.out)['data']['rows'] as List;
+    final data = jsonDecode(directory.out)['data'];
+    expect(data['parentArgv'], rootArgv);
+    final files = data['rows'] as List;
+    final live = await materials(['--live']);
+    expect(live.code, 0, reason: live.out);
+    final liveRow = jsonDecode(live.out)['data']['rows'][1];
+    final liveOpenArgv = List<String>.from(liveRow['openArgv'] as List);
+    final liveDirectory = await run(liveOpenArgv,
+      kernelOpener: ({dataDir, account}) async =>
+        _ChaoxingKernel(await AppKernel.open(dataDir: tmp.path), repository));
+    expect(liveDirectory.code, 0, reason: liveDirectory.out);
+    final parentArgv = List<String>.from(jsonDecode(liveDirectory.out)['data']['parentArgv'] as List);
+    expect(parentArgv, contains('--live'));
+    final back = await run(parentArgv,
+      kernelOpener: ({dataDir, account}) async =>
+        _ChaoxingKernel(await AppKernel.open(dataDir: tmp.path), repository));
+    expect(back.code, 0, reason: back.out);
+    expect(jsonDecode(back.out)['data']['rows'][1]['entryKey'], folderKey);
     final output = File.fromUri(tmp.uri.resolve('same-name.pdf'));
     Future<({int code, String out, String err})> download(Map file) =>
         materials([folderKey, '--file', file['entryKey'] as String, '--output', output.path]);
@@ -12870,6 +12892,21 @@ void main() {
     final removed = await download(files[1] as Map);
     expect(jsonDecode(removed.out)['error']['code'], 'unavailable');
     expect(await output.exists(), isFalse);
+
+    repository.pages[null] = const ChaoxingCourseMaterial(rows: [folder, otherFolder, folder]);
+    final duplicate = await materials([]);
+    expect(duplicate.code, 0, reason: duplicate.out);
+    final duplicateRows = jsonDecode(duplicate.out)['data']['rows'] as List;
+    expect(duplicateRows, hasLength(3));
+    for (final index in [0, 2]) {
+      expect(duplicateRows[index], isNot(contains('entryKey')));
+      expect(duplicateRows[index], isNot(contains('openArgv')));
+    }
+    expect(duplicateRows[1]['openArgv'], [...rootArgv, rows[0]['entryKey']]);
+    final readCount = repository.listings.length;
+    final staleKey = await materials([folderKey]);
+    expect(jsonDecode(staleKey.out)['error']['code'], 'unavailable');
+    expect(repository.listings.length, readCount + 1);
   });
 
   test(

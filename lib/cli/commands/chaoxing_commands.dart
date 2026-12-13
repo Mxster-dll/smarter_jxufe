@@ -774,6 +774,7 @@ class ChaoxingCommand extends CliCommand {
           ].join('\n'));
         case 'materials':
           return _courseMaterials(ctx, account, repository, course, args.sublist(2),
+            liveCourse: liveCourse,
             export: output == null ? null : (output: output, name: fileName!));
         case 'signs':
           final updated = await repository.refreshSignsFull(snapshot, course: course);
@@ -1273,12 +1274,18 @@ class ChaoxingCommand extends CliCommand {
 
   Future<CliCommandResult> _courseMaterials(
     CliRunContext ctx, String account, ChaoxingRepository repository, ChaoxingCourse course,
-    List<String> folderPath, {({File output, String name})? export,
+    List<String> folderPath, {required bool liveCourse, ({File output, String name})? export,
   }) async {
     Future<T> request<T>(Future<T> Function() read) =>
         requestChaoxingData(read, subject: '课程资料');
     final pathIds = <String>[];
     final pathNames = <String>[];
+    final folderKeys = <String>[];
+    List<String> folderArgv(Iterable<String> keys) => [
+      'chaoxing', 'detail', '--section', 'materials',
+      if (liveCourse) '--live',
+      if (course.key.startsWith('-')) '--', course.key, ...keys,
+    ];
     String? keyOf(ChaoxingMaterialRow row) => row.dataId.isEmpty ? null : _entryKey(
       'material', [account, course.key, ...pathIds, row.type, row.dataId, row.name],
     );
@@ -1286,7 +1293,8 @@ class ChaoxingCommand extends CliCommand {
     for (final selector in folderPath) {
       final parent = current;
       final folder = _selectMaterial(parent, selector, keyOf, folder: true);
-      if (!folder.canOpenFolder) {
+      final folderKey = keyOf(folder);
+      if (!folder.canOpenFolder || folderKey == null) {
         throw CliException(CliErrorCode.unavailable, '无法打开资料夹。');
       }
       ctx.ensureActive();
@@ -1295,6 +1303,7 @@ class ChaoxingCommand extends CliCommand {
       ));
       pathIds.add(folder.dataId);
       pathNames.add(folder.name);
+      folderKeys.add(folderKey);
     }
     if (export != null) {
       final row = _selectMaterial(current, export.name, keyOf, folder: false);
@@ -1308,11 +1317,22 @@ class ChaoxingCommand extends CliCommand {
       ctx.ensureActive();
       return _saveAttachment(export.output, row.name, file, scope: 'course-material');
     }
+    final keyCounts = <String, int>{};
+    for (final row in current.rows) {
+      if (keyOf(row) case final key?) {
+        keyCounts.update(key, (count) => count + 1, ifAbsent: () => 1);
+      }
+    }
+    String? uniqueKeyOf(ChaoxingMaterialRow row) {
+      final key = keyOf(row);
+      return keyCounts[key] == 1 ? key : null;
+    }
     return CliCommandResult({
       'course': _courseJson(course),
       'section': 'materials',
       'folderName': current.folderName,
       'folderPath': pathNames,
+      if (folderKeys.isNotEmpty) 'parentArgv': folderArgv(folderKeys.take(folderKeys.length - 1)),
       'displayTitle': current.displayTitle,
       'accessNotice': ChaoxingCourseMaterial.accessNotice,
       'count': current.count,
@@ -1320,9 +1340,10 @@ class ChaoxingCommand extends CliCommand {
       'mediaCount': current.mediaCount,
       if (current.emptyMessage case final message?) 'emptyState': {'message': message},
       // Deliberately omit station IDs, signed URLs/tokens and enc values.
-      'rows': [for (final row in current.rows) {
+      'rows': [for (final (row, key) in current.rows.map((row) => (row, uniqueKeyOf(row)))) {
         'name': row.name,
-        'entryKey': ?keyOf(row),
+        'entryKey': ?key,
+        if (row.canOpenFolder && key != null) 'openArgv': folderArgv([...folderKeys, key]),
         'size': row.size,
         'creator': row.creator,
         'time': row.time,
@@ -1334,6 +1355,7 @@ class ChaoxingCommand extends CliCommand {
       }],
     }, meta: {'source': 'live', 'scope': 'single-course'}, human: [
       current.displayTitle,
+      if (folderKeys.isNotEmpty) '上一级资料夹：使用 JSON 的 parentArgv。',
       if (current.emptyMessage case final message?) message,
       for (final row in current.rows)
         [
@@ -1341,6 +1363,8 @@ class ChaoxingCommand extends CliCommand {
           if (row.displaySubtitle.isNotEmpty) row.displaySubtitle,
           if (row.canOpenFolder) '可打开资料夹',
           if (row.canDownload) '可下载',
+          if (row.canOpenFolder || row.canDownload)
+            if (uniqueKeyOf(row) case final key?) 'entryKey $key',
         ].join(' · '),
       ChaoxingCourseMaterial.accessNotice,
     ].join('\n'));
