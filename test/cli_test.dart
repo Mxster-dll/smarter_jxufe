@@ -28560,6 +28560,45 @@ void main() {
     },
   );
 
+  test('recommendation previews removal of a saved manual item offline', () async {
+    const account = '2202500001';
+    const other = '2202500002';
+    const item = RecommendationBonusItem(
+      id: 'old-manual-item',
+      category: BonusCategory.contest,
+      optionId: 'retired-option',
+      optionLabel: '',
+    );
+    await seedAccount(cardNumber: account);
+    await seedAccount(cardNumber: other);
+    final ledger = AppKernel.instance.recommendationData(account);
+    await ledger.saveItems([item]);
+
+    Future<({int code, String out, String err})> preview(String id, String owner) =>
+        HttpOverrides.runZoned(
+          () => run([
+            'recommendation', 'record', 'remove-preview', id,
+            '--account', owner, '--cached',
+          ]),
+          createHttpClient: (_) => fail('recommendation removal preview attempted network'),
+        );
+
+    final result = await preview(item.id, account);
+    expect(result.code, 0, reason: result.out);
+    expect(jsonDecode(result.out)['data'], {
+      'previewOnly': true,
+      'id': item.id,
+      'name': '(未命名项目)',
+      'title': '删除加分项',
+      'message': '确定删除「(未命名项目)」吗？删除后不计入附加分。',
+    });
+    final foreign = await preview(item.id, other);
+    expect(foreign.code, 6, reason: foreign.out);
+    final material = await preview('material:example', account);
+    expect(material.code, 2, reason: material.out);
+    expect((await ledger.loadItems()).single.toJson(), item.toJson());
+  });
+
   test(
     'recommendation reads the selected GUI ledger and grades offline',
     () async {

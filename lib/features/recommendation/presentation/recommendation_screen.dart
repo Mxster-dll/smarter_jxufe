@@ -243,10 +243,11 @@ class _RecommendationScreenState extends ConsumerState<RecommendationScreen> {
     RecommendationStore store,
     BonusItemOutcome item,
   ) async {
+    final confirmation = item.item.removalConfirmation;
     final ok = await geConfirmDelete(
       context,
-      title: '删除加分项',
-      message: '确定删除「${item.label}」吗？删除后不计入附加分。',
+      title: confirmation.title,
+      message: confirmation.message,
     );
     if (!ok) return;
     await store.remove(item.item.id);

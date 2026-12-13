@@ -61,6 +61,13 @@ class RecommendationBonusItem {
     this.note,
   });
 
+  String get displayLabel => optionLabel.isEmpty ? '(未命名项目)' : optionLabel;
+
+  ({String title, String message}) get removalConfirmation => (
+    title: '删除加分项',
+    message: '确定删除「$displayLabel」吗？删除后不计入附加分。',
+  );
+
   /// Build a manual item with the category and label from the selected option.
   factory RecommendationBonusItem.forOption({
     required String id,

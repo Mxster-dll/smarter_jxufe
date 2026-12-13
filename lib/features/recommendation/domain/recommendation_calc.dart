@@ -57,7 +57,7 @@ class BonusItemOutcome {
 
   bool get superseded => !counted && points > 0;
 
-  String get label => item.optionLabel.isEmpty ? '(未命名项目)' : item.optionLabel;
+  String get label => item.displayLabel;
 }
 
 /// 推免成绩总结果。

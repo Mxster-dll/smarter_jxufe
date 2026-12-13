@@ -87,7 +87,7 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
   ], '本人申请、公示、比赛、奖项、团队成员均可查；applicant 复用 GUI「加自己」的本人学籍归属与成员目录核验；applications --with-awards 返回 GUI 同源的当页预计或已评定加分；application-award 返回 GUI 同源的评定状态、分值说明和高亮档位；公示详情与 publicity --with-awards 返回 GUI 同源的获奖等级；两种列表均区分缺项与读取失败。apply-preview 用与正式提交相同的草稿和校验，返回参考分、团队顺序及附件数，不上传或提交。delete-preview 只读核对本人申请，返回 GUI 同源的确认文案。显式确认后才可重新校验并上传证书、提交个人/团队申请或删除本人申请，写后核对；详情默认只返回附件地址，显式 --open-attachment N 才会核验列表归属，把该证书交给系统浏览器，不传递应用会话'),
   _home('recommendation', '推免成绩', 'supported', [
     'recommendation', 'rules',
-  ], '离线读取推免加权、加分规则、自动带入材料与挂科记录；免登录搜索加分目录并生成草稿；可增删改手填记录、忽略或恢复材料、读取规则原文'),
+  ], '离线读取推免加权、加分规则、自动带入材料与挂科记录；免登录搜索加分目录并生成草稿；可增删改手填记录、忽略或恢复材料、读取规则原文；record remove-preview 离线显示 GUI 同源的删除确认说明'),
   _home(
     'competition-award',
     '竞赛奖励',

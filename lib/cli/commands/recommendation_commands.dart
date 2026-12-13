@@ -2,6 +2,7 @@ import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_grades_json.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
+import 'package:smarter_jxufe/features/materials/domain/material_award_bridge.dart';
 import 'package:smarter_jxufe/features/ims/grades/data/failed_grades.dart';
 import 'package:smarter_jxufe/features/recommendation/domain/bonus_catalog.dart';
 import 'package:smarter_jxufe/features/recommendation/domain/recommendation_calc.dart';
@@ -26,6 +27,7 @@ class RecommendationCommand extends CliCommand {
       'sjxufe recommendation material <exclude|restore> MATERIAL_ID [--account ID]\n'
       'sjxufe recommendation record add --values FILE [--account ID]\n'
       'sjxufe recommendation record edit ID --values FILE [--account ID]\n'
+      'sjxufe recommendation record remove-preview ID [--account ID] [--cached]\n'
       'sjxufe recommendation record remove ID [--account ID]';
 
   @override
@@ -33,13 +35,19 @@ class RecommendationCommand extends CliCommand {
 
   @override
   CliCachedMode cachedModeFor(CliOptions options) =>
-      MaterialAwardEdit.matches(options) || ManualRecordCli.matches(options)
+      MaterialAwardEdit.matches(options) ||
+          (ManualRecordCli.matches(options) && !_isRemovalPreview(options))
           ? CliCachedMode.writes
           : cachedMode;
+
+  bool _isRemovalPreview(CliOptions options) =>
+      ManualRecordCli.matches(options) &&
+      options.rest.elementAtOrNull(1) == 'remove-preview';
 
   @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
     if (ctx.options.rest.firstOrNull == 'catalog') return _searchCatalog(ctx);
+    if (_isRemovalPreview(ctx.options)) return _removalPreview(ctx);
     final edit = MaterialAwardEdit.matches(ctx.options)
         ? MaterialAwardEdit.parse(ctx.options, usage)
         : null;
@@ -49,10 +57,7 @@ class RecommendationCommand extends CliCommand {
     if (edit == null && record == null && ctx.options.rest.isNotEmpty) {
       throw CliUsageException(usage);
     }
-    final account = await ctx.ensureAccount();
-    if (await ctx.kernel.savedAccount(account) == null) {
-      throw CliException(CliErrorCode.notLoggedIn, '指定账号未保存在本机。');
-    }
+    final account = await _savedAccount(ctx);
     if (edit != null) {
       return edit.run(
         ctx, account, ctx.kernel.recommendationData(account).setMaterialExcluded,
@@ -95,6 +100,49 @@ class RecommendationCommand extends CliCommand {
     return CliCommandResult(
       _reportJson(result.report, result.ruleDoc, result.failedGrades),
       meta: const {'source': 'local-assets'},
+    );
+  }
+
+  Future<String> _savedAccount(CliRunContext ctx) async {
+    final account = await ctx.ensureAccount();
+    if (await ctx.kernel.savedAccount(account) == null) {
+      throw CliException(CliErrorCode.notLoggedIn, '指定账号未保存在本机。');
+    }
+    return account;
+  }
+
+  Future<CliCommandResult> _removalPreview(CliRunContext ctx) async {
+    const allowed = {
+      'account', 'data-dir', 'assets-dir', 'timeout', 'json', 'human',
+      'verbose', 'cached', 'no-refresh',
+    };
+    final options = ctx.options;
+    if (options.rest.length != 3 ||
+        options.rest[2].trim().isEmpty ||
+        options.flags.keys.any((key) => !allowed.contains(key))) {
+      throw CliUsageException(usage);
+    }
+    final id = options.rest[2];
+    if (materialIdOfAwardId(id) != null) {
+      throw CliUsageException('材料带入的记录只能忽略，不能删除。');
+    }
+    final account = await _savedAccount(ctx);
+    final items = await ctx.kernel.recommendationData(account).loadItems();
+    final item = items.where((value) => value.id == id).firstOrNull;
+    if (item == null) {
+      throw CliException(CliErrorCode.unavailable, '本账号没有指定的手填记录。');
+    }
+    final confirmation = item.removalConfirmation;
+    return CliCommandResult(
+      {
+        'previewOnly': true,
+        'id': item.id,
+        'name': item.displayLabel,
+        'title': confirmation.title,
+        'message': confirmation.message,
+      },
+      meta: const {'source': 'local-ledger'},
+      human: '${confirmation.title}\n${confirmation.message}',
     );
   }
 

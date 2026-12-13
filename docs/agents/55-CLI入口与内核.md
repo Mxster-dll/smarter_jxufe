@@ -186,6 +186,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 | `competition-award record preview --values FILE [--cached]` | 按与 GUI 登记表单相同的口径测算单条草稿，返回团队总额和个人金额 | 否 | 不需账号，不写账本 |
 | `recommendation [--account ID] [--cached]` | 推免主干/非主干加权、附加分、材料自动带入、逐条计入原因及规则目录 | 否 | 需本地保存账号 |
 | `recommendation catalog [KEYWORD] [--category CATEGORY] [--cached]` | 与 GUI 加分登记表单共用搜索，返回规则原文 ID 和可编辑的条目草稿；类别为 contest、patent、copyright、honor、research | 否 | 不需账号 |
+| `recommendation record remove-preview ID [--cached]` | 离线预览本人手填加分项的删除确认说明，与 GUI 共用文案，预览不写账本 | 否 | 需本地保存账号 |
 | `recommendation record` / `competition-award record`：`add --values FILE`、`edit ID --values FILE`、`remove ID` | 离线维护与 GUI 共用的手填记录；写入不接受 `--cached` / `--no-refresh` | 否 | 需本地保存账号 |
 | `<competition-award\|recommendation> material <exclude\|restore> MATERIAL_ID [--account ID]` | 忽略或恢复该页从材料库自动带入的记录，不修改原材料 | 否 | 需本地保存账号；写入不接受 `--cached` |
 | `competition-award coefficient set NAME FACTOR [--account ID]` / `competition-award coefficient remove NAME [--account ID]` | 设置或移除赛事经验系数 | 否 | 需本地保存账号；写入不接受 `--cached` |
