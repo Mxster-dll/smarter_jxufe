@@ -26,10 +26,13 @@ import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// `sjxufe calendar` —— 当前学期 / 教学周 / 校历月历 / 假期。
 class CalendarCommand extends CliCommand {
-  CalendarCommand({this.includeSchoolYear = true});
+  CalendarCommand({this.includeSchoolYear = true, this.dashboardDate});
 
   /// The overview card only needs the selected term; avoid extra requests there.
   final bool includeSchoolYear;
+
+  /// Match the date of the dashboard's course list without changing the clock.
+  final DateTime? dashboardDate;
 
   @override
   CliAiToolDescriptor? get aiToolDescriptor => CliAiToolDescriptor(
@@ -167,10 +170,12 @@ class CalendarCommand extends CliCommand {
     // Match the GUI: live arrangements supply events, not the teaching anchor.
     final offlineTerms = AppKernel.offlineSemesterTerms();
     final current = currentSchoolTerm(ctx.now, terms: offlineTerms);
-    final teaching = resolveTeachingWeek(ctx.now, terms: offlineTerms);
+    final date = dashboardDate;
+    final selected = date == null ? current : currentSchoolTerm(date, terms: offlineTerms);
+    final teaching = resolveTeachingWeek(date ?? ctx.now, terms: offlineTerms);
 
-    final xn = ctx.options.intOpt('year') ?? current.xn;
-    final xq = ctx.options.intOpt('term') ?? current.xq;
+    final xn = ctx.options.intOpt('year') ?? selected.xn;
+    final xq = ctx.options.intOpt('term') ?? selected.xq;
 
     final official = await ctx.kernel.wxcalArrangements(cachedOnly: noFetch);
     final terms = official.terms;
@@ -207,6 +212,7 @@ class CalendarCommand extends CliCommand {
 
     final data = <String, Object?>{
       'now': ctx.now.toIso8601String(),
+      if (date != null) 'queryDate': _date(date),
       'currentTerm': {
         'xn': current.xn,
         'xq': current.xq,
@@ -332,8 +338,14 @@ class CalendarCommand extends CliCommand {
     required WxArrangementEmptyReason? emptyReason,
   }) {
     final lines = <String>[];
-    final cur = data['currentTerm'] as Map;
-    lines.add('当下学期：${cur['label']}（${cur['code']}）');
+    if (data['queryDate'] != null) {
+      final selected = data['queriedTerm'] as Map;
+      lines.add('查询日期：${data['queryDate']}');
+      lines.add('查询学期：${selected['label']}（${selected['code']}）');
+    } else {
+      final cur = data['currentTerm'] as Map;
+      lines.add('当下学期：${cur['label']}（${cur['code']}）');
+    }
     final week = data['teachingWeek'] as Map?;
     if (week != null) {
       lines.add('教学周：${week['label']}（第 1 周周一 ${week['firstMonday']}）');

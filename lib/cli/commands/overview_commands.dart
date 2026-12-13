@@ -60,7 +60,7 @@ class OverviewCommand extends CliCommand {
       throw CliUsageException(usage);
     }
     final date = ctx.options.opt('date');
-    validateOptions(ctx.options);
+    final dashboardDate = ctx.options.calendarDateOpt('date');
     final refresh = ctx.options.boolOf('refresh');
     if ((ctx.options.has('refresh') && !refresh) || (refresh && ctx.offline)) {
       throw CliUsageException(usage);
@@ -83,7 +83,8 @@ class OverviewCommand extends CliCommand {
         childFlags: _dateFlag(date),
         guest: guest,
         unavailableCodes: const {CliErrorCode.cacheMiss, CliErrorCode.notLoggedIn});
-    await _collect(cards, humanCards, 'calendar', CalendarCommand(includeSchoolYear: false), ctx,
+    await _collect(cards, humanCards, 'calendar',
+        CalendarCommand(includeSchoolYear: false, dashboardDate: dashboardDate), ctx,
         guest: guest,
         includeAccount: false,
         childFlags: {if (offline) 'no-fetch': 'true'});

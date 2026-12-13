@@ -48,6 +48,8 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 
 `settings notice-push-status --cached` 中，`lastNewCount` 只反映本次检查。未检查、取数失败或计数无效时为 `null`，成功且无新通知时为 `0`。旧桌面账本在取数失败后遗留的历史计数也按未知处理。`--human` 另列检查频率，关闭或暂停时仍可查看同账号的历史结果。
 
+`overview --date` 的今日课程和随卡校历按同一天查询。`cards.calendar.data` 中的 `queryDate`、`queriedTerm`、`teachingWeek` 和学期安排对应所选日期，`now` 和 `currentTerm` 仍指运行时刻及当下学期。其他卡片和打开默认课表的参数保持不变。
+
 `overview` 保留 `cards` 的九组数据，另用 `dashboard` 列出 GUI 六张卡的标题、`cardKeys`、目标页和只读 `argv`。调用方须沿用同一账号和数据目录，参数不含账号。游客没有详情参数；离线时保留 `--cached`，电费详情和志愿时长只报告 `online_required`。今日课程打开默认课表，`overview --date` 只改变卡片查询日期，不切换课表学期。作业卡的 `todoCount` 是已知待交数；为零时看 `confirmedEmpty` 和 `emptyMessage`，未扫全、限流或刷新失败回退缓存不能确认本学期无作业。无快照仍返回不可用。
 
 `library-sync auto-upload --cached --human` 只预览本机资格，符合时显示剩余次数与确认参数，受限时说明开关、冷却或每日次数限制。正式执行被同一限制跳过时也说明原因。`enable --confirm-disclosure` 与 `disable` 的文字回执分别说明本次没有上传、没有清除云端数据。

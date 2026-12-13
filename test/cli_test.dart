@@ -26229,6 +26229,14 @@ void main() {
     final cards = envelope['data']['cards'] as Map;
     expect(envelope['data']['status'], 'partial');
     expect(cards['calendar']['status'], 'ok');
+    final calendar = cards['calendar']['data'];
+    expect(calendar['queriedTerm']['xn'], cards['today']['data']['term']['xn']);
+    expect(calendar['queriedTerm']['xq'], cards['today']['data']['term']['xq']);
+    expect(calendar['teachingWeek']['week'], 1);
+    expect(calendar['queryDate'], '2026-03-02');
+    expect(calendar['now'], envelope['data']['asOf']);
+    expect(calendar['currentTerm']['xn'], 2026);
+    expect(calendar['arrangement']['events'], contains(containsPair('text', '本科生开始上课。')));
     expect(cards['today']['data']['effect']['events'],
         contains(containsPair('text', '本科生开始上课。')));
     expect(cards['today']['data'], containsPair('courses', null));
@@ -26259,6 +26267,8 @@ void main() {
     }
 
     final human = await run(['overview', ...args, '--human']);
+    expect(human.out, contains('查询日期：2026-03-02'));
+    expect(human.out, contains('查询学期：2025-2026 学年第二学期'));
     expect(human.out, contains('本科生开始上课。'));
     expect(human.out, isNot(contains('当天没有课')));
 
@@ -26307,7 +26317,13 @@ void main() {
 
     final aggregate = await run(['overview', ...options]);
     expect(aggregate.code, 0, reason: aggregate.out);
-    final card = jsonDecode(aggregate.out)['data']['cards']['today'];
+    final data = jsonDecode(aggregate.out)['data'];
+    final card = data['cards']['today'];
+    final calendar = data['cards']['calendar']['data'];
+    expect(calendar['queriedTerm']['code'], '252');
+    expect(calendar['teachingWeek']['week'], card['data']['teachingWeek']);
+    expect((data['dashboard'] as List).singleWhere((e) => e['id'] == 'today')['argv'],
+        ['schedule', '--cached']);
     expect(card['status'], 'ok', reason: aggregate.out);
     expect(card['data']['teachingWeek'], 1);
     expect(card['data']['courses'].single, allOf(
