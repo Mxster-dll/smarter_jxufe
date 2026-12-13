@@ -12375,7 +12375,12 @@ void main() {
     ));
 
     final offline = await query(['--cached']);
-    expect(jsonDecode(offline.out)['error']['code'], 'cache_miss');
+    expect(offline.code, 0, reason: offline.out);
+    final offlineEnvelope = jsonDecode(offline.out);
+    expect(offlineEnvelope['meta']['source'], 'cache');
+    expect(offlineEnvelope['data']['refreshStatus'], 'not_requested');
+    expect(offlineEnvelope['data']['signs'].single['activeId'], 'activity-a');
+    expect(offline.out, isNot(contains('activity-b')));
     expect(repository.requests, isEmpty);
     final live = await query([]);
     expect(live.code, 0, reason: live.out);

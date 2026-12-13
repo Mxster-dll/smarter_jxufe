@@ -175,6 +175,7 @@ class ChaoxingCommand extends CliCommand {
       throw CliUsageException('--page 仅用于课件导出，必须是从 1 开始的整数。');
     }
     final section = ctx.options.opt('section');
+    final cachedCourseSigns = !liveCourse && section == 'signs' && ctx.offline;
     final showStudyHeader = detail && section == 'study' &&
         ctx.options.boolOf('show-sensitive');
     if (showStudyHeader && !ctx.options.boolOf('force')) {
@@ -300,7 +301,7 @@ class ChaoxingCommand extends CliCommand {
     if (slides && ctx.offline) {
       throw CliException(CliErrorCode.cacheMiss, '学习通课件读取需要在线认证和浏览器，--cached 模式不会联网。');
     }
-    if (detail && section != 'overview' && ctx.offline) {
+    if (detail && section != 'overview' && !cachedCourseSigns && ctx.offline) {
       throw CliException(CliErrorCode.cacheMiss, '学习通课程详情需要联网，--cached 模式不会请求网络。',
           hint: '去掉 --cached 后指定单课程详情；详情读取会遵守学习通请求限流与风控冷却。');
     }
@@ -458,44 +459,12 @@ class ChaoxingCommand extends CliCommand {
     if (list) {
       if (listSigns) {
         final course = args.length == 2 ? _selectCourse(snapshot, args[1]) : null;
-        final result = chaoxingSignList(snapshot, course: course, query: query,
-          filter: signFilter!, now: ctx.now);
-        final warning = result.coverageWarning;
-        Map<String, Object?> signItem(ChaoxingSign sign) => {
-          ...sign.toJson(),
-          'key': sign.key,
-          'ongoing': sign.isOpenAt(ctx.now),
-        };
-        return CliCommandResult({
-          'courseKey': course?.key,
-          'filter': filterName,
-          'query': query,
-          'asOf': ctx.now.toIso8601String(),
-          'totalCount': result.totalCount,
-          'matchedCount': result.signs.length,
-          'unknownCount': result.unknownCount,
-          'failedSignCourseKeys': result.failedKeys,
-          'pendingCourseKeys': result.pendingKeys,
-          'skippedCourseKeys': result.skippedKeys,
-          'emptyReason': result.empty?.reason,
-          'emptyText': result.empty?.text,
-          'coverageWarning': warning == null ? null : {
-            'reason': warning.reason,
-            'title': warning.title,
-            'message': warning.message,
-          },
-          'signs': result.signs.map(signItem).toList(),
-          'ongoingSigns': result.ongoingSigns.map(signItem).toList(),
-          'historyGroups': [for (final group in result.historyGroups) {
-            'courseTitle': group.courseTitle,
-            'summary': group.summary,
-            'signs': group.signs.map(signItem).toList(),
-          }],
-        }, meta: {
-          'source': 'cache',
-          'fetchedAt': snapshot.fetchedAt?.toIso8601String(),
-          'throttled': snapshot.throttled,
-        });
+        return _signListResult(snapshot, ctx.now, course: course, query: query,
+          filter: signFilter!, meta: {
+            'source': 'cache',
+            'fetchedAt': snapshot.fetchedAt?.toIso8601String(),
+            'throttled': snapshot.throttled,
+          });
       }
       if (listCourses) {
         final term = ctx.options.opt('term');
@@ -665,6 +634,18 @@ class ChaoxingCommand extends CliCommand {
         throw CliException(CliErrorCode.unavailable, '快照中课程键不唯一。');
       }
       final course = courses.single;
+      if (cachedCourseSigns) {
+        return _signListResult(snapshot, ctx.now, course: course, extra: {
+          'course': _courseJson(course),
+          'section': section,
+          'refreshStatus': 'not_requested',
+        }, meta: {
+          'source': 'cache',
+          'scope': 'single-course',
+          'fetchedAt': snapshot.fetchedAt?.toIso8601String(),
+          'throttled': snapshot.throttled,
+        });
+      }
       if (section == 'overview') {
         final overview = chaoxingCourseOverview(snapshot, course);
         return CliCommandResult({
@@ -821,6 +802,52 @@ class ChaoxingCommand extends CliCommand {
       'source': 'cache',
       'fetchedAt': snapshot.fetchedAt?.toIso8601String(),
     });
+  }
+
+  CliCommandResult _signListResult(
+    ChaoxingSnapshot snapshot,
+    DateTime now, {
+    ChaoxingCourse? course,
+    String query = '',
+    ChaoxingSignFilter filter = ChaoxingSignFilter.all,
+    Map<String, Object?> extra = const {},
+    required Map<String, Object?> meta,
+  }) {
+    final result = chaoxingSignList(snapshot, course: course, query: query,
+      filter: filter, now: now);
+    final warning = result.coverageWarning;
+    Map<String, Object?> signItem(ChaoxingSign sign) => {
+      ...sign.toJson(),
+      'key': sign.key,
+      'ongoing': sign.isOpenAt(now),
+    };
+    return CliCommandResult({
+      ...extra,
+      'courseKey': course?.key,
+      'filter': filter.name,
+      'query': query,
+      'asOf': now.toIso8601String(),
+      'totalCount': result.totalCount,
+      'matchedCount': result.signs.length,
+      'unknownCount': result.unknownCount,
+      'failedSignCourseKeys': result.failedKeys,
+      'pendingCourseKeys': result.pendingKeys,
+      'skippedCourseKeys': result.skippedKeys,
+      'emptyReason': result.empty?.reason,
+      'emptyText': result.empty?.text,
+      'coverageWarning': warning == null ? null : {
+        'reason': warning.reason,
+        'title': warning.title,
+        'message': warning.message,
+      },
+      'signs': result.signs.map(signItem).toList(),
+      'ongoingSigns': result.ongoingSigns.map(signItem).toList(),
+      'historyGroups': [for (final group in result.historyGroups) {
+        'courseTitle': group.courseTitle,
+        'summary': group.summary,
+        'signs': group.signs.map(signItem).toList(),
+      }],
+    }, meta: meta);
   }
 
   CliCommandResult _signDetailResult(
