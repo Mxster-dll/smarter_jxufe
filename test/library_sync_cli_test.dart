@@ -398,9 +398,11 @@ void main() {
     });
     final enabled = await command().run(context(['--confirm-disclosure', 'enable']));
     expect(enabled.data, containsPair('enabled', true));
+    expect(enabled.human, contains('本次未上传'));
     await changed.future.timeout(const Duration(seconds: 1));
     final disabled = await command().run(context(['disable']));
     expect(disabled.data, containsPair('enabled', false));
+    expect(disabled.human, contains('未清除云端数据'));
     expect(remote.addCount, 0);
     expect(remote.deleteCount, 0);
   });
@@ -581,23 +583,30 @@ void main() {
     );
     final ctx = context(['auto-upload', '--force']);
     final storage = await kernel.libspSyncStorage();
-    expect((await cmd.run(ctx)).data, containsPair('skippedReason', 'disabled'));
+    final disabled = await cmd.run(ctx);
+    expect(disabled.data, containsPair('skippedReason', 'disabled'));
+    expect(disabled.human, contains('自动同步已关闭，未上传'));
 
     final box = await kernel.box(libspSyncPrefsBoxName);
     await storage.setEnabled(true);
     await box.put('state', jsonEncode(storage.read().copyWith(
       lastUploadedAt: ctx.now.millisecondsSinceEpoch - 15000,
     ).toJson()));
-    final cooling = (await cmd.run(ctx)).data;
-    expect(cooling, containsPair('skippedReason', 'cooldown'));
-    expect(cooling, containsPair('remainingCooldownMs', 45000));
+    final cooling = await cmd.run(ctx);
+    expect(cooling.data, containsPair('skippedReason', 'cooldown'));
+    expect(cooling.data, containsPair('remainingCooldownMs', 45000));
+    expect(cooling.human, contains('45000 毫秒'));
+    final preview = await cmd.run(context(['auto-upload', '--cached']));
+    expect(preview.human, cooling.human);
 
     await box.put('state', jsonEncode(storage.read().copyWith(
       lastUploadedAt: ctx.now.millisecondsSinceEpoch - 60000,
       dailyCount: libspDailyUploadLimit,
       dailyCountDay: 20261201,
     ).toJson()));
-    expect((await cmd.run(ctx)).data, containsPair('skippedReason', 'daily_limit'));
+    final exhausted = await cmd.run(ctx);
+    expect(exhausted.data, containsPair('skippedReason', 'daily_limit'));
+    expect(exhausted.human, contains('次数已用尽，未上传'));
     expect(accounts, isEmpty);
     expect(remote.addCount, 0);
   });
@@ -659,6 +668,9 @@ void main() {
     final preview = await executeCliCommand(cmd, context(['auto-upload', '--cached']));
     expect(preview.data, containsPair('preview', true));
     expect(preview.data, containsPair('eligible', true));
+    expect(preview.human, contains('符合本机条件，尚未上传'));
+    expect(preview.human, contains('今日剩余 $libspDailyUploadLimit 次'));
+    expect(preview.human, contains('--force'));
     await expectLater(
       executeCliCommand(cmd, context(['auto-upload', '--force', '--cached'])),
       throwsA(isA<CliException>()),

@@ -182,7 +182,9 @@ class LibrarySyncCommand extends CliCommand {
     if (enable) await _currentAutoSyncAccount(ctx);
     ctx.ensureActive();
     await storage.setEnabled(enable);
-    return _localStatus(storage.read(), ctx.now);
+    return CliCommandResult(_localStatus(storage.read(), ctx.now).data, human: enable
+        ? '本机自动同步已开启，本次未上传。'
+        : '本机自动同步已关闭，未清除云端数据。');
   }
 
   Future<String> _currentAutoSyncAccount(CliRunContext ctx) async {
@@ -224,7 +226,9 @@ class LibrarySyncCommand extends CliCommand {
         'uploaded': false,
         'skippedReason': noCurrentAccount ? 'no_current_account' : _autoUploadReason(block),
         'confirmation': '--force',
-      }, human: noCurrentAccount ? '本机没有当前账号，无法自动上传。' : null);
+      }, human: noCurrentAccount
+          ? '本机没有当前账号，无法自动上传。'
+          : _autoUploadText(block, state, now));
     }
     final result = await storage.uploadAutomatically(
       account: () => _currentAutoSyncAccount(ctx),
@@ -237,12 +241,14 @@ class LibrarySyncCommand extends CliCommand {
     );
     ctx.endRemoteWrite();
     final outcome = result.outcome;
+    final state = storage.read();
+    final now = clock();
     return CliCommandResult({
-      ..._localStatus(storage.read(), clock()).data,
+      ..._localStatus(state, now).data,
       'uploaded': outcome != null,
       'skippedReason': _autoUploadReason(result.blocked),
       if (outcome != null) ..._uploadResult(outcome),
-    }, human: outcome?.summary);
+    }, human: outcome?.summary ?? _autoUploadText(result.blocked, state, now));
   }
 
   String? _autoUploadReason(LibspAutoUploadBlock? block) => switch (block) {
@@ -250,6 +256,15 @@ class LibrarySyncCommand extends CliCommand {
     LibspAutoUploadBlock.cooldown => 'cooldown',
     LibspAutoUploadBlock.dailyLimit => 'daily_limit',
     null => null,
+  };
+
+  String _autoUploadText(LibspAutoUploadBlock? block, LibspSyncState state, DateTime now) => switch (block) {
+    LibspAutoUploadBlock.disabled => '自动同步已关闭，未上传。',
+    LibspAutoUploadBlock.cooldown => '自动上传冷却中，未上传。剩余冷却：'
+        '${LibspSyncStorage.gate.remainingCooldown(state, now).inMilliseconds} 毫秒。',
+    LibspAutoUploadBlock.dailyLimit => '今日自动上传次数已用尽，未上传。',
+    null => '自动上传预览：符合本机条件，尚未上传。今日剩余 '
+        '${LibspSyncStorage.gate.remainingToday(state, now)} 次。确认时去掉 --cached 并加 --force。',
   };
 
   Future<CliCommandResult> _runRemote(
