@@ -459,7 +459,7 @@ stdout **只放结果**；诊断一律进 stderr（`--verbose` 才出）。
   2026-12-08 用空数据目录和正常 GUI 入口复测：短、长两种本机应用数据路径均可查询窗口和显式退出（进程退出码 0）；
   两类测试通知均获 Windows 接受，未确认实际显示；两类正式检查均返回 `noAccount`，未尝试投递或写账。
   `settings window history` 查询运行中 Windows 窗口的应用路由历史：`entries` 返回标题、节点 ID、父节点 ID、是否可恢复及是否在当前祖先链上；`currentId`、`appForwardId` 分别标记当前节点和应用前进分支，`backTarget` / `forwardTarget` 为 `app`、`webview` 或 null。应用和 WebView 各保留原有历史，不返回 WebView 地址或标题。
-  `--human` 标出前进、后退当前可用的目标，以及不可恢复的历史节点。
+  `--human` 用 `*` 标出当前位置，用 `← #序号` 指向父节点，另标出当前路径、不可恢复的节点以及应用前进目标。网页优先时只提示前进到内嵌网页。序号只供阅读，`go` 仍使用方括号内的节点 ID。
   `settings window history back|forward` 与标题栏共用 WebView 优先、应用历史兜底的导航；`settings window history go ID` 选中应用历史节点，ID 仅在该次运行的历史中有效，不可用的目标返回 `navigation_unavailable`。导航回执只确认已请求（`executionConfirmed: false`），不证明页面已切换；未确认时返回 `outcome_unknown`，不自动重试。不落盘，不接受 `--cached`。
   `settings window history` 的 `pages` 列出 GUI 跳转注册表中显式开放的独立页面（稳定 ID 与标题），不依赖是否访问过。`settings window history open PAGE_ID` 复用同一 GUI 跳转并记入标题栏历史，只接受已开放的 ID，不接收 URL、路径或页面参数。成功回执带 `pageId`，仍不确认页面已完成转场。
   `pages` 同时发现完整设置（`settings`）与单节设置：如 `settings window history open settingsSchedule` 只打开课表设置，与课表页齿轮共用设置页。分节页面 ID 为 `settings` 加首字母大写的分节 ID（见 `settings sections`）；直达不改变偏好，也不代表 Windows 支持该节的其他平台操作。

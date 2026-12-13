@@ -293,17 +293,22 @@ void main() {
       expect(pageHistory['backTarget'], 'webview');
       expect(pageHistory['currentId'], entries.last['id']);
       expect(entries.last['parentId'], entries[1]['id']);
-      final humanHistory = await Process.run(dart, [
-        cliSnapshot, 'settings', 'window', 'history',
-        '--data-dir', kernel.dataDir, '--human',
-      ], environment: {'LOCALAPPDATA': localAppData},
-        stdoutEncoding: utf8, stderrEncoding: utf8,
-      );
-      expect(humanHistory.exitCode, 0, reason: humanHistory.stderr as String);
-      expect(humanHistory.stdout, contains('后退：内嵌网页'));
-      expect(humanHistory.stdout, contains('前进：不可用'));
-      expect(humanHistory.stdout, contains('* 课表 [${entries.last['id']}]'));
-      expect(humanHistory.stdout, contains('临时页面 [${entries.first['id']}]（不可恢复）'));
+      Future<String> readHistoryText() async {
+        final result = await Process.run(dart, [
+          cliSnapshot, 'settings', 'window', 'history',
+          '--data-dir', kernel.dataDir, '--human',
+        ], environment: {'LOCALAPPDATA': localAppData},
+          stdoutEncoding: utf8, stderrEncoding: utf8,
+        );
+        expect(result.exitCode, 0, reason: result.stderr as String);
+        return result.stdout as String;
+      }
+      final humanHistory = await readHistoryText();
+      expect(humanHistory, contains('后退：内嵌网页'));
+      expect(humanHistory, contains('前进：不可用'));
+      expect(humanHistory, contains('* 课表 [${entries.last['id']}] ← #2'));
+      expect(humanHistory, contains('临时页面 [${entries.first['id']}]（不可恢复）'));
+      expect(humanHistory, contains('概览 [${entries[1]['id']}]（当前路径） ← #1'));
       final webBack = (await cli(['window', 'history', 'back']))['data'];
       expect(webBack, containsPair('source', 'webview'));
       expect(webBack, containsPair('executionConfirmed', false));
@@ -324,6 +329,17 @@ void main() {
       expect(fork['appForwardId'], branches.last['id']);
       expect(fork['forwardTarget'], 'app');
       expect(branches.map((entry) => entry['activePath']), [true, true, false, false]);
+      final forkText = await readHistoryText();
+      expect(forkText, contains('课表 [${entries.last['id']}] ← #2'));
+      expect(forkText, contains('设置 [${branches.last['id']}]（前进目标） ← #2'));
+      browserNavService.attach(
+        onForward: () => visits.add('webview'),
+        state: const BrowserNavState(canGoBack: false, canGoForward: true),
+      );
+      final webText = await readHistoryText();
+      expect(webText, contains('前进：内嵌网页'));
+      expect(webText, isNot(contains('（前进目标）')));
+      browserNavService.detach();
       final appForward = (await cli(['window', 'history', 'forward']))['data'];
       expect(appForward, containsPair('source', 'app'));
       expect(routeHistory.current?.label, '设置');

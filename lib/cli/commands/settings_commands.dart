@@ -618,6 +618,23 @@ class SettingsCommand extends CliCommand {
     }
     final entries = (history['entries'] as List).cast<Map>();
     final pages = (history['pages'] as List? ?? []).cast<Map>();
+    final nodeNumbers = {
+      for (final (index, entry) in entries.indexed)
+        if (entry['id'] != null) entry['id']: index + 1,
+    };
+    String describeNode(Map entry) {
+      final id = entry['id'];
+      final parent = nodeNumbers[entry['parentId']];
+      final current = id == history['currentId'];
+      final tags = [
+        if (entry['canRestore'] == false) '（不可恢复）',
+        if (entry['activePath'] == true && !current) '（当前路径）',
+        if (history['forwardTarget'] == 'app' && id == history['appForwardId'] &&
+            entry['canRestore'] == true) '（前进目标）',
+      ];
+      return "#${nodeNumbers[id]} ${current ? '*' : ' '} ${entry['label']} [$id]"
+          "${tags.join()}${parent == null ? '' : ' ← #$parent'}";
+    }
     String targetLabel(Object? target) => switch (target) {
       'app' => '应用历史',
       'webview' => '内嵌网页',
@@ -630,9 +647,7 @@ class SettingsCommand extends CliCommand {
         '后退：${targetLabel(history['backTarget'])}',
         '前进：${targetLabel(history['forwardTarget'])}',
         if (entries.isEmpty) '没有路由历史。',
-        for (final entry in entries)
-          "${entry['id'] == history['currentId'] ? '*' : ' '} ${entry['label']} [${entry['id']}]"
-              "${entry['canRestore'] == false ? '（不可恢复）' : ''}",
+        for (final entry in entries) describeNode(entry),
         if (pages.isNotEmpty) '可直接打开的页面（open PAGE_ID）：',
         for (final page in pages) "  ${page['label']} [${page['id']}]",
       ].join('\n'),
