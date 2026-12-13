@@ -33,6 +33,8 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 `capabilities --json` 的 `data.features` 按 GUI 首页入口和其他界面列出覆盖状态，每个业务命令
 归入至少一个能力条目。查询台账的 `capabilities` 自身只列在 `data.commands`。
 
+`supportsCached` 记录命令级的默认离线策略。部分命令虽然默认不支持离线读取，仍有特定用法可以离线执行。`cachedExamples` 为这些命令提供可直接传给 CLI 的参数数组，例如 `["read-credit", "rules", "--cached"]`。`help 命令 --human` 同样列出示例。示例保留 `--cached`，其中云同步的开启、清理和自动上传只预览，不执行写入。实际可用性取决于完整参数、本机账号和缓存。
+
 文字输出也能衔接下一步只读查询：
 
 - `chaoxing detail COURSE_KEY --section progress --human` 在可打开的小节下显示与 JSON 相同的 `entryKey`，供 `chaoxing slides COURSE_KEY SECTION_KEY` 查询页数。不可打开的小节不显示标识。

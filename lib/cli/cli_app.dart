@@ -106,6 +106,27 @@ const _discoveryCommands = <String, Map<String, Object?>>{
   },
 };
 
+/// Concrete exceptions to the command-level offline default. These are
+/// examples only. The dispatcher still checks the complete argument list.
+List<List<String>> _cachedExamples(CliCommand command) {
+  final List<List<String>> examples = switch (command) {
+    AvatarCommand() => const [['show']],
+    TranscriptCommand() => const [['info'], ['prefill']],
+    ElectricityCommand() => const [[], ['binding']],
+    CourseSelectionCommand() => const [['credit-gap']],
+    MailCommand() => const [['info']],
+    JhReadCommand() => const [['screen']],
+    ReadCreditCommand() => const [['rules']],
+    LibraryEduCommand() => const [['bank']],
+    LibrarySyncCommand() => const [
+      ['local-status'], ['auto-upload'], ['enable'], ['clear'],
+    ],
+    CxstarCommand() => const [['session', 'status']],
+    _ => const [],
+  };
+  return [for (final args in examples) [command.name, ...args, '--cached']];
+}
+
 Map<String, Object?> _commandInfo(CliCommand c) => {
   'name': c.name,
   'summary': c.summary,
@@ -113,6 +134,8 @@ Map<String, Object?> _commandInfo(CliCommand c) => {
   'needsLogin': c.needsLogin,
   'protocol': 'envelope',
   'supportsCached': c.cachedMode == CliCachedMode.readOnly,
+  if (_cachedExamples(c) case final examples when examples.isNotEmpty)
+    'cachedExamples': examples,
 };
 
 Iterable<Map<String, Object?>> _commandInfos(List<CliCommand> table) sync* {
@@ -231,6 +254,12 @@ Future<int> runCli(
 
   void writeCommandUsage(Map<String, Object?> command) {
     out.writeln(command['usage']);
+    if (command['cachedExamples'] case final List<List<String>> examples) {
+      out.writeln('离线只读示例（部分查询需要本地账号或缓存）：');
+      for (final argv in examples) {
+        out.writeln('  sjxufe ${argv.join(' ')}');
+      }
+    }
     if (command.containsKey('actionPolicy')) {
       out.writeln('默认允许页面读取和导航。点击、表单编辑、文件选择和脚本等操作'
           '须显式启用 --allow-actions，可能改变平台数据。');

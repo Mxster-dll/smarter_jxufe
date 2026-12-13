@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smarter_jxufe/cli/cli_app.dart';
+import 'package:smarter_jxufe/cli/cli_command.dart';
+import 'package:smarter_jxufe/cli/cli_options.dart';
 import 'package:smarter_jxufe/cli/commands/library_sync_commands.dart';
 import 'package:smarter_jxufe/cli/commands/settings_section_catalog.dart';
 import 'package:smarter_jxufe/design/settings_section.dart';
@@ -38,6 +40,49 @@ void main() {
       expect(await _discover(['help', name]), command, reason: name);
       expect(await _discover([name, '--help']), command, reason: name);
     }
+  });
+
+  test('offline examples are accepted by the dispatcher with no network', () async {
+    final dir = await Directory.systemTemp.createTemp('sjxufe-offline-examples-');
+    addTearDown(() => dir.delete(recursive: true));
+    final table = {for (final c in defaultCliCommands()) c.name: c};
+    final commands = (await _discover(['capabilities']))['commands'] as List;
+    final seen = <String>{};
+    await HttpOverrides.runZoned(() async {
+      for (final command in commands) {
+        final examples = command['cachedExamples'] as List?;
+        if (examples == null) continue;
+        final name = command['name'] as String;
+        expect(command['supportsCached'], isFalse, reason: name);
+        final help = StringBuffer();
+        expect(await runCli(['help', name, '--human'], out: help, err: StringBuffer(),
+            openKernel: ({dataDir, account}) => fail('Help opened the kernel')), 0);
+        for (final example in examples) {
+          final argv = (example as List).cast<String>();
+          final label = argv.join(' ');
+          expect(argv.first, name);
+          expect(argv.last, '--cached');
+          expect(seen.add(label), isTrue, reason: label);
+          expect(help.toString(), contains('sjxufe $label'));
+          expect(table[name]!.cachedModeFor(parseCliArgs(argv)),
+              CliCachedMode.readOnly, reason: label);
+          final out = StringBuffer();
+          final err = StringBuffer();
+          final code = await runCli([...argv, '--data-dir', dir.path, '--json'],
+              out: out, err: err);
+          final response = jsonDecode(out.toString()) as Map;
+          if (code != 0) {
+            expect(response['error']['code'], anyOf('not_logged_in', 'cache_miss'),
+                reason: label);
+          } else {
+            expect(response['ok'], isTrue, reason: label);
+          }
+        }
+      }
+    }, createHttpClient: (_) => fail('Offline example attempted network'));
+    expect(seen, hasLength(15));
+    expect(seen, containsAll(['avatar show --cached', 'read-credit rules --cached',
+      'course-selection credit-gap --cached', 'library-sync clear --cached']));
   });
 
   test('section queries agree with the full catalog and settings keys', () async {
