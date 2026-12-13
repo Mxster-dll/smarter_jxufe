@@ -21,8 +21,11 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_push.dart
 import 'package:smarter_jxufe/features/home/data/homework_deadline_prefs_storage.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_gap.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_radius.dart';
+import 'package:smarter_jxufe/features/home/domain/home_card_style.dart';
 import 'package:smarter_jxufe/features/home/domain/home_grid_layout.dart';
 import 'package:smarter_jxufe/features/home/domain/home_service_ids.dart';
+import 'package:smarter_jxufe/features/home/domain/home_layout.dart';
+import 'package:smarter_jxufe/features/home/domain/home_sidebar_side.dart';
 import 'package:smarter_jxufe/features/home_widget/domain/home_widget_snapshot.dart';
 import 'package:smarter_jxufe/features/ims/auth/domain/ims_token_refresh.dart';
 import 'package:smarter_jxufe/features/ims/public_query/data/public_query_prefs_storage.dart';
@@ -421,6 +424,9 @@ class SettingsCommand extends CliCommand {
     final background = settings['background'] as Map;
     final windowBar = settings['windowBar'] as Map;
     final home = settings['homeAppearance'] as Map;
+    final homeLayout = HomeLayout.fromName(settings['homeLayout'] as String?);
+    final sidebarSide = HomeSidebarSide.fromName(home['sidebarSide'] as String?);
+    final cardStyle = HomeCardStyle.fromName(home['cardStyle'] as String?);
     final schedule = settings['scheduleDisplay'] as Map;
     final reminder = settings['classReminder'] as Map;
     final ai = settings['ai'] as Map;
@@ -442,9 +448,9 @@ class SettingsCommand extends CliCommand {
         if (hostedSettings != null) 'desktopHost': true,
         if (hostedSettings != null) 'account': null,
       },
-      human: '设置：外观 ${settings['themeMode']}（主题色 ${settings['themeAccent']}）；主页 ${settings['homeLayout']}；'
-          '侧栏 ${home['sidebarSide']}，窄窗自动收起 ${onOff(home['autoCollapseSidebar'])}；'
-          '区域卡片 ${home['cardStyle']}，间距 ${home['cardGap']}，圆角 ${home['cardRadius']}，'
+      human: '设置：外观 ${settings['themeMode']}（主题色 ${settings['themeAccent']}）；主页 ${homeLayout.label}；'
+          '侧栏 ${sidebarSide.label}，窄窗自动收起 ${onOff(home['autoCollapseSidebar'])}；'
+          '区域卡片 ${cardStyle.label}，间距 ${home['cardGap']}，圆角 ${home['cardRadius']}，'
           '阴影（侧栏/内容）${onOff(home['sidebarCardShadow'])}/${onOff(home['contentCardShadow'])}，'
           '毛玻璃（侧栏/内容）${onOff(home['sidebarCardGlass'])}/${onOff(home['contentCardGlass'])}，强度 ${home['cardGlassBlur']}；'
           '应用背景 ${background['hasAppImage'] == true ? '已设置' : '未设置'}，'

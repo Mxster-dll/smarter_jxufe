@@ -300,6 +300,12 @@ class CompetitionAwardCommand extends CliCommand {
     return CliCommandResult({
       'ready': !catalog.isEmpty,
       'keyword': keyword,
+      'matchCount': matches.length,
+      if (!catalog.isEmpty && matches.isEmpty)
+        'emptyState': {
+          'reason': 'no_matches',
+          'message': '没有匹配的竞赛，换个关键词试试。',
+        },
       'missing': [
         if (catalog.isEmpty) 'competition-catalog',
         if (standard.entries.isEmpty) 'requirements',
@@ -436,6 +442,8 @@ Map<String, Object?> _catalogEntryJson(CompetitionEntry entry) => {
   'name': entry.name,
   'displayName': entry.displayName,
   'klass': entry.klass.name,
+  'klassLabel': entry.klass.label,
+  'klassDescription': entry.klass.description,
   'subProject': entry.subProject,
   'organizer': entry.organizer,
   'major': entry.major,

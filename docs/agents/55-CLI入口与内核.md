@@ -453,6 +453,13 @@ AI 配置档的 `--stdin` 只接受管道或重定向的一行 UTF-8 JSON；不�
 | 请假 · 草稿日期范围 | `leave draft save --values FILE` | 合成草稿验证同日和正序日期可以存读。倒序日期返回 `usage`，保留原草稿。 |
 | 学习通 · 缓存通知列表及课程概览 | `chaoxing notices --cached`、`chaoxing detail COURSE_KEY --section overview --cached` 的 `notices[].detailArgv` | 合成快照验证命令可离线打开正文。即使筛选后只剩一条，整份快照内重号的通知也不提供跳转。 |
 | 综测 · 志愿时长档位 | `zongce` 的 `volunteerTiers` | 按 GUI 从低到高列出时长门槛与分值，复用计分函数的边界。合成账本验证部分达成、明确为零、接近门槛和时长未知。 |
+| 成绩单 · 申请类型 | `transcript types` 的 `defaultCourseId` | 按教务返回顺序暴露 GUI 下拉框的默认选项；空列表时为 `null`。 |
+| 请假与材料 · 表单扫描 | `fill-form inspect` / `preview` 的 `fieldCount`、`suggestedFieldCount` 和 `listTable.columns` | 合成 DOCX 验证自动建议数、人工清空建议及导出使用的 TSV 表头和列类型，预览不写文件。 |
+| 空闲教室 · 默认楼查询失败 | `free-classroom --use-defaults` | 合成响应验证默认楼清单失败时与 GUI 一样退回全校区范围继续查报表；显式空楼筛选不再请求楼目录。 |
+| 选课 · 可选课程检索 | 默认范围及未筛年级专业时的下拉项 | 合成响应验证范围或年级专业候选读取失败时保留 GUI 可执行的默认检索；显式依赖失败下拉的筛选仍返回错误。 |
+| 竞赛奖励 · 目录筛选 | `competition-award catalog` 的 `matchCount`、`emptyState`、`klassLabel` 和 `klassDescription` | 合成目录验证匹配行的 GUI 分类说明、无匹配空态与目录不可用状态分开。 |
+| 设置 · 首页外观 | `settings show --human` 的首页布局、侧栏位置和区域卡片文案 | 合成存档验证中文标签与 GUI 一致，JSON 中原枚举 ID 不变。 |
+| 蛟湖阅读 · 总览会话操作 | `cxstar overview` 人读输出 | 输出与同一结构化 `sessionPanel` 对应的续期、令牌设置与可用清除入口；JSON 继续返回动作字段。 |
 | 校区地图 · 校区切换、点楼、图层及地址复制 | `campus list`、`campus-map list` / `building-at` / `vector` / `official` / `style` | 审计核对原生页与命令入口。矢量结果提供建筑、道路、水体、绿地、运动场和标注。当前原生页没有名称搜索、楼层及房间入口。 |
 
 独立 CLI 验收还覆盖了智慧江财和学习通的离线命令帮助，以及用独立进程保存并读回主题后，地图风格跟随所存主题。已登录门户入口、校方业务字段及真实权限继续按上文的逐项验收表核对。

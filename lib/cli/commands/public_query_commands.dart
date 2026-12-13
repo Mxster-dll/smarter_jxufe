@@ -569,11 +569,19 @@ class FreeClassroomCommand extends CliCommand {
       if (useDefaults && explicitBuilding == null) {
         final wanted = (await ctx.kernel.publicQueryPreferences()).building;
         if (wanted != null && wanted.campusCode == campus) {
-          final buildings = await service.options.buildings(
-            jsessionId: jsessionId,
-            campusCode: campus,
-          );
-          building = wanted.codeInCampus(campus, buildings.map((b) => b.code)) ?? '';
+          try {
+            final buildings = await service.options.buildings(
+              jsessionId: jsessionId,
+              campusCode: campus,
+            );
+            building = wanted.codeInCampus(campus, buildings.map((b) => b.code)) ?? '';
+          } on Exception catch (error) {
+            if (isJwSessionExpiredError(error) ||
+                (error is DioException && error.type == DioExceptionType.cancel)) {
+              rethrow;
+            }
+            // As in the GUI, a failed default lookup leaves the filter empty.
+          }
         }
       }
     }

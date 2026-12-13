@@ -67,11 +67,32 @@ class CxstarCommand extends CliCommand {
     final result = await _execute(ctx);
     if (result.human != null || ctx.options.boolOf('json')) return result;
     final args = ctx.options.rest;
+    final view = args.isEmpty ? 'overview' : args.first;
+    final human = cxstarText(view, result.data);
+    final overview = switch (view) {
+      'overview' => result.data,
+      'screen' => (result.data['overview'] as Map)['data'],
+      _ => null,
+    };
     return CliCommandResult(
       result.data,
       meta: result.meta,
-      human: cxstarText(args.isEmpty ? 'overview' : args.first, result.data),
+      human: overview is Map
+          ? '$human\n\n${_sessionPanelText(overview['sessionPanel'] as Map)}'
+          : human,
     );
+  }
+
+  static String _sessionPanelText(Map panel) {
+    final actions = panel['actions'] as Map;
+    return [
+      '阅读会话 · ${panel['accountLabel']}',
+      if (panel['renewalNote'] case final String note) note,
+      "${actions['renew']}：sjxufe cxstar session renew [--account ID]（需本机保存账号）",
+      "${actions['setToken']}：sjxufe cxstar session set-token",
+      if (actions['clearToken'] case final String label)
+        '$label：sjxufe cxstar session clear-token',
+    ].join('\n');
   }
 
   Future<CliCommandResult> _execute(CliRunContext ctx) async {

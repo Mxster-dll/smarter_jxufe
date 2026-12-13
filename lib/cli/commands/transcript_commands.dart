@@ -105,16 +105,23 @@ class TranscriptCommand extends CliCommand {
     }
     if (action == 'types') {
       final types = await ctx.kernel.transcriptReportTypes();
+      final defaultType = types.firstOrNull;
       final rows = [
         for (final type in types)
           {'courseId': type.courseId, 'label': type.label},
       ];
       return CliCommandResult(
-        {'types': rows, 'count': rows.length, 'verifyUrl': kTranscriptVerifyUrl},
+        {
+          'types': rows,
+          'count': rows.length,
+          'defaultCourseId': defaultType?.courseId,
+          'verifyUrl': kTranscriptVerifyUrl,
+        },
         meta: const {'source': 'network'},
         human: [
           if (rows.isEmpty) '暂无可申请的成绩单类型。',
           for (final row in rows) '${row['courseId']}  ${row['label']}',
+          if (defaultType != null) '默认报表类型：${defaultType.courseId}  ${defaultType.label}',
           '学信网成绩单验证：$kTranscriptVerifyUrl',
         ].join('\n'),
       );

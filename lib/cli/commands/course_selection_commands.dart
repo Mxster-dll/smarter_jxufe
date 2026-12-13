@@ -587,10 +587,17 @@ Future<({String code, bool fallback})> _readCourseScope(
   if (requested == '') {
     throw CliUsageException('--scope 必须是该选课轮次提供的课程范围代码。');
   }
-  final sessionScopes = session.scopeOptions;
-  final options = sessionScopes.isNotEmpty
-      ? sessionScopes
-      : await application.scopes(channel);
+  var options = session.scopeOptions;
+  if (options.isEmpty) {
+    try {
+      options = await application.scopes(channel);
+    } on SelectionSessionExpired {
+      rethrow;
+    } on Exception {
+      // 与 GUI 一样，备用下拉不可用时仍可查询默认范围。
+      if (requested != null) rethrow;
+    }
+  }
   if (requested == null) {
     return (
       code: options.isEmpty ? kSelectionDefaultScope : options.first.code,
@@ -654,14 +661,23 @@ Future<CliCommandResult> _readOptionalCourses(
     throw CliUsageException('该课程范围不使用 --njzy。');
   }
   if (usesGradeMajor) {
-    final majors = await application.gradeMajors(
-      session: session,
-      query: GradeMajorQuery(
-        channel: channel,
-        scope: scope,
-        department: department,
-      ),
-    );
+    var majors = const <CourseScope>[];
+    try {
+      majors = await application.gradeMajors(
+        session: session,
+        query: GradeMajorQuery(
+          channel: channel,
+          scope: scope,
+          department: department,
+        ),
+      );
+    } on SelectionSessionExpired {
+      rethrow;
+    } on Exception {
+      if (njzy.isNotEmpty || selectionSearchNeedsGradeMajor(scope, njzy)) {
+        rethrow;
+      }
+    }
     if (njzy.isNotEmpty && !majors.any((item) => item.code == njzy)) {
       throw CliUsageException('--njzy 必须是当前课程范围/院系对应的年级专业代码。');
     }
