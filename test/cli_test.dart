@@ -16893,6 +16893,22 @@ void main() {
         expect(jsonDecode(invalid.out)['error']['code'], 'usage');
       }
       expect(gradeMajorRequests, 1);
+
+      for (final (args, expected) in [
+        (['scopes'], '本年级 · --scope zxbnj'),
+        (['scopes', '--channel', 'cross-grade'], '辅修 · --scope fx'),
+        (['departments'], '示例院系 · --department DEMO'),
+        (['grade-majors', '--scope', 'zxggrx'], '该课程范围不使用年级/专业'),
+        (['grade-majors', '--scope', 'zxknj', '--department', 'DEMO'],
+            "2025|示例专业 · --njzy '2025|DEMO'"),
+      ]) {
+        final result = await runWithAdapter(['course-selection', ...args, '--human']);
+        expect(result.code, 0, reason: result.err);
+        expect(result.out, contains(expected));
+        expect(result.out, isNot(contains(privateStudentId)));
+        expect(result.out, isNot(contains('private-round-token')));
+      }
+      expect(gradeMajorRequests, 2);
     },
   );
 
@@ -17285,6 +17301,10 @@ void main() {
       ]);
       expect(annotatedHuman.code, 0, reason: annotatedHuman.err);
       expect(annotatedHuman.out, contains('sections --channel plan --scope zxbnj'));
+      expect(annotatedHuman.out, contains('--category-key 2302_04'));
+      expect(annotatedHuman.out, contains('--attribute 理论课'));
+      expect(annotatedHuman.out, contains("--njzy '2025|DEMO'"));
+      expect(annotatedHuman.out, contains('限未选满的课程'));
       expect(annotatedHuman.out, contains('--internal-code 000160'));
       expect(annotatedHuman.out, isNot(contains('--internal-code 1004001943')));
       expect(annotatedHuman.out, contains('顶「必修课」· 该项还差 4 学分'));
@@ -17293,6 +17313,15 @@ void main() {
           .where((r) => r.uri.path == '/taglib/DataTable.jsp')
           .map((r) => r.uri.queryParameters['tableId'])
           .where((id) => id != '6033'), ['2568']);
+
+      final sectionHuman = await runWithAdapter([
+        'course-selection', 'sections', '--internal-code', '000160',
+        '--course-name', '示例课程', '--human',
+      ]);
+      expect(sectionHuman.code, 0, reason: sectionHuman.err);
+      expect(sectionHuman.out, contains('查询课程：示例课程（000160）'));
+      expect(sectionHuman.out, contains('--class-code 000160-016'));
+      expect(sectionHuman.out, isNot(contains(privateStudentId)));
     },
   );
 

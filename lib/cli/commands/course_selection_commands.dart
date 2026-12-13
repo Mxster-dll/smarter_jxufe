@@ -31,6 +31,7 @@ class CourseSelectionCommand extends CliCommand {
       '  result|all [--with-drop-status]  附带正选窗口和各课程的退选菜单状态，不执行退选\n'
       '  credit-gap [--cached] [--human]  查看毕业学分缺口与未修必修课明细，不进入选课轮次\n'
       '  session [--human]  按选课状态卡查看轮次、时段与可选范围\n'
+      '  scopes | departments | grade-majors --scope CODE [--department CODE]  用 --human 查看筛选参数\n'
       '  optional [--keyword TEXT] [--vacancy true|false] [--category-key KEY] [--attribute TEXT] [--with-credit-targets]\n'
       '    --department only for zxknj; category-key = kclb2_kclb1 from returned categoryOptions\n'
       '    category-key / attribute filter the fetched list locally\n'
@@ -112,8 +113,9 @@ class CourseSelectionCommand extends CliCommand {
         final rows = await application.departments();
         return CliCommandResult({
           'count': rows.length,
-          'options': [for (final row in rows) {'code': row.code, 'name': row.name}],
-        }, meta: {'source': 'network'});
+          'options': [for (final row in rows) _scopeJson(row)],
+        }, human: _filterChoices('院(系)/部（仅 --scope zxknj）', 'department', rows),
+            meta: {'source': 'network'});
       }
       if (mode == 'cancelled') {
         final courses = await application.cancelledCourses();
@@ -166,7 +168,7 @@ class CourseSelectionCommand extends CliCommand {
         return CliCommandResult({
           'options': [for (final row in rows) _scopeJson(row)],
           'source': sessionScopes.isNotEmpty ? 'session' : 'dropdown',
-        }, meta: {'source': 'network'});
+        }, human: _filterChoices('课程范围', 'scope', rows), meta: {'source': 'network'});
       }
       if (mode == 'optional') {
         return await _readOptionalCourses(ctx, application, session, channel);
@@ -249,8 +251,11 @@ class CourseSelectionCommand extends CliCommand {
             : const <CourseScope>[];
         return CliCommandResult({
           'count': rows.length,
-          'options': [for (final row in rows) {'code': row.code, 'name': row.name}],
-        }, meta: {'source': 'network'});
+          'options': [for (final row in rows) _scopeJson(row)],
+        }, human: selectionScopeUsesGradeMajor(scope)
+            ? _filterChoices('年级/专业', 'njzy', rows)
+            : '该课程范围不使用年级/专业，无需指定 --njzy。',
+            meta: {'source': 'network'});
       }
       throw CliUsageException(usage);
     } on SelectionQueryUnavailable catch (error) {
@@ -560,6 +565,17 @@ double? _finiteDoubleOrNull(String? text) {
   return value != null && value.isFinite ? value : null;
 }
 
+// 年级专业代码常含管道符，例如 2025|DEMO，展示参数时保留为一个值。
+String _filterArg(String value) => RegExp(r'^[a-zA-Z0-9_.\u4e00-\u9fff-]+$').hasMatch(value)
+    ? value
+    : "'${value.replaceAll("'", "''")}'";
+
+String _filterChoices(String title, String flag, List<CourseScope> rows) => [
+  '$title（${rows.length}）',
+  if (rows.isEmpty) '（无可选项）',
+  for (final row in rows) '${row.name} · --$flag ${_filterArg(row.code)}',
+].join('\n');
+
 Future<String> _readCourseScope(
   CliRunContext context,
   CourseSelectionApplication application,
@@ -758,6 +774,21 @@ Future<CliCommandResult> _readOptionalCourses(
     human: [
       if (empty != null) empty.reason.message,
       if (emptyAction != null) '${emptyAction.label}：$emptyActionHelp',
+      [
+        '检索条件：--channel $channelName --scope ${_filterArg(scope)}',
+        if (department.isNotEmpty) '--department ${_filterArg(department)}',
+        if (njzy.isNotEmpty) '--njzy ${_filterArg(njzy)}',
+        if (keyword.isNotEmpty) '--keyword ${_filterArg(keyword)}',
+        onlyWithVacancy ? '（限未选满的课程）' : '（含已选满的课程）',
+        if (filters.categoryKey.isNotEmpty) '--category-key ${_filterArg(filters.categoryKey)}',
+        if (filters.attribute.isNotEmpty) '--attribute ${_filterArg(filters.attribute)}',
+      ].join(' '),
+      if (categories.isNotEmpty) ...[
+        '课程类别：',
+        for (final item in categories) '  ${item.label} · --category-key ${_filterArg(item.key)}',
+      ],
+      if (attributes.isNotEmpty)
+        '课程属性：${attributes.map((item) => '--attribute ${_filterArg(item)}').join(' / ')}',
       if (credit != null) '毕业学分缺口：${credit.gap.headlineText}',
       if (filtered.any((course) => course.internalCode.isNotEmpty))
         '查询教学班：course-selection sections --channel $channelName --scope $scope（另加下方课程的 --internal-code）',
@@ -785,12 +816,13 @@ Future<CliCommandResult> _readCourseSections(
     throw CliUsageException('sections 必须指定 --internal-code CODE。');
   }
   final scope = await _readCourseScope(context, application, session, channel);
+  final courseName = context.options.optOr('course-name', '');
   final sections = await application.sections(
     session: session,
     query: CourseSectionQuery(
       channel: channel,
       internalCode: internalCode,
-      courseName: context.options.optOr('course-name', ''),
+      courseName: courseName,
       scope: scope,
     ),
   );
@@ -812,13 +844,15 @@ Future<CliCommandResult> _readCourseSections(
     },
     meta: {'source': 'network'},
     human: [
+      '查询课程：${courseName.isEmpty ? internalCode : '$courseName（$internalCode）'}',
       if (session.xnxqDesc.isNotEmpty) '学期：${session.xnxqDesc}',
       if (session.lcmc.isNotEmpty) '选课轮次：${session.lcmc}',
       if (!session.open) '不在选课时间',
       if (sections.isEmpty) CourseSection.emptyMessage,
-      for (final section in sections.map((section) => section.display)) ...[
-        section.title,
-        if (section.details.isNotEmpty) '  ${section.details}',
+      for (final section in sections) ...[
+        section.display.title,
+        if (section.display.details.isNotEmpty) '  ${section.display.details}',
+        if (section.classCode.isNotEmpty) '  --class-code ${_filterArg(section.classCode)}',
       ],
     ].join('\n'),
   );
