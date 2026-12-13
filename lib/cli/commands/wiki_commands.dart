@@ -17,7 +17,7 @@ class WikiCommand extends CliCommand {
   String get usage =>
       'sjxufe wiki [list [PAGE_ID]] [--assets-dir PATH] [--human]\n'
       'sjxufe wiki search QUERY [--titles-only] [--limit N] [--human]\n'
-      'sjxufe wiki read PAGE_ID\n'
+      'sjxufe wiki read PAGE_ID [--human]  带图正文附页内图片序号及查看命令\n'
       'sjxufe wiki image PAGE_ID INDEX [--preview --json]\n'
       '  --preview --json  返回单张随包 WebP 的 Base64（最多 4 MiB），不返回本机路径。';
 
@@ -89,8 +89,8 @@ class WikiCommand extends CliCommand {
         } catch (_) {
           throw CliException(CliErrorCode.unavailable, '读不到该页的正文资产。');
         }
+        final images = article.blocks.where((b) => b.kind == WikiBlockKind.image).toList();
         if (sub == 'image') {
-          final images = article.blocks.where((b) => b.kind == WikiBlockKind.image).toList();
           final index = imageIndex!;
           if (index > images.length) throw CliUsageException('该页没有这个图片序号。');
           final image = images[index - 1];
@@ -140,7 +140,12 @@ class WikiCommand extends CliCommand {
           ],
           'path': [for (final part in catalog.pathTo(value)) _page(part)],
           'source': _source(catalog.source),
-        }, meta: meta, human: emptyState == null ? article.markdown : [
+        }, meta: meta, human: emptyState == null ? [
+          ?article.markdown,
+          for (final (i, image) in images.indexed)
+            '图片 ${i + 1}${image.caption.isEmpty ? '' : ' · ${image.caption}'} → '
+            'sjxufe wiki image ${page.id} ${i + 1}',
+        ].join('\n') : [
           page.title,
           emptyState.message,
           if (page.hasChildren) '查看子页：sjxufe wiki list ${page.id}',
@@ -248,6 +253,7 @@ class WikiCommand extends CliCommand {
 
   static Map<String, Object?> _page(CampusWikiPage page) => {
     'id': page.id, 'title': page.title, 'hasContent': page.hasContent,
+    if (page.icon.isNotEmpty) 'icon': page.icon,
   };
 
   static Map<String, Object?> _tree(CampusWikiPage page) => {
