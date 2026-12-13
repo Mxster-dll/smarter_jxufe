@@ -7,6 +7,7 @@ import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
 import 'package:smarter_jxufe/cli/cli_pdfium.dart';
+import 'package:smarter_jxufe/cli/commands/cxstar_text.dart';
 import 'package:smarter_jxufe/cli/commands/read_credit_commands.dart';
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/features/cxstar/data/cxstar_bookshelf.dart';
@@ -63,6 +64,17 @@ class CxstarCommand extends CliCommand {
 
   @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
+    final result = await _execute(ctx);
+    if (result.human != null || ctx.options.boolOf('json')) return result;
+    final args = ctx.options.rest;
+    return CliCommandResult(
+      result.data,
+      meta: result.meta,
+      human: cxstarText(args.isEmpty ? 'overview' : args.first, result.data),
+    );
+  }
+
+  Future<CliCommandResult> _execute(CliRunContext ctx) async {
     final args = ctx.options.rest;
     final view = args.isEmpty ? 'overview' : args.first;
     if (view != 'overview' && ctx.options.has('with-reports')) {
@@ -1014,6 +1026,10 @@ class CxstarCommand extends CliCommand {
     return {
       'id': record.id,
       'bookId': record.bookId,
+      // A row is already in this overview. Opening a reader is a separate
+      // decision from requesting a personal report; neither starts a read.
+      'canOpenReader': isCxstarResourceId(record.bookId),
+      'canRequestReport': status != 'not_applicable' && status != 'not_personal',
       'title': record.title,
       'author': record.author,
       'publisher': record.publisher,
