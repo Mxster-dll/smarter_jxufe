@@ -20,6 +20,12 @@ library;
 const double kAwardCoefficientMin = 0.0;
 const double kAwardCoefficientMax = 1.0;
 
+({String title, String message}) awardCoefficientRemoval(AwardCoefficient coefficient) => (
+  title: '删除赛事系数',
+  message: '确定删除「${coefficient.competitionName}」的 ${coefficient.label} 吗？'
+      '删除后该赛事的记录恢复按奖励标准全额计算。',
+);
+
 /// 一条「赛事 → 经验系数」。
 class AwardCoefficient {
   final String competitionName;

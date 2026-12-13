@@ -29143,6 +29143,64 @@ void main() {
     },
   );
 
+  test('competition-award previews removal without writing or networking', () async {
+    const account = '2202500001';
+    const other = '2202500002';
+    const record = CompetitionAwardRecord(
+      id: 'sample-record',
+      competitionName: '示例杯',
+      klass: CompetitionClass.ii,
+      tierLabel: '第一等次',
+      scope: AwardScope.national,
+    );
+    await seedAccount(cardNumber: account);
+    await seedAccount(cardNumber: other);
+    final ledger = AppKernel.instance.competitionAwardData(account);
+    await ledger.saveRecords([record]);
+    await ledger.setCoefficient('示 例杯', 0.6);
+
+    Future<({int code, String out, String err})> preview(
+      String group, String key, String owner, [List<String> extra = const []]
+    ) => HttpOverrides.runZoned(
+      () => run([
+        'competition-award', group, 'remove-preview', key,
+        '--account', owner, '--cached', ...extra,
+      ]),
+      createHttpClient: (_) => fail('removal preview attempted network'),
+    );
+
+    final recordResult = await preview('record', record.id, account);
+    expect(recordResult.code, 0, reason: recordResult.out);
+    expect(jsonDecode(recordResult.out)['data'], {
+      'previewOnly': true,
+      'id': record.id,
+      'name': '示例杯',
+      'title': '删除获奖记录',
+      'message': '确定删除「示例杯」这条获奖记录吗？删除后无法恢复。',
+    });
+    final coefficient = await preview('coefficient', '示例杯', account);
+    expect(coefficient.code, 0, reason: coefficient.out);
+    expect(jsonDecode(coefficient.out)['data'], {
+      'previewOnly': true,
+      'name': '示 例杯',
+      'factor': 0.6,
+      'title': '删除赛事系数',
+      'message': '确定删除「示 例杯」的 ×0.6 吗？删除后该赛事的记录恢复按奖励标准全额计算。',
+    });
+    final human = await preview('coefficient', '示例杯', account, ['--human']);
+    expect(human.code, 0, reason: human.out);
+    expect(human.out, contains('删除后该赛事的记录恢复按奖励标准全额计算。'));
+    for (final (group, key) in [('record', record.id), ('coefficient', '示例杯')]) {
+      final foreign = await preview(group, key, other);
+      expect(foreign.code, 6, reason: foreign.out);
+      expect(jsonDecode(foreign.out)['error']['code'], 'unavailable');
+    }
+    final material = await preview('record', 'material:example', account);
+    expect(material.code, 2, reason: material.out);
+    expect((await ledger.loadRecords()).single.toJson(), record.toJson());
+    expect((await ledger.loadCoefficients()).single.factor, 0.6);
+  });
+
   test('competition-award requires complete valid date ranges', () async {
     await seedAccount();
     for (final args in [

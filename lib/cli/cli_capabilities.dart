@@ -93,7 +93,7 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
     '竞赛奖励',
     'supported',
     ['competition-award', 'rules'],
-    '离线共用 GUI 的竞赛奖励报告、日期范围、材料自动带入与金额计算；ranges 无需账号即可列出同源日期预设和区间；可搜索目录并预填、登记前测算、增删改手填记录、忽略或恢复材料及维护经验系数；规则原文可按文档 ID 读取',
+    '离线共用 GUI 的竞赛奖励报告、日期范围、材料自动带入与金额计算；ranges 无需账号即可列出同源日期预设和区间；可搜索目录并预填、登记前测算、增删改手填记录、忽略或恢复材料及维护经验系数；record/coefficient remove-preview 离线显示 GUI 同源的删除确认说明；规则原文可按文档 ID 读取',
   ),
   _home('jh-read', '蛟湖阅读', 'partial', ['jh-read', 'read-credit', 'library-edu', 'cxstar'],
     'jh-read screen 的 settings.argv 对应页头入馆教育设置，离线或未登录时也可发现。'

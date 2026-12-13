@@ -24,6 +24,11 @@ import 'award_standard.dart';
 /// （r01a 第九条注（3））。页面上照原样标出，不在这里改写口径。
 const String kAwardTeamLeadNote = '以第一负责人名义申报（第九条注（3））';
 
+({String title, String message}) awardRecordRemoval(CompetitionAwardRecord record) => (
+  title: '删除获奖记录',
+  message: '确定删除「${record.competitionName}」这条获奖记录吗？删除后无法恢复。',
+);
+
 /// 奖励折减 / 改口径方式（见文件头）。
 enum AwardAdjustment {
   none('按标准'),

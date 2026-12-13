@@ -182,6 +182,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 | `competition apply --values FILE --force [--account ID]` | 提交本人个人或团队申请；与 GUI 共用奖项、成员与证书校验，写后核对本人申请 | 是 | 是 |
 | `competition-award [--range PRESET 或 --from YYYY-MM-DD --to YYYY-MM-DD] [--team-total] [--account ID] [--cached]` | 离线读取 GUI 共用的竞赛奖励报告、材料自动带入、奖励标准、赛事目录和计入原因；默认团队奖金按人均展示 | 否 | 需本地保存账号 |
 | `competition-award catalog [KEYWORD] [--cached]` | 搜索竞赛目录，返回原文 ID 和可用于预览或登记的预填 `draft` | 否 | 不需账号 |
+| `competition-award record remove-preview ID` · `coefficient remove-preview NAME` | 离线预览与 GUI 同源的删除确认说明，分别适用于本人手填记录和已保存的赛事系数，预览不写账本 | 否 | 需本地保存账号 |
 | `competition-award record preview --values FILE [--cached]` | 按与 GUI 登记表单相同的口径测算单条草稿，返回团队总额和个人金额 | 否 | 不需账号，不写账本 |
 | `recommendation [--account ID] [--cached]` | 推免主干/非主干加权、附加分、材料自动带入、逐条计入原因及规则目录 | 否 | 需本地保存账号 |
 | `recommendation catalog [KEYWORD] [--category CATEGORY] [--cached]` | 与 GUI 加分登记表单共用搜索，返回规则原文 ID 和可编辑的条目草稿；类别为 contest、patent、copyright、honor、research | 否 | 不需账号 |

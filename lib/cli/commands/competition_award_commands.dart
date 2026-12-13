@@ -36,22 +36,30 @@ class CompetitionAwardCommand extends CliCommand {
       'sjxufe competition-award catalog [KEYWORD] [--cached]\n'
       'sjxufe competition-award material <exclude|restore> MATERIAL_ID [--account ID]\n'
       'sjxufe competition-award coefficient set NAME FACTOR [--account ID]\n'
+      'sjxufe competition-award coefficient remove-preview NAME [--account ID] [--cached]\n'
       'sjxufe competition-award coefficient remove NAME [--account ID]\n'
       'sjxufe competition-award record preview --values FILE [--cached]\n'
       'sjxufe competition-award record add --values FILE [--account ID]\n'
       'sjxufe competition-award record edit ID --values FILE [--account ID]\n'
+      'sjxufe competition-award record remove-preview ID [--account ID] [--cached]\n'
       'sjxufe competition-award record remove ID [--account ID]';
 
   @override
   CliCachedMode get cachedMode => CliCachedMode.readOnly;
 
   @override
-  CliCachedMode cachedModeFor(CliOptions options) =>
-      MaterialAwardEdit.matches(options) ||
+  CliCachedMode cachedModeFor(CliOptions options) {
+    if (_isRemovalPreview(options)) return cachedMode;
+    return MaterialAwardEdit.matches(options) ||
           (ManualRecordCli.matches(options) && !ManualRecordCli.matchesPreview(options)) ||
           _isCoefficientEdit(options)
-          ? CliCachedMode.writes
-          : cachedMode;
+        ? CliCachedMode.writes
+        : cachedMode;
+  }
+
+  bool _isRemovalPreview(CliOptions options) =>
+      const {'record', 'coefficient'}.contains(options.rest.firstOrNull) &&
+      options.rest.elementAtOrNull(1) == 'remove-preview';
 
   bool _isCoefficientEdit(CliOptions options) =>
       options.rest.firstOrNull == 'coefficient';
@@ -113,6 +121,7 @@ class CompetitionAwardCommand extends CliCommand {
   Future<CliCommandResult> run(CliRunContext ctx) async {
     if (ctx.options.rest.firstOrNull == 'ranges') return _ranges(ctx);
     if (ctx.options.rest.firstOrNull == 'catalog') return _catalog(ctx);
+    if (_isRemovalPreview(ctx.options)) return _removalPreview(ctx);
     final edit = MaterialAwardEdit.matches(ctx.options)
         ? MaterialAwardEdit.parse(ctx.options, usage)
         : null;
@@ -190,6 +199,58 @@ class CompetitionAwardCommand extends CliCommand {
       range: range,
     );
     return CliCommandResult(data, meta: const {'source': 'local-assets'});
+  }
+
+  Future<CliCommandResult> _removalPreview(CliRunContext ctx) async {
+    const allowed = {
+      'account', 'data-dir', 'assets-dir', 'timeout', 'json', 'human',
+      'verbose', 'cached', 'no-refresh',
+    };
+    final options = ctx.options;
+    if (options.rest.length != 3 ||
+        options.rest[2].trim().isEmpty ||
+        options.flags.keys.any((key) => !allowed.contains(key))) {
+      throw CliUsageException(usage);
+    }
+    final account = await ctx.ensureAccount();
+    if (await ctx.kernel.savedAccount(account) == null) {
+      throw CliException(CliErrorCode.notLoggedIn, '指定账号未保存在本机。');
+    }
+    final ledger = ctx.kernel.competitionAwardData(account);
+    final target = options.rest[2];
+    final Map<String, Object?> details;
+    final ({String title, String message}) confirmation;
+    if (options.rest.first == 'record') {
+      if (materialIdOfAwardId(target) != null) {
+        throw CliUsageException('材料带入的记录只能忽略，不能删除。');
+      }
+      final record = (await ledger.loadRecords())
+          .where((value) => value.id == target)
+          .firstOrNull;
+      if (record == null) {
+        throw CliException(CliErrorCode.unavailable, '本账号没有指定的手填记录。');
+      }
+      details = {'id': record.id, 'name': record.competitionName};
+      confirmation = awardRecordRemoval(record);
+    } else {
+      final coefficients = await ledger.loadCoefficients();
+      final coefficient = AwardCoefficientTable(coefficients).entryFor(target);
+      if (coefficient == null) {
+        throw CliException(CliErrorCode.unavailable, '本账号没有指定的赛事系数。');
+      }
+      details = coefficient.toJson();
+      confirmation = awardCoefficientRemoval(coefficient);
+    }
+    return CliCommandResult(
+      {
+        'previewOnly': true,
+        ...details,
+        'title': confirmation.title,
+        'message': confirmation.message,
+      },
+      meta: const {'source': 'local-ledger'},
+      human: '${confirmation.title}\n${confirmation.message}',
+    );
   }
 
   CliCommandResult _ranges(CliRunContext ctx) {

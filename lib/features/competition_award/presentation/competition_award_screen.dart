@@ -124,10 +124,11 @@ class _CompetitionAwardScreenState
       showAwardRecordSheet(context, ref, editing: record);
 
   Future<void> _deleteRecord(CompetitionAwardRecord record) async {
+    final confirmation = awardRecordRemoval(record);
     final ok = await geConfirmDelete(
       context,
-      title: '删除获奖记录',
-      message: '确定删除「${record.competitionName}」这条获奖记录吗？删除后无法恢复。',
+      title: confirmation.title,
+      message: confirmation.message,
     );
     if (!ok || !mounted) return;
     await ref.read(competitionAwardStoreProvider).remove(record.id);
@@ -171,12 +172,11 @@ class _CompetitionAwardScreenState
   );
 
   Future<void> _deleteCoefficient(AwardCoefficient coefficient) async {
+    final confirmation = awardCoefficientRemoval(coefficient);
     final ok = await geConfirmDelete(
       context,
-      title: '删除赛事系数',
-      message:
-          '确定删除「${coefficient.competitionName}」的 ×${fmtAwardCoefficient(coefficient.factor)} 吗？'
-          '删除后该赛事的记录恢复按奖励标准全额计算。',
+      title: confirmation.title,
+      message: confirmation.message,
     );
     if (!ok || !mounted) return;
     try {
