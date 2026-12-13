@@ -61,7 +61,7 @@ class ChaoxingCommand extends CliCommand {
       '       sjxufe chaoxing space inbox NOTICE_ID (attachment NAME_OR_KEY | media ENTRY_KEY) --output FILE [--account ID]\n'
       '       sjxufe chaoxing detail COURSE_KEY --section overview [--account ID] [--cached]\n'
       '       sjxufe chaoxing detail COURSE_KEY --section progress [--live] [--account ID]\n'
-      '       sjxufe chaoxing detail COURSE_KEY --section signs [--live] [--account ID]\n'
+      '       sjxufe chaoxing detail COURSE_KEY --section signs [--live | --cached] [--account ID]\n'
       '       sjxufe chaoxing detail COURSE_KEY --section works --live [--account ID]\n'
       '       sjxufe chaoxing detail COURSE_KEY --section notices --live [--account ID]\n'
       '       sjxufe chaoxing detail COURSE_KEY --section study [--live] [--show-sensitive --force] [--account ID]\n'
@@ -556,19 +556,13 @@ class ChaoxingCommand extends CliCommand {
       final progress = await requestChaoxingData(
         () => repository.courseProgress(course), subject: '课程进度',
       );
-      final selected = <({ChaoxingChapterSection section, String key})>[
-        for (final chapter in progress.chapters)
-          for (final section in chapter.sections)
-            if (progress.canOpenSection(course, section))
-              (section: section, key: _sectionEntryKey(account, course, chapter, section)),
-      ].where((item) => item.key == args[2]).toList();
-      if (selected.length != 1) {
+      final slide = _slideSectionsByKey(account, course, progress)[args[2]]?.singleOrNull;
+      if (slide == null) {
         throw CliException(CliErrorCode.unavailable, '无法从当前课程进度中唯一确认该课件小节。',
           hint: '先运行 sjxufe chaoxing detail ${args[1]} --section progress'
               '${liveCourse ? ' --live' : ''}，再复制目标小节的 entryKey。');
       }
       ctx.ensureActive();
-      final slide = selected.single.section;
       final ChaoxingAttachmentFile file;
       int? pageCount;
       try {
@@ -674,12 +668,12 @@ class ChaoxingCommand extends CliCommand {
             () => repository.courseProgress(course), subject: '课程进度',
           );
           final progressLabel = value.progressLabel;
-          final entryKeys = {
-            for (final chapter in value.chapters)
-              for (final item in chapter.sections)
-                if (value.canOpenSection(course, item))
-                  (chapter, item): _sectionEntryKey(account, course, chapter, item),
-          };
+          final sectionsByKey = _slideSectionsByKey(account, course, value);
+          String? entryKey(ChaoxingChapter chapter, ChaoxingChapterSection item) {
+            if (!value.canOpenSection(course, item)) return null;
+            final key = _sectionEntryKey(account, course, chapter, item);
+            return sectionsByKey[key]?.length == 1 ? key : null;
+          }
           return CliCommandResult({
             'course': _courseJson(course),
             'section': section,
@@ -704,7 +698,7 @@ class ChaoxingCommand extends CliCommand {
                 'code': item.code,
                 'name': item.name,
                 'display': item.display,
-                'entryKey': entryKeys[(chapter, item)],
+                'entryKey': entryKey(chapter, item),
                 'pendingPoints': item.pendingPoints,
                 'complete': item.cleared,
               }],
@@ -717,7 +711,7 @@ class ChaoxingCommand extends CliCommand {
               chapter.display,
               for (final item in chapter.sections) ...[
                 '  ${item.display}${item.cleared ? '' : ' · ${item.pendingPoints} 个待完成'}',
-                if (entryKeys[(chapter, item)] case final key?) '    课件 entryKey：$key',
+                if (entryKey(chapter, item) case final key?) '    课件 entryKey：$key',
               ],
             ],
           ].join('\n'));
@@ -1381,6 +1375,20 @@ class ChaoxingCommand extends CliCommand {
     'chaoxing-section', [account, course.key, chapter.index, chapter.name,
       section.code, section.name, section.knowledgeId],
   );
+
+  Map<String, List<ChaoxingChapterSection>> _slideSectionsByKey(
+    String account, ChaoxingCourse course, ChaoxingCourseProgress progress,
+  ) {
+    final sections = <String, List<ChaoxingChapterSection>>{};
+    for (final chapter in progress.chapters) {
+      for (final section in chapter.sections) {
+        if (!progress.canOpenSection(course, section)) continue;
+        final key = _sectionEntryKey(account, course, chapter, section);
+        (sections[key] ??= []).add(section);
+      }
+    }
+    return sections;
+  }
 
   ChaoxingCourse _selectCourse(ChaoxingSnapshot snapshot, String key) {
     final courses = snapshot.courses.where((course) => course.key == key).toList();

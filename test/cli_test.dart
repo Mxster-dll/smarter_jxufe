@@ -11960,6 +11960,26 @@ void main() {
     expect(noKey.out, isNot(contains(key)));
     final slide = await query(['slides', target, key as String], noSignature);
     expect(slide.code, CliErrorCode.unavailable.exitCode, reason: slide.out + slide.err);
+
+    const duplicates = ChaoxingCourseProgress(enc: 'synthetic-enc', chapters: [
+      ...chapters,
+      ...chapters,
+      ChaoxingChapter(index: '2', name: '另一个章节', sections: [
+        ChaoxingChapterSection(code: '2.1', name: '可读课件', knowledgeId: 'synthetic-other'),
+      ]),
+    ]);
+    final duplicateList = await query(detail, duplicates);
+    expect(duplicateList.code, 0, reason: duplicateList.out);
+    final duplicateChapters = jsonDecode(duplicateList.out)['data']['chapters'] as List;
+    for (final row in duplicateChapters.take(2)) {
+      expect(row['sections'].single['entryKey'], isNull);
+    }
+    expect(duplicateChapters.last['sections'].single['entryKey'], isA<String>());
+    final duplicateHuman = await query([...detail, '--human'], duplicates);
+    expect(duplicateHuman.out, contains('1.1 示例课件'));
+    expect(duplicateHuman.out, isNot(contains(key)));
+    final staleKey = await query(['slides', target, key], duplicates);
+    expect(staleKey.code, CliErrorCode.unavailable.exitCode, reason: staleKey.out);
   });
 
   test('chaoxing slides inspects without exporting and only writes a requested page', () async {
