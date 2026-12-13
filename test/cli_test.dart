@@ -9071,8 +9071,9 @@ void main() {
     gui.read(currentAccountProvider.notifier).state = own;
     final account = await gui.read(networkAccountProvider.future);
 
-    Future<({int code, String out, String err})> profileRun(List<String> args) =>
-        run(['network', 'profile', ...args], kernelOpener: ({dataDir, account}) async {
+    Future<({int code, String out, String err})> profileRun(List<String> args,
+        {String view = 'profile'}) =>
+        run(['network', view, ...args], kernelOpener: ({dataDir, account}) async {
           final opened = await opener()(dataDir: dataDir, account: account);
           opened.wxCourseDio.httpClientAdapter = adapter;
           return opened;
@@ -9121,6 +9122,18 @@ void main() {
     expect(adapter.profileWrites, isEmpty);
     expect(adapter.passwordWrites, isEmpty);
     expect(await (await opener()()).cachedNetworkUsage(own, guid), isNull);
+
+    final overview = await profileRun(['--account', own], view: 'overview');
+    expect(overview.code, 0, reason: overview.out);
+    expect(jsonDecode(overview.out)['data']['userName'], account.userName);
+    final overviewText = await profileRun(['--account', own, '--human'], view: 'overview');
+    expect(overviewText.out, contains('上网账号：${account.userName}'));
+    for (final result in [overview, overviewText]) {
+      expect(result.out + result.err, isNot(contains('Test123456')));
+    }
+    final wrongOverview = await profileRun(['--account', other], view: 'overview');
+    expect(jsonDecode(wrongOverview.out)['error']['code'], 'unavailable');
+    expect(wrongOverview.out + wrongOverview.err, isNot(contains(account.userName)));
   });
 
   test('overview keeps only a valid selected campus network usage snapshot on failure', () async {

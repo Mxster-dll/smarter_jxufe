@@ -624,6 +624,7 @@ class NetworkCommand extends CliCommand {
               : {'kind': change.kind.name, 'text': change.text},
         },
         if (view == 'overview') ...{
+          'userName': result.userName,
           'usedMinutes': result.useTime,
           'remainingFlowMb': _finite(result.leftFlow),
           'remainingMinutes': result.leftTime,
@@ -737,6 +738,7 @@ class NetworkCommand extends CliCommand {
     if (account.useFlow.isFinite && account.useFlow >= 0)
       '本周期流量：${networkFormatFlow(account.useFlow)}',
     if (account.planArea.isNotEmpty) '适用范围：${account.planArea}',
+    '上网账号：${account.userName}',
   ].join('\n');
 
   String _usageText(double mb, {

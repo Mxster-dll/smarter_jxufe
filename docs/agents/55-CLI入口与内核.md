@@ -39,7 +39,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 
 - `chaoxing detail COURSE_KEY --section progress --human` 在可打开的小节下显示与 JSON 相同的 `entryKey`，供 `chaoxing slides COURSE_KEY SECTION_KEY` 查询页数。不可打开的小节不显示标识。
 - `course-selection optional` 的 `courses[].sectionsArgv` 给出逐门查询教学班的只读参数，`--human` 同时显示完整命令。已选课程或缺内部码时为 `null`。教务未给出范围列表时省略 `--scope`，由下一次查询重新解析默认范围。显式选择账号时请沿用同一 `--account`。加 `--with-credit-targets` 时，有匹配依据就逐门显示与 JSON `creditTarget.displayText` 相同的学分标签。列出课程不会自动查询教学班或提交选课。
-- `network overview --human` 显示账户状态、余额、套餐、计费方式、周期和用量。`network usage --human` 与首页共用流量单位、套餐、时长、变化提示和更新时间。`--cached` 明示本地缓存，仅展示快照中已有的流量及周期信息。
+- `network overview` 在确认校园网账号归属后，返回与 GUI 账号卡一致的 `userName`。`--human` 显示上网账号、账户状态、余额、套餐、计费方式、周期和用量。`network usage --human` 与首页共用流量单位、套餐、时长、变化提示和更新时间。`--cached` 明示本地缓存，仅展示快照中已有的流量及周期信息。
 - `network services --human` 展示账号卡片、四个服务入口及只读查询提示。卡片读取失败时保留服务说明。`network sessions --human` 和 `network devices --human` 各自只读取一个列表，展示与 `device-screen` 相同的行和空态，默认省略设备地址。
 - `network history` 复用首页近期上网记录的行文案和空态。`items[].display` 与 `--human` 默认省略设备地址。`allRecordsArgv` 可用于同账号查询全部记录。仅成功返回空数组时标记 `no_records`，请求失败或行结构损坏时返回 `network_failed`。
 - `settings window history` 的 `navigationArgv` 逐条列出当前可用的前进后退、可恢复的其他历史节点和宿主开放的页面。读取时不会导航。调用方可在同一 GUI 会话和数据目录下另行执行其中一组参数。若窗口历史已改变，请重新查询。
