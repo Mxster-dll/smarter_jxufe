@@ -4,7 +4,7 @@ import 'package:smarter_jxufe/features/read_credit/domain/read_credit_models.dar
 import 'package:smarter_jxufe/features/read_credit/domain/read_credit_progress.dart';
 
 void main() {
-  test('reading credit progress text exposes the four GUI card destinations', () {
+  test('reading credit progress text exposes GUI card destinations and rules shortcut', () {
     final bundle = ReadCreditProgressBundle(
       parts: [
         for (final kind in ReadCreditKind.values)
@@ -28,6 +28,7 @@ void main() {
       '入馆教育': ['  查看：sjxufe library-edu screen'],
       '信息素养': ['  查看：sjxufe read-credit detail infoLiteracy'],
       '蛟湖文化活动': <String>[],
+      '学分说明：sjxufe read-credit rules --cached': <String>[],
     });
   });
 
