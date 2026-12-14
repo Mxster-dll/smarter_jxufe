@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
+import 'package:html/parser.dart' as html_parser;
 
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_reopen_date_window.dart';
@@ -359,7 +360,8 @@ class NetworkServiceRemoteDataSource {
   }
 
   void _checkAccount(NetworkAccount overview, String account) {
-    if (account.trim().isNotEmpty && overview.userName.trim() != account.trim()) {
+    final expected = account.trim();
+    if (expected.isEmpty || overview.userName.trim() != expected) {
       throw const NetworkServiceException(
         '校园网账号与当前登录账号不一致。', accountMismatch: true,
       );
@@ -1094,20 +1096,35 @@ class NetworkServiceRemoteDataSource {
     return '${d.year}-${two(d.month)}-${two(d.day)}';
   }
 
-  /// 从 `/dashboard` HTML 里抽 `window.user = (function (user) {…})({…});` 的账号 JSON。
+  static final _userInitializer = RegExp(
+    r'^\s*(?:'
+    r'\(\s*function\s*\(\s*user\s*\)\s*\{\s*window\s*\.\s*user\s*=\s*user'
+    r'|window\s*\.\s*user\s*=\s*\(\s*function\s*\(\s*user\s*\)\s*\{\s*return[ \t]+user'
+    r')\s*(?:\|\|\s*\{\s*\})?\s*;?\s*\}\s*\)\s*\(\s*(\{.*\})\s*\)\s*;?\s*$',
+    dotAll: true,
+  );
+
+  /// 从 `/dashboard` 的独立 `window.user` 初始化脚本中提取账号 JSON。
   static Map<String, dynamic>? extractUserJson(String html) {
-    final match = RegExp(
-      r'\}\)\((\{"accessGrant".*?\})\)\s*;',
-      dotAll: true,
-    ).firstMatch(html);
-    if (match == null) return null;
+    final document = html_parser.parse(html);
+    final inertScripts = document.querySelectorAll('template script, noscript script').toSet();
+    const scriptTypes = {'', 'text/javascript', 'application/javascript', 'module'};
+    String? argument;
+    for (final script in document.querySelectorAll('script:not([src])')) {
+      final type = script.attributes['type']?.trim().toLowerCase() ?? '';
+      if (!scriptTypes.contains(type) || inertScripts.contains(script)) continue;
+      final match = _userInitializer.firstMatch(script.text);
+      if (match == null) continue;
+      if (argument != null) return null;
+      argument = match.group(1);
+    }
+    if (argument == null) return null;
     try {
-      final decoded = jsonDecode(match.group(1)!);
-      if (decoded is Map) return networkMap(decoded);
-    } catch (_) {
+      final decoded = jsonDecode(argument);
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } on FormatException {
       return null;
     }
-    return null;
   }
 
   /// 抽 `var AJAXCSRFTOKEN = '…'`，兜底抽 `"ajaxCsrfToken=" + '…'`。

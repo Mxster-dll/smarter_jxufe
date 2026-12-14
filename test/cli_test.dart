@@ -1190,7 +1190,6 @@ class _CampusNetworkAdapter implements HttpClientAdapter {
     expect(path, endsWith('/dashboard'));
     if (dashboardStatus != 200) return ResponseBody.fromString('', dashboardStatus);
     final accountJson = jsonEncode({
-      'accessGrant': 1,
       'userName': account,
       'useFlag': statusWrites.isEmpty ? useFlag : useFlagAfterWrite,
       'leftMoney': 42.5,
@@ -1202,11 +1201,12 @@ class _CampusNetworkAdapter implements HttpClientAdapter {
       ...dashboardDetails,
     });
     return ResponseBody.fromString(
-      '})($accountJson);',
+      '<script>(function (user) { window.user = user || {}; })($accountJson);</script>',
       200,
       headers: {
         Headers.contentTypeHeader: ['text/html; charset=utf-8'],
       },
+      'accessGrant': 1,
     );
   }
 

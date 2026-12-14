@@ -340,6 +340,45 @@ void main() {
   });
 
   group('账号概览（dashboard 内嵌 window.user）', () {
+    test('verifies the dashboard owner independently of field order', () async {
+      const dashboard = r'''
+<script>(function (user) {
+  window.user = user || {};
+})({"useFlag":1,"userName":"test-owner","accessGrant":1,
+     "userGroup":{"userGroupDescription":"Example }); \"quoted\""}});</script>
+''';
+      final ds = NetworkServiceRemoteDataSource(
+        _dio(_RouteAdapter(_routes(dashboard: dashboard))),
+      );
+
+      final overview = await ds.fetchAccountFor('GUID-1', ' test-owner ');
+
+      expect(overview.userName, 'test-owner');
+      expect(overview.planGroupDesc, 'Example }); "quoted"');
+    });
+
+    test('requires a nonempty matching dashboard username', () async {
+      for (final (json, selectedAccount) in [
+        ('{"accessGrant":1,"userId":"test-owner"}', 'test-owner'),
+        ('{"accessGrant":1,"userName":" "}', 'test-owner'),
+        ('{"accessGrant":1,"userName":"test-other"}', 'test-owner'),
+        ('{"accessGrant":1,"userName":"test-owner"}', ' '),
+      ]) {
+        final dashboard = '<script>(function (user) { window.user = user || {}; })'
+            '($json);</script>';
+        final ds = NetworkServiceRemoteDataSource(
+          _dio(_RouteAdapter(_routes(dashboard: dashboard))),
+        );
+
+        await expectLater(
+          ds.fetchAccountFor('GUID-1', selectedAccount),
+          throwsA(isA<NetworkServiceException>().having(
+            (error) => error.accountMismatch, 'accountMismatch', isTrue,
+          )),
+        );
+      }
+    });
+
     test('字段映射：套餐计费方式取 userGroup.payStyle 而非顶层', () async {
       final ds = NetworkServiceRemoteDataSource(_dio(_RouteAdapter(_routes())));
       final account = await ds.fetchAccount('GUID-1');
@@ -701,10 +740,45 @@ void main() {
       expect(plans.single.description, '学生宿舍有线网络适用,账号不可多个在线.');
     });
 
+    test('extractUserJson recognizes the window.user assignment initializer', () {
+      const dashboard = '''
+<script>(function (settings) { window.settings = settings; })
+({"accessGrant":1,"userName":"test-other"});</script>
+<script>
+  window.user = (function (user) { return user || {}; })
+  ({"userName":"test-owner"});
+</script>
+''';
+
+      expect(
+        NetworkServiceRemoteDataSource.extractUserJson(dashboard),
+        {'userName': 'test-owner'},
+      );
+    });
+
+    test('extractUserJson rejects unrelated and ambiguous scripts', () {
+      const initializer = '<script>(function (user) { window.user = user; })'
+          '({"accessGrant":1,"userName":"test-owner"});</script>';
+      for (final dashboard in [
+        '<script>(function (settings) { window.settings = settings; })'
+            '({"accessGrant":1,"userName":"test-owner"});</script>',
+        '<!-- $initializer -->',
+        '<template>$initializer</template>',
+        '<body><noscript>$initializer</noscript></body>',
+        '$initializer$initializer',
+        '<script type="application/json">'
+            '(function (user) { window.user = user; })'
+            '({"accessGrant":1,"userName":"test-owner"});</script>',
+      ]) {
+        expect(NetworkServiceRemoteDataSource.extractUserJson(dashboard), isNull);
+      }
+    });
+
     test('extractUserJson 对残缺 JSON 返回 null（不抛）', () {
       expect(
         NetworkServiceRemoteDataSource.extractUserJson(
-          '})({"accessGrant": broken});',
+          '<script>(function (user) { window.user = user; })'
+          '({"accessGrant": broken});</script>',
         ),
         isNull,
       );
