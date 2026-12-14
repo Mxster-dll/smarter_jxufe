@@ -109,7 +109,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 | `platforms [ims\|comprehensive\|data-center] [--cached]` | 离线列出 GUI 原生平台选择器及其菜单入口；返回的下一步命令参数只供调用者另行执行，不自动登录或取数 | 否 | 否 |
 | `status` | 本地登录态/账号/缓存概览（`--probe` 才探活 CAS） | 否 | 否 |
 | `accounts [list\|use\|rm]` | 本地多账号列表 / 切换当前账号。`use` 只改本地选择，不验证登录 | 否 | 否 |
-| `avatar [show]` / `avatar export --output PATH` / `avatar set --file PATH` / `avatar clear --force` | 查看、导出、更换或移除 GUI 共用的本地账号头像；不读取学籍证件照，导出不覆盖已有文件 | 否 | 否 |
+| `avatar [show]` / `avatar export --output PATH` / `avatar set --file PATH` / `avatar clear --force` | 查看、导出、更换或移除 GUI 共用的本地账号头像；不读取学籍证件照，导出不覆盖已有文件 | 否 | 须本机已有目标账号 |
 | `login` | 统一认证口令登录，按需在原会话使用短信或扫码完成 MFA，写回与 GUI 共用的登录态 | 是 | 否 |
 | `login --saved --user ID [--mfa sms\|qr]` | 与 GUI「账户 → 登录」共用内核切换流程：先验证目标账号已有 CAS 会话，失效才用其已保存口令重登，需要 MFA 时使用所选方式，成功才切换。返回 `reusedSession`，不输出凭据，不覆盖账号显示名或头像 | 是 | 须本机已有目标账号 |
 | `auth-qr <cas\|wechat> --qr-out PATH [--timeout SECONDS]` | 导出 CAS 或微信扫码二维码并观察授权状态；共用内核二维码仓库，不覆盖文件，不建立应用登录态，手机确认后仍须按 GUI/CLI 登录流程完成认证 | 是 | 否 |
@@ -719,6 +719,8 @@ PDFium 条件用例分两次实跑：提供本机 GUI 构建使用的 PDFium 时
 同日，用户在 GUI 完成统一认证后，CLI 使用相同默认数据目录做真实会话只读验收：`status --json --probe` 确认 TGC 存活；`ehall request --json` 返回 HTTP 200 的门户 HTML，识别为门户首页而非 CAS 登录页；`chaoxing space --json` 从在线会话读取 9 项菜单；`course-selection session --json` 成功读取会话信息，但业务状态为 `session_not_available`（当前没有可用选课轮次）。四条命令均退出码 0；选课轮次不可用不代表认证失败。CLI 实测时 GUI 已关闭，以避免 Hive 数据锁冲突。本次不覆盖门户子服务、写操作或全量 GUI/CLI 功能对照。
 
 随后继续使用同一已登录数据目录只读执行 `read-credit progress --json`，退出码 0，取得总状态和四部分进度字段。实测仅核对命令成功和字段结构，不记录具体个人学分；未执行阅读、提交或其他会改变平台状态的操作。
+
+同一会话中，`student --profile-cards --with-data-center` 读取本机学籍缓存并取得两类数据中心补充来源，`data-center screen`、`grades`、`schedule` 及 `course-selection session` 均以 `network` 为来源并退出 0。`chaoxing-browser` 成功打开学习空间，`history-state` 与 `close` 均返回成功。`ehall-browser` 能启动浏览器并初始化 CDP，但门户导航被浏览器阻断，CLI 返回 `network_failed`（退出码 4）。同会话的 `ehall request` 成功返回 HTTP 200，门户浏览器的入口盘点仍待验收。浏览器契约、帮助及纯 Dart 边界共 120 项定向回归通过。
 
 `course-selection grade-majors --scope CODE` 按当前选课轮次校验课程范围。GUI 隐藏年级专业控件的范围返回空选项，不请求下拉接口。只有跨学期范围 `zxknj` 接受 `--department`，且该院系须在教务返回的目录中。合成回归核对了合法院系、非法组合和请求次数。
 
