@@ -724,6 +724,8 @@ PDFium 条件用例分两次实跑：提供本机 GUI 构建使用的 PDFium 时
 
 校园服务只读实测中，`electricity screen` 和 `library-sync status` 均退出 0。`network overview` 建立会话后取得 HTTP 200，账号页仍未提供共用解析器可提取并核验归属的账号对象，CLI 返回 `network_failed`（退出码 4）。校园网、电费与云同步共 68 项定向测试通过。校园网实际账号取数仍待验收。
 
+2026-12-14，修复 Chromium 将校园门户 HTTP 入口自动升级后无法连接的问题。Edge 和 Chrome 均使用 Core 已保存的统一认证会话到达 `/new/index.html`，`portal-entries`、`snapshot`、`history-state` 和 `close` 返回成功。页面源码包含已知入口文案，延时复查时页面仍无可见导航项，门户子服务落点待验收。另以相同默认数据目录成功运行 `chaoxing-browser` 的 `snapshot`，以及 `chaoxing space`、`chaoxing space courses`、`chaoxing space inbox`、`jh-read screen`、`library-edu screen`、`cxstar screen` 和 `library-sync status`，七条命令均退出 0。
+
 `course-selection grade-majors --scope CODE` 按当前选课轮次校验课程范围。GUI 隐藏年级专业控件的范围返回空选项，不请求下拉接口。只有跨学期范围 `zxknj` 接受 `--department`，且该院系须在教务返回的目录中。合成回归核对了合法院系、非法组合和请求次数。
 
 `ai chat --human` 返回正文，并逐项显示本轮完成的工具操作及成败。它与 JSON 的 `toolTraces` 使用同一份结果，不输出工具实参或内部回包。已用合成供应商响应验证一成功、一失败的工具调用。
