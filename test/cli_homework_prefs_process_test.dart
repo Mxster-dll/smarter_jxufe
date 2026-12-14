@@ -223,9 +223,14 @@ void main() {
       final dir = await Directory('.dart_tool').createTemp('sjxufe-alerts-');
       addTearDown(() => dir.delete(recursive: true));
       const args = ['settings', 'alerts-status', '--cached'];
-      final initial = await _runCli(dir, args);
-      expect(initial.exitCode, isNot(0));
-      expect(jsonDecode(initial.stdout as String)['error']['code'], 'not_logged_in');
+      final initial = await _runJson(dir, args);
+      expect(initial['account'], isNull);
+      expect(initial['enabled'], isFalse);
+      expect((initial['enabledByType'] as Map).values, everyElement(isFalse));
+      expect(initial['status'], 'disabled');
+      expect(initial['lastCheckAt'], isNull);
+      expect(initial['lastResult'], isNull);
+      expect((initial['statuses'] as Map).values, everyElement(isNull));
 
       const owner = '2202500001';
       const other = '2202500002';

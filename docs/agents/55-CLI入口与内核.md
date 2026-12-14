@@ -72,7 +72,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 - `network records --range last-year` 只查询去年；JSON 的 `rangeOptions` 始终列出与 GUI 共用的近一年、今年、去年及日期边界，查无记录时也可切换范围。
 - `library-sync upload --human` 在线读取云端订阅词数量，分别显示同步词和要保留的其他订阅词数量，不输出词条正文。不加 `--force` 不上传。
 
-`settings alerts-status --cached` 需要本机已保存的账号。`test/cli_homework_prefs_process_test.dart` 用独立进程验证：可写空目录返回 `not_logged_in`；切换预警开关后，同一账号仍可读到此前的检查结果，另一账号不会继承这份历史。预警偏好由本机共用，状态查询不改写桌面账本。此测试不检查系统通知投递。
+`test/cli_homework_prefs_process_test.dart` 用独立进程验证 `settings alerts-status --cached`。首次在可写空目录运行时返回本机默认预警开关，账号与历史字段为空。切换预警开关后，同一账号仍可读到此前的检查结果，另一账号的历史保持独立。预警偏好由本机共用，状态查询不改写桌面账本。
 
 `jh-read` 与 `jh-read screen` 共用 GUI 的学工平台记录解析。有效空表、独立的 11 列「暂无数据／暂无记录」占位或按学号过滤后无本人记录才显示空态。列数异常、学号空白、嵌套表格或占位与记录混杂时，整份列表读取失败，不返回部分行。独立命令返回 `network_failed`（退出码 4）；整页只将 `ssp` 标记为 `error`，保留可用进度和学分说明。这些分支使用合成响应验证。
 

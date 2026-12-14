@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
@@ -14,7 +16,7 @@ void main() {
       test(
         '$action returns device preferences for a guest (enabled: $enabled)',
         () async {
-          final result = await _run(_GuestKernel(enabled), [
+          final result = await _run(enabled, [
             action,
             '--cached',
           ]);
@@ -56,16 +58,20 @@ void main() {
   });
 }
 
-Future<CliCommandResult> _run(AppKernel kernel, List<String> args) =>
-    SettingsCommand().run(
-      CliRunContext(
-        kernel: kernel,
-        options: parseCliArgs(['settings', ...args]),
-        verbose: false,
-        diagnostics: StringBuffer(),
-        now: DateTime.utc(2026, 12, 14),
-      ),
-    );
+Future<CliCommandResult> _run(bool enabled, List<String> args) async {
+  // An empty data directory has no desktop host to answer status requests.
+  final dataDir = await Directory.systemTemp.createTemp('cli_guest_status_');
+  addTearDown(() => dataDir.delete(recursive: true));
+  return SettingsCommand().run(
+    CliRunContext(
+      kernel: _GuestKernel(enabled, dataDir.path),
+      options: parseCliArgs(['settings', ...args]),
+      verbose: false,
+      diagnostics: StringBuffer(),
+      now: DateTime.utc(2026, 12, 14),
+    ),
+  );
+}
 
 void _expect(bool condition, String description) {
   expect(condition, isTrue, reason: description);
@@ -73,7 +79,7 @@ void _expect(bool condition, String description) {
 
 Future<void> _expectNotLoggedIn(List<String> args) async {
   try {
-    await _run(_GuestKernel(true), args);
+    await _run(true, args);
   } on CliException catch (error) {
     _expect(error.code == CliErrorCode.notLoggedIn, '$args error code');
     return;
@@ -82,9 +88,12 @@ Future<void> _expectNotLoggedIn(List<String> args) async {
 }
 
 class _GuestKernel implements AppKernel {
-  _GuestKernel(this.enabled);
+  _GuestKernel(this.enabled, this.dataDir);
 
   final bool enabled;
+
+  @override
+  final String dataDir;
 
   @override
   Future<String> resolveAccount({String? explicit}) async => explicit ?? '';
