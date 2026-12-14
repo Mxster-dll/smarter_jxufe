@@ -722,6 +722,8 @@ PDFium 条件用例分两次实跑：提供本机 GUI 构建使用的 PDFium 时
 
 同一会话中，`student --profile-cards --with-data-center` 读取本机学籍缓存并取得两类数据中心补充来源，`data-center screen`、`grades`、`schedule` 及 `course-selection session` 均以 `network` 为来源并退出 0。`chaoxing-browser` 成功打开学习空间，`history-state` 与 `close` 均返回成功。`ehall-browser` 能启动浏览器并初始化 CDP，但门户导航被浏览器阻断，CLI 返回 `network_failed`（退出码 4）。同会话的 `ehall request` 成功返回 HTTP 200，门户浏览器的入口盘点仍待验收。浏览器契约、帮助及纯 Dart 边界共 120 项定向回归通过。
 
+校园服务只读实测中，`electricity screen` 和 `library-sync status` 均退出 0。`network overview` 建立会话后取得 HTTP 200，账号页仍未提供共用解析器可提取并核验归属的账号对象，CLI 返回 `network_failed`（退出码 4）。校园网、电费与云同步共 68 项定向测试通过。校园网实际账号取数仍待验收。
+
 `course-selection grade-majors --scope CODE` 按当前选课轮次校验课程范围。GUI 隐藏年级专业控件的范围返回空选项，不请求下拉接口。只有跨学期范围 `zxknj` 接受 `--department`，且该院系须在教务返回的目录中。合成回归核对了合法院系、非法组合和请求次数。
 
 `ai chat --human` 返回正文，并逐项显示本轮完成的工具操作及成败。它与 JSON 的 `toolTraces` 使用同一份结果，不输出工具实参或内部回包。已用合成供应商响应验证一成功、一失败的工具调用。
