@@ -4,10 +4,11 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smarter_jxufe/core/web/cdp_get_reload.dart';
-import 'package:smarter_jxufe/features/ehall/data/ehall_browser_navigation.dart';
-import 'package:smarter_jxufe/features/ehall/data/ehall_browser_session.dart';
+import 'package:smarter_jxufe/core/web/cdp_page_navigation.dart';
 import 'package:smarter_jxufe/core/web/cdp_page_snapshot.dart';
 import 'package:smarter_jxufe/core/web/cdp_page_traversal.dart';
+import 'package:smarter_jxufe/features/ehall/data/ehall_browser_navigation.dart';
+import 'package:smarter_jxufe/features/ehall/data/ehall_browser_session.dart';
 import 'package:smarter_jxufe/features/ehall/data/ehall_portal_entries.dart';
 
 void main() {
@@ -581,6 +582,21 @@ void main() {
       final result = navigation.run(requested, send);
       response.complete({'frameId': 'main'});
       expect(await result, landing);
+    });
+
+    test('reports a failed page load without exposing the CDP error text', () async {
+      final result = navigation.run(requested, send);
+      final failure = expectLater(
+        result,
+        throwsA(isA<CdpPageLoadError>().having(
+          (error) => error.message, 'message', '页面导航失败。',
+        )),
+      );
+      response.complete({
+        'frameId': 'main', 'errorText': 'net::ERR_BLOCKED_BY_CLIENT',
+      });
+      await failure;
+      expect(calls, ['Page.navigate']);
     });
 
     for (final (label, invalidFrame) in <(String, Map<String, Object?>)>[

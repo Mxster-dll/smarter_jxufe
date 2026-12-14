@@ -12,6 +12,15 @@ import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/core/web/cdp_page_keyboard.dart';
 import 'package:smarter_jxufe/core/web/cdp_page_traversal.dart';
 
+int writeBrowserPageLoadFailure(StringSink out) {
+  out.writeln(jsonEncode({
+    'ok': false,
+    'op': null,
+    'error': {'code': 'network_failed', 'message': '浏览器未能加载页面。'},
+  }));
+  return 4;
+}
+
 /// Processes one JSON request per input line and emits one JSON envelope per
 /// request line.
 ///

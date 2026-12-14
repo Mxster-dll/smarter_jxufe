@@ -1,5 +1,10 @@
 import 'dart:async';
 
+/// CDP reported that the requested page could not load.
+class CdpPageLoadError extends StateError {
+  CdpPageLoadError() : super('页面导航失败。');
+}
+
 /// Settles explicit CDP navigation against the main document that it started.
 class CdpPageNavigation {
   _NavigationAttempt? _attempt;
@@ -43,8 +48,10 @@ class CdpPageNavigation {
       final frameId = result['frameId'];
       final loaderId = result['loaderId'];
       final error = result['errorText'];
-      if (frameId is! String || result['isDownload'] == true ||
-          (error is String && error.isNotEmpty)) {
+      if (error is String && error.isNotEmpty) {
+        throw CdpPageLoadError();
+      }
+      if (frameId is! String || result['isDownload'] == true) {
         throw StateError('页面导航失败。');
       }
       if (loaderId is String) {

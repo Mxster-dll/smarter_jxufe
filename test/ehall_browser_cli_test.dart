@@ -8,6 +8,7 @@ import 'package:smarter_jxufe/cli/ehall_browser_cli.dart';
 import 'package:smarter_jxufe/cli/ehall_browser_command.dart';
 import 'package:smarter_jxufe/core/web/visible_text_click.dart';
 import 'package:smarter_jxufe/core/web/cdp_page_keyboard.dart';
+import 'package:smarter_jxufe/core/web/cdp_page_navigation.dart';
 import 'package:smarter_jxufe/core/web/cdp_page_traversal.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_browser_session.dart';
 import 'package:smarter_jxufe/features/ehall/data/ehall_browser_session.dart'
@@ -232,6 +233,28 @@ void main() {
     expect(response['error']['hint'], contains('login --saved'));
     expect(diagnostics.isEmpty, isTrue);
   });
+
+  for (final (name, runBrowser) in [
+    ('ehall', runEhallBrowserCli), ('chaoxing', runChaoxingBrowserCli),
+  ]) {
+    test('$name browser reports navigation failure before ready', () async {
+      final kernel = _PageLoadFailureKernel();
+      final out = StringBuffer();
+      final err = StringBuffer();
+      final code = await runBrowser(
+        [], input: const Stream<List<int>>.empty(), out: out, err: err,
+        openKernel: ({dataDir, account}) async => kernel,
+      );
+      expect(code, 4);
+      expect(_decodedLines(out).single, {
+        'ok': false,
+        'op': null,
+        'error': {'code': 'network_failed', 'message': '浏览器未能加载页面。'},
+      });
+      expect(err.isEmpty, isTrue);
+      expect(kernel.closed, isTrue);
+    });
+  }
 
   test('ehall browser returns via the configured entry and not the ready URL', () async {
     final kernel = _PortalBrowserKernel();
@@ -1129,6 +1152,26 @@ const _snapshotFrames = [
     'truncated': {'text': false},
   },
 ];
+
+class _PageLoadFailureKernel implements AppKernel {
+  bool closed = false;
+
+  @override
+  Future<({EhallBrowserSession session, String url})>
+  openEhallBrowserSession({String? account, bool allowActions = false}) async =>
+      throw CdpPageLoadError();
+
+  @override
+  Future<({ChaoxingBrowserSession session, String url})>
+  openChaoxingBrowserSession({String? account, bool allowActions = false}) async =>
+      throw CdpPageLoadError();
+
+  @override
+  Future<void> close() async => closed = true;
+
+  @override
+  Never noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class _PortalBrowserKernel implements AppKernel {
   @override

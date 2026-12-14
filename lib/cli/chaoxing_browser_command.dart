@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/ehall_browser_cli.dart';
+import 'package:smarter_jxufe/core/web/cdp_page_navigation.dart';
 import 'package:smarter_jxufe/core/web/visible_text_click.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
@@ -100,6 +101,8 @@ Future<int> runChaoxingBrowserCli(
       allowActions: allowActions,
     ).run(input.transform(utf8.decoder).transform(const LineSplitter()), out);
     return 0;
+  } on CdpPageLoadError {
+    return writeBrowserPageLoadFailure(out);
   } catch (error) {
     if (error is KernelAuthError ||
         error is KernelNetworkError ||

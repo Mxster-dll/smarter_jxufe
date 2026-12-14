@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/ehall_browser_cli.dart';
+import 'package:smarter_jxufe/core/web/cdp_page_navigation.dart';
 import 'package:smarter_jxufe/core/web/visible_text_click.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
@@ -118,6 +119,8 @@ Future<int> runEhallBrowserCli(
       }),
     );
     return 3;
+  } on CdpPageLoadError {
+    return writeBrowserPageLoadFailure(out);
   } on KernelNetworkError catch (error) {
     out.writeln(
       jsonEncode({
