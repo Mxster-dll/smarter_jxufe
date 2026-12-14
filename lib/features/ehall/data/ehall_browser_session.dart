@@ -215,6 +215,19 @@ class _CdpEhallBrowserDriver implements EhallBrowserDriver {
     final profile = await Directory.systemTemp.createTemp('sjxufe-ehall-');
     Process? process;
     try {
+      // Chromium otherwise upgrades the school's HTTP-only entry and CAS
+      // callback to HTTPS. Scope the exception to this host and this profile.
+      final preferences = File('${profile.path}/Default/Preferences');
+      await preferences.create(recursive: true);
+      await preferences.writeAsString(
+        jsonEncode({
+          'https_upgrades': {
+            'policy': {
+              'http_allowlist': [Uri.parse(ehallPortalUrl).host],
+            },
+          },
+        }),
+      );
       process = await Process.start(executable, [
         '--headless=new',
         '--disable-gpu',

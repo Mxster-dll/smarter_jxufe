@@ -19,6 +19,8 @@ dart run --verbosity=error bin/sjxufe.dart ehall-browser --allow-actions
 
 也可以使用编译后的 `sjxufe` / `sjxufe.exe`，把 `dart run bin/sjxufe.dart` 替换成可执行文件路径。程序会优先查找系统已安装的 Edge 或 Chrome；如果没有自动找到，可设置 `SJXUFE_BROWSER_PATH` 为浏览器可执行文件的完整路径。
 
+学校门户的入口和认证回跳使用 HTTP。CLI 只在本次会话的临时浏览器配置中，为 `ehall.jxufe.edu.cn` 保留 HTTP 访问。统一认证仍走 HTTPS。
+
 启动成功后，程序保持运行并先在 stdout 输出一行：
 
 ```json
