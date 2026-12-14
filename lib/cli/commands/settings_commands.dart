@@ -546,6 +546,11 @@ class SettingsCommand extends CliCommand {
       (_, _, true) => '最大化',
       _ => '普通窗口',
     };
+    final activityText = switch (state['active']) {
+      true => '窗口活动：是',
+      false => '窗口活动：否',
+      _ => '',
+    };
     final trayMenu = switch (state['trayMenu']) {
       final List items => items.whereType<Map>().toList(),
       _ => null,
@@ -588,7 +593,7 @@ class SettingsCommand extends CliCommand {
               false => '未确认达到目标状态。',
               null => '',
             }}'
-          : '窗口状态：$statusText。'
+          : '窗口状态：$statusText。$activityText'
             '${menuText == null ? '' : '\n托盘菜单：$menuText。'}'
             '${trayCommandText?.isNotEmpty == true ? '\n$trayCommandText' : ''}',
     );

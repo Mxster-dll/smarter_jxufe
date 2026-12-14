@@ -21,6 +21,7 @@ void main() {
       final calls = <String?>[];
       var visible = true;
       var minimized = true;
+      var active = false;
       var menuAvailable = true;
       Map<String, Object?> menuItem(String id, bool enabled) => {
         'id': id,
@@ -37,7 +38,7 @@ void main() {
             'visible': visible,
             'minimized': minimized,
             'maximized': false,
-            'active': false,
+            'active': active,
             if (menuAvailable)
               'trayMenu': [
                 menuItem('show', !visible),
@@ -65,6 +66,7 @@ void main() {
       const quitArgv = ['settings', 'window', 'quit', '--force'];
       final initial = await run(statusArgv);
       expect(initial.data['minimized'], isTrue);
+      expect(initial.human, contains('窗口活动：否'));
       expect(initial.data['trayArgv'], [hideArgv, quitArgv]);
       expect(initial.human, contains('sjxufe settings window hide'));
       expect(initial.human, contains('sjxufe settings window quit --force'));
@@ -83,9 +85,12 @@ void main() {
       expect(refreshed.data['trayArgv'], [showArgv, quitArgv]);
       expect(refreshed.data.containsKey('executionConfirmed'), isFalse);
 
+      active = true;
+      expect((await run(statusArgv)).human, contains('窗口活动：是'));
+
       menuAvailable = false;
       expect((await run(statusArgv)).data.containsKey('trayArgv'), isFalse);
-      expect(calls, [null, 'hide', null, null]);
+      expect(calls, [null, 'hide', null, null, null]);
     },
     skip: !Platform.isWindows,
   );
