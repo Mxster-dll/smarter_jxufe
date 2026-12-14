@@ -24094,6 +24094,136 @@ void main() {
     expect(failed.out, isNot(contains('服务维护中')));
   });
 
+  test('library-edu exam-preview shows chapter exam status without checkpoints', () async {
+    const account = '2202500001';
+    const chapter = '7f6d456b-2372-4b80-8e5a-0f6bf8c979c4';
+    const nextChapter = 'c26f7e15-3fd6-4fcc-a2ee-2d72ec4dc725';
+    const record = '22222222-2222-4333-8444-555555555555';
+    const question = '33333333-2222-4333-8444-555555555555';
+    const checkpointKey = 'exam_run_$account';
+    const chapterPath = '/Web/Chapter/Index/$chapter';
+    const examHtml = '<input id="examRecordDetailsId" value="$record">'
+        '<input id="zid" value="$chapter">'
+        '<input id="stIds" value="$question">'
+        '<input id="eqLength" value="1">';
+    await seedAccount(cardNumber: account);
+    await (await AppKernel.instance.box('tsgxs')).put(
+      'tsgxs_ck_$account',
+      'uid=synthetic-uid; ASP.NET_SessionId=synthetic-session',
+    );
+    final home = await File('test/fixtures/tsgxs_home.html').readAsString();
+    final map = await File('test/fixtures/tsgxs_chapter_0.html').readAsString();
+    var chapterHtml = map;
+    var examPage = examHtml;
+    var blocked = false;
+    var locked = false;
+    var failed = false;
+    final requests = <String>[];
+    final adapter = _SspTestAdapter((request) {
+      expect(request.method, 'GET');
+      final path = request.uri.path;
+      requests.add(path);
+      if (path == '/Web/User') return home;
+      if (path == chapterPath) return chapterHtml;
+      expect(path, '/Web/Exam');
+      expect(request.uri.queryParameters['cid'], chapter);
+      return examPage;
+    }, location: (request) {
+      final path = request.uri.path;
+      return (locked && path == chapterPath) || (blocked && path == '/Web/Exam')
+          ? '/html/401.html'
+          : null;
+    }, statusFor: (request) => failed && request.uri.path == '/Web/Exam'
+        ? 503 : 200);
+    Future<({int code, String out, String err})> exam(
+      String action,
+      List<String> flags,
+    ) => run(['library-edu', action, chapter, '--account', account, ...flags],
+      kernelOpener: ({dataDir, account}) async {
+        final opened = await opener()(dataDir: dataDir, account: account);
+        opened.tsgxsDio.httpClientAdapter = adapter;
+        return opened;
+      });
+    Future<String?> checkpoint() async {
+      final kernel = await opener()();
+      try {
+        return (await kernel.box('tsgxs')).get(checkpointKey);
+      } finally {
+        await kernel.close();
+      }
+    }
+
+    expect((await exam('exam-preview', [])).code, 2);
+    expect((await exam('exam-preview', ['--force', '--cached'])).code, 5);
+    expect(requests, isEmpty);
+    final ready = await exam('exam-preview', ['--force']);
+    expect(ready.code, 0, reason: ready.out);
+    expect(jsonDecode(ready.out)['data'], {
+      'chapterId': chapter,
+      'state': 'ready',
+      'message': '可以开始闯关答题',
+      'actionLabel': '开始闯关',
+      'canOpenExam': true,
+      'nextChapterId': null,
+    });
+    expect(ready.out, isNot(contains(record)));
+    expect(requests, ['/Web/User', chapterPath, '/Web/Exam']);
+    expect(await checkpoint(), isNull);
+
+    blocked = true;
+    chapterHtml = map.replaceFirst("onclick=\"exam('true'", "onclick=\"exam('false'");
+    final waiting = await exam('exam-preview', ['--force']);
+    expect(waiting.code, 0, reason: waiting.out);
+    final waitingData = jsonDecode(waiting.out)['data'];
+    expect(waitingData['state'], 'blocked');
+    expect(waitingData['message'], contains('答题尚未开放'));
+    expect(waitingData['canOpenExam'], isFalse);
+    expect(await checkpoint(), isNull);
+
+    blocked = false;
+    examPage = '<div>已通过本章节考试</div>'
+        '<a href="/Web/Chapter/Index/$nextChapter">下一章</a>';
+    final passed = await exam('exam-preview', ['--force']);
+    expect(passed.code, 0, reason: passed.out);
+    expect(jsonDecode(passed.out)['data'], {
+      'chapterId': chapter,
+      'state': 'passed',
+      'message': '本章考试已通过',
+      'actionLabel': '查看考试状态',
+      'canOpenExam': true,
+      'nextChapterId': nextChapter,
+    });
+    expect(await checkpoint(), isNull);
+
+    failed = true;
+    requests.clear();
+    final noReceipt = await exam('exam-preview', ['--force']);
+    expect(jsonDecode(noReceipt.out)['error']['code'], 'outcome_unknown');
+    expect(requests, ['/Web/User', chapterPath, '/Web/Exam']);
+    expect(await checkpoint(), isNull);
+    failed = false;
+
+    requests.clear();
+    locked = true;
+    final unavailable = await exam('exam-preview', ['--force']);
+    expect(unavailable.code, 0, reason: unavailable.out);
+    expect(jsonDecode(unavailable.out)['data']['state'], 'locked');
+    expect(requests, ['/Web/User', chapterPath]);
+    expect(await checkpoint(), isNull);
+
+    locked = false;
+    examPage = examHtml;
+    final existingFlow = await exam('exam-status', ['--force']);
+    expect(existingFlow.code, 0, reason: existingFlow.out);
+    final savedCheckpoint = await checkpoint();
+    expect(savedCheckpoint, contains(record));
+    requests.clear();
+    final active = await exam('exam-preview', ['--force']);
+    expect(jsonDecode(active.out)['error']['code'], 'unavailable');
+    expect(requests, ['/Web/User', chapterPath]);
+    expect(await checkpoint(), savedCheckpoint);
+  });
+
   test('library-edu chapter reads only the requested map and its local progress', () async {
     const account = '2202500001';
     const chapter = '7f6d456b-2372-4b80-8e5a-0f6bf8c979c4';

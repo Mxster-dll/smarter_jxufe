@@ -213,9 +213,11 @@ class TsgxsRepository {
   Future<TsgxsExamStatus> fetchExamStatus(
     String account, {
     required String chapterId,
+    Future<void> Function()? beforeDispatch,
   }) => _withSession(
     account,
     (cookie) => _api.fetchExamStatus(cookie, chapterId: chapterId),
+    beforeDispatch: beforeDispatch,
   );
 
   // ---------------- 闯关答题 ----------------

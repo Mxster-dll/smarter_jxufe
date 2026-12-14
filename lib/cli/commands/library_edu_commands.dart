@@ -31,6 +31,7 @@ class LibraryEduCommand extends CliCommand {
       '  summary   独立读取本次成绩与章节进度；单项失败时保留另一项。\n'
       '  sjxufe library-edu screen [--account ID]   分区读取首页学分卡、成绩、章节进度与批量入口状态。\n'
       '  sjxufe library-edu chapter CHAPTER_ID [--account ID]   只读指定章节地图、本机线索进度和入口状态。\n'
+      '  sjxufe library-edu exam-preview CHAPTER_ID --force [--account ID]   查看章节页考试状态；访问考试页可能建立平台考试记录，有本机考试检查点时不访问。\n'
       '  sjxufe library-edu relogin --force [--account ID]   重新建立指定账号的入馆教育会话。\n'
       '  sjxufe library-edu image IMAGE_SOURCE --output PATH   导出公开图片，无需登录，不重新记录阅读。\n'
       '  exam-question --question ID   查看有可用道具的前一题。\n'
@@ -54,9 +55,9 @@ class LibraryEduCommand extends CliCommand {
     const exam = {'exam-status', 'exam-start', 'exam-question', 'exam-answer', 'exam-probe', 'exam-finish', 'exam-forget'};
     const valid = {
       'summary', 'screen', 'grades', 'chapters', 'chapter', 'ranking', 'profile', 'bank', 'content', 'clue-sweep',
-      'exam-pass', 'exam-pass-all', 'relogin', ...exam,
+      'exam-preview', 'exam-pass', 'exam-pass-all', 'relogin', ...exam,
     };
-    final takesId = const {'chapter', 'content', 'clue-sweep', 'exam-pass'}.contains(view) ||
+    final takesId = const {'chapter', 'content', 'clue-sweep', 'exam-preview', 'exam-pass'}.contains(view) ||
         exam.contains(view);
     if (!valid.contains(view) || args.length != (takesId ? 2 : 1) ||
         (takesId && !isGuid(args[1]))) {
@@ -111,6 +112,7 @@ class LibraryEduCommand extends CliCommand {
           meta: const {'source': 'network', 'view': 'chapters'},
         );
       case 'chapter':
+      case 'exam-preview':
         final home = await repo.fetchHome(account);
         final requestedId = args[1].toLowerCase();
         final index = home.chapterIds.indexWhere((id) => id.toLowerCase() == requestedId);
@@ -123,6 +125,9 @@ class LibraryEduCommand extends CliCommand {
           chapterId: home.chapterIds[index],
           themeId: home.themeId ?? tsgxsDefaultThemeId,
         );
+        if (view == 'exam-preview') {
+          return _examPreview(ctx, repo, account, chapter);
+        }
         final visited = (await ctx.kernel.tsgxsVisitedStore(account: account)).load();
         final answerMode = await ctx.kernel.libraryEducationAnswerMode();
         return CliCommandResult(
@@ -527,6 +532,78 @@ class LibraryEduCommand extends CliCommand {
         for (final node in chapter.nodes) _node(node, visited, showClues: entries.showClues),
       ],
     };
+  }
+
+  Future<CliCommandResult> _examPreview(
+    CliRunContext ctx,
+    TsgxsRepository repo,
+    String account,
+    TsgxsChapter chapter,
+  ) async {
+    const meta = {'source': 'network', 'view': 'exam-preview'};
+    if (chapter.locked) {
+      return CliCommandResult({
+        'chapterId': chapter.id,
+        'state': 'locked',
+        'message': chapter.statusLabel,
+        'actionLabel': null,
+        'canOpenExam': false,
+        'nextChapterId': null,
+      }, meta: meta, human: chapter.statusLabel);
+    }
+    final store = await ctx.kernel.tsgxsExamRunStore(account: account);
+    final answerMode = await ctx.kernel.libraryEducationAnswerMode();
+    final uncertain = CliException(
+      CliErrorCode.outcomeUnknown,
+      '未能确认平台是否建立了考试记录。',
+      hint: '请先核对平台考试状态。',
+    );
+    var dispatched = false;
+    final TsgxsExamStatus status;
+    try {
+      status = await repo.fetchExamStatus(
+        account,
+        chapterId: chapter.id,
+        beforeDispatch: () async {
+          if (store.hasRun) {
+            throw CliException(
+              CliErrorCode.unavailable,
+              '此账号已有考试检查点，未访问考试页。',
+              hint: '用 exam-question 查看本场进度。',
+            );
+          }
+          ctx.beginRemoteWrite(uncertain);
+          dispatched = true;
+        },
+      );
+      ctx.endRemoteWrite();
+    } on TsgxsSessionExpiredException {
+      ctx.endRemoteWrite();
+      throw CliException(CliErrorCode.auth, '入馆教育会话已失效，请重新建立会话。');
+    } on Exception {
+      if (dispatched) throw uncertain;
+      rethrow;
+    }
+    final passed = status.state == TsgxsExamState.passed;
+    final String message;
+    if (passed) {
+      message = '本章考试已通过';
+    } else if (chapter.canStartExam) {
+      message = '可以开始闯关答题';
+    } else {
+      message = status.message.isNotEmpty ? status.message : '完成全部线索后可开始答题';
+    }
+    return CliCommandResult({
+      'chapterId': chapter.id,
+      'state': status.state.name,
+      'message': message,
+      'actionLabel': passed ? '查看考试状态' : '开始闯关',
+      'canOpenExam': TsgxsChapterEntryPoints(chapter, answerMode).canOpenExam(passed: passed),
+      'nextChapterId': status.nextChapterId,
+    }, meta: meta, human: [
+      message,
+      if (status.nextChapterId case final next?) '下一章：$next',
+    ].join('\n'));
   }
 
   List<String>? _clueOpenArgv(TsgxsNode node) =>
