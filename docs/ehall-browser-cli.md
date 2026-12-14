@@ -1,6 +1,6 @@
 # 智慧江财无头浏览器 CLI 使用指南
 
-`ehall-browser` 会启动一个独立的无头 Edge/Chrome 浏览器，使用应用已保存的智慧江财登录态打开门户，并通过 JSON Lines（JSONL）让脚本或 agent 导航、读取页面和 DOM。它适合开发、调试及自动化读取，不会启动 Flutter 界面。
+`ehall-browser` 会启动一个独立的无头 Edge/Chrome 浏览器，用 App 保存的 CAS 登录态打开智慧江财入口，并通过 JSON Lines（JSONL）让脚本或 agent 导航、读取页面和 DOM。它适合开发、调试及自动化读取，不会启动 Flutter 界面。
 
 ## 启动
 
@@ -20,6 +20,16 @@ dart run --verbosity=error bin/sjxufe.dart ehall-browser --allow-actions
 也可以使用编译后的 `sjxufe` / `sjxufe.exe`，把 `dart run bin/sjxufe.dart` 替换成可执行文件路径。程序会优先查找系统已安装的 Edge 或 Chrome；如果没有自动找到，可设置 `SJXUFE_BROWSER_PATH` 为浏览器可执行文件的完整路径。
 
 学校门户的入口和认证回跳使用 HTTP。CLI 只在本次会话的临时浏览器配置中，为 `ehall.jxufe.edu.cn` 保留 HTTP 访问。统一认证仍走 HTTPS。
+
+`ready` 确认门户文档已打开，不代表页面已进入个人登录状态。门户可能先显示「游客浏览」。此时可先读 `snapshot`，再显式开启页面动作并点击门户自己的登录控件：
+
+```text
+{"op":"snapshot"}
+{"op":"click","selector":".amp-header-no-login"}
+{"op":"snapshot"}
+```
+
+该登录入口会复用本次已写入隔离浏览器的 CAS Cookie；不需要在网页输入 App 口令。`click` 必须用 `--allow-actions` 启动，操作后再读取页面确认落点。
 
 启动成功后，程序保持运行并先在 stdout 输出一行：
 
