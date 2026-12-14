@@ -469,6 +469,8 @@ class ScheduleCommand extends CliCommand {
           'refreshError': schedule.refreshError,
       },
       human: [
+        if (schedule.fromCache)
+          '课表来源：${scheduleSourceLabel(fromCache: schedule.fromCache, refreshFailed: !ctx.offline && schedule.refreshError != null)}',
         _human(byEntry, columns, term, week, lastWeek, onceMarks, periodTable),
         if (emptyMessage != null) ...[
           emptyMessage,
