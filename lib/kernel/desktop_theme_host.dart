@@ -33,6 +33,13 @@ enum DesktopWindowAction {
 
 enum DesktopWindowCloseAction { close, quit }
 
+typedef DesktopWindowResizeReceipt = ({
+  bool accepted,
+  bool executionConfirmed,
+  String? reason,
+  Map<String, Object?>? state,
+});
+
 /// The host, never the client, chooses the path. A native runner may atomically
 /// rename `<response>.tmp` to `<response>` after successfully queueing WM_CLOSE.
 typedef DesktopWindowCloseRequest = Future<bool?> Function(
@@ -54,6 +61,7 @@ class DesktopThemeHost {
     this._checkAlerts,
     this._checkNoticePush,
     this._controlWindow,
+    this._resizeWindow,
     this._requestWindowClose,
     this._windowHistory,
   );
@@ -106,6 +114,10 @@ class DesktopThemeHost {
   static const alertCheckOperation = 'alerts-check-send';
   static const noticePushCheckOperation = 'notice-push-check-send';
   static const windowControlOperation = 'window-control';
+  static const _windowResizeOperation = 'window-resize';
+  static const minWindowWidth = 200;
+  static const minWindowHeight = 140;
+  static const maxWindowDimension = 0x7fffffff;
   static const _windowCloseOperation = 'window-close';
   static const _windowHistoryOperation = 'window-history';
   static const unconfirmedWindowHistory = '导航请求结果未知；请先读取窗口历史，不要直接重试。';
@@ -132,6 +144,7 @@ class DesktopThemeHost {
   final Future<DesktopAlertCheckReceipt?> Function()? _checkAlerts;
   final Future<DesktopChaoxingCheckReceipt?> Function()? _checkNoticePush;
   final Future<Map<String, Object?>?> Function(String?)? _controlWindow;
+  final Future<Map<String, Object?>?> Function(int, int)? _resizeWindow;
   final DesktopWindowCloseRequest? _requestWindowClose;
   final DesktopWindowHistory? _windowHistory;
   StreamSubscription<FileSystemEvent>? _watch;
@@ -174,6 +187,7 @@ class DesktopThemeHost {
     Future<DesktopAlertCheckReceipt?> Function()? checkAlerts,
     Future<DesktopChaoxingCheckReceipt?> Function()? checkNoticePush,
     Future<Map<String, Object?>?> Function(String?)? controlWindow,
+    Future<Map<String, Object?>?> Function(int, int)? resizeWindow,
     DesktopWindowCloseRequest? requestWindowClose,
     DesktopWindowHistory? windowHistory,
   }) async {
@@ -212,6 +226,7 @@ class DesktopThemeHost {
         checkAlerts,
         checkNoticePush,
         controlWindow,
+        resizeWindow,
         requestWindowClose,
         windowHistory,
       );
@@ -379,18 +394,71 @@ class DesktopThemeHost {
         if (json['accepted'] != true || json['state'] is! Map) {
           return null;
         }
-        final state = json['state'] as Map;
-        if (state['maximized'] is! bool || state['minimized'] is! bool ||
-            state['active'] is! bool ||
-            (state.containsKey('visible') && state['visible'] is! bool)) {
-          return null;
-        }
-        return (state: Map<String, Object?>.from(state));
+        final state = _decodeWindowState(json['state']);
+        return state == null ? null : (state: state);
       },
       beforeDispatch: beforeDispatch,
       unconfirmedWrite: action == null ? null : unconfirmedWindowControl,
     );
     return reply?.state;
+  }
+
+  static Map<String, Object?>? _decodeWindowState(Object? state) {
+    if (state is! Map || state['maximized'] is! bool ||
+        state['minimized'] is! bool || state['active'] is! bool ||
+        (state.containsKey('visible') && state['visible'] is! bool) ||
+        (state.containsKey('resizeSupported') && state['resizeSupported'] is! bool)) {
+      return null;
+    }
+    final size = state['clientSize'];
+    if (state.containsKey('clientSize') && (size is! Map || size.length != 2 ||
+        !_validObservedWindowDimension(size['width']) ||
+        !_validObservedWindowDimension(size['height']))) {
+      return null;
+    }
+    return Map<String, Object?>.from(state);
+  }
+
+  static bool _validObservedWindowDimension(Object? value) =>
+      value is num && value.isFinite && value > 0;
+
+  static bool validWindowSize(int width, int height) =>
+      width >= minWindowWidth && width <= maxWindowDimension &&
+      height >= minWindowHeight && height <= maxWindowDimension;
+
+  static Future<DesktopWindowResizeReceipt?> tryResizeWindow({
+    required String dataDir,
+    required int width,
+    required int height,
+    required void Function() beforeDispatch,
+  }) {
+    if (!validWindowSize(width, height)) return Future.value(null);
+    return _dispatch<DesktopWindowResizeReceipt>(
+      dataDir,
+      {'op': _windowResizeOperation, 'width': '$width', 'height': '$height'},
+      decode: (json) {
+        if (json is! Map || json['accepted'] is! bool) return null;
+        final accepted = json['accepted'] as bool;
+        if (!accepted && json.length == 1) {
+          return (accepted: false, executionConfirmed: false,
+              reason: 'unsupported', state: null);
+        }
+        final confirmed = json['executionConfirmed'];
+        final state = _decodeWindowState(json['state']);
+        final reason = json['reason'];
+        if (confirmed is! bool || state == null ||
+            (confirmed && (!accepted || !state.containsKey('clientSize'))) ||
+            (accepted ? reason != null : !const {
+              'hidden', 'minimized', 'maximized', 'invalid_size', 'resize_failed',
+            }.contains(reason))) {
+          return null;
+        }
+        return (accepted: accepted, executionConfirmed: confirmed,
+            reason: reason as String?, state: state);
+      },
+      beforeDispatch: beforeDispatch,
+      unconfirmedWrite: unconfirmedWindowControl,
+    );
   }
 
   /// Current hosts acknowledge native queueing. Older hosts acknowledge receipt.
@@ -621,10 +689,25 @@ class DesktopThemeHost {
         final control = _controlWindow;
         final state = await control?.call(action as String?);
         if (control != null && state == null) return;
+        final responseState = state == null ? null : {...state};
+        if (_resizeWindow == null) responseState?.remove('resizeSupported');
         await _publish(
           File(p.join(_inbox.path, '$id.response')),
-          jsonEncode({'accepted': state != null, if (state != null) 'state': state}),
+          jsonEncode({'accepted': state != null, 'state': ?responseState}),
         );
+        return;
+      }
+      if (json['op'] == _windowResizeOperation && json.length == 4) {
+        final rawWidth = json['width'];
+        final rawHeight = json['height'];
+        if (rawWidth is! String || rawHeight is! String) return;
+        final width = int.tryParse(rawWidth, radix: 10);
+        final height = int.tryParse(rawHeight, radix: 10);
+        if (width == null || height == null || !validWindowSize(width, height)) return;
+        final resize = _resizeWindow;
+        final reply = resize == null ? {'accepted': false} : await resize(width, height);
+        if (reply == null) return;
+        await _publish(File(p.join(_inbox.path, '$id.response')), jsonEncode(reply));
         return;
       }
       if (json['op'] == _windowCloseOperation && json.length == 3) {

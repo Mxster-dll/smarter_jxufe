@@ -63,6 +63,15 @@ Future<Map<String, Object?>?> controlDesktopWindow(String? action) async {
   return Map<String, Object?>.from(state);
 }
 
+Future<Map<String, Object?>?> resizeDesktopWindow(int width, int height) async {
+  if (!windowChromeSupported) return null;
+  final reply = await kWindowChromeChannel.invokeMethod<Object?>(
+    'controlWindow',
+    <String, Object?>{'action': 'resize', 'width': width, 'height': height},
+  );
+  return reply is Map ? Map<String, Object?>.from(reply) : null;
+}
+
 /// 标题栏几何（**逻辑像素**，原点 = 客户区左上角）。三键矩形按**功能**给，
 /// 与它们在左边还是右边无关（左右互换只是画的位置变了）。
 @immutable

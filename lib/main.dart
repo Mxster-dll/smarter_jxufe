@@ -4,7 +4,8 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 
 import 'package:smarter_jxufe/core/window/window_size_keeper.dart';
-import 'package:smarter_jxufe/core/window/window_chrome.dart' show controlDesktopWindow;
+import 'package:smarter_jxufe/core/window/window_chrome.dart'
+    show controlDesktopWindow, resizeDesktopWindow;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:path_provider/path_provider.dart';
@@ -325,6 +326,7 @@ void main() async {
         checkAlerts: _checkDesktopAlerts,
         checkNoticePush: _checkDesktopNoticePush,
         controlWindow: controlDesktopWindow,
+        resizeWindow: resizeDesktopWindow,
         windowHistory: (action, id) {
           final context = navigatorKey.currentContext;
           if (context == null) return null;

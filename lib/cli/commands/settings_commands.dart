@@ -186,6 +186,7 @@ class SettingsCommand extends CliCommand {
   String get usage =>
       'sjxufe settings [show|background|set KEY VALUE|reset KEY]\n'
       'sjxufe settings window [status|minimize|maximize|restore|toggle-maximize|hide|show|close]\n'
+      'sjxufe settings window resize WIDTH HEIGHT  设置可见且已还原窗口的客户区逻辑像素尺寸\n'
       'sjxufe settings window quit --force\n'
       'sjxufe settings window history [back|forward|go ID|open PAGE_ID]\n'
       'sjxufe settings window history open-service SERVICE_ID  按 ai page 或 pageHints 的 serviceId 请求桌面跳转\n'
@@ -487,6 +488,13 @@ class SettingsCommand extends CliCommand {
         ctx.options.flags.keys.every(allowedFlags.contains)) {
       return _windowHistory(ctx);
     }
+    final uncertain = CliException(
+      CliErrorCode.outcomeUnknown,
+      '窗口操作已发送，但未收到确认；请先检查窗口状态，不要直接重试。',
+    );
+    if (action == 'resize' && ctx.options.flags.keys.every(allowedFlags.contains)) {
+      return _resizeWindow(ctx, uncertain);
+    }
     if (rest.length > 2 ||
         ctx.options.flags.keys.any((key) => !allowedFlags.contains(key)) ||
         (action == 'quit' && !ctx.options.boolOf('force')) ||
@@ -494,10 +502,6 @@ class SettingsCommand extends CliCommand {
       throw CliUsageException(usage);
     }
     final mutating = action != 'status';
-    final uncertain = CliException(
-      CliErrorCode.outcomeUnknown,
-      '窗口操作已发送，但未收到确认；请先检查窗口状态，不要直接重试。',
-    );
     if (closeAction != null) {
       return _requestWindowClose(ctx, closeAction, uncertain);
     }
@@ -593,9 +597,78 @@ class SettingsCommand extends CliCommand {
               false => '未确认达到目标状态。',
               null => '',
             }}'
-          : '窗口状态：$statusText。$activityText'
+          : '窗口状态：$statusText。$activityText${_clientSizeText(state)}'
             '${menuText == null ? '' : '\n托盘菜单：$menuText。'}'
             '${trayCommandText?.isNotEmpty == true ? '\n$trayCommandText' : ''}',
+    );
+  }
+
+  String _clientSizeText(Map<String, Object?> state) {
+    final size = state['clientSize'];
+    if (size is! Map) return '';
+    String dimension(num value) => value.toStringAsFixed(value % 1 == 0 ? 0 : 2);
+    return '\n客户区：${dimension(size['width'] as num)} × '
+        '${dimension(size['height'] as num)} 逻辑像素。';
+  }
+
+  Future<CliCommandResult> _resizeWindow(CliRunContext ctx, CliException uncertain) async {
+    final rest = ctx.options.rest;
+    if (rest.length != 4) throw CliUsageException(usage);
+    final width = int.tryParse(rest[2], radix: 10);
+    final height = int.tryParse(rest[3], radix: 10);
+    if (width == null || height == null || !DesktopThemeHost.validWindowSize(width, height)) {
+      throw CliUsageException('客户区宽度须为 ${DesktopThemeHost.minWindowWidth}–'
+          '${DesktopThemeHost.maxWindowDimension}，高度须为 ${DesktopThemeHost.minWindowHeight}–'
+          '${DesktopThemeHost.maxWindowDimension} 的整数逻辑像素。');
+    }
+    final status = await DesktopThemeHost.tryControlWindow(
+      dataDir: ctx.kernel.dataDir, beforeDispatch: ctx.ensureActive,
+    );
+    ctx.ensureActive();
+    if (status?['resizeSupported'] != true) {
+      throw CliException(
+        CliErrorCode.unavailable,
+        '需要同一数据目录下支持调整尺寸的 Windows GUI 正在运行。',
+        details: {'reason': status == null ? 'no_desktop_host' : 'resize_unsupported'},
+      );
+    }
+    final DesktopWindowResizeReceipt? reply;
+    try {
+      reply = await DesktopThemeHost.tryResizeWindow(
+        dataDir: ctx.kernel.dataDir, width: width, height: height,
+        beforeDispatch: () => ctx.beginRemoteWrite(uncertain),
+      );
+    } on LocalDataBusyException {
+      throw uncertain;
+    }
+    ctx.endRemoteWrite();
+    ctx.ensureActive();
+    if (reply?.accepted != true) {
+      final reason = reply?.reason ?? 'no_desktop_host';
+      throw CliException(
+        CliErrorCode.unavailable,
+        switch (reason) {
+          'hidden' || 'minimized' => '请先显示窗口，再调整客户区尺寸。',
+          'maximized' => '请先还原窗口，再调整客户区尺寸。',
+          'invalid_size' => '按当前窗口 DPI 和边框换算后，尺寸超出 Windows 可表示范围。',
+          _ => 'Windows 未接受调整客户区尺寸的请求。',
+        },
+        details: {'reason': reason},
+      );
+    }
+    final state = reply!.state!;
+    return CliCommandResult(
+      {
+        ...state,
+        'action': 'resize',
+        'accepted': true,
+        'executionConfirmed': reply.executionConfirmed,
+        'requestedClientSize': {'width': width, 'height': height},
+      },
+      meta: const {'account': null, 'desktopHost': true},
+      human: 'Windows 已接受调整客户区尺寸的请求。'
+          '${reply.executionConfirmed ? '已观察到目标尺寸。' : '未确认达到目标尺寸。'}'
+          '${_clientSizeText(state)}',
     );
   }
 

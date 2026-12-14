@@ -85,6 +85,7 @@ class WindowChrome {
                         result);
   void SetLayout(const flutter::EncodableMap& args);
   flutter::EncodableMap StateValue() const;
+  const char* SetClientSize(double logical_width, double logical_height);
   void Notify(const char* method, const flutter::EncodableValue& arguments);
   void NotifyState();
   void NotifyPointer();

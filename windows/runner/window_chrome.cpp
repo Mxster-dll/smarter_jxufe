@@ -5,12 +5,33 @@
 #include <commctrl.h>
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
 
 #include <flutter/standard_method_codec.h>
+
+namespace {
+
+constexpr double kMinClientWidth = 200;
+constexpr double kMinClientHeight = 140;
+
+double ClientScale(HWND window) {
+  const UINT dpi = GetDpiForWindow(window);
+  return dpi == 0 ? 1.0 : dpi / 96.0;
+}
+
+double ReadClientDimension(const flutter::EncodableMap& args, const char* key) {
+  const auto it = args.find(flutter::EncodableValue(key));
+  if (it == args.end()) return 0;
+  if (const auto* value = std::get_if<double>(&it->second)) return *value;
+  if (const auto* value = std::get_if<int32_t>(&it->second)) return *value;
+  return 0;
+}
+
+}
 
 // 原生命中测试的临时探针（默认关；排查「鼠标消息到底进了哪个窗口」时改成 1）。
 // 打开后每个命中测试都会往 `.probe/window_chrome.log` 追加一行；探针脚本在
@@ -200,6 +221,10 @@ void WindowChrome::OnMethodCall(
   if (call.method_name() == "controlWindow") {
     std::optional<bool> target_maximized;
     std::optional<std::string> toggle_unavailable;
+    bool resizing = false;
+    double resize_width = 0;
+    double resize_height = 0;
+    const char* resize_error = nullptr;
     if (top_level_ == nullptr) {
       result->Error("window_unavailable", "桌面窗口尚未就绪");
       return;
@@ -233,6 +258,26 @@ void WindowChrome::OnMethodCall(
           target_maximized = command == SC_MAXIMIZE;
           SendMessage(top_level_, WM_SYSCOMMAND, command, 0);
         }
+      } else if (*action == "resize") {
+        resizing = true;
+        resize_width = ReadClientDimension(*args, "width");
+        resize_height = ReadClientDimension(*args, "height");
+        if (!(resize_width >= kMinClientWidth &&
+              resize_width <= INT_MAX &&
+              resize_height >= kMinClientHeight &&
+              resize_height <= INT_MAX &&
+              std::floor(resize_width) == resize_width &&
+              std::floor(resize_height) == resize_height)) {
+          resize_error = "invalid_size";
+        } else if (!IsWindowVisible(top_level_)) {
+          resize_error = "hidden";
+        } else if (IsIconic(top_level_)) {
+          resize_error = "minimized";
+        } else if (IsZoomed(top_level_)) {
+          resize_error = "maximized";
+        } else {
+          resize_error = SetClientSize(resize_width, resize_height);
+        }
       } else if (*action == "hide") {
         HideDesktopWindow(top_level_);
       } else if (*action == "show") {
@@ -246,8 +291,32 @@ void WindowChrome::OnMethodCall(
       return;
     }
     flutter::EncodableMap reply;
-    reply[flutter::EncodableValue("accepted")] = flutter::EncodableValue(true);
+    const bool accepted = resize_error == nullptr;
+    reply[flutter::EncodableValue("accepted")] = flutter::EncodableValue(accepted);
     auto state = StateValue();
+    state[flutter::EncodableValue("resizeSupported")] = flutter::EncodableValue(true);
+    RECT client{};
+    const bool has_client = GetClientRect(top_level_, &client) &&
+                            client.right > client.left && client.bottom > client.top;
+    const double scale = ClientScale(top_level_);
+    if (has_client) {
+      flutter::EncodableMap size;
+      size[flutter::EncodableValue("width")] =
+          flutter::EncodableValue((client.right - client.left) / scale);
+      size[flutter::EncodableValue("height")] =
+          flutter::EncodableValue((client.bottom - client.top) / scale);
+      state[flutter::EncodableValue("clientSize")] = flutter::EncodableValue(size);
+    }
+    if (resizing) {
+      if (resize_error != nullptr) {
+        reply[flutter::EncodableValue("reason")] = flutter::EncodableValue(resize_error);
+      }
+      reply[flutter::EncodableValue("executionConfirmed")] = flutter::EncodableValue(
+          accepted && has_client && IsWindowVisible(top_level_) &&
+          !IsIconic(top_level_) && !IsZoomed(top_level_) &&
+          client.right - client.left == std::round(resize_width * scale) &&
+          client.bottom - client.top == std::round(resize_height * scale));
+    }
     if (target_maximized.has_value()) {
       state[flutter::EncodableValue("targetMaximized")] =
           flutter::EncodableValue(*target_maximized);
@@ -269,46 +338,40 @@ void WindowChrome::OnMethodCall(
       result->Error("bad_args", "setClientSize 需要一个 map 且窗口已就绪");
       return;
     }
-    auto read_num = [&args](const char* key) -> double {
-      const auto it = args->find(flutter::EncodableValue(key));
-      if (it == args->end()) return 0;
-      const auto* real = std::get_if<double>(&it->second);
-      if (real != nullptr) return *real;
-      const auto* integer = std::get_if<int32_t>(&it->second);
-      return integer == nullptr ? 0 : static_cast<double>(*integer);
-    };
-    const double logical_width = read_num("width");
-    const double logical_height = read_num("height");
-    // 防呆：太小 / 非法值直接忽略（宁可保持系统默认，也不要缩成一个点）。
-    // ⚠ 这条线与 Dart 侧 `window_size_keeper.dart` 的 `windowSizeMinimum` 同值 ——
-    // 一开始写的是 480×360，把用户「真心想拖得很窄」的窗口挡在门外（拖窄了重启又变宽 ✗），
-    // 现在只挡 0 / 负数 / 离谱值。改一处要一起改。
-    if (logical_width < 200 || logical_height < 140) {
-      result->Success(flutter::EncodableValue(StateValue()));
-      return;
-    }
-    const UINT dpi = GetDpiForWindow(top_level_);
-    const double scale = (dpi == 0) ? 1.0 : dpi / 96.0;
-    RECT client{};
-    RECT outer{};
-    if (GetClientRect(top_level_, &client) && GetWindowRect(top_level_, &outer)) {
-      const LONG frame_width =
-          (outer.right - outer.left) - (client.right - client.left);
-      const LONG frame_height =
-          (outer.bottom - outer.top) - (client.bottom - client.top);
-      const int target_width =
-          static_cast<int>(logical_width * scale + 0.5) + frame_width;
-      const int target_height =
-          static_cast<int>(logical_height * scale + 0.5) + frame_height;
-      Trace("[chrome] setClientSize %.0fx%.0f 逻辑 -> 外框 %dx%d (dpi=%u)",
-            logical_width, logical_height, target_width, target_height, dpi);
-      SetWindowPos(top_level_, nullptr, 0, 0, target_width, target_height,
-                   SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-    }
+    SetClientSize(ReadClientDimension(*args, "width"),
+                  ReadClientDimension(*args, "height"));
     result->Success(flutter::EncodableValue(StateValue()));
     return;
   }
   result->NotImplemented();
+}
+
+const char* WindowChrome::SetClientSize(double logical_width, double logical_height) {
+  if (!(logical_width >= kMinClientWidth && logical_height >= kMinClientHeight)) {
+    return "invalid_size";
+  }
+  RECT client{};
+  RECT outer{};
+  if (!GetClientRect(top_level_, &client) || !GetWindowRect(top_level_, &outer)) {
+    return "resize_failed";
+  }
+  const double scale = ClientScale(top_level_);
+  const double frame_width = (static_cast<double>(outer.right) - outer.left) -
+                             (static_cast<double>(client.right) - client.left);
+  const double frame_height = (static_cast<double>(outer.bottom) - outer.top) -
+                              (static_cast<double>(client.bottom) - client.top);
+  const double width = std::round(logical_width * scale) + frame_width;
+  const double height = std::round(logical_height * scale) + frame_height;
+  if (!(width > 0 && width <= INT_MAX && height > 0 && height <= INT_MAX)) {
+    return "invalid_size";
+  }
+  const int target_width = static_cast<int>(width);
+  const int target_height = static_cast<int>(height);
+  Trace("[chrome] setClientSize %.0fx%.0f 逻辑 -> 外框 %dx%d (scale=%g)",
+        logical_width, logical_height, target_width, target_height, scale);
+  return SetWindowPos(top_level_, nullptr, 0, 0, target_width, target_height,
+                      SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+             ? nullptr : "resize_failed";
 }
 
 void WindowChrome::SetLayout(const flutter::EncodableMap& args) {
