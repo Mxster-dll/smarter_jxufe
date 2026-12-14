@@ -711,6 +711,8 @@ PDFium 条件用例分两次实跑：提供本机 GUI 构建使用的 PDFium 时
 
 同日以当前工作树重新构建独立 Windows CLI，在隔离数据目录实测 `capabilities --json`、`platforms`、阅读学分规则及两个门户浏览命令的 JSON 帮助。用一个 EXE 进程保存深色主题，另一个进程读回；无效日期返回 `usage`（2）。此次覆盖独立二进制的离线入口、参数错误和持久化。
 
+2026-12-14，从已有账号的默认数据目录以 `--cached --json` 核对离线入口。`student --profile-cards` 返回学籍卡片字段，`chaoxing today` 返回快捷入口与作业扫描覆盖字段，`schedule` 返回按日课表。`library-sync local-status` 成功读取本机状态，当时桌面会话不可用，四项 GUI 动作可用性均为 `null`。`electricity` 和 `read-credit progress` 均返回 `cache_miss`（退出码 5）。本次只核对 CLI 退出状态和字段结构，真实门户、服务端取数及 GUI 同账号对照仍待验收。
+
 `course-selection grade-majors --scope CODE` 按当前选课轮次校验课程范围。GUI 隐藏年级专业控件的范围返回空选项，不请求下拉接口。只有跨学期范围 `zxknj` 接受 `--department`，且该院系须在教务返回的目录中。合成回归核对了合法院系、非法组合和请求次数。
 
 `ai chat --human` 返回正文，并逐项显示本轮完成的工具操作及成败。它与 JSON 的 `toolTraces` 使用同一份结果，不输出工具实参或内部回包。已用合成供应商响应验证一成功、一失败的工具调用。
