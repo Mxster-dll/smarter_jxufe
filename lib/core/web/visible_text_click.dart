@@ -6,12 +6,14 @@ import 'dart:convert';
 
 import 'cdp_visible_documents.dart';
 
-String visibleTextClickScript(String label) =>
-    ('''(() => {
+String visibleTextClickScript(String label, {String? additionalSelector}) =>
+    '''(() => {
   $cdpVisibleTextJs
-''' r'''
-  const expected = @@LABEL@@.replace(/\s+/g, ' ').trim();
-  const candidates = document.querySelectorAll('a,button,[role="button"],[role="link"],[role="menuitem"],' + tabSelector + ',' + detailsSummarySelector);
+  const additionalSelector = ${jsonEncode(additionalSelector ?? '')};
+  const expected = normalized(${jsonEncode(label)});
+  const selectors = ['a,button,[role="button"],[role="link"],[role="menuitem"]', tabSelector, detailsSummarySelector];
+  if (additionalSelector) selectors.push(additionalSelector);
+  const candidates = document.querySelectorAll(selectors.join(','));
   const matches = [];
   let inspected = 0;
   for (const element of candidates) {
@@ -27,8 +29,7 @@ String visibleTextClickScript(String label) =>
   if (declaredDisabled(matches[0])) return {ok:false,error:'not_found'};
   matches[0].click();
   return {ok:true};
-})()''')
-        .replaceFirst('@@LABEL@@', jsonEncode(label));
+})()''';
 
 /// Builds a bounded expression that fills one uniquely labelled visible text
 /// or temporal field. It never reads or returns the target field's value.

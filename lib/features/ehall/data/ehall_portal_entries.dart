@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:smarter_jxufe/core/web/cdp_page_document.dart';
 import 'package:smarter_jxufe/core/web/cdp_page_probe.dart';
 import 'package:smarter_jxufe/core/web/cdp_visible_documents.dart';
+import 'package:smarter_jxufe/core/web/visible_text_click.dart';
 
 /// Known portal labels, not a declaration of service routes or permissions.
 const _labels = ['网上办事大厅', '个人中心', '网络教学'];
@@ -12,6 +13,14 @@ const _navigationLimit = 200;
 const _labelLimit = 200;
 const _frameBudget = 200;
 const _frameNavigationLimit = 50;
+
+// The portal desktop uses divs for its sidebar shortcuts and desktop tabs.
+const _portalDesktopControls =
+    '.amp-aside-box-mini-cont > .amp-aside-box-mini-item,'
+    '.amp-desktop-nav > .amp-tab-item';
+
+String ehallPortalTextClickScript(String label) =>
+    visibleTextClickScript(label, additionalSelector: _portalDesktopControls);
 
 /// Read with fresh JavaScript globals in the verified portal's main frame.
 /// The caller's document reader rejects non-portal and authentication pages.
@@ -34,9 +43,11 @@ final ehallPortalEntriesProbe = '''
 (() => {
   $cdpVisibleDocumentsJs
   const labels = ${jsonEncode(_labels)};
+  const desktopControls = ${jsonEncode(_portalDesktopControls)};
   const summarize = (doc, budget, navigationLimit) => {
-    const controls = doc.querySelectorAll(
-      'a[href],button,' + detailsSummarySelector + ',' + tabSelector + ',[role="link"],[role="button"],[role="menuitem"]');
+    const selectors = ['a[href],button,[role="link"],[role="button"],[role="menuitem"]', detailsSummarySelector, tabSelector];
+    if (doc === document) selectors.push(desktopControls);
+    const controls = doc.querySelectorAll(selectors.join(','));
     const matches = [];
     const navigation = [];
     const labelLimit = $_labelLimit;

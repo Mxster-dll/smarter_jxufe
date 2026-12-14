@@ -161,6 +161,9 @@ class EhallBrowserSession implements EhallBrowserDriver {
     return _driver.click(selector);
   }
 
+  Future<Object?> clickText(String label) =>
+      evaluate(ehallPortalTextClickScript(label));
+
   @override
   Future<void> pressKey(String key) {
     _ensureOpen();

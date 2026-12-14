@@ -82,7 +82,7 @@ Future<int> runEhallBrowserCli(
       reload: opened.session.reload,
       evaluate: opened.session.evaluate,
       click: opened.session.click,
-      clickText: (label) => opened.session.evaluate(visibleTextClickScript(label)),
+      clickText: opened.session.clickText,
       fillText: (label, value) => opened.session.evaluate(visibleTextFillScript(label, value)),
       selectOption: (label, option) => opened.session.evaluate(
         visibleTextSelectOptionScript(label, option),

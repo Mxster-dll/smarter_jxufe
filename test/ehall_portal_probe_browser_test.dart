@@ -49,6 +49,13 @@ void main() {
 <button aria-expanded="unknown">Unspecified menu</button>
 <details><summary>Collapsed details</summary><button>Hidden details action</button></details>
 <details open><summary>Expanded details</summary></details>
+<div class="amp-aside-box-mini-cont">
+  <div class="amp-aside-box-mini-item" onclick="window.sidebarClicks++"><span>Available apps</span></div>
+  <div class="amp-aside-box-mini-item" hidden>Available apps</div>
+  <div class="amp-aside-box-mini-item" aria-disabled="true">Disabled shortcut</div>
+</div>
+<div class="amp-aside-box-mini-item">Outside sidebar</div>
+<div class="amp-desktop-nav"><div class="amp-tab-item">Student desktop</div></div>
 <div role="tablist">
   <div role="tab" aria-selected="true" aria-controls="private-tab-panel">Services</div>
   <div role="tab" aria-selected="false">History</div>
@@ -64,6 +71,7 @@ void main() {
 <iframe src="/opaque" sandbox></iframe>
 <pre id="probe-output"></pre>
 <pre id="snapshot-output"></pre>
+<pre id="click-output"></pre>
 <script>
   window.addEventListener('load', () => {
     const value = $ehallPortalEntriesProbe;
@@ -72,6 +80,12 @@ void main() {
       encodeURIComponent(JSON.stringify(value));
     document.getElementById('snapshot-output').textContent =
       encodeURIComponent(JSON.stringify(snapshot));
+    window.sidebarClicks = 0;
+    const click = ${ehallPortalTextClickScript('Available apps')};
+    const disabled = ${ehallPortalTextClickScript('Disabled shortcut')};
+    const outside = ${ehallPortalTextClickScript('Outside sidebar')};
+    document.getElementById('click-output').textContent =
+      encodeURIComponent(JSON.stringify({click, disabled, outside, count: window.sidebarClicks}));
   });
 </script>''',
           '/business' => '''
@@ -148,6 +162,9 @@ void main() {
         {'label': 'Unspecified menu', 'kind': 'control', 'disabled': false, 'expanded': null},
         {'label': 'Collapsed details', 'kind': 'control', 'disabled': false, 'expanded': false},
         {'label': 'Expanded details', 'kind': 'control', 'disabled': false, 'expanded': true},
+        {'label': 'Available apps', 'kind': 'control', 'disabled': false, 'expanded': null},
+        {'label': 'Disabled shortcut', 'kind': 'control', 'disabled': true, 'expanded': null},
+        {'label': 'Student desktop', 'kind': 'control', 'disabled': false, 'expanded': null},
         {'label': 'Services', 'kind': 'control', 'disabled': false, 'expanded': null, 'role': 'tab', 'selected': true},
         {'label': 'History', 'kind': 'control', 'disabled': false, 'expanded': null, 'role': 'tab', 'selected': false},
         {'label': 'Other', 'kind': 'control', 'disabled': false, 'expanded': null, 'role': 'tab', 'selected': null},
@@ -168,6 +185,12 @@ void main() {
       expect(json, isNot(contains('private-tab-panel')));
       expect(json, isNot(contains('Hidden tab')));
       expect(json, isNot(contains('Hidden details action')));
+      expect(jsonDecode(_browserResult(dom, 'click-output')), {
+        'click': {'ok': true},
+        'disabled': {'ok': false, 'error': 'not_found'},
+        'outside': {'ok': false, 'error': 'not_found'},
+        'count': 1,
+      });
     },
     skip: browser == null ? 'Set SJXUFE_TEST_BROWSER to a Chromium executable.' : false,
   );
