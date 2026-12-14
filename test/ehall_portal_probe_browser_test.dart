@@ -81,11 +81,13 @@ void main() {
     document.getElementById('snapshot-output').textContent =
       encodeURIComponent(JSON.stringify(snapshot));
     window.sidebarClicks = 0;
-    const click = ${ehallPortalTextClickScript('Available apps')};
-    const disabled = ${ehallPortalTextClickScript('Disabled shortcut')};
-    const outside = ${ehallPortalTextClickScript('Outside sidebar')};
+    const click = ${ehallPortalTextClickProbe('Available apps')};
+    const hit = click.point && document.elementFromPoint(...click.point)?.closest('.amp-aside-box-mini-item')?.textContent.trim();
+    const disabled = ${ehallPortalTextClickProbe('Disabled shortcut')};
+    const outside = ${ehallPortalTextClickProbe('Outside sidebar')};
+    const ordinary = ${ehallPortalTextClickProbe('Top menu')};
     document.getElementById('click-output').textContent =
-      encodeURIComponent(JSON.stringify({click, disabled, outside, count: window.sidebarClicks}));
+      encodeURIComponent(JSON.stringify({hit, disabled, outside, ordinary, count: window.sidebarClicks}));
   });
 </script>''',
           '/business' => '''
@@ -186,10 +188,11 @@ void main() {
       expect(json, isNot(contains('Hidden tab')));
       expect(json, isNot(contains('Hidden details action')));
       expect(jsonDecode(_browserResult(dom, 'click-output')), {
-        'click': {'ok': true},
+        'hit': 'Available apps',
         'disabled': {'ok': false, 'error': 'not_found'},
         'outside': {'ok': false, 'error': 'not_found'},
-        'count': 1,
+        'ordinary': {'ok': true},
+        'count': 0,
       });
     },
     skip: browser == null ? 'Set SJXUFE_TEST_BROWSER to a Chromium executable.' : false,

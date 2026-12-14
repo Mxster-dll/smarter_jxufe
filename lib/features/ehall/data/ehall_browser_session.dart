@@ -9,8 +9,10 @@ import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/core/web/cdp_page_document.dart';
 import 'package:smarter_jxufe/core/web/cdp_page_file_input.dart';
 import 'package:smarter_jxufe/core/web/cdp_page_keyboard.dart';
+import 'package:smarter_jxufe/core/web/cdp_page_probe.dart';
 import 'package:smarter_jxufe/core/web/cdp_page_snapshot.dart';
 import 'package:smarter_jxufe/core/web/cdp_page_traversal.dart';
+import 'package:smarter_jxufe/core/web/visible_text_click.dart';
 import 'package:smarter_jxufe/core/web/web_session.dart';
 import 'package:smarter_jxufe/features/ehall/data/ehall_browser_navigation.dart';
 import 'package:smarter_jxufe/features/ehall/data/ehall_endpoints.dart';
@@ -31,6 +33,7 @@ abstract interface class EhallBrowserDriver {
   Future<bool> reload();
   Future<Object?> evaluate(String expression);
   Future<Object?> click(String selector);
+  Future<Object?> clickText(String label);
   Future<void> pressKey(String key);
   Future<Map<String, Object?>> setFileInputFiles(String selector, List<String> files);
   Future<void> close();
@@ -161,8 +164,12 @@ class EhallBrowserSession implements EhallBrowserDriver {
     return _driver.click(selector);
   }
 
-  Future<Object?> clickText(String label) =>
-      evaluate(ehallPortalTextClickScript(label));
+  @override
+  Future<Object?> clickText(String label) {
+    _ensureOpen();
+    if (!_allowActions) throw const BrowserActionNotAllowed();
+    return _driver.clickText(label);
+  }
 
   @override
   Future<void> pressKey(String key) {
@@ -450,6 +457,66 @@ class _CdpEhallBrowserDriver implements EhallBrowserDriver {
         jsonEncode(selector) +
         ');if(!e)return {ok:false,error:"not_found"};e.click();return {ok:true,tag:e.tagName.toLowerCase(),id:e.id||null};})()',
   );
+
+  @override
+  Future<Object?> clickText(String label) async {
+    final document = await _currentDocument();
+    final expression = ehallPortalTextClickProbe(label);
+    Future<Object?> locate() => readCdpPageProbe(
+      currentDocument: _currentDocument,
+      send: _command,
+      expression: expression,
+    );
+
+    final match = await locate();
+    if (document != await _currentDocument()) {
+      throw StateError('点击前页面发生跳转。');
+    }
+    if (match is! Map<String, dynamic> || match['ok'] is! bool) {
+      throw StateError('浏览器未返回有效的点击目标。');
+    }
+    if (match['ok'] == false) return match;
+    final point = match['point'];
+    if (point == null) return _evaluate(visibleTextClickScript(label));
+    if (point is! List || point.length != 2) {
+      throw StateError('浏览器未返回有效的点击坐标。');
+    }
+    final [x, y] = point;
+    if (x is! num || y is! num || !x.isFinite || !y.isFinite || x < 0 || y < 0) {
+      throw StateError('浏览器未返回有效的点击坐标。');
+    }
+
+    await _command('Input.dispatchMouseEvent', {
+      'type': 'mouseMoved',
+      'x': x,
+      'y': y,
+    });
+    // Let the portal finish updating hover state before checking the hit again.
+    await Future<void>.delayed(const Duration(milliseconds: 450));
+    final hovered = await locate();
+    if (document != await _currentDocument()) {
+      throw StateError('点击前页面发生跳转。');
+    }
+    final hoveredPoint = hovered is Map ? hovered['point'] : null;
+    if (hoveredPoint is! List ||
+        hoveredPoint.length != 2 ||
+        hoveredPoint[0] != x ||
+        hoveredPoint[1] != y) {
+      return {'ok': false, 'error': 'not_clickable'};
+    }
+    final position = {'x': x, 'y': y, 'button': 'left', 'clickCount': 1};
+    await _command('Input.dispatchMouseEvent', {
+      ...position,
+      'type': 'mousePressed',
+      'buttons': 1,
+    });
+    await _command('Input.dispatchMouseEvent', {
+      ...position,
+      'type': 'mouseReleased',
+      'buttons': 0,
+    });
+    return {'ok': true};
+  }
 
   @override
   Future<void> pressKey(String key) => _readDocument(() async {

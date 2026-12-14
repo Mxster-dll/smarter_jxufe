@@ -31,7 +31,7 @@ dart run --verbosity=error bin/sjxufe.dart ehall-browser --allow-actions
 
 该登录入口会复用本次已写入隔离浏览器的 CAS Cookie；不需要在网页输入 App 口令。`click` 必须用 `--allow-actions` 启动，操作后再读取页面确认落点。
 
-进入学生桌面后，`portal-entries` 可列出可见的门户侧栏快捷入口及桌面标签，如「可用应用」「待办任务」和「学生桌面」。用 `--allow-actions` 启动后，可发送 `{"op":"click-text","label":"可用应用"}` 按名称打开入口。匹配范围是当前主文档，只有可见且唯一的目标才会点击。点击响应确认事件已发出，后续用 `snapshot` 检查页面结果。
+进入学生桌面后，`portal-entries` 可列出可见的门户侧栏快捷入口及桌面标签，如「可用应用」「待办任务」和「学生桌面」。用 `--allow-actions` 启动后，可发送 `{"op":"click-text","label":"可用应用"}` 按名称打开入口。匹配范围是当前主文档，只有可见且唯一的目标才会点击。侧栏和桌面自定义控件使用浏览器原生鼠标事件；目标移出视口或被遮挡时返回 `not_clickable`。点击响应确认事件已发出，后续用 `snapshot` 检查页面结果。
 
 启动成功后，程序保持运行并先在 stdout 输出一行：
 

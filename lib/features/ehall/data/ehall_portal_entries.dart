@@ -19,8 +19,8 @@ const _portalDesktopControls =
     '.amp-aside-box-mini-cont > .amp-aside-box-mini-item,'
     '.amp-desktop-nav > .amp-tab-item';
 
-String ehallPortalTextClickScript(String label) =>
-    visibleTextClickScript(label, additionalSelector: _portalDesktopControls);
+String ehallPortalTextClickProbe(String label) =>
+    visibleTextClickScript(label, pointerSelector: _portalDesktopControls);
 
 /// Read with fresh JavaScript globals in the verified portal's main frame.
 /// The caller's document reader rejects non-portal and authentication pages.

@@ -116,6 +116,10 @@ void main() {
         () => session.click('#submit'),
         throwsA(isA<BrowserActionNotAllowed>()),
       );
+      expect(
+        () => session.clickText('可用应用'),
+        throwsA(isA<BrowserActionNotAllowed>()),
+      );
       expect(driver.evaluated, isEmpty);
       expect(driver.clicked, isEmpty);
     });
@@ -126,6 +130,7 @@ void main() {
 
       expect(await session.evaluate('1 + 1'), 2);
       expect(await session.click('#submit'), 'clicked:#submit');
+      expect(await session.clickText('可用应用'), 'clicked text:可用应用');
       expect(driver.evaluated, ['1 + 1']);
       expect(driver.clicked, ['#submit']);
     });
@@ -808,6 +813,9 @@ class _FakeDriver implements EhallBrowserDriver {
     clicked.add(selector);
     return 'clicked:$selector';
   }
+
+  @override
+  Future<Object?> clickText(String label) async => 'clicked text:$label';
 
   @override
   Future<void> pressKey(String key) async {}

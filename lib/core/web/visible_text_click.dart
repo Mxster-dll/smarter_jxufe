@@ -6,13 +6,15 @@ import 'dart:convert';
 
 import 'cdp_visible_documents.dart';
 
-String visibleTextClickScript(String label, {String? additionalSelector}) =>
+/// With [pointerSelector], only locate the target. Additional controls require
+/// a hit-tested pointer position. Standard controls can use the normal click.
+String visibleTextClickScript(String label, {String? pointerSelector}) =>
     '''(() => {
   $cdpVisibleTextJs
-  const additionalSelector = ${jsonEncode(additionalSelector ?? '')};
+  const pointerSelector = ${jsonEncode(pointerSelector ?? '')};
   const expected = normalized(${jsonEncode(label)});
   const selectors = ['a,button,[role="button"],[role="link"],[role="menuitem"]', tabSelector, detailsSummarySelector];
-  if (additionalSelector) selectors.push(additionalSelector);
+  if (pointerSelector) selectors.push(pointerSelector);
   const candidates = document.querySelectorAll(selectors.join(','));
   const matches = [];
   let inspected = 0;
@@ -26,7 +28,18 @@ String visibleTextClickScript(String label, {String? additionalSelector}) =>
   }
   if (matches.length === 0) return {ok:false,error:'not_found'};
   if (matches.length > 1) return {ok:false,error:'ambiguous'};
-  if (declaredDisabled(matches[0])) return {ok:false,error:'not_found'};
+  const target = matches[0];
+  if (declaredDisabled(target)) return {ok:false,error:'not_found'};
+  if (pointerSelector) {
+    if (!target.matches(pointerSelector)) return {ok:true};
+    const rect = target.getBoundingClientRect();
+    const left = Math.max(0, rect.left), right = Math.min(innerWidth, rect.right);
+    const top = Math.max(0, rect.top), bottom = Math.min(innerHeight, rect.bottom);
+    if (left >= right || top >= bottom) return {ok:false,error:'not_clickable'};
+    const x = (left + right) / 2, y = (top + bottom) / 2;
+    if (!target.contains(document.elementFromPoint(x, y))) return {ok:false,error:'not_clickable'};
+    return {ok:true,point:[x,y]};
+  }
   matches[0].click();
   return {ok:true};
 })()''';

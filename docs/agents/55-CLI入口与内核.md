@@ -726,7 +726,7 @@ PDFium 条件用例分两次实跑：提供本机 GUI 构建使用的 PDFium 时
 
 2026-12-14，修复 Chromium 将校园门户 HTTP 入口自动升级后无法连接的问题。Edge 和 Chrome 均使用 Core 已保存的统一认证会话到达 `/new/index.html`，`portal-entries`、`snapshot`、`history-state` 和 `close` 返回成功。页面源码包含已知入口文案，延时复查时页面仍无可见导航项，门户子服务落点待验收。另以相同默认数据目录成功运行 `chaoxing-browser` 的 `snapshot`，以及 `chaoxing space`、`chaoxing space courses`、`chaoxing space inbox`、`jh-read screen`、`library-edu screen`、`cxstar screen` 和 `library-sync status`，七条命令均退出 0。
 
-同日以 GUI 登录后留下的默认数据目录串行运行项目 CLI，`status`、`grades --cached` 和 `chaoxing space courses` 均成功。门户浏览器到达 `/new/index.html` 后点击网站登录控件，复用 Core 准备的统一认证会话进入学生桌面。`1c53c478` 让 `portal-entries` 识别门户自定义侧栏和桌面标签，实测列出「我的收藏」「可用应用」「可用卡片」「学生桌面」「待办任务」「我发起的」「周期服务」「未读消息」。`click-text` 可以为「可用应用」发出点击，但复查未观察到可确认的页面变化，子服务落点与业务字段仍待对照验收。
+同日以 GUI 登录后留下的默认数据目录串行运行项目 CLI，`status`、`grades --cached`、`chaoxing space courses`、`chaoxing space inbox` 和 `library-edu screen` 均成功。门户浏览器到达 `/new/index.html` 后点击网站登录控件，复用 Core 准备的统一认证会话进入学生桌面。`1c53c478` 让 `portal-entries` 识别门户自定义侧栏和桌面标签，实测列出「我的收藏」「可用应用」「可用卡片」「学生桌面」「待办任务」「我发起的」「周期服务」「未读消息」。`click-text` 对自定义入口改用浏览器原生鼠标事件后，真实门户的「可用应用」面板展开，`snapshot` 在点击后仍可读取页面。各子服务落点与业务字段仍待对照。另实测 `course-selection session` 返回 `session_not_available`，`network overview` 返回 `unavailable`。
 
 `course-selection grade-majors --scope CODE` 按当前选课轮次校验课程范围。GUI 隐藏年级专业控件的范围返回空选项，不请求下拉接口。只有跨学期范围 `zxknj` 接受 `--department`，且该院系须在教务返回的目录中。合成回归核对了合法院系、非法组合和请求次数。
 
