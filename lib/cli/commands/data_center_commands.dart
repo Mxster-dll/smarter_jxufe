@@ -82,11 +82,11 @@ class DataCenterCommand extends CliCommand {
                   },
             'consumeRecords': v.consumeRecords
                 .map(
-                  (r) => {
-                    'shopName': r.shopName,
-                    'time': r.time,
-                    'amount': r.amount,
-                  },
+                  (record) => DataCenterCommand.consumeRecordForCli(
+                    shopName: record.shopName,
+                    time: record.time,
+                    amount: record.amount,
+                  ),
                 )
                 .toList(),
             'awards': v.awards,
@@ -424,6 +424,29 @@ class DataCenterCommand extends CliCommand {
     if (showSensitive || phone.isEmpty) return phone;
     if (phone.length <= 4) return '*' * phone.length;
     return ('*' * (phone.length - 4)) + phone.substring(phone.length - 4);
+  }
+
+  static Map<String, Object?> consumeRecordForCli({
+    required String shopName,
+    required String time,
+    required double amount,
+  }) => {
+    'shopName': shopName,
+    'time': time,
+    'amount': amount,
+    'display': {
+      'shopName': shopName,
+      'time': time,
+      'amountLabel': '¥${_formatAmount(amount)}',
+    },
+  };
+
+  static String _formatAmount(double value) {
+    if (value == value.roundToDouble()) return value.toStringAsFixed(0);
+    return value
+        .toStringAsFixed(2)
+        .replaceFirst(RegExp(r'0+$'), '')
+        .replaceFirst(RegExp(r'\.$'), '');
   }
 
   void _arity(List<String> args, int expected) {

@@ -28,8 +28,17 @@ class ManualRecordCli {
     bool allowPreview = false,
   }) {
     const allowed = {
-      'account', 'data-dir', 'assets-dir', 'timeout', 'json', 'human',
-      'verbose', 'cached', 'no-refresh', 'values',
+      'account',
+      'data-dir',
+      'assets-dir',
+      'timeout',
+      'json',
+      'human',
+      'verbose',
+      'cached',
+      'no-refresh',
+      'values',
+      'force',
     };
     final rest = options.rest;
     final action = rest.length >= 2 ? rest[1] : '';
@@ -38,11 +47,14 @@ class ManualRecordCli {
       'add' => rest.length == 2 && path != null && path.trim().isNotEmpty,
       'preview' => allowPreview && rest.length == 2 && path != null && path.trim().isNotEmpty,
       'edit' => rest.length == 3 && path != null && path.trim().isNotEmpty,
-      'remove' => rest.length == 3 && !options.has('values'),
+      'remove' =>
+        rest.length == 3 && !options.has('values') && options.boolOf('force'),
       _ => false,
     };
-    if (!valid || (rest.length == 3 && rest[2].trim().isEmpty) ||
-        options.flags.keys.any((key) => !allowed.contains(key))) {
+    if (!valid ||
+        (rest.length == 3 && rest[2].trim().isEmpty) ||
+        options.flags.keys.any((key) => !allowed.contains(key)) ||
+        (options.boolOf('force') && action != 'remove')) {
       throw CliUsageException(usage);
     }
     return ManualRecordCli._(action, rest.elementAtOrNull(2), path);

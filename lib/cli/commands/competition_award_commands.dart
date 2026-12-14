@@ -37,12 +37,12 @@ class CompetitionAwardCommand extends CliCommand {
       'sjxufe competition-award material <exclude|restore> MATERIAL_ID [--account ID]\n'
       'sjxufe competition-award coefficient set NAME FACTOR [--account ID]\n'
       'sjxufe competition-award coefficient remove-preview NAME [--account ID] [--cached]\n'
-      'sjxufe competition-award coefficient remove NAME [--account ID]\n'
+      'sjxufe competition-award coefficient remove NAME --force [--account ID]\n'
       'sjxufe competition-award record preview --values FILE [--cached]\n'
       'sjxufe competition-award record add --values FILE [--account ID]\n'
       'sjxufe competition-award record edit ID --values FILE [--account ID]\n'
       'sjxufe competition-award record remove-preview ID [--account ID] [--cached]\n'
-      'sjxufe competition-award record remove ID [--account ID]';
+      'sjxufe competition-award record remove ID --force [--account ID]';
 
   @override
   CliCachedMode get cachedMode => CliCachedMode.readOnly;
@@ -66,13 +66,24 @@ class CompetitionAwardCommand extends CliCommand {
 
   ({String name, double? factor}) _parseCoefficient(CliOptions options) {
     const allowed = {
-      'account', 'data-dir', 'assets-dir', 'timeout', 'json', 'human',
-      'verbose', 'cached', 'no-refresh',
+      'account',
+      'data-dir',
+      'assets-dir',
+      'timeout',
+      'json',
+      'human',
+      'verbose',
+      'cached',
+      'no-refresh',
+      'force',
     };
     final rest = options.rest;
     final set = rest.length == 4 && rest[1] == 'set';
-    final remove = rest.length == 3 && rest[1] == 'remove';
-    if ((!set && !remove) || awardCoefficientKey(rest[2]).isEmpty ||
+    final remove =
+        rest.length == 3 && rest[1] == 'remove' && options.boolOf('force');
+    if ((!set && !remove) ||
+        (options.boolOf('force') && !remove) ||
+        awardCoefficientKey(rest[2]).isEmpty ||
         options.flags.keys.any((key) => !allowed.contains(key))) {
       throw CliUsageException(usage);
     }

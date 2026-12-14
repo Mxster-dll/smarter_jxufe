@@ -45,4 +45,24 @@ void main() {
       expect(DataCenterCommand.isSensitiveFieldLabel('姓名'), isFalse);
     });
   });
+
+  test('校园卡消费保留原值并投影与 GUI 一致的显示金额', () {
+    expect(
+      DataCenterCommand.consumeRecordForCli(
+        shopName: '学生食堂',
+        time: '2026-12-15 12:30:00',
+        amount: 12.5,
+      ),
+      {
+        'shopName': '学生食堂',
+        'time': '2026-12-15 12:30:00',
+        'amount': 12.5,
+        'display': {
+          'shopName': '学生食堂',
+          'time': '2026-12-15 12:30:00',
+          'amountLabel': '¥12.5',
+        },
+      },
+    );
+  });
 }
