@@ -633,15 +633,23 @@ Future<String> _readCourseDepartment(
   return department;
 }
 
+void _requireAvailableRound(SelectionSession session) {
+  final notice = session.availabilityNotice;
+  if (notice == null) return;
+  throw CliException(
+    CliErrorCode.unavailable,
+    notice.message,
+    details: {'availabilityNotice': _availabilityNoticeJson(notice)},
+  );
+}
+
 Future<CliCommandResult> _readOptionalCourses(
   CliRunContext context,
   CourseSelectionApplication application,
   SelectionSession session,
   SelectionChannel channel,
 ) async {
-  if (!session.ok) {
-    throw CliException(CliErrorCode.unavailable, '未取得有效的选课轮次信息。');
-  }
+  _requireAvailableRound(session);
   final studentId = await application.studentId(session);
   if (studentId.isEmpty) {
     throw CliException(
@@ -844,9 +852,7 @@ Future<CliCommandResult> _readCourseSections(
   SelectionSession session,
   SelectionChannel channel,
 ) async {
-  if (!session.ok) {
-    throw CliException(CliErrorCode.unavailable, '未取得有效的选课轮次信息。');
-  }
+  _requireAvailableRound(session);
   final internalCode = context.options.opt('internal-code')?.trim() ?? '';
   if (internalCode.isEmpty) {
     throw CliUsageException('sections 必须指定 --internal-code CODE。');
@@ -1065,6 +1071,9 @@ Map<String, Object?> _scopeJson(CourseScope scope) => {
   'name': scope.name,
 };
 
+Map<String, String> _availabilityNoticeJson(SelectionAvailabilityNotice notice) =>
+    {'code': notice.code, 'message': notice.message};
+
 Map<String, Object?> _sessionJson(
   SelectionSession session,
   SelectionChannel channel,
@@ -1074,7 +1083,7 @@ Map<String, Object?> _sessionJson(
     'ok': session.ok,
     if (notice != null) ...{
       'unavailableReason': SelectionAvailabilityNotice.unavailable.code,
-      'availabilityNotice': {'code': notice.code, 'message': notice.message},
+      'availabilityNotice': _availabilityNoticeJson(notice),
     },
     'channel': channel == SelectionChannel.plan ? 'plan' : 'cross-grade',
     'term': {'year': session.xn, 'term': session.xqM, 'label': session.xnxqDesc},
