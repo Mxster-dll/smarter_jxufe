@@ -10,6 +10,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show PathAccessException;
 
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
@@ -276,6 +277,13 @@ Future<CliCommandResult> executeCliCommand(
 
 CliException classifyCliError(Object error, {bool verbose = false}) {
   if (error is CliException) return error;
+  if (error is PathAccessException) {
+    return CliException(
+      CliErrorCode.unavailable,
+      '没有权限访问本地文件或目录。',
+      hint: '请检查文件和数据目录的访问权限。',
+    );
+  }
   if (error is KernelDataUnavailableError) {
     return CliException(CliErrorCode.unavailable, error.message);
   }

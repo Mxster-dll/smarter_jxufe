@@ -443,6 +443,12 @@ Future<int> runCli(
     final mapped = classifyCliError(e, verbose: verbose);
     _writeError(err, out, asJson, command.name, mapped);
     return mapped.code.exitCode;
+  } on PathAccessException catch (e) {
+    // The exception includes the local path, even in verbose mode.
+    stopwatch.stop();
+    final mapped = classifyCliError(e);
+    _writeError(err, out, asJson, command.name, mapped);
+    return mapped.code.exitCode;
   } on LocalDataBusyException catch (e) {
     stopwatch.stop();
     final mapped = classifyCliError(e, verbose: verbose);
