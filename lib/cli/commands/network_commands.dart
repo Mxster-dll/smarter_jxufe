@@ -114,6 +114,7 @@ class NetworkCommand extends CliCommand {
     final from = _cliDate(fromText);
     final to = _cliDate(toText);
     final rangePreset = opts.opt('range');
+    final presets = NetworkUsageQuery.presets(ctx.now);
     final hasCustomRange = opts.has('from') || opts.has('to');
     final write = reserve || (statusOptions != null && !statusPreview) ||
         (deviceAction != null && !devicePreview) ||
@@ -134,7 +135,7 @@ class NetworkCommand extends CliCommand {
             from == null || to == null ||
             from.isAfter(to) || to.difference(from).inDays > 366)) ||
         (opts.has('range') && (view != 'records' || hasCustomRange ||
-            !const {'recent-year', 'this-year', 'last-year'}.contains(rangePreset))) ||
+            !presets.containsKey(rangePreset))) ||
         (opts.has('account') && (opts.opt('account')?.trim().isEmpty ?? true))) {
       throw CliUsageException(usage);
     }
@@ -405,11 +406,7 @@ class NetworkCommand extends CliCommand {
         final selectedRange = hasCustomRange ? 'custom' : rangePreset ?? 'recent-year';
         final range = from != null && to != null
             ? NetworkUsageQuery(from: from, to: to)
-            : switch (selectedRange) {
-              'this-year' => NetworkUsageQuery.yearOf(ctx.now.year),
-              'last-year' => NetworkUsageQuery.yearOf(ctx.now.year - 1),
-              _ => NetworkUsageQuery.recentYear(ctx.now),
-            };
+            : presets[selectedRange]!.$2;
         final records = await ctx.kernel.networkUsageRecords(
           account, guid, from: range.from, to: range.to,
         );
@@ -420,6 +417,15 @@ class NetworkCommand extends CliCommand {
         ];
         return CliCommandResult({
           'range': selectedRange,
+          'rangeOptions': [
+            for (final entry in presets.entries)
+              {
+                'key': entry.key,
+                'label': entry.value.$1,
+                'from': networkFormatDate(entry.value.$2.from),
+                'to': networkFormatDate(entry.value.$2.to),
+              },
+          ],
           'from': range.from.toIso8601String().split('T').first,
           'to': range.to.toIso8601String().split('T').first,
           'emptyReason': records.isEmpty ? 'no_records' : null,

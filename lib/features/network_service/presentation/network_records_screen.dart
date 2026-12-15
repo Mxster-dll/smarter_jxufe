@@ -183,12 +183,7 @@ class _NetworkRecordsScreenState extends ConsumerState<NetworkRecordsScreen>
 
   Widget _rangeRow() {
     final scheme = Theme.of(context).colorScheme;
-    final now = DateTime.now();
-    final presets = <(String, NetworkUsageQuery)>[
-      ('近一年', NetworkUsageQuery.recentYear(now)),
-      ('今年', NetworkUsageQuery.yearOf(now.year)),
-      ('去年', NetworkUsageQuery.yearOf(now.year - 1)),
-    ];
+    final presets = NetworkUsageQuery.presets(DateTime.now()).values;
     return Wrap(
       spacing: 8,
       runSpacing: 8,
