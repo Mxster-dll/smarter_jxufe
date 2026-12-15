@@ -5218,6 +5218,9 @@ class AppKernel {
         htmlParser: CurriculumHtmlParser(),
         curriculumMapper: CurriculumMapper(),
         imsAuthRepo: await imsAuth(account: acct),
+        openAccountCache: () => typedBox<Curriculum>(
+          accountScopedBoxName(curriculumBoxName, acct),
+        ),
       );
     });
   }

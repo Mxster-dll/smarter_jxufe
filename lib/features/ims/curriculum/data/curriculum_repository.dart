@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:dartz/dartz.dart';
+import 'package:hive/hive.dart';
 
 import 'package:smarter_jxufe/core/errors/failures.dart';
 import 'package:smarter_jxufe/core/exception/sync_failure.dart';
@@ -21,6 +24,7 @@ class CurriculumRepository {
   final CurriculumHtmlParser _htmlParser;
   final CurriculumMapper _curriculumMapper;
   final ImsAuthRepository _imsAuthRepo;
+  final Future<Box<Curriculum>> Function()? _openAccountCache;
 
   CurriculumRepository({
     required CurriculumLocalDataSource localDataSource,
@@ -29,12 +33,32 @@ class CurriculumRepository {
     required CurriculumHtmlParser htmlParser,
     required CurriculumMapper curriculumMapper,
     required ImsAuthRepository imsAuthRepo,
+    Future<Box<Curriculum>> Function()? openAccountCache,
   }) : _localDataSource = localDataSource,
        _remoteDataSource = remoteDataSource,
        _termsLocalDataSource = termsLocalDataSource,
        _htmlParser = htmlParser,
        _curriculumMapper = curriculumMapper,
-       _imsAuthRepo = imsAuthRepo;
+       _imsAuthRepo = imsAuthRepo,
+       _openAccountCache = openAccountCache;
+
+  Future<Curriculum?> cachedTheoryForRefresh(CurriculumKey key) async {
+    try {
+      final cache = await _openAccountCache?.call();
+      final theory = cache?.get(_accountCacheKey(key));
+      if (theory?.year == key.year &&
+          theory?.collegeName == key.college.name &&
+          theory?.majorName == key.major.name) {
+        return theory;
+      }
+    } catch (_) {
+      return null;
+    }
+    return null;
+  }
+
+  String _accountCacheKey(CurriculumKey key) =>
+      jsonEncode([key.year, key.college.code, key.major.code]);
 
   /// 理论课程（**缓存优先**：命中本地缓存不发网络，离线可用）。
   ///
@@ -76,20 +100,44 @@ class CurriculumRepository {
     Major major, {
     bool forceRefresh = false,
     bool cacheOnly = false,
+    Curriculum? matchingTheory,
   }) async {
     try {
       final key = CurriculumKey(year: year, college: college, major: major);
 
       final cached = _alignedCachedTerms(key);
       if (cacheOnly && cached == null) return Left(CacheFailure('没有开课学期缓存'));
-      if (cacheOnly) return Right(cached!.semesters);
-      if (!forceRefresh && cached != null) return Right(cached.semesters);
+      if (cacheOnly || (!forceRefresh && cached != null)) {
+        return _semestersFor(cached!, matchingTheory);
+      }
 
       final fetched = await _fetch(key);
-      return fetched.fold((failure) => Left(failure), (r) => Right(r.terms.semesters));
+      return fetched.fold(
+        (failure) => Left(failure),
+        (r) => _semestersFor(r.terms, matchingTheory),
+      );
     } catch (e) {
       return Left(SyncFailure('获取开课学期失败: $e'));
     }
+  }
+
+  Either<Failure, List<String>> _semestersFor(
+    CurriculumTerms terms,
+    Curriculum? theory,
+  ) {
+    if (theory != null) {
+      final courses = theory.courses;
+      final mismatch = SyncFailure('开课学期与缓存课程不匹配');
+      if (!terms.alignsWith(courses.length)) return Left(mismatch);
+      for (var index = 0; index < courses.length; index++) {
+        final entry = terms.entries[index];
+        final course = courses[index];
+        if (entry.code != course.code || entry.name != course.name) {
+          return Left(mismatch);
+        }
+      }
+    }
+    return Right(terms.semesters);
   }
 
   /// 缓存里的侧表，且**必须与课程表条数一致**才算数 —— 对不上宁可当作没取到，
@@ -156,6 +204,8 @@ class CurriculumRepository {
       majorName: key.major.name,
       terms: terms,
     );
+    final accountCache = await _openAccountCache?.call();
+    await accountCache?.put(_accountCacheKey(key), curriculum);
 
     return Right((curriculum: curriculum, terms: terms));
   }

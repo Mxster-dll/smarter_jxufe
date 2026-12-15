@@ -76,6 +76,8 @@ class CurriculumCommand extends CliCommand {
     final (:account, :key) = await readCurriculumSelection(ctx);
 
     final refresh = !ctx.offline && ctx.options.boolOf('refresh');
+    final withPractice = ctx.options.boolOf('with-practice');
+    final refreshAll = refresh && withPractice;
     final repo = await ctx.kernel.curriculumRepository(account: account);
     final result = await repo.getCurriculumIn(
       key.year,
@@ -84,23 +86,26 @@ class CurriculumCommand extends CliCommand {
       forceRefresh: refresh,
       cacheOnly: ctx.offline,
     );
-    final failure = result.fold<Object?>((f) => f, (_) => null);
-    if (failure != null) {
+    final theory = result.fold((_) => null, (value) => value);
+    final fallback = theory == null && refreshAll
+        ? await repo.cachedTheoryForRefresh(key)
+        : null;
+    final curriculum = theory ?? fallback;
+    if (curriculum == null) {
       throw CliException(
         ctx.offline ? CliErrorCode.cacheMiss : CliErrorCode.network,
-        '取培养方案失败：${(failure as dynamic).message ?? failure}',
+        ctx.offline ? '没有匹配的培养方案缓存。' : '取培养方案失败。',
         hint: '教务会话过期时先 `sjxufe login`；也可以先打开一次 App 的培养方案页把缓存建起来。',
       );
     }
-    final curriculum = result.fold((_) => null, (c) => c);
-    if (curriculum == null) {
-      throw CliException(CliErrorCode.internal, '培养方案为空（解析可能失败）。');
-    }
+    final refreshError = fallback == null
+        ? null
+        : '培养方案理论课程刷新失败，当前显示缓存。';
 
     List<String> terms = const [];
-    Object? termsError;
+    String? termsError;
     final withTerms = ctx.options.boolOf('with-terms') ||
-        mode == CurriculumGroupMode.term;
+        mode == CurriculumGroupMode.term || refreshAll;
     if (withTerms) {
       try {
         final r = await repo.getCourseSemestersIn(
@@ -109,6 +114,7 @@ class CurriculumCommand extends CliCommand {
           key.major,
           forceRefresh: refresh,
           cacheOnly: ctx.offline,
+          matchingTheory: refreshAll ? curriculum : null,
         );
         terms = r.fold((_) {
           termsError = ctx.offline ? 'cache_miss' : 'unavailable';
@@ -129,7 +135,6 @@ class CurriculumCommand extends CliCommand {
       filter: filter,
     );
     final summary = summarizeCurriculum(curriculum.courses);
-    final withPractice = ctx.options.boolOf('with-practice');
     PracticeCurriculum? practice;
     String? practiceError;
     if (withPractice) {
@@ -137,6 +142,8 @@ class CurriculumCommand extends CliCommand {
         practice = await _readPractice(ctx, account, key);
       } on CliException catch (e) {
         practiceError = e.code.wire;
+      } catch (_) {
+        practiceError = ctx.offline ? 'cache_miss' : 'unavailable';
       }
     }
     final practiceBrowse = practice == null ? null : browsePractice(
@@ -194,7 +201,13 @@ class CurriculumCommand extends CliCommand {
     return CliCommandResult(
       data,
       meta: {
-        'source': ctx.offline ? 'cache' : refresh ? 'network' : 'cache-or-network',
+        'source': ctx.offline || fallback != null
+            ? 'cache'
+            : refresh ? 'network' : 'cache-or-network',
+        if (refreshError != null) 'refreshError': {
+          'code': CliErrorCode.network.wire,
+          'message': refreshError,
+        },
         'withTerms': withTerms,
         if (withPractice) 'withPractice': true,
         'group': mode.name,
@@ -203,6 +216,8 @@ class CurriculumCommand extends CliCommand {
       },
       human: [
         '${key.college.name} · ${key.major.name} · ${key.year} 级培养方案',
+        ?refreshError,
+        if (termsError != null) '开课学期未取到（$termsError）。',
         browse.filtered
             ? '命中 ${browse.matchedCount} / ${browse.totalCount} 门 · ${browse.matchedCredits} 学分（总计 ${browse.totalCredits} 学分）'
             : '共 ${browse.totalCount} 门 / ${browse.totalCredits} 学分',
