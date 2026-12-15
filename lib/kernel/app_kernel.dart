@@ -817,6 +817,8 @@ class AppKernel {
   Future<MyCampusStorage> myCampusStorage() async =>
       MyCampusStorage(await typedBox<String>(myCampusPrefsBoxName));
 
+  Future<AlertPrefs> alertPreferences() => _alertPrefs();
+
   AlertStateStore desktopAlertStateStore() => AlertStateStore(
     openBox: () => typedBox<String>(alertsPrefsBoxName),
   );
@@ -4856,6 +4858,41 @@ class AppKernel {
     guid: await (readGuid ?? platformGuid)(),
     beforeSubmit: beforeSubmit,
   );
+
+  /// Leaves the confirmed debit and the optional read as separate operations.
+  Future<({String? rejection, Future<NetFeeSummary?> Function()? read})>
+  payNetFeeByCampusCardWithReading({
+    required NetFeeRechargeRequest request,
+    required String selectedAccount,
+    required bool withReading,
+    void Function()? beforeSubmit,
+    void Function()? ensureReadingActive,
+  }) async {
+    if (!withReading) {
+      final rejection = await payNetFeeByCampusCard(
+        request: request, selectedAccount: selectedAccount, beforeSubmit: beforeSubmit,
+      );
+      return (rejection: rejection, read: null);
+    }
+    final account = selectedAccount.trim();
+    final guid = await platformGuid();
+    final service = _netFeeService;
+    late final String enc;
+    final rejection = await submitNetFeeCampusCardRecharge(
+      remote: netFeeRemoteDataSource,
+      request: request,
+      selectedAccount: account,
+      guid: guid,
+      beforeSubmit: beforeSubmit,
+      onVerifiedIdentity: (identity) => enc = identity.enc,
+    );
+    return (
+      rejection: rejection,
+      read: rejection == null
+          ? () => service.refresh(account, guid, verifiedEnc: enc, ensureActive: ensureReadingActive)
+          : null,
+    );
+  }
 
   /// 读取本人邮箱地址与学校下发的初始密码。
   Future<StudentMailbox> myMailbox({

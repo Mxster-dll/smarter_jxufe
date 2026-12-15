@@ -46,7 +46,8 @@ class NetFeeCommand extends CliCommand {
       '  web-pay 只返回预填账号和金额的校方网页地址，不创建订单。\n'
       'sjxufe net-fee checkout USER --amount YUAN --qr-out PATH --force [--wait-seconds 1..600 | --interactive]\n'
       '  --interactive: 从标准输入读取 check / qr [PATH] / quit，操作同一订单。\n'
-      'sjxufe net-fee campus-card USER --amount YUAN --force';
+      'sjxufe net-fee campus-card USER --amount YUAN --force [--with-reading]\n'
+      '  --with-reading 在确认扣款后读取同一计费账号的余额和充值记录。';
 
   @override
   CliCachedMode get cachedMode => CliCachedMode.readOnly;
@@ -60,6 +61,12 @@ class NetFeeCommand extends CliCommand {
   @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
     final rest = ctx.options.rest;
+    final withReading = ctx.options.flags['with-reading'];
+    if (withReading != null &&
+        (rest.firstOrNull != 'campus-card' ||
+         !const {'true', 'false'}.contains(withReading))) {
+      throw CliUsageException('--with-reading 仅用于 campus-card，布尔值须为 true 或 false。');
+    }
     if (rest.firstOrNull != 'recharge-preview' &&
         (ctx.options.has('payment-method') ||
          ctx.options.has('use-cached-network-account'))) {
@@ -132,10 +139,12 @@ class NetFeeCommand extends CliCommand {
       CliErrorCode.outcomeUnknown,
       const NetFeeCampusCardOutcomeUnknownException().message,
     );
-    final String? rejection;
+    final ({String? rejection, Future<NetFeeSummary?> Function()? read}) payment;
     try {
-      rejection = await ctx.kernel.payNetFeeByCampusCard(
+      payment = await ctx.kernel.payNetFeeByCampusCardWithReading(
         request: request, selectedAccount: account,
+        withReading: opts.boolOf('with-reading'),
+        ensureReadingActive: ctx.ensureActive,
         beforeSubmit: () => ctx.beginRemoteWrite(uncertain),
       );
     } on NetFeeCampusCardAccountException catch (error) {
@@ -150,14 +159,52 @@ class NetFeeCommand extends CliCommand {
       }
       throw CliException(CliErrorCode.network, '无法核验校方计费账号或校园卡渠道，未提交扣款。');
     }
-    ctx.endRemoteWrite();
-    if (rejection != null) {
+    if (payment.rejection != null) {
+      ctx.endRemoteWrite();
       throw CliException(CliErrorCode.network, '校方未接受校园卡扣款，请检查一卡通余额。');
     }
-    return CliCommandResult({
+    CliCommandResult paid({Map<String, Object?>? reading, String? detail}) =>
+        CliCommandResult({
       'paymentStatus': 'paid',
       'amountYuan': request.amount,
-    }, meta: {'source': 'school'}, human: '校方已确认校园卡扣款：${fmtYuan(request.amount)} 元。');
+      if (reading != null) 'reading': reading,
+    }, meta: {'source': 'school'}, human:
+      '校方已确认校园卡扣款：${fmtYuan(request.amount)} 元。'
+      '${detail == null ? '' : '\n$detail'}');
+    final read = payment.read;
+    if (read == null) {
+      ctx.endRemoteWrite();
+      return paid();
+    }
+    ctx.endRemoteWrite(timeoutResult: paid(
+      reading: {'status': 'timed_out', 'recordsStatus': 'unconfirmed'},
+      detail: '网费余额和充值记录读取超时。',
+    ));
+    try {
+      final summary = await read();
+      if (summary != null) {
+        final empty = summary.records.isEmpty;
+        return paid(reading: {
+          'status': 'ok',
+          'source': summary.isCached ? 'cache' : 'network',
+          'balance': summary.balance,
+          'unit': '元',
+          'recordsStatus': empty ? 'empty' : 'ok',
+          'records': summary.records.map(_recordJson).toList(),
+          'fetchedAt': summary.fetchedAt?.toIso8601String(),
+          if (summary.refreshError != null) 'refreshError': summary.refreshError,
+        }, detail: '网费余额：${fmtYuan(summary.balance!)} 元'
+            '${summary.isCached ? '（刷新失败，显示缓存）' : ''}。'
+            '${empty ? '无充值记录。' : '充值记录 ${summary.records.length} 条。'}');
+      }
+    } catch (_) {
+      // The receipt is already confirmed. Follow-up errors only affect reading.
+    }
+    return paid(reading: {
+      'status': 'error',
+      'recordsStatus': 'unconfirmed',
+      'refreshError': '未能读取已扣款账号的网费余额和充值记录。',
+    }, detail: '未能读取已扣款账号的网费余额和充值记录。');
   }
 
   Future<CliCommandResult> _checkout(CliRunContext ctx) async {

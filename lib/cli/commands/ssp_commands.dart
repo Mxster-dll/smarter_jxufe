@@ -825,7 +825,7 @@ class JhReadCommand extends _SspCommand {
 
   @override
   String get usage =>
-      'sjxufe jh-read [--account ID] [--show-sensitive --force]\n'
+      'sjxufe jh-read [--account ID] [--show-sensitive --force] [--human]\n'
       '  sjxufe jh-read screen [--account ID] [--show-sensitive --force] [--cached] [--human]';
 
   static bool _isScreen(CliOptions options) =>
@@ -857,7 +857,11 @@ class JhReadCommand extends _SspCommand {
         );
       }
     }
-    if (!_isScreen(ctx.options)) return super.run(ctx);
+    if (!_isScreen(options)) {
+      final result = await super.run(ctx);
+      final records = result.data['records'] as List<Map<String, Object?>>;
+      return CliCommandResult(result.data, meta: result.meta, human: _recordsText(records));
+    }
 
     if (ctx.offline) {
       final offline = _screenError(CliErrorCode.cacheMiss, '离线模式仅提供学分说明。',
@@ -892,7 +896,7 @@ class JhReadCommand extends _SspCommand {
                 'emptyState': {'title': empty.title, 'message': empty.message},
             },
           },
-          human: empty == null ? _recordsText(records) : '${empty.title}\n${empty.message}',
+          human: _recordsText(records),
         );
       }),
     ]);
@@ -912,6 +916,10 @@ class JhReadCommand extends _SspCommand {
   ].join('\n'));
 
   String _recordsText(List<Map<String, Object?>> records) {
+    if (records.isEmpty) {
+      const empty = jhReadRecordsEmptyState;
+      return '${empty.title}\n${empty.message}';
+    }
     const identityLabels = {
       'studentId': '学号', 'name': '姓名', 'college': '学院', 'className': '班级',
     };

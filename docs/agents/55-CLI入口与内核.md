@@ -33,6 +33,16 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 `capabilities --json` 的 `data.features` 按 GUI 首页入口和其他界面列出覆盖状态，每个业务命令
 归入至少一个能力条目。查询台账的 `capabilities` 自身只列在 `data.commands`。
 
+以下三项只读能力不需要额外的写入确认：
+
+- `ai history 2 --guest --cached --human` 读取游客历史中第二条可见消息的原文；可将 `--guest` 换为 `--account ID`。序号从 1 开始，不计内部工具消息。省略序号仍列出全部可见历史，越界返回 `unavailable`。
+- `network records --range last-year` 只查询去年；JSON 的 `rangeOptions` 始终列出与 GUI 共用的近一年、今年、去年及日期边界，查无记录时也可切换范围。
+- `library-sync upload --human` 在线读取云端订阅词数量，分别显示同步词和要保留的其他订阅词数量，不输出词条正文。不加 `--force` 不上传。
+
+`settings alerts-status --cached` 需要本机已保存的账号。`test/cli_homework_prefs_process_test.dart` 用独立进程验证：可写空目录返回 `not_logged_in`；切换预警开关后，同一账号仍可读到此前的检查结果，另一账号不会继承这份历史。预警偏好由本机共用，状态查询不改写桌面账本。此测试不检查系统通知投递。
+
+`jh-read` 与 `jh-read screen` 共用 GUI 的学工平台记录解析。有效空表、独立的 11 列「暂无数据／暂无记录」占位或按学号过滤后无本人记录才显示空态。列数异常、学号空白、嵌套表格或占位与记录混杂时，整份列表读取失败，不返回部分行。独立命令返回 `network_failed`（退出码 4）；整页只将 `ssp` 标记为 `error`，保留可用进度和学分说明。这些分支使用合成响应验证。
+
 两个浏览器命令的 JSON 目录与单命令帮助均提供 `actionPolicy`，列出须显式指定
 `--allow-actions` 才能调用的 `gatedOperations`，以及这些操作可能改变平台数据的说明。
 文字帮助也会提示这个前置条件。帮助与能力查询无需登录或启动浏览器。
@@ -52,7 +62,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 | `ai clear-history --account ID --force` | 与 GUI 共用删除逻辑，只清除指定账号的本机对话记录，不影响其他账号、游客记录或 AI 配置。不联网；存储失败时返回 `unavailable` | 否；修改本机存储，不接受 `--cached` | 必须显式指定已保存账号并用 `--force` 确认；清除无法恢复 |
 | `settings [show|set KEY VALUE]` / `settings guid [status|set --stdin|clear --force]` | 查看或修改 GUI 共用的外观模式、五档主题强调色（`campusRed` / `blue` / `purple` / `stoneBlue` / `graphite`）、窗口与托盘偏好、主页布局、底部导航、我的校区、校历角标/人群显示、课表周末/网格线显示、上课提醒、首页作业倒计时格式、公共查询默认教学楼、AI 偏好、通知预警与学习通推送偏好；平台 GUID 状态仅返回掩码，设置从 stdin 读取 JSON，清除需 `--force`；不输出密钥；系统通知由 GUI 调度 | 否 | 否 |
 | `settings sections [SECTION_ID] [--cached]` | 离线按 GUI 原有顺序列出共用的设置分节 ID、中文标题及 CLI 用法；指定 ID 读取单节。每节含 `entries: [{kind, usage}]`（读、写或预览）和 `notInCli`（未开放的操作）。仅列目录，不执行命令、不登录，不代表设置控件逐项等价 | 否 | 否 |
-| `settings alerts-status [--account ID] [--cached]` | 只读 GUI 同源本机桌面预警账本：上次检查时间、结果与七类状态；无此账号记录时为空，不读取其他账号的状态，不执行检查或发送通知；不读 Android 原生账本 | 否 | 是 |
+| `settings alerts-status [--account ID] [--cached]` | 只读本机预警偏好和同账号桌面账本。`enabled` 表示至少一项开启，`intervalMinutes` 表示配置周期；`status` 和 `statusText` 与 GUI 共用，全部关闭为 `disabled`，否则按是否有检查记录返回 `not_checked` / `checked`（不保证取数或投递成功）。关闭不抹去上次检查时间、结果与七类历史状态；不读 Android 原生账本，不执行检查或发送通知 | 否 | 是 |
 | `settings alerts-check [--account ID]` | 与 Windows GUI 共用七类预警的在线取数和判定；返回 `preview: true`、`checkStatus`、`checkedAt`、`statuses` 与 `candidates`（`id/title/body/route`）。全关闭时返回 `disabled`，不执行检查，时间和分项状态为空；`checked` 表示完成评估（不保证每项取数成功）。状态是模拟结果，不是投递或写账回执。关闭项不取数；不发送通知、不记录检查、不消耗去重，不更新成绩页及电费/流量快照；离线请用 `alerts-status` | 是 | 是 |
 | `settings class-reminder-plan [--account ID] [--cached]` | 与 Android GUI 共用课前提醒计算：使用本人课表缓存、作息表、本地调课与内置校历生成未来七天的预览，返回触发时间、上课时间和通知内容。缺资料与已计算但无提醒分开返回；不读写系统排期、不发送通知 | 否 | 计算需要；无账号时返回 `no_account`（关闭时返回 `disabled`） |
 | `settings notice-push-status [--account ID] [--cached]` | 只读 GUI 同源桌面学习通推送账本：上次检查、结果、新通知数及保存的冷却时间；新通知数不代表成功投递，没检查为 `null`，不返回通知 ID，不联网、不轮询、不发通知，不读 Android 原生账本 | 否 | 是 |
@@ -99,7 +109,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 | `net-fee recharge-preview USER (--amount YUAN [--balance YUAN] \| --target YUAN --balance YUAN) [--cached]` | 共用 GUI 的账号格式、金额校验、目标余额差额和充值后余额估算；显式提供余额时返回 `balanceBeforeYuan` 和 `estimatedBalanceAfterYuan`，不联网、不创建订单、不扣款 | 否 | 否 |
 | `net-fee checkout USER --amount YUAN --qr-out PATH --force [--wait-seconds 1..600 \| --interactive]` | 微信扫码：显式确认后向校方提交一次，导出该笔订单的 JPG；可在同次调用中自动轮询，或交互查单和补导。不覆盖文件、不自动付款、不保存会话 | 是 | 否 |
 | `net-fee web-pay USER --amount YUAN [--cached]` | 与 GUI 的备用入口共用账号、金额校验和校方网页地址（`paymentPageUrl` 含用户显式提供的上网账号及预填金额，不含会话凭据）。CLI 只生成链接，不联网、不启动浏览器、不提交订单；打开后由用户在网页操作。上一笔结果不明时先核对，不要重复下单 | 否 | 否 |
-| `net-fee campus-card USER --amount YUAN --force` | 校园卡直接扣款：须选择本机已保存的账号，且收款账号与校方实时计费账号均匹配；只提交一次，不自动重试，回执不明时先核对充值记录 | 是 | 是 |
+| `net-fee campus-card USER --amount YUAN --force [--with-reading]` | 校园卡直接扣款：须选择本机已保存的账号，且收款账号与校方实时计费账号均匹配；只提交一次，不自动重试，回执不明时先核对充值记录。显式加 `--with-reading` 可在校方确认扣款后读回同一账号的余额和充值记录；读取失败或超时仍保留已确认的扣款回执 | 是 | 是 |
 | `network [overview\|usage\|bills\|payments\|sessions\|history\|records\|devices\|plans\|operations\|stop-logs\|reopen-logs\|package-logs\|package-options]` | 本人校园网概览、周期用量、年度账单、充值、在线会话、近期/区间上网记录、绑定设备、资费、业务办理/报停/复通/套餐记录及可选套餐；`records` 支持 `--from YYYY-MM-DD --to YYYY-MM-DD`（默认近一年）；`usage` 返回套餐名、已用时长、周期流量及与上次成功快照的变化文案，`--cached` 返回该账号当前周期的首页同源快照与保存时间，不联网。省略密码、证件号、MAC/IP、设备会话标识、终端/备注、内部 ID 与 csrfToken 等敏感信息 | 视模式 | 需本地保存账号及本人平台标识 |
 | `network profile [--show-password --force]` | 从 GUI 同一内核方法读取本人上网账号、姓名、掩码证件号、套餐、计费周期和在线设备限额；不更新流量快照。上网密码默认掩码，同时指定两个参数才在结果中输出明文。不返回完整证件号、联系字段或会话凭据；账号不匹配时不返回资料 | 联网 | 需本地保存账号及本人平台标识 |
 | `network reserve-package PLAN_NAME --force` | 从 `package-options` 取完整且唯一的套餐名。GUI / CLI 共用内核：同一会话核验账号、读可选项、只提交一次，以新增套餐变更记录确认。结果为 `outcome_unknown` 时先查 `package-logs`，不要重复提交 | 联网 | 需本地保存账号及本人平台标识 |
@@ -140,7 +150,7 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 | `recommendation record` / `competition-award record`：`add --values FILE`、`edit ID --values FILE`、`remove ID` | 离线维护与 GUI 共用的手填记录；写入不接受 `--cached` / `--no-refresh` | 否 | 需本地保存账号 |
 | `<competition-award\|recommendation> material <exclude\|restore> MATERIAL_ID [--account ID]` | 忽略或恢复该页从材料库自动带入的记录，不修改原材料 | 否 | 需本地保存账号；写入不接受 `--cached` |
 | `competition-award coefficient set NAME FACTOR [--account ID]` / `competition-award coefficient remove NAME [--account ID]` | 设置或移除赛事经验系数 | 否 | 需本地保存账号；写入不接受 `--cached` |
-| `jh-read [--account ID] [--show-sensitive]` | 本人 SSP 蛟湖阅读考核记录，按完整学号匹配；姓名、学号、学院及班级仅显式请求时输出 | 是 | 是 |
+| `jh-read [--account ID] [--show-sensitive --force] [--human]` | 单独读取本人学工平台加分记录，按完整学号过滤同名结果。JSON 保留原字段及 GUI 共用的 `bonusLabel`、`entryLearningLabel`、`borrowQualifiedLabel`；`--human` 区分「未录入」与「否」，无本人记录时显示 GUI 的空态说明。姓名、学号、学院和班级须双重确认；已生成详单时返回 `hasDetail: true`，不返回详单 ID | 是 | 是 |
 | `read-credit [score|progress] [--account ID]` | 阅读学分平台总览、GUI 同源四部分实际进度；进度由 AppKernel 共用聚合。进度总卡的 `creditDescription`、`progressNote`、`cultureNote` 与 GUI 同源，`jh-read screen` 复用同一投影；人读输出不为文化活动判定四部分完成状态，平台认定完成但无计数时仍显示「平台 已完成」 | 是 | 需本地保存账号 |
 | `read-credit detail KIND [--account ID] [--show-sensitive]` | 四类实时明细；行数据不含身份列，仅显式请求时单独返回 GUI 同源的页首身份卡 | 是 | 需本地保存账号 |
 | `read-credit rules [--cached]` | GUI 同源的四部分学分说明、认定和更新提示 | 否 | 否 |
@@ -164,6 +174,8 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 图书馆云同步首次云端写请求前超时是普通超时；发出写请求后超时返回 `outcome_unknown`。后者应先核对云端状态（恢复还需核对本机数据），不要直接重试。命令超时后不再发送新的云端写请求，但已发出的请求无法撤回。
 
 `library-sync local-status --cached` 的 `lastUploadResult` 是 GUI / CLI 共用、安装级的最近一笔上传回执：`status` 为 `confirmed`（有已验证副本）或 `unconfirmed`（未能确认成功，不代表云端未被修改），带完成时间 `finishedAt`（epoch ms）及是否自动触发 `automatic`；确认成功时可带 `verifiedCopies` 和 `trim`。没有回执（包括旧版数据）或成功清除云端后为 `null`。回执不含订阅词或异常原文；它也不代表此刻本机与云端一致。
+
+`library-sync auto-upload --cached` 在开关、冷却和配额都允许，但本机没有当前账号时，返回 `eligible: false`、`skippedReason: no_current_account` 和本机状态。
 
 同一命令的 `localChangesSinceVerifiedUpload` 与 GUI 的本机改动行共用内核：`different` / `unchanged` 表示本机同步范围内的数据不同于 / 等于本安装、同账号上次读回验证的完整上传；`unknown` 表示缺少可信基准或无法读取本机数据。比较完全离线，不核对当前云端，不输出数据内容或指纹；旧回执不能充当基准。上传被裁剪、未能确认或成功清理会使相关账号的原基准失效。GUI 的防抖监听仍独立负责自动上传，不是这项比对的信号来源。
 | `aa [--account ID] [--cached]` / `aa members list|add|edit ID|delete ID|self|import-roommates|backfill` / `aa expenses list|add|edit ID|delete ID` | 本人 AA 账本、净额与转账建议；成员和开销本地增删改；self 读取本地本人资料并导入，import-roommates 导入舍友，backfill 补全现有成员标识；金额以整数分输出 | self 仅本地；import-roommates / backfill 联网 | 需本地保存账号；联网动作不支持 --cached |
@@ -249,6 +261,12 @@ lib/features/**/data/**      ← 数据层（repository / datasource / domain，
 不要在本文固定入口总数或各覆盖状态数量，以免新增命令后统计过期。`supported` 不表示复制界面绘制或平台交互；`partial` 附有欠缺说明。
 
 核对业务覆盖时，以应用实际可读、可执行的行为为准。宿舍电费的微信支付仅作为不可用选项展示，GUI 和 CLI 都只发起校园卡扣款；选课的扩容页在原生 GUI 中也只读，正式申请要去教务网页。上述两项不算 CLI 独有缺口。智慧江财可通过 CLI 读取页面与 DOM，但嵌入的校方子服务没有逐项结构化契约；访问门户不等于验证了每项子服务。
+
+验收记录与能力清单分别维护。例如「我的」即使已列出全部对应命令，仍需用真实账号核对学籍归属。查看当前版本的覆盖状态请用 `capabilities --json`。
+
+- **窗口、托盘与页面过渡**。离线运行 `settings sections appearance --cached` 可发现窗口和历史命令。带 `requiresRunningWindowsGui: true` 的条目要在同一数据目录下有运行中的 Windows 应用才能执行。标题栏和 CLI 都优先使用当前网页的前进后退，网页不能继续时才使用应用历史。组件测试覆盖了两个方向和旧网页延迟销毁的情况。导航回执只确认宿主收到请求，页面切换结果仍需在实际窗口核对。
+- **设置**。`settings sections publicQuery` 列出直接写入默认教学楼的参数。`settings sections cloudSync` 列出 `library-sync clear --cached [--account ID]`，这条预览命令不会清理云端数据。
+- **校园网**。`net-fee campus-card --with-reading` 的合成测试覆盖了扣款成功后余额无效、缺少充值记录列表和记录损坏。CLI 保留 `paymentStatus: paid`，不会再次扣款。若回退到缓存，查看 `reading.source` 和 `reading.refreshError`。无可用结果时 `reading.recordsStatus` 为 `unconfirmed`，成功读到空列表才可判定当次查询没有记录。
 
 `net-fee checkout --interactive` 从 stdin 逐行接收 `check`（查同一笔订单）、`qr [PATH]`（补导同一笔订单的二维码，省略路径则尝试最初指定的路径）、`quit`（结束）。确认已付款、stdin EOF 或超时也会结束。只创建一笔订单，补导不会覆盖已存在的文件。`--interactive` 和 `--wait-seconds` 互斥；总时限包括发起下单、操作和等待 stdin，较长时可显式增加 `--timeout`。提示和中间查单状态走 stderr，stdout 只输出最终结果（`--json` 下为一个 JSON 信封）。查单不可读标记 `unknown`，不代表未付款；已知订单在超时或 stdin 出错时随 `error.details` 返回。校方收银台会话只保留在当前进程中，不能恢复旧进程或接管 GUI 中已打开的订单。
 
@@ -451,6 +469,7 @@ stdout **只放结果**；诊断一律进 stderr（`--verbose` 才出）。
   2026-12-08 用空数据目录和正常 GUI 入口复测：短、长两种本机应用数据路径均可查询窗口和显式退出（进程退出码 0）；
   两类测试通知均获 Windows 接受，未确认实际显示；两类正式检查均返回 `noAccount`，未尝试投递或写账。
   `settings window history` 查询运行中 Windows 窗口的应用路由历史：`entries` 返回标题、节点 ID、父节点 ID、是否可恢复及是否在当前祖先链上；`currentId`、`appForwardId` 分别标记当前节点和应用前进分支，`backTarget` / `forwardTarget` 为 `app`、`webview` 或 null。应用和 WebView 各保留原有历史，不返回 WebView 地址或标题。
+  `--human` 用 `*` 标出当前位置，用 `← #序号` 指向父节点，另标出当前路径、不可恢复的节点以及应用前进目标。网页优先时只提示前进到内嵌网页。序号只供阅读，`go` 仍使用方括号内的节点 ID。
   `settings window history back|forward` 与标题栏共用 WebView 优先、应用历史兜底的导航；`settings window history go ID` 选中应用历史节点，ID 仅在该次运行的历史中有效，不可用的目标返回 `navigation_unavailable`。导航回执只确认已请求（`executionConfirmed: false`），不证明页面已切换；未确认时返回 `outcome_unknown`，不自动重试。不落盘，不接受 `--cached`。
   `settings window history` 的 `pages` 列出 GUI 跳转注册表中显式开放的独立页面（稳定 ID 与标题），不依赖是否访问过。`settings window history open PAGE_ID` 复用同一 GUI 跳转并记入标题栏历史，只接受已开放的 ID，不接收 URL、路径或页面参数。成功回执带 `pageId`，仍不确认页面已完成转场。
   `pages` 同时发现完整设置（`settings`）与单节设置：如 `settings window history open settingsSchedule` 只打开课表设置，与课表页齿轮共用设置页。分节页面 ID 为 `settings` 加首字母大写的分节 ID（见 `settings sections`）；直达不改变偏好，也不代表 Windows 支持该节的其他平台操作。
@@ -630,6 +649,8 @@ dart 的 native-assets hook 要起子进程、还要走命名管道，被沙箱�
 `set-progress` 是显式在线写入，需 `--force`。只使用选定账号绑定的个人会话，不回退到未绑定的手工令牌或校园网公用号。一次命令会开启一次阅读会话取得总页数；这一步可能已记入平台阅读记录，即使最终因页码越界而未写入。有效页码从 1 起，收到明确回执才返回 `{bookId, page, saved: true}`；如果发出写请求后回执不明确，返回 `outcome_unknown`，应先用 `progress` 核对，不要盲目重试。命令不会下载正文或持续发送心跳。
 
 GUI 阅读器只用个人会话，在线渲染服务端返回的受保护单页 PDF，并定时发送阅读会话心跳。CLI 的 `page BOOK_ID PAGE --output PATH --force` 可导出单页；`read BOOK_ID --output-dir DIR --force` 在前台交互终端中支持连续翻页、逐页导出、自动保存续读位与 60 秒心跳，`set-progress` 可单独上报续读位置。开启会话或取页可能计入个人阅读时长，因此三项都要求 `--force`；交互阅读仅接收终端 stdin，不覆盖已有文件，退出或超时会停止心跳。内嵌 PDF 渲染仍由 GUI 提供。
+
+交互阅读中的 `catalog` 保留完整目录层级。当前会话可跳转的条目显示 `goto N`，超出本次可读范围的条目显示页码。
 
 ### Windows 关闭与退出回执验证
 

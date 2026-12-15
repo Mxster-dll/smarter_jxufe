@@ -49,7 +49,7 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
     'ai chat 遵循配置档的常驻快照开关，与 GUI 共用离线时间、学期、教学周及可选学期；CLI 快照不附带本机学籍身份。'
     'ai chat --account ID --with-fallback-context 显式授权本次工具不可用时从同账号本机数据补充本周课表、近期截止事项和综测摘要；不自动联网补取、不扩大默认发送范围。'
     'ai history / clear-history 支持显式选择 --guest，与 GUI 游客记录同源，和已保存账号相互隔离；ai chat --guest 不使用个人工具，仅加 --continue 才发送游客历史并保存完整问答。'
-    'ai history --human 按角色显示 GUI 同源的可见对话、保留多行正文和本机提示；'
+    'ai history --human 按角色显示 GUI 同源的可见对话、保留多行正文和本机提示。可追加从 1 开始的消息序号，仅输出该条可见消息原文；'
     'ai clear-history-preview 离线核对显式选择的账号或游客范围，返回 GUI 同源的清空确认说明，不读取或删除对话。'
     '本人课表缓存与 GUI 共用内核的账号归属规则，不读取其他账号的缓存。'
     '可新增、局部编辑、切换及明确确认后删除 GUI 共用的配置档；API Key 从标准输入接收且不回显。连接测试与实时模型候选复用 GUI 客户端，离线仅返回预设。可离线读取或确认后清除显式指定账号的 GUI 本机对话；也可显式续聊，发送可见历史并追加完整问答，不重发历史工具协议数据。多轮对话共用编排，只从 CLI 命令表发现只读工具，含教师/班级/课程/教室课表名称解析；教室查询必须唯一匹配校区和教室，个人工具按账号显隐。GUI 注册的领域工具均有 CLI 对应项；GUI 确认式设置变更与页面跳转按钮属于仅 GUI 交互，不暴露为 CLI AI 工具（覆盖守卫：test/cli_ai_tool_coverage_test.dart）',
@@ -94,6 +94,7 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
     '离线共用 GUI 的竞赛奖励报告、日期范围、材料自动带入与金额计算；ranges 无需账号即可列出同源日期预设和区间；可搜索目录并预填、登记前测算、增删改手填记录、忽略或恢复材料及维护经验系数；规则原文可按文档 ID 读取',
   ),
   _home('jh-read', '蛟湖阅读', 'partial', ['jh-read', 'read-credit', 'library-edu', 'cxstar'],
+    'jh-read --human 单独显示本人加分记录或空态；行结构损坏时不把残缺结果当成无记录。'
     'jh-read screen 一次读取同源四部分进度、学分说明和学工平台加分记录，区分分区成功、空记录和失败；SSP 缺少考核表或表体时算读取失败。离线或未登录仍可读学分说明。本人记录复用 GUI 的名称及未录入标签。'
     '章节列表和详情返回与 GUI 共用的状态标签、上一章 ID 和当前答题模式下的章节入口状态，不探测考试；'
     'library-edu screen 分区读取首页学分卡、成绩和章节地图，并返回与 GUI 共用的批量入口可见/可用状态；学分进度只依据只读证据，不打开考试；'
@@ -318,6 +319,7 @@ final cliFeatureCoverage = List<CliFeatureCoverage>.unmodifiable([
     'settings default-building 查询 GUI 同源的校区和楼房目录，按相同预选和校验规则保存，或仅清除本地偏好。'
     'settings show 的 bottomNavOptionsBySlot 区分 GUI 中央导航条与左右圆钮的候选项，保留原有配置兼容性。'
     '主题存档缺失或无效时，GUI 和 CLI 按字段独立回落到跟随系统或校红，不改写存档；settings show 同时列出 GUI 同源的主题模式与强调色选项。'
+    'settings alerts-status 区分全部关闭、尚未检查和已有检查记录，保留同账号的历史分项结果。'
     'settings notice-push-status 离线返回与 GUI 共用的开启、当前冷却和检查状态，保留历史账本值但不把过期冷却当成仍在暂停。'
     'settings show 的 alertOptions 离线返回 GUI 同源的电费判断方式及阈值档位、网费提前提醒档位和手动到期日选择范围；不会覆盖超出选择范围的已保存日期。'
     'settings show 还离线返回 GUI 同源的课前提醒提前量与学习通消息检查间隔候选项及显示标签。'

@@ -73,8 +73,8 @@ class NetFeeRemoteDataSource {
       );
     }
     final balance = double.tryParse(data['balance']?.toString() ?? '');
-    if (balance == null) {
-      throw const NetFeeApiException('校园网余额响应缺少数值');
+    if (balance == null || !balance.isFinite) {
+      throw const NetFeeApiException('校园网余额响应缺少有效数值');
     }
     return NetFeeAccount(
       balance: balance,
@@ -106,17 +106,50 @@ class NetFeeRemoteDataSource {
       );
     }
     final list = data['list'];
-    if (list is! List) return const [];
+    if (list is! List) {
+      throw const NetFeeApiException('充值记录响应缺少有效列表');
+    }
     final records = <NetFeeRecord>[];
     for (final item in list) {
-      if (item is Map) {
-        records.add(
-          NetFeeRecord.fromJson(item.map((k, v) => MapEntry(k.toString(), v))),
-        );
+      if (item is! Map) {
+        throw const NetFeeApiException('充值记录列表包含无效条目');
       }
+      final row = item.map((k, v) => MapEntry(k.toString(), v));
+      final rawAmount = row['pay_money'];
+      final amount = rawAmount is num
+          ? rawAmount.toDouble()
+          : double.tryParse(rawAmount?.toString() ?? '');
+      if (amount == null || !amount.isFinite) {
+        throw const NetFeeApiException('充值记录包含无效金额');
+      }
+      if (!_validRecordTime(row['pay_time'])) {
+        throw const NetFeeApiException('充值记录包含无效时间');
+      }
+      records.add(NetFeeRecord.fromJson(row));
     }
     records.sort((a, b) => b.paidAt.compareTo(a.paidAt));
     return records;
+  }
+
+  static final _recordTimePattern = RegExp(
+    r'^([+-]?\d{4,6})-?(\d{2})-?(\d{2})'
+    r'(?:[ T](?:[01]\d|2[0-3])'
+    r'(?::?[0-5]\d(?::?[0-5]\d(?:[.,]\d+)?)?)?'
+    r'(?: ?(?:[zZ]|[+-](?:[01]\d|2[0-3])(?::?[0-5]\d)?))?)?$',
+  );
+
+  static bool _validRecordTime(Object? value) {
+    if (value is! String) return false;
+    final match = _recordTimePattern.firstMatch(value);
+    if (match == null || DateTime.tryParse(value.replaceFirst(' ', 'T')) == null) {
+      return false;
+    }
+    final year = int.parse(match[1]!);
+    final month = int.parse(match[2]!);
+    final day = int.parse(match[3]!);
+    // DateTime.tryParse accepts overflow, e.g. February 30 becomes March 2.
+    final date = DateTime.utc(year, month, day);
+    return date.year == year && date.month == month && date.day == day;
   }
 
   /// 「网络服务」平台应用 id（H5「用户自助服务系统」：上网记录 / 历史账单 /

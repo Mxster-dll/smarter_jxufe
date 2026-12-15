@@ -18,6 +18,7 @@ Future<String?> submitNetFeeCampusCardRecharge({
   required String selectedAccount,
   required String? guid,
   void Function()? beforeSubmit,
+  void Function(WfczIdentity)? onVerifiedIdentity,
 }) async {
   final account = selectedAccount.trim();
   if (account.isEmpty || request.account != account) {
@@ -44,6 +45,7 @@ Future<String?> submitNetFeeCampusCardRecharge({
   if (channel.length != 1) {
     throw const NetFeeCampusCardUnavailableException('校方未提供唯一可用的校园卡支付渠道。');
   }
+  onVerifiedIdentity?.call(identity);
   return remote.payByCampusCard(
     identity: identity,
     amount: request.amount,
@@ -118,21 +120,38 @@ class NetFeeApplicationService {
       cache.read(account, guid);
 
   /// Refreshes live balance/history, falling back to the portal on failure.
-  Future<NetFeeSummary> refresh(String account, String? guid) async {
+  Future<NetFeeSummary> refresh(
+    String account,
+    String? guid, {
+    String? verifiedEnc,
+    void Function()? ensureActive,
+  }) async {
     if (account.trim().isEmpty) {
       throw const NetFeeApiException('请先登录后再查看校园网');
     }
     final key = netFeeSummarySnapshotKey(account, guid);
     final cachedFuture = cache.read(account, guid);
+    bool belongsToOwner(NetFeeRecord record) {
+      final owner = record.account.trim();
+      return owner.isEmpty || owner == account || owner == verifiedEnc;
+    }
     NetFeeSummary result;
     if (guid == null || guid.trim().isEmpty) {
       result = await _fetchPortal(account, hasGuid: false);
     } else {
       try {
-        final enc = await _remote.fetchEncUserId(guid);
+        final enc = verifiedEnc ?? await _remote.fetchEncUserId(guid);
+        ensureActive?.call();
         final balance = await _remote.fetchBalance(enc);
-        final records = await _remote.fetchRecords(enc);
         final billingUsername = balance.username.trim();
+        if (verifiedEnc != null && billingUsername != account) {
+          throw const NetFeeCampusCardAccountException();
+        }
+        ensureActive?.call();
+        final records = await _remote.fetchRecords(enc);
+        if (verifiedEnc != null && !records.every(belongsToOwner)) {
+          throw const NetFeeCampusCardAccountException();
+        }
         result = NetFeeSummary(
           source: NetFeeSource.wxLive,
           hasGuid: true,
@@ -142,7 +161,19 @@ class NetFeeApplicationService {
           records: records,
         );
       } catch (error) {
+        if (verifiedEnc != null && error is NetFeeCampusCardAccountException) {
+          rethrow;
+        }
         final cached = await cachedFuture;
+        if (verifiedEnc != null) {
+          if (cached != null &&
+              cached.source == NetFeeSource.wxLive &&
+              cached.billingUsername == account &&
+              cached.records.every(belongsToOwner)) {
+            return cached.copyWith(refreshError: '实时计费源暂时无法获取', isCached: true);
+          }
+          rethrow;
+        }
         if (cached?.source == NetFeeSource.wxLive) {
           return cached!.copyWith(refreshError: '实时计费源暂时无法获取', isCached: true);
         }

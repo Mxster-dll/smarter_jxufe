@@ -22,6 +22,7 @@ import 'package:smarter_jxufe/features/alerts/data/alerts_sync.dart';
 import 'package:smarter_jxufe/features/alerts/data/providers/alerts_providers.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_prefs.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_state.dart';
+import 'package:smarter_jxufe/features/alerts/domain/alert_status.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 
@@ -384,7 +385,7 @@ class _SettingsAlertsCardState extends ConsumerState<SettingsAlertsCard> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
             child: Text(
-              _statusText(prefs, state, background),
+              alertStatus(prefs: prefs, state: state, background: background).text,
               key: const Key('alertsStatus'),
               style: TextStyle(
                 fontSize: 12,
@@ -515,25 +516,6 @@ class _SettingsAlertsCardState extends ConsumerState<SettingsAlertsCard> {
         ],
       ),
     );
-  }
-
-  /// 状态行：开关 / 上次检查（**不许把「没检查」写成「没有新消息」**）。
-  String _statusText(
-    AlertPrefs prefs,
-    AlertState state,
-    bool background,
-  ) {
-    if (!prefs.anyEnabled) {
-      return '开关都关着 —— 打开后会在${background ? '后台' : '本应用运行期间'}定时检查。';
-    }
-    final last = state.lastCheckAt;
-    final where = background ? '后台' : '本应用运行期间';
-    if (last == null) {
-      return '还没检查过：$where每 $alertDesktopIntervalMinutes 分钟检查一次'
-          '（手机端搭现成的桌面小组件那趟）。';
-    }
-    final result = state.lastResult.isEmpty ? '检查完成' : state.lastResult;
-    return '上次检查 ${_clock(last)} · $result';
   }
 
   // ---------- 写入（唯一写入点 = 本卡） ----------
@@ -814,9 +796,3 @@ String _keyOf(Object? value) {
 String _trim(double value) => value == value.roundToDouble()
     ? value.toStringAsFixed(0)
     : value.toStringAsFixed(1);
-
-/// `HH:mm`（状态行用；页脚那种要秒的场景在别处）。
-String _clock(DateTime at) {
-  String two(int n) => n.toString().padLeft(2, '0');
-  return '${two(at.hour)}:${two(at.minute)}';
-}

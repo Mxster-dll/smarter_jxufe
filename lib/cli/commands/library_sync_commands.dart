@@ -31,7 +31,8 @@ class LibrarySyncCommand extends CliCommand {
       'sjxufe library-sync [status|local-status|enable|disable|upload|auto-upload|restore|clear] '
       '[--force] [--confirm-disclosure] [--account ID]\n'
       'sjxufe library-sync local-status [--account ID] [--cached] [--human]  查看本机云同步状态\n'
-      'sjxufe library-sync (enable|clear) --cached  只读确认说明，不查询云端\n'
+      'sjxufe library-sync enable --cached  只读确认说明，不查询云端\n'
+      'sjxufe library-sync clear --cached [--account ID]  只读确认说明，不查询云端\n'
       'sjxufe library-sync restore --force --snapshot-id ID [--account ID]\n'
       'sjxufe library-sync clear --account ID --force';
 
@@ -205,15 +206,25 @@ class LibrarySyncCommand extends CliCommand {
       final state = storage.read();
       final now = clock();
       final block = LibspSyncStorage.gate.automaticUploadBlock(state, now);
-      if (block == null) await _currentAutoSyncAccount(ctx);
+      var noCurrentAccount = false;
+      if (block == null) {
+        try {
+          await _currentAutoSyncAccount(ctx);
+        } on CliException catch (error) {
+          if (ctx.options.has('account') || error.code != CliErrorCode.notLoggedIn) {
+            rethrow;
+          }
+          noCurrentAccount = true;
+        }
+      }
       return CliCommandResult({
         ..._localStatus(state, now).data,
         'preview': true,
-        'eligible': block == null,
+        'eligible': block == null && !noCurrentAccount,
         'uploaded': false,
-        'skippedReason': _autoUploadReason(block),
+        'skippedReason': noCurrentAccount ? 'no_current_account' : _autoUploadReason(block),
         'confirmation': '--force',
-      });
+      }, human: noCurrentAccount ? '本机没有当前账号，无法自动上传。' : null);
     }
     final result = await storage.uploadAutomatically(
       account: () => _currentAutoSyncAccount(ctx),
@@ -356,7 +367,12 @@ class LibrarySyncCommand extends CliCommand {
         'ownedWords': state.mine.length,
         'unrelatedWordsUntouched': state.foreign.length,
         'confirmation': '--force',
-      });
+      }, human: [
+        '立即同步预览（尚未上传）',
+        '云端同步词：${state.mine.length} 条',
+        '其他订阅词：${state.foreign.length} 条（保留）',
+        '确认上传：sjxufe library-sync upload --force --account ID（使用预览时的账号）',
+      ].join('\n'));
     }
     final summary = await service.latestSummary(state);
     return CliCommandResult({

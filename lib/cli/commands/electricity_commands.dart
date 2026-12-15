@@ -52,7 +52,7 @@ class ElectricityCommand extends CliCommand {
       'sjxufe electricity building-rooms BUILDING_ID  # 按楼层列出整栋楼房间\n'
       'sjxufe electricity binding [--cached]  # 查看本地记忆\n'
       'sjxufe electricity screen  # 按电费详情页规则读取实际房间的电量和最近充值记录\n'
-      'sjxufe electricity records [--recharge-room] [--page N] [--record-count 20]  # 独立查充值记录\n'
+      'sjxufe electricity records [--recharge-room] [--expect-room ROOM_ID] [--page N] [--record-count 20]  # 独立查充值记录\n'
       'sjxufe electricity recharge-options [form]  # 查看线上绑定房间及充值条件，form 同时返回继续状态，不扣款\n'
       'sjxufe electricity recharge-preview ROOM_ID --amount YUAN  # 核对扣款目标和金额，不扣款\n'
       'sjxufe electricity campus-card ROOM_ID --amount YUAN --force [--with-room-reading]\n'
@@ -70,6 +70,9 @@ class ElectricityCommand extends CliCommand {
   @override
   Future<CliCommandResult> run(CliRunContext ctx) async {
     final args = ctx.options.rest;
+    if (ctx.options.has('expect-room') && args.firstOrNull != 'records') {
+      throw CliUsageException('--expect-room 仅适用于 electricity records。');
+    }
     if (ctx.options.has('remembered-room') &&
         !const {'bind', 'bind-preview'}.contains(args.firstOrNull)) {
       throw CliUsageException('--remembered-room 仅适用于 electricity bind 或 bind-preview。');
@@ -323,18 +326,32 @@ class ElectricityCommand extends CliCommand {
   Future<CliCommandResult> _records(CliRunContext ctx) async {
     final options = ctx.options;
     if (options.flags.keys.any((key) => !const {
-      'recharge-room', 'page', 'record-count', 'account', 'data-dir',
+      'recharge-room', 'expect-room', 'page', 'record-count', 'account', 'data-dir',
       'assets-dir', 'timeout', 'json', 'human', 'verbose',
     }.contains(key))) {
       throw CliUsageException(usage);
     }
     final page = options.has('page') ? options.intOpt('page') : 1;
     if (page == null || page < 1) throw CliUsageException('--page 必须是正整数。');
+    final expectedRoomId = options.has('expect-room')
+        ? int.tryParse(options.opt('expect-room') ?? '', radix: 10)
+        : null;
+    if (options.has('expect-room') && (expectedRoomId == null || expectedRoomId < 1)) {
+      throw CliUsageException('--expect-room 必须是正整数。');
+    }
     final pageSize = _recordCount(options, fallback: defaultElectricityChargingRecordsPageSize);
     final rechargeRoom = options.boolOf('recharge-room');
     final (account, roomId) = rechargeRoom
         ? await _verifiedRechargeRoom(ctx)
         : await _localRoom(ctx);
+    if (expectedRoomId != null && expectedRoomId != roomId) {
+      throw CliException(
+        CliErrorCode.unavailable,
+        '当前房间已与预期不符，未查询充值记录。',
+        hint: '请核对当前房间后再重试。',
+        details: {'reason': 'room_changed'},
+      );
+    }
     final (records, total) = await _readChargingRecords(
       ctx, account: account, roomId: roomId, page: page, pageSize: pageSize,
     );
@@ -810,7 +827,9 @@ class ElectricityCommand extends CliCommand {
     }
     if (!withReading) return result();
     if (!bind) {
-      return result(await _querySelectedRoom(ctx, account: account, roomId: room.roomId));
+      return result(await _querySelectedRoom(
+        ctx, account: account, roomId: room.roomId, offerLocalRecordsRetry: true,
+      ));
     }
     ctx.endRemoteWrite(timeoutResult: result(timedOut));
     return result(await _readAfterBinding(ctx, account: account, directoryRoomId: room.roomId));
@@ -854,6 +873,7 @@ class ElectricityCommand extends CliCommand {
     required String account,
     required int roomId,
     bool readRecordsOnBalanceFailure = false,
+    bool offerLocalRecordsRetry = false,
   }) async {
     Future<({Map<String, Object?> data, String human})> failed(String status, String message) async {
       if (!readRecordsOnBalanceFailure) {
@@ -882,9 +902,22 @@ class ElectricityCommand extends CliCommand {
     }
     ctx.ensureActive();
     final history = await _recentChargingRecords(ctx, account: account, roomId: roomId);
+    final retryArgs = offerLocalRecordsRetry && history.data['recordsStatus'] == 'error'
+        ? ['electricity', 'records', '--expect-room', roomId.toString()]
+        : null;
+    final recordsText = retryArgs == null
+        ? history.human
+        : '${history.human}\n重试（沿用同一账号）：sjxufe ${retryArgs.join(' ')}';
     return (
-      data: {'status': 'ok', 'balance': _balanceData(balance), ...history.data},
-      human: '${balance.balance} ${balance.unit}\n${history.human}',
+      data: {
+        'status': 'ok', 'balance': _balanceData(balance), ...history.data,
+        if (retryArgs != null) 'recordsRetry': {
+          'label': '重试',
+          'argv': retryArgs,
+          'sameAccountRequired': true,
+        },
+      },
+      human: '${balance.balance} ${balance.unit}\n$recordsText',
     );
   }
 

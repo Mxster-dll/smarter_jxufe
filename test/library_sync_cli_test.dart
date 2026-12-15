@@ -602,6 +602,41 @@ void main() {
     expect(remote.addCount, 0);
   });
 
+  test('offline automatic upload reports a missing implicit account', () async {
+    final cmd = LibrarySyncCommand(
+      clock: () => now,
+      serviceFactory: (_, _) async => fail('must not open a library session'),
+    );
+    final storage = await kernel.libspSyncStorage();
+    final previewContext = context(['auto-upload', '--cached']);
+    final disabled = await executeCliCommand(cmd, previewContext);
+    expect(disabled.data, containsPair('skippedReason', 'disabled'));
+
+    await storage.setEnabled(true);
+    final preview = await executeCliCommand(cmd, previewContext);
+    expect(preview.data, containsPair('enabled', true));
+    expect(preview.data, containsPair('preview', true));
+    expect(preview.data, containsPair('eligible', false));
+    expect(preview.data, containsPair('uploaded', false));
+    expect(preview.data, containsPair('skippedReason', 'no_current_account'));
+    expect(preview.data, containsPair('remainingCooldownMs', 0));
+    expect(preview.data, containsPair('remainingAutomaticUploadsToday', libspDailyUploadLimit));
+    expect(preview.data, containsPair('lastUploadResult', null));
+    expect(preview.human, '本机没有当前账号，无法自动上传。');
+
+    for (final args in [
+      ['auto-upload', '--force'],
+      ['auto-upload', '--cached', '--account', '2202500001'],
+    ]) {
+      await expectLater(
+        executeCliCommand(cmd, context(args)),
+        throwsA(isA<CliException>().having(
+          (error) => error.code, 'code', CliErrorCode.notLoggedIn,
+        )),
+      );
+    }
+  });
+
   test('automatic upload previews offline, uses only the current account and shares quota', () async {
     const account = '2202500001';
     final accounts = <String>[];

@@ -31,6 +31,7 @@ import 'package:smarter_jxufe/cli/commands/overview_commands.dart';
 import 'package:smarter_jxufe/cli/commands/read_credit_commands.dart';
 import 'package:smarter_jxufe/cli/commands/rules_commands.dart';
 import 'package:smarter_jxufe/cli/commands/ssp_commands.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/data/models/jh_read_record.dart' show jhReadRecordsEmptyState;
 import 'package:smarter_jxufe/cli/commands/transcript_commands.dart';
 import 'package:smarter_jxufe/core/constants/hive_box_names.dart';
 import 'package:smarter_jxufe/core/network/dio_providers.dart';
@@ -1743,6 +1744,15 @@ void main() {
       {'role': 'assistant', 'content': '示例回答', 'createdAt': now.toIso8601String(), 'isError': false},
     ]);
     expect(result.out, isNot(contains('另一个账号的提问')));
+    final answer = await HttpOverrides.runZoned(
+      () => run(['ai', 'history', '2', '--account', target, '--cached', '--human']),
+      createHttpClient: (_) => fail('single history message must not use HTTP'),
+    );
+    expect(answer.code, 0, reason: answer.err);
+    expect(answer.out.trim(), '示例回答');
+    final missing = await run(['ai', 'history', '2', '--account', other, '--cached']);
+    expect(missing.code, CliErrorCode.unavailable.exitCode);
+    expect(missing.out, isNot(contains('示例回答')));
     expect((await run(['ai', 'history'])).code, CliErrorCode.usage.exitCode);
     expect((await run(['ai', 'history', '--account', '2202500003'])).code,
         CliErrorCode.notLoggedIn.exitCode);
@@ -4451,6 +4461,9 @@ void main() {
     expect(offline.code, 0, reason: offline.out);
     final payload = jsonDecode(offline.out);
     expect(payload['meta']['source'], 'desktop-alert-ledger');
+    expect(payload['data']['enabled'], isFalse);
+    expect(payload['data']['status'], 'disabled');
+    expect(payload['data']['statusText'], contains('开关都关着'));
     expect(payload['data']['lastCheckAt'], checkedAt.toIso8601String());
     expect(payload['data']['lastResult'], '检查完成');
     expect(payload['data']['statuses'], {
@@ -4458,11 +4471,24 @@ void main() {
       'gradeScore': null, 'rank': null, 'tice': null, 'volunteer': null,
     });
     expect(offline.out, isNot(contains('不应输出的内部课程样本')));
+    final human = await run(['settings', 'alerts-status', '--account', owner, '--human']);
+    expect(human.code, 0, reason: human.err);
+    expect(human.out, contains('开关都关着'));
+    expect(human.out, contains('历史记录：${checkedAt.toIso8601String()} · 检查完成'));
 
+    expect((await run(['settings', 'set', 'alerts_grade_enabled', 'true'])).code, 0);
+    final checked = await run(['settings', 'alerts-status', '--account', owner]);
+    final checkedData = jsonDecode(checked.out)['data'];
+    expect(checkedData['enabled'], isTrue);
+    expect(checkedData['status'], 'checked');
+    expect(checkedData['statusText'], '上次检查 08:00 · 检查完成');
     final other = await run(['settings', 'alerts-status']);
     expect(other.code, 0, reason: other.out);
     final otherData = jsonDecode(other.out)['data'];
     expect(otherData['account'], active);
+    expect(otherData['status'], 'not_checked');
+    expect(otherData['intervalMinutes'], 16);
+    expect(otherData['statusText'], contains('本应用运行期间每 16 分钟'));
     expect(otherData['lastCheckAt'], isNull);
     expect(otherData['lastResult'], isNull);
     expect((otherData['statuses'] as Map).values, everyElement(isNull));
@@ -5723,6 +5749,116 @@ void main() {
     expect(charges, 1);
     expect(result.out, isNot(contains('synthetic')));
   });
+
+  for (final scenario in ['network records', 'network empty', 'cache fallback', 'refresh failure',
+    'invalid balance', 'invalid record', 'missing records', 'owner mismatch', 'timeout']) {
+    test('net-fee campus-card with-reading preserves paid on $scenario', () async {
+      const owner = '2202500001';
+      const guid = 'synthetic-guid';
+      await seedAccount();
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      var charges = 0;
+      var authReads = 0;
+      var balanceReads = 0;
+      var recordReads = 0;
+      final adapter = _SspTestAdapter((request) async {
+        switch (request.uri.path) {
+          case '/platForm/api/littleProgram/application/checkAppAuth':
+            authReads++;
+            return '{"code":200,"result":{"username":"synthetic-enc","pageUrl":"/view?openId=synthetic+oid="}}';
+          case '/1585799510593/pay/account':
+            balanceReads++;
+            expect(request.queryParameters['username'], 'synthetic-enc');
+            if (charges == 0) return '{"code":"E00","username":"$owner","balance":10}';
+            if (scenario == 'timeout') {
+              entered.complete();
+              await release.future;
+            }
+            if (scenario == 'owner mismatch') {
+              return '{"code":"E00","username":"another-owner","balance":30}';
+            }
+            if (scenario == 'invalid balance') {
+              return '{"code":"E00","username":"$owner","balance":"NaN"}';
+            }
+            return '{"code":"E00","username":"$owner","balance":22.5}';
+          case '/interface/api/interface/getWfczPayType':
+            return '{"result":{"result":{"result":[{"dict_key":"card","dict_value":"https://wxcourse.jxufe.cn/1585799510593/pay/cardPay"}]}}}';
+          case '/1585799510593/pay/cardPay':
+            charges++;
+            return '{"code":0}';
+          case '/1585799510593/pay/detail':
+            expect(charges, 1);
+            expect(request.queryParameters['username'], 'synthetic-enc');
+            recordReads++;
+            if (scenario == 'invalid record') return '{"code":200,"list":[{}]}';
+            if (scenario == 'missing records') return '{"code":200}';
+            if (scenario == 'network records') {
+              return '{"code":200,"list":[{"pay_id":1,"account":"$owner","pay_money":12.5,"pay_time":"2026-12-12 12:00:00"}]}';
+            }
+            return scenario == 'network empty' ? '{"code":200,"list":[]}' : '{"code":500}';
+          default:
+            fail('Unexpected campus card reading request');
+        }
+      }, contentType: Headers.jsonContentType);
+      final pending = run([
+        'net-fee', 'campus-card', owner, '--amount', '12.50', '--force', '--with-reading',
+        if (scenario == 'timeout') ...['--timeout', '1'],
+      ], kernelOpener: ({dataDir, account}) async {
+        final kernel = await opener()(dataDir: dataDir, account: account);
+        await writePlatformGuid(await openPlatformGuidBox(), guid);
+        if (scenario == 'cache fallback' || scenario == 'owner mismatch') {
+          await const NetFeeSummaryCache().write(owner, guid, const NetFeeSummary(
+            source: NetFeeSource.wxLive, hasGuid: true, balance: 10,
+            username: owner, billingUsername: owner,
+          ));
+        }
+        kernel.wxCourseDio.httpClientAdapter = adapter;
+        return kernel;
+      });
+      try {
+        if (scenario == 'timeout') {
+          await entered.future.timeout(const Duration(seconds: 3));
+        }
+        final result = await pending;
+        expect(result.code, 0, reason: result.out);
+        final data = netFeePayload(result.out);
+        expect(data['paymentStatus'], 'paid');
+        expect(data['amountYuan'], 12.5);
+        final reading = data['reading'];
+        switch (scenario) {
+          case 'network records':
+            expect(reading['source'], 'network');
+            expect(reading['balance'], 22.5);
+            expect(reading['recordsStatus'], 'ok');
+            expect(reading['records'].single['amountYuan'], 12.5);
+          case 'network empty':
+            expect(reading['source'], 'network');
+            expect(reading['balance'], 22.5);
+            expect(reading['recordsStatus'], 'empty');
+            expect(reading['records'], isEmpty);
+          case 'cache fallback':
+            expect(reading['source'], 'cache');
+            expect(reading['balance'], 10);
+            expect(reading['recordsStatus'], 'empty');
+            expect(reading['refreshError'], isNotNull);
+          default:
+            expect(reading['status'], scenario == 'timeout' ? 'timed_out' : 'error');
+            expect(reading['recordsStatus'], 'unconfirmed');
+            expect(reading['records'], isNull);
+        }
+        expect(result.out, isNot(contains('synthetic')));
+      } finally {
+        release.complete();
+      }
+      await Future<void>.delayed(Duration.zero);
+      expect(charges, 1);
+      expect(authReads, 1);
+      expect(balanceReads, 2);
+      const skipRecords = {'timeout', 'owner mismatch', 'invalid balance'};
+      expect(recordReads, skipRecords.contains(scenario) ? 0 : 1);
+    });
+  }
 
   for (final scenario in [
     (name: 'without confirmation', args: <String>[], error: 'usage', requests: 0),
@@ -16161,6 +16297,7 @@ void main() {
       expect(data['totalCredits'], 2.5);
       expect(data['totalCount'], 1);
       expect(data['categoryCredits'], {'已选': 2.5});
+      expect(data['display'], containsPair('scopeLabel', '本学期'));
       expect(data.containsKey('dropWindow'), isFalse);
       final course = (data['courses'] as List).single as Map;
       expect(course['courseCode'], 'EX001');
@@ -17025,7 +17162,7 @@ void main() {
         expect(body['xktype'], '88');
         expect(body['xh'], studentId);
       }
-      if (invalidHtml != null) return invalidHtml!;
+      if (invalidHtml != null) return invalidHtml;
       if (empty) return "<script>parent.showTotalRecord('$table','0')</script>";
       return '''
         <script>parent.showTotalRecord('$table','5')</script>
@@ -17068,6 +17205,10 @@ void main() {
     };
     final timetable = await runWithAdapter(['course-selection', 'timetable']);
     expect(timetable.code, 0, reason: timetable.out);
+    const sharedDisplay = {
+      'title': 'Demo Course',
+      'subtitle': 'DEMO01 · Demo Teacher · Mon 1-2 · Demo Room',
+    };
     expect(jsonDecode(timetable.out)['data'], {
       'channel': 'plan',
       'term': '示例学期',
@@ -17083,6 +17224,17 @@ void main() {
           'campus': 'Demo Campus',
           'weeks': '1-16',
           'totalHours': '32',
+          'display': {
+            ...sharedDisplay,
+            'trailing': '2.50 学分 · 已选 28 · 可选 2（待审核）',
+            'details': [
+              {'label': '课程类别', 'value': 'Demo Category'},
+              {'label': '承担单位', 'value': 'Demo Department'},
+              {'label': '开课校区', 'value': 'Demo Campus'},
+              {'label': '周次', 'value': '1-16'},
+              {'label': '总学时', 'value': '32'},
+            ],
+          },
           'displayValues': {
             'enrolled': '28',
             'credits': '2.50',
@@ -17116,6 +17268,14 @@ void main() {
           'limit': null,
           'reviewStatus': 'Reviewed',
           'reviewOpinion': 'Demo Opinion',
+          'display': {
+            ...sharedDisplay,
+            'trailing': '限选 暂未公布 · 已选 28',
+            'details': [
+              {'label': '审核状态', 'value': 'Reviewed'},
+              {'label': '审核意见', 'value': 'Demo Opinion'},
+            ],
+          },
           'displayValues': {'enrolled': '28', 'limit': '暂未公布'},
         },
       ],
@@ -20270,7 +20430,8 @@ void main() {
       final result = await query(['jh-read', 'screen']);
       expect(result.code, 0, reason: result.out);
       expect(result.out, isNot(contains('<REDACTED>')));
-      expect(result.out, isNot(contains('synthetic-private-server-error')));
+      expect(result.out, isNot(contains('synthetic-private-')));
+      expect(result.err, isNot(contains('synthetic-private-')));
       final data = jsonDecode(result.out)['data'] as Map<String, dynamic>;
       expect(data['rules']['status'], 'ok');
       return data;
@@ -20305,23 +20466,70 @@ void main() {
     final progressFailed = await screen();
     expect(progressFailed['progress']['status'], 'error');
     expect(progressFailed['progress']['error']['code'], 'network_failed');
-    expect(progressFailed['ssp'], {'status': 'empty', 'data': {'records': []}});
+    expect(progressFailed['ssp'], {
+      'status': 'empty',
+      'data': {
+        'records': [],
+        'emptyState': {
+          'title': jhReadRecordsEmptyState.title,
+          'message': jhReadRecordsEmptyState.message,
+        },
+      },
+    });
     expect(ssp.requests, 2);
 
     progressAvailable = true;
-    for (final invalidBody in [
-      '<html><body>synthetic-private-server-error</body></html>',
-      '<table id="listTable"><thead><tr><th>学号</th></tr></thead></table>',
-    ]) {
-      sspBodyOverride = invalidBody;
+    String table(String rows) => '<table id="listTable"><tbody>$rows</tbody></table>';
+    String placeholder(String text) => '<tr><td colspan="11">$text</td></tr>';
+    String recordRow(String studentId, {bool short = false}) =>
+        '<tr><td></td><td>1</td><td>$studentId</td><td>同学甲</td>'
+        '<td>synthetic-private-college</td><td>班级甲</td>'
+        '<td>蛟湖阅读学分</td><td>是</td><td>是</td><td>1</td>'
+        '${short ? '' : '<td>查看</td>'}</tr>';
+
+    for (final rows in ['', placeholder('暂无记录'), placeholder('暂无数据')]) {
+      sspBodyOverride = table(rows);
+      final empty = await screen();
+      expect(empty['progress']['status'], 'ok');
+      expect(empty['ssp'], progressFailed['ssp']);
+      final records = await query(['jh-read']);
+      expect(records.code, 0, reason: records.out);
+      expect(jsonDecode(records.out)['data']['records'], isEmpty);
+    }
+
+    final validRow = recordRow(account);
+    final shortRow = recordRow(account, short: true);
+    sspBodyOverride = table(validRow);
+    final valid = await screen();
+    expect(valid['ssp']['status'], 'ok');
+    expect(valid['ssp']['data']['records'], hasLength(1));
+
+    final invalidBodies = {
+      'error page': '<html><body>synthetic-private-server-error</body></html>',
+      'missing tbody': '<table id="listTable"><thead><tr><th>学号</th></tr></thead></table>',
+      'short row': table(shortRow),
+      'blank student ID': table(recordRow('   ')),
+      'short row after record': table('$validRow$shortRow'),
+      'single error cell': table('<tr><td>synthetic-private-server-error</td></tr>'),
+      'error spanning all columns': table(placeholder('synthetic-private-server-error')),
+      'placeholder before record': table('${placeholder('暂无记录')}$validRow'),
+      'placeholder after record': table('$validRow${placeholder('暂无数据')}'),
+      'nested table': table('<tr><td><table><tbody>$validRow</tbody></table></td></tr>'),
+    };
+    for (final entry in invalidBodies.entries) {
+      sspBodyOverride = entry.value;
       final invalidSsp = await screen();
-      expect(invalidSsp['progress']['status'], 'ok');
-      expect(invalidSsp['ssp']['status'], 'error');
-      expect(invalidSsp['ssp']['error']['code'], 'network_failed');
+      expect(invalidSsp['progress']['status'], 'ok', reason: entry.key);
+      expect(invalidSsp['ssp']['status'], 'error', reason: entry.key);
+      expect(invalidSsp['ssp']['error']['code'], 'network_failed', reason: entry.key);
+      expect(invalidSsp['ssp'].containsKey('data'), isFalse, reason: entry.key);
       final invalidRecords = await query(['jh-read']);
-      expect(invalidRecords.code, 4, reason: invalidRecords.out);
-      expect(jsonDecode(invalidRecords.out)['error']['code'], 'network_failed');
-      expect(invalidRecords.out, isNot(contains('synthetic-private-server-error')));
+      expect(invalidRecords.code, 4, reason: entry.key);
+      final failure = jsonDecode(invalidRecords.out) as Map<String, dynamic>;
+      expect(failure['error']['code'], 'network_failed', reason: entry.key);
+      expect(failure.containsKey('data'), isFalse, reason: entry.key);
+      expect(invalidRecords.out, isNot(contains('synthetic-private-')), reason: entry.key);
+      expect(invalidRecords.err, isNot(contains('synthetic-private-')), reason: entry.key);
     }
     sspBodyOverride = null;
 
@@ -21385,7 +21593,9 @@ void main() {
           readerRequests++;
           return '{"title":"示例书","totalPage":24,"logId":"synthetic-log"}';
         case '/api/books/book-1/catalog':
-          return '{"data":[{"title":"目录","children":[{"title":"示例章","page":8}]}]}';
+          return '{"data":[{"title":"目录","children":['
+              '{"title":"示例章","page":8,"children":['
+              '{"title":"深层条目","page":9,"children":[{"title":"深层越界","page":26}]}]}]}]}';
         case '/api/books/book-1/read/progress':
           if (request.method == 'GET') return '{"page":$savedPage}';
           savedPage = (request.data as Map)['page'] as int;
@@ -21468,6 +21678,10 @@ void main() {
     expect(savedPage, 2);
     expect(result.err, contains('第 2/24 页（已导出）'));
     expect(result.err, contains('示例章（goto 8）'));
+    expect(result.err, contains('目录（—）'));
+    expect(result.err, contains('\n    深层条目（goto 9）'));
+    expect(result.err, contains('\n      深层越界（第 26 页）'));
+    expect(result.err, isNot(contains('深层越界（goto')));
     expect(result.err, contains('已到第一页'));
     expect(result.err, contains('页码超出该书范围'));
     expect(data['progressSaved'], true);
@@ -23549,6 +23763,10 @@ void main() {
               {
                 'courseCode': code,
                 'courseName': '示例课程 $code',
+                if (code == 'FRIDAY') ...{
+                  'classCode': 'CLASS-FRIDAY',
+                  'teacherName': '教师 FRIDAY',
+                },
                 'classTimes': [
                   {
                     'startWeek': week,

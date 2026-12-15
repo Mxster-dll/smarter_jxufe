@@ -688,6 +688,17 @@ enum SelectionDropWindowState {
       this == open && course.itemCode.isNotEmpty;
 }
 
+/// 「选课结果」查询范围及其展示文案。
+enum SelectionResultScope {
+  currentTerm('本学期', SelectionResult.emptyMessage),
+  history('入学以来', '入学以来没有已选课程');
+
+  const SelectionResultScope(this.label, this.emptyMessage);
+
+  final String label;
+  final String emptyMessage;
+}
+
 /// 「选课结果」整页数据（含统计与课程列表）。
 class SelectionResult {
   const SelectionResult({

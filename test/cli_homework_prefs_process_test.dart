@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:smarter_jxufe/features/alerts/domain/alert_state.dart';
 import 'package:smarter_jxufe/features/auth/domain/entities/account.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
@@ -133,9 +134,72 @@ Future<void> _seedSyntheticCache(Directory dataDir) async {
 
 void main() {
   test(
+    'independent CLI processes separate alert switches from account history',
+    () async {
+      final dir = await Directory('.dart_tool').createTemp('sjxufe-alerts-');
+      addTearDown(() => dir.delete(recursive: true));
+      const args = ['settings', 'alerts-status', '--cached'];
+      final initial = await _runCli(dir, args);
+      expect(initial.exitCode, isNot(0));
+      expect(jsonDecode(initial.stdout as String)['error']['code'], 'not_logged_in');
+
+      const owner = '2202500001';
+      const other = '2202500002';
+      final ledger = AlertState(
+        account: owner,
+        lastCheckAt: DateTime.utc(2026, 9, 22, 8),
+        lastResult: '合成检查结果',
+        gradeStatus: '合成成绩状态',
+        gradeNames: const ['内部样本'],
+      );
+      final kernel = await AppKernel.open(dataDir: dir.path);
+      try {
+        final accounts = await kernel.accountRepository();
+        for (final id in [owner, other]) {
+          await accounts.saveAccount(Account(cardNumber: id, password: 'synthetic'));
+        }
+        await kernel.setCurrentAccount(other);
+        await kernel.desktopAlertStateStore().write(ledger);
+      } finally {
+        await kernel.close();
+      }
+
+      const ownerArgs = [...args, '--account', owner];
+      final disabled = await _runJson(dir, ownerArgs);
+      expect(disabled['enabled'], isFalse);
+      expect(disabled['status'], 'disabled');
+      expect(disabled['lastResult'], ledger.lastResult);
+      await _setPreference(dir, 'alerts_grade_enabled', 'true');
+      final checked = await _runJson(dir, ownerArgs);
+      expect(checked['status'], 'checked');
+      expect(checked['statuses']['grade'], ledger.gradeStatus);
+      expect(jsonEncode(checked), isNot(contains('内部样本')));
+      final unseen = await _runJson(dir, args);
+      expect(unseen['account'], other);
+      expect(unseen['enabled'], isTrue);
+      expect(unseen['status'], 'not_checked');
+      expect(unseen['lastCheckAt'], isNull);
+      expect(unseen['lastResult'], isNull);
+      expect((unseen['statuses'] as Map).values, everyElement(isNull));
+      await _setPreference(dir, 'alerts_grade_enabled', 'false');
+      expect(await _runJson(dir, ownerArgs), disabled);
+
+      final reopened = await AppKernel.open(dataDir: dir.path);
+      try {
+        final stored = await reopened.desktopAlertStateStore().read();
+        expect(stored.toJson(), ledger.toJson());
+      } finally {
+        await reopened.close();
+      }
+    },
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
+
+  test(
     'independent CLI processes apply homework display and notice push prefs',
     () async {
-      final dataDir = await Directory.systemTemp.createTemp(
+      // Keep the fixture writable by both Flutter and the standalone CLI.
+      final dataDir = await Directory('.dart_tool').createTemp(
         'sjxufe-cli-homework-prefs-process-',
       );
       addTearDown(() => dataDir.delete(recursive: true));
