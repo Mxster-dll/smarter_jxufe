@@ -5,6 +5,12 @@ const myMailGuidanceText =
     '邮箱账号 = 学号 @ stu.jxufe.edu.cn，初始密码由学校邮件系统下发；'
     '若你已自行改过邮箱密码，这里显示的仍是初始密码。\n'
     '邮箱 Web 入口（$myMailWebHost）目前仅校园网可达，本页只做账号信息展示。';
+const myMailGuidanceData = <String, Object>{
+  'webHost': myMailWebHost,
+  'campusNetworkOnly': myMailCampusNetworkOnly,
+  'passwordKind': myMailPasswordKind,
+  'text': myMailGuidanceText,
+};
 
 /// 学校学生邮箱（智慧江财「我的邮箱」）。
 ///

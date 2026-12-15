@@ -5,6 +5,14 @@ import 'package:smarter_jxufe/core/errors/app_exception.dart';
 
 const defaultElectricityChargingRecordsPageSize = 20;
 
+/// The two frontends use the same rule for reading a room's recharge history.
+enum ElectricityRoomReadPurpose {
+  roomQuery,
+  acceptedPayment;
+
+  bool get readRecordsOnBalanceFailure => this == acceptedPayment;
+}
+
 /// 级联目录节点（校区 / 楼栋 / 楼层 / 房间通用）。
 class RoomNode {
   final int id;
@@ -129,6 +137,19 @@ class ElectricityApiException extends AppException {
   bool get needsRoomBinding => message.contains('未绑定');
 }
 
+/// A verified recharge lookup needs binding; keep the local target it used.
+class ElectricityScreenBindingException extends ElectricityApiException {
+  ElectricityScreenBindingException(this.remembered, ElectricityApiException cause)
+    : super(cause.code, cause.message);
+
+  final RoomBindingRecord remembered;
+}
+
+class ElectricityDirectoryResponseException extends AppException {
+  const ElectricityDirectoryResponseException()
+    : super('无法读取完整的宿舍目录，请稍后重试。');
+}
+
 /// 查询没成功，不等同于服务端确认这页没有记录。
 class ElectricityChargingRecordsException extends AppException {
   const ElectricityChargingRecordsException.unavailable()
@@ -192,6 +213,10 @@ class ElectricityRechargeIdentity {
 
 /// 一条电费充值记录。
 class ChargingRecord {
+  static const emptyText = '暂无充值记录';
+  static const errorTitle = '未能查询充值记录';
+  static const retryLabel = '重试';
+
   /// 充值金额（元）。
   final double amountYuan;
 
@@ -212,6 +237,15 @@ class ChargingRecord {
   });
 
   String get title => remark.isEmpty ? '电费充值' : remark;
+
+  /// GUI 与 CLI 共用的支付方式和分钟级时间文案。
+  String get detailText => [
+    if (payTypeName.isNotEmpty) payTypeName,
+    ?paidAtText,
+  ].join(' · ');
+
+  /// GUI 与 CLI 共用的金额文案。
+  String get amountText => '+${amountYuan.toStringAsFixed(2)} 元';
 
   /// 电费记录显示到分钟；缺失时间不补造。
   String? get paidAtText {

@@ -108,6 +108,10 @@ class DocxField {
   String toString() => 'DocxField($id, $label, ${kind.name})';
 }
 
+/// Whether the editor offers to restore the original automatic value.
+bool canRestoreDocxField(String? suggestedValue, String? currentValue) =>
+    suggestedValue != null && (currentValue ?? '').trim() != suggestedValue;
+
 /// A form section by physical location, not the semantic [DocxField.group].
 class DocxFieldSection {
   DocxFieldSection._(this.tableIndex, List<DocxField> fields)

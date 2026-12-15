@@ -20,6 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_filters.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_models.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_parsers.dart';
+import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_queries.dart';
 
 const String _fixture = 'test/fixtures/course_selection_optional.html';
 const String _datasourcePath =
@@ -269,7 +270,9 @@ void main() {
       final code = _code(_repositoryPath);
       expect(code.contains('department: query.department'), isTrue);
       expect(code.contains('onlyWithVacancy: query.onlyWithVacancy'), isTrue);
-      expect(code.contains('this.onlyWithVacancy = true'), isTrue);
+      expect(const OptionalCourseQuery(
+        channel: SelectionChannel.plan, scope: kSelectionDefaultScope,
+      ).onlyWithVacancy, isTrue);
       expect(code.contains('fetchDepartments'), isTrue);
       expect(code.contains('fetchGradeMajors'), isTrue);
       // 旧的 category 字段已删除（它曾是服务端过滤）。

@@ -14,8 +14,7 @@ import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
-import 'package:smarter_jxufe/features/ims/course_selection/data/course_selection_repository.dart';
-import 'package:smarter_jxufe/features/ims/course_selection/data/datasources/course_selection_remote_datasource.dart';
+import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_queries.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/providers/course_selection_providers.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_filters.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_models.dart';
@@ -183,7 +182,6 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
               filtered,
               session,
               query,
-              filters: filters,
               targets: targets,
               tagsUnavailableReason: _tagsUnavailableReason(
                 reportAsync,
@@ -691,18 +689,20 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
     List<OptionalCourse> filtered,
     SelectionSession session,
     OptionalCourseQuery query, {
-    required ({String categoryKey, String attribute}) filters,
     required CreditTargetResolver? targets,
     required String tagsUnavailableReason,
   }) {
     final scheme = Theme.of(context).colorScheme;
-    final empty = optionalCourseEmptyState(
+    final display = optionalCourseListDisplay(
       returned: result.courses,
       filtered: filtered,
+      total: result.total,
       windowOpen: session.open,
       onlyWithVacancy: query.onlyWithVacancy,
     );
+    final empty = display.empty;
     if (empty != null) {
+      final action = empty.suggestedAction;
       return AppCard(
         elevation: 0,
         shape: geCardShape(context),
@@ -711,26 +711,22 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
           child: Column(
             children: [
               Text(
-                switch (empty.reason) {
-                  OptionalCourseEmptyReason.filteredOut => '当前「课程类别 / 课程属性」筛选下没有课程',
-                  OptionalCourseEmptyReason.noMatches => '没有检索到记录！',
-                  OptionalCourseEmptyReason.windowClosed => '不在选课时间，暂无可选课程',
-                },
+                empty.reason.message,
                 style: TextStyle(fontSize: 13, color: scheme.outline),
               ),
-              if (empty.suggestedAction == OptionalCourseSearchAction.clearCategoryAttribute)
+              if (action == OptionalCourseSearchAction.clearCategoryAttribute)
                 TextButton(
                   onPressed: () => setState(() {
                     _categoryKey = '';
                     _attribute = '';
                   }),
-                  child: const Text('清除类别/属性筛选'),
+                  child: Text(action!.label),
                 )
-              else if (empty.suggestedAction == OptionalCourseSearchAction.includeFullCourses)
+              else if (action == OptionalCourseSearchAction.includeFullCourses)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(
-                    '已勾选「限未选满的课程」，取消勾选可看到已选满的课程',
+                    action!.label,
                     style: TextStyle(fontSize: 11.5, color: scheme.outline),
                   ),
                 ),
@@ -739,10 +735,6 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
         ),
       );
     }
-    final total = result.total ?? result.courses.length;
-    final countText = filtered.length == result.courses.length
-        ? '可选课程（$total）'
-        : '可选课程（${filtered.length}/$total）';
     return AppCard(
       elevation: 0,
       shape: geCardShape(context),
@@ -754,7 +746,7 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
             child: geCardTitle(
               context,
-              text: countText,
+              text: display.title!,
               accent: fp(context).cardAccent,
             ),
           ),
@@ -780,14 +772,7 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
     CreditTargetResolver? targets,
   ) {
     final scheme = Theme.of(context).colorScheme;
-    final details = <String>[
-      if (course.courseCode.isNotEmpty) course.courseCode,
-      if (course.credits != null) '${geFmt(course.credits!)} 学分',
-      if (course.totalHours != null) '${course.totalHours} 学时',
-      if (course.attribute.isNotEmpty) course.attribute,
-      if (course.category.isNotEmpty) course.category,
-      if (course.selectionMethod.isNotEmpty) course.selectionMethod,
-    ];
+    final display = course.display;
     // B 标签：贴在 `title` 与 `subtitle` **之间**的一行小字。**不**并进下面那条
     // ` · ` 串（那条已是六段拼串，再塞会双重截断），也不占独立 `ListTile`。
     final target = targets?.resolve(code: course.courseCode, name: course.name);
@@ -796,7 +781,7 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
       isThreeLine: target != null,
       contentPadding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
       title: Text(
-        course.name,
+        display.title,
         style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
       ),
       subtitle: Column(
@@ -807,7 +792,7 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
           Padding(
             padding: const EdgeInsets.only(top: 2),
             child: Text(
-              details.join(' · '),
+              display.subtitle,
               style: TextStyle(fontSize: 12, color: scheme.outline),
             ),
           ),
@@ -815,7 +800,7 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
       ),
       trailing: course.alreadySelected
           ? Text(
-              '已选',
+              display.trailingLabel,
               style: TextStyle(
                 fontSize: 12.5,
                 color: fp(context).cardAccent,
@@ -830,7 +815,7 @@ class _SelectionOnlineViewState extends ConsumerState<SelectionOnlineView> {
                 course: course,
                 session: session,
               ),
-              child: const Text('选择'),
+              child: Text(display.trailingLabel),
             ),
     );
   }

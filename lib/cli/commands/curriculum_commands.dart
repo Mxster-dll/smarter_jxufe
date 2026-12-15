@@ -269,7 +269,12 @@ class CurriculumCommand extends CliCommand {
         '',
         if (termsError != null) '开课学期没取到（$termsError）。',
         if (termsUnassigned) termsUnassignedText,
-        ..._curriculumBrowseHumanLines(browse, mode: mode, limit: 40),
+        ..._curriculumBrowseHumanLines(
+          browse,
+          mode: mode,
+          limit: 40,
+          query: query,
+        ),
         if (practice != null && practiceBrowse != null) ...[
           '',
           practiceBrowse.filtered
@@ -369,6 +374,7 @@ class TeachingPlanCommand extends CliCommand {
         .teachingPlanRepositoryForAccount(account)
         .fetch(query);
     final data = teachingPlanReportJson(report, query);
+    final emptyMessage = report.emptyMessage;
     return CliCommandResult(
       data,
       meta: {'source': 'network'},
@@ -376,7 +382,10 @@ class TeachingPlanCommand extends CliCommand {
         '教学进度计划表（主修）',
         '筛选：${query.theory ? '理论' : ''}${query.theory && query.practice ? ' + ' : ''}${query.practice ? '实践' : ''}',
         '${report.rows} 行 × ${report.columns} 列',
-        for (final row in _teachingPlanRows(report)) row.join('\t'),
+        if (emptyMessage != null)
+          emptyMessage
+        else
+          for (final row in _teachingPlanRows(report)) row.join('\t'),
       ].join('\n'),
     );
   }
@@ -391,6 +400,8 @@ Map<String, Object?> teachingPlanReportJson(
   'filters': {'theory': query.theory, 'practice': query.practice},
   'rows': report.rows,
   'columns': report.columns,
+  if (report.emptyMessage case final String message)
+    'emptyState': {'reason': 'no_course_content', 'message': message},
   'cells': [
     for (final cell in report.cells)
       {
@@ -624,8 +635,24 @@ List<String> _curriculumBrowseHumanLines(
   CurriculumBrowseResult result, {
   required CurriculumGroupMode mode,
   required int limit,
+  required String query,
 }) {
-  if (result.isEmpty) return [_curriculumEmptyState(result)['message']!];
+  if (result.totalCount == 0) {
+    return [
+      '这个专业的培养方案里没有课程条目 —— '
+          '可能是教务还没下发这一版理论课程表，或者它只有实践环节。',
+    ];
+  }
+  if (result.isEmpty) {
+    final keyword = query.trim();
+    return [
+      if (keyword.isEmpty)
+        '当前筛选下没有课程（共 ${result.totalCount} 门）。'
+      else
+        '没有匹配「$keyword」的课程（共 ${result.totalCount} 门）—— '
+            '可以试课程名 / 课程代码 / 课程类别。',
+    ];
+  }
   final lines = <String>[];
   var written = 0;
   for (final section in result.sections) {

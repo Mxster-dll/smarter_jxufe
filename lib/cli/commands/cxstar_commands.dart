@@ -16,8 +16,8 @@ import 'package:smarter_jxufe/features/cxstar/domain/cxstar_book_report.dart';
 import 'package:smarter_jxufe/features/cxstar/domain/cxstar_models.dart';
 import 'package:smarter_jxufe/features/cxstar/domain/cxstar_reader.dart';
 import 'package:smarter_jxufe/features/cxstar/domain/cxstar_shelf.dart';
-import 'package:smarter_jxufe/features/read_credit/data/datasources/read_credit_api_remote_datasource.dart';
 import 'package:smarter_jxufe/features/read_credit/data/datasources/read_credit_auth_remote_datasource.dart';
+import 'package:smarter_jxufe/features/read_credit/domain/read_credit_exception.dart';
 import 'package:smarter_jxufe/features/read_credit/domain/read_credit_models.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
@@ -37,6 +37,10 @@ class CxstarCommand extends CliCommand {
   String get usage =>
       'sjxufe cxstar [overview|categories|hot-search|books [CATEGORY_ID]|search KEYWORD|catalog BOOK_ID|progress BOOK_ID|report BOOK_ID] [--page N] [--account ID]\n'
       '  overview --with-reports  附加同一个人会话的逐书报告，并据此判定是否读完。\n'
+      'sjxufe cxstar overview-report BOOK_ID [--account ID]\n'
+      '  仅查看本人阅读总览中已有书目的逐书报告，不读取任意书号。\n'
+      '  overview 和 screen 无本地账号时仍尝试手工令牌或校园网公用会话；个人学分需登录。\n'
+      '  书架、目录与续读位置无本地账号时可用手工配置的个人令牌；不接受公用会话。\n'
       '  books 不传分类时读取 GUI 书架的默认分类；books 0 读取全库。\n'
       '  books [CATEGORY_ID] --shelf-group clc|subject|college  核对该组可见的根分类或直属子分类；省略 ID 时读取首个根分类。\n'
       'sjxufe cxstar screen [--account ID] [--show-sensitive --force]\n'
@@ -46,11 +50,12 @@ class CxstarCommand extends CliCommand {
       'sjxufe cxstar session renew [--account ID]\n'
       'sjxufe cxstar page BOOK_ID PAGE --output PATH --force [--format pdf|png] [--account ID]\n'
       '  page 会开启一次阅读会话（可能记入阅读时长），不发送定时心跳或保存续读位；不会覆盖已有文件。默认导出加密 PDF 并返回口令，PNG 需要本机 PDFium。\n'
+      '  page 和 read 无本地账号时也可用手工配置的个人令牌；不接受公用会话。\n'
       'sjxufe cxstar set-progress BOOK_ID PAGE --force [--account ID]\n'
       '  set-progress 会开启一次个人阅读会话（可能记入阅读记录），不取正文、不发送定时心跳。\n'
       'sjxufe cxstar read BOOK_ID --output-dir DIR --force [--format pdf|png] [--stdin] [--account ID]\n'
       '  在交互式终端输入命令；管道或重定向须显式加 --stdin，每行一条。\n'
-      '  命令 next / prev / catalog / goto PAGE / retry / quit；quit 或 stdin 关闭后停止。\n'
+      '  命令 next / prev / catalog / goto PAGE / status / retry / quit；quit 或 stdin 关闭后停止。\n'
       '  默认保存加密 PDF；PNG 需要本机 PDFium，保存的是可直接查看的图片。\n'
       '  成功切换到不同页时保存续读位；打开起始页不改续读位。每 60 秒发一次阅读心跳，可能计入阅读时长。\n'
       '  今日已计阅读分钟数和更新时间在会话中写 stderr，最后一次成功取数也随 JSON 返回。';
@@ -120,7 +125,7 @@ class CxstarCommand extends CliCommand {
       throw CliUsageException('cxstar --force 仅可与 screen --show-sensitive 配合。', hint: usage);
     }
     final paged = view == 'books' || view == 'search';
-    final bookView = const {'catalog', 'progress', 'report'}.contains(view);
+    final bookView = const {'catalog', 'progress', 'report', 'overview-report'}.contains(view);
     final defaultShelf = view == 'books' && args.length == 1;
     if (paged || bookView) {
       if (!defaultShelf &&
@@ -138,15 +143,20 @@ class CxstarCommand extends CliCommand {
     if (page == null || page < 1 || page > 2147483647) {
       throw CliUsageException('--page 必须是有效的正整数。');
     }
-    final account = await ctx.ensureAccount();
+    final allowsGuest = view == 'overview' || view == 'screen';
+    final allowsManualOnly = const {
+      'categories', 'hot-search', 'books', 'search', 'catalog', 'progress',
+      'overview-report',
+    }.contains(view);
+    final account = await _resolveCxstarAccount(
+      ctx, allowGuest: allowsGuest, allowManualOnly: allowsManualOnly,
+    );
     try {
       if (view == 'overview') {
         return await _overview(ctx, account, withReports: ctx.options.boolOf('with-reports'));
       }
-      if (await ctx.kernel.savedAccount(account) == null) {
-        throw CliException(CliErrorCode.notLoggedIn, '指定账号未保存在本机。');
-      }
       if (view == 'screen') return await _screen(ctx, account);
+      if (view == 'overview-report') return await _overviewReport(ctx, account, args[1]);
       final session = await ctx.kernel.cxstarReaderContext(account: account);
       const meta = {'source': 'network', 'personal': true};
       switch (view) {
@@ -165,19 +175,42 @@ class CxstarCommand extends CliCommand {
             ],
           }, meta: meta);
         case 'hot-search':
+          final panel = await ctx.kernel.cxstarBookshelf(session).hotSearch();
           return CliCommandResult({
-            'keywords': await ctx.kernel.cxstarBookshelf(session).hotSearch(),
-          }, meta: meta);
+            'keywords': panel.keywords,
+            'title': CxstarHotSearchPanel.title,
+            'emptyText': panel.emptyText,
+            'guidance': CxstarHotSearchPanel.guidance,
+            'suggestions': [
+              for (final keyword in panel.keywords)
+                {'keyword': keyword, 'argv': ['cxstar', 'search', '--', keyword]},
+            ],
+          }, meta: meta, human: [
+            CxstarHotSearchPanel.title,
+            if (panel.emptyText case final message?) message else ...panel.keywords,
+            CxstarHotSearchPanel.guidance,
+          ].join('\n'));
         case 'catalog':
-          final entries = await ctx.kernel.cxstarReaderDataSource.fetchCatalog(
+          final reader = ctx.kernel.cxstarReaderDataSource;
+          final entries = await reader.fetchCatalog(
             token: session.token, bookId: args[1],
           );
           final menu = CxstarCatalogMenu(entries);
+          var navigationLastPage = 0;
+          if (menu.rows.isNotEmpty) {
+            ctx.ensureActive();
+            final opened = await reader.openReading(
+              context: session, bookId: args[1],
+            );
+            navigationLastPage = opened.paging.navigationLastPage;
+          }
           final human = menu.emptyNote ?? menu.rows
               .map((row) => '${row.title} · ${row.pageLabel}').join('\n');
           return CliCommandResult({
             'bookId': args[1],
-            'entries': entries.map(_catalogEntry).toList(),
+            'entries': [
+              for (final entry in entries) _catalogEntry(entry, navigationLastPage),
+            ],
             'display': {
               'rows': [
                 for (final row in menu.rows)
@@ -185,7 +218,7 @@ class CxstarCommand extends CliCommand {
                     'title': row.title,
                     'page': row.page,
                     'pageLabel': row.pageLabel,
-                    'jumpable': row.jumpable,
+                    'jumpable': row.canJumpWithin(navigationLastPage),
                   },
               ],
               'emptyNote': menu.emptyNote,
@@ -351,10 +384,7 @@ class CxstarCommand extends CliCommand {
     final format = _pageFormat(ctx.options);
     final asPng = format == 'png';
     if (asPng) await configureCliPdfium();
-    final account = await ctx.ensureAccount();
-    if (await ctx.kernel.savedAccount(account) == null) {
-      throw CliException(CliErrorCode.notLoggedIn, '指定账号未保存在本机。');
-    }
+    final account = await _resolveCxstarAccount(ctx, allowManualOnly: true);
     final bookId = args[1];
     final directory = Directory(outputDir);
     final input = StreamIterator<String>(ctx.inputLines!);
@@ -376,6 +406,13 @@ class CxstarCommand extends CliCommand {
     late final CxstarReaderPaging paging;
     List<CxstarCatalogNode>? catalog;
     ({int minutes, DateTime updatedAt})? readingStats;
+
+    CxstarReaderStatus currentStatus() => CxstarReaderStatus(
+      page: currentPage,
+      totalPages: paging.totalPages,
+      navigationLastPage: paging.navigationLastPage,
+      creditedTime: readingStats,
+    );
 
     Future<void> refreshReadingStats() async {
       if (stopped || statsRunning || sessionContext == null) return;
@@ -474,7 +511,7 @@ class CxstarCommand extends CliCommand {
       ctx.ensureActive();
       final activeContext = sessionContext!;
       final activeSession = readSession!;
-      if (page < 1 || page > paging.navigationLastPage) {
+      if (!cxstarCanNavigateTo(page, paging.navigationLastPage)) {
         throw CliUsageException(
           '页码超出本次可导航范围（1–${paging.navigationLastPage}）。',
         );
@@ -556,24 +593,33 @@ class CxstarCommand extends CliCommand {
           bookId: bookId,
         );
         ctx.ensureActive();
-        if (entries.isEmpty) {
+        final menu = CxstarCatalogMenu(entries);
+        if (menu.rows.isEmpty) {
           ctx.diagnostics.writeln('这本书没有可用目录，可用 goto PAGE 跳页。');
           return;
         }
-        void printNode(CxstarCatalogNode node, String indent) {
-          final target = node.jumpable && node.page <= paging.navigationLastPage
-              ? 'goto ${node.page}' : node.pageLabel;
-          ctx.diagnostics.writeln('$indent${node.title}（$target）');
-          for (final child in node.children) {
-            printNode(child, '$indent  ');
+        void printRow(CxstarCatalogNode row, [String indent = '']) {
+          final target = row.canJumpWithin(paging.navigationLastPage)
+              ? 'goto ${row.page}' : row.pageLabel;
+          ctx.diagnostics.writeln('$indent${row.title}（$target）');
+        }
+
+        void printDescendants(CxstarCatalogNode row, String indent) {
+          for (final child in row.children) {
+            printRow(child, indent);
+            printDescendants(child, '$indent  ');
           }
         }
 
         for (final entry in entries) {
-          printNode(entry, '');
+          printRow(entry);
+          for (final child in entry.children) {
+            printRow(child);
+            printDescendants(child, '  ');
+          }
         }
       } on CxstarApiException {
-        ctx.diagnostics.writeln('暂未取到目录，可继续翻页或稍后重试 catalog。');
+        ctx.diagnostics.writeln('${CxstarCatalogMenu.unavailableNote} 输入 catalog 重试。');
       }
     }
 
@@ -586,13 +632,15 @@ class CxstarCommand extends CliCommand {
       readSession = opened.session;
       paging = opened.paging;
       currentPage = paging.initialPage;
+      final resumeWarning = opened.resumeStatus.warning;
+      if (resumeWarning != null) ctx.diagnostics.writeln(resumeWarning);
       final total = paging.totalPages;
       final rangeLabel = total == null
           ? '总页数未知，本次可导航至第 ${paging.navigationLastPage} 页'
           : '共 $total 页';
       ctx.diagnostics.writeln(
         '开始阅读 ${readSession.title}，$rangeLabel；'
-        '输入 next / prev / catalog / goto PAGE / retry / quit。平台可能记录阅读时长。',
+        '输入 next / prev / catalog / goto PAGE / status / retry / quit。平台可能记录阅读时长。',
       );
       unawaited(refreshReadingStats());
       await showPage(currentPage);
@@ -610,7 +658,7 @@ class CxstarCommand extends CliCommand {
         final line = input.current.trim();
         if (line == 'quit') break;
         if (line == 'next') {
-          if (currentPage >= paging.navigationLastPage) {
+          if (!currentStatus().canGoNext) {
             ctx.diagnostics.writeln(total == null
                 ? '已到本次可导航的最后一页（总页数未知）。'
                 : '已到最后一页。');
@@ -618,13 +666,18 @@ class CxstarCommand extends CliCommand {
           }
           await showPage(currentPage + 1);
         } else if (line == 'prev') {
-          if (currentPage <= 1) {
+          if (!currentStatus().canGoPrevious) {
             ctx.diagnostics.writeln('已到第一页。');
             continue;
           }
           await showPage(currentPage - 1);
         } else if (line == 'catalog') {
           await showCatalog();
+        } else if (line == 'status') {
+          final status = currentStatus();
+          ctx.diagnostics.writeln(
+            '阅读状态：${status.pageLabel} · ${status.todayLabel}',
+          );
         } else if (line == 'retry') {
           final page = failedPage;
           if (page == null) {
@@ -638,7 +691,7 @@ class CxstarCommand extends CliCommand {
             ctx.diagnostics.writeln('用法：goto PAGE（正整数）。');
             continue;
           }
-          if (page < 1 || page > paging.navigationLastPage) {
+          if (!cxstarCanNavigateTo(page, paging.navigationLastPage)) {
             final scope = total == null ? '本次可导航' : '该书';
             ctx.diagnostics.writeln('页码超出$scope范围（1–${paging.navigationLastPage}）。');
             continue;
@@ -646,13 +699,14 @@ class CxstarCommand extends CliCommand {
           await showPage(page);
         } else {
           throw CliUsageException(
-            '不认识的阅读命令：' + line + '。可用 next / prev / catalog / goto PAGE / retry / quit。',
+            '不认识的阅读命令：' + line + '。可用 next / prev / catalog / goto PAGE / status / retry / quit。',
           );
         }
       }
       if (outputPaths.isEmpty && failedPage != null) {
         throw const CxstarApiException('本次阅读未成功取到书页。');
       }
+      final status = currentStatus();
       return CliCommandResult(
         {
           'bookId': bookId,
@@ -665,17 +719,28 @@ class CxstarCommand extends CliCommand {
           if (!asPng) 'openPasswords': passwords,
           'lastPage': currentPage,
           if (failedPage != null) 'failedPage': failedPage,
+          'resumeStatus': opened.resumeStatus.code,
+          'resumeWarning': resumeWarning,
           'progressSaved': lastProgressSaved,
           'progressStatus': progressStatus,
           'unconfirmedProgressPage': unconfirmedProgressPage,
           'progressWarning': progressWarning,
           'todayReadMinutes': readingStats?.minutes,
           'readingStatsUpdatedAt': readingStats?.updatedAt.toUtc().toIso8601String(),
+          'readerStatus': {
+            'pageLabel': status.pageLabel,
+            'todayLabel': status.todayLabel,
+            'canGoPrevious': status.canGoPrevious,
+            'canGoNext': status.canGoNext,
+          },
           'heartbeatStarted': true,
           'heartbeatStopped': true,
           'outputDir': directory.absolute.path,
         },
-        meta: {'source': 'network', 'personal': true, 'account': account},
+        meta: {
+          'source': 'network', 'personal': true,
+          'account': account.isEmpty ? null : account,
+        },
       );
     } on CxstarApiException {
       throw CliException(CliErrorCode.network, '畅想之星暂时无法完成在线阅读，请稍后重试。');
@@ -684,6 +749,29 @@ class CxstarCommand extends CliCommand {
       heartbeat?.cancel();
       await input.cancel();
     }
+  }
+
+  Future<String> _resolveCxstarAccount(
+    CliRunContext ctx, {
+    bool allowGuest = false,
+    required bool allowManualOnly,
+  }) async {
+    final explicit = ctx.options.opt('account');
+    if (ctx.options.has('account') && (explicit?.trim().isEmpty ?? true)) {
+      throw CliUsageException('--account 必须指定已保存的账号。', hint: usage);
+    }
+    final account = await ctx.kernel.resolveAccount(explicit: explicit);
+    if (account.isEmpty && !allowGuest &&
+        (!allowManualOnly || !await ctx.kernel.cxstarManualTokenConfigured())) {
+      throw CliException(
+        CliErrorCode.notLoggedIn,
+        allowManualOnly ? '请先登录或配置畅想之星个人令牌。' : '请先登录。',
+      );
+    }
+    if (account.isNotEmpty && await ctx.kernel.savedAccount(account) == null) {
+      throw CliException(CliErrorCode.notLoggedIn, '指定账号未保存在本机。');
+    }
+    return account;
   }
 
   Future<CliCommandResult> _exportPage(CliRunContext ctx) async {
@@ -712,10 +800,7 @@ class CxstarCommand extends CliCommand {
       throw CliUsageException('输出文件已存在，为保护数据不会覆盖：$outputPath');
     }
     if (asPng) await configureCliPdfium();
-    final account = await ctx.ensureAccount();
-    if (await ctx.kernel.savedAccount(account) == null) {
-      throw CliException(CliErrorCode.notLoggedIn, '指定账号未保存在本机。');
-    }
+    final account = await _resolveCxstarAccount(ctx, allowManualOnly: true);
     final session = await ctx.kernel.cxstarReaderContext(account: account);
     ctx.ensureActive();
     try {
@@ -789,7 +874,10 @@ class CxstarCommand extends CliCommand {
           'heartbeatStarted': false,
           'progressSaved': false,
         },
-        meta: {'source': 'network', 'personal': true, 'account': account},
+        meta: {
+          'source': 'network', 'personal': true,
+          'account': account.isEmpty ? null : account,
+        },
         human:
             '已导出第 $page/${readSession.totalPage} 页 ${format.toUpperCase()}：${output.absolute.path}'
             '${password == null ? '' : '\n口令：$password'}',
@@ -876,11 +964,15 @@ class CxstarCommand extends CliCommand {
     );
   }
 
-  static Map<String, Object?> _catalogEntry(CxstarCatalogNode node) => {
+  static Map<String, Object?> _catalogEntry(
+    CxstarCatalogNode node, int navigationLastPage,
+  ) => {
     'title': node.title,
     'page': node.page,
-    'jumpable': node.jumpable,
-    'children': node.children.map(_catalogEntry).toList(),
+    'jumpable': node.canJumpWithin(navigationLastPage),
+    'children': [
+      for (final child in node.children) _catalogEntry(child, navigationLastPage),
+    ],
   };
 
   static Map<String, Object?> _report(CxstarBookReport report) => {
@@ -923,6 +1015,7 @@ class CxstarCommand extends CliCommand {
     'title': book.title,
     'author': book.author,
     'displaySubtitle': book.displaySubtitle,
+    'canOpenReader': book.canOpenReader,
     'cover': book.cover,
     'publisher': book.publisher,
     'publishDate': book.publishDate,
@@ -936,18 +1029,21 @@ class CxstarCommand extends CliCommand {
       final result = await _overview(ctx, account, withReports: true);
       return (status: 'ok', data: result.data);
     });
-    final credit = await _screenPanel(ctx, '学分平台经典阅读明细', () async {
-      final repository = await ctx.kernel.readCreditRepository(account: account);
-      final detail = await repository.fetchDetail(account, ReadCreditKind.classic);
-      final showSensitive = ctx.options.boolOf('show-sensitive');
-      if (showSensitive && !readCreditIdentityMatches(detail, account)) {
-        throw const ReadCreditIdentityMismatchException();
-      }
-      return (
-        status: detail.isEmpty ? 'empty' : 'ok',
-        data: readCreditDetailJson(detail, showSensitive: showSensitive),
-      );
-    });
+    const creditLabel = '学分平台经典阅读明细';
+    final credit = account.isEmpty
+        ? _screenError(creditLabel, CliErrorCode.notLoggedIn)
+        : await _screenPanel(ctx, creditLabel, () async {
+            final repository = await ctx.kernel.readCreditRepository(account: account);
+            final detail = await repository.fetchDetail(account, ReadCreditKind.classic);
+            final showSensitive = ctx.options.boolOf('show-sensitive');
+            if (showSensitive && !readCreditIdentityMatches(detail, account)) {
+              throw const ReadCreditIdentityMismatchException();
+            }
+            return (
+              status: detail.isEmpty ? 'empty' : 'ok',
+              data: readCreditDetailJson(detail, showSensitive: showSensitive),
+            );
+          });
     return CliCommandResult({
       'overview': overview,
       'classicCredit': credit,
@@ -983,6 +1079,28 @@ class CxstarCommand extends CliCommand {
     'error': {'code': code.wire, 'message': '未能读取$label。'},
   };
 
+  Future<CliCommandResult> _overviewReport(
+    CliRunContext ctx, String account, String bookId,
+  ) async {
+    final read = await ctx.kernel.cxstarOverviewRead(account: account);
+    if (!read.canReadReport(bookId)) {
+      final personal = read.overview.personal;
+      throw CliException(
+        CliErrorCode.unavailable,
+        personal ? '该书目不在当前个人阅读总览中。' : '公用阅读总览不提供个人阅读报告。',
+        details: {'reason': personal ? 'not_in_overview' : 'not_personal'},
+      );
+    }
+    ctx.ensureActive();
+    final report = await read.readReport(bookId);
+    return CliCommandResult({
+      'bookId': bookId,
+      'source': read.overview.source.name,
+      'reportStatus': report == null ? 'no_report' : 'available',
+      'report': report == null ? null : _report(report),
+    }, meta: const {'source': 'network', 'personal': true});
+  }
+
   Future<CliCommandResult> _overview(
     CliRunContext ctx,
     String account, {
@@ -996,6 +1114,8 @@ class CxstarCommand extends CliCommand {
     final overview = enriched?.overview ??
         await ctx.kernel.cxstarOverview(account: account);
     final panel = overview.sessionPanel;
+    final summary = overview.summary;
+    final summaryDisplay = summary.display;
     return CliCommandResult({
       'user': {
         'displayName': overview.user.displayName,
@@ -1016,13 +1136,19 @@ class CxstarCommand extends CliCommand {
         },
       },
       'summary': {
-        'readCount': overview.summary.readCount,
-        'finishCount': overview.summary.finishCount,
-        'noteCount': overview.summary.noteCount,
-        'commentCount': overview.summary.commentCount,
-        'readMinutes': overview.summary.readMinutes,
-        'todayReadMinutes': overview.summary.todayReadMinutes,
-        'level': overview.summary.level,
+        'readCount': summary.readCount,
+        'finishCount': summary.finishCount,
+        'noteCount': summary.noteCount,
+        'commentCount': summary.commentCount,
+        'readMinutes': summary.readMinutes,
+        'todayReadMinutes': summary.todayReadMinutes,
+        'level': summary.level,
+        'display': {
+          'finishCount': summaryDisplay.finishCount,
+          'readDuration': summaryDisplay.readDuration,
+          'todayReadDuration': summaryDisplay.todayReadDuration,
+          'notesAndComments': summaryDisplay.notesAndComments,
+        },
       },
       'records': [
         for (final record in overview.records)
@@ -1056,6 +1182,11 @@ class CxstarCommand extends CliCommand {
       'publisher': record.publisher,
       'readingTime': record.readingTime,
       'finished': record.finishedWith(report),
+      'display': {
+        'title': record.displayTitle,
+        'subtitle': record.displaySubtitle,
+        'statusLabel': record.statusLabelWith(report),
+      },
       if (reports != null) ...{
         'reportStatus': status,
         'report': report == null ? null : _report(report),

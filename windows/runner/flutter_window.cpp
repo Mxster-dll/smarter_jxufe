@@ -46,6 +46,7 @@ bool FlutterWindow::OnCreate() {
   // 注册表 + COM 激活器，本类只依赖 `Shell_NotifyIcon`（未打包应用直接可用）。
   tray_ = std::make_unique<TrayIcon>(GetHandle(),
                                      flutter_controller_->engine()->messenger());
+  chrome_->AttachTray(tray_.get());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();

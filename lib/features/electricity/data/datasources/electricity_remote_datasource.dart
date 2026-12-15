@@ -28,48 +28,29 @@ class ElectricityRemoteDataSource {
   // ---------- 宿舍级联目录 ----------
 
   Future<List<RoomNode>> fetchCampusList() async {
-    final result = await _get('/electricity_charges/room/findCampusList');
-    return _toNodes(result, nameKey: 'campus');
+    return _getDirectory('/electricity_charges/room/findCampusList', nameKey: 'campus');
   }
 
   Future<List<RoomNode>> fetchBuildings(int campusId) async {
-    final result = await _get(
+    return _getDirectory(
       '/electricity_charges/room/findBuildingList',
       queryParameters: {'campusId': campusId},
     );
-    return _toNodes(result);
   }
 
   Future<List<RoomNode>> fetchFloors(int buildingId) async {
-    final result = await _get(
+    return _getDirectory(
       '/electricity_charges/room/findFloorListByBuilding',
       queryParameters: {'buildingId': buildingId},
     );
-    return _toNodes(result);
   }
 
   Future<List<RoomNode>> fetchRooms(int floorId) async {
-    final result = await _get(
+    return _getDirectory(
       '/electricity_charges/room/findRoomListByFloor',
       queryParameters: {'floorId': floorId},
+      includeRoomCode: true,
     );
-    if (result is! List) return const [];
-    final nodes = <RoomNode>[];
-    for (final item in result) {
-      if (item is! Map) continue;
-      final id = item['id'];
-      final name = item['name'];
-      if (id is! num || name is! String) continue;
-      final code = item['roomManuCode'];
-      nodes.add(
-        RoomNode(
-          id: id.toInt(),
-          name: name,
-          code: code is String && code.isNotEmpty ? code : null,
-        ),
-      );
-    }
-    return nodes;
   }
 
   /// 一次性取某楼栋的全部房间：先列楼层，再并发拉取每层房间，
@@ -349,21 +330,27 @@ class ElectricityRemoteDataSource {
     if (response.statusCode != 200) {
       throw const ElectricityApiException(-1, '校方未返回有效的电费支付渠道');
     }
+    if (response.data is! Map) {
+      throw const FormatException('电费支付渠道响应不是对象');
+    }
     final result = _unwrap(response.data);
-    if (result is! List) return const [];
-    return [
-      for (final item in result)
-        if (item is Map)
-          ElectricityPayType(
-            key: item['dictKey']?.toString() ?? '',
-            path: item['dictValue']?.toString() ?? '',
-            name:
-                item['memo']?.toString() ??
-                item['desc']?.toString() ??
-                item['dictKey']?.toString() ??
-                '',
-          ),
-    ]..removeWhere((type) => type.key.isEmpty || type.path.isEmpty);
+    if (result is! List) {
+      throw const FormatException('电费支付渠道响应缺少列表');
+    }
+    final types = <ElectricityPayType>[];
+    for (final item in result) {
+      // 不可跳过坏条目后再判断校园卡是否唯一。
+      if (item is! Map) throw const FormatException('无效的电费支付渠道条目');
+      final key = item['dictKey'];
+      final path = item['dictValue'];
+      final name = item['memo'] ?? item['desc'] ?? key;
+      if (key is! String || key.trim().isEmpty ||
+          path is! String || path.trim().isEmpty || name is! String) {
+        throw const FormatException('无效的电费支付渠道条目');
+      }
+      types.add(ElectricityPayType(key: key, path: path, name: name));
+    }
+    return types;
   }
 
   /// 校园卡通道为服务端直接提交，页面必须在调用前明确二次确认。
@@ -447,15 +434,33 @@ class ElectricityRemoteDataSource {
     _ => true,
   };
 
-  List<RoomNode> _toNodes(Object? result, {String nameKey = 'name'}) {
-    if (result is! List) return const [];
+  Future<List<RoomNode>> _getDirectory(
+    String path, {
+    Map<String, Object>? queryParameters,
+    String nameKey = 'name',
+    bool includeRoomCode = false,
+  }) async {
+    final response = await _dio.get(path, queryParameters: queryParameters);
+    final data = response.data;
+    if (response.statusCode != 200 || data is! Map || data['code'] is! num) {
+      throw const ElectricityDirectoryResponseException();
+    }
+    final result = _unwrap(data);
+    if (result is! List) throw const ElectricityDirectoryResponseException();
     final nodes = <RoomNode>[];
     for (final item in result) {
-      if (item is! Map) continue;
+      if (item is! Map) throw const ElectricityDirectoryResponseException();
       final id = item['id'];
       final name = item[nameKey];
-      if (id is! num || name is! String) continue;
-      nodes.add(RoomNode(id: id.toInt(), name: name));
+      if (id is! num || !id.isFinite || id <= 0 || id != id.toInt() ||
+          name is! String || name.trim().isEmpty) {
+        throw const ElectricityDirectoryResponseException();
+      }
+      final code = includeRoomCode ? item['roomManuCode'] : null;
+      nodes.add(RoomNode(
+        id: id.toInt(), name: name,
+        code: code is String && code.isNotEmpty ? code : null,
+      ));
     }
     return nodes;
   }

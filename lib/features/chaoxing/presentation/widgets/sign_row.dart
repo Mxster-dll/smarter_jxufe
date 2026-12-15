@@ -21,7 +21,7 @@ class ChaoxingSignStatusChip extends StatelessWidget {
     final p = fluent(context);
     final Color fg;
     final Color bg;
-    if (!sign.statusLoaded || !sign.status.isKnown) {
+    if (!sign.hasKnownStatus) {
       fg = p.textTertiary;
       bg = p.neutralBg;
     } else if (sign.status.isSigned) {
@@ -65,7 +65,7 @@ class ChaoxingSignRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = fluent(context);
     final open = sign.isOpenAt(now);
-    final unknown = !sign.statusLoaded || !sign.status.isKnown;
+    final unknown = !sign.hasKnownStatus;
     final meta = <String>[
       if (showCourse) sign.courseName,
       chaoxingSignTimeText(sign.startAt, sign.endAt),

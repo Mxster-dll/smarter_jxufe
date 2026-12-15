@@ -39,11 +39,15 @@ class AlertNotification {
   String toString() => 'AlertNotification($id, $title)';
 }
 
+/// 设置页的预警分项；名称也是 CLI 状态字段的键。
+enum AlertCheckKind { electricity, netFee, grade, gradeScore, rank, tice, volunteer }
+
 /// 一次检查的结果。
 class AlertCheckResult {
   const AlertCheckResult({
     required this.state,
     required this.notifications,
+    required this.unavailableReadings,
     required this.electricityStatus,
     required this.netFeeStatus,
     required this.gradeStatus,
@@ -58,6 +62,9 @@ class AlertCheckResult {
 
   /// 本次要投递的通知（顺序 = 电费 → 网费 → 成绩 → 分数 → 排名 → 体测 → 志愿）。
   final List<AlertNotification> notifications;
+
+  /// 已启用但本轮没有取到判定所需读数的分项；不含明确的业务空态。
+  final List<AlertCheckKind> unavailableReadings;
 
   /// 电费那一行的状态文案（**如实说**：未绑定 / 数据不足 / 已提醒…）。
   final String electricityStatus;
@@ -106,6 +113,7 @@ AlertCheckResult runAlertCheck({
   required DateTime now,
 }) {
   final notifications = <AlertNotification>[];
+  final unavailableReadings = <AlertCheckKind>[];
   var next = state;
 
   // ---------- 电费 ----------
@@ -115,6 +123,7 @@ AlertCheckResult runAlertCheck({
     electricityStatus = '未开启电费预警';
   } else if (electricityReading == null) {
     // 没取到数（网络失败 / 未登录）—— **不许假装「没问题」**，样本也不追加。
+    unavailableReadings.add(AlertCheckKind.electricity);
     electricityStatus = '本次没取到电费（网络失败或未登录），下一趟再试';
   } else {
     final verdict = evaluateElectricityAlert(
@@ -168,6 +177,9 @@ AlertCheckResult runAlertCheck({
       alertedFor: state.netFeeAlertedFor,
     );
     netFeeStatus = verdict.statusText;
+    if (!verdict.hasExpiry && !verdict.stopped) {
+      unavailableReadings.add(AlertCheckKind.netFee);
+    }
     if (verdict.shouldAlert) {
       final text = netFeeAlertText(verdict: verdict, prefs: prefs);
       notifications.add(
@@ -188,6 +200,7 @@ AlertCheckResult runAlertCheck({
   if (!prefs.gradeEnabled) {
     gradeStatus = '未开启成绩通知';
   } else if (gradeNames == null) {
+    unavailableReadings.add(AlertCheckKind.grade);
     gradeStatus = '本次没取到成绩（会话过期或网络失败），下一趟再试';
   } else {
     final plan = gradeAlertPlan(currentNames: gradeNames, state: next);
@@ -215,6 +228,7 @@ AlertCheckResult runAlertCheck({
   if (!prefs.gradeScoreEnabled) {
     gradeScoreStatus = '未开启成绩分数更新';
   } else if (gradeScores == null) {
+    unavailableReadings.add(AlertCheckKind.gradeScore);
     gradeScoreStatus = '本次没取到成绩（会话过期或网络失败），下一趟再试';
   } else {
     final plan = gradeScoreAlertPlan(current: gradeScores, state: next);
@@ -240,6 +254,7 @@ AlertCheckResult runAlertCheck({
   if (!prefs.rankEnabled) {
     rankStatus = '未开启排名更新';
   } else if (rankReading == null) {
+    unavailableReadings.add(AlertCheckKind.rank);
     rankStatus = '本次没取到排名（会话过期或网络失败），下一趟再试';
   } else if (rankReading.isEmpty) {
     // 三档都是 0：教务还没给（通常成绩还没出）—— 照实说，不当成「名次变了」。
@@ -275,10 +290,12 @@ AlertCheckResult runAlertCheck({
   if (!prefs.ticeEnabled) {
     ticeStatus = '未开启体测成绩更新';
   } else if (ticeReading == null) {
+    unavailableReadings.add(AlertCheckKind.tice);
     ticeStatus = '本次没取到体测成绩（网络失败），下一趟再试';
   } else if (ticeReading.isNotice) {
     // 服务端只在查询时段提供成绩（用户 2026-11-09 拍板为 9:00–21:00）：
     // 时段外**只写状态行，账本一个字节都不动** —— 把「没查到」当成「没变化」是错的。
+    unavailableReadings.add(AlertCheckKind.tice);
     ticeStatus = '体测服务本次不提供查询：${ticeReading.message}（本次不判定）';
   } else if (ticeReading.kind == TiceReadingKind.noRecord) {
     final why = ticeReading.message.trim();
@@ -310,6 +327,7 @@ AlertCheckResult runAlertCheck({
   if (!prefs.volunteerEnabled) {
     volunteerStatus = '未开启志愿时长更新';
   } else if (volunteerReading == null) {
+    unavailableReadings.add(AlertCheckKind.volunteer);
     volunteerStatus = '本次没取到志愿时长（会话过期或网络失败），下一趟再试';
   } else {
     final plan = volunteerAlertPlan(
@@ -351,6 +369,7 @@ AlertCheckResult runAlertCheck({
       volunteerStatus: volunteerStatus,
     ),
     notifications: notifications,
+    unavailableReadings: List.unmodifiable(unavailableReadings),
     electricityStatus: electricityStatus,
     netFeeStatus: netFeeStatus,
     gradeStatus: gradeStatus,

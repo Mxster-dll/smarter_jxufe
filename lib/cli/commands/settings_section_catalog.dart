@@ -4,7 +4,7 @@ library;
 
 import 'package:smarter_jxufe/design/settings_section.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_config.dart';
-import 'package:smarter_jxufe/features/alerts/domain/alert_prefs.dart';
+import 'package:smarter_jxufe/features/alerts/domain/alert_settings_guide.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_push.dart';
 import 'package:smarter_jxufe/features/home/data/homework_deadline_prefs_storage.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_style.dart';
@@ -15,37 +15,67 @@ import 'package:smarter_jxufe/features/library_edu/domain/tsgxs_exam.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_mark.dart';
 import 'package:smarter_jxufe/features/settings/data/theme_storage.dart';
 import 'package:smarter_jxufe/features/settings/data/window_bar_prefs_storage.dart';
+import 'package:smarter_jxufe/features/settings/domain/settings_pinned_profile.dart';
 import 'package:smarter_jxufe/features/settings/domain/theme_accent_names.dart';
-import 'package:smarter_jxufe/kernel/desktop_theme_host.dart' show DesktopWindowAction;
+import 'package:smarter_jxufe/kernel/desktop_theme_host.dart';
+
+const _profileArgv = [
+  ['student', '--profile-cards', '--cached'],
+  ['avatar', 'show', '--cached'],
+  ['accounts', 'list', '--cached'],
+];
+
+Map<String, Object> settingsPinnedProfileJson() => {
+  'title': SettingsPinnedProfile.title,
+  'subtitle': SettingsPinnedProfile.subtitle,
+  'actionLabel': SettingsPinnedProfile.actionLabel,
+  'actionSubtitle': SettingsPinnedProfile.actionSubtitle,
+  'entries': [for (final argv in _profileArgv) {'argv': argv}],
+};
+
+String settingsPinnedProfileHuman() => [
+  '${SettingsPinnedProfile.title}：${SettingsPinnedProfile.subtitle}',
+  for (final argv in _profileArgv) '  sjxufe ${argv.join(' ')}',
+].join('\n');
 
 typedef _Choice = ({String value, String label});
 typedef _Entry = ({
   String kind,
   String usage,
   List<_Choice>? choices,
+  ({String title, String note})? guide,
   bool requiresRunningWindowsGui,
 });
 
-_Entry _read(String usage, {bool requiresRunningWindowsGui = false}) => (
-  kind: 'read',
-  usage: 'sjxufe $usage',
-  choices: null,
-  requiresRunningWindowsGui: requiresRunningWindowsGui,
-);
+_Entry _read(String usage, {bool requiresRunningWindowsGui = false}) =>
+    (kind: 'read', usage: 'sjxufe $usage', choices: null, guide: null,
+        requiresRunningWindowsGui: requiresRunningWindowsGui);
 _Entry _write(String usage, {
   List<_Choice>? choices,
   bool requiresRunningWindowsGui = false,
-}) => (
-  kind: 'write',
-  usage: 'sjxufe $usage',
-  choices: choices,
-  requiresRunningWindowsGui: requiresRunningWindowsGui,
-);
+}) => (kind: 'write', usage: 'sjxufe $usage', choices: choices, guide: null,
+    requiresRunningWindowsGui: requiresRunningWindowsGui);
+_Entry _windowsNotification(String operation) =>
+    _write('settings $operation', requiresRunningWindowsGui: true);
 _Entry _preview(String usage) =>
-    (kind: 'preview', usage: 'sjxufe $usage', choices: null,
+    (kind: 'preview', usage: 'sjxufe $usage', choices: null, guide: null,
         requiresRunningWindowsGui: false);
 _Entry _set(String key, {List<_Choice>? choices}) =>
     _write('settings set $key VALUE', choices: choices);
+_Entry _reset(String key) => _write('settings reset $key');
+
+_Entry _alertPicker<T>(String key, AlertPicker<T> picker, String Function(T) encode) => (
+  kind: 'write',
+  usage: 'sjxufe settings set $key VALUE',
+  choices: [
+    for (final (value, label) in picker.options)
+      (value: encode(value), label: label),
+  ],
+  guide: (title: picker.title, note: picker.note),
+  requiresRunningWindowsGui: false,
+);
+
+String _numberArgument(num value) => value.toString().replaceFirst(RegExp(r'\.0$'), '');
 
 List<_Choice> _homeworkDeadlineFormatChoices() => [
   for (final format in HomeworkDeadlineFormat.values)
@@ -67,7 +97,9 @@ List<_Entry> _entries(SettingsSection section) => switch (section) {
     _set('background_app_image'),
     _set('background_splash_image'),
     _set('background_overlay_alpha'),
+    _reset('background_overlay_alpha'),
     _set('background_blur'),
+    _reset('background_blur'),
     _set('window_buttons_style', choices: [
       for (final style in WindowButtonsStyle.values)
         (value: style.name, label: windowButtonsStyleLabel(style)),
@@ -130,14 +162,19 @@ List<_Entry> _entries(SettingsSection section) => switch (section) {
         (value: style.name, label: style.label),
     ]),
     _set('home_card_gap'),
+    _reset('home_card_gap'),
     _set('home_card_radius'),
+    _reset('home_card_radius'),
     _set('home_sidebar_card_shadow'),
     _set('home_content_card_shadow'),
     _set('home_sidebar_card_glass'),
     _set('home_content_card_glass'),
     _set('home_card_glass_blur'),
+    _reset('home_card_glass_blur'),
     _read('settings home-grid show [--cols N]'),
     _write('settings home-grid apply --stdin'),
+    _write('settings home-grid edit --stdin'),
+    _write('settings home-grid undo --stdin'),
     _write('settings home-grid reset --force'),
   ],
   SettingsSection.bottomNav => [
@@ -170,6 +207,7 @@ List<_Entry> _entries(SettingsSection section) => switch (section) {
     ]),
     _preview('settings class-reminder-plan [--account ID]'),
     _preview('settings class-reminder-test-preview'),
+    _read('settings class-reminder-guidance [MANUFACTURER]'),
   ],
   SettingsSection.libraryEdu => [
     _read('settings show'),
@@ -203,14 +241,14 @@ List<_Entry> _entries(SettingsSection section) => switch (section) {
     _read('library-sync status [--account ID]'),
     _preview('library-sync upload [--account ID]'),
     _preview('library-sync restore [--account ID]'),
-    _preview('library-sync auto-upload --cached [--account ID]'),
+    _preview('library-sync auto-upload --cached [--if-changed] [--account ID]'),
     _preview('library-sync enable --cached'),
     _preview('library-sync clear --cached [--account ID]'),
     _write('library-sync enable --confirm-disclosure [--account ID]'),
     _write('library-sync disable [--account ID]'),
     _write('library-sync upload --force [--account ID]'),
-    _write('library-sync auto-upload --force [--account ID]'),
-    _write('library-sync restore --force --snapshot-id ID [--account ID]'),
+    _write('library-sync auto-upload --force [--if-changed] [--account ID]'),
+    _write('library-sync restore --force --snapshot-id ID --account ID'),
     _write('library-sync clear --account ID --force'),
   ],
   SettingsSection.homeWidget => [
@@ -221,31 +259,30 @@ List<_Entry> _entries(SettingsSection section) => switch (section) {
   SettingsSection.chaoxingNotice => [
     _read('settings notice-push-status [--account ID]'),
     _preview('chaoxing check-now --push-preview [--account ID]'),
+    _write('chaoxing check-now --record [--account ID]'),
     _set('chaoxing_notice_push_enabled'),
     _set('chaoxing_notice_push_interval_minutes', choices: [
       for (final minutes in chaoxingNoticePushIntervals)
         (value: minutes.toString(), label: chaoxingNoticePushIntervalLabel(minutes)),
     ]),
     _preview('settings notice-push-test-preview'),
-    _write('settings notice-push-test-send'),
-    _write('settings notice-push-check-send'),
+    _windowsNotification(DesktopTestNotification.noticePush.operation),
+    _windowsNotification(DesktopThemeHost.noticePushCheckOperation),
   ],
   SettingsSection.alerts => [
     _read('settings show'),
     _read('settings alerts-status [--account ID]'),
     _preview('settings alerts-check [--account ID]'),
-    _write('settings alerts-check-send'),
+    _write('settings alerts-check --record [--account ID]'),
+    _windowsNotification(DesktopThemeHost.alertCheckOperation),
     _preview('settings alerts-test-preview'),
-    _write('settings alerts-test-send'),
+    _windowsNotification(DesktopTestNotification.alerts.operation),
     _set('alerts_electricity_enabled'),
-    _set('alerts_electricity_mode', choices: [
-      for (final mode in ElectricityAlertMode.values)
-        (value: mode.key, label: mode.label),
-    ]),
-    _set('alerts_electricity_threshold'),
-    _set('alerts_electricity_days_threshold'),
+    _alertPicker('alerts_electricity_mode', alertElectricityModePicker, (mode) => mode.key),
+    _alertPicker('alerts_electricity_threshold', alertElectricityThresholdPicker, _numberArgument),
+    _alertPicker('alerts_electricity_days_threshold', alertElectricityDaysPicker, _numberArgument),
     _set('alerts_net_fee_enabled'),
-    _set('alerts_net_fee_days'),
+    _alertPicker('alerts_net_fee_days', alertNetFeeDaysPicker, _numberArgument),
     _set('alerts_net_fee_manual_expire_on'),
     _set('alerts_grade_enabled'),
     _set('alerts_grade_score_enabled'),
@@ -269,12 +306,13 @@ List<String> _notInCli(SettingsSection section) => switch (section) {
   SettingsSection.appearance => ['系统文件选择器（CLI 可传入图片路径）'],
   SettingsSection.aiAssistant => ['显示或拖动 GUI 悬浮球（可修改开关）'],
   SettingsSection.bottomNav => ['渲染底栏（当前版本在 GUI 中也停用）'],
-  SettingsSection.classReminder => ['系统通知权限、实际排期与测试投递'],
-  SettingsSection.liveClass => ['Android 通知栏常驻倒计时'],
+  SettingsSection.classReminder => ['打开 Android 启动管理或电池设置、系统通知权限、实际排期与测试投递'],
+  SettingsSection.platformGuid => ['Windows GUI 一键获取与系统剪贴板导入（CLI 仅接收显式提供的标识）'],
+  SettingsSection.liveClass => ['Android 通知栏常驻倒计时及其页面内临时开关（不保存为偏好）'],
   SettingsSection.cloudSync => ['变更后防抖及应用回前台时自动触发云同步'],
   SettingsSection.homeWidget => ['在 Android 启动器固定小组件及查看已放置数量'],
   SettingsSection.chaoxingNotice =>
-    ['后台调度、系统通知权限与实际投递'],
+    ['后台调度、系统通知权限和 Android 通知投递'],
   SettingsSection.alerts => ['后台调度、系统通知权限和 Android 通知投递'],
   _ => const [],
 };
@@ -296,6 +334,10 @@ Map<String, Object> settingsSectionJson(SettingsSection section) => {
         'kind': entry.kind,
         'usage': entry.usage,
         if (entry.requiresRunningWindowsGui) 'requiresRunningWindowsGui': true,
+        if (entry.guide case final guide?) ...{
+          'title': guide.title,
+          'note': guide.note,
+        },
         if (entry.choices case final choices?)
           'choices': [
             for (final choice in choices)
@@ -315,6 +357,10 @@ Map<String, Object> settingsSectionJson(SettingsSection section) => {
       'desktop': ChaoxingNoticePushGuide.desktop,
     },
   },
+  if (section == SettingsSection.alerts)
+    'platformGuidance': {
+      for (final runtime in AlertRuntimeGuide.values) runtime.name: runtime.guidance,
+    },
 };
 
 String settingsSectionHuman(SettingsSection section) => [
@@ -322,6 +368,8 @@ String settingsSectionHuman(SettingsSection section) => [
   '  打开此节：sjxufe ${_openSectionArgv(section).join(' ')}（需运行中的 Windows 应用）',
   for (final entry in _entries(section)) ...[
     '  ${entry.usage}${entry.requiresRunningWindowsGui ? '（需运行中的 Windows 应用）' : ''}',
+    if (entry.guide case final guide?)
+      '    ${guide.title}：${guide.note}',
     for (final choice in entry.choices ?? const <_Choice>[])
       '    ${choice.value}：${choice.label}',
   ],
@@ -332,5 +380,12 @@ String settingsSectionHuman(SettingsSection section) => [
     for (final line in ChaoxingNoticePushGuide.common) '    $line',
     for (final line in ChaoxingNoticePushGuide.android) '    Android：$line',
     for (final line in ChaoxingNoticePushGuide.desktop) '    桌面：$line',
+  ],
+  if (section == SettingsSection.alerts) ...[
+    '  平台说明（不读取设备状态）：',
+    for (final runtime in AlertRuntimeGuide.values) ...[
+      '    ${runtime.label}：',
+      for (final line in runtime.guidance) '      $line',
+    ],
   ],
 ].join('\n');

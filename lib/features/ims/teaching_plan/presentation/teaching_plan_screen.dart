@@ -348,14 +348,13 @@ class _TeachingPlanBodyState extends ConsumerState<_TeachingPlanBody> {
       );
     }
 
-    if (report.rows == 0 || report.columns == 0 || report.isEmpty) {
+    final emptyMessage = report.emptyMessage;
+    if (emptyMessage != null) {
       return _stateCard(
         context,
         AppEmptyState(
           icon: Icons.table_chart_outlined,
-          message:
-              '教务这张表里没有课程内容 —— 可能是本学年还没有下发教学计划，'
-              '或当前筛选下没有匹配的理论 / 实践课程。',
+          message: emptyMessage,
           action: FilledButton.tonalIcon(
             onPressed: widget.onRefresh,
             icon: const Icon(Icons.refresh, size: 18),

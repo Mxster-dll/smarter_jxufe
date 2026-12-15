@@ -12,10 +12,7 @@
 #include <string>
 #include <vector>
 
-// 托盘与 CLI 共用：唤回隐藏或最小化的窗口，不主动请求前台焦点。
-void RevealDesktopWindow(HWND window);
-// 只隐藏窗口，保留进程及窗口状态；不触发 WM_CLOSE。
-void HideDesktopWindow(HWND window);
+class TrayIcon;
 
 // 自绘窗口标题栏的**原生侧唯一实现**（Windows）。
 //
@@ -52,6 +49,7 @@ class WindowChrome {
   // 子类化 Flutter 视图窗口；必须在引擎视图建好之后调用。
   void AttachChild(HWND child);
   void DetachChild();
+  void AttachTray(TrayIcon* tray) { tray_ = tray; }
 
   // 强制按「自绘标题栏」重算一次非客户区（构造函数里已经调过一次）。
   void ApplyCustomFrame();
@@ -121,6 +119,7 @@ class WindowChrome {
 
   HWND top_level_ = nullptr;
   HWND child_ = nullptr;
+  TrayIcon* tray_ = nullptr;  // Owned by FlutterWindow; outlives chrome.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
 
   bool enabled_ = false;

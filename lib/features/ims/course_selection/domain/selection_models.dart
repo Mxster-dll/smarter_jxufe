@@ -521,6 +521,19 @@ class OptionalCourse {
     return label.contains('已选') || label.contains('选中');
   }
 
+  ({String title, String subtitle, String trailingLabel}) get display => (
+    title: name,
+    subtitle: [
+      if (courseCode.isNotEmpty) courseCode,
+      if (credits case final value?) '${geFmt(value)} 学分',
+      if (totalHours case final value?) '$value 学时',
+      if (attribute.isNotEmpty) attribute,
+      if (category.isNotEmpty) category,
+      if (selectionMethod.isNotEmpty) selectionMethod,
+    ].join(' · '),
+    trailingLabel: alreadySelected ? '已选' : '选择',
+  );
+
   OptionalCourse copyWith({bool? selectable}) => OptionalCourse(
     name: name,
     courseCode: courseCode,

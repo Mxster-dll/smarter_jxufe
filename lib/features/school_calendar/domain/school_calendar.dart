@@ -92,6 +92,34 @@ class SchoolCalendar {
   });
 }
 
+typedef SchoolCalendarGridRefresh = ({
+  SchoolCalendar? calendar,
+  DateTime? cachedAt,
+  String? error,
+});
+
+Map<String, Object?> encodeSchoolCalendarGrid(SchoolCalendar calendar) => {
+  'title': calendar.title,
+  'xn': calendar.xn,
+  'xq': calendar.xq,
+  'notes': calendar.notes,
+  'months': <Map<String, Object?>>[
+    for (final month in calendar.months)
+      {
+        'year': month.year,
+        'month': month.month,
+        'weeks': [
+          for (final week in month.rows)
+            {
+              'weekNo': week.weekNo,
+              'days': week.days,
+              'kinds': [for (final kind in week.kinds) kind?.name],
+            },
+        ],
+      },
+  ],
+};
+
 /// 学段展示名：与 jwxt `xq_m` 参数对应。
 String xqDisplayName(int xq) => switch (xq) {
   0 => '第一学期',

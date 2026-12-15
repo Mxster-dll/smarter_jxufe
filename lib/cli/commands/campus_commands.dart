@@ -73,6 +73,9 @@ class CampusCommand extends CliCommand {
     final conflict = conflictingCenterCampus(
       saved: campus, center: centerCampus,
     );
+    final subtitle = myCampusSubtitle(
+      mine: campus, source: source, center: centerCampus,
+    );
     if (action == 'hint') {
       return CliCommandResult(
         {
@@ -80,11 +83,11 @@ class CampusCommand extends CliCommand {
           'source': sourceId,
           'centerCampus': centerCampus?.name,
           'conflict': conflict != null,
+          'display': {'subtitle': subtitle},
         },
         meta: const {'source': 'data-center'},
-        human: '我的校区：${campus?.label ?? '未设置'}；'
-            '数据中心：${centerCampus?.label ?? '未取得可识别的校区'}'
-            '${conflict == null ? '' : '（与本地设置不一致，仍以本地设置为准）'}',
+        human: '我的校区：$subtitle'
+            '${centerCampus == null ? '；未取得可识别的数据中心校区' : ''}',
       );
     }
     return CliCommandResult({
@@ -94,6 +97,7 @@ class CampusCommand extends CliCommand {
         'centerCampus': centerCampus?.name,
         'conflict': conflict != null,
         'filledFromCenter': filled,
+        'display': {'subtitle': subtitle},
       },
       'campuses': [
         for (final value in pinMineFirst(MyCampus.values, (c) => c == campus))

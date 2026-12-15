@@ -26,6 +26,18 @@ import 'package:smarter_jxufe/features/school_calendar/domain/school_time.dart'
 double _totalRecognizedHours(List<VolunteerActivity> activities) =>
     activities.fold(0.0, (sum, activity) => sum + activity.hours);
 
+/// A successful read with no activities, not a pending or failed read.
+class VolunteerHoursEmptyState {
+  const VolunteerHoursEmptyState._();
+
+  String get message => '暂无志愿活动数据';
+  String get exportMessage => '暂无可导出的志愿时长记录';
+
+  static VolunteerHoursEmptyState? fromActivities(
+    List<VolunteerActivity>? activities,
+  ) => activities?.isEmpty == true ? const VolunteerHoursEmptyState._() : null;
+}
+
 /// 志愿时长页的累计认定进度，不按学年划分，也不是综测志愿分。
 class VolunteerHoursProgress {
   static const milestones = <({int hours, num score})>[

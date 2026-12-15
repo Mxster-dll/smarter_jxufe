@@ -1,8 +1,8 @@
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
+import 'package:smarter_jxufe/features/library_edu/data/tsgxs_api_remote_datasource.dart';
 import 'package:smarter_jxufe/features/library_edu/data/tsgxs_exam_run_store.dart';
 import 'package:smarter_jxufe/features/library_edu/data/tsgxs_answer_bank.dart';
-import 'package:smarter_jxufe/features/library_edu/data/tsgxs_prefs_storage_keys.dart';
 import 'package:smarter_jxufe/features/library_edu/data/tsgxs_repository.dart';
 import 'package:smarter_jxufe/features/library_edu/domain/tsgxs_exam.dart';
 import 'package:smarter_jxufe/features/library_edu/domain/tsgxs_models.dart';
@@ -12,17 +12,16 @@ class LibraryEduExamCli {
   static const int _maxProbeRestarts = 10;
 
   /// CLI equivalent of the GUI batch pass. Chapters are always processed in
-  /// server order and the first non-passed result stops the sequence. Re-running
-  /// starts at the beginning; already-passed chapters are recognized by the
-  /// server after clue verification, while an uncertain active run remains
-  /// protected by the ordinary per-chapter checkpoint.
+  /// server order and the first non-passed result stops the sequence. An active
+  /// checkpoint resumes at its chapter; without one, the server identifies
+  /// already-passed chapters after clue verification.
   static Future<CliCommandResult> passAll(
     CliRunContext ctx,
     TsgxsRepository repo,
     String account,
   ) async {
-    final prefs = await ctx.kernel.box(tsgxsPrefsBoxName);
-    if (prefs.get(tsgxsAnswerModeKey) != 'backdoor') {
+    final mode = await ctx.kernel.libraryEducationAnswerMode();
+    if (mode != TsgxsAnswerMode.backdoor) {
       throw CliException(
         CliErrorCode.unavailable,
         '通过章节需要先在 GUI 设置中启用入馆教育后门模式。',
@@ -55,12 +54,37 @@ class LibraryEduExamCli {
     }
 
     final results = <Map<String, Object?>>[];
+    Map<String, Object?> progress({int? stoppedAt}) => {
+      'chapterCount': home.chapterIds.length,
+      'startedAtChapter': startAt + 1,
+      'completedCount': results.where((row) => row['state'] == 'passed').length,
+      if (stoppedAt != null) ...{
+        'stoppedAtChapter': stoppedAt + 1,
+        'stoppedAtChapterId': home.chapterIds[stoppedAt].toLowerCase(),
+      },
+      'results': results,
+      'notAttemptedChapterIds': stoppedAt == null ? const <String>[] : [
+        for (final id in home.chapterIds.skip(stoppedAt + 1)) id.toLowerCase(),
+      ],
+    };
+
     for (var index = startAt; index < home.chapterIds.length; index++) {
-      ctx.ensureActive();
       final chapterId = home.chapterIds[index].toLowerCase();
-      final result = await LibraryEduExamCli(
-        ctx, repo, account, chapterId,
-      ).passChapter();
+      final CliCommandResult result;
+      try {
+        ctx.ensureActive();
+        result = await LibraryEduExamCli(ctx, repo, account, chapterId)
+            .passChapter();
+      } on Exception catch (error, stack) {
+        final failure = classifyCliError(error, verbose: ctx.verbose);
+        if (failure.code == CliErrorCode.internal) rethrow;
+        Error.throwWithStackTrace(CliException(
+          failure.code, failure.message, hint: failure.hint, details: {
+            ...?failure.details,
+            'batchProgress': progress(stoppedAt: index),
+          },
+        ), stack);
+      }
       results.add({
         'chapterIndex': index + 1,
         'chapterId': chapterId,
@@ -71,18 +95,13 @@ class LibraryEduExamCli {
       if (result.data['state'] != 'passed') {
         return CliCommandResult({
           'state': 'stopped',
-          'chapterCount': home.chapterIds.length,
-          'completedCount': results.length - 1,
-          'stoppedAtChapter': index + 1,
-          'results': results,
+          ...progress(stoppedAt: index),
         }, meta: const {'source': 'network', 'view': 'exam-pass-all'});
       }
     }
     return CliCommandResult({
       'state': 'passed',
-      'chapterCount': home.chapterIds.length,
-      'completedCount': results.length,
-      'results': results,
+      ...progress(),
     }, meta: const {'source': 'network', 'view': 'exam-pass-all'});
   }
 
@@ -120,30 +139,23 @@ class LibraryEduExamCli {
       final run = TsgxsExamRun(chapter, ctx.now);
       final page = await _once(pending, store, run, (beforeDispatch) =>
         repo.fetchExamPage(account, chapterId: chapter, beforeDispatch: beforeDispatch));
-      if (page.passed || page.blocked) {
-        await _checkpoint(pending, store.clear);
+      final opened = await _recordOpened(pending, store, page, run.started);
+      if (opened == null) return _result(action, _pageState(page));
+      if (statusOnly) {
         return _result(action, {
-          'state': page.passed ? 'passed' : 'blocked',
-          'message': page.message,
-          'nextChapterId': page.nextChapterId,
+          'state': 'ready', 'message': '平台已返回考试记录，可用 exam-question 查看。',
+          'nextChapterId': null, ..._progress(opened),
         });
       }
-      final session = page.session;
-      if (session == null || session.chapterId.toLowerCase() != chapter ||
-          session.length != session.questionIds.length ||
-          session.questionIds.map((id) => id.toLowerCase()).toSet().length != session.length) {
-        throw _uncertain(pending);
-      }
-      final opened = TsgxsExamRun(chapter, run.started,
-        recordId: session.examRecordDetailsId, order: session.questionIds);
-      await _checkpoint(pending, () => store.save(opened));
-      if (statusOnly) return _result(action, {
-        'state': 'ready', 'message': '平台已返回考试记录，可用 exam-question 查看。',
-        'nextChapterId': null, ..._progress(opened),
-      });
-      return _showQuestion(action, opened);
+      return _readFirstQuestionOrReopen(action, store, opened);
     }
     if (current == null || current.chapterId != chapter) throw _noRun();
+    if (action == 'exam-reopen') {
+      if (current.cursor != 0 || current.readyToFinish) {
+        throw CliException(CliErrorCode.unavailable, '此场考试已有作答，不能重开。');
+      }
+      return _readFirstQuestionOrReopen(action, store, current, reopenOnly: true);
+    }
     if (action == 'exam-question') return _showQuestion(action, current);
     if (action == 'exam-answer') return _answer(action, store, current);
     if (action == 'exam-probe') return _probe(action, store, current);
@@ -155,8 +167,8 @@ class LibraryEduExamCli {
   /// use the ordinary durable exam checkpoints and the shared answer bank.
   Future<CliCommandResult> passChapter() async {
     const action = 'exam-pass';
-    final prefs = await ctx.kernel.box(tsgxsPrefsBoxName);
-    if (prefs.get(tsgxsAnswerModeKey) != 'backdoor') {
+    final mode = await ctx.kernel.libraryEducationAnswerMode();
+    if (mode != TsgxsAnswerMode.backdoor) {
       throw CliException(
         CliErrorCode.unavailable,
         '通过章节需要先在 GUI 设置中启用入馆教育后门模式。',
@@ -251,7 +263,7 @@ class LibraryEduExamCli {
     return _result(action, {
       ...probed.data,
       'chapterId': chapter,
-      if (clueResult != null) 'clues': clueResult,
+      'clues': ?clueResult,
     });
   }
 
@@ -268,94 +280,86 @@ class LibraryEduExamCli {
     var learned = 0;
     var restarts = 0;
     final backdoorMode =
-        (await ctx.kernel.box(tsgxsPrefsBoxName)).get(tsgxsAnswerModeKey) ==
-        'backdoor';
-    while (!current.readyToFinish) {
+        await ctx.kernel.libraryEducationAnswerMode() == TsgxsAnswerMode.backdoor;
+    while (true) {
       ctx.ensureActive();
-      final question = await _question(current.questionId);
-      final entry = bank.entryFor(question.id);
-      final answer = entry != null && entry.answer.trim().isNotEmpty
-          ? entry.answer
-          : question.kind.isText
-          ? '探底'
-          : question.options.isNotEmpty
-          ? question.options.first.code
-          : '';
-      if (answer.isEmpty) {
-        throw CliException(CliErrorCode.unavailable, '当前题目没有可用于探底的答案或选项。');
-      }
-      final result = await _answer(
-        action,
-        store,
-        current,
-        questionIdOverride: question.id,
-        answerOverride: entry == null ? answer : null,
-        payloadOverride: entry?.answer,
-      );
-      submitted++;
-      if (result.data['correctAnswer'] case final String correctAnswer
-          when correctAnswer.isNotEmpty) {
-        learned++;
+      final settling = current.readyToFinish;
+      final CliCommandResult result;
+      if (settling) {
+        result = await _finish(action, store, current);
+      } else {
+        final question = await _question(current.questionId);
+        final entry = bank.entryFor(question.id);
+        final answer = entry != null && entry.answer.trim().isNotEmpty
+            ? entry.answer
+            : question.kind.isText
+            ? '探底'
+            : question.options.isNotEmpty
+            ? question.options.first.code
+            : '';
+        if (answer.isEmpty) {
+          throw CliException(CliErrorCode.unavailable, '当前题目没有可用于探底的答案或选项。');
+        }
+        result = await _answer(
+          action,
+          store,
+          current,
+          questionIdOverride: question.id,
+          answerOverride: entry == null ? answer : null,
+          payloadOverride: entry?.answer,
+        );
+        submitted++;
+        if (result.data['correctAnswer'] case final String correctAnswer
+            when correctAnswer.isNotEmpty) {
+          learned++;
+        }
       }
       final state = result.data['state'];
       if (state == 'passed') {
         return _result(action, {
+          if (settling) ...result.data,
           'state': state,
           'submittedCount': submitted,
           'learnedCount': learned,
           'restartCount': restarts,
-          'message': '本章已通过。',
+          if (!settling) ...{
+            'nextChapterId': result.data['nextChapterId'],
+            'message': switch (result.data['message']) {
+              final String message when message.trim().isNotEmpty => message,
+              _ => '本章已通过。',
+            },
+          },
         });
       }
       if (state == 'restart_required') {
         if (!backdoorMode || restarts >= _maxProbeRestarts) {
           return _result(action, {
+            if (settling) ...result.data,
             'state': state,
             'submittedCount': submitted,
             'learnedCount': learned,
             'restartCount': restarts,
+            if (result.data['message'] case final String message
+                when message.trim().isNotEmpty) 'receiptMessage': message,
             'message': backdoorMode
                 ? '已自动重开 $_maxProbeRestarts 轮仍未通过；已停止探底。'
                 : '本轮未通过；已停止探底，请核对状态后重新开考。',
           });
         }
         restarts++;
-        final pendingStart = TsgxsExamRun(chapter, ctx.now);
-        final page = await _once(
-          'start',
-          store,
-          pendingStart,
-          (beforeDispatch) => repo.fetchExamPage(
-            account,
-            chapterId: chapter,
-            beforeDispatch: beforeDispatch,
-          ),
-        );
-        if (page.passed || page.blocked) {
-          await _checkpoint('start', store.clear);
+        var (page, opened) = await _openProbeRound(store);
+        if (page.blocked && await _prepareProbeReopen(page)) {
+          (page, opened) = await _openProbeRound(store);
+        }
+        if (opened == null) {
           return _result(action, {
-            'state': page.passed ? 'passed' : 'blocked',
+            ..._pageState(page),
             'submittedCount': submitted,
             'learnedCount': learned,
             'restartCount': restarts,
-            'message': page.message,
           });
         }
-        final session = page.session;
-        if (session == null ||
-            session.chapterId.toLowerCase() != chapter ||
-            session.length != session.questionIds.length ||
-            session.questionIds.map((id) => id.toLowerCase()).toSet().length !=
-                session.length) {
-          throw _uncertain('start');
-        }
-        current = TsgxsExamRun(
-          chapter,
-          pendingStart.started,
-          recordId: session.examRecordDetailsId,
-          order: session.questionIds,
-        );
-        await _checkpoint('start', () => store.save(current));
+        current = opened;
         continue;
       }
       final next = store.load();
@@ -364,16 +368,92 @@ class LibraryEduExamCli {
       }
       current = next;
     }
-    final finished = await _finish(action, store, current);
-    return _result(action, {
-      ...finished.data,
-      'submittedCount': submitted,
-      'learnedCount': learned,
-      'restartCount': restarts,
-    });
   }
 
-  Future<CliCommandResult> _showQuestion(String action, TsgxsExamRun run) async {
+  Future<(TsgxsExamPage, TsgxsExamRun?)> _openProbeRound(TsgxsExamRunStore store) async {
+    final pendingStart = TsgxsExamRun(chapter, ctx.now);
+    final page = await _once('start', store, pendingStart, (beforeDispatch) =>
+      repo.fetchExamPage(account, chapterId: chapter, beforeDispatch: beforeDispatch));
+    return (page, await _recordOpened('start', store, page, pendingStart.started));
+  }
+
+  Future<bool> _prepareProbeReopen(TsgxsExamPage refusal) async {
+    final visited = await ctx.kernel.tsgxsVisitedStore(account: account);
+    final uncertain = CliException(CliErrorCode.outcomeUnknown,
+      '补全线索请求已发出，但未能确认本章进度。',
+      hint: '先用 library-edu chapter 核对本章进度，不要直接重试。');
+    var dispatched = false;
+    try {
+      final clues = await repo.prepareExamReopenAfterRefusal(account,
+        chapterId: chapter, refusal: refusal,
+        onBeforeNodeFetch: () async {
+          ctx.beginRemoteWrite(uncertain);
+          dispatched = true;
+        },
+        onNodeFetched: (done, total, nodeId) async {
+          await visited.markVisited(nodeId);
+          ctx.log('已补扫线索 $done/$total');
+        },
+      );
+      ctx.endRemoteWrite();
+      return clues?.ok == true;
+    } on Exception {
+      if (dispatched) throw uncertain;
+      rethrow;
+    }
+  }
+
+  Future<CliCommandResult> _readFirstQuestionOrReopen(
+    String action, TsgxsExamRunStore store, TsgxsExamRun run, {
+    bool reopenOnly = false,
+  }) async {
+    try {
+      final result = await _showQuestion(action, run, detectNonJson: true);
+      if (!reopenOnly) return result;
+      throw CliException(CliErrorCode.unavailable, '首题仍可读取，未重新开考。');
+    } on TsgxsNonJsonResponseException {
+      final started = ctx.now;
+      final page = await _once('start', store, run, (beforeDispatch) =>
+        repo.fetchExamPage(account, chapterId: chapter, beforeDispatch: beforeDispatch));
+      final opened = await _recordOpened('start', store, page, started, replacing: run);
+      if (opened == null) return _result(action, _pageState(page));
+      return _showQuestion(action, opened);
+    }
+  }
+
+  Map<String, Object?> _pageState(TsgxsExamPage page) => {
+    'state': page.passed ? 'passed' : 'blocked',
+    'message': page.message,
+    'nextChapterId': page.nextChapterId,
+  };
+
+  Future<TsgxsExamRun?> _recordOpened(
+    String operation, TsgxsExamRunStore store, TsgxsExamPage page,
+    DateTime started, {TsgxsExamRun? replacing,
+  }) async {
+    if (page.passed || page.blocked) {
+      // A definitive refusal did not create a new session; keep the old
+      // pointer so recovery remains possible after learning clues.
+      await _checkpoint(operation, page.blocked && replacing != null
+          ? () => store.save(replacing)
+          : store.clear);
+      return null;
+    }
+    final session = page.session;
+    if (session == null || session.chapterId.toLowerCase() != chapter ||
+        session.length != session.questionIds.length ||
+        session.questionIds.map((id) => id.toLowerCase()).toSet().length != session.length) {
+      throw _uncertain(operation);
+    }
+    final opened = TsgxsExamRun(chapter, started,
+      recordId: session.examRecordDetailsId, order: session.questionIds);
+    await _checkpoint(operation, () => store.save(opened));
+    return opened;
+  }
+
+  Future<CliCommandResult> _showQuestion(String action, TsgxsExamRun run, {
+    bool detectNonJson = false,
+  }) async {
     String? questionId;
     if (action == 'exam-question' && ctx.options.has('question')) {
       questionId = run.retryQuestionId;
@@ -386,7 +466,7 @@ class LibraryEduExamCli {
     } else {
       questionId = run.questionId;
     }
-    final question = await _question(questionId);
+    final question = await _question(questionId, detectNonJson: detectNonJson);
     final mode = await ctx.kernel.libraryEducationAnswerMode();
     final prefill = mode == TsgxsAnswerMode.backdoor
         ? question.bankPrefill(
@@ -411,15 +491,18 @@ class LibraryEduExamCli {
     });
   }
 
-  Future<TsgxsQuestion> _question(String questionId) async {
+  Future<TsgxsQuestion> _question(String questionId, {bool detectNonJson = false}) async {
     try {
       final question = await repo.fetchExamQuestion(account,
         questionId: questionId, examPageUrl: _pageUrl, retrySession: false);
       if (question.id.toLowerCase() == questionId.toLowerCase()) return question;
+    } on TsgxsNonJsonResponseException {
+      if (detectNonJson) rethrow;
     } on Exception {
       // Never surface a remote response body or session metadata.
     }
-    throw CliException(CliErrorCode.network, '无法读取本场当前题目；未重新开考。');
+    throw CliException(CliErrorCode.network, '无法读取本场当前题目。',
+      hint: '如本场尚未作答，可用 exam-reopen CHAPTER_ID --force 核对首题并尝试恢复。');
   }
 
   Future<CliCommandResult> _answer(
@@ -499,10 +582,17 @@ class LibraryEduExamCli {
     ));
     if (!receipt.passed && !receipt.needRestart) throw _uncertain('finish');
     await _checkpoint('finish', store.clear);
+    final nextChapterId = receipt.nextChapterId;
     return _result(action, {
       'state': receipt.passed ? 'passed' : 'restart_required',
       'message': receipt.message,
-      'nextChapterId': receipt.nextChapterId,
+      'nextChapterId': nextChapterId,
+      if (action == 'exam-finish') ...{
+        'gradesArgv': receipt.passed ? ['library-edu', 'grades'] : null,
+        'nextChapterArgv': receipt.passed && nextChapterId != null
+            ? ['library-edu', 'chapter', nextChapterId]
+            : null,
+      },
       'props': [for (final prop in receipt.props) {'title': prop.title, 'path': prop.path}],
     });
   }

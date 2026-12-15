@@ -2,7 +2,7 @@
 //
 // 守住两件事：
 // 1. **改动从哪来**：`LibspDirtyWatcher` 监听的是 Hive box 本身，所以任何写入路径
-//    （偏好 6 个箱 + 账号级分数估计箱）都会通知一次 —— 包括以后新增的写入路径；
+//    （白名单偏好 + 账号级分数估计和综测）都会通知一次 —— 包括以后新增的写入路径；
 // 2. **改动之后什么时候传**：`LibspSyncController.markDirty()` 只开一个防抖窗口，
 //    窗口内再改**顺延**；到点才走一次真上传，且仍受 `LibspSyncGate` 约束。
 //
@@ -10,6 +10,7 @@
 // 而 `testWidgets` 的假异步区里真 I/O 的回调永远等不到（首版这么写，整轮测试挂死）。
 // 生产默认 60s 的约定用「常量 + 默认参数」断言，不用真等 60 秒。
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +19,7 @@ import 'package:smarter_jxufe/features/library_sync/data/libsp_dirty_watch.dart'
 import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_controller.dart';
 import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_prefs.dart';
 import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_service.dart';
+import 'package:smarter_jxufe/core/storage/account_scoped_box.dart';
 
 import 'libsp_sync_test.dart' show FakeRemote, FakeStore;
 
@@ -25,6 +27,18 @@ import 'libsp_sync_test.dart' show FakeRemote, FakeStore;
 const Duration _fast = Duration(milliseconds: 300);
 
 Future<void> _wait(int ms) => Future<void>.delayed(Duration(milliseconds: ms));
+
+class _PausedWriteRemote extends FakeRemote {
+  final entered = Completer<void>();
+  final resume = Completer<void>();
+
+  @override
+  Future<void> addWord(String name, {void Function()? beforeWrite}) async {
+    if (!entered.isCompleted) entered.complete();
+    await resume.future;
+    await super.addWord(name, beforeWrite: beforeWrite);
+  }
+}
 
 void main() {
   late Directory dir;
@@ -91,6 +105,29 @@ void main() {
       expect(hits, 1, reason: '只监听当前账号的箱');
 
       await watcher.dispose();
+    });
+
+    test('综测也触发监听，打开监听不认领分数估计或综测旧数据', () async {
+      final legacyGe = await Hive.openBox<String>('score_estimate');
+      final legacyZc = await Hive.openBox<String>('zongce');
+      await legacyGe.put('courses', '[]');
+      await legacyZc.put('entries', '{}');
+      var hits = 0;
+      final watcher = LibspDirtyWatcher(
+        account: 'A',
+        onDirty: () => hits++,
+        boxNames: const [],
+      );
+      addTearDown(watcher.dispose);
+      await watcher.start();
+      final own = Hive.box<String>('zongce_A');
+      expect(own.isEmpty, isTrue);
+      expect(Hive.box<String>('score_estimate_A').isEmpty, isTrue);
+      expect(legacyGe.get(claimedKey), isNull);
+      expect(legacyZc.get(claimedKey), isNull);
+      await own.put('entries', '{}');
+      await settle();
+      expect(hits, 1);
     });
 
     test('pauseWhile 期间（恢复本机数据）不通知，结束后恢复通知', () async {
@@ -236,6 +273,79 @@ void main() {
       controller.dispose();
       await _wait(700);
       expect(remote.addCount, 0);
+    });
+
+    test('切换账号废弃旧防抖，并只监听新账号的综测', () async {
+      final prefs = LibspSyncPrefsStore();
+      addTearDown(prefs.dispose);
+      await prefs.setEnabled(true);
+      final requested = <String>[];
+      final uploaded = Completer<void>();
+      var account = 'A';
+      final controller = LibspSyncController(
+        service: (selected) async {
+          requested.add(selected);
+          return LibspSyncService(
+            remote: FakeRemote(), store: FakeStore(), newId: () => 'test-id',
+          );
+        },
+        prefs: prefs,
+        gate: const LibspSyncGate(),
+        account: () => account,
+        debounce: _fast,
+      );
+      addTearDown(controller.dispose);
+      controller.addListener(() {
+        if (controller.status == LibspSyncStatus.ok && !uploaded.isCompleted) {
+          uploaded.complete();
+        }
+      });
+      await controller.watchAccount(account);
+      final old = Hive.box<String>('score_estimate_A');
+      await old.put('courses', '[]');
+      expect(controller.dirty, isTrue);
+
+      account = 'B';
+      await controller.watchAccount(account);
+      expect(controller.dirty, isFalse);
+      await old.put('courses', '[{}]');
+      await _wait(450);
+      expect(requested, isEmpty);
+
+      await Hive.box<String>('zongce_B').put('entries', '{}');
+      await uploaded.future.timeout(const Duration(seconds: 5));
+      expect(requested, ['B']);
+    });
+
+    test('切换账号后，不发送旧账号尚未发出的云端写请求', () async {
+      final prefs = LibspSyncPrefsStore();
+      addTearDown(prefs.dispose);
+      final remote = _PausedWriteRemote();
+      var account = 'A';
+      final controller = LibspSyncController(
+        service: (_) async => LibspSyncService(
+          remote: remote, store: FakeStore(), newId: () => 'test-id',
+        ),
+        prefs: prefs,
+        gate: const LibspSyncGate(),
+        account: () => account,
+      );
+      addTearDown(controller.dispose);
+      await controller.watchAccount(account);
+      final attempt = controller.syncNow();
+      try {
+        await remote.entered.future.timeout(const Duration(seconds: 5));
+        account = 'B';
+        await controller.watchAccount(account);
+        expect(controller.busy, isTrue);
+      } finally {
+        remote.resume.complete();
+        await attempt;
+      }
+      expect(remote.addCount, 0);
+      expect(controller.busy, isFalse);
+      expect(controller.status, LibspSyncStatus.idle);
+      expect(controller.message, isNull);
     });
 
     test('上传失败：状态回落 failed、dirty 保留（还等着下次传）', () async {

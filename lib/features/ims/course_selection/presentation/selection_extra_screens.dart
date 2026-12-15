@@ -28,26 +28,6 @@ class SelectionTimetableScreen extends ConsumerWidget {
         data: (data) => _DataTableList(
           rows: data.rows,
           emptyText: SelectionExtraPage.timetable.emptyMessage,
-          trailingOf: (row) => [
-            if (row.creditsText case final String text when text.isNotEmpty)
-              '$text 学分',
-            if (row.enrolledText case final String text when text.isNotEmpty)
-              '已选 $text',
-            if (row.availableText case final String text when text.isNotEmpty)
-              '可选 $text',
-          ].join(' · '),
-          extraOf: (row) => [
-            if (row.category case final String text when text.isNotEmpty)
-              ('课程类别', text),
-            if (row.department case final String text when text.isNotEmpty)
-              ('承担单位', text),
-            if (row.campus case final String text when text.isNotEmpty)
-              ('开课校区', text),
-            if (row.weeks case final String text when text.isNotEmpty)
-              ('周次', text),
-            if (row.totalHours case final String text when text.isNotEmpty)
-              ('总学时', text),
-          ],
         ),
       ),
     );
@@ -82,18 +62,6 @@ class SelectionExpandScreen extends ConsumerWidget {
               child: _DataTableList(
                 rows: data.rows,
                 emptyText: SelectionExtraPage.expansion.emptyMessage,
-                trailingOf: (row) => [
-                  if (row.limitText case final String text when text.isNotEmpty)
-                    '限选 $text',
-                  if (row.enrolledText case final String text when text.isNotEmpty)
-                    '已选 $text',
-                ].join(' · '),
-                extraOf: (row) => [
-                  if (row.reviewStatus case final String text when text.isNotEmpty)
-                    ('审核状态', text),
-                  if (row.reviewOpinion case final String text when text.isNotEmpty)
-                    ('审核意见', text),
-                ],
               ),
             ),
           ],
@@ -128,7 +96,7 @@ class SelectionCancelledScreen extends ConsumerWidget {
                 itemCount: courses.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 8),
                 itemBuilder: (context, index) {
-                  final course = courses[index];
+                  final display = SelectionExtraDisplay.cancelled(courses[index]);
                   return AppCard(
                     elevation: 0,
                     shape: geCardShape(context),
@@ -136,20 +104,14 @@ class SelectionCancelledScreen extends ConsumerWidget {
                       dense: true,
                       contentPadding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
                       title: Text(
-                        course.name,
+                        display.title,
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                       subtitle: Text(
-                        [
-                          if (course.courseCode.isNotEmpty) course.courseCode,
-                          if (course.credits != null)
-                            '${geFmt(course.credits!)} 学分',
-                          if (course.teacher.isNotEmpty) course.teacher,
-                          if (course.classCode.isNotEmpty) course.classCode,
-                        ].join(' · '),
+                        display.subtitle,
                         style: TextStyle(fontSize: 12, color: scheme.outline),
                       ),
                     ),
@@ -166,14 +128,10 @@ class _DataTableList extends StatelessWidget {
   const _DataTableList({
     required this.rows,
     required this.emptyText,
-    required this.trailingOf,
-    required this.extraOf,
   });
 
   final List<SelectionExtraRow> rows;
   final String emptyText;
-  final String Function(SelectionExtraRow row) trailingOf;
-  final List<(String, String)> Function(SelectionExtraRow row) extraOf;
 
   @override
   Widget build(BuildContext context) {
@@ -191,8 +149,7 @@ class _DataTableList extends StatelessWidget {
       itemCount: rows.length,
       separatorBuilder: (_, _) => const SizedBox(height: 8),
       itemBuilder: (context, index) {
-        final row = rows[index];
-        final extras = extraOf(row);
+        final display = rows[index].display;
         return AppCard(
           elevation: 0,
           shape: geCardShape(context),
@@ -205,7 +162,7 @@ class _DataTableList extends StatelessWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        row.course.name.isEmpty ? '课程' : row.course.name,
+                        display.title,
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
@@ -213,28 +170,25 @@ class _DataTableList extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      trailingOf(row),
+                      display.trailing,
                       style: TextStyle(fontSize: 11.5, color: scheme.outline),
                     ),
                   ],
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  [
-                    for (final text in [row.classCode, row.teacher, row.time, row.place])
-                      if (text != null && text.isNotEmpty) text,
-                  ].join(' · '),
+                  display.subtitle,
                   style: TextStyle(fontSize: 12, color: scheme.outline),
                 ),
-                if (extras.isNotEmpty) ...[
+                if (display.details.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Wrap(
                     spacing: 12,
                     runSpacing: 4,
                     children: [
-                      for (final entry in extras)
+                      for (final entry in display.details)
                         Text(
-                          '${entry.$1}：${entry.$2}',
+                          '${entry.label}：${entry.value}',
                           style: TextStyle(
                             fontSize: 11.5,
                             color: scheme.outline,

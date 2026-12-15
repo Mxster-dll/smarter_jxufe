@@ -429,19 +429,31 @@ const _unknownTodayText = '未匹配到教学周，无法判定今日课程';
   return (text: reason ?? '今天没有课', reason: reason);
 }
 
-/// GUI 胶囊与 CLI 共用的预览；周次未知与确认没有后续课程分开显示。
-({String title, String body, String? countdownLabel}) liveClassPreview(
-  LiveNotificationContent? content,
-  DateTime now, {
-  bool teachingWeekKnown = true,
-}) => !teachingWeekKnown ? (
-  title: '实况未知',
-  body: _unknownTodayText,
-  countdownLabel: null,
-) : (
-  title: content?.title ?? '今日无课',
-  body: content?.body ?? '实况窗已收起，有新课时会自动出现',
-  countdownLabel: content == null
-      ? null
-      : formatCountdown(content.countdownTo.difference(now)),
-);
+/// GUI 胶囊与 CLI 共用的预览。空闲既可能是无课，也可能是课程已结束；
+/// 两者都没有通知内容，不能靠通知是否存在来区分。
+({
+  String title,
+  String body,
+  String? countdownLabel,
+  LiveNotificationContent? notification,
+}) liveClassPreview(LiveSession? state, DateTime now) {
+  if (state == null) {
+    return (
+      title: '实况未知',
+      body: _unknownTodayText,
+      countdownLabel: null,
+      notification: null,
+    );
+  }
+  final notification = liveNotificationContent(state, now);
+  final hadClasses = state is LiveIdle &&
+      state.todaySessions.any((session) => !session.isCancelled);
+  return (
+    title: notification?.title ?? (hadClasses ? '今日课程已结束' : '今日无课'),
+    body: notification?.body ?? '实况窗已收起，有新课时会自动出现',
+    countdownLabel: notification == null
+        ? null
+        : formatCountdown(notification.countdownTo.difference(now)),
+    notification: notification,
+  );
+}

@@ -8,6 +8,7 @@
 /// - 响应体由各用例给，能造出官网新增模型、401、空列表这些真实分支。
 library;
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -33,10 +34,12 @@ class _ModelsAdapter implements HttpClientAdapter {
     this.status = 200,
     this.body = '{"object":"list","data":[]}',
     this.routes = const <String, String>{},
+    this.beforeResponse,
   });
 
   final int status;
   final String body;
+  final Future<void> Function()? beforeResponse;
 
   /// URL 含 key 就用它的报文（用来造「换了供应商，端点与模型名都变了」）。
   final Map<String, String> routes;
@@ -49,6 +52,7 @@ class _ModelsAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     calls.add(options);
+    await beforeResponse?.call();
     final url = options.uri.toString();
     var payload = body;
     for (final entry in routes.entries) {
@@ -190,7 +194,7 @@ void main() {
       // 官网有、预设里没有的那个名字必须出现（这就是「动态」的判据）。
       expect(find.byKey(const Key('aiModelOption-deepseek-v3.2-exp')),
           findsOneWidget);
-      expect(find.text('以上模型名来自官网（共 3 个）'), findsOneWidget);
+      expect(find.text('已从接口取得 3 个模型名。'), findsOneWidget);
       expect(find.textContaining('预设的建议值'), findsNothing);
     });
 
@@ -201,6 +205,7 @@ void main() {
       await _openEditor(tester, adapter);
       await _settle(tester);
 
+      expect(find.text('已从接口取得 2 个模型名，另列 1 个预设建议值。'), findsOneWidget);
       await tester.tap(find.byKey(const Key('aiModelOption-deepseek-v3.2-exp')));
       await tester.pumpAndSettle();
       final field = tester.widget<TextField>(
@@ -232,7 +237,7 @@ void main() {
       expect(find.byKey(const Key('aiModelOption-deepseek-reasoner')),
           findsOneWidget);
       expect(find.textContaining('以上是预设的建议值'), findsOneWidget);
-      expect(find.textContaining('来自官网'), findsNothing);
+      expect(find.textContaining('已从接口取得'), findsNothing);
     });
 
     testWidgets('端点没回模型列表也算通：胶囊仍是预设，且不谎称来自官网', (tester) async {
@@ -242,7 +247,8 @@ void main() {
 
       expect(find.byKey(const Key('aiModelOption-deepseek-chat')),
           findsOneWidget);
-      expect(find.textContaining('来自官网'), findsNothing);
+      expect(find.text('以上是预设的建议值；可从接口获取实时模型名。'), findsOneWidget);
+      expect(find.textContaining('已从接口取得'), findsNothing);
     });
 
     testWidgets('没填 API Key 就点获取 → 只提示，不发请求', (tester) async {
@@ -277,10 +283,32 @@ void main() {
       expect(adapter.calls.single.headers['Authorization'], 'Bearer sk-manual');
       expect(find.byKey(const Key('aiModelOption-deepseek-v3.2-exp')),
           findsOneWidget);
-      expect(find.textContaining('来自官网'), findsOneWidget);
+      expect(find.textContaining('已从接口取得'), findsOneWidget);
     });
 
-    testWidgets('换供应商 → 上一家的模型名立刻作废（不会挂在 B 家下面）', (tester) async {
+    testWidgets('换供应商后忽略仍在路上的旧模型列表', (tester) async {
+      final releaseResponse = Completer<void>();
+      final adapter = _ModelsAdapter(
+        body: _modelsBody(['old-provider-model']),
+        beforeResponse: () => releaseResponse.future,
+      );
+      await _openEditor(tester, adapter, apiKey: '');
+      await tester.enterText(find.widgetWithText(TextField, 'API Key'), 'sk-old');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('aiModelFetch')));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(adapter.calls, hasLength(1));
+
+      await tester.tap(find.text('通义千问'));
+      await tester.pump();
+      releaseResponse.complete();
+      await _settle(tester);
+      expect(adapter.calls, hasLength(1));
+      expect(find.byKey(const Key('aiModelOption-old-provider-model')), findsNothing);
+      expect(find.byKey(const Key('aiModelOption-qwen-plus')), findsOneWidget);
+    });
+
+    testWidgets('换供应商 → 清除旧模型候选，不发送原供应商的密钥', (tester) async {
       final adapter = _ModelsAdapter(
         routes: {
           'deepseek.com': _modelsBody(['deepseek-chat', 'deepseek-v3.2-exp']),
@@ -292,14 +320,24 @@ void main() {
       expect(find.byKey(const Key('aiModelOption-deepseek-v3.2-exp')),
           findsOneWidget);
 
-      // 切到「通义千问」：端点变了，DeepSeek 那条名字必须消失、换成百炼的。
       await tester.tap(find.text('通义千问'));
       await _settle(tester);
       expect(find.byKey(const Key('aiModelOption-deepseek-v3.2-exp')),
           findsNothing);
+      expect(find.byKey(const Key('aiModelOption-qwen-plus')), findsOneWidget);
+      expect(find.byKey(const Key('aiModelOption-qwen3-max')), findsNothing);
+      expect(adapter.calls, hasLength(1));
+      final keyField = find.widgetWithText(TextField, 'API Key');
+      expect(tester.widget<TextField>(keyField).controller?.text, isEmpty);
+
+      await tester.enterText(keyField, 'synthetic-qwen-key');
+      await tester.tap(find.byKey(const Key('aiModelFetch')));
+      await _settle(tester);
       expect(find.byKey(const Key('aiModelOption-qwen3-max')), findsOneWidget);
       expect(adapter.calls.last.uri.toString(),
           contains('dashscope.aliyuncs.com'));
+      expect(adapter.calls.last.headers['Authorization'], 'Bearer synthetic-qwen-key');
+      await tester.pump(const Duration(seconds: 6));
     });
   });
 }

@@ -4,6 +4,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/features/fill_form/domain/docx_fields.dart';
@@ -49,6 +50,22 @@ class FillFormCommand extends CliCommand {
     if (form == null) {
       throw CliException(CliErrorCode.usage, '文件不是有效的 DOCX：$sourcePath');
     }
+    final fileName = p.basename(source.path);
+    final suggestedFileName = form.suggestedFileName(fileName);
+    final emptyState = form.emptyState;
+    final template = <String, Object?>{
+      'title': form.title,
+      'fileName': fileName,
+      'displayTitle': form.displayTitle(fileName),
+      'suggestedFileName': suggestedFileName,
+      'paragraphCount': form.paragraphCount,
+      'emptyState': emptyState == null ? null : {
+        'reason': emptyState.reason,
+        'title': emptyState.title,
+        'message': emptyState.message,
+        'actionLabel': emptyState.actionLabel,
+      },
+    };
 
     final yearText = options.opt('year');
     if (options.has('year') && yearText == null) {
@@ -109,8 +126,7 @@ class FillFormCommand extends CliCommand {
       }
       final values = await autoValues();
       return CliCommandResult({
-        'title': form.title,
-        'paragraphCount': form.paragraphCount,
+        ...template,
         'yearEnd': year,
         'account': account.isEmpty ? null : account,
         'fieldCount': form.scan.fields.length,
@@ -178,8 +194,7 @@ class FillFormCommand extends CliCommand {
     if (output == null) {
       return CliCommandResult({
         'previewOnly': true,
-        'title': form.title,
-        'paragraphCount': form.paragraphCount,
+        ...template,
         'yearEnd': year,
         'account': account.isEmpty ? null : account,
         'fieldCount': form.scan.fields.length,
@@ -188,6 +203,7 @@ class FillFormCommand extends CliCommand {
           ..._fieldJson(field, suggestions),
           'effectiveValue': values[field.id],
           'overridden': overrides.containsKey(field.id),
+          'canRestore': canRestoreDocxField(suggestions[field.id], values[field.id]),
         }],
         'sections': _sectionsJson(form.scan.fields, values),
         'filledFieldIds': filledFieldIds,
@@ -210,6 +226,7 @@ class FillFormCommand extends CliCommand {
     return CliCommandResult({
       'path': output.absolute.path,
       'title': form.title,
+      'suggestedFileName': suggestedFileName,
       'fieldCount': form.scan.fields.length,
       'filledFieldIds': filledFieldIds,
     }, meta: meta);

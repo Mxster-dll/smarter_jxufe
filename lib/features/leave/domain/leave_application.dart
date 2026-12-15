@@ -7,6 +7,15 @@ class LeaveApiException extends AppException {
   const LeaveApiException(super.message);
 }
 
+class LeaveSubmissionUnknownException extends AppException {
+  const LeaveSubmissionUnknownException(super.message);
+}
+
+class LeaveApplicationGuidMissingException extends LeaveApiException {
+  const LeaveApplicationGuidMissingException()
+    : super('未配置平台标识（GUID），无法准备请假申请');
+}
+
 enum LeaveApplicationType {
   personal('事假'),
   sick('病假'),
@@ -16,6 +25,21 @@ enum LeaveApplicationType {
   const LeaveApplicationType(this.label);
 
   final String label;
+}
+
+({DateTime firstDate, DateTime lastDate}) leaveDatePickerBounds(DateTime now) {
+  final first = now.subtract(const Duration(days: 1));
+  final last = now.add(const Duration(days: 365));
+  return (
+    firstDate: DateTime(first.year, first.month, first.day),
+    lastDate: DateTime(last.year, last.month, last.day),
+  );
+}
+
+int leaveDaysInclusive(DateTime start, DateTime end) {
+  final startDay = DateTime(start.year, start.month, start.day);
+  final endDay = DateTime(end.year, end.month, end.day);
+  return endDay.difference(startDay).inDays + 1;
 }
 
 class LeaveUploadPolicy {
@@ -150,11 +174,7 @@ class LeaveDraft {
   final String classHoursName;
   final LeaveMaterial? material;
 
-  int get days {
-    final startDay = DateTime(start.year, start.month, start.day);
-    final endDay = DateTime(end.year, end.month, end.day);
-    return endDay.difference(startDay).inDays + 1;
-  }
+  int get days => leaveDaysInclusive(start, end);
 
   List<String> validate() {
     final errors = <String>[];
@@ -180,6 +200,82 @@ class LeaveDraft {
     }
     if (!promised) errors.add('请阅读并勾选请假承诺');
     return errors;
+  }
+}
+
+/// Safe values for the last review before submission, without flow metadata,
+/// phone numbers or the server-side attachment reference.
+class LeaveSubmissionConfirmation {
+  LeaveSubmissionConfirmation._(
+    LeaveApplicationSession session,
+    LeaveDraft draft,
+    LeaveActor approver,
+  ) : applicantName = session.name,
+      applicantUsername = session.username,
+      typeLabel = draft.type.label,
+      start = draft.start.toIso8601String().split('T').first,
+      end = draft.end.toIso8601String().split('T').first,
+      days = draft.days,
+      leavesNanchang = draft.leavesNanchang,
+      classHours = draft.type == LeaveApplicationType.classLeave
+          ? draft.classHours
+          : null,
+      approverName = approver.name,
+      reason = draft.reason,
+      materialFileName = draft.material?.fileName;
+
+  static const title = '确认提交请假申请';
+  static const warning = '提交后无法在本功能中撤回，请确认全部信息无误。';
+  static const confirmLabel = '确认提交';
+  static const cancelLabel = '返回修改';
+
+  final String applicantName;
+  final String applicantUsername;
+  final String typeLabel;
+  final String start;
+  final String end;
+  final int days;
+  final bool leavesNanchang;
+  final String? classHours;
+  final String approverName;
+  final String reason;
+  final String? materialFileName;
+}
+
+class LeaveSubmissionReview {
+  const LeaveSubmissionReview._({
+    required this.validationErrors,
+    required this.approver,
+    required this.confirmation,
+  });
+
+  final List<String> validationErrors;
+  final LeaveActor? approver;
+  final LeaveSubmissionConfirmation? confirmation;
+}
+
+class LeaveSubmissionRules {
+  const LeaveSubmissionRules();
+
+  LeaveActor? defaultApprover(LeaveApplicationSession session) =>
+      session.actors.singleOrNull;
+
+  LeaveSubmissionReview review(
+    LeaveApplicationSession session,
+    LeaveDraft draft, {
+    String? approverUsername,
+  }) {
+    final approver = approverUsername == null
+        ? defaultApprover(session)
+        : session.actors.where((a) => a.username == approverUsername).singleOrNull;
+    final errors = draft.validate();
+    return LeaveSubmissionReview._(
+      validationErrors: List.unmodifiable(errors),
+      approver: approver,
+      confirmation: errors.isEmpty && approver != null
+          ? LeaveSubmissionConfirmation._(session, draft, approver)
+          : null,
+    );
   }
 }
 

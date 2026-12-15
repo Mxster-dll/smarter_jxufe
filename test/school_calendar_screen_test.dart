@@ -17,6 +17,7 @@ import 'package:smarter_jxufe/features/school_calendar/data/anti_corruption/scho
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_mark.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/school_calendar.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_semester.dart';
+import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_source.dart';
 import 'package:smarter_jxufe/features/school_calendar/presentation/school_calendar_screen.dart';
 import 'package:smarter_jxufe/features/school_calendar/presentation/widgets/calendar_month_card.dart';
 import 'package:smarter_jxufe/features/school_calendar/presentation/widgets/school_year_timeline.dart';
@@ -78,7 +79,8 @@ void main() {
             ]),
           ),
           wxArrangementsProvider.overrideWith(
-            (ref) async => arrangementsLoader?.call() ?? (terms: terms, isLive: false),
+            (ref) async => arrangementsLoader?.call() ??
+                WxArrangementSnapshot(terms, WxArrangementSourceReason.guidMissing),
           ),
           platformGuidProvider.overrideWith((ref) async => guid),
           calendarViewerProvider.overrideWith((ref) async => who),
@@ -116,10 +118,15 @@ void main() {
       expect(find.text('实时'), findsNothing);
       expect(find.byTooltip('数据源设置'), findsOneWidget);
 
-      pending.complete((terms: terms, isLive: live));
+      final reason = live ? WxArrangementSourceReason.live : WxArrangementSourceReason.liveFailed;
+      pending.complete(WxArrangementSnapshot(terms, reason));
       await tester.pumpAndSettle();
       expect(find.text(live ? '实时' : '内置'), findsOneWidget);
       expect(find.text(live ? '内置' : '实时'), findsNothing);
+      await tester.tap(find.byTooltip('数据源设置'));
+      await tester.pumpAndSettle();
+      expect(find.text(wxCalendarSourceGuide.description), findsOneWidget);
+      expect(find.text(reason.message), findsOneWidget);
     });
   }
 

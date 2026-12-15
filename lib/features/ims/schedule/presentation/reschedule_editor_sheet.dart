@@ -5,7 +5,6 @@ import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/providers/reschedule_providers.dart';
-import 'package:smarter_jxufe/features/ims/schedule/data/reschedule_application.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_time.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/period_time.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/reschedule.dart';
@@ -199,7 +198,7 @@ class _RescheduleEditorSheetState extends State<_RescheduleEditorSheet> {
   Future<void> _save() async {
     final now = DateTime.now();
     final record = _buildRecord(now);
-    final err = RescheduleApplication.validate(record);
+    final err = validateRescheduleRecord(record);
     if (err != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
       return;

@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:smarter_jxufe/features/comprehensive_service/data/models/competition.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/providers/competition_providers.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/data/ssp_exception.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/presentation/competition_screen.dart';
 
 const _apply = CompetitionApply(
@@ -146,6 +147,37 @@ void main() {
     expect(seen.last.gameName, '蓝桥杯');
     expect(seen.last.page, 1);
     expect(find.text('还没有申请记录'), findsOneWidget);
+    expect(find.text('点右下角「申请竞赛」选择比赛、上传证书图片后提交，'
+        '审批进度会显示在这里。'), findsOneWidget);
+  });
+
+  testWidgets('公示读取失败显示重试，成功空页显示筛选说明', (tester) async {
+    var reads = 0;
+    await tester.pumpWidget(_app([
+      competitionApplyListProvider.overrideWith(
+        (ref, query) => const CompetitionPage(items: [_apply], page: 1, totalPages: 1),
+      ),
+      competitionPublicityListProvider.overrideWith((ref, query) {
+        if (++reads == 1) {
+          throw const SspApiException('无法读取学科竞赛列表，请稍后重试。');
+        }
+        return const CompetitionPage(items: [], page: 1, totalPages: 1);
+      }),
+    ]));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('竞赛公示'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('无法读取学科竞赛列表，请稍后重试。'), findsOneWidget);
+    expect(find.text('没有公示记录'), findsNothing);
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+
+    expect(reads, 2);
+    expect(find.text('没有公示记录'), findsOneWidget);
+    expect(find.text('默认展示全校已公示的竞赛获奖，可按学号 / 姓名 / 班级搜索。'),
+        findsOneWidget);
+    expect(find.text('重试'), findsNothing);
   });
 
   testWidgets('切到公示 Tab 渲染全校公示行（姓名 / 学号 / 学院 / 班级）', (tester) async {

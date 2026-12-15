@@ -41,7 +41,7 @@ class DzjMyFieldRow extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final merge = dzj;
     final fromCenter = merge?.usesCenterValue ?? false;
-    final shown = fromCenter ? merge!.value : value;
+    final shown = dzjFieldDisplayValue(value, merge);
     final isEmpty = shown.isEmpty;
     final labelColor = isEmpty
         ? scheme.onSurfaceVariant.withValues(alpha: 0.3)
@@ -75,7 +75,7 @@ class DzjMyFieldRow extends StatelessWidget {
               children: [
                 Flexible(
                   child: Text(
-                    isEmpty ? '（无）' : shown,
+                    isEmpty ? dzjEmptyFieldText : shown,
                     textAlign: TextAlign.start,
                     style: TextStyle(
                       fontSize: 14,

@@ -17,6 +17,13 @@ library;
 
 import 'dart:convert';
 
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
+
+/// An unreadable location directory, distinct from a successful empty list.
+class PublicQueryLocationDirectoryException extends AppException {
+  const PublicQueryLocationDirectoryException() : super('教务位置目录加载失败');
+}
+
 /// 公共查询前端默认查本科；用户选择「不限」时仍传空串。
 const kPublicQueryDefaultTrainLevel = '05';
 
@@ -173,17 +180,25 @@ PublicQueryTerm? selectPublicQueryTerm(
 
 /// 解析下拉列表 JSON（`[{"code":…,"name":…}, …]`，UTF-8）。
 ///
-/// 容错：非 JSON、非数组、缺字段一律跳过，绝不抛（教务偶发返回 HTML 错误页）。
-List<PublicQueryOption> parseDropListOptions(String body) {
+/// 默认兼容旧下拉：非数组或损坏 JSON 当作空列表。需要区分失败与空表
+/// 的目录使用 [requireList]；单条占位或缺字段的选项仍忽略。
+List<PublicQueryOption> parseDropListOptions(String body, {bool requireList = false}) {
   final text = body.trim();
-  if (text.isEmpty || !text.startsWith('[')) return const [];
+  if (!text.startsWith('[')) {
+    if (requireList) throw const FormatException('教务下拉目录不是数组。');
+    return const [];
+  }
   Object? raw;
   try {
     raw = jsonDecode(text);
-  } catch (_) {
+  } on FormatException {
+    if (requireList) throw const FormatException('教务下拉目录无法解析。');
     return const [];
   }
-  if (raw is! List) return const [];
+  if (raw is! List) {
+    if (requireList) throw const FormatException('教务下拉目录不是数组。');
+    return const [];
+  }
   final out = <PublicQueryOption>[];
   for (final item in raw) {
     if (item is! Map) continue;

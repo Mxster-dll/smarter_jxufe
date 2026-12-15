@@ -329,6 +329,14 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       items.add(_TraceStrip(traces: controller.traces));
     }
 
+    for (final degradation in controller.degradations) {
+      items.add(_AssistantBubble(
+        text: degradation.message,
+        isNotice: true,
+        onTapLink: _openLink,
+      ));
+    }
+
     if (controller.busy) {
       items.add(
         _StreamingBubble(

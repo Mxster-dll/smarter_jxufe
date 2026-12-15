@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/features/my_mail/data/datasources/my_mail_remote_datasource.dart';
 import 'package:smarter_jxufe/features/my_mail/data/providers/my_mail_providers.dart';
+import 'package:smarter_jxufe/features/my_mail/domain/my_mail_exception.dart';
 import 'package:smarter_jxufe/features/my_mail/domain/student_mailbox.dart';
 import 'package:smarter_jxufe/features/my_mail/presentation/my_mail_screen.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart'

@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 
 import 'package:smarter_jxufe/core/cache/card_snapshot_store.dart';
 import 'package:smarter_jxufe/features/net_fee/data/datasources/net_fee_remote_datasource.dart';
+import 'package:smarter_jxufe/features/net_fee/domain/net_fee_exception.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_models.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_recharge.dart';
 

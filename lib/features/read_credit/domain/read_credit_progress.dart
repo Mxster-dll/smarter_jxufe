@@ -48,8 +48,8 @@ class ReadCreditProgressBar {
   /// 计量名（如「已读册数」）。
   final String label;
 
-  /// 实际口径当前值。
-  final double actual;
+  /// 实际口径当前值；null = 无法核实计数。
+  final double? actual;
 
   /// 平台口径当前值；null = 平台未提供。
   final double? remote;
@@ -79,18 +79,21 @@ class ReadCreditProgressBar {
   double _ratio(double value) =>
       target <= 0 ? 0 : (value / target).clamp(0.0, 1.0);
 
-  double get actualRatio => _ratio(actual);
+  double? get actualRatio => actual == null ? null : _ratio(actual!);
 
   double? get remoteRatio => remote == null ? null : _ratio(remote!);
 
-  bool get actualReached => target > 0 && actual >= target;
+  bool? get actualReached =>
+      actual == null ? null : (target > 0 && actual! >= target);
 
   bool? get remoteReached =>
       remote == null ? null : (target > 0 && remote! >= target);
 
   String get targetText => '${readCreditNum(target)} $unit';
 
-  String get actualText => '${readCreditNum(actual)} / $targetText';
+  String get actualText => actual == null
+      ? '未取得'
+      : '${readCreditNum(actual!)} / $targetText';
 
   String? get remoteText =>
       remote == null ? null : '${readCreditNum(remote!)} / $targetText';
@@ -140,6 +143,14 @@ class ReadCreditPartProgress {
 
   bool get hasActual => actualMet != null;
 
+  String get actualBadge => switch (actualMet) {
+    true => '实际 已达标',
+    false => '实际 未达标',
+    null => '实际 无数据',
+  };
+
+  String get platformBadge => '服务端 $remoteOutcomeLabel';
+
   /// 平台判定标签，不包含平台原文或更新时间。
   String get remoteOutcomeLabel => switch (remoteMet) {
     true => '通过',
@@ -149,6 +160,8 @@ class ReadCreditPartProgress {
 }
 
 const readCreditProgressDescription = '共 1 分 · 四部分全部完成后由图书馆出具证明';
+const readCreditEduCardKind = ReadCreditKind.libraryEdu;
+const readCreditEduCardTitle = '阅读学分 · 第三部分 入馆教育';
 const readCreditCultureNote = '蛟湖文化活动（不属四部分，服务端单独标记）';
 const readCreditProgressNote =
     '实际进度取自 App 可实时获取的数据（畅想之星、入馆教育闯关、数据中心借阅、'
@@ -343,7 +356,7 @@ ReadCreditPartProgress _classicPart(
     bars: [
       ReadCreditProgressBar(
         label: '已读册数',
-        actual: books,
+        actual: hasActual ? books : null,
         remote: remoteBooks,
         target: kReadCreditClassicBooks.toDouble(),
         unit: '册',
@@ -352,7 +365,7 @@ ReadCreditPartProgress _classicPart(
       ),
       ReadCreditProgressBar(
         label: '阅读总时长',
-        actual: hours,
+        actual: hasActual ? hours : null,
         remote: remoteHours,
         target: kReadCreditClassicHours,
         unit: '小时',
@@ -384,17 +397,32 @@ ReadCreditPartProgress _ordinaryPart(
   final remotePaper = _countOf(item, '纸质');
   // 数据中心「本年」借阅册数（键为本周 / 本月 / 本年，值是册数）。
   final borrowYearCount = borrowCounts['本年'];
-  final paperActual = borrowYearCount ?? split.paper;
-  final electronicActual = split.electronic;
-  final actualTotal = electronicActual + paperActual;
+  final paperActual = borrowYearCount ?? (detail == null ? null : split.paper);
+  final electronicActual = detail == null ? null : split.electronic;
+  final actualTotal = electronicActual == null || paperActual == null
+      ? null
+      : electronicActual + paperActual;
+  final bool? actualMet;
+  if (actualTotal != null) {
+    actualMet = actualTotal >= kReadCreditOrdinaryBooks;
+  } else {
+    // 纸质借阅已经达标即可确认通过，但不足时不能替缺失的电子阅读判零。
+    actualMet = (paperActual ?? 0) >= kReadCreditOrdinaryBooks ? true : null;
+  }
   final remoteTotal = (remoteElectronic == null && remotePaper == null)
       ? null
       : (remoteElectronic ?? 0) + (remotePaper ?? 0);
+  final electronicText = electronicActual == null
+      ? '未取得'
+      : '$electronicActual 册';
+  final paperText = paperActual == null
+      ? '未取得'
+      : '$paperActual 册'
+          '${borrowYearCount == null ? '（明细表口径）' : '（数据中心 · 本年借阅）'}';
   final lines = <String>[
-    '电子阅读：实际 $electronicActual 册'
+    '电子阅读：实际 $electronicText'
         '${remoteElectronic == null ? '' : ' · 平台 $remoteElectronic 册'}',
-    '纸质借阅：实际 $paperActual 册'
-        '${borrowYearCount == null ? '（明细表口径）' : '（数据中心 · 本年借阅）'}'
+    '纸质借阅：实际 $paperText'
         '${remotePaper == null ? '' : ' · 平台 $remotePaper 册'}',
   ];
   return ReadCreditPartProgress(
@@ -403,20 +431,20 @@ ReadCreditPartProgress _ordinaryPart(
     bars: [
       ReadCreditProgressBar(
         label: '累计册数',
-        actual: actualTotal.toDouble(),
+        actual: actualTotal?.toDouble(),
         remote: remoteTotal?.toDouble(),
         target: kReadCreditOrdinaryBooks.toDouble(),
         unit: '册',
-        actualNote: borrowYearCount == null
+        actualNote: actualTotal == null
+            ? '明细未取到，无法确认累计册数'
+            : borrowYearCount == null
             ? '实际值 = 平台明细实时统计'
             : '实际值 = 电子阅读 $electronicActual 册（实时明细）'
                   ' + 纸质借阅 $paperActual 册（数据中心 · 本年借阅）',
         remoteNote: remoteTotal == null ? null : '平台汇总计数',
       ),
     ],
-    actualMet: (detail == null && borrowYearCount == null)
-        ? null
-        : actualTotal >= kReadCreditOrdinaryBooks,
+    actualMet: actualMet,
     remoteMet: item?.passed,
     remoteStatusText: _remoteStatus(item),
     lines: lines,
@@ -435,14 +463,16 @@ ReadCreditPartProgress _libraryEduPart(
   final passed = libraryEdu?.passed ?? 0;
   final detailRows = _rowCount(detail);
   final lines = <String>[];
-  if (detailRows > 0) {
-    final timeIndex = detail?.indexOfHeader('时间') ?? -1;
-    final passIndex = detail?.indexOfHeader('通过') ?? -1;
-    final last = detail?.rows.last;
-    final passText = (last != null && passIndex >= 0 && passIndex < last.length)
+  if (detail == null) {
+    lines.add('平台闯关记录：未取得（不代表未通过）');
+  } else if (detailRows > 0) {
+    final timeIndex = detail.indexOfHeader('时间');
+    final passIndex = detail.indexOfHeader('通过');
+    final last = detail.rows.last;
+    final passText = (passIndex >= 0 && passIndex < last.length)
         ? last[passIndex]
         : '';
-    final timeText = (last != null && timeIndex >= 0 && timeIndex < last.length)
+    final timeText = (timeIndex >= 0 && timeIndex < last.length)
         ? last[timeIndex]
         : '';
     lines.add(
@@ -493,7 +523,7 @@ ReadCreditPartProgress _infoLiteracyPart(
     bars: [
       ReadCreditProgressBar(
         label: '学习视频',
-        actual: videos,
+        actual: available ? videos : null,
         target: kReadCreditInfoVideos.toDouble(),
         unit: '个',
         actualNote: available ? '平台明细实时统计' : '明细未取到',

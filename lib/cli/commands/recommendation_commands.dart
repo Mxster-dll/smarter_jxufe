@@ -3,7 +3,7 @@ import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_grades_json.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
 import 'package:smarter_jxufe/features/materials/domain/material_award_bridge.dart';
-import 'package:smarter_jxufe/features/ims/grades/data/failed_grades.dart';
+import 'package:smarter_jxufe/features/ims/grades/domain/failed_grade.dart';
 import 'package:smarter_jxufe/features/recommendation/domain/bonus_catalog.dart';
 import 'package:smarter_jxufe/features/recommendation/domain/recommendation_calc.dart';
 import 'package:smarter_jxufe/features/recommendation/domain/recommendation_item.dart';
@@ -28,7 +28,7 @@ class RecommendationCommand extends CliCommand {
       'sjxufe recommendation record add --values FILE [--account ID]\n'
       'sjxufe recommendation record edit ID --values FILE [--account ID]\n'
       'sjxufe recommendation record remove-preview ID [--account ID] [--cached]\n'
-      'sjxufe recommendation record remove ID [--account ID]';
+      'sjxufe recommendation record remove ID --force [--account ID]';
 
   @override
   CliCachedMode get cachedMode => CliCachedMode.readOnly;
@@ -37,8 +37,8 @@ class RecommendationCommand extends CliCommand {
   CliCachedMode cachedModeFor(CliOptions options) =>
       MaterialAwardEdit.matches(options) ||
           (ManualRecordCli.matches(options) && !_isRemovalPreview(options))
-          ? CliCachedMode.writes
-          : cachedMode;
+      ? CliCachedMode.writes
+      : cachedMode;
 
   bool _isRemovalPreview(CliOptions options) =>
       ManualRecordCli.matches(options) &&
@@ -60,19 +60,28 @@ class RecommendationCommand extends CliCommand {
     final account = await _savedAccount(ctx);
     if (edit != null) {
       return edit.run(
-        ctx, account, ctx.kernel.recommendationData(account).setMaterialExcluded,
+        ctx,
+        account,
+        ctx.kernel.recommendationData(account).setMaterialExcluded,
       );
     }
     if (record != null) {
       const fields = {
-        'optionId', 'tierLabel', 'rank', 'isTeam', 'teamSize', 'awardDate', 'note',
+        'optionId',
+        'tierLabel',
+        'rank',
+        'isTeam',
+        'teamSize',
+        'awardDate',
+        'note',
       };
       return record.run(
         ledger: ctx.kernel.recommendationData(account).manualItems,
         newId: newRecommendationItemId,
         fields: fields,
         build: (id, values) async {
-          final catalog = (await ctx.kernel.localRecommendationCatalog()).catalog;
+          final catalog =
+              (await ctx.kernel.localRecommendationCatalog()).catalog;
           if (!catalog.hasData) {
             throw CliException(CliErrorCode.unavailable, '推免加分规则目录不可用。');
           }
@@ -88,7 +97,8 @@ class RecommendationCommand extends CliCommand {
             awardDate: values.date('awardDate'),
             note: values.string('note'),
           );
-          if (option.hasTiers && !option.tiers.any((tier) => tier.label == item.tierLabel)) {
+          if (option.hasTiers &&
+              !option.tiers.any((tier) => tier.label == item.tierLabel)) {
             throw CliUsageException('tierLabel 必须是该项目的有效等次。');
           }
           return item;
@@ -113,8 +123,15 @@ class RecommendationCommand extends CliCommand {
 
   Future<CliCommandResult> _removalPreview(CliRunContext ctx) async {
     const allowed = {
-      'account', 'data-dir', 'assets-dir', 'timeout', 'json', 'human',
-      'verbose', 'cached', 'no-refresh',
+      'account',
+      'data-dir',
+      'assets-dir',
+      'timeout',
+      'json',
+      'human',
+      'verbose',
+      'cached',
+      'no-refresh',
     };
     final options = ctx.options;
     if (options.rest.length != 3 ||
@@ -148,8 +165,15 @@ class RecommendationCommand extends CliCommand {
 
   Future<CliCommandResult> _searchCatalog(CliRunContext ctx) async {
     const allowed = {
-      'category', 'data-dir', 'assets-dir', 'timeout', 'json', 'human',
-      'verbose', 'cached', 'no-refresh',
+      'category',
+      'data-dir',
+      'assets-dir',
+      'timeout',
+      'json',
+      'human',
+      'verbose',
+      'cached',
+      'no-refresh',
     };
     final options = ctx.options;
     if (options.rest.length > 2 ||
@@ -165,27 +189,30 @@ class RecommendationCommand extends CliCommand {
     final keyword = options.rest.length == 2 ? options.rest[1].trim() : '';
     final result = await ctx.kernel.localRecommendationCatalog();
     final catalog = result.catalog;
-    return CliCommandResult({
-      'ready': catalog.hasData,
-      'missing': [if (!catalog.hasData) 'bonus-catalog'],
-      'ruleDocument': result.doc?.toJson(),
-      'keyword': keyword,
-      'category': category?.name,
-      'categories': [
-        for (final c in BonusCategory.values)
-          {'id': c.name, 'label': c.label, 'hint': c.hint},
-      ],
-      'options': [
-        for (final option in catalog.search(keyword, category: category))
-          {
-            ..._optionJson(option),
-            'draft': {
-              'optionId': option.id,
-              'tierLabel': ?option.defaultTierLabel,
+    return CliCommandResult(
+      {
+        'ready': catalog.hasData,
+        'missing': [if (!catalog.hasData) 'bonus-catalog'],
+        'ruleDocument': result.doc?.toJson(),
+        'keyword': keyword,
+        'category': category?.name,
+        'categories': [
+          for (final c in BonusCategory.values)
+            {'id': c.name, 'label': c.label, 'hint': c.hint},
+        ],
+        'options': [
+          for (final option in catalog.search(keyword, category: category))
+            {
+              ..._optionJson(option),
+              'draft': {
+                'optionId': option.id,
+                'tierLabel': ?option.defaultTierLabel,
+              },
             },
-          },
-      ],
-    }, meta: const {'source': 'local-assets'});
+        ],
+      },
+      meta: const {'source': 'local-assets'},
+    );
   }
 }
 
@@ -237,8 +264,7 @@ Map<String, Object?> _reportJson(
     'ruleDocument': doc?.toJson(),
     'catalog': hasCatalog ? _catalogJson(report.catalog) : null,
     'items': [
-      for (final item in outcome.items)
-        _itemJson(item, report, hasCatalog),
+      for (final item in outcome.items) _itemJson(item, report, hasCatalog),
     ],
     'unlinkedMaterials': [
       for (final link in report.unlinkedMaterials)
@@ -253,6 +279,8 @@ Map<String, Object?> _reportJson(
     'excludedMaterialIds': report.excludedMaterialIds.toList()..sort(),
     'warnings': [
       ...outcome.warnings,
+      if (failedGrades.available && failedGrades.records.isNotEmpty)
+        '按推免工作办法，有课程考核不及格记录的一般不具备推免资格。',
       if (!hasCatalog) '推免加分规则目录不可用，暂无法计算附加分。',
       if (!report.importanceAvailable) '本专业培养方案未缓存或缺少课程地位。',
       if (!report.gradesAvailable) '本账号没有可参与推免加权的成绩缓存。',
@@ -261,7 +289,9 @@ Map<String, Object?> _reportJson(
 }
 
 Map<String, Object?> _itemJson(
-  BonusItemOutcome outcome, RecommendationReport report, bool hasCatalog,
+  BonusItemOutcome outcome,
+  RecommendationReport report,
+  bool hasCatalog,
 ) {
   final item = outcome.item;
   final material = report.linkedMaterials[item.id];
@@ -291,11 +321,13 @@ Map<String, Object?> _catalogJson(BonusCatalog catalog) => {
   'legacyCutoff': catalog.legacyCutoff.toIso8601String().split('T').first,
   'rankFactors': [
     for (final factor in catalog.rankFactors)
-      {'minRank': factor.minRank, 'maxRank': factor.maxRank, 'factor': factor.factor},
+      {
+        'minRank': factor.minRank,
+        'maxRank': factor.maxRank,
+        'factor': factor.factor,
+      },
   ],
-  'options': [
-    for (final option in catalog.options) _optionJson(option),
-  ],
+  'options': [for (final option in catalog.options) _optionJson(option)],
 };
 
 Map<String, Object?> _optionJson(BonusOption option) => {

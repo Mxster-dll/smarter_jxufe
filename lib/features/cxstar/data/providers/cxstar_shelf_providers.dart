@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/features/cxstar/data/cxstar_bookshelf.dart';
 import 'package:smarter_jxufe/features/cxstar/data/providers/cxstar_reader_providers.dart';
+import 'package:smarter_jxufe/features/cxstar/domain/cxstar_shelf.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 final cxstarBookshelfProvider = FutureProvider<CxstarBookshelf>((ref) async {
@@ -18,6 +19,6 @@ final cxstarBookshelfProvider = FutureProvider<CxstarBookshelf>((ref) async {
 });
 
 /// 热门检索词（检索框为空时作推荐）。
-final cxstarHotSearchProvider = FutureProvider<List<String>>((ref) async {
+final cxstarHotSearchProvider = FutureProvider<CxstarHotSearchPanel>((ref) async {
   return (await ref.watch(cxstarBookshelfProvider.future)).hotSearch();
 });

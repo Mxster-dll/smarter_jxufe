@@ -1,4 +1,7 @@
-import 'package:flutter/foundation.dart';
+import 'dart:isolate';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
 import 'package:image/image.dart' as img;
 
 class LeaveCompressedMaterial {
@@ -18,12 +21,12 @@ class LeaveCompressedMaterial {
 Future<LeaveCompressedMaterial> compressLeaveMaterial(
   Uint8List bytes, {
   required int maxBytes,
-}) =>
-    compute(_compress, <String, Object>{'bytes': bytes, 'maxBytes': maxBytes});
+}) {
+  if (maxBytes < 1) throw const FormatException('大小上限须为正整数');
+  return Isolate.run(() => _compress(bytes, maxBytes));
+}
 
-LeaveCompressedMaterial _compress(Map<String, Object> input) {
-  final bytes = input['bytes']! as Uint8List;
-  final maxBytes = input['maxBytes']! as int;
+LeaveCompressedMaterial _compress(Uint8List bytes, int maxBytes) {
   final img.Image? decoded;
   try {
     decoded = img.decodeImage(bytes);
@@ -32,25 +35,25 @@ LeaveCompressedMaterial _compress(Map<String, Object> input) {
   }
   if (decoded == null) throw const FormatException('无法解码图片');
 
-  var working = decoded;
+  final original = img.bakeOrientation(decoded);
+  final originalLongSide = math.max(original.width, original.height);
+  var longSide = originalLongSide;
+  var working = original;
   var quality = 88;
   Uint8List encoded = Uint8List.fromList(
     img.encodeJpg(working, quality: quality),
   );
-  while (encoded.length > maxBytes &&
-      (working.width > 240 || working.height > 240)) {
-    final nextWidth = (working.width * 0.82).round().clamp(240, working.width);
-    final nextHeight = (working.height * 0.82).round().clamp(
-      240,
-      working.height,
-    );
-    if (nextWidth == working.width && nextHeight == working.height) break;
-    working = img.copyResize(
-      working,
-      width: nextWidth,
-      height: nextHeight,
-      interpolation: img.Interpolation.linear,
-    );
+  while (encoded.length > maxBytes && (longSide > 240 || quality > 45)) {
+    if (longSide > 240) {
+      longSide = math.max(240, (longSide * 0.82).round());
+      final scale = longSide / originalLongSide;
+      working = img.copyResize(
+        original,
+        width: math.max(1, (original.width * scale).round()),
+        height: math.max(1, (original.height * scale).round()),
+        interpolation: img.Interpolation.linear,
+      );
+    }
     quality = (quality - 5).clamp(45, 88);
     encoded = Uint8List.fromList(img.encodeJpg(working, quality: quality));
   }

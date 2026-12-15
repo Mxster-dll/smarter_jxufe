@@ -1122,6 +1122,43 @@ void main() {
 }
 
 void _cliTests() {
+  test('填表 CLI 区分有效空模板与无效 DOCX，并给出换模板建议', () async {
+    final dir = await Directory.systemTemp.createTemp('sjxufe-fill-form-empty');
+    addTearDown(() async {
+      await AppKernel.current?.close();
+      await dir.delete(recursive: true);
+    });
+    final source = File('${dir.path}/notice.docx');
+    await source.writeAsBytes(_buildDocx(_doc(_p('评选办法与注意事项'))));
+
+    Future<({int code, Map<String, dynamic> envelope})> run(String action) async {
+      final out = StringBuffer();
+      final code = await runCli(
+        ['fill-form', action, '--file', source.path, '--data-dir', dir.path, '--cached'],
+        out: out, err: StringBuffer(),
+      );
+      return (code: code, envelope: jsonDecode(out.toString()) as Map<String, dynamic>);
+    }
+
+    for (final action in ['inspect', 'preview']) {
+      final result = await run(action);
+      expect(result.code, 0, reason: '${result.envelope}');
+      final data = result.envelope['data'];
+      expect(data['fields'], isEmpty);
+      expect(data['emptyState'], {
+        'reason': 'no_fillable_fields',
+        'title': '这份文档里没找到待填的空位',
+        'message': allOf(contains('已经填过'), contains('换一份学校下发的空白表格')),
+        'actionLabel': '换一份表格',
+      });
+    }
+
+    await source.writeAsString('not a DOCX');
+    final result = await run('inspect');
+    expect(result.code, 2);
+    expect(result.envelope['error']['code'], 'usage');
+  });
+
   test('填表 CLI 离线列出学年选择器候选与默认值', () async {
     final dir = await Directory.systemTemp.createTemp('sjxufe-fill-form-years');
     addTearDown(() async {
@@ -1402,6 +1439,12 @@ void _cliTests() {
     expect(inspected.code, 0, reason: '${inspected.envelope}');
     expect(inspected.envelope['data']['account'], other);
     final fields = inspected.envelope['data']['fields'] as List;
+    expect(inspected.envelope['data'], allOf(
+      containsPair('fileName', 'template.docx'),
+      containsPair('displayTitle', 'template.docx'),
+      containsPair('suggestedFileName', 'template_已填写.docx'),
+      containsPair('emptyState', isNull),
+    ));
     expect(fields.map((f) => f['label']), [
       '姓名', '最低单科成绩', '是否有挂科', '志愿时长',
     ]);
@@ -1452,15 +1495,26 @@ void _cliTests() {
     expect(manualPreview.code, 0, reason: '${manualPreview.envelope}');
     final reviewed = manualPreview.envelope['data'];
     expect(reviewed['previewOnly'], isTrue);
-    expect(reviewed['fields'][0], containsPair('effectiveValue', '同学乙'));
+    expect(reviewed['fields'][0], allOf(
+      containsPair('effectiveValue', '同学乙'), containsPair('canRestore', true),
+    ));
+    expect(reviewed['fields'][1]['canRestore'], isFalse);
     expect(reviewed['fields'][3], allOf(
       containsPair('suggestedValue', '12.5'), containsPair('effectiveValue', ''),
+      containsPair('canRestore', true),
     ));
     expect(reviewed['filledFieldIds'], [id]);
     expect(reviewed['sections'].single['filledCount'], 1);
     expect(await source.readAsBytes(), input);
     expect(await output.exists(), isFalse);
     expect((await run(['preview', '--output', output.path, ...manualArgs])).code, 2);
+
+    await values.writeAsString(jsonEncode({id: ' 同学甲 '}));
+    final restored = await run(['preview', '--cached', ...manualArgs]);
+    expect(restored.code, 0, reason: '${restored.envelope}');
+    expect(restored.envelope['data']['fields'][0], allOf(
+      containsPair('overridden', true), containsPair('canRestore', false),
+    ));
 
     await values.writeAsString(jsonEncode({id: '', fields[3]['id'] as String: ''}));
     final clearedResult = await run(['export', '--output', cleared.path,
@@ -1475,6 +1529,7 @@ void _cliTests() {
       '--year', '2026', '--account', account];
     final exported = await run(args);
     expect(exported.code, 0, reason: '${exported.envelope}');
+    expect(exported.envelope['data']['suggestedFileName'], 'template_已填写.docx');
     final doc = DocxPackage.fromBytes(await output.readAsBytes())!;
     expect(doc.readUtf8(kDocxDocumentPart), contains('同学乙'));
     expect(doc.readUtf8(kDocxDocumentPart), contains('12.5'));

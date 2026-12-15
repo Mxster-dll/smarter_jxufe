@@ -174,7 +174,6 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
     final course = widget.course;
     final result = chaoxingSignList(snapshot, course: course, query: _query,
       filter: _filter, now: _now);
-    final visible = result.signs;
     final empty = result.empty;
     final coverageWarning = result.coverageWarning;
 
@@ -207,7 +206,7 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
           ],
           ChaoxingSignFilters(
             hint: course == null ? '搜索课程、签到方式或状态' : '搜索本课签到方式或状态',
-            summary: '显示 ${visible.length} / ${result.totalCount} 条 · 当前活动优先',
+            summary: result.summary,
             query: _query,
             filter: _filter,
             onQueryChanged: (value) => setState(() => _query = value),
@@ -339,7 +338,7 @@ class _ChaoxingSignsScreenState extends ConsumerState<ChaoxingSignsScreen> {
   }
 
   Widget _buildActiveCard(List<ChaoxingSign> signs) => ChaoxingSectionCard(
-    title: '正在进行的签到',
+    title: chaoxingOngoingSignsTitle,
     trailing: _countChip('${signs.length} 场'),
     children: [
       Text('统计接口未返回或未识别的状态仍显示“状态未知”，不会推断为未签到。',

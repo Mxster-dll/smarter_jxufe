@@ -52,19 +52,28 @@ class LibspSyncCard extends ConsumerWidget {
         children: [
           SwitchListTile(
             value: state.enabled,
-            onChanged: controller.busy
+            onChanged: controller.busy ||
+                    !accountView.canToggleAutomaticSync(enabled: state.enabled)
                 ? null
                 : (value) async {
-                    if (!signedIn) {
-                      _snack(context, '请先在 App 里登录后再开启同步');
-                      return;
+                    bool canApplyConsent() {
+                      if (!context.mounted) return false;
+                      if (ref.read(currentAccountProvider).trim() == account.trim()) {
+                        return true;
+                      }
+                      _snack(context, '账号已变更，未开启自动同步，请重新确认。');
+                      return false;
                     }
+
                     if (value) {
+                      if (!signedIn) return;
                       final agreed = await _showDisclosure(context);
-                      if (!agreed) return;
+                      if (!agreed || !canApplyConsent()) return;
                     }
                     try {
-                      await prefsStore.setEnabled(value);
+                      final storage = await prefsStore.storage;
+                      if (value && !canApplyConsent()) return;
+                      await storage.setEnabled(value);
                     } catch (_) {
                       if (context.mounted) _snack(context, '同步设置保存失败，请重试');
                     }
@@ -117,7 +126,7 @@ class LibspSyncCard extends ConsumerWidget {
                       : () async {
                           await controller.syncNow();
                           if (!context.mounted) return;
-                          _snack(context, controller.message ?? '已同步');
+                          _snack(context, controller.message ?? '未确认同步成功');
                         },
                   icon: controller.busy
                       ? const SizedBox(
@@ -154,19 +163,19 @@ class LibspSyncCard extends ConsumerWidget {
     BuildContext context,
     LibspSyncController controller,
   ) async {
-    final LibspCloudSummary? summary;
+    final ({String account, LibspCloudSummary summary})? preview;
     try {
-      summary = await controller.preview();
+      preview = await controller.preview();
     } catch (_) {
       if (context.mounted) _snack(context, kLibspRestorePreviewFailed);
       return;
     }
     if (!context.mounted) return;
-    final snapshot = summary;
-    if (snapshot == null) {
+    if (preview == null) {
       _snack(context, kLibspRestoreEmptyMessage);
       return;
     }
+    final snapshot = preview.summary;
     final go = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -190,15 +199,18 @@ class LibspSyncCard extends ConsumerWidget {
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('覆盖本机数据'),
+            child: const Text(kLibspSyncRestoreLabel),
           ),
         ],
       ),
     );
     if (go != true || !context.mounted) return;
-    final ok = await controller.restoreFromCloud(expectedSnapshotId: snapshot.snapshotId);
+    final ok = await controller.restoreFromCloud(
+      expectedAccount: preview.account,
+      expectedSnapshotId: snapshot.snapshotId,
+    );
     if (!context.mounted) return;
-    _snack(context, ok ? '已从云端恢复' : (controller.message ?? '恢复失败'));
+    _snack(context, ok ? kLibspSyncRestoredMessage : (controller.message ?? '恢复失败'));
   }
 
   Future<void> _clear(
@@ -219,7 +231,7 @@ class LibspSyncCard extends ConsumerWidget {
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('清除'),
+            child: const Text(kLibspSyncClearLabel),
           ),
         ],
       ),

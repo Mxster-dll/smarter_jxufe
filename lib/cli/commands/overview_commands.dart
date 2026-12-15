@@ -12,6 +12,7 @@ import 'package:smarter_jxufe/cli/commands/net_fee_commands.dart';
 import 'package:smarter_jxufe/cli/commands/network_commands.dart';
 import 'package:smarter_jxufe/cli/commands/schedule_commands.dart';
 import 'package:dio/dio.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/datasource/ssp_auth_remote_datasource.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/ssp_exception.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/domain/volunteer_hours_stats.dart';
@@ -251,6 +252,13 @@ class OverviewCommand extends CliCommand {
           ? DashboardHomeworkStatus.emptyMessage(warning)
           : '刷新失败，缓存中未见待交作业，进入学习通核对';
       final deadlinePrefs = await parent.kernel.homeworkDeadlinePrefs();
+      final homework = [
+        for (final work in works)
+          (
+            work: work,
+            remainingText: deadlinePrefs.remainingText(work.dueAt, parent.now),
+          ),
+      ];
       cards['homework'] = {
         'status': 'ok',
         'meta': {
@@ -274,14 +282,14 @@ class OverviewCommand extends CliCommand {
           'failedCourseCount': snapshot.failedCourseKeys.length,
           'pendingCourseCount': snapshot.pendingCourseKeys.length,
           'works': [
-            for (final work in works)
+            for (final (:work, :remainingText) in homework)
               {
                 'key': work.key,
                 'title': work.title,
                 'courseName': work.courseName,
                 'dueAt': work.dueAt?.toIso8601String(),
                 'overdue': work.isOverdueAt(parent.now),
-                'remainingText': deadlinePrefs.remainingText(work.dueAt, parent.now),
+                'remainingText': remainingText,
               },
           ],
         },
@@ -292,6 +300,10 @@ class OverviewCommand extends CliCommand {
             : '作业：${works.length} 项待交${warning == null ? '' : '（${warning.text}）'}'
               '${refreshError == null ? '' : '（刷新失败，显示缓存）'}',
       );
+      for (final (:work, :remainingText) in homework) {
+        humanCards.add('  ${work.title} · ${work.courseName} · $remainingText · '
+            '截止 ${chaoxingMomentText(work.dueAt)}');
+      }
     } on CliException catch (error) {
       cards['homework'] = {
         'status': 'error',

@@ -3,15 +3,17 @@ import 'dart:convert';
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/features/campus_address/data/campus_map_assets.dart';
+import 'package:smarter_jxufe/features/campus_address/domain/campus_map_preference.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
 
 class CampusMapCommand extends CliCommand {
   @override
   String get name => 'campus-map';
   @override
-  String get summary => '查看校区矢量地图数据和官网原图（完全离线）';
+  String get summary => '查看校区矢量地图、官网原图和显示风格（完全离线）';
   @override
   String get usage => 'sjxufe campus-map [list] [--assets-dir PATH]\n'
+      'sjxufe campus-map style [--system-brightness light|dark]\n'
       'sjxufe campus-map vector [CAMPUS_ID] [--assets-dir PATH]\n'
       'sjxufe campus-map building-at CAMPUS_ID --lon LONGITUDE --lat LATITUDE [--assets-dir PATH]\n'
       'sjxufe campus-map official MAP_ID [--assets-dir PATH] [--preview --json]';
@@ -32,6 +34,8 @@ class CampusMapCommand extends CliCommand {
             ctx.options.has('human') || ctx.options.has('output'))) {
       throw CliUsageException('地图原图预览须用 campus-map official MAP_ID --preview --json。');
     }
+    if (action == 'style') return _style(ctx);
+    if (ctx.options.has('system-brightness')) throw CliUsageException(usage);
     if (action == 'building-at') return _buildingAt(ctx, dir);
     if (action == 'list' && args.length <= 1) {
       final (:campus, source: _) = await ctx.kernel.myCampusPreference();
@@ -56,7 +60,7 @@ class CampusMapCommand extends CliCommand {
         for (final campus in MyCampus.values) {
           if (campus.name != id) continue;
           final (:raw, :coverage, :labelCandidates) = await ctx.kernel
-              .campusMapAssets(assetsDirOverride: dir)
+              .campusMapRepository(assetsDirOverride: dir)
               .vectorWithCoverage(campus);
           return CliCommandResult({
             ...raw,
@@ -103,6 +107,28 @@ class CampusMapCommand extends CliCommand {
     throw CliUsageException(usage, hint: '用 campus-map list 查看可用 ID。');
   }
 
+  Future<CliCommandResult> _style(CliRunContext ctx) async {
+    final options = ctx.options;
+    final brightness = CampusMapStyleKind.fromName(options.opt('system-brightness'));
+    if (options.rest.length != 1 ||
+        (options.has('system-brightness') && brightness == null)) {
+      throw CliUsageException(usage);
+    }
+    final (:display, :themeMode) = await ctx.kernel.campusMapDisplay(
+      systemBrightness: brightness,
+    );
+    return CliCommandResult({
+      'preference': display.preference,
+      'followsTheme': display.followsTheme,
+      'themeMode': themeMode,
+      'effectiveStyle': display.effective?.name,
+      'nextStyle': display.next?.name,
+      'statusText': display.statusText,
+      'toggleHint': display.toggleHint,
+    }, meta: const {'source': 'local'}, human: display.toggleHint ??
+        '地图风格跟随系统；当前系统亮度未知，可用 --system-brightness 指定。');
+  }
+
   Future<CliCommandResult> _buildingAt(CliRunContext ctx, String? dir) async {
     final options = ctx.options;
     const allowed = {'lon', 'lat', 'assets-dir', 'data-dir', 'timeout', 'json',
@@ -118,7 +144,7 @@ class CampusMapCommand extends CliCommand {
       throw CliUsageException('请指定有效校区及 WGS84 经纬度。', hint: usage);
     }
     try {
-      final result = await ctx.kernel.campusMapAssets(assetsDirOverride: dir)
+      final result = await ctx.kernel.campusMapRepository(assetsDirOverride: dir)
           .buildingAt(campus, lon: lon, lat: lat);
       final building = result.building;
       final name = building?.name.trim() ?? '';

@@ -3,7 +3,6 @@ library;
 
 import 'package:smarter_jxufe/features/tice/data/models/tice_models.dart';
 import 'package:smarter_jxufe/features/tice/data/tice_item_readings.dart';
-import 'package:smarter_jxufe/features/tice/data/tice_remote_datasource.dart';
 import 'package:smarter_jxufe/features/tice/domain/tice_overall.dart';
 import 'package:smarter_jxufe/features/tice/domain/tice_standard.dart';
 import 'package:smarter_jxufe/features/tice/domain/tice_student_profile.dart';
@@ -32,6 +31,9 @@ List<int> ticeOverallRunYears({
   ];
 }
 
+int ticeDefaultTestYear(List<int> runYears, int currentYear) =>
+    currentYear <= runYears.last ? currentYear : runYears.last;
+
 class TiceOverallReadResult {
   const TiceOverallReadResult({
     required this.years,
@@ -53,12 +55,12 @@ class TiceOverallReadResult {
 
 class TiceOverallApplicationService {
   const TiceOverallApplicationService({
-    required TiceRemoteDataSource remote,
+    required Future<Map<int, TiceResult>> Function(List<int> years) readResults,
     required TiceEstimateScoresReader readEstimateScores,
-  }) : _remote = remote,
+  }) : _readResults = readResults,
        _readEstimateScores = readEstimateScores;
 
-  final TiceRemoteDataSource _remote;
+  final Future<Map<int, TiceResult>> Function(List<int> years) _readResults;
   final TiceEstimateScoresReader _readEstimateScores;
 
   Future<TiceOverallReadResult> read({
@@ -70,24 +72,10 @@ class TiceOverallApplicationService {
       studyYears: profile.studyYears,
       currentYear: currentYear,
     );
-    final results = await _remote.queryYears(profile.stuNum, years);
-    for (final result in results.values) {
-      if (result.ok && result.info?.stuNum.trim() != profile.stuNum) {
-        throw TiceRequestException('无法确认体测成绩为当前账号本人。');
-      }
-    }
+    final results = await _readResults(years);
     final runs = <TiceScoreRun>[];
     for (final year in years) {
-      var result = results[year];
-      if (result == null) {
-        for (final candidate in results.values) {
-          if (candidate.ok && candidate.bestYear(year) != null) {
-            result = candidate;
-            break;
-          }
-        }
-      }
-      final actual = result?.ok == true ? result!.bestYear(year) : null;
+      final actual = ticeYearResultOf(results, year);
       final estimates = await _readEstimateScores(profile.stuNum, year);
       runs.add(
         ticeScoreRunFromResult(year: year, actual: actual, estimates: estimates),
@@ -99,6 +87,20 @@ class TiceOverallApplicationService {
       overall: TiceOverall(runs: List.unmodifiable(runs)),
     );
   }
+}
+
+/// The latest request can return several years in one response. When a year
+/// was not queried separately, only an exact match from that batch counts.
+TiceYearResult? ticeYearResultOf(Map<int, TiceResult> results, int year) {
+  final direct = results[year];
+  final exact = direct?.ok == true ? direct!.resultForYear(year) : null;
+  if (exact != null) return exact;
+  for (final result in results.values) {
+    if (!result.ok || identical(result, direct)) continue;
+    final row = result.resultForYear(year);
+    if (row != null) return row;
+  }
+  return null;
 }
 
 TiceScoreRun ticeScoreRunFromResult({

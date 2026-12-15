@@ -3,9 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/network/dio_providers.dart';
 import 'package:smarter_jxufe/features/net_fee/data/net_fee_application_service.dart';
-import 'package:smarter_jxufe/features/net_fee/data/datasources/net_fee_recharge_remote_datasource.dart';
 import 'package:smarter_jxufe/features/net_fee/data/datasources/net_fee_remote_datasource.dart';
+import 'package:smarter_jxufe/features/net_fee/domain/net_fee_exception.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_models.dart';
+import 'package:smarter_jxufe/features/net_fee/domain/net_fee_recharge.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
 
@@ -75,7 +76,7 @@ final netFeeWebPayDioProvider = Provider<Dio>(
 );
 
 /// 每个收银台页面留住自己的一份下单会话，不和其他页面共享订单状态。
-final netFeeCheckoutFactoryProvider = Provider<NetFeeRechargeRemoteDataSource Function()>((ref) {
+final netFeeCheckoutFactoryProvider = Provider<NetFeeCheckout Function()>((ref) {
   final dio = ref.watch(netFeeWebPayDioProvider);
   return () => AppKernel.instance.netFeeCheckout(dio: dio);
 });

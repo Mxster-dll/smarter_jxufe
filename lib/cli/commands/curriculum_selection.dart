@@ -168,9 +168,10 @@ Future<CliCommandResult> readCurriculumDirectory(CliRunContext ctx) async {
         : 'cache-or-network',
   };
   if (year == null || collegeCode == null) {
-    final student = (await ctx.kernel.studentInfoRepository(
+    final student = (await ctx.kernel.readStudentInfo(
       account: account,
-    )).getCachedStudentInfo().fold((_) => null, (info) => info);
+      offline: true,
+    )).info;
     final years = curriculumCohortYears(
       int.tryParse(student?.enrollYear ?? ''),
     );

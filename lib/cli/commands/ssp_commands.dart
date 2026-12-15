@@ -20,9 +20,10 @@ import 'package:smarter_jxufe/features/comprehensive_service/data/models/jh_read
 import 'package:smarter_jxufe/features/comprehensive_service/data/models/volunteer_activity.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/ssp_exception.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/domain/competition_delete_confirmation.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/domain/competition_list_empty_state.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/domain/volunteer_hours_stats.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
-import 'package:smarter_jxufe/features/read_credit/data/datasources/read_credit_api_remote_datasource.dart';
+import 'package:smarter_jxufe/features/read_credit/domain/read_credit_exception.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/school_term.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
@@ -123,8 +124,9 @@ class VolunteerCommand extends _SspCommand {
       }
 
       final activities = await repo.fetchActivities(account.cardNumber);
-      if (activities.isEmpty) {
-        throw CliException(CliErrorCode.unavailable, '暂无可导出的志愿时长记录。');
+      final empty = VolunteerHoursEmptyState.fromActivities(activities);
+      if (empty != null) {
+        throw CliException(CliErrorCode.unavailable, empty.exportMessage);
       }
       final file = await repo.exportRecognitionForm(account.cardNumber);
       try {
@@ -153,8 +155,11 @@ class VolunteerCommand extends _SspCommand {
     }
     final activities = await repo.fetchActivities(account.cardNumber);
     final progress = VolunteerHoursProgress(activities);
+    final empty = VolunteerHoursEmptyState.fromActivities(activities);
     final aiLimit = ctx.options.intOpt('ai-activity-limit');
     return {
+      if (empty != null)
+        'emptyState': {'reason': 'no_activities', 'message': empty.message},
       'totalHours': progress.totalHours,
       'score': progress.score,
       'progressFraction': progress.fraction,
@@ -780,12 +785,21 @@ class CompetitionCommand extends _SspCommand {
   };
 
   Map<String, Object?> _page<T>(String view, CompetitionPage<T> page,
-      Map<String, Object?> Function(T) encode) => {
-    'view': view,
-    'page': page.page,
-    'totalPages': page.totalPages,
-    'items': page.items.map(encode).toList(growable: false),
-  };
+      Map<String, Object?> Function(T) encode) =>
+      _listResult(view, page, page.items.map(encode).toList(growable: false));
+
+  Map<String, Object?> _listResult<T>(String view, CompetitionPage<T> page,
+      List<Map<String, Object?>> items) {
+    final empty = items.isEmpty ? switch (view) {
+      'applications' => CompetitionListEmptyState.applications,
+      'publicity' => CompetitionListEmptyState.publicity,
+      _ => null,
+    } : null;
+    return {
+      'view': view, 'page': page.page, 'totalPages': page.totalPages, 'items': items,
+      if (empty != null) 'emptyState': {'title': empty.title, 'subtitle': empty.subtitle},
+    };
+  }
 
   Future<Map<String, Object?>> _pageWithAwards<T>(
     CliRunContext ctx, String view, CompetitionPage<T> page,
@@ -809,9 +823,7 @@ class CompetitionCommand extends _SspCommand {
       }
       items.add({...encode(row), 'awardStatus': status, awardKey: award});
     }
-    return {
-      'view': view, 'page': page.page, 'totalPages': page.totalPages, 'items': items,
-    };
+    return _listResult(view, page, items);
   }
 }
 

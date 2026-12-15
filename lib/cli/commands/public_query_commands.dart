@@ -494,6 +494,7 @@ class FreeClassroomCommand extends CliCommand {
       '  按时间查询的 JSON 同时返回平铺结果和按楼房、楼层分组的索引。\n'
       '  平铺结果的 roomCode 可直接传给 --room；未唯一匹配时为 null。\n'
       '  --use-defaults 使用 GUI 的已发布学期、我的校区、默认教学楼与按当前时间选节；显式参数优先。\n'
+      '  自动选节时返回 autoPeriodSelection，包含选节说明及下一段开始时间。\n'
       '  --building= 查询整个校区。未使用 --use-defaults 时必传校区，默认查 1–12 节。\n'
       '  按教室查询时 --use-defaults 默认包含周末，可用 --include-weekend=false 关闭。\n'
       '  --weekday / --period 仍兼容旧版单值写法。';
@@ -695,25 +696,35 @@ class FreeClassroomCommand extends CliCommand {
         human: '按教室查询完成：本周及整学期固定空闲时段已计算。',
       );
     }
+    ClassroomAutoPeriodSelection? autoSelection;
     if (autoPeriods) {
       // GUI selects the current day's time window, even for historical reports.
-      final current = currentSchoolTerm(ctx.now, terms: AppKernel.offlineSemesterTerms());
-      final table = await ctx.kernel.periodTableRepository.getTable(
-        xn: current.xn,
-        xq: current.xq,
+      final table = await ctx.kernel.periodTableRepository.getCurrentTable(
+        now: ctx.now,
+        terms: AppKernel.offlineSemesterTerms(),
       );
-      final range = classroomAutoPeriodRange(table: table, now: ctx.now);
-      if (range == null) {
+      autoSelection = classroomAutoPeriodSelection(table: table, now: ctx.now);
+      if (autoSelection == null) {
         throw CliUsageException('无法按当前作息表选节，请显式传入 --periods');
       }
+      final range = autoSelection.range;
       periodBlocks = [(range.start, range.end)];
     }
-    final result = await service.report(
-      jsessionId: jsessionId,
-      request: request,
-    );
-    _requireOccupancyReport(result);
     final campusWide = request.buildingCode.isEmpty;
+    final PublicQueryResult result;
+    try {
+      result = await service.report(jsessionId: jsessionId, request: request);
+    } catch (error) {
+      if (!campusWide || !'$error'.contains('凭证')) rethrow;
+      final failure = classifyCliError(error, verbose: ctx.verbose);
+      throw CliException(
+        failure.code,
+        failure.message,
+        hint: '整校区报表有时会返回凭证错误。请加 `--building <楼房码>`，缩小到一栋楼后重试。',
+        details: failure.details,
+      );
+    }
+    _requireOccupancyReport(result);
     var directory = const <ClassroomInfo>[];
     if (campusWide || result.timetables.isNotEmpty) {
       try {
@@ -766,6 +777,10 @@ class FreeClassroomCommand extends CliCommand {
         },
     ];
 
+    final nextSegment = autoSelection?.nextSegment;
+    final humanSummary = free.isEmpty
+        ? '没有符合条件的空闲教室'
+        : '空闲教室：${free.map((f) => f['room']).join('、')}';
     return CliCommandResult(
       {
         'term': {'code': request.term.code, 'name': request.term.name},
@@ -777,6 +792,18 @@ class FreeClassroomCommand extends CliCommand {
         'classroomSource': !campusWide || directory.isEmpty ? 'report' : 'report+directory',
         'roomDirectoryAvailable': directory.isNotEmpty,
         'periods': [for (final (start, end) in periodBlocks) {'start': start, 'end': end}],
+        if (autoSelection != null)
+          'autoPeriodSelection': {
+            'clock': autoSelection.clock,
+            'startTime': autoSelection.startTime,
+            'nextSegment': nextSegment == null
+                ? null
+                : {
+                    'startPeriod': nextSegment.startPeriod,
+                    'startTime': nextSegment.startTime,
+                  },
+            'message': autoSelection.message,
+          },
         'classrooms': rooms.length,
         'freeCount': free.length,
         'allFreeCount': hits.where((hit) => hit.allFree).length,
@@ -793,9 +820,9 @@ class FreeClassroomCommand extends CliCommand {
         ],
       },
       meta: {'source': 'network'},
-      human: free.isEmpty
-          ? '没有符合条件的空闲教室'
-          : '空闲教室：${free.map((f) => f['room']).join('、')}',
+      human: autoSelection == null
+          ? humanSummary
+          : '${autoSelection.message}\n$humanSummary',
     );
   }
 

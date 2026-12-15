@@ -27,6 +27,7 @@ import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
 import 'package:smarter_jxufe/features/ai/tools/ai_tool.dart';
 import 'package:smarter_jxufe/features/ai/tools/tool_registry.dart';
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 一次工具调用的轨迹（界面据此显示「正在查询…」与折叠的明细）。
 class AiToolTrace {
@@ -90,6 +91,7 @@ class AiChatController extends ChangeNotifier {
 
   final List<AiChatMessage> _messages = [];
   final List<AiToolTrace> _traces = [];
+  final List<AiConversationDegradation> _degradations = [];
 
   bool _busy = false;
   bool _clearing = false;
@@ -107,6 +109,7 @@ class AiChatController extends ChangeNotifier {
 
   List<AiChatMessage> get messages => List.unmodifiable(_messages);
   List<AiToolTrace> get traces => List.unmodifiable(_traces);
+  List<AiConversationDegradation> get degradations => List.unmodifiable(_degradations);
   bool get busy => _busy || _clearing;
   String get streamText => _streamText;
   String get streamReasoning => _streamReasoning;
@@ -142,6 +145,7 @@ class AiChatController extends ChangeNotifier {
       await clearAiChat(_account);
       _messages.clear();
       _traces.clear();
+      _degradations.clear();
       _streamText = '';
       _streamReasoning = '';
       _error = null;
@@ -180,6 +184,7 @@ class AiChatController extends ChangeNotifier {
 
     _error = null;
     _traces.clear();
+    _degradations.clear();
     final cancellation = _cancellation = AiTurnCancellation();
     _busy = true;
     _messages.add(
@@ -221,13 +226,13 @@ class AiChatController extends ChangeNotifier {
       buildDataPack: () async => _scopeIsActive ? buildAiDataPack(_toolContext()) : '',
       buildSystemMessage: ({required toolsEnabled, required dataPack}) async {
         final snapshot = config.includeSnapshot && _scopeIsActive
-            ? await buildAiSnapshot(_ref, now: clock())
+            ? await AppKernel.instance.offlineAiSnapshot(clock(), studentAccount: _account)
             : '';
         return AiChatMessage(
           id: 'system',
           role: AiRole.system,
           content: aiSystemPrompt(
-            snapshot: snapshot,
+            snapshot: _scopeIsActive ? snapshot : '',
             dataPack: dataPack,
             toolsEnabled: toolsEnabled,
             extra: config.extraSystemPrompt,
@@ -283,6 +288,11 @@ class AiChatController extends ChangeNotifier {
       },
       onNotice: _appendNotice,
       newId: () => const Uuid().v4(),
+      onDegradation: (degradation) {
+        if (!_scopeIsActive) return;
+        _degradations.add(degradation);
+        _safeNotify();
+      },
       onUsage: (usage) => _lastUsage = usage,
     );
     if (outcome.error != null) {

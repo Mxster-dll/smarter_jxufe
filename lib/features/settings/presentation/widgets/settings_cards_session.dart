@@ -18,6 +18,7 @@ import 'package:smarter_jxufe/features/ims/auth/domain/ims_token_refresh.dart';
 import 'package:smarter_jxufe/features/ims/public_query/data/public_query_prefs.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/guid_capture_capability.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
+import 'package:smarter_jxufe/features/platform_guid/domain/platform_guid_guide.dart';
 import 'package:smarter_jxufe/features/platform_guid/presentation/guid_guide_screen.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
@@ -110,8 +111,10 @@ class SettingsPlatformGuidCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
-    final guid = ref.watch(platformGuidProvider).valueOrNull;
-    final configured = guid != null && guid.isNotEmpty;
+    final display = PlatformGuidCardDisplay(
+      ref.watch(platformGuidProvider).valueOrNull,
+    );
+    final configured = display.configured;
     final canCapture = supportsOneClickGuidCapture(defaultTargetPlatform.name);
     return AppCard(
       elevation: 0,
@@ -143,7 +146,7 @@ class SettingsPlatformGuidCard extends ConsumerWidget {
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
-                    configured ? '已配置' : '未配置',
+                    display.statusLabel,
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w600,
@@ -156,9 +159,7 @@ class SettingsPlatformGuidCard extends ConsumerWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    configured
-                        ? '当前：${_maskGuid(guid)}'
-                        : '未配置时相关功能自动回退离线 / 门户数据源',
+                    display.message,
                     style: TextStyle(
                       fontSize: 11.5,
                       color: scheme.onSurfaceVariant,
@@ -177,7 +178,7 @@ class SettingsPlatformGuidCard extends ConsumerWidget {
                   ),
                 ),
                 icon: const Icon(Icons.vpn_key_outlined, size: 18),
-                label: Text(configured ? '查看 / 更新' : '去获取'),
+                label: Text(display.actionLabel),
               ),
             ),
             const Divider(height: 24),
@@ -211,10 +212,6 @@ class SettingsPlatformGuidCard extends ConsumerWidget {
       ),
     );
   }
-
-  /// 只露出前 8 位，避免把账号级标识完整铺在界面上。
-  String _maskGuid(String guid) =>
-      guid.length <= 8 ? guid : '${guid.substring(0, 8)}…';
 }
 
 /// 「教务会话」卡 —— 教务登录令牌（JSESSIONID）的探活与手动换票。
@@ -288,11 +285,6 @@ class SettingsImsSessionCardState extends ConsumerState<SettingsImsSessionCard> 
     return text.length <= 140 ? text : '${text.substring(0, 140)}…';
   }
 
-  String _clock(DateTime t) =>
-      '${t.hour.toString().padLeft(2, '0')}:'
-      '${t.minute.toString().padLeft(2, '0')}:'
-      '${t.second.toString().padLeft(2, '0')}';
-
   ({String label, Color tint, Color text}) _status(
     ColorScheme scheme, {
     required bool ready,
@@ -312,22 +304,23 @@ class SettingsImsSessionCardState extends ConsumerState<SettingsImsSessionCard> 
         text: fp(context).cardAccent,
       );
     }
+    final label = imsLocalSessionLabel(hasSession: ready, renewalFailed: failed);
     if (ready) {
       return (
-        label: '已就绪',
+        label: label,
         tint: AppColors.successFill(context),
         text: AppColors.success(context),
       );
     }
     if (failed) {
       return (
-        label: '不可用',
+        label: label,
         tint: AppColors.statusFill(context, scheme.error),
         text: scheme.error,
       );
     }
     return (
-      label: '未就绪',
+      label: label,
       tint: scheme.surfaceContainerHighest,
       text: scheme.onSurfaceVariant,
     );
@@ -358,10 +351,9 @@ class SettingsImsSessionCardState extends ConsumerState<SettingsImsSessionCard> 
       ready: ready,
       failed: !ready && session.phase == ImsSessionPhase.failed,
     );
-    final issued = session.issuedAt;
     final meta =
         '账号 ${session.account.isEmpty ? '—' : session.account} · '
-        '${issued == null ? '签发时间未知（本次启动尚未换票）' : '签发 ${_clock(issued)}'}';
+        '${ImsSessionDisplay.issuedAtLabel(session.issuedAt)}';
 
     return AppCard(
       elevation: 0,
@@ -374,8 +366,8 @@ class SettingsImsSessionCardState extends ConsumerState<SettingsImsSessionCard> 
           children: [
             SettingsSubLabel(
               icon: Icons.verified_user_outlined,
-              title: '教务登录令牌（IMS 会话）',
-              subtitle: '成绩 / 课表 / 选课 / 公共查询 共用同一张令牌',
+              title: ImsSessionDisplay.title,
+              subtitle: ImsSessionDisplay.subtitle,
               accent: fp(context).cardAccent,
             ),
             const SizedBox(height: 12),
@@ -419,7 +411,7 @@ class SettingsImsSessionCardState extends ConsumerState<SettingsImsSessionCard> 
             if (_probe != null) ...[
               const SizedBox(height: 2),
               Text(
-                '最近探活 ${_clock(_checkedAt ?? DateTime.now())}：'
+                '最近探活 ${ImsSessionDisplay.clock(_checkedAt ?? DateTime.now())}：'
                 '${imsProbeLabel(_probe!)}',
                 style: TextStyle(
                   fontSize: 11.5,
@@ -446,7 +438,7 @@ class SettingsImsSessionCardState extends ConsumerState<SettingsImsSessionCard> 
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.refresh, size: 18),
-                label: Text(_busy ? '刷新中…' : '刷新登录令牌'),
+                label: Text(_busy ? '刷新中…' : ImsSessionDisplay.refreshLabel),
               ),
             ),
             const Divider(height: 24),
@@ -461,9 +453,7 @@ class SettingsImsSessionCardState extends ConsumerState<SettingsImsSessionCard> 
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '点击后先探活：令牌仍有效就只提示、不重复换票；确认失效'
-                    '（或本机没有、判不出）才走统一身份认证重新取票并落盘。'
-                    '业务页面遇到「凭证已失效」会自动换票重试，平时不必手动点。',
+                    ImsSessionDisplay.refreshNotice,
                     style: TextStyle(
                       fontSize: 11.5,
                       height: 1.6,

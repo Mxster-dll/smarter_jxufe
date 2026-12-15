@@ -10,6 +10,7 @@
 library;
 
 import 'cxstar_json.dart';
+import 'cxstar_models.dart' show isCxstarResourceId;
 export 'cxstar_json.dart' show cxstarNum;
 
 /// 去掉检索结果里的高亮标签与实体（服务端会把命中词包成 `<em>…</em>`）。
@@ -64,6 +65,21 @@ const Map<String, String> cxstarCategoryGroupLabels = {
 };
 
 const cxstarDefaultShelfGroupKey = 'clc';
+
+/// The search panel shown before a keyword is submitted.
+class CxstarHotSearchPanel {
+  CxstarHotSearchPanel(Iterable<String> keywords)
+    : keywords = List.unmodifiable(keywords);
+
+  final List<String> keywords;
+  static const title = '热门检索';
+  static const guidance =
+      '提示：按分类浏览请点右上角「退出检索」。书架与阅读器共用个人会话，'
+      '在校园网内会自动 IP 免密，但个人进度需先「使用统一身份认证登录」。';
+
+  String? get emptyText =>
+      keywords.isEmpty ? '暂无热门词，直接输入关键词检索即可。' : null;
+}
 
 /// 检索总是查全库；没有分类时也使用全库路径。
 String cxstarShelfCategoryId(String? selectedId, {String keyword = ''}) =>
@@ -198,6 +214,9 @@ class CxstarBook {
   });
 
   bool get hasCover => cover.isNotEmpty;
+
+  /// 书卡能否进入阅读器；不代表平台会允许在线阅读。
+  bool get canOpenReader => isCxstarResourceId(id);
 
   /// 书架书卡只有一行副标题，优先使用作者。
   String get displaySubtitle => author.isEmpty ? publishDate : author;

@@ -41,8 +41,9 @@ class _Auth implements AuthRepository {
   int calls = 0;
   String? cachedAccount;
   @override
-  void cacheCredentials(String username, String password) =>
-      cachedAccount = username;
+  Future<void> cacheCredentials(String username, String password) async {
+    cachedAccount = username;
+  }
   @override
   Future<Either<Failure, void>> restoreSession() {
     calls++;

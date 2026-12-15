@@ -1,18 +1,27 @@
 import 'package:flutter/material.dart';
 
-import 'ims_service_titles.dart';
+import 'package:smarter_jxufe/features/platform/domain/native_platform_catalog.dart';
 
 enum ImsTab {
-  curriculum(imsCurriculumTitle, '查看专业培养方案与教学计划', Icons.school, Colors.blue),
-  schedule(imsScheduleTitle, '查看本学期课程安排', Icons.calendar_today, Colors.green),
-  grade(imsGradeTitle, '查看各学期考试成绩', Icons.grade, Colors.orange),
-  graduationRequirements(imsGraduationRequirementsTitle, '查看毕业学分要求', Icons.verified, Colors.teal),
-  studentInfo('我的', '查看个人信息与学籍状态', Icons.person, Colors.purple);
+  curriculum(ImsMenuEntry.curriculum, Icons.school, Colors.blue),
+  schedule(ImsMenuEntry.schedule, Icons.calendar_today, Colors.green),
+  grade(ImsMenuEntry.grade, Icons.grade, Colors.orange),
+  graduationRequirements(ImsMenuEntry.graduationRequirements, Icons.verified, Colors.teal),
+  studentInfo(ImsMenuEntry.studentInfo, Icons.person, Colors.purple);
 
-  final String title;
-  final String subtitle;
+  final ImsMenuEntry entry;
+  String get title => entry.title;
+  String get subtitle => entry.subtitle;
   final IconData icon;
   final Color color;
 
-  const ImsTab(this.title, this.subtitle, this.icon, this.color);
+  const ImsTab(this.entry, this.icon, this.color);
+
+  static ImsTab forEntry(ImsMenuEntry entry) => switch (entry) {
+    ImsMenuEntry.curriculum => curriculum,
+    ImsMenuEntry.schedule => schedule,
+    ImsMenuEntry.grade => grade,
+    ImsMenuEntry.graduationRequirements => graduationRequirements,
+    ImsMenuEntry.studentInfo => studentInfo,
+  };
 }

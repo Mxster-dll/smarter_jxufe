@@ -96,7 +96,7 @@ const _discoveryCommands = <String, Map<String, Object?>>{
   },
   'chaoxing-browser': {
     'name': 'chaoxing-browser',
-    'summary': '启动学习通学习空间浏览会话（JSONL）',
+    'summary': '启动学习通学习空间浏览会话（JSONL，含只读页面摘要）',
     'usage':
         'sjxufe chaoxing-browser [--account ID] [--data-dir PATH] [--allow-actions]',
     'needsLogin': true,

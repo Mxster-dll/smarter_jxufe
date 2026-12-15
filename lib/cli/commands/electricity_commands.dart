@@ -15,8 +15,10 @@ import 'package:smarter_jxufe/features/electricity/data/electricity_balance_appl
 import 'package:smarter_jxufe/features/electricity/data/electricity_recharge_application.dart';
 import 'package:smarter_jxufe/features/electricity/data/models/electricity_models.dart';
 import 'package:smarter_jxufe/features/electricity/domain/electricity_balance_card.dart';
+import 'package:smarter_jxufe/features/electricity/domain/electricity_binding_action.dart';
 import 'package:smarter_jxufe/features/electricity/domain/electricity_building_directory.dart';
 import 'package:smarter_jxufe/features/electricity/domain/electricity_recharge.dart';
+import 'package:smarter_jxufe/features/electricity/domain/electricity_room_picker.dart';
 
 /// `sjxufe electricity` —— 宿舍剩余电量（可带充值记录）。
 class ElectricityCommand extends CliCommand {
@@ -47,12 +49,15 @@ class ElectricityCommand extends CliCommand {
       '  --record-count N   记录条数（默认 5）\n'
       '  --cached           只读首页共用的 24 小时余额快照\n'
       'sjxufe electricity campuses | buildings [CAMPUS_ID] | floors BUILDING_ID | rooms FLOOR_ID\n'
-      '  buildings 省略校区时，优先本账号记住房间的校区，其次「我的校区」\n'
+      '  campuses 同时显示本机预选校区：优先本账号记住房间的校区，其次「我的校区」\n'
+      '  buildings 省略校区时使用同一预选规则\n'
       '  buildings 的 JSON 同时返回原始目录和 GUI 同源的楼栋分组、简称\n'
       'sjxufe electricity building-rooms BUILDING_ID  # 按楼层列出整栋楼房间\n'
       'sjxufe electricity binding [--cached]  # 查看本地记忆\n'
       'sjxufe electricity screen  # 按电费详情页规则读取实际房间的电量和最近充值记录\n'
-      'sjxufe electricity records [--recharge-room] [--expect-room ROOM_ID] [--page N] [--record-count 20]  # 独立查充值记录\n'
+      'sjxufe electricity records [--recharge-room] [--expect-room ROOM_ID] [--page N] [--record-count 20]\n'
+      '  独立查充值记录；--expect-room 只在当前查询目标仍匹配时才查询\n'
+      'sjxufe electricity recharge-channels  # 只查充值渠道，无需账号或房间，不扣款\n'
       'sjxufe electricity recharge-options [form]  # 查看线上绑定房间及充值条件，form 同时返回继续状态，不扣款\n'
       'sjxufe electricity recharge-preview ROOM_ID --amount YUAN  # 核对扣款目标和金额，不扣款\n'
       'sjxufe electricity campus-card ROOM_ID --amount YUAN --force [--with-room-reading]\n'
@@ -104,6 +109,9 @@ class ElectricityCommand extends CliCommand {
         case 'screen':
           if (args.length != 1) throw CliUsageException(usage);
           return _screen(ctx);
+        case 'recharge-channels':
+          if (args.length != 1) throw CliUsageException(usage);
+          return _rechargeChannels(ctx);
         case 'recharge-options':
           if (args.length != 1 && !(args.length == 2 && args[1] == 'form')) {
             throw CliUsageException(usage);
@@ -227,24 +235,35 @@ class ElectricityCommand extends CliCommand {
           .electricityRechargeApplication().openAccount(guid, expectedAccount: account);
       try {
         return await ctx.kernel.electricityScreenRoom(account, recharge: recharge);
-      } on ElectricityApiException catch (error) {
-        if (!error.needsRoomBinding) rethrow;
-        throw _screenBindingRequired('recharge_room');
+      } on ElectricityScreenBindingException catch (error) {
+        throw _screenBindingRequired(
+          'recharge_room', remembered: error.remembered,
+        );
       }
     });
     if (room == null) throw _noRememberedRoom();
     final balance = await _readRemote(() async {
       try {
-        return await ctx.kernel.electricityDataSource.fetchBalance(
-          username: account, roomId: room.roomId,
+        return await ctx.kernel.readElectricityRoomBalance(
+          account: account, roomId: room.roomId,
         );
       } on ElectricityApiException catch (error) {
         if (!error.needsRoomBinding) rethrow;
-        throw _screenBindingRequired('balance', roomId: room.roomId);
+        throw _screenBindingRequired(
+          'balance', roomId: room.roomId, remembered: room.remembered,
+        );
       }
     });
     final history = await _recentChargingRecords(ctx, account: account, roomId: room.roomId);
     final rechargeRoom = room.rechargeRoom;
+    final retryArgs = history.data['recordsStatus'] == 'error' ? [
+      'electricity', 'records',
+      if (rechargeRoom != null) '--recharge-room',
+      '--expect-room', room.roomId.toString(),
+    ] : null;
+    final recordsText = retryArgs == null ? history.human
+        : '${ChargingRecord.errorTitle}\n'
+            '${ChargingRecord.retryLabel}（沿用同一账号）：sjxufe ${retryArgs.join(' ')}';
     final card = ElectricityBalanceCard(balance, rememberedRoom: room.remembered);
     final queryTarget = rechargeRoom == null
         ? '（房间 ${room.roomId}）'
@@ -256,28 +275,45 @@ class ElectricityCommand extends CliCommand {
       'roomSource': rechargeRoom == null ? 'local' : 'recharge',
       if (rechargeRoom != null) 'roomDisplayName': rechargeRoom.displayName,
       'balance': _balanceData(balance),
-      'balanceCard': {
-        'title': ElectricityBalanceCard.title,
-        'value': card.value,
-        'unit': card.unit,
-        'roomLabel': card.roomLabel,
-        'rechargeLabel': ElectricityBalanceCard.rechargeLabel,
+      'balanceCard': _balanceCardData(card),
+      'rechargeOptionsAction': {
+        'label': '查看充值表单',
+        'argv': ['electricity', 'recharge-options', 'form'],
+        'readOnly': true,
+        'sameAccountRequired': true,
       },
       ...history.data,
+      if (retryArgs != null) 'recordsRetry': {
+        'label': ChargingRecord.retryLabel,
+        'argv': retryArgs,
+        'sameAccountRequired': true,
+      },
     }, meta: {'source': 'network'},
-      human: '${card.roomLabel}$queryTarget：${card.value} ${card.unit}\n${history.human}',
+      human: '${card.roomLabel}$queryTarget：${card.value} ${card.unit}\n$recordsText',
     );
   }
 
-  CliException _screenBindingRequired(String stage, {int? roomId}) => CliException(
-    CliErrorCode.unavailable,
-    '校方尚未绑定宿舍。',
-    hint: '先用 electricity binding 核对本机记住的宿舍；确认正确后用 electricity bind --remembered-room ROOM_ID --force。',
-    details: {
-      'reason': 'binding_required', 'stage': stage,
-      if (roomId != null) 'roomId': roomId,
-    },
-  );
+  CliException _screenBindingRequired(
+    String stage, {int? roomId, required RoomBindingRecord remembered}
+  ) {
+    final action = ElectricityBindingAction(rememberedRoom: remembered);
+    return CliException(
+      CliErrorCode.unavailable,
+      '校方尚未绑定宿舍。',
+      hint: '可「${action.label}」，目标为 ${action.displayName}。'
+          '先用同一账号运行 electricity bind-preview --remembered-room ${action.roomId} 核对，再单独确认绑定。',
+      details: {
+        'reason': 'binding_required', 'stage': stage,
+        'roomId': ?roomId,
+        'rememberedRoomId': remembered.roomId,
+        'bindingTarget': {
+          'roomId': action.roomId,
+          'displayName': action.displayName,
+          'actionLabel': action.label,
+        },
+      },
+    );
+  }
 
   Future<CliCommandResult> _checkRoom(CliRunContext ctx) async {
     final options = ctx.options;
@@ -288,8 +324,8 @@ class ElectricityCommand extends CliCommand {
     final (account, roomId) = rechargeRoom
         ? await _verifiedRechargeRoom(ctx)
         : (await ctx.ensureAccount(), explicitRoomId!);
-    final balance = await _readRemote(() => ctx.kernel.electricityDataSource.fetchBalance(
-      username: account, roomId: roomId,
+    final balance = await _readRemote(() => ctx.kernel.readElectricityRoomBalance(
+      account: account, roomId: roomId,
     ));
     return CliCommandResult({
       'roomId': roomId,
@@ -341,6 +377,7 @@ class ElectricityCommand extends CliCommand {
     }
     final pageSize = _recordCount(options, fallback: defaultElectricityChargingRecordsPageSize);
     final rechargeRoom = options.boolOf('recharge-room');
+    final roomSource = rechargeRoom ? 'recharge' : 'local';
     final (account, roomId) = rechargeRoom
         ? await _verifiedRechargeRoom(ctx)
         : await _localRoom(ctx);
@@ -349,20 +386,27 @@ class ElectricityCommand extends CliCommand {
         CliErrorCode.unavailable,
         '当前房间已与预期不符，未查询充值记录。',
         hint: '请核对当前房间后再重试。',
-        details: {'reason': 'room_changed'},
+        details: {
+          'reason': 'room_changed',
+          'roomSource': roomSource,
+          'expectedRoomId': expectedRoomId,
+          'currentRoomId': roomId,
+        },
       );
     }
     final (records, total) = await _readChargingRecords(
       ctx, account: account, roomId: roomId, page: page, pageSize: pageSize,
     );
+    final emptyText = _recordsEmptyText(records, total, page: page);
     return CliCommandResult({
       'roomId': roomId,
-      'roomSource': rechargeRoom ? 'recharge' : 'local',
+      'roomSource': roomSource,
       'page': page,
       'pageSize': pageSize,
       'total': total,
-      'records': records,
-    }, meta: {'source': 'network'}, human: _recordsText(records));
+      'records': _recordsJson(records),
+      if (emptyText != null) 'emptyText': emptyText,
+    }, meta: {'source': 'network'}, human: _recordsText(records, emptyText));
   }
 
   Future<(String, int)> _localRoom(CliRunContext ctx) async {
@@ -384,7 +428,7 @@ class ElectricityCommand extends CliCommand {
     required int roomId,
     int pageSize = defaultElectricityChargingRecordsPageSize,
   }) async {
-    List<Map<String, Object?>>? records;
+    List<ChargingRecord>? records;
     int? total;
     CliException? error;
     if (!ctx.offline) {
@@ -397,17 +441,20 @@ class ElectricityCommand extends CliCommand {
         error = e;
       }
     }
+    final emptyText = _recordsEmptyText(records, total);
     return (data: {
-      'records': records,
+      'records': records == null ? null : _recordsJson(records),
       'recordsTotal': total,
       'recordsStatus': ctx.offline ? 'unavailable_offline' : error == null ? 'ok' : 'error',
+      if (emptyText != null) 'recordsEmptyText': emptyText,
       if (error != null) 'recordsError': {
         'code': error.code.wire, 'message': error.message,
+        'title': ChargingRecord.errorTitle,
       },
-    }, human: _recordsText(records));
+    }, human: _recordsText(records, emptyText));
   }
 
-  Future<(List<Map<String, Object?>>, int)> _readChargingRecords(
+  Future<(List<ChargingRecord>, int)> _readChargingRecords(
     CliRunContext ctx, {
     required String account,
     required int roomId,
@@ -418,14 +465,7 @@ class ElectricityCommand extends CliCommand {
       final history = await ctx.kernel.readElectricityChargingRecords(
         account: account, roomId: roomId, page: page, pageSize: pageSize,
       );
-      return ([for (final record in history.records) {
-        'amountYuan': record.amountYuan,
-        'payType': record.payTypeName,
-        'remark': record.remark,
-        'paidAt': record.paidAt?.toIso8601String(),
-        'title': record.title,
-        'paidAtText': record.paidAtText,
-      }], history.total);
+      return (history.records, history.total);
     } on ElectricityChargingRecordsException catch (error) {
       throw CliException(
         error.isUnavailable ? CliErrorCode.unavailable : CliErrorCode.network,
@@ -434,10 +474,31 @@ class ElectricityCommand extends CliCommand {
     }
   }
 
-  String _recordsText(List<Map<String, Object?>>? records) => switch (records) {
+  List<Map<String, Object?>> _recordsJson(List<ChargingRecord> records) => [
+    for (final record in records) {
+      'amountYuan': record.amountYuan,
+      'payType': record.payTypeName,
+      'remark': record.remark,
+      'paidAt': record.paidAt?.toIso8601String(),
+      'title': record.title,
+      'paidAtText': record.paidAtText,
+      'detailText': record.detailText,
+      'amountText': record.amountText,
+    },
+  ];
+
+  String? _recordsEmptyText(List<ChargingRecord>? records, int? total, {int page = 1}) {
+    if (records?.isEmpty != true) return null;
+    return page == 1 && total == 0 ? ChargingRecord.emptyText : '本页没有充值记录';
+  }
+
+  String _recordsText(List<ChargingRecord>? records, String? emptyText) => switch (records) {
     null => '充值记录未取得',
-    [] => '本页没有充值记录',
-    _ => '充值记录：${records.map((record) => '${record['paidAt'] ?? ''} ${record['amountYuan']} 元'.trim()).join('；')}',
+    [] => emptyText ?? '本页没有充值记录',
+    _ => '充值记录：${records.map((record) {
+      final details = record.detailText;
+      return '${record.title}${details.isEmpty ? '' : ' · $details'} ${record.amountText}';
+    }).join('；')}',
   };
 
   Future<CliCommandResult> _campusCard(CliRunContext ctx, {bool preview = false}) async {
@@ -522,7 +583,8 @@ class ElectricityCommand extends CliCommand {
     )));
     try {
       return accepted(await _querySelectedRoom(ctx, account: account, roomId: roomId,
-            readRecordsOnBalanceFailure: true, recordsRetryFromRecharge: true));
+          purpose: ElectricityRoomReadPurpose.acceptedPayment,
+          recordsRetryFromRecharge: true));
     } catch (_) {
       ctx.log('校方已确认受理，但未能完成充值后的房间查询。');
       return accepted((
@@ -544,6 +606,40 @@ class ElectricityCommand extends CliCommand {
     }
     return (account, guid);
   }
+
+  Future<CliCommandResult> _rechargeChannels(CliRunContext ctx) async {
+    if (ctx.options.flags.keys.any((key) => !const {
+      'account', 'data-dir', 'assets-dir', 'timeout', 'json', 'human', 'verbose',
+    }.contains(key))) {
+      throw CliUsageException(usage);
+    }
+    try {
+      final channels = await ctx.kernel.electricityRechargeApplication().rechargeChannels();
+      return CliCommandResult({
+        'status': channels.displayed.isEmpty ? 'empty' : 'available',
+        'channels': _channelData(channels),
+      }, meta: {'source': 'network'}, human: _channelLabels(channels));
+    } on ElectricityApiException {
+      throw CliException(CliErrorCode.unavailable, '校方未返回可用的电费充值渠道。');
+    } on DioException {
+      throw CliException(CliErrorCode.network, '无法连接电费充值服务。');
+    } on FormatException {
+      throw CliException(CliErrorCode.network, '无法解析电费充值渠道响应。');
+    }
+  }
+
+  List<Map<String, Object?>> _channelData(ElectricityRechargeChannels channels) => [
+    for (final type in channels.displayed) {
+      'key': type.key,
+      'label': type.name,
+      'available': channels.isAvailable(type),
+    },
+  ];
+
+  String _channelLabels(ElectricityRechargeChannels channels) =>
+      channels.displayed.isEmpty ? '暂无充值渠道' : channels.displayed
+          .map((type) => channels.isAvailable(type) ? type.name : '${type.name}（暂不可用）')
+          .join('、');
 
   Future<CliCommandResult> _rechargeOptions(
     CliRunContext ctx, {required bool includeForm}
@@ -573,9 +669,7 @@ class ElectricityCommand extends CliCommand {
       final amountRange = minAmount > kElectricityRechargeMaxAmount
           ? '房间最低金额高于本应用充值上限'
           : '${electricityAmountText(minAmount)}–${electricityAmountText(kElectricityRechargeMaxAmount)} 元';
-      final labels = channels.displayed.isEmpty ? '暂无充值渠道' : channels.displayed
-          .map((type) => channels.isAvailable(type) ? type.name : '${type.name}（暂不可用）')
-          .join('、');
+      final labels = _channelLabels(channels);
       return CliCommandResult({
         'room': {'roomId': room.id, 'displayName': room.paymentTargetLabel},
         'minAmountYuan': minAmount,
@@ -589,11 +683,7 @@ class ElectricityCommand extends CliCommand {
           'message': formStatus.label,
         },
         'methods': [if (method != null) {'key': method.key, 'label': method.name}],
-        'channels': [for (final type in channels.displayed) {
-          'key': type.key,
-          'label': type.name,
-          'available': channels.isAvailable(type),
-        }],
+        'channels': _channelData(channels),
       }, meta: {'source': 'network'},
         human: '充值目标：${room.paymentTargetLabel}（${room.id}）；$amountRange；$quickAmountsText；$defaultAmountText；$labels'
             '${formStatus == null ? '' : '\n${formStatus.label}'}');
@@ -638,7 +728,14 @@ class ElectricityCommand extends CliCommand {
     }
     final id = args.length == 2
         ? _id(args[1])
-        : action == 'buildings' ? await _defaultElectricityCampus(ctx) : null;
+        : await _defaultElectricityCampus(ctx);
+    if (action == 'buildings' && id == null) {
+      throw CliException(
+        CliErrorCode.unavailable,
+        '没有可预选的电费校区。',
+        hint: '先用 electricity campuses 查询支持的校区，再显式传入 CAMPUS_ID。',
+      );
+    }
     final source = ctx.kernel.electricityDataSource;
     final nodes = await _readRemote(() => switch (action) {
       'campuses' => source.fetchCampusList(),
@@ -647,6 +744,7 @@ class ElectricityCommand extends CliCommand {
       _ => source.fetchRooms(id!),
     });
     return CliCommandResult({
+      if (action == 'campuses') 'defaultCampusId': id,
       if (action == 'buildings') 'campusId': id,
       action: [for (final node in nodes) _directoryNode(node)],
       if (action == 'buildings')
@@ -663,27 +761,27 @@ class ElectricityCommand extends CliCommand {
               ],
             },
         ],
-    }, meta: {'source': 'network'}, human: nodes.isEmpty
-        ? '没有目录条目'
-        : nodes.map((node) => '${node.id}\t${node.label}').join('\n'));
+    }, meta: {'source': 'network'}, human: [
+      if (action == 'campuses')
+        if (id == null)
+          '本机没有可预选的电费校区'
+        else if (nodes.any((node) => node.id == id))
+          '本机预选校区 ID：$id'
+        else
+          '本机预选校区 ID：$id（不在本次目录中）',
+      if (nodes.isEmpty) '没有目录条目',
+      for (final node in nodes) '${node.id}\t${node.label}',
+    ].join('\n'));
   }
 
-  Future<int> _defaultElectricityCampus(CliRunContext ctx) async {
+  Future<int?> _defaultElectricityCampus(CliRunContext ctx) async {
     final account = await ctx.kernel.resolveAccount(explicit: ctx.options.opt('account'));
     final remembered = await ctx.kernel.electricityBinding(account);
     final preference = await ctx.kernel.myCampusPreference();
-    final id = resolveElectricityCampusId(
+    return resolveElectricityCampusId(
       boundCampusId: remembered?.campusId,
       mine: preference.campus,
     );
-    if (id == null) {
-      throw CliException(
-        CliErrorCode.unavailable,
-        '没有可预选的电费校区。',
-        hint: '先用 electricity campuses 查询支持的校区，再显式传入 CAMPUS_ID。',
-      );
-    }
-    return id;
   }
 
   Future<CliCommandResult> _buildingRooms(CliRunContext ctx, int buildingId) async {
@@ -691,6 +789,7 @@ class ElectricityCommand extends CliCommand {
       () => ctx.kernel.electricityDataSource.fetchRoomsGroupedByFloor(buildingId),
     );
     final roomCount = floors.fold<int>(0, (count, floor) => count + floor.rooms.length);
+    final picker = ElectricityRoomPicker(floors);
     return CliCommandResult({
       'buildingId': buildingId,
       'roomCount': roomCount,
@@ -699,15 +798,19 @@ class ElectricityCommand extends CliCommand {
         'name': floor.floorName,
         'rooms': [for (final room in floor.rooms) _directoryNode(room)],
       }],
-    }, meta: {'source': 'network'}, human: floors.isEmpty
-        ? '没有楼层目录条目'
-        : [
-            '楼栋 $buildingId：${floors.length} 个楼层，$roomCount 间房',
-            for (final floor in floors) ...[
-              '${floor.floorId}\t${floor.floorName}',
-              for (final room in floor.rooms) '  ${room.id}\t${room.label}',
-            ],
-          ].join('\n'));
+      'picker': {
+        'title': ElectricityRoomPicker.title,
+        'subtitle': ElectricityRoomPicker.subtitle,
+        'visibleFloorIds': [for (final floor in picker.visibleFloors) floor.floorId],
+        'emptyMessage': picker.emptyMessage,
+      },
+    }, meta: {'source': 'network'}, human: picker.emptyMessage ?? [
+      '楼栋 $buildingId：${picker.visibleFloors.length} 个可选楼层，$roomCount 间房',
+      for (final floor in picker.visibleFloors) ...[
+        '${floor.floorId}\t${floor.floorName}',
+        for (final room in floor.rooms) '  ${room.id}\t${room.name}',
+      ],
+    ].join('\n'));
   }
 
   Map<String, Object?> _directoryNode(RoomNode node) => {
@@ -828,13 +931,14 @@ class ElectricityCommand extends CliCommand {
     if (!withReading) return result();
     if (!bind) {
       return result(await _querySelectedRoom(
-        ctx, account: account, roomId: room.roomId, recordsRetryFromRecharge: false,
+        ctx, account: account, roomId: room.roomId, rememberedRoom: room,
+        recordsRetryFromRecharge: false,
       ));
     }
     ctx.endRemoteWrite(timeoutResult: result(timedOut));
     return result(await _readAfterBinding(
       ctx, account: account, directoryRoomId: room.roomId,
-      hasRememberedRoom: useRemembered || remembered,
+      rememberedRoom: remembered ? room : null,
     ));
   }
 
@@ -842,7 +946,7 @@ class ElectricityCommand extends CliCommand {
     CliRunContext ctx, {
     required String account,
     required int directoryRoomId,
-    required bool hasRememberedRoom,
+    required RoomBindingRecord? rememberedRoom,
   }) async {
     try {
       final target = await _readRechargeLookup(() async {
@@ -855,15 +959,16 @@ class ElectricityCommand extends CliCommand {
         return ctx.kernel.electricityReadbackRoom(directoryRoomId, recharge: recharge);
       });
       final reading = await _querySelectedRoom(
-        ctx, account: account, roomId: target.roomId,
+        ctx, account: account, roomId: target.roomId, rememberedRoom: rememberedRoom,
         recordsRetryFromRecharge: target.rechargeRoom != null
-            ? true : hasRememberedRoom && target.roomId == directoryRoomId ? false : null,
+            ? true : rememberedRoom?.roomId == target.roomId ? false : null,
       );
       return (data: {
-        'roomId': target.roomId,
         'roomSource': target.rechargeRoom == null ? 'directory' : 'recharge',
+        if (target.rechargeRoom case final recharge?) 'roomDisplayName': recharge.displayName,
         ...reading.data,
-      }, human: '查询房间 ${target.roomId}：${reading.human}');
+      }, human: reading.data['status'] == 'ok' ? reading.human
+          : '查询房间 ${target.roomId}：${reading.human}');
     } on CliException catch (error) {
       return (data: {
         'status': error.code.wire, 'balance': null, 'recordsStatus': 'not_requested',
@@ -880,7 +985,8 @@ class ElectricityCommand extends CliCommand {
     CliRunContext ctx, {
     required String account,
     required int roomId,
-    bool readRecordsOnBalanceFailure = false,
+    RoomBindingRecord? rememberedRoom,
+    ElectricityRoomReadPurpose purpose = ElectricityRoomReadPurpose.roomQuery,
     bool? recordsRetryFromRecharge,
   }) async {
     Future<({Map<String, Object?> data, String human})> readRecords() async {
@@ -903,19 +1009,21 @@ class ElectricityCommand extends CliCommand {
     }
 
     Future<({Map<String, Object?> data, String human})> failed(String status, String message) async {
-      if (!readRecordsOnBalanceFailure) {
-        return (data: {'status': status, 'balance': null, 'recordsStatus': 'not_requested'},
+      if (!purpose.readRecordsOnBalanceFailure) {
+        return (data: {
+          'status': status, 'roomId': roomId, 'balance': null, 'recordsStatus': 'not_requested',
+        },
           human: status == 'binding_required' ? '$message，未查询充值记录。' : message);
       }
       final history = await readRecords();
-      return (data: {'status': status, 'balance': null, ...history.data},
+      return (data: {'status': status, 'roomId': roomId, 'balance': null, ...history.data},
         human: '$message\n${history.human}');
     }
     final ElectricityBalance balance;
     ctx.ensureActive();
     try {
-      balance = await ctx.kernel.electricityDataSource.fetchBalance(
-        username: account, roomId: roomId,
+      balance = await ctx.kernel.readElectricityRoomBalance(
+        account: account, roomId: roomId,
       );
     } on ElectricityApiException catch (error) {
       return error.needsRoomBinding
@@ -927,19 +1035,38 @@ class ElectricityCommand extends CliCommand {
       return failed('network_failed', '无法解析电量查询结果。');
     }
     final history = await readRecords();
+    var displayedRoom = rememberedRoom;
+    if (displayedRoom == null) {
+      ctx.ensureActive();
+      try {
+        displayedRoom = await ctx.kernel.electricityBinding(account);
+      } catch (_) {
+        // A local label should not hide a successful read of the verified room.
+        ctx.log('未能读取本机宿舍名称，使用电量响应中的房间名称。');
+      }
+    }
+    final card = ElectricityBalanceCard(balance, rememberedRoom: displayedRoom);
     return (
       data: {
-        'status': 'ok', 'balance': _balanceData(balance), ...history.data,
+        'status': 'ok', 'roomId': roomId, 'balance': _balanceData(balance),
+        'balanceCard': _balanceCardData(card), ...history.data,
       },
-      human: '${balance.balance} ${balance.unit}\n${history.human}',
+      human: '${card.roomLabel}（房间 $roomId）：${card.value} ${card.unit}\n${history.human}',
     );
   }
 
   Future<T> _readRemote<T>(Future<T> Function() read) async {
     try {
       return await read();
+    } on ElectricityDirectoryResponseException catch (error) {
+      throw CliException(CliErrorCode.network, error.message);
     } on ElectricityApiException catch (error) {
       throw CliException(CliErrorCode.unavailable, error.message);
+    } on DioException catch (error) {
+      throw CliException(CliErrorCode.network, error.error is FormatException
+          ? '无法解析电费查询结果。' : '无法完成电费查询请求。');
+    } on FormatException {
+      throw CliException(CliErrorCode.network, '无法解析电费查询结果。');
     }
   }
 
@@ -955,5 +1082,13 @@ class ElectricityCommand extends CliCommand {
 
   Map<String, Object?> _balanceData(ElectricityBalance balance) => {
     'value': balance.balance, 'unit': balance.unit, 'roomNo': balance.roomNo,
+  };
+
+  Map<String, Object?> _balanceCardData(ElectricityBalanceCard card) => {
+    'title': ElectricityBalanceCard.title,
+    'value': card.value,
+    'unit': card.unit,
+    'roomLabel': card.roomLabel,
+    'rechargeLabel': ElectricityBalanceCard.rechargeLabel,
   };
 }

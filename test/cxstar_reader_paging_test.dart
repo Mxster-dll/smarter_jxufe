@@ -27,10 +27,15 @@ import 'package:smarter_jxufe/features/cxstar/presentation/cxstar_reader_screen.
 /// 假阅读数据源：5 页的书；**不取正文**（避免在单测里加载 pdfium），
 /// 页内会显示「第 N 页加载失败」——正好可用来断言 PageView 真的翻了页。
 class _FakeReaderDataSource extends CxstarReaderRemoteDataSource {
-  _FakeReaderDataSource() : super(Dio());
+  _FakeReaderDataSource({this.savedPage = 1, this.resumeUnavailable = false})
+    : super(Dio());
 
+  final int? savedPage;
+  final bool resumeUnavailable;
   final List<int> reportedPages = [];
   Future<Uint8List> Function(int page)? loadPage;
+  bool catalogUnavailable = false;
+  int catalogRequests = 0;
 
   @override
   Future<CxstarReadSession> fetchSession({
@@ -61,10 +66,26 @@ class _FakeReaderDataSource extends CxstarReaderRemoteDataSource {
   }
 
   @override
-  Future<int?> fetchProgress({
+  Future<int?> fetchProgressOrThrow({
     required String token,
     required String bookId,
-  }) async => 1;
+  }) async {
+    if (resumeUnavailable) throw const CxstarApiException('单测续读取数失败');
+    return savedPage;
+  }
+
+  @override
+  Future<List<CxstarCatalogNode>> fetchCatalog({
+    required String token,
+    required String bookId,
+  }) async {
+    catalogRequests++;
+    if (catalogUnavailable) throw const CxstarApiException('单测底层目录错误');
+    return const [
+      CxstarCatalogNode(title: '可跳转的章', page: 3),
+      CxstarCatalogNode(title: '超出会话范围的章', page: 8),
+    ];
+  }
 
   @override
   Future<void> postProgress({
@@ -138,6 +159,8 @@ IconButton _bottomButton(WidgetTester tester, String tooltip) =>
     );
 
 void main() {
+  const warning = '暂未取到续读位置，本次从第 1 页打开。';
+
   testWidgets('仅成功打开的当前翻页写入续读位', (tester) async {
     final latePage = Completer<Uint8List>();
     final ds = _FakeReaderDataSource()
@@ -186,6 +209,87 @@ void main() {
     await container.read(cxstarReaderContextProvider.future);
     await tester.pump(cxstarReaderProgressDebounce);
     expect(ds.reportedPages, [2, 4]);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('续读取数失败时提示回落，仍可翻页', (tester) async {
+    final ds = _FakeReaderDataSource(resumeUnavailable: true);
+    await _pumpReader(tester, ds);
+
+    expect(find.text(warning), findsOneWidget);
+    expect(find.text('1 / 5'), findsOneWidget);
+    expect(ds.reportedPages, isEmpty);
+
+    await tester.tap(find.byTooltip('下一页'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 / 5'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('没有续读记录时安静地从第一页打开', (tester) async {
+    final ds = _FakeReaderDataSource(savedPage: null);
+    await _pumpReader(tester, ds);
+
+    expect(find.text('1 / 5'), findsOneWidget);
+    expect(find.text(warning), findsNothing);
+    expect(ds.reportedPages, isEmpty);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('目录不会把超出会话范围的章节跳到其他页', (tester) async {
+    await _pumpReader(tester, _FakeReaderDataSource());
+    await tester.tap(find.byTooltip('目录'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('超出会话范围的章'));
+    await tester.pumpAndSettle();
+    expect(find.text('超出会话范围的章'), findsOneWidget);
+
+    await tester.tap(find.text('可跳转的章'));
+    await tester.pumpAndSettle();
+    expect(find.text('3 / 5'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('输入越界页码提示错误，留在跳页框供修正', (tester) async {
+    final ds = _FakeReaderDataSource();
+    await _pumpReader(tester, ds);
+    await tester.tap(find.byTooltip('跳页'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), '8');
+    await tester.tap(find.text('跳转'));
+    await tester.pumpAndSettle();
+    expect(find.text('页码超出可导航范围（1–5）。'), findsOneWidget);
+    expect(ds.reportedPages, isEmpty);
+
+    await tester.enterText(find.byType(TextField), '4');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(find.text('4 / 5'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('目录读取失败可在原弹层重试且不暴露底层错误', (tester) async {
+    final ds = _FakeReaderDataSource()..catalogUnavailable = true;
+    await _pumpReader(tester, ds);
+    await tester.tap(find.byTooltip('目录'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('暂未取到目录，可继续翻页或重试。'), findsOneWidget);
+    expect(find.textContaining('单测底层目录错误'), findsNothing);
+    final requests = ds.catalogRequests;
+    ds.catalogUnavailable = false;
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(ds.catalogRequests, requests + 1);
+    expect(find.text('可跳转的章'), findsOneWidget);
+    expect(ds.reportedPages, isEmpty);
 
     await tester.pumpWidget(const SizedBox());
   });

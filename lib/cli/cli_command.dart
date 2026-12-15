@@ -21,6 +21,7 @@ import 'package:smarter_jxufe/features/ai/domain/ai_tool_result.dart';
 import 'package:smarter_jxufe/features/auth/data/auth_repository.dart'
     show AuthSessionProblem;
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_session.dart';
+import 'package:smarter_jxufe/features/ims/public_query/domain/public_query.dart';
 
 /// 一次命令执行的上下文。
 class CliRunContext {
@@ -166,7 +167,9 @@ abstract class CliCommand {
   /// Simple commands can keep overriding [cachedMode].
   CliCachedMode cachedModeFor(CliOptions options) => cachedMode;
 
-  /// Validate user arguments before opening the app kernel or accessing data.
+  /// Validate arguments without accessing the kernel or performing I/O.
+  /// Called by the dispatcher before opening the kernel and may also be reused by
+  /// embedded command execution paths.
   void validateOptions(CliOptions options) {}
 
   /// If present, this read-only command may be exposed to the built-in assistant.
@@ -295,6 +298,10 @@ CliException classifyCliError(Object error, {bool verbose = false}) {
     );
   }
   if (error is KernelNetworkError) {
+    return CliException(CliErrorCode.network, error.message,
+        hint: '检查网络连接后重试。');
+  }
+  if (error is PublicQueryLocationDirectoryException) {
     return CliException(CliErrorCode.network, error.message,
         hint: '检查网络连接后重试。');
   }

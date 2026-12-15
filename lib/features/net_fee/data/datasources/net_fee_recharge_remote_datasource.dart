@@ -3,21 +3,11 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 
-import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/core/network/cookie_jar.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_models.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_recharge.dart';
 
 /// 校方收银台接口异常（message 面向 UI 直显）。
-class NetFeeRechargeException extends AppException {
-  const NetFeeRechargeException(super.message);
-}
-
-class NetFeeRechargeOutcomeUnknownException extends NetFeeRechargeException {
-  const NetFeeRechargeOutcomeUnknownException()
-    : super('校方可能已创建充值订单，但没有返回可确认的回执。请先核对，不要直接重试。');
-}
-
 /// 校方 WebPay 收银台的**原生实现**：下单 → 取二维码 → 轮询订单状态。
 ///
 /// **为什么要有它**（2026-10-09 · 用户原话「不要内嵌网页，把二维码封装到我们的 UI 里」）：
@@ -41,7 +31,7 @@ class NetFeeRechargeOutcomeUnknownException extends NetFeeRechargeException {
 /// ⚠ 会话是**这一条链自己的**（`self.jxufe.cn` 单域 → [HostCookieJar]），
 /// 与 `netFeeDioProvider`（wxcourse 小程序平台，Referer 是 servicewechat）不是同一套，
 /// 所以 Dio 也是单独一个（见 `net_fee_providers.dart` 的 `netFeeWebPayDioProvider`）。
-class NetFeeRechargeRemoteDataSource {
+class NetFeeRechargeRemoteDataSource implements NetFeeCheckout {
   NetFeeRechargeRemoteDataSource(this._dio, {this.beforeSubmit});
 
   final Dio _dio;
@@ -68,6 +58,7 @@ class NetFeeRechargeRemoteDataSource {
   // ---------- 对外三步 ----------
 
   /// 下单：拿到订单号（二维码由 [fetchQrImage] 取）。
+  @override
   Future<NetFeeOrder> createOrder({
     required String account,
     required double amount,
@@ -170,6 +161,7 @@ class NetFeeRechargeRemoteDataSource {
   }
 
   /// 问一次订单状态（返回 `paystate`；[kNetFeePayStatePaid] = 已支付）。
+  @override
   Future<String> fetchPayState(String orderNo) async {
     final query =
         '?orderno=${Uri.encodeComponent(orderNo)}'
@@ -189,6 +181,7 @@ class NetFeeRechargeRemoteDataSource {
   }
 
   /// 取二维码图片（服务端生成的那张 jpg）。
+  @override
   Future<Uint8List> fetchQrImage(String orderNo) async {
     try {
       final resp = await _dio.get<List<int>>(

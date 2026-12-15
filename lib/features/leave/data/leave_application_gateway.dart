@@ -1,5 +1,4 @@
 import 'package:smarter_jxufe/features/leave/data/datasources/leave_application_remote_datasource.dart';
-import 'package:smarter_jxufe/features/leave/data/datasources/leave_remote_datasource.dart';
 import 'package:smarter_jxufe/features/leave/domain/leave_application.dart';
 
 /// Holds the account and platform identifier for one leave application flow.
@@ -77,9 +76,4 @@ class LeaveApplicationGateway {
       throw const LeaveApiException('流程账号与当前登录账号不一致，请重新登录后再试');
     }
   }
-}
-
-class LeaveApplicationGuidMissingException extends LeaveApiException {
-  const LeaveApplicationGuidMissingException()
-    : super('未配置平台标识（GUID），无法准备请假申请');
 }

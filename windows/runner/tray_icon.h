@@ -48,6 +48,11 @@ class TrayIcon {
   TrayIcon(const TrayIcon&) = delete;
   TrayIcon& operator=(const TrayIcon&) = delete;
 
+  // 菜单和桌面命令共用原生动作；Windows 可能不授予前台焦点。
+  void ShowFromTray();
+  void HideToTray();
+  flutter::EncodableList MenuState() const;
+
   // 顶层窗口消息钩子。返回 nullopt = 「本类不管，继续走默认处理」。
   std::optional<LRESULT> HandleMessage(HWND window,
                                        UINT message,
@@ -71,12 +76,6 @@ class TrayIcon {
   bool ShowBalloon(const std::wstring& title,
                    const std::wstring& body,
                    const std::string& route);
-
-  // 还原 / 置前（托盘单击、双击、气泡点击、菜单「显示主窗口」共用一条）。
-  void ShowFromTray();
-
-  // 藏到托盘：Windows 关掉窗口但仍然在跑（设置项 `closeToTray` 打开时 ✕ 走这里）。
-  void HideToTray();
 
   // 右键菜单（显示 / 隐藏 / 退出）。
   void ShowContextMenu();

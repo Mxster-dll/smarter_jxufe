@@ -141,6 +141,11 @@ class _FakeController extends ChaoxingController {
   @override
   Future<ChaoxingSnapshot> build() async => snapshot;
 
+  void replaceSnapshot(ChaoxingSnapshot next) {
+    snapshot = next;
+    state = AsyncData(next);
+  }
+
   @override
   Future<void> refresh({bool force = false}) async {
     refreshes++;
@@ -496,6 +501,29 @@ void main() {
   });
 
   group('主页', () {
+    testWidgets('全部课程：刷新后旧学期不再可选，关键词仍保留', (tester) async {
+      final controller = _FakeController(_snapshot());
+      await tester.pumpWidget(_app(const ChaoxingCoursesScreen(), controller));
+      await tester.pumpAndSettle();
+      expect(find.text('全部（1）'), findsOneWidget);
+      expect(find.text('显示 1 / 1 门课程'), findsOneWidget);
+
+      await tester.tap(find.text('261学期'));
+      await tester.enterText(find.byType(TextField), '示例');
+      await tester.pumpAndSettle();
+      expect(find.text('没有匹配的课程，试试其他关键词'), findsOneWidget);
+
+      controller.replaceSnapshot(const ChaoxingSnapshot(courses: [
+        ChaoxingCourse(courseId: 'old', classId: 'sample', cpi: '', name: '252学期 示例课程'),
+      ]));
+      await tester.pumpAndSettle();
+      expect(find.text('261学期'), findsNothing);
+      expect(find.text('显示 1 / 1 门课程'), findsOneWidget);
+      expect(find.text('示例课程'), findsOneWidget);
+      expect(find.text('示例'), findsOneWidget);
+      expect(controller.refreshes, 0);
+    });
+
     testWidgets('概览四区块都渲染，指标卡六个数与角标口径一致', (tester) async {
       // 主页是长滚动页：默认 800×600 视口下第四个区块根本不会被 build
       // （ListView 惰性构建），所以先把视口放大再断言。
@@ -676,6 +704,7 @@ void main() {
       expect(find.textContaining('已读 12/40'), findsOneWidget);
       // 附件卡
       expect(find.text('附件与关联（1）'), findsOneWidget);
+      expect(find.text('作业 · 9月20日前提交 · 点开看作业详情'), findsOneWidget);
       expect(find.textContaining('要回学习通里打开'), findsNothing,
           reason: '对得上号的作业类附件应当可点，而不是叫用户回学习通');
 
@@ -700,12 +729,22 @@ void main() {
           cloudObjectId: 'synthetic-object-01',
           cloudResid: 'synthetic-resid-01',
           cloudSuffix: 'pdf',
+        ), ChaoxingNoticeAttachment(
+          title: '限制.pdf',
+          cloudObjectId: 'synthetic-locked',
+          cloudResid: 'synthetic-resid-02',
+          cloudDownloadForbidden: true,
         )],
       );
       final controller = _FakeController(ChaoxingSnapshot(notices: const [fileNotice]));
       await tester.pumpWidget(_app(
         const ChaoxingNoticeDetailScreen(notice: fileNotice), controller));
       await tester.pumpAndSettle();
+      expect(find.text('点开预览或下载'), findsOneWidget);
+      expect(find.text('发件人禁止下载'), findsOneWidget);
+      await tester.tap(find.text('限制.pdf'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ChaoxingAttachmentScreen), findsNothing);
       await tester.tap(find.text('课程讲义.pdf').last);
       await tester.pumpAndSettle();
       expect(find.byType(ChaoxingAttachmentScreen), findsOneWidget);
@@ -917,8 +956,11 @@ void main() {
       expect(find.text('10-11 → 10-17'), findsOneWidget, reason: '近 7 天序列要画出来');
       expect(find.textContaining('空占位'), findsOneWidget, reason: '要如实说明真值来自卡接口');
 
-      // 切到「讨论」：如实写「未接入」，不编内容
-      await tester.tap(find.text('讨论'));
+      // 也可从概览进入讨论区，只显示不可用提示，不探测内容。
+      await tester.tap(find.text('概览'));
+      await tester.pumpAndSettle();
+      expect(find.text('讨论页面需要独立权限；目前无法读取话题内容'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('chaoxingCourseOpenDiscuss')));
       await tester.pumpAndSettle();
       expect(find.text('讨论话题暂不可读取'), findsOneWidget);
       expect(find.textContaining('你没有权限操作'), findsOneWidget);

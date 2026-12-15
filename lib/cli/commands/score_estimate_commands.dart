@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:path/path.dart' as p;
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
@@ -109,6 +111,7 @@ class ScoreEstimateCommand extends CliCommand {
       'sjxufe score-estimate memo set-text COURSE_ID TEXT\n'
       'sjxufe score-estimate memo add-images COURSE_ID FILE...\n'
       'sjxufe score-estimate memo image-path COURSE_ID FILE_NAME\n'
+      'sjxufe score-estimate memo image-preview COURSE_ID FILE_NAME --json [--cached]\n'
       'sjxufe score-estimate memo remove-image-preview COURSE_ID FILE_NAME [--cached]\n'
       'sjxufe score-estimate memo remove-image COURSE_ID FILE_NAME --force\n'
       'sjxufe score-estimate course add --name NAME [课程选项]\n'
@@ -142,7 +145,7 @@ class ScoreEstimateCommand extends CliCommand {
           _isDeadlineReminders(options.rest) || _isModel(options.rest) ||
           _deletion(options.rest)?.preview == true ||
           (options.rest.length > 1 && options.rest.first == 'memo' &&
-              const {'show', 'image-path'}.contains(options.rest[1]))
+              const {'show', 'image-path', 'image-preview'}.contains(options.rest[1]))
           ? cachedMode
           : CliCachedMode.writes;
 
@@ -306,12 +309,20 @@ class ScoreEstimateCommand extends CliCommand {
     final action = args[1];
     final valid = switch (action) {
       'show' || 'clear-text' => args.length == 3,
-      'set-text' || 'image-path' => args.length == 4,
+      'set-text' || 'image-path' || 'image-preview' => args.length == 4,
       'add-images' => args.length >= 4,
       _ => false,
     };
     if (!valid) throw CliUsageException(usage);
     _validateFlags(ctx.options, const {});
+    if (action == 'image-preview' &&
+        (!ctx.options.boolOf('json') ||
+            ctx.options.boolOf('human') ||
+            args[3].trim().isEmpty)) {
+      throw CliUsageException(
+        '用法：sjxufe score-estimate memo image-preview COURSE_ID FILE_NAME --json',
+      );
+    }
     final account = await _savedAccount(ctx);
     final app = ctx.kernel.scoreEstimateMemo(account);
     final id = args[2];
@@ -340,10 +351,22 @@ class ScoreEstimateCommand extends CliCommand {
           final path = await app.imagePath(id, args[3]);
           if (path == null) throw CliException(CliErrorCode.cacheMiss, '本地图片文件缺失。');
           data = {'fileName': args[3], 'path': path};
+        case 'image-preview':
+          final preview = await app.imagePreview(id, args[3]);
+          if (preview == null) {
+            throw CliException(CliErrorCode.cacheMiss, '本地备忘录图片缺失或不可读。');
+          }
+          data = {
+            'fileName': args[3],
+            'mimeType': preview.mimeType,
+            'base64': base64Encode(preview.bytes),
+          };
         default:
           throw CliUsageException(usage);
       }
       return CliCommandResult({'courseId': id, ...data}, meta: const {'source': 'local'});
+    } on FormatException catch (error) {
+      throw CliException(CliErrorCode.unavailable, error.message);
     } on StateError catch (error) {
       throw CliException(CliErrorCode.unavailable, error.message);
     }

@@ -57,6 +57,7 @@ const String kLibspSyncStorageNote =
     'App 会在下次同步时把缺的补回。你自己原来的订阅词一条都不会被改动。';
 
 const String kLibspSyncClearTitle = '清除云端的同步数据？';
+const String kLibspSyncClearLabel = '清除';
 
 const String kLibspSyncClearExplanation =
     '会把 App 写在图书馆「我的订阅」里的全部同步词删掉，并当场读回对账。\n'
@@ -64,6 +65,8 @@ const String kLibspSyncClearExplanation =
     '清理不会关闭自动同步；如果仍开启，之后的本机改动可能再次上传。';
 
 const String kLibspSyncRestoreTitle = '从云端恢复？';
+const String kLibspSyncRestoreLabel = '覆盖本机数据';
+const String kLibspSyncRestoredMessage = '已从云端恢复';
 
 const String kLibspSyncRestoreScope = '恢复会覆盖本机的分数估计与这几项偏好。';
 
@@ -215,7 +218,9 @@ int? _timeOf(Object? v) {
   return ms != null && ms >= 0 && ms <= 8640000000000000 ? ms : null;
 }
 
-enum LibspAutoUploadBlock { disabled, cooldown, dailyLimit }
+enum LibspAutoUploadBlock {
+  disabled, cooldown, dailyLimit, unchanged, comparisonUnavailable,
+}
 
 /// 闸门（纯逻辑，可单测）：防抖 + 每日上限 + 手动豁免。
 class LibspSyncGate {
@@ -345,6 +350,29 @@ class LibspSyncStorage {
     beforeRemoteWrite: beforeRemoteWrite,
   );
 
+  /// 只读资格检查，预览与执行共用；仅在基本闸门通过后核对账号和可选基线。
+  Future<({LibspAutoUploadBlock? blocked, String? selected})>
+  automaticUploadEligibility({
+    required Future<String> Function() account,
+    required DateTime Function() clock,
+    LibspSyncGate uploadGate = gate,
+    Future<LibspLocalChanges> Function(String account)? compare,
+  }) async {
+    final beforeAccount = uploadGate.automaticUploadBlock(read(), clock());
+    if (beforeAccount != null) return (blocked: beforeAccount, selected: null);
+    final selected = await account();
+    final beforeComparison = uploadGate.automaticUploadBlock(read(), clock());
+    if (beforeComparison != null) return (blocked: beforeComparison, selected: null);
+    if (compare == null) return (blocked: null, selected: selected);
+    final changes = await compare(selected);
+    final block = uploadGate.automaticUploadBlock(read(), clock()) ?? switch (changes) {
+      LibspLocalChanges.unchanged => LibspAutoUploadBlock.unchanged,
+      LibspLocalChanges.unknown => LibspAutoUploadBlock.comparisonUnavailable,
+      LibspLocalChanges.different => null,
+    };
+    return (blocked: block, selected: block == null ? selected : null);
+  }
+
   /// GUI 生命周期和 CLI 单次触发共用：未通过闸门不装配远端服务。
   Future<({LibspAutoUploadBlock? blocked, LibspSyncOutcome? outcome})>
   uploadAutomatically({
@@ -352,13 +380,14 @@ class LibspSyncStorage {
     required Future<String> Function() account,
     required DateTime Function() clock,
     LibspSyncGate uploadGate = gate,
+    Future<LibspLocalChanges> Function(String account)? compare,
     void Function()? beforeRemoteWrite,
   }) async {
-    final beforeAccount = uploadGate.automaticUploadBlock(read(), clock());
-    if (beforeAccount != null) return (blocked: beforeAccount, outcome: null);
-    final selected = await account();
-    final beforeService = uploadGate.automaticUploadBlock(read(), clock());
-    if (beforeService != null) return (blocked: beforeService, outcome: null);
+    final eligibility = await automaticUploadEligibility(
+      account: account, clock: clock, uploadGate: uploadGate, compare: compare,
+    );
+    final selected = eligibility.selected;
+    if (selected == null) return (blocked: eligibility.blocked, outcome: null);
     final outcome = await _upload(
       service: () => service(selected),
       account: selected,

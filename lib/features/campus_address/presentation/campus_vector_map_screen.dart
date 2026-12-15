@@ -88,9 +88,9 @@ class _CampusVectorMapPaneState extends ConsumerState<CampusVectorMapPane> {
     // 默认落在「我的校区」；没设置过就用第一个（蛟桥园）。
     final selected = _selected ?? defaultVectorMapCampus(mine);
     final store = ref.watch(campusMapStoreProvider);
-    final kind = resolveCampusMapStyle(
+    final display = campusMapDisplayForTheme(
       manual: store.style,
-      platformBrightness: Theme.of(context).brightness,
+      themeBrightness: Theme.of(context).brightness,
     );
 
     return ListView(
@@ -108,7 +108,7 @@ class _CampusVectorMapPaneState extends ConsumerState<CampusVectorMapPane> {
         const SizedBox(height: 12),
         _campusSelector(selected, mine),
         const SizedBox(height: 12),
-        _mapCard(selected, kind, store.followsTheme),
+        _mapCard(selected, display),
       ],
     );
   }
@@ -173,7 +173,8 @@ class _CampusVectorMapPaneState extends ConsumerState<CampusVectorMapPane> {
 
   // ---------------------------------------------------------------- 地图卡片
 
-  Widget _mapCard(MyCampus campus, CampusMapStyleKind kind, bool followsTheme) {
+  Widget _mapCard(MyCampus campus, CampusMapDisplayStyle display) {
+    final kind = display.effective!; // 本页始终拿得到 Flutter 的实际主题亮度。
     final entry = campusVectorEntries.firstWhere((e) => e.campus == campus);
     final geometry = ref.watch(campusMapGeometryProvider(campus.name));
 
@@ -226,10 +227,10 @@ class _CampusVectorMapPaneState extends ConsumerState<CampusVectorMapPane> {
               );
             },
           ),
-          _cardFooter(entry, kind, followsTheme),
+          _cardFooter(entry, kind, display.toggleHint!),
           // 说明放进**卡片内**：放在 ListView 下方时，卡片本身很高（260–520px），
           // 说明会落在视口外 → ListView 不布局它 → 用户看不到、测试也找不到。
-          _footnote(campus, kind, followsTheme),
+          _footnote(campus, display.statusText!),
         ],
       ),
     );
@@ -254,7 +255,7 @@ class _CampusVectorMapPaneState extends ConsumerState<CampusVectorMapPane> {
   Widget _cardFooter(
     CampusVectorEntry entry,
     CampusMapStyleKind kind,
-    bool followsTheme,
+    String styleToggleHint,
   ) {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
@@ -299,9 +300,7 @@ class _CampusVectorMapPaneState extends ConsumerState<CampusVectorMapPane> {
           // 风格切换：浅色 / 深色。
           IconButton(
             key: const Key('campusMapStyleToggle'),
-            tooltip: followsTheme
-                ? '跟随系统「${kind.label}」· 点击固定为「${kind.other.label}」'
-                : '当前固定「${kind.label}」· 点击切到「${kind.other.label}」',
+            tooltip: styleToggleHint,
             iconSize: 20,
             visualDensity: VisualDensity.compact,
             icon: Icon(kind.icon),
@@ -341,8 +340,7 @@ class _CampusVectorMapPaneState extends ConsumerState<CampusVectorMapPane> {
 
   Widget _footnote(
     MyCampus campus,
-    CampusMapStyleKind kind,
-    bool followsTheme,
+    String styleStatus,
   ) {
     final coverage = ref
         .watch(campusMapGeometryProvider(campus.name)).valueOrNull?.coverage;
@@ -369,7 +367,7 @@ class _CampusVectorMapPaneState extends ConsumerState<CampusVectorMapPane> {
           const SizedBox(height: 3),
           Text(
             '矢量图由 Flutter 原生绘制（不联网、不依赖任何地图 SDK）；'
-            '风格「${kind.label}」${followsTheme ? '跟随系统' : '已手动固定'}。',
+            '$styleStatus',
             style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
           ),
         ],

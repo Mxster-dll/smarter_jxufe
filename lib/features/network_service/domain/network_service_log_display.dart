@@ -14,6 +14,39 @@ enum NetworkServiceLogSection {
 
 typedef NetworkServiceLogDisplay = ({String title, String subtitle});
 
+typedef NetworkPaymentDisplay = ({String title, String subtitle, String trailing});
+
+typedef NetworkPaymentTotalDisplay = ({String label, String value, String unit});
+
+NetworkPaymentTotalDisplay networkPaymentTotalDisplay(double total) => (
+  label: '充值合计', value: total.toStringAsFixed(2), unit: '元',
+);
+
+NetworkPaymentDisplay networkPaymentDisplay(
+  NetworkPayment payment, {
+  required bool showDetails,
+}) => (
+  title: payment.kind.isEmpty ? '校园网充值' : payment.kind,
+  subtitle: [
+    payment.paidAtText,
+    if (showDetails && payment.terminal.isNotEmpty) '受理终端 ${payment.terminal}',
+    if (showDetails && payment.memo.isNotEmpty) payment.memo,
+  ].join(' · '),
+  trailing: '+${payment.amount.toStringAsFixed(2)} 元',
+);
+
+NetworkServiceLogDisplay networkOperatorLogDisplay(
+  NetworkOperatorLog log, {
+  required bool showDetails,
+}) => (
+  title: log.description.isEmpty ? '业务办理' : log.description,
+  subtitle: [
+    log.operatedAtText,
+    if (showDetails && log.terminal.isNotEmpty) '受理终端 ${log.terminal}',
+    if (showDetails && log.memo.isNotEmpty) log.memo,
+  ].join(' · '),
+);
+
 NetworkServiceLogDisplay networkStopLogDisplay(
   NetworkOperationLog log, {
   required bool showDetails,

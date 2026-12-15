@@ -26,6 +26,7 @@ import 'package:smarter_jxufe/features/network_service/data/providers/network_se
 import 'package:smarter_jxufe/features/network_service/data/providers/network_usage_card_provider.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 const _account = '2202500001';
 const _secondAccount = '2202500002';
@@ -52,6 +53,20 @@ void main() {
         // Windows may keep an open box locked until the test process exits.
       }
     }
+  });
+
+  test('首页和 CLI 内核将损坏的宿舍记忆识别为没有有效绑定', () async {
+    final box = Hive.box<String>(_bindingBoxName);
+    await box.put(_thirdAccount, '{');
+    addTearDown(() => box.delete(_thirdAccount));
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final provider = dashboardElectricityBindingProvider(_thirdAccount);
+    final subscription = container.listen(provider, (_, _) {});
+    addTearDown(subscription.close);
+
+    expect(await AppKernel.instance.electricityBinding(_thirdAccount), isNull);
+    expect(await container.read(provider.future), isNull);
   });
 
   testWidgets(
@@ -281,9 +296,6 @@ ProviderContainer _container(
     ProviderContainer(
       overrides: [
         currentAccountProvider.overrideWith((ref) => account),
-        electricityBindingBoxProvider.overrideWith(
-          (ref) async => Hive.box<String>(_bindingBoxName),
-        ),
         electricityRemoteDataSourceProvider.overrideWithValue(remote),
         dashboardVolunteerHoursProvider.overrideWith(
           (ref) async => volunteerHoursStats(const [], xn: 2026),

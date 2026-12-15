@@ -5,8 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/design/fluent/fluent.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_display.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_query.dart';
-import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_common.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/chaoxing_notice_detail_screen.dart';
 import 'package:smarter_jxufe/features/chaoxing/presentation/widgets/chaoxing_list_toolbar.dart';
@@ -41,13 +41,15 @@ class _ChaoxingNoticesScreenState extends ConsumerState<ChaoxingNoticesScreen> {
   Widget build(BuildContext context) {
     final snapshot = ref.watch(chaoxingControllerProvider).valueOrNull;
     final now = DateTime.now();
-    final all = snapshot ?? ChaoxingSnapshot.empty;
     final filter = switch (_filter) {
       1 => ChaoxingNoticeFilter.unread,
       2 => ChaoxingNoticeFilter.pinned,
       _ => ChaoxingNoticeFilter.all,
     };
-    final notices = chaoxingFilteredNotices(all.notices, filter: filter, query: _query);
+    final list = chaoxingNoticeList(snapshot, filter: filter, query: _query);
+    final notices = list.notices;
+    final warningText = list.warningText;
+    final empty = list.empty;
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -57,24 +59,22 @@ class _ChaoxingNoticesScreenState extends ConsumerState<ChaoxingNoticesScreen> {
         hasActiveFilters: _filter != 0,
         onChanged: (q) => setState(() => _query = q),
         onReset: () => setState(() { _query = ''; _filter = 0; }),
-        summary: '显示 ${notices.length} 条 · 阅读不会标记已读',
+        summary: list.summary,
         filters: FluentSelectorBar(
-          items: ['全部（${all.notices.length}）', '未读（${all.unreadNoticeCount}）', '置顶'],
+          items: [for (final option in list.filterOptions) option.text],
           selectedIndex: _filter,
           onChanged: (i) => setState(() => _filter = i),
         ),
       ),
-      if (snapshot?.noticesAvailable == false)
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: FluentSpacing.lg),
+      if (warningText != null)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: FluentSpacing.lg),
           child: FluentInfoBar(severity: FluentInfoSeverity.warning,
-            message: '通知这次没取到，下面保留上次的内容。'),
+            message: warningText),
         ),
-      Expanded(child: notices.isEmpty
+      Expanded(child: empty != null
         ? Center(child: ChaoxingEmptyHint(
-            text: _query.trim().isNotEmpty ? '没有匹配的通知，试试其他关键词'
-              : snapshot?.noticesAvailable == false ? '通知暂不可用，请稍后刷新'
-              : snapshot?.fetchedAt == null ? '尚未读取通知，请先刷新学习通' : '暂时没有通知',
+            text: empty.text,
             icon: Icons.notifications_none,
           ))
         : ListView.separated(
@@ -83,7 +83,7 @@ class _ChaoxingNoticesScreenState extends ConsumerState<ChaoxingNoticesScreen> {
             itemCount: notices.length,
             separatorBuilder: (_, _) => const FluentDivider(indent: FluentSpacing.md, endIndent: FluentSpacing.md),
             itemBuilder: (context, i) => ChaoxingNoticeRow(
-              notice: notices[i], now: now, snippetLength: 120,
+              notice: notices[i], now: now, snippetLength: chaoxingFullNoticeSnippetLength,
               onTap: () => openChaoxingNoticeDetail(context, notices[i]),
             ),
           )),

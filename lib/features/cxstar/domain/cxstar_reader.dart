@@ -70,6 +70,52 @@ typedef CxstarReaderPaging = ({
   int? totalPages,
 });
 
+bool cxstarCanNavigateTo(int page, int navigationLastPage) =>
+    page >= 1 && page <= navigationLastPage;
+
+/// Reading position and the last credited-time snapshot, not a stopwatch.
+class CxstarReaderStatus {
+  const CxstarReaderStatus({
+    required this.page,
+    required this.totalPages,
+    required this.navigationLastPage,
+    this.creditedTime,
+  });
+
+  final int page;
+  final int? totalPages;
+  final int navigationLastPage;
+  final ({int minutes, DateTime updatedAt})? creditedTime;
+
+  bool get canGoPrevious => cxstarCanNavigateTo(page - 1, navigationLastPage);
+  bool get canGoNext => cxstarCanNavigateTo(page + 1, navigationLastPage);
+
+  String get pageLabel => totalPages == null ? '$page' : '$page / $totalPages';
+
+  String get todayLabel {
+    final sample = creditedTime;
+    if (sample == null) return '计时中';
+    final at = sample.updatedAt.toLocal();
+    final hh = at.hour.toString().padLeft(2, '0');
+    final mm = at.minute.toString().padLeft(2, '0');
+    return '今日已计 ${sample.minutes} 分 · $hh:$mm 更新';
+  }
+}
+
+enum CxstarResumeStatus {
+  available('available'),
+  noPosition('no_position'),
+  unavailable('unavailable');
+
+  const CxstarResumeStatus(this.code);
+
+  final String code;
+
+  String? get warning => this == unavailable
+      ? '暂未取到续读位置，本次从第 1 页打开。'
+      : null;
+}
+
 /// 阅读会话（`GET /api/books/{id}/read`）。
 class CxstarReadSession {
   final String title;
@@ -164,11 +210,17 @@ class CxstarCatalogNode {
   /// 目录里可跳转的条目（页码 > 0 且标题非空）。
   bool get jumpable => page > 0 && title.trim().isNotEmpty;
 
+  /// 独立目录查询不打开会话；进入阅读器后还需检查本次导航范围。
+  bool canJumpWithin(int navigationLastPage) =>
+      jumpable && cxstarCanNavigateTo(page, navigationLastPage);
+
   String get pageLabel => page > 0 ? '第 $page 页' : '—';
 }
 
 /// 阅读器实际展示章及其直接小节；原始目录可以包含更深的节点。
 class CxstarCatalogMenu {
+  static const unavailableNote = '暂未取到目录，可继续翻页或重试。';
+
   CxstarCatalogMenu(List<CxstarCatalogNode> entries)
     : rows = List.unmodifiable([
         for (final entry in entries) ...[entry, ...entry.children],

@@ -10,17 +10,18 @@ import 'package:smarter_jxufe/features/auth/data/account_avatar_controller.dart'
 import 'package:smarter_jxufe/features/auth/data/providers/account_avatar_provider.dart';
 import 'package:smarter_jxufe/features/auth/domain/account_avatar.dart';
 import 'package:smarter_jxufe/features/data_center/data/providers/data_center_providers.dart';
-import 'package:smarter_jxufe/features/data_center/domain/dzj_my_fields.dart';
 import 'package:smarter_jxufe/features/data_center/presentation/dzj_my_field_row.dart';
 import 'package:smarter_jxufe/features/ims/data/ims_exception.dart';
-import 'package:smarter_jxufe/features/ims/student_info/data/providers/student_info_repository_provider.dart';
 import 'package:smarter_jxufe/features/ims/student_info/domain/student_info.dart';
+import 'package:smarter_jxufe/features/ims/student_info/domain/student_profile_cards.dart';
 import 'package:smarter_jxufe/features/ims/student_info/domain/student_profile_fields.dart';
 import 'package:smarter_jxufe/features/ims/student_info/presentation/account_screen.dart';
 import 'package:smarter_jxufe/shared/widgets/account_avatar.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
+import 'package:smarter_jxufe/kernel/student_info_read.dart';
 
 /// 「我的」页面 —— 左右双列纵排，纯色标题背景。
 ///
@@ -69,203 +70,55 @@ class StudentInfoScreen extends ConsumerWidget {
     const pad = 12.0;
     const colGap = 10.0;
 
-    // 竹简「学生个人数据中心 › 基本信息」页的 39 项字段（一卡通号/学号/姓名/性别/出生日期/
-    // 民族/政治面貌/籍贯/家庭住址/证件类型/证件号码/所属校区-单位-专业-班级/所在年级/学制/
-    // 培养层次/学生身份/学生类型/是否预科生/手机号码/电子邮箱/银行账号/考生号/考生类别/
-    // 通知书号/录取批次-时间-成绩-志愿-专业/预计毕业日期/毕业中学/担任职务/获得奖励/
-    // 当前状态/学籍状态/宿舍地址）**全部并入下方既有卡片**，不另开「基本信息」卡
-    // （用户 2026-09-19 五轮原话：「我不是要在我的页加『基本信息』卡片，而是要把原网页
-    // 个人数据中心里的基本信息页整合到已有卡片，除非必要，不然不开新卡片」）。
-    //
-    // ⚠ 该页的**服务端取数在 2026-09-20 八轮被重新打通**：组件 `u:73ab7f26af38` 的
-    // `selectArea` 是占位符 `select * from t_sys_user`，`data/search`/`data/list` 恒空，
-    // 但表单真实端点 `POST /api/app/component/tsa/getFormData`（带 dataObjectId +
-    // 39 项 fieldList）能回全部真值 —— 见 `DzjBasicField`。从前这些行只能用学籍缓存，
-    // 所以「基本信息页有大量的信息没有并入我的页」（用户八轮原话）。
-    // 现在：本地（学籍缓存）值 + 数据中心值**按表单列名对位合并**，数据中心那一份走
-    // `fp(context).dzjSource` 上色，冲突则出「冲突」胶囊（用户七轮裁定）。
     final account = ref.watch(currentAccountProvider);
-    final localCardNo = studentProfileCardNumber(info: i, account: account);
-
-    // 数据中心两份来源：① 基本信息表单 39 项；② 个人首页/住宿信息那一小撮
-    // （姓名/一卡通号/院系/班主任/班主任电话/宿舍评分）。两份都取不到 → 空表，
-    // 页面照常显示学籍缓存、不弹错误。
-    final basic = ref
-        .watch(dzjBasicInfoProvider)
-        .maybeWhen(
-          data: (m) => m,
-          orElse: () => const <String, String>{},
-        );
-    final dzj = mergeStudentProfileFields(
+    // 两份补充数据独立读取，取不到时仍显示教务学籍。
+    final profile = mergeStudentProfileFields(
       info: i,
       account: account,
-      basicInfo: basic,
+      basicInfo: ref.watch(dzjBasicInfoProvider).maybeWhen(
+        data: (m) => m,
+        orElse: () => const <String, String>{},
+      ),
       myFields: ref.watch(dzjMyFieldsProvider).maybeWhen(
         data: (m) => m,
         orElse: () => const <String, String>{},
       ),
-    ).fields;
-
-    final leftCards = <Widget>[
-      _card(context, '身份信息', [
-        _r(context, '姓名', i.name, dzj: dzj['姓名']),
-        _r(context, '拼音', i.namePinyin),
-        _r(context, '曾用名', i.formerName),
-        _r(context, '性别', i.gender, dzj: dzj['性别']),
-        _r(context, '民族', i.ethnicity, dzj: dzj['民族']),
-        _r(context, '出生日期', i.birthDate, dzj: dzj['出生日期']),
-        _r(context, '出生地', i.birthPlace),
-      ]),
-      _card(context, '入学培养', [
-        _r(context, '入学年级', i.enrollYear, dzj: dzj['所在年级']),
-        // 学制**刻意不接**数据中心那一份：本地是「4」，数据中心写「4年制」，只是措辞不同，
-        // 接上去只会凭空多一枚「冲突」胶囊（其余字段照接）。
-        _r(context, '学制', i.studyYears.isNotEmpty ? '${i.studyYears}年' : ''),
-        _r(context, '报到时间', i.enrollDate),
-        _r(context, '招生季节', i.enrollSeason),
-        _r(context, '入学方式', i.enrollMethod),
-        _r(context, '入学前学历', i.prevEducation),
-        _r(context, '培养层次', i.trainLevel, dzj: dzj['培养层次']),
-        _r(context, '培养方式', i.trainMode),
-        _r(context, '考生类别', i.examineeType, dzj: dzj['考生类别']),
-        _r(context, '录取专业', i.admittedMajor, dzj: dzj['录取专业']),
-        _r(context, '录取时间', '', dzj: dzj['录取时间']),
-        _r(context, '预计毕业日期', '', dzj: dzj['预计毕业日期']),
-        _r(context, '毕业中学', '', dzj: dzj['毕业中学']),
-      ]),
-      _card(context, '证件信息', [
-        _r(context, '身份证号', i.idCardNo, dzj: dzj['证件号码']),
-        _r(context, '证件类型', '', dzj: dzj['证件类型']),
-        _r(context, '身份证别码', i.idCardAltCode),
-        _r(context, '身份证照片', i.idPhotoPath),
-        _r(context, '身份证正面', i.idPhotoFront),
-      ]),
-      _card(context, '学籍状态', [
-        _r(context, '政治面貌', i.politicalStatus, dzj: dzj['政治面貌']),
-        _r(context, '文化程度', i.educationLevel),
-        _r(context, '户口性质', i.residenceType),
-        _r(context, '健康状况', i.healthStatus),
-        _r(context, '考生特征', i.examineeFeature),
-        _r(context, '学生身份', '', dzj: dzj['学生身份']),
-        _r(context, '学生类型', '', dzj: dzj['学生类型']),
-        _r(context, '是否预科生', '', dzj: dzj['是否预科生']),
-        _r(context, '当前状态', '', dzj: dzj['当前状态']),
-        _r(context, '学籍状态', '', dzj: dzj['学籍状态']),
-      ]),
-      _card(context, '高考信息', [
-        // 用户 2026-09-20 点名：「数据中心-基本信息里的 考生号 / 录取批次 / 录取志愿 /
-        // 毕业中学 / 录取分数好像没有加入『我的』页」——本地学籍里除考生号外都没有
-        // 这几列，故整行由数据中心来（`dzj['…']`，取不到就照旧显示本地值 / 空）。
-        _r(context, '考生号', i.gaokaoNo, dzj: dzj['考生号']),
-        _r(context, '准考证号', i.gaokaoTicketNo),
-        _r(context, '高考总分', i.gaokaoScore),
-        // 录取成绩 = 表单的 `LQCJ`（实测 575，与「高考总分」是两个字段，别合并）。
-        _r(context, '录取成绩', '', dzj: dzj['录取成绩']),
-        _r(context, '录取批次', '', dzj: dzj['录取批次']),
-        _r(context, '录取志愿', '', dzj: dzj['录取志愿']),
-        _r(context, '通知书号', '', dzj: dzj['通知书号']),
-        _r(context, '文化成绩', i.cultureScore),
-        _r(context, '考生特长', i.examineeTalent),
-        _r(context, '生源专业', i.originMajor),
-        _r(context, '招生省市类型', i.admissionType),
-        _r(context, '培养对象', i.trainTarget),
-        _r(context, '生源来源', i.originSource),
-      ]),
-    ];
-
-    final rightCards = <Widget>[
-      _card(context, '学籍标识', [
-        // 竹简「基本信息」页把它叫**一卡通号**（= 统一身份认证号 = 学生账号），
-        // 学籍 XML 里叫「用户号」，同一个值 —— 取账号优先、学籍兜底。
-        _r(context, '一卡通号', localCardNo, dzj: dzj['一卡通号']),
-        _r(context, '序号', i.serialNo),
-        _r(context, '学号', i.studentId, dzj: dzj['学号']),
-        _r(context, '入学号', i.enrollNo),
-        // 银行账号：本地没有，只有数据中心有（多为空 —— 该生就没填）。
-        _r(context, '银行账号', '', dzj: dzj['银行账号']),
-      ]),
-      _card(context, '学院专业', [
-        // 数据中心把这一项叫「所属单位」，与本地「院系」是同一个东西 —— 合并按表单列名
-        // 对位（键用 '所属单位'），冲突时该行出「冲突」胶囊。
-        _r(context, '院系', i.college, dzj: dzj['所属单位']),
-        _r(context, '专业', i.major, dzj: dzj['所属专业']),
-        _r(context, '专业方向', i.majorDirection),
-        _r(context, '班级', i.className, dzj: dzj['所属班级']),
-        _r(context, '学科门类', i.disciplineCategory),
-        _r(context, '所属校区', '', dzj: dzj['所属校区']),
-        _r(context, '宿舍名称', i.dormName),
-        _r(context, '宿舍信息', i.dormInfo, dzj: dzj['宿舍地址']),
-        // 宿舍评分只有数据中心有（住宿信息页），本地无对应字段。
-        if (dzj['宿舍评分']?.visible ?? false)
-          _r(context, '宿舍评分', '', dzj: dzj['宿舍评分']),
-      ]),
-      _card(context, '联系方式', [
-        _r(context, '电话', i.phone, dzj: dzj['手机号码']),
-        _r(context, '邮箱', i.email, dzj: dzj['电子邮箱']),
-        _r(context, '通讯地址', i.address),
-        _r(context, '家庭住址', '', dzj: dzj['家庭住址']),
-        _r(context, '邮编', i.postalCode),
-        _r(context, '籍贯', i.hometown, dzj: dzj['籍贯']),
-        _r(context, '生源省份', i.originProvince),
-        _r(context, '生源地', i.originPlace),
-        _r(context, '生源地单位', i.originUnit),
-        // 班主任 / 班主任电话同样是数据中心独有（个人首页）。
-        if (dzj['班主任']?.visible ?? false)
-          _r(context, '班主任', '', dzj: dzj['班主任']),
-        if (dzj['班主任电话']?.visible ?? false)
-          _r(context, '班主任电话', '', dzj: dzj['班主任电话']),
-      ]),
-      _card(context, '家庭联系', [
-        _r(context, '联系人', i.contactPerson),
-        _r(context, '家庭联系人', i.familyContact),
-        _r(context, '家庭联系人方式', i.familyContactPhone),
-        _r(context, '宿舍电话', i.dormPhone),
-      ]),
-      _card(context, '其他信息', [
-        _r(context, '辅导员', i.advisor),
-        _r(context, '担任职务', '', dzj: dzj['担任职务']),
-        _r(context, '获得奖励', '', dzj: dzj['获得奖励']),
-        _r(context, '是否贫困', i.isPoor),
-        _r(context, '贫困类型', i.povertyType),
-        _r(context, '入党团时间', i.partyJoinDate),
-        _r(context, '年总收入', i.annualIncome),
-        _r(context, '人均收入', i.perCapitaIncome),
-        _r(context, '学籍卡编号', i.registryNo),
-        _r(context, '外语语种', i.foreignLanguage),
-        _r(context, '计算机等级', i.computerLevel),
-        _r(context, '所属集团', i.groupInfo),
-      ]),
-    ];
+    );
+    final cards = studentProfileCards(
+      info: i, account: account, fields: profile.fields, showSensitiveLocal: true,
+    );
+    Widget renderCard(StudentProfileCard card) => _card(context, card.title, [
+      for (final row in card.rows)
+        DzjMyFieldRow(
+          label: row.label,
+          value: row.merge.local,
+          dzj: row.merge,
+          leadingIcon: _iconFor(row.label),
+        ),
+    ]);
 
     return ListView(
       padding: const EdgeInsets.all(pad),
       children: [
-        _header(context, ref, i),
+        _header(context, ref, studentProfileHeader(i)),
         const SizedBox(height: 16),
         LayoutBuilder(
           builder: (context, constraints) {
             final isNarrow = constraints.maxWidth < Breakpoints.narrow;
             if (isNarrow) {
-              // 插缝排列: [L1,R1,L2,R2,L3,R3,L4,R4,L5,R5]
-              final interleaved = <Widget>[];
-              final maxLen = leftCards.length > rightCards.length
-                  ? leftCards.length
-                  : rightCards.length;
-              for (int idx = 0; idx < maxLen; idx++) {
-                if (idx < leftCards.length) interleaved.add(leftCards[idx]);
-                if (idx < rightCards.length) interleaved.add(rightCards[idx]);
-              }
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: interleaved,
+                children: cards.map(renderCard).toList(),
               );
             }
+            List<Widget> column(StudentProfileColumn side) => cards
+                .where((card) => card.column == side).map(renderCard).toList();
             return Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(child: Column(children: leftCards)),
+                Expanded(child: Column(children: column(StudentProfileColumn.left))),
                 const SizedBox(width: colGap),
-                Expanded(child: Column(children: rightCards)),
+                Expanded(child: Column(children: column(StudentProfileColumn.right))),
               ],
             );
           },
@@ -276,13 +129,13 @@ class StudentInfoScreen extends ConsumerWidget {
   }
 
   // ── 头部 ──
-  Widget _header(BuildContext context, WidgetRef ref, StudentInfo i) => Column(
+  Widget _header(BuildContext context, WidgetRef ref, StudentProfileHeader header) => Column(
     children: [
       // 头像：绑定当前账号的本地图片 → 姓名首字 → 通用图标（三级回退）。
       // 点击打开「取图 / 移除」菜单；**不画相机角标**（用户 2026-09-11 裁定）。
       AccountAvatar(
         radius: 40,
-        name: i.name,
+        name: header.name,
         tooltip: '更换头像',
         onTap: () => _showAvatarSheet(context, ref),
       ),
@@ -292,7 +145,7 @@ class StudentInfoScreen extends ConsumerWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           const SizedBox(width: 34), // 与右侧图标等宽，保证名字绝对居中
-          Text(i.name, style: Theme.of(context).textTheme.headlineSmall),
+          Text(header.name, style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(width: 2),
           IconButton(
             icon: const Icon(Icons.logout, size: 18),
@@ -309,15 +162,15 @@ class StudentInfoScreen extends ConsumerWidget {
       const SizedBox(height: 4),
       _dotRow(
         context,
-        i.college,
-        i.className,
+        header.college,
+        header.className,
         Theme.of(context).textTheme.bodyMedium,
       ),
       const SizedBox(height: 2),
       _dotRow(
         context,
-        i.userId,
-        i.studentId,
+        header.userId,
+        header.studentId,
         Theme.of(context).textTheme.bodySmall,
       ),
     ],
@@ -471,19 +324,6 @@ class StudentInfoScreen extends ConsumerWidget {
 // [dzj] = 这一行在**学校个人数据中心**里的那一份（见 `dzj_my_fields.dart`）。
 // 三条规则（用户 2026-09-20 七轮）：本地有值就不覆盖；本地空则用数据中心的值并**换色**；
 // 两边都有且不一样 → 值还是本地那一份，尾巴上挂一枚「冲突」胶囊，点开看两份值。
-// 三种形态的唯一实现 = `DzjMyFieldRow`（数据中台模块里，可单测），这里只负责喂图标。
-Widget _r(
-  BuildContext context,
-  String label,
-  String value, {
-  DzjFieldMerge? dzj,
-}) => DzjMyFieldRow(
-  label: label,
-  value: value,
-  dzj: dzj,
-  leadingIcon: _iconFor(label),
-);
-
 IconData? _iconFor(String label) => switch (label) {
   '姓名' => Icons.person,
   '拼音' => Icons.translate,
@@ -581,16 +421,27 @@ IconData? _iconFor(String label) => switch (label) {
   _ => null,
 };
 
-/// 从仓库获取学生信息。
+/// 页面只适配账号与 Riverpod 生命周期；读取、缓存及在线策略统一由 AppKernel 承担。
 final _studentInfoProvider = FutureProvider.autoDispose<StudentInfo>((
   ref,
 ) async {
-  final repo = await ref.watch(studentInfoRepositoryProvider.future);
-  final result = await repo.getStudentInfo();
-  return result.fold(
-    (failure) => throw ImsApiException(failure.message ?? '获取学生信息失败'),
-    (info) => info,
+  final account = ref.watch(currentAccountProvider);
+  final result = await AppKernel.instance.readStudentInfo(
+    account: account,
+    offline: false,
   );
+  return switch (result.status) {
+    StudentInfoReadStatus.loaded => result.info!,
+    StudentInfoReadStatus.accountMismatch => throw ImsApiException(
+      '学籍缓存所属账号与当前账号不一致',
+    ),
+    StudentInfoReadStatus.cacheMiss => throw ImsApiException(
+      '获取学生信息失败：未找到学籍缓存',
+    ),
+    StudentInfoReadStatus.failed => throw ImsApiException(
+      result.failureMessage ?? '获取学生信息失败',
+    ),
+  };
 });
 
 /// 头像面板动作。

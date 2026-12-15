@@ -2,15 +2,17 @@ import 'package:dio/dio.dart';
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
+import 'package:smarter_jxufe/features/data_center/data/data_center_repository.dart';
 import 'package:smarter_jxufe/features/data_center/data/datasource/dzj_api_remote_datasource.dart' show DzjApiException;
 import 'package:smarter_jxufe/features/data_center/data/datasource/dzj_auth_remote_datasource.dart';
+import 'package:smarter_jxufe/features/data_center/domain/dzj_extra_models.dart';
 import 'package:smarter_jxufe/features/data_center/domain/borrow_statistics.dart';
-import 'package:smarter_jxufe/features/data_center/domain/dzj_page_body.dart';
 import 'package:smarter_jxufe/features/data_center/domain/dzj_peer.dart';
+import 'package:smarter_jxufe/features/data_center/domain/dzj_page_body.dart';
 
 /// Personal data-center views and account-scoped session renewal.
 class DataCenterCommand extends CliCommand {
-  static const platformArgv = ['data-center', 'overview'];
+  static const platformArgv = ['data-center', 'screen'];
 
   @override
   String get name => 'data-center';
@@ -18,7 +20,7 @@ class DataCenterCommand extends CliCommand {
   String get summary => '读取个人数据中心，或重新建立数据中心会话';
   @override
   String get usage =>
-      'sjxufe data-center <overview [--show-sensitive]|peers|peer-count|'
+      'sjxufe data-center <screen|overview [--show-sensitive]|peers|peer-count|'
       'peer-list RELATION [--query TEXT]|relations|related-counts|extra|pages|page|basic-info|my-fields|relogin> [参数]';
 
   @override
@@ -32,8 +34,28 @@ class DataCenterCommand extends CliCommand {
     final args = ctx.options.rest;
     if (args.isEmpty) throw CliUsageException('缺少数据中心子命令。', hint: usage);
     if (args.first == 'relogin') return _relogin(ctx);
+    if (args.first == 'screen') {
+      _arity(args, 1);
+      const allowed = {'account', 'data-dir', 'json', 'human', 'verbose', 'timeout'};
+      if (ctx.options.flags.keys.any((flag) => !allowed.contains(flag))) {
+        throw CliUsageException('screen 不支持此选项。', hint: usage);
+      }
+    }
     final account = await ctx.ensureAccount();
     final repository = await ctx.kernel.dataCenterRepository(account: account);
+    if (args.first == 'screen') {
+      return _screen((section) => _read(ctx, account, repository, [section], screen: true));
+    }
+    return _read(ctx, account, repository, args);
+  }
+
+  Future<CliCommandResult> _read(
+    CliRunContext ctx,
+    String account,
+    DataCenterRepository repository,
+    List<String> args, {
+    bool screen = false,
+  }) async {
     switch (args.first) {
       case 'overview':
         _arity(args, 1);
@@ -186,10 +208,15 @@ class DataCenterCommand extends CliCommand {
         }, meta: const {'source': 'network'});
       case 'related-counts':
         _arity(args, 1);
+        final counts = await repository.fetchRelationCounts(account);
         return CliCommandResult(
           {
-            'schoolRelations': await repository.fetchPeerCounts(account),
-            'relatedPeople': await repository.fetchRelatedCounts(account),
+            'schoolRelations': counts.schoolRelations,
+            'relatedPeople': counts.relatedPeople,
+            'unavailableSources': [
+              if (counts.schoolRelations == null) 'schoolRelations',
+              if (counts.relatedPeople == null) 'relatedPeople',
+            ],
           },
           meta: {'source': 'network'},
         );
@@ -213,6 +240,10 @@ class DataCenterCommand extends CliCommand {
                     .toList(),
               }),
             ),
+            if (screen) 'unavailableModules': [
+              for (final module in DzjExtraModule.values)
+                if (extra.block(module) == null) module.key,
+            ],
           },
           meta: {'source': 'network'},
         );
@@ -221,9 +252,13 @@ class DataCenterCommand extends CliCommand {
         final tree = await repository.fetchPageTree(account);
         return CliCommandResult(
           {
-            'pages': tree.subPages
-                .map((p) => {'pageKey': p.pageKey, 'title': p.title})
-                .toList(),
+            'pages': [
+              for (final page in tree.subPages) {
+                'pageKey': page.pageKey,
+                'title': page.title,
+                if (screen) 'argv': [name, 'page', page.pageKey],
+              },
+            ],
           },
           meta: {'source': 'network'},
         );
@@ -239,33 +274,7 @@ class DataCenterCommand extends CliCommand {
         }
         final page = await repository.fetchSubPage(account, matches.first);
         return CliCommandResult(
-          {
-            'pageKey': page.pageKey,
-            'title': page.title,
-            'skipped': page.skipped,
-            'truncated': page.truncated,
-            'blocks': page.blocks
-                .map(
-                  (b) => {
-                    'title': b.block.title,
-                    'failed': b.failed,
-                    'fields': b.fields
-                        .where((f) => !isSensitiveFieldLabel(f.key))
-                        .map((f) => {'label': f.key, 'value': f.value})
-                        .toList(),
-                    'rows': b.rows
-                        .map(
-                          (row) => {
-                            for (final field in row)
-                              if (!isSensitiveFieldLabel(field.key))
-                                field.key: field.value,
-                          },
-                        )
-                        .toList(),
-                  },
-                )
-                .toList(),
-          },
+          subPageJson(page),
           meta: {'source': 'network'},
           human: subPageHuman(page),
         );
@@ -294,6 +303,73 @@ class DataCenterCommand extends CliCommand {
       default:
         throw CliUsageException('未知数据中心子命令：${args.first}', hint: usage);
     }
+  }
+
+  Future<CliCommandResult> _screen(
+    Future<CliCommandResult> Function(String section) read,
+  ) async {
+    const sections = {
+      'overview': '个人概览',
+      'pages': '子页面目录',
+      'extra': '补充模块',
+      'relations': '校内关系与相关人员',
+    };
+    final panels = Map.fromEntries(await Future.wait([
+      for (final section in sections.keys) () async {
+        try {
+          final data = (await read(section)).data;
+          final partial = switch ((section, data)) {
+            ('overview', {'borrowStatistics': {'status': 'error'}}) ||
+            ('extra', {'unavailableModules': [_, ...]}) ||
+            ('relations', {'unavailableSources': [_, ...]}) => true,
+            _ => false,
+          };
+          return MapEntry(section, (status: partial ? 'partial' : 'ok', data: data, error: null));
+        } on Exception catch (error) {
+          // Do not return upstream diagnostics, URLs or session material.
+          final classified = classifyCliError(error).code;
+          final code = switch (error) {
+            DzjSessionExpiredException() => CliErrorCode.auth,
+            DzjApiException() when classified == CliErrorCode.internal => CliErrorCode.network,
+            _ => classified,
+          };
+          return MapEntry(section, (status: 'error', data: null, error: code));
+        }
+      }(),
+    ]));
+    if (panels.values.every((panel) => panel.error != null)) {
+      final firstCode = panels.values.first.error!;
+      final code = panels.values.every((panel) => panel.error == firstCode)
+          ? firstCode
+          : CliErrorCode.network;
+      throw CliException(code, '个人数据中心首页的各区均未能读取。');
+    }
+    final status = panels.values.every((panel) => panel.status == 'ok') ? 'ok' : 'partial';
+    final pages = panels['pages']?.data?['pages'];
+    return CliCommandResult({
+      'status': status,
+      'panels': {
+        for (final entry in panels.entries)
+          entry.key: {
+            'status': entry.value.status,
+            'data': ?entry.value.data,
+            if (entry.value.error case final error?)
+              'error': {'code': error.wire},
+          },
+      },
+    }, meta: const {'source': 'network'}, human: [
+      '数据中心 · ${status == 'ok' ? '已读取' : '部分未取得'}',
+      for (final section in sections.entries)
+        '${section.value}：${switch (panels[section.key]!.status) {
+          'ok' => '已读取',
+          'partial' => '部分未取得',
+          _ => '未能读取（${panels[section.key]!.error!.wire}）',
+        }}',
+      if (pages case final List<Map<String, Object?>> directory)
+        for (final page in directory)
+          if (page case {'title': final String title, 'argv': final List<String> argv})
+            '  $title：sjxufe ${argv.join(' ')}',
+    ].join('\n'));
   }
 
   Future<CliCommandResult> _relogin(CliRunContext ctx) async {
@@ -378,9 +454,52 @@ class DataCenterCommand extends CliCommand {
   static bool isSensitiveFieldLabel(String label) =>
       _sensitiveLabel.hasMatch(label);
 
+  /// Preserve the existing map rows for clients, while exposing the ordered
+  /// display cells (including repeated labels) used by the GUI.
+  static Map<String, Object?> subPageJson(DzjSubPageData page) => {
+    'pageKey': page.pageKey,
+    'title': page.title,
+    'dataSource': page.dataSource,
+    'blockCount': page.blocks.length,
+    'skipped': page.skipped,
+    'truncated': page.truncated,
+    'valueCount': page.valueCount,
+    'tableCount': page.tableCount,
+    'isEmpty': page.isEmpty,
+    'emptyReason': page.emptyReason?.code,
+    'blocks': [
+      for (final b in page.blocks)
+        {
+          'title': b.block.title,
+          'displayTitle': b.displayTitle,
+          'failed': b.failed,
+          'shown': !b.isEmpty,
+          'rowCount': b.rows.length,
+          'displayedRowCount': b.displayedRowCount,
+          'omittedRowCount': b.omittedRowCount,
+          'fields': _displayCells(b.fields),
+          'rows': [
+            for (final row in b.rows)
+              {
+                for (final field in row)
+                  if (!isSensitiveFieldLabel(field.key)) field.key: field.value,
+              },
+          ],
+          'rowCells': [for (final row in b.rows) _displayCells(row)],
+        },
+    ],
+  };
+
+  static List<Map<String, String>> _displayCells(
+    List<MapEntry<String, String>> fields,
+  ) => [
+    for (final field in fields)
+      if (!isSensitiveFieldLabel(field.key))
+        {'label': field.key, 'value': field.value},
+  ];
+
   static String subPageHuman(DzjSubPageData page) {
-    const displayedRowLimit = 50;
-    final lines = <String>[page.title, '数据来源：学校「个人数据中心 › ${page.title}」'];
+    final lines = <String>[page.title, '数据来源：${page.dataSource}'];
     if (page.truncated > 0) {
       lines.add('另有 ${page.truncated} 个模块未展开');
     }
@@ -389,27 +508,26 @@ class DataCenterCommand extends CliCommand {
     } else if (page.isEmpty && !page.blocks.any((block) => block.failed)) {
       lines.add('这一页的模块学校侧暂无数据');
     }
-    Iterable<MapEntry<String, String>> visibleCells(
-      List<MapEntry<String, String>> cells,
-    ) => cells.where((cell) => !isSensitiveFieldLabel(cell.key));
-
     for (final block in page.blocks) {
       if (block.isEmpty && !block.failed) continue;
-      final fields = visibleCells(block.fields);
-      final rows = block.rows.map(visibleCells).where((row) => row.isNotEmpty);
-      final title = block.block.title;
-      lines.add('── ${title.isEmpty ? '数据' : title} ──');
+      final fields = _displayCells(block.fields);
+      final rows = block.rows
+          .map(_displayCells)
+          .where((row) => row.isNotEmpty)
+          .toList();
+      lines.add('── ${block.displayTitle} ──');
       if (block.failed) lines.add('模块数据未取到');
       if (!block.isEmpty && fields.isEmpty && rows.isEmpty) {
         lines.add('本模块没有可输出的字段');
       }
       for (final cell in fields) {
-        lines.add('${cell.key}：${cell.value}');
+        lines.add('${cell['label']}：${cell['value']}');
       }
-      for (final row in rows.take(displayedRowLimit)) {
-        lines.add(row.map((cell) => '${cell.key}：${cell.value}').join('｜'));
+      final shownRows = rows.take(DzjBlockData.displayRowLimit);
+      for (final row in shownRows) {
+        lines.add(row.map((cell) => '${cell['label']}：${cell['value']}').join('｜'));
       }
-      final omitted = rows.length - displayedRowLimit;
+      final omitted = rows.length - DzjBlockData.displayRowLimit;
       if (omitted > 0) lines.add('另有 $omitted 条明细未展开');
     }
     return lines.join('\n');

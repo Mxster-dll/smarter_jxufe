@@ -4,6 +4,7 @@ import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
 import 'package:smarter_jxufe/features/auth/data/account_avatar_application.dart';
+import 'package:smarter_jxufe/features/auth/domain/account_avatar.dart';
 
 class AvatarCommand extends CliCommand {
   @override
@@ -14,7 +15,7 @@ class AvatarCommand extends CliCommand {
 
   @override
   String get usage =>
-      'sjxufe avatar [show] [--cached]\n'
+      'sjxufe avatar [show] [--cached]  # 本地图片、姓名首字或通用图标\n'
       'sjxufe avatar export --output PATH\n'
       'sjxufe avatar set --file PATH\n'
       'sjxufe avatar clear --force';
@@ -64,13 +65,26 @@ class AvatarCommand extends CliCommand {
           human: changed ? '已移除本地头像。' : '该账号没有设置本地头像。',
         );
       }
-      final avatar = action == 'set'
-          ? await avatars.set(account, input!) : avatars.read(account);
+      if (action == 'show') {
+        final avatar = avatars.describe(account);
+        final human = switch (avatar.kind) {
+          AvatarKind.image => '该账号有本地头像。',
+          AvatarKind.initial => '该账号没有可用的本地头像，显示姓名首字：${avatar.initial}。',
+          AvatarKind.placeholder => '该账号没有可用的本地头像，显示通用图标。',
+        };
+        return CliCommandResult({
+          'hasImage': avatar.kind == AvatarKind.image,
+          'format': ?avatar.format,
+          'kind': avatar.kind.name,
+          'fallbackKind': avatar.fallbackKind.name,
+          'initial': avatar.initial,
+        }, meta: meta, human: human);
+      }
+      final avatar = await avatars.set(account, input!);
       return CliCommandResult({
         'hasImage': avatar.path != null,
         if (avatar.path != null) 'format': p.extension(avatar.fileName).substring(1),
-      }, meta: meta, human: action == 'set' ? '已更换本地头像。'
-          : avatar.path != null ? '该账号有本地头像。' : '该账号没有可用的本地头像。');
+      }, meta: meta, human: '已更换本地头像。');
     } on AccountAvatarException catch (error) {
       final code = switch (error.failure) {
         AccountAvatarFailure.accountMissing => CliErrorCode.notLoggedIn,

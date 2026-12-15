@@ -51,8 +51,9 @@ class CompetitionAwardCommand extends CliCommand {
   CliCachedMode cachedModeFor(CliOptions options) {
     if (_isRemovalPreview(options)) return cachedMode;
     return MaterialAwardEdit.matches(options) ||
-          (ManualRecordCli.matches(options) && !ManualRecordCli.matchesPreview(options)) ||
-          _isCoefficientEdit(options)
+            (ManualRecordCli.matches(options) &&
+                !ManualRecordCli.matchesPreview(options)) ||
+            _isCoefficientEdit(options)
         ? CliCachedMode.writes
         : cachedMode;
   }
@@ -101,9 +102,12 @@ class CompetitionAwardCommand extends CliCommand {
         throw CliUsageException('--range 不能与 --from 或 --to 同时使用。');
       }
       final preset = AwardRangePreset.values
-          .where((value) => value.id == options.opt('range')).firstOrNull;
+          .where((value) => value.id == options.opt('range'))
+          .firstOrNull;
       if (preset == null) {
-        throw CliUsageException('--range 必须是 current-term、current-year、recent-year 或 all。');
+        throw CliUsageException(
+          '--range 必须是 current-term、current-year、recent-year 或 all。',
+        );
       }
       return awardRangeOfPreset(
         preset,
@@ -145,16 +149,24 @@ class CompetitionAwardCommand extends CliCommand {
     if (record != null && record.action == 'preview') {
       final values = await record.readValues(_recordFields);
       final standard = await ctx.kernel.localCompetitionAwardStandard();
-      final draft = _buildRecord('draft', values, standard);
+      final draft = _buildRecord(
+        'draft',
+        values,
+        standard,
+        defaultOmittedTier: true,
+      );
       final ready = standard.hasData || !draft.klass.rewardsStudents;
-      return CliCommandResult({
-        'ready': ready,
-        'draft': _draftJson(draft),
-        'outcome': ready
-            ? _recordJson(competitionAwardDraftOutcomeOf(draft, standard))
-            : null,
-        'missing': [if (!ready) 'requirements'],
-      }, meta: const {'source': 'local-assets'});
+      return CliCommandResult(
+        {
+          'ready': ready,
+          'draft': _draftJson(draft),
+          'outcome': ready
+              ? _recordJson(competitionAwardDraftOutcomeOf(draft, standard))
+              : null,
+          'missing': [if (!ready) 'requirements'],
+        },
+        meta: const {'source': 'local-assets'},
+      );
     }
     final range = edit == null && coefficient == null && record == null
         ? _parseRange(ctx.options, ctx.now)
@@ -165,7 +177,9 @@ class CompetitionAwardCommand extends CliCommand {
     }
     if (edit != null) {
       return edit.run(
-        ctx, account, ctx.kernel.competitionAwardData(account).setMaterialExcluded,
+        ctx,
+        account,
+        ctx.kernel.competitionAwardData(account).setMaterialExcluded,
       );
     }
 
@@ -176,11 +190,14 @@ class CompetitionAwardCommand extends CliCommand {
         final result = factor == null
             ? await ledger.removeCoefficient(coefficient.name)
             : await ledger.setCoefficient(coefficient.name, factor);
-        return CliCommandResult({
-          'name': coefficient.name,
-          'factor': factor,
-          'changed': result.changed,
-        }, meta: const {'source': 'local-ledger'});
+        return CliCommandResult(
+          {
+            'name': coefficient.name,
+            'factor': factor,
+            'changed': result.changed,
+          },
+          meta: const {'source': 'local-ledger'},
+        );
       } on AccountScopedListWriteException catch (error) {
         throw CliException(CliErrorCode.unavailable, error.message);
       }
@@ -192,7 +209,9 @@ class CompetitionAwardCommand extends CliCommand {
         newId: newAwardRecordId,
         fields: _recordFields,
         build: (id, values) async => _buildRecord(
-          id, values, await ctx.kernel.localCompetitionAwardStandard(),
+          id,
+          values,
+          await ctx.kernel.localCompetitionAwardStandard(),
         ),
         encode: (item) => item.toJson(),
       );
@@ -214,8 +233,15 @@ class CompetitionAwardCommand extends CliCommand {
 
   Future<CliCommandResult> _removalPreview(CliRunContext ctx) async {
     const allowed = {
-      'account', 'data-dir', 'assets-dir', 'timeout', 'json', 'human',
-      'verbose', 'cached', 'no-refresh',
+      'account',
+      'data-dir',
+      'assets-dir',
+      'timeout',
+      'json',
+      'human',
+      'verbose',
+      'cached',
+      'no-refresh',
     };
     final options = ctx.options;
     if (options.rest.length != 3 ||
@@ -266,8 +292,14 @@ class CompetitionAwardCommand extends CliCommand {
 
   CliCommandResult _ranges(CliRunContext ctx) {
     const allowed = {
-      'data-dir', 'assets-dir', 'timeout', 'json', 'human', 'verbose',
-      'cached', 'no-refresh',
+      'data-dir',
+      'assets-dir',
+      'timeout',
+      'json',
+      'human',
+      'verbose',
+      'cached',
+      'no-refresh',
     };
     if (ctx.options.rest.length != 1 ||
         ctx.options.flags.keys.any((key) => !allowed.contains(key))) {
@@ -278,22 +310,35 @@ class CompetitionAwardCommand extends CliCommand {
       for (final preset in AwardRangePreset.values)
         preset: awardRangeOfPreset(preset, now: ctx.now, terms: terms),
     };
-    return CliCommandResult({
-      'ranges': [for (final entry in ranges.entries) {
-        'id': entry.key.id,
-        'label': entry.key.label,
-        'range': _dateRangeJson(entry.value),
-      }],
-    }, meta: const {'source': 'offline-calendar', 'account': null}, human: [
-      for (final entry in ranges.entries)
-        '${entry.key.label} (${entry.key.id})：${entry.value?.label ?? '不筛日期'}',
-    ].join('\n'));
+    return CliCommandResult(
+      {
+        'ranges': [
+          for (final entry in ranges.entries)
+            {
+              'id': entry.key.id,
+              'label': entry.key.label,
+              'range': _dateRangeJson(entry.value),
+            },
+        ],
+      },
+      meta: const {'source': 'offline-calendar', 'account': null},
+      human: [
+        for (final entry in ranges.entries)
+          '${entry.key.label} (${entry.key.id})：${entry.value?.label ?? '不筛日期'}',
+      ].join('\n'),
+    );
   }
 
   Future<CliCommandResult> _catalog(CliRunContext ctx) async {
     const allowed = {
-      'data-dir', 'assets-dir', 'timeout', 'json', 'human', 'verbose',
-      'cached', 'no-refresh',
+      'data-dir',
+      'assets-dir',
+      'timeout',
+      'json',
+      'human',
+      'verbose',
+      'cached',
+      'no-refresh',
     };
     final options = ctx.options;
     if (options.rest.length > 2 ||
@@ -301,52 +346,70 @@ class CompetitionAwardCommand extends CliCommand {
       throw CliUsageException(usage);
     }
     final keyword = options.rest.length == 2 ? options.rest[1].trim() : '';
-    final (catalog: catalog, standard: standard) =
-        await ctx.kernel.localCompetitionAwardCatalog();
+    final (catalog: catalog, standard: standard) = await ctx.kernel
+        .localCompetitionAwardCatalog();
     final docsByEntry = {
       for (final edition in catalog.editions)
         for (final entry in edition.entries) entry: edition.sourceDocId,
     };
     final matches = catalog.search(keyword);
-    return CliCommandResult({
-      'ready': !catalog.isEmpty,
-      'keyword': keyword,
-      'matchCount': matches.length,
-      if (!catalog.isEmpty && matches.isEmpty)
-        'emptyState': {
-          'reason': 'no_matches',
-          'message': '没有匹配的竞赛，换个关键词试试。',
-        },
-      'missing': [
-        if (catalog.isEmpty) 'competition-catalog',
-        if (standard.entries.isEmpty) 'requirements',
-      ],
-      'entries': [
-        for (final klass in CompetitionClass.values)
-          for (final entry in matches)
-            if (entry.klass == klass)
-              {
-                ..._catalogEntryJson(entry),
-                'sourceDocId': docsByEntry[entry],
-                'draft': _draftJson(CompetitionAwardRecord.fromCatalog(entry, standard)),
-              },
-      ],
-    }, meta: const {'source': 'local-assets'});
+    return CliCommandResult(
+      {
+        'ready': !catalog.isEmpty,
+        'keyword': keyword,
+        'matchCount': matches.length,
+        if (!catalog.isEmpty && matches.isEmpty)
+          'emptyState': {'reason': 'no_matches', 'message': '没有匹配的竞赛，换个关键词试试。'},
+        'missing': [
+          if (catalog.isEmpty) 'competition-catalog',
+          if (standard.entries.isEmpty) 'requirements',
+        ],
+        'entries': [
+          for (final klass in CompetitionClass.values)
+            for (final entry in matches)
+              if (entry.klass == klass)
+                {
+                  ..._catalogEntryJson(entry),
+                  'sourceDocId': docsByEntry[entry],
+                  'draft': _draftJson(
+                    CompetitionAwardRecord.fromCatalog(entry, standard),
+                  ),
+                },
+        ],
+      },
+      meta: const {'source': 'local-assets'},
+    );
   }
 }
 
 const _recordFields = {
-  'competitionName', 'klass', 'tierLabel', 'scope', 'date',
-  'hasSpecialTier', 'adjustment', 'isTeam', 'teamSize', 'edition', 'note',
+  'competitionName',
+  'klass',
+  'tierLabel',
+  'scope',
+  'date',
+  'hasSpecialTier',
+  'adjustment',
+  'isTeam',
+  'teamSize',
+  'edition',
+  'note',
 };
 
 CompetitionAwardRecord _buildRecord(
-  String id, ManualRecordValues values, AwardStandard standard,
-) {
+  String id,
+  ManualRecordValues values,
+  AwardStandard standard, {
+  bool defaultOmittedTier = false,
+}) {
   final klass = values.enumValue('klass', CompetitionClass.values);
-  final tier = values.string('tierLabel') ?? '';
+  final useDefault = defaultOmittedTier && !values.has('tierLabel');
+  final tier = useDefault
+      ? standard.recordTierFor(klass)
+      : values.string('tierLabel') ?? '';
   final tiers = standard.recordTierOptions(klass);
-  if (tiers.isNotEmpty && !tiers.contains(tier)) {
+  if ((useDefault && tier.isEmpty) ||
+      (tiers.isNotEmpty && !tiers.contains(tier))) {
     throw CliUsageException('tierLabel 必须是该类别标准中的有效等次。');
   }
   return CompetitionAwardRecord(
@@ -358,7 +421,9 @@ CompetitionAwardRecord _buildRecord(
     date: values.date('date'),
     hasSpecialTier: values.boolean('hasSpecialTier'),
     adjustment: values.enumValue(
-      'adjustment', AwardAdjustment.values, fallback: AwardAdjustment.none,
+      'adjustment',
+      AwardAdjustment.values,
+      fallback: AwardAdjustment.none,
     ),
     isTeam: values.boolean('isTeam'),
     teamSize: values.teamSize,

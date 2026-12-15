@@ -8,7 +8,7 @@
 ///   跟一个 `input[readonly]` / `select[disabled]` / `textarea[readonly]`；
 /// - 奖项是 JSON（`getCredit.do?gameId=`）。
 ///
-/// 普通读取**容错**：结构不符时返回空列表 / 空详情；写操作的列表核验拒绝不完整页面。
+/// 本人申请 / 公示列表区分有效空页和无法识别的响应；写操作另做完整分页核验。
 library;
 
 import 'dart:convert';
@@ -17,6 +17,7 @@ import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html_parser;
 
 import 'package:smarter_jxufe/features/comprehensive_service/data/models/competition.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/data/ssp_exception.dart';
 
 /// 构造列表页请求参数（**官网分页口径，勿改**）。
 ///
@@ -52,11 +53,8 @@ int competitionTotalPages(String html) {
 }
 
 /// 我的申请列表（`apply_list.html`）。
-List<CompetitionApply> parseCompetitionApplyList(String html) {
-  final table = _findListTable(html, const ['比赛年份', '审批状态']);
-  if (table == null) return const [];
-  return _parseApplyRows(table);
-}
+List<CompetitionApply> parseCompetitionApplyList(String html) =>
+    _readCompetitionList(html, const {'比赛年份', '审批状态'}, _parseApplyRows);
 
 /// Mutations need positive proof that this is the requested, complete page.
 /// An error page or an unrecognised row must never count as an empty result.
@@ -114,9 +112,11 @@ List<CompetitionApply> _parseApplyRows(Element table) {
 }
 
 /// 竞赛公示列表（`gs_list.html`，全校可见）。
-List<CompetitionPublicity> parseCompetitionPublicityList(String html) {
-  final table = _findListTable(html, const ['申请人姓名', '学院', '班级']);
-  if (table == null) return const [];
+List<CompetitionPublicity> parseCompetitionPublicityList(String html) =>
+    _readCompetitionList(html, const {'申请人姓名', '学院', '班级'},
+        _parsePublicityRows);
+
+List<CompetitionPublicity> _parsePublicityRows(Element table) {
   final out = <CompetitionPublicity>[];
   for (final row in table.querySelectorAll('tr')) {
     final cells = row.querySelectorAll('td');
@@ -139,6 +139,41 @@ List<CompetitionPublicity> parseCompetitionPublicityList(String html) {
     );
   }
   return out;
+}
+
+List<T> _readCompetitionList<T>(String html, Set<String> headings,
+    List<T> Function(Element) decode) {
+  const failure = SspApiException('无法读取学科竞赛列表，请稍后重试。');
+  final doc = html_parser.parse(html);
+  final table = doc.querySelector('table#listTable');
+  if (table == null || table.querySelector('table') != null ||
+      !table.querySelectorAll('th').map(_cellText).toSet().containsAll(headings)) {
+    throw failure;
+  }
+
+  var dataRows = 0;
+  var emptyRows = 0;
+  for (final row in table.querySelectorAll('tr')) {
+    final cells = row.children;
+    if (cells.isNotEmpty && cells.every((cell) => cell.localName == 'th')) {
+      continue;
+    }
+    if (cells.length == 1 && cells.single.localName == 'td' &&
+        (int.tryParse(cells.single.attributes['colspan'] ?? '') ?? 0) > 1 &&
+        const {'暂无数据', '暂无记录', '没有数据', '没有记录'}
+            .contains(_cellText(cells.single))) {
+      emptyRows++;
+      continue;
+    }
+    dataRows++;
+  }
+
+  final items = decode(table);
+  if (items.length != dataRows || emptyRows > 1 ||
+      (emptyRows > 0 && dataRows > 0)) {
+    throw failure;
+  }
+  return items;
 }
 
 /// 比赛目录（`find_game.do`）。

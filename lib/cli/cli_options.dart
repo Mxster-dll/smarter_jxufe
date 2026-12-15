@@ -69,19 +69,21 @@ class CliOptions {
 }
 
 const _booleanFlags = {
+  'if-changed',
   'preview',
   'with-editor',
   'account-defaults', 'all', 'cached', 'clear-final-score', 'confirm-disclosure', 'continue', 'favorites', 'force', 'from-cache', 'full', 'guest', 'h', 'help', 'hot', 'human', 'json',
-  'live', 'live-reasoning', 'live-tools', 'no-effects', 'no-fetch', 'no-refresh', 'only-failed', 'password-stdin',
-  'prefer-cache', 'probe', 'purge', 'recharge-room', 'records', 'refresh', 'refresh-curriculum', 'refresh-tice', 'refresh-volunteer', 'stdin', 'team-total', 'titles-only', 'trust-device', 'verbose',
+  'live', 'live-degradations', 'live-reasoning', 'live-tools', 'no-effects', 'no-fetch', 'no-refresh', 'only-failed', 'password-stdin',
+  'prefer-cache', 'probe', 'purge', 'recharge-room', 'record', 'records', 'refresh', 'refresh-curriculum', 'refresh-tice', 'refresh-volunteer', 'stdin', 'team-total', 'titles-only', 'trust-device', 'verbose',
   'template', 'use-defaults', 'values-stdin', 'version', 'with-credit-targets', 'with-data-center', 'with-terms', 'with-practice', 'show-password', 'show-sensitive',
-  'interactive', 'push-preview', 'reconcile-filters', 'saved', 'with-awards', 'with-drop-status', 'with-fallback-context', 'with-room-reading', 'with-reports',
-  'open', 'with-approvals',
+  'interactive', 'push-preview', 'reconcile-filters', 'saved', 'with-awards', 'with-credit-gap', 'with-drop-status', 'with-fallback-context', 'with-room-reading', 'with-reports', 'with-student-context',
+  'apply-preset', 'open', 'profile-cards', 'qr-inline', 'with-approvals', 'with-wechat-link',
+  'confirm-other-recipient', 'use-cached-network-account', 'verify-network-account',
 };
 
 // These switches influence a confirmed remote write; a bare flag is not consent.
 const _explicitValueFlags = {
-  'buy-book', 'retake', 'recommend-selection', 'allow-time-conflict', 'answer',
+  'buy-book', 'retake', 'recommend-selection', 'allow-time-conflict', 'answer', 'own-network-account',
 };
 
 /// 把 `argv` 解析成 [CliOptions]。

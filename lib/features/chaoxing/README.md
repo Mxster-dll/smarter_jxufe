@@ -166,11 +166,12 @@ presentation/           主页 + 作业 / 通知 / 课程 / 签到四个二级�
 | 2 | **`previous` 是 `null`** | 首帧自动刷新在 `build()` 读完缓存**之前**触发 → `state.valueOrNull == null` → 仓库那套「只信扫成功、其余沿用 previous」的兜底**整条失效**。线性代数在课程表第 5 位、`pendingCourseKeys` 里就有它 → 缓存里明明存着那条作业，界面却什么都没有 | `final previous = state.valueOrNull ?? await repository.cached();` —— 内存里没有就**回落到磁盘缓存** |
 
 顺带补齐界面口径：**「本轮未扫到」不许说成「没有作业」**（这正是用户那句话的另一半）。
-唯一出处 = `ChaoxingSnapshot.isCoursePending / isCourseFailed / unscannedCourseKeys` +
-`chaoxingCourseScanNote(snapshot, courseKey)`（`domain/chaoxing_text.dart`）：
+唯一出处 = `chaoxingWorkScanStatus(snapshot, courseKey)`（`domain/chaoxing_text.dart`）；详情用 `chaoxingCourseScanNote` 读取同一状态的备注：
 
 - 未扫到 → `本轮未扫到（学习通有请求配额，下次进入补扫）`
 - 扫描失败 → `本轮扫描失败，显示的是上次数据`
+- 往期跳过 → `非当下学期，未扫描（只扫当下学期）`
+- 尚无取数完成时刻 → `尚未确认作业扫描结果`
 - 正常扫过（**哪怕真的没作业**）→ **空串，不挂任何备注**
 
 三个渲染点：`ChaoxingCourseRow` 的 `note`、`chaoxing_courses_screen.dart` 的副标题与展开正文

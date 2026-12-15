@@ -21,6 +21,7 @@ import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/alerts/data/alerts_sync.dart';
 import 'package:smarter_jxufe/features/alerts/data/providers/alerts_providers.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_prefs.dart';
+import 'package:smarter_jxufe/features/alerts/domain/alert_settings_guide.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_state.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_status.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
@@ -397,17 +398,8 @@ class _SettingsAlertsCardState extends ConsumerState<SettingsAlertsCard> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
             child: Text(
-              background
-                  ? '· 手机端是**系统后台任务**（搭现成的桌面小组件那趟，约 16 分钟一次），'
-                        '关掉 App 也可能检查；实际触发时间由系统省电策略决定。\n'
-                        '· 电费接口免鉴权，后台直接读你绑定的宿舍；网费 / 成绩要凭据，'
-                        '平台标识（GUID）与入学年会镜像一份到后台那份快照里'
-                        '（用户 2026-10-11 拍板的例外，见 §51）。\n'
-                        '· 体测只要学号（登录账号就是体测学号）；志愿时长会用一次'
-                        '综合管理平台的单点登录换证（手机端不需要多存任何凭据）。'
-                  : '· 桌面端**只在 App 运行期间**能检查（纯客户端没有服务端推送），'
-                        '关掉 App 就收不到。\n'
-                        '· 检查周期约 16 分钟，与手机端那趟同频；桌面通知走托盘气泡。',
+              (background ? AlertRuntimeGuide.android : AlertRuntimeGuide.desktop)
+                  .guidance.map((line) => '· $line').join('\n'),
               style: TextStyle(
                 fontSize: 11.5,
                 height: 1.4,
@@ -551,15 +543,12 @@ class _SettingsAlertsCardState extends ConsumerState<SettingsAlertsCard> {
   Future<void> _pickMode(BuildContext context, AlertPrefs prefs) async {
     final picked = await _pickFrom<ElectricityAlertMode>(
       context,
-      title: '电费怎么判断',
+      title: alertElectricityModePicker.title,
       keyPrefix: 'alertsElectricityMode',
       sheetKey: const Key('alertsElectricityModeSheet'),
-      options: [
-        for (final mode in ElectricityAlertMode.values) (mode, mode.label),
-      ],
+      options: alertElectricityModePicker.options,
       current: prefs.electricityMode,
-      note: 'a 最省事；b 需要后台先记几天余量（样本不足会如实说「数据不足」，不硬算）；'
-          'c / d 是两者的或 / 与。',
+      note: alertElectricityModePicker.note,
     );
     if (picked == null) return;
     // ⚠ 弹层返回后 context 已跨过一次异步：`_save` 里要用它弹 SnackBar，
@@ -575,12 +564,12 @@ class _SettingsAlertsCardState extends ConsumerState<SettingsAlertsCard> {
   Future<void> _pickThreshold(BuildContext context, AlertPrefs prefs) async {
     final picked = await _pickFrom<double>(
       context,
-      title: '余量低于多少度提醒',
+      title: alertElectricityThresholdPicker.title,
       keyPrefix: 'alertsElectricityThreshold',
       sheetKey: const Key('alertsElectricityThresholdSheet'),
-      options: [for (final v in kAlertElectricityThresholds) (v, '${_trim(v)} 度')],
+      options: alertElectricityThresholdPicker.options,
       current: prefs.safeElectricityThreshold,
-      note: '按你宿舍的用电速度自己调（默认 ${_trim(alertElectricityDefaultThreshold)} 度）。',
+      note: alertElectricityThresholdPicker.note,
     );
     if (picked == null) return;
     if (!context.mounted) return;
@@ -597,12 +586,12 @@ class _SettingsAlertsCardState extends ConsumerState<SettingsAlertsCard> {
   ) async {
     final picked = await _pickFrom<double>(
       context,
-      title: '还能用几天时提醒',
+      title: alertElectricityDaysPicker.title,
       keyPrefix: 'alertsElectricityDays',
       sheetKey: const Key('alertsElectricityDaysSheet'),
-      options: [for (final v in kAlertElectricityDays) (v, '${_trim(v)} 天')],
+      options: alertElectricityDaysPicker.options,
       current: prefs.safeElectricityDaysThreshold,
-      note: '按最近 7 天的线性斜率估算（默认 ${_trim(alertElectricityDefaultDays)} 天）。',
+      note: alertElectricityDaysPicker.note,
     );
     if (picked == null) return;
     if (!context.mounted) return;
@@ -616,12 +605,12 @@ class _SettingsAlertsCardState extends ConsumerState<SettingsAlertsCard> {
   Future<void> _pickNetFeeDays(BuildContext context, AlertPrefs prefs) async {
     final picked = await _pickFrom<int>(
       context,
-      title: '距计费周期截止几天时提醒',
+      title: alertNetFeeDaysPicker.title,
       keyPrefix: 'alertsNetFeeDays',
       sheetKey: const Key('alertsNetFeeDaysSheet'),
-      options: [for (final v in kAlertNetFeeDays) (v, '还剩 $v 天')],
+      options: alertNetFeeDaysPicker.options,
       current: prefs.safeNetFeeDays,
-      note: '所有套餐都是 30 个日历日，到期日逐月漂移 —— 所以只按「还剩几天」提醒。',
+      note: alertNetFeeDaysPicker.note,
     );
     if (picked == null) return;
     if (!context.mounted) return;

@@ -9,7 +9,8 @@ import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 export 'package:smarter_jxufe/features/settings/data/window_bar_prefs_storage.dart'
     show WindowButtonsStyle, windowBarPrefsBoxName, windowButtonsOnLeft,
-        windowButtonsStyleFromName;
+        windowButtonsStyleDescription, windowButtonsStyleFromName,
+        windowButtonsStyleLabel;
 
 /// 窗口标题栏（自绘三键）与托盘的几项设置 —— 用户 2026-10-09 原话：
 /// 「设置里可以调关于此标题栏的两项：① 交换左侧应用 logo 与右侧三键的位置，变成
@@ -125,19 +126,6 @@ class WindowBarPrefsStore extends HivePrefsStore {
     });
   }
 }
-
-/// 设置页里三键风格的标题（唯一出处）。
-String windowButtonsStyleLabel(WindowButtonsStyle style) => switch (style) {
-  WindowButtonsStyle.windows => 'Windows 风格',
-  WindowButtonsStyle.mac => 'macOS 风格',
-};
-
-/// 设置页里三键风格的说明（唯一出处）。
-String windowButtonsStyleDescription(WindowButtonsStyle style) =>
-    switch (style) {
-      WindowButtonsStyle.windows => '右上角三个矩形按钮，悬停高亮、关闭键变红',
-      WindowButtonsStyle.mac => '三个圆形指示灯（红 / 黄 / 绿），默认排在左边',
-    };
 
 /// 窗口标题栏偏好 provider；`main()` 已预热，这里再调是幂等的。
 final windowBarPrefsProvider = ChangeNotifierProvider<WindowBarPrefsStore>((

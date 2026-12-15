@@ -210,12 +210,10 @@ class SettingsScreen extends ConsumerWidget {
                       : Theme.of(sheetContext).colorScheme.onSurfaceVariant,
                 ),
                 title: Text(c.label),
-                subtitle: c.supportsElectricity
-                    ? null
-                    : const Text(
-                        '无宿舍电费服务，其余功能正常',
-                        style: TextStyle(fontSize: 12),
-                      ),
+                subtitle: switch (c.preferenceHint) {
+                  final hint? => Text(hint, style: const TextStyle(fontSize: 12)),
+                  null => null,
+                },
                 onTap: () => Navigator.of(sheetContext).pop(c.name),
               ),
             const Divider(height: 1),
@@ -224,9 +222,9 @@ class SettingsScreen extends ConsumerWidget {
                 Icons.clear,
                 color: Theme.of(sheetContext).colorScheme.onSurfaceVariant,
               ),
-              title: const Text('不设置'),
+              title: const Text(myCampusClearLabel),
               enabled: current != null,
-              onTap: () => Navigator.of(sheetContext).pop(settingsClearSentinel),
+              onTap: () => Navigator.of(sheetContext).pop(myCampusClearId),
             ),
             const SizedBox(height: 8),
           ],
@@ -236,7 +234,7 @@ class SettingsScreen extends ConsumerWidget {
     if (picked == null) return; // 用户取消
     await ref
         .read(myCampusStoreProvider)
-        .save(picked == settingsClearSentinel ? null : MyCampus.fromName(picked));
+        .save(MyCampus.fromName(picked));
   }
 }
 

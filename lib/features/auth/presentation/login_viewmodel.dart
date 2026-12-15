@@ -63,7 +63,7 @@ class LoginViewModel extends _$LoginViewModel {
       final authRepo = await ref.read(
         authRepositoryForAccountProvider(account).future,
       );
-      authRepo.cacheCredentials(account, password);
+      await authRepo.cacheCredentials(account, password);
 
       // 注入 MFA 回调，供后续自动重登时使用。
       // 使用全局 navigatorKey 获取当前 context，避免原 widget 销毁后 context 失效。

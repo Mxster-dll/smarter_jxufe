@@ -60,15 +60,13 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
   CxstarReadSession? _session;
   ({String bookId, CxstarReaderRemoteDataSource source})? _reader;
   String? _error;
+  String? _resumeWarning;
   bool _loading = true;
   int _currentPage = 1;
   int _lastProgressPage = 1;
   int _navigationLastPage = 1;
   int? _totalPages;
-  int? _todayMinutes;
-
-  /// 最近一次「今日已计分钟」取回的时刻（底部栏显示，让用户看到确实在刷）。
-  DateTime? _todayUpdatedAt;
+  ({int minutes, DateTime updatedAt})? _creditedTime;
 
   /// 当前页是否处于放大态：放大时把 `PageView` 的翻页手势关掉，
   /// 让 `InteractiveViewer` 独占拖拽（两者手势会互相抢）。
@@ -109,12 +107,13 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
     setState(() {
       _loading = true;
       _error = null;
+      _resumeWarning = null;
     });
     try {
       final context = await ref.read(cxstarReaderContextProvider.future);
       if (!mounted) return;
       final dataSource = ref.read(cxstarReaderDataSourceProvider);
-      final (:session, :paging) = await dataSource.openReading(
+      final (:session, :paging, :resumeStatus) = await dataSource.openReading(
         context: context,
         bookId: bookId,
       );
@@ -123,6 +122,7 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
         _context = context;
         _session = session;
         _reader = (bookId: bookId, source: dataSource);
+        _resumeWarning = resumeStatus.warning;
         _navigationLastPage = paging.navigationLastPage;
         _totalPages = paging.totalPages;
         _currentPage = paging.initialPage;
@@ -183,8 +183,7 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
           .fetchReaderMinutes(context.token);
       if (!mounted) return;
       setState(() {
-        _todayMinutes = stats.minutes;
-        _todayUpdatedAt = stats.updatedAt;
+        _creditedTime = stats;
       });
     } catch (_) {
       // 统计刷新失败忽略。
@@ -259,7 +258,10 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
   /// 不依赖 `onPageChanged` 回调更新状态：`jumpToPage` 在部分版本/平台上不派发
   /// 滚动通知，这里直接落状态，保证页码与上一页/下一页按钮立刻正确。
   void _jumpTo(int page) {
-    final target = page.clamp(1, _navigationLastPage);
+    if (!cxstarCanNavigateTo(page, _navigationLastPage) || page == _currentPage) {
+      return;
+    }
+    final target = page;
     final controller = _controller;
     if (controller == null) return;
     if (controller.hasClients) controller.jumpToPage(target - 1);
@@ -283,9 +285,11 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
           maxChildSize: 0.92,
           builder: (_, scrollController) => nodesAsync.when(
             loading: () => const AppLoadingState(),
-            error: (e, _) => Padding(
-              padding: const EdgeInsets.all(20),
-              child: Text('目录获取失败:$e'),
+            error: (_, _) => AppErrorState(
+              error: CxstarCatalogMenu.unavailableNote,
+              compact: true,
+              onRetry: () =>
+                  sheetRef.invalidate(cxstarCatalogProvider(widget.bookId)),
             ),
             data: (nodes) {
               final menu = CxstarCatalogMenu(nodes);
@@ -301,8 +305,10 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
                 itemCount: menu.rows.length,
                 itemBuilder: (_, i) {
                   final node = menu.rows[i];
+                  final canJump = node.canJumpWithin(_navigationLastPage);
                   return ListTile(
                     dense: true,
+                    enabled: canJump,
                     title: Text(
                       node.title,
                       maxLines: 2,
@@ -312,7 +318,7 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
                       node.pageLabel,
                       style: Theme.of(sheetContext).textTheme.bodySmall,
                     ),
-                    onTap: node.jumpable
+                    onTap: canJump
                         ? () {
                             Navigator.of(sheetContext).pop();
                             _jumpTo(node.page);
@@ -329,39 +335,52 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
   }
 
   Future<void> _showJumpDialog() async {
-    final controller = TextEditingController(text: '$_currentPage');
+    final field = GlobalKey<FormFieldState<String>>();
+    final currentPage = _currentPage;
+    final lastPage = _navigationLastPage;
     final page = await showDialog<int>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        icon: const Icon(Icons.find_in_page_outlined),
-        title: const Text('跳转到页'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(
-            labelText: '页码（1 - $_navigationLastPage）',
-            border: const OutlineInputBorder(),
-            isDense: true,
+      builder: (dialogContext) {
+        void submit() {
+          final input = field.currentState;
+          if (input == null || !input.validate()) return;
+          Navigator.of(dialogContext).pop(int.parse(input.value!.trim()));
+        }
+
+        return AlertDialog(
+          icon: const Icon(Icons.find_in_page_outlined),
+          title: const Text('跳转到页'),
+          content: TextFormField(
+            key: field,
+            initialValue: '$currentPage',
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+              labelText: '页码（1 - $lastPage）',
+              border: const OutlineInputBorder(),
+              isDense: true,
+            ),
+            validator: (value) {
+              final target = int.tryParse(value?.trim() ?? '');
+              if (target == null) return '请输入整数页码。';
+              if (!cxstarCanNavigateTo(target, lastPage)) {
+                return '页码超出可导航范围（1–$lastPage）。';
+              }
+              return null;
+            },
+            onFieldSubmitted: (_) => submit(),
           ),
-          onSubmitted: (v) =>
-              Navigator.of(dialogContext).pop(int.tryParse(v.trim())),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(
-              dialogContext,
-            ).pop(int.tryParse(controller.text.trim())),
-            child: const Text('跳转'),
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('取消'),
+            ),
+            FilledButton(onPressed: submit, child: const Text('跳转')),
+          ],
+        );
+      },
     );
-    if (page != null) _jumpTo(page);
+    if (mounted && page != null) _jumpTo(page);
   }
 
   @override
@@ -451,6 +470,15 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
         autofocus: true,
         child: Column(
           children: [
+            if (_resumeWarning case final warning?)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                child: Text(
+                  warning,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70),
+                ),
+              ),
             Expanded(
               child: Stack(
                 children: [
@@ -507,13 +535,15 @@ class _CxstarReaderScreenState extends ConsumerState<CxstarReaderScreen>
               ),
             ),
             _BottomBar(
-              page: _currentPage,
-              totalPage: _totalPages ?? 0,
-              todayMinutes: _todayMinutes,
-              todayUpdatedAt: _todayUpdatedAt,
+              status: CxstarReaderStatus(
+                page: _currentPage,
+                totalPages: _totalPages,
+                navigationLastPage: _navigationLastPage,
+                creditedTime: _creditedTime,
+              ),
               accent: scheme.primary,
-              onPrev: _currentPage > 1 ? () => _step(-1) : null,
-              onNext: _currentPage < _navigationLastPage ? () => _step(1) : null,
+              onPrev: () => _step(-1),
+              onNext: () => _step(1),
             ),
           ],
         ),
@@ -668,37 +698,16 @@ class _CxstarPageViewState extends ConsumerState<_CxstarPageView> {
 
 class _BottomBar extends StatelessWidget {
   const _BottomBar({
-    required this.page,
-    required this.totalPage,
-    required this.todayMinutes,
+    required this.status,
     required this.accent,
-    this.todayUpdatedAt,
-    this.onPrev,
-    this.onNext,
+    required this.onPrev,
+    required this.onNext,
   });
 
-  final int page;
-  final int totalPage;
-  final int? todayMinutes;
-
-  /// 最近一次统计取回时刻（每分钟随心跳刷新）。
-  final DateTime? todayUpdatedAt;
+  final CxstarReaderStatus status;
   final Color accent;
-  final VoidCallback? onPrev;
-  final VoidCallback? onNext;
-
-  /// 「今日已计 X 分 · 15:04 更新」。
-  ///
-  /// 平台统计是批量结算的，数值可能几分钟不变；显示刷新时刻是为了让用户能分辨
-  /// 「没有刷新」和「刷新了但平台还没结算」。
-  String get _todayLabel {
-    if (todayMinutes == null) return '计时中';
-    final at = todayUpdatedAt;
-    if (at == null) return '今日已计 $todayMinutes 分';
-    final hh = at.hour.toString().padLeft(2, '0');
-    final mm = at.minute.toString().padLeft(2, '0');
-    return '今日已计 $todayMinutes 分 · $hh:$mm 更新';
-  }
+  final VoidCallback onPrev;
+  final VoidCallback onNext;
 
   @override
   Widget build(BuildContext context) {
@@ -712,11 +721,11 @@ class _BottomBar extends StatelessWidget {
             children: [
               IconButton(
                 tooltip: '上一页',
-                onPressed: onPrev,
+                onPressed: status.canGoPrevious ? onPrev : null,
                 icon: const Icon(Icons.chevron_left, color: Colors.white70),
               ),
               Text(
-                totalPage > 0 ? '$page / $totalPage' : '$page',
+                status.pageLabel,
                 key: const Key('cxstar_reader_page_label'),
                 style: const TextStyle(
                   color: Colors.white,
@@ -726,14 +735,14 @@ class _BottomBar extends StatelessWidget {
               ),
               IconButton(
                 tooltip: '下一页',
-                onPressed: onNext,
+                onPressed: status.canGoNext ? onNext : null,
                 icon: const Icon(Icons.chevron_right, color: Colors.white70),
               ),
               const Spacer(),
               Icon(Icons.timer_outlined, size: 15, color: accent),
               const SizedBox(width: 5),
               Text(
-                _todayLabel,
+                status.todayLabel,
                 style: const TextStyle(color: Colors.white70, fontSize: 11.5),
               ),
             ],

@@ -8,7 +8,6 @@ import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/core/navigation/service_nav.dart';
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/features/auth/data/auth_repository.dart';
-import 'package:smarter_jxufe/features/auth/data/providers/account_repository_provider.dart';
 import 'package:smarter_jxufe/features/auth/data/providers/auth_repository_for_account_provider.dart';
 import 'package:smarter_jxufe/features/auth/domain/entities/account.dart';
 import 'package:smarter_jxufe/features/auth/presentation/login_screen.dart';
@@ -33,19 +32,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   String? _loggingInCardNumber;
 
   @override
-  void initState() {
-    super.initState();
-    // 每次进入页面强制刷新
-    Future.microtask(() {
-      ref.invalidate(_accountsProvider);
-      ref.invalidate(_currentAccountProvider);
-    });
-  }
-
-  @override
   Widget build(BuildContext context) {
     final accountsAsync = ref.watch(_accountsProvider);
-    final currentCardNumber = ref.watch(_currentAccountProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -70,10 +58,10 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                     ? const AppEmptyState(message: '暂无账户')
                     : ListView(
                         padding: const EdgeInsets.all(16),
-                        children: accounts.map((a) {
-                          final isCurrent = currentCardNumber == a.cardNumber;
-                          return _buildAccountCard(context, ref, a, isCurrent);
-                        }).toList(),
+                        children: [
+                          for (final account in accounts)
+                            _buildAccountCard(context, account),
+                        ],
                       ),
               ),
               Padding(
@@ -81,14 +69,15 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                 child: SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(
-                    onPressed: () {
-                      Navigator.push(
+                    onPressed: () async {
+                      await Navigator.push(
                         context,
                         MaterialPageRoute(
                           builder: (_) =>
                               const LoginScreen(showBackButton: true),
                         ),
                       );
+                      if (mounted) ref.invalidate(_accountsProvider);
                     },
                     icon: const Icon(Icons.person_add),
                     label: const Text('添加账户'),
@@ -102,10 +91,10 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     );
   }
 
-  Widget _avatarContent(BuildContext context, WidgetRef ref, Account account) {
-    if (account.displayName.isNotEmpty) {
+  Widget _avatarContent(BuildContext context, String? initial) {
+    if (initial != null) {
       return Text(
-        account.displayName[0],
+        initial,
         style: TextStyle(
           fontSize: 20,
           color: AppColors.onErrorFill(context),
@@ -121,10 +110,9 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
 
   Widget _buildAccountCard(
     BuildContext context,
-    WidgetRef ref,
-    Account account,
-    bool isCurrent,
+    SavedAccountCard account,
   ) {
+    final isCurrent = account.isCurrent;
     final isLoading = _loggingInCardNumber == account.cardNumber;
     return AppCard(
       elevation: isCurrent ? 3 : 1,
@@ -144,7 +132,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
             CircleAvatar(
               radius: 24,
               backgroundColor: AppColors.errorFill(context),
-              child: _avatarContent(context, ref, account),
+              child: _avatarContent(context, account.avatarInitial),
             ),
             const SizedBox(width: 16),
             Expanded(
@@ -166,13 +154,13 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                 ],
               ),
             ),
-            if (!isCurrent)
+            if (account.canSignIn)
               TweenAnimationBuilder<double>(
                 tween: Tween(begin: 0, end: isLoading ? 1 : 0),
                 duration: const Duration(milliseconds: 300),
                 builder: (context, t, child) {
                   return ElevatedButton(
-                    onPressed: () => _switchAccount(ref, account),
+                    onPressed: () => _switchAccount(account.cardNumber),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Color.lerp(
                         AppColors.errorFill(context),
@@ -212,14 +200,24 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   /// 对象」——`context` 是参数、`mounted` 是 State 的，守卫证明不了任何事）。
   /// 改用 `State.context` 后，`mounted` 就是它的**真**守卫：
   /// `use_build_context_synchronously` 的 7 条告警随之消失，行为逐字不变。
-  Future<void> _switchAccount(WidgetRef ref, Account account) async {
+  Future<void> _switchAccount(String cardNumber) async {
     if (_loggingInCardNumber != null) return; // 已有账户在登录中
-    setState(() => _loggingInCardNumber = account.cardNumber);
+    setState(() => _loggingInCardNumber = cardNumber);
+    final kernel = AppKernel.instance;
+    // 展示层不持有口令；只有 MFA 交互才按精确卡号读取该账号。
+    Future<Account> readMfaAccount() async {
+      final saved = await kernel.savedAccount(cardNumber);
+      if (saved == null) {
+        throw AuthLoginException(AuthLoginProblem.accountNotFound);
+      }
+      return saved;
+    }
     try {
       // 取**该账号**的统一登录仓库（TGC / 凭据都按账号存放）
       final authRepo = await ref.read(
-        authRepositoryForAccountProvider(account.cardNumber).future,
+        authRepositoryForAccountProvider(cardNumber).future,
       );
+      if (!mounted) return;
 
       // 注入 MFA 回调，供后续自动重登时使用。
       // 使用全局 navigatorKey 获取当前 context，避免原 widget 销毁后 context 失效。
@@ -229,8 +227,11 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       // 用**函数声明**而不是 `final f = (…) async {…}`（lint：声明比变量赋值更清楚，
       // 也免得一个 264 行闭包被当成值传来传去）。类型同 `AuthMfaHandler`。
       Future<bool> mfaHandler(String mfaState) async {
+        final account = await readMfaAccount();
         final ctx = navigatorKey.currentContext;
-        if (ctx == null) throw ImsApiException('无法获取当前页面上下文');
+        if (ctx == null || !ctx.mounted) {
+          throw ImsApiException('无法获取当前页面上下文');
+        }
         final result = await qrVm.unifiedMfaVerify(
           ctx,
           account.cardNumber,
@@ -244,12 +245,14 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
         // 把「信任此设备」带回 AuthRepository → 自动重登时继续登记到 CAS。
         return result.trustDevice;
       }
-      await AppKernel.instance.switchSavedAccount(
-        account.cardNumber,
+      await kernel.switchSavedAccount(
+        cardNumber,
         checkActive: () {
           if (!mounted) throw AuthLoginException(AuthLoginProblem.cancelled);
         },
         verifyMfa: (state) async {
+          if (!mounted) return null;
+          final account = await readMfaAccount();
           if (!mounted) return null;
           final result = await qrVm.unifiedMfaVerify(
             context,
@@ -267,7 +270,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       authRepo.onMfaRequired = mfaHandler;
       mfaReloginService.setHandler(mfaHandler);
       if (!mounted) return;
-      await _completeSwitch(ref, account);
+      await _completeSwitch(cardNumber);
     } on AuthLoginException catch (e) {
       if (e.problem != AuthLoginProblem.cancelled) _showError(e.message);
     } catch (e) {
@@ -288,13 +291,13 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   /// 这里**不再**调 `imsAuthRepo.logout()` / `studentInfoRepo.clearCache()`：
   /// 会话与个人缓存（成绩/学籍/课表/调课）都已按账号隔离存放，清掉反而会
   /// 把刚登录的新账号数据删了、也丢了切回来能直接复用的缓存。
-  Future<void> _completeSwitch(WidgetRef ref, Account account) async {
-    ref.read(currentAccountProvider.notifier).state = account.cardNumber;
+  Future<void> _completeSwitch(String cardNumber) async {
+    ref.read(currentAccountProvider.notifier).state = cardNumber;
 
     await AppKernel.instance.syncAccountDisplayName(
-      account.cardNumber,
+      cardNumber,
       shouldApply: () => mounted &&
-          ref.read(currentAccountProvider) == account.cardNumber,
+          ref.read(currentAccountProvider) == cardNumber,
     );
     // 跳转到主页宫格（2026-09-20 架构审查 ⑦：走「跳转缝」而不是直接 import 首页 ——
     // 那条 `ims → home/presentation` 的边曾与 `home → ims` 的数据依赖构成双向环）。
@@ -312,16 +315,12 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   }
 }
 
-final _accountsProvider = FutureProvider<List<Account>>((ref) async {
-  final repo = await ref.watch(accountRepositoryProvider.future);
-  final result = repo.getAccounts();
-  return result.fold(
-    (failure) => throw ImsApiException(failure.message ?? '账号列表加载失败'),
-    (accounts) => accounts,
-  );
-});
-
-final _currentAccountProvider = Provider<String?>((ref) {
-  final cardNumber = ref.watch(currentAccountProvider);
-  return cardNumber.isEmpty ? null : cardNumber;
-});
+final _accountsProvider = FutureProvider.autoDispose<List<SavedAccountCard>>(
+  (ref) async {
+    final current = ref.watch(currentAccountProvider);
+    final snapshot = await AppKernel.instance.readSavedAccountCards(
+      activeCardNumber: current,
+    );
+    return snapshot.accounts;
+  },
+);

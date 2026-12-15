@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import 'package:smarter_jxufe/core/network/dio_factory.dart';
 import 'package:smarter_jxufe/core/network/jw_page_decoding.dart';
 import 'package:smarter_jxufe/features/ims/public_query/domain/public_query.dart';
 
@@ -58,6 +59,7 @@ class PublicQueryRemoteDataSource {
     bool isXQ = false,
     bool isDJKSLB = false,
     bool isZY = false,
+    bool requireSuccess = false,
   }) async {
     final response = await _postWith(
       jsessionId,
@@ -74,7 +76,10 @@ class PublicQueryRemoteDataSource {
       referer: 'https://jwxt.jxufe.edu.cn/kbbp/dykb.bjkb.html?menucode=SB03',
     );
     final body = _decodeUtf8(response.data ?? const []);
-    if (jwSessionExpired(body)) throw StateError('凭证已失效，请重新登录！');
+    if (jwSessionExpired(body)) throw const JwSessionExpiredException();
+    if (requireSuccess && !rejectNon2xxStatus(response.statusCode)) {
+      throw const PublicQueryLocationDirectoryException();
+    }
     return body;
   }
 
@@ -103,7 +108,30 @@ class PublicQueryRemoteDataSource {
 
   /// 校区列表（`MsSchoolArea`：`1` 蛟桥园 / `3` 麦庐园 / `4` 枫林园 / `05` 深圳 …）。
   Future<List<PublicQueryOption>> fetchCampuses({required String jsessionId}) =>
-      fetchDropList(jsessionId: jsessionId, comboBoxName: 'MsSchoolArea');
+      _fetchLocationOptions(jsessionId, 'MsSchoolArea');
+
+  Future<List<PublicQueryOption>> _fetchLocationOptions(
+    String jsessionId,
+    String selector, {
+    String paramValue = '',
+  }) async {
+    try {
+      final body = await fetchDropListRaw(
+        jsessionId: jsessionId,
+        comboBoxName: selector,
+        paramValue: paramValue,
+        requireSuccess: true,
+      );
+      return parseDropListOptions(body, requireList: true);
+    } on FormatException {
+      throw const PublicQueryLocationDirectoryException();
+    } on DioException catch (error) {
+      if (error.type == DioExceptionType.cancel || isJwSessionExpiredError(error)) {
+        rethrow;
+      }
+      throw const PublicQueryLocationDirectoryException();
+    }
+  }
 
   /// 教师部门列表（`MsDepartment`，教师课表的「部门」用）。
   Future<List<PublicQueryOption>> fetchDepartments({
@@ -154,9 +182,9 @@ class PublicQueryRemoteDataSource {
   Future<List<PublicQueryOption>> fetchBuildings({
     required String jsessionId,
     String campusCode = '',
-  }) => fetchDropList(
-    jsessionId: jsessionId,
-    comboBoxName: 'MsSchoolArea_LF',
+  }) => _fetchLocationOptions(
+    jsessionId,
+    'MsSchoolArea_LF',
     paramValue: campusCode.isEmpty ? '' : 'xqdm=$campusCode',
   );
 

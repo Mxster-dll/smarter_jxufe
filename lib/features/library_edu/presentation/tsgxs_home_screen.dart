@@ -89,21 +89,22 @@ class TsgxsHomeScreen extends ConsumerWidget {
             const SizedBox(height: 10),
             appSectionTitle(context, text: '更多', icon: Icons.more_horiz),
             const SizedBox(height: 10),
-            _entryTile(
-              context,
-              Icons.emoji_events_outlined,
-              '排行榜',
-              '全校闯关成绩排名',
-              const TsgxsRankingScreen(),
-            ),
-            const SizedBox(height: 8),
-            _entryTile(
-              context,
-              Icons.badge_outlined,
-              '个人资料',
-              '账号 / 姓名 / 学院信息',
-              const TsgxsProfileScreen(),
-            ),
+            for (final destination in TsgxsHomeDestination.values) ...[
+              if (destination.index > 0) const SizedBox(height: 8),
+              _entryTile(
+                context,
+                switch (destination) {
+                  TsgxsHomeDestination.ranking => Icons.emoji_events_outlined,
+                  TsgxsHomeDestination.profile => Icons.badge_outlined,
+                },
+                destination.label,
+                destination.subtitle,
+                switch (destination) {
+                  TsgxsHomeDestination.ranking => const TsgxsRankingScreen(),
+                  TsgxsHomeDestination.profile => const TsgxsProfileScreen(),
+                },
+              ),
+            ],
           ],
         ),
       ),
@@ -114,7 +115,7 @@ class TsgxsHomeScreen extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     ColorScheme scheme,
-    AsyncValue<List<TsgxsGrade>> gradesAsync,
+    AsyncValue<TsgxsGradeReport> gradesAsync,
   ) {
     final card = _whiteCard(
       context,
@@ -126,17 +127,25 @@ class TsgxsHomeScreen extends ConsumerWidget {
         error: (e, _) => _inlineError(context, '$e', () {
           ref.invalidate(tsgxsGradesProvider);
         }),
-        data: (grades) {
-          if (grades.isEmpty) {
-            return const Padding(
-              padding: EdgeInsets.symmetric(vertical: 18),
-              child: Text(
-                '暂无成绩记录 · 完成五章闯关后自动生成',
-                style: TextStyle(fontSize: 13),
-              ),
+        data: (report) {
+          final cardState = report.cardState;
+          final g = report.current;
+          if (g == null) {
+            return Row(
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 18),
+                    child: Text(
+                      cardState.message!,
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ),
+                ),
+                if (cardState.canOpenDetails) _gradeDetailsButton(context),
+              ],
             );
           }
-          final g = grades.first;
           return Row(
             children: [
               Container(
@@ -200,13 +209,7 @@ class TsgxsHomeScreen extends ConsumerWidget {
                   ],
                 ),
               ),
-              IconButton(
-                tooltip: '成绩明细',
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const TsgxsGradeScreen()),
-                ),
-                icon: const Icon(Icons.chevron_right),
-              ),
+              _gradeDetailsButton(context),
             ],
           );
         },
@@ -214,6 +217,14 @@ class TsgxsHomeScreen extends ConsumerWidget {
     );
     return card;
   }
+
+  Widget _gradeDetailsButton(BuildContext context) => IconButton(
+    tooltip: '成绩明细',
+    onPressed: () => Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const TsgxsGradeScreen()),
+    ),
+    icon: const Icon(Icons.chevron_right),
+  );
 
   /// 「一键通过全部章节」入口卡:仅后门模式显示(模式切换只在设置页)。
   Widget _buildBatchPassCard(
@@ -311,21 +322,23 @@ class TsgxsHomeScreen extends ConsumerWidget {
     final statusColor = locked
         ? scheme.onSurfaceVariant
         : (c.canStartExam ? scheme.primary : scheme.onSurfaceVariant);
-    final subtitle = locked ? '未解锁 · 需先通过上一章的闯关考试' : '线索 ${c.nodes.length} 个';
-    final prev = index > 0 ? chapters[index - 1] : null;
+    final entry = TsgxsChapterHomeEntry(
+      c, index, index > 0 ? chapters[index - 1] : null,
+    );
     final tile = _whiteCard(
       context,
       padding: EdgeInsets.zero,
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: () {
-          if (locked) {
-            _showLockedHint(context, prev, index);
+          final chapterId = entry.openChapterId;
+          if (chapterId == null) {
+            _showLockedHint(context, entry);
             return;
           }
           Navigator.of(context).push(
             MaterialPageRoute(
-              builder: (_) => TsgxsChapterScreen(chapterId: c.id),
+              builder: (_) => TsgxsChapterScreen(chapterId: chapterId),
             ),
           );
         },
@@ -360,7 +373,7 @@ class TsgxsHomeScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      subtitle,
+                      entry.subtitle,
                       style: TextStyle(
                         fontSize: 12,
                         color: scheme.onSurfaceVariant,
@@ -409,24 +422,24 @@ class TsgxsHomeScreen extends ConsumerWidget {
   /// （`snack_bar.dart:303`），而自动消失计时器的回调第一句是
   /// `if (snackBar.persist) return;`（`scaffold.dart:618-625`）→ 带 action 的提示
   /// 默认永不消失。
-  void _showLockedHint(BuildContext context, TsgxsChapter? prev, int index) {
+  void _showLockedHint(BuildContext context, TsgxsChapterHomeEntry entry) {
+    final message = entry.lockedMessage;
+    if (message == null) return;
+    final previousId = entry.previousActionChapterId;
+    final actionLabel = entry.previousActionLabel;
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
       SnackBar(
-        content: Text(
-          prev == null
-              ? '本章未解锁:请先完成前一章的线索学习与闯关'
-              : '本章未解锁:需先通过「${prev.displayTitle(index - 1)}」的闯关考试',
-        ),
+        content: Text(message),
         persist: false,
-        action: prev == null
+        action: previousId == null || actionLabel == null
             ? null
             : SnackBarAction(
-                label: '去上一章',
+                label: actionLabel,
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute(
-                    builder: (_) => TsgxsChapterScreen(chapterId: prev.id),
+                    builder: (_) => TsgxsChapterScreen(chapterId: previousId),
                   ),
                 ),
               ),

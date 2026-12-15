@@ -241,8 +241,7 @@ class _ProfilesSheet extends ConsumerWidget {
                           ),
                           title: Text(p.name, style: const TextStyle(fontSize: 14)),
                           subtitle: Text(
-                            '${p.model.isEmpty ? '未填模型' : p.model}'
-                            '${p.ready ? '' : ' · 缺少${p.missingField}'}',
+                            p.profileSubtitle,
                             style: const TextStyle(fontSize: 12),
                           ),
                           onTap: () => store.activate(p.id),
@@ -369,17 +368,21 @@ class _ProfileEditorState extends ConsumerState<_ProfileEditor> {
 
   void _applyPreset(AiPreset preset) {
     setState(() {
-      _draft = _draft.copyWith(presetId: preset.id, name: preset.name);
-      _name.text = preset.name;
-      _baseUrl.text = preset.baseUrl;
-      if (preset.defaultModel.isNotEmpty) _model.text = preset.defaultModel;
-      // 换了供应商，上一家的模型名立刻失效 —— 不能把 A 家的列表挂在 B 家下面。
+      _draft = _current.applyPreset(preset);
+      _name.text = _draft.name;
+      _baseUrl.text = _draft.baseUrl;
+      _model.text = _draft.model;
+      _vision.text = _draft.visionModel;
+      _apiKey.text = _draft.apiKey;
       _liveModels = const [];
-      // 识图模型同理：A 家的视觉模型名在 B 家必然不存在，切预设就清空
-      // （留空 = 用主模型，最不容易出错）。
-      _vision.text = '';
     });
     if (_apiKey.text.trim().isNotEmpty) _fetchModels(silent: true);
+  }
+
+  bool _stillProbing(AiConfig requested) {
+    final current = _current;
+    return current.presetId == requested.presetId &&
+        current.modelsUrl == requested.modelsUrl && current.apiKey == requested.apiKey;
   }
 
   /// 从官网拉一次模型名（`GET {baseUrl}/models`，即「测试连接」用的那个端点）。
@@ -397,11 +400,12 @@ class _ProfileEditorState extends ConsumerState<_ProfileEditor> {
     setState(() => _loadingModels = true);
     final result = await ref.read(aiClientProvider).testConnection(config);
     if (!mounted) return;
+    final stillCurrent = _stillProbing(config);
     setState(() {
       _loadingModels = false;
-      if (result.models.isNotEmpty) _liveModels = result.models;
+      if (stillCurrent && result.models.isNotEmpty) _liveModels = result.models;
     });
-    if (silent) return;
+    if (!stillCurrent || silent) return;
     _toast(
       result.models.isEmpty
           ? result.message
@@ -418,13 +422,14 @@ class _ProfileEditorState extends ConsumerState<_ProfileEditor> {
     setState(() => _testing = true);
     final result = await ref.read(aiClientProvider).testConnection(config);
     if (!mounted) return;
+    final stillCurrent = _stillProbing(config);
     setState(() {
       _testing = false;
       // 「测试连接」打的也是 `/models`，顺手把模型名留下来 —— 用户点完测试
       // 不必再点一次「从官网获取」。
-      if (result.models.isNotEmpty) _liveModels = result.models;
+      if (stillCurrent && result.models.isNotEmpty) _liveModels = result.models;
     });
-    _toast(result.message);
+    if (stillCurrent) _toast(result.message);
   }
 
   Future<void> _save() async {
@@ -507,10 +512,11 @@ class _ProfileEditorState extends ConsumerState<_ProfileEditor> {
     final scheme = Theme.of(context).colorScheme;
     final preset = aiPresetOf(_draft.presetId);
     // 官网拉到的在前、预设建议值补齐（没网 / 没填 Key 时就是预设那一份）。
-    final modelOptions = aiModelOptions(
+    final modelCatalog = AiModelCatalog(
       live: _liveModels,
       suggested: preset.models,
     );
+    final modelOptions = modelCatalog.sources.keys;
 
     return SafeArea(
       child: SingleChildScrollView(
@@ -619,10 +625,7 @@ class _ProfileEditorState extends ConsumerState<_ProfileEditor> {
               ),
               const SizedBox(height: 4),
               Text(
-                _liveModels.isEmpty
-                    ? '以上是预设的建议值；点输入框右侧的按钮可从官网取当天的模型名'
-                    : '以上模型名来自官网（共 ${_liveModels.length} 个）'
-                          '${modelOptions.length < _liveModels.length ? '，此处列出前 ${modelOptions.length} 个' : ''}',
+                modelCatalog.message,
                 style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
               ),
             ],

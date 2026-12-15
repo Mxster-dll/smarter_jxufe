@@ -9,8 +9,13 @@ import 'package:smarter_jxufe/design/app_states.dart';
 /// 学习内容页阅读器:正文为平台下发的图片,支持缩放与上一节/下一节导航。
 class TsgxsContentScreen extends ConsumerStatefulWidget {
   final String nodeId;
+  final void Function(BuildContext, String) openMap;
 
-  const TsgxsContentScreen({super.key, required this.nodeId});
+  const TsgxsContentScreen({
+    super.key,
+    required this.nodeId,
+    required this.openMap,
+  });
 
   @override
   ConsumerState<TsgxsContentScreen> createState() => _TsgxsContentScreenState();
@@ -31,8 +36,9 @@ class _TsgxsContentScreenState extends ConsumerState<TsgxsContentScreen> {
     _marked = true;
     try {
       final store = await ref.read(tsgxsVisitedStoreProvider.future);
-      await store.markVisited(widget.nodeId);
-      ref.invalidate(tsgxsVisitedStoreProvider);
+      if (await store.tryMarkVisited(widget.nodeId) && mounted) {
+        ref.invalidate(tsgxsVisitedStoreProvider);
+      }
     } catch (_) {
       // 本地记录失败不影响阅读
     }
@@ -40,7 +46,9 @@ class _TsgxsContentScreenState extends ConsumerState<TsgxsContentScreen> {
 
   void _open(String nodeId) {
     Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (_) => TsgxsContentScreen(nodeId: nodeId)),
+      MaterialPageRoute(
+        builder: (_) => TsgxsContentScreen(nodeId: nodeId, openMap: widget.openMap),
+      ),
     );
   }
 
@@ -90,7 +98,7 @@ class _TsgxsContentScreenState extends ConsumerState<TsgxsContentScreen> {
                 child: images.isEmpty
                     ? Center(
                         child: Text(
-                          '本节点暂无图文内容',
+                          TsgxsContent.emptyMessage,
                           style: TextStyle(
                             fontSize: 13,
                             color: scheme.onSurfaceVariant,
@@ -150,6 +158,9 @@ class _TsgxsContentScreenState extends ConsumerState<TsgxsContentScreen> {
 
   Widget _navBar(BuildContext context, TsgxsContent content) {
     final scheme = Theme.of(context).colorScheme;
+    final previous = content.previous;
+    final map = content.map;
+    final next = content.next;
     return SafeArea(
       top: false,
       child: Container(
@@ -166,31 +177,25 @@ class _TsgxsContentScreenState extends ConsumerState<TsgxsContentScreen> {
           children: [
             Expanded(
               child: OutlinedButton.icon(
-                onPressed: content.prevNodeId == null
-                    ? null
-                    : () => _open(content.prevNodeId!),
+                onPressed: previous.id == null ? null : () => _open(previous.id!),
                 icon: const Icon(Icons.arrow_back, size: 16),
-                label: const Text('上一节'),
+                label: Text(previous.label),
               ),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: OutlinedButton.icon(
-                onPressed: content.chapterId == null
-                    ? null
-                    : () => Navigator.of(context).popUntil((r) => r.isFirst),
+                onPressed: map.id == null ? null : () => widget.openMap(context, map.id!),
                 icon: const Icon(Icons.grid_view_outlined, size: 16),
-                label: const Text('返回地图'),
+                label: Text(map.label),
               ),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: FilledButton.icon(
-                onPressed: content.nextNodeId == null
-                    ? null
-                    : () => _open(content.nextNodeId!),
+                onPressed: next.id == null ? null : () => _open(next.id!),
                 icon: const Icon(Icons.arrow_forward, size: 16),
-                label: const Text('下一节'),
+                label: Text(next.label),
               ),
             ),
           ],

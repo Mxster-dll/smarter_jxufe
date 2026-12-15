@@ -112,16 +112,12 @@ class TiceResult {
   /// 服务端给的是提示文本（时段限制等），而非「该学年无成绩」。
   bool get isNotice => kind == TiceResultKind.notice;
 
-  /// 取某一学年的成绩：优先精确命中 [year]；只有一条记录时才按那一条认。
-  ///
-  /// 为什么留退路：接口按「学年窗口内的某个日期」过滤，实测会把年份归一化
-  /// （如传 2025-11-01 命中 `year: 2025`），个别账号的跨年数据形态还没覆盖；
-  /// 但**多条记录时绝不乱认** —— 认错年份会把两年的成绩算重。
-  TiceYearResult? bestYear(int year) {
+  /// 按返回的学年精确匹配；单条异年记录也不能当作本学年成绩。
+  TiceYearResult? resultForYear(int year) {
     for (final y in years) {
       if (y.year == year) return y;
     }
-    return years.length == 1 ? years.first : null;
+    return null;
   }
 }
 

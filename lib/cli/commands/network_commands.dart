@@ -4,17 +4,18 @@ import 'package:dio/dio.dart';
 
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
-import 'package:smarter_jxufe/features/network_service/data/datasources/network_service_remote_datasource.dart';
-import 'package:smarter_jxufe/features/network_service/data/network_usage_snapshot.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_account_services.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_bill_display.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_device_display.dart';
+import 'package:smarter_jxufe/features/network_service/domain/network_profile_display.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_reopen_date_window.dart';
+import 'package:smarter_jxufe/features/network_service/domain/network_service_failures.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_format.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_log_display.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_status_options.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_usage_record_display.dart';
+import 'package:smarter_jxufe/features/network_service/domain/network_usage_snapshot.dart';
 
 class NetworkCommand extends CliCommand {
   NetworkCommand({this.allowUsageCacheFallback = false});
@@ -32,7 +33,8 @@ class NetworkCommand extends CliCommand {
   String get usage => 'sjxufe network [overview|services|usage|bills|payments|sessions|history|records|devices|device-screen|plans|operations|service-logs|stop-logs|reopen-logs|package-logs|package-options] '
       '[--year YYYY（仅 bills）] [--from YYYY-MM-DD --to YYYY-MM-DD（仅 records）] '
       '[--range recent-year|this-year|last-year（仅 records，与自定义日期互斥）] '
-      '[--cached（仅 usage）] [--account ID]\n'
+      '[--cached（仅 usage、services）] [--account ID]\n'
+      'sjxufe network services --cached [--account ID]（仅服务入口，不读取账号卡片）\n'
       'sjxufe network sessions|history|records|devices|device-screen --show-sensitive --force [--account ID]（显示本人 IP/MAC）\n'
       'sjxufe network operations|payments --show-sensitive --force [--account ID]（显示本人记录的受理终端和备注）\n'
       'sjxufe network service-logs|stop-logs|reopen-logs|package-logs --show-sensitive --force [--account ID]（显示本人记录的备注或复通说明）\n'
@@ -187,13 +189,19 @@ class NetworkCommand extends CliCommand {
           hint: '先用 sjxufe network sessions 或 sjxufe network devices 查看列表。');
       }
     }
-    if (ctx.offline && view != 'usage') {
+    if (ctx.offline && view != 'usage' && view != 'services') {
       throw CliException(CliErrorCode.cacheMiss, '该校园网查询没有离线缓存。',
           hint: '使用 sjxufe network usage --cached 读取本周期流量快照。');
     }
     final account = await ctx.ensureAccount();
     if (await ctx.kernel.savedAccount(account) == null) {
       throw CliException(CliErrorCode.notLoggedIn, '指定账号未保存在本机。');
+    }
+    if (view == 'services' && ctx.offline) {
+      return _serviceScreenResult(
+        _sectionError(CliException(CliErrorCode.cacheMiss, '校园网账号卡片没有离线缓存。')),
+        source: 'local',
+      );
     }
     final guid = await ctx.kernel.platformGuid();
     if (ctx.offline) {
@@ -204,8 +212,12 @@ class NetworkCommand extends CliCommand {
       return _cachedUsageResult(snapshot);
     }
     if (guid == null) {
-      throw CliException(CliErrorCode.unavailable, '未配置微信平台标识，无法读取校园网。',
+      final error = CliException(CliErrorCode.unavailable, '未配置微信平台标识，无法读取校园网。',
           hint: '在应用设置中为当前账号配置平台标识。');
+      if (view == 'services') {
+        return _serviceScreenResult(_sectionError(error), source: 'local');
+      }
+      throw error;
     }
     Future<CliCommandResult> handleRequestFailure(CliException error) async {
       if (!allowUsageCacheFallback || view != 'usage') throw error;
@@ -216,35 +228,27 @@ class NetworkCommand extends CliCommand {
 
     try {
       if (view == 'services') {
-        final card = await _readSection(() async {
-          final result = await ctx.kernel.networkAccount(account, guid);
-          return {
-            'status': 'ok',
-            'data': {
-              'active': result.active,
-              'statusLabel': result.statusLabel,
-              'balanceYuan': _finite(result.leftMoney),
-              'planName': result.planName,
-              'billingModeLabel': result.payStyleLabel,
-              'billingCycleText': result.serviceBillingCycle,
-            },
-          };
-        });
-        return CliCommandResult({
-          'account': card,
-          'actions': [
-            for (final entry in NetworkAccountServiceEntry.values)
-              {
-                'id': entry.id,
-                'title': entry.title,
-                'description': entry.description,
-                'enabled': entry.enabled,
+        return _serviceScreenResult(
+          await _readSection(() async {
+            final result = await ctx.kernel.networkAccount(account, guid);
+            return {
+              'status': 'ok',
+              'data': {
+                'active': result.active,
+                'statusLabel': result.statusLabel,
+                'balanceYuan': _finite(result.leftMoney),
+                'planName': result.planName,
+                'billingModeLabel': result.payStyleLabel,
+                'billingCycleText': result.serviceBillingCycle,
               },
-          ],
-        }, meta: const {'source': 'network'}, human: _humanServices(card));
+            };
+          }),
+          source: 'network',
+        );
       }
       if (profile) {
         final result = await ctx.kernel.networkAccount(account, guid);
+        final rows = NetworkProfileDisplay.rows(result);
         return CliCommandResult({
           'userName': result.userName,
           'realName': result.realName,
@@ -252,9 +256,7 @@ class NetworkCommand extends CliCommand {
           'planName': result.planName,
           'cycleStartsAt': result.startAt?.toIso8601String(),
           'cycleEndsAt': result.expireAt?.toIso8601String(),
-          'billingCycleText': result.startAt == null && result.expireAt == null
-              ? null
-              : netFeeCycleText(startAt: result.startAt, expireAt: result.expireAt),
+          'billingCycleText': result.serviceBillingCycle,
           'onlineIpCount': result.ipCount,
           'maxOnlineIpCount': result.ipMaxCount,
           'multiLogin': result.multiLogin,
@@ -262,7 +264,40 @@ class NetworkCommand extends CliCommand {
               ? result.password
               : networkMaskPassword(result.password),
           'passwordRevealed': revealPassword && result.password.isNotEmpty,
-        }, meta: const {'source': 'network'});
+          'display': {
+            'title': NetworkProfileDisplay.title,
+            'accountTitle': NetworkProfileDisplay.accountTitle,
+            'accountRows': [for (final row in rows)
+              {'id': row.id, 'label': row.label, 'value': row.value}],
+            'idNumberNotice': NetworkProfileDisplay.idNumberNotice,
+            'contact': {
+              'title': NetworkProfileDisplay.contactTitle,
+              'notice': NetworkProfileDisplay.contactNotice,
+              'fields': [for (final field in NetworkContactField.values)
+                {'id': field.name, 'label': field.label}],
+              'actionLabel': NetworkProfileDisplay.contactAction,
+            },
+            'password': {
+              'title': NetworkProfileDisplay.passwordTitle,
+              'description': NetworkProfileDisplay.passwordDescription,
+              'notice': NetworkProfileDisplay.passwordNotice,
+              'actionLabel': NetworkProfileDisplay.passwordAction,
+            },
+          },
+        }, meta: const {'source': 'network'}, human: [
+          NetworkProfileDisplay.title,
+          NetworkProfileDisplay.accountTitle,
+          for (final row in rows) '${row.label}：${row.value}',
+          NetworkProfileDisplay.idNumberNotice,
+          NetworkProfileDisplay.contactTitle,
+          NetworkProfileDisplay.contactNotice,
+          for (final field in NetworkContactField.values) field.label,
+          NetworkProfileDisplay.contactAction,
+          NetworkProfileDisplay.passwordTitle,
+          '${NetworkProfileDisplay.passwordDescription}：${NetworkProfileDisplay.passwordNotice}',
+          if (revealPassword && result.password.isNotEmpty)
+            '${NetworkProfileDisplay.passwordTitle}：${result.password}',
+        ].join('\n'));
       }
       final previousUsage = view == 'usage'
           ? await ctx.kernel.cachedNetworkUsage(account, guid)
@@ -351,28 +386,51 @@ class NetworkCommand extends CliCommand {
       }
       if (view == 'payments') {
         final payments = await ctx.kernel.networkPayments(account, guid);
+        final total = NetworkPayment.totalAmount(payments);
+        final totalDisplay = networkPaymentTotalDisplay(total);
+        final rows = [
+          for (final payment in payments)
+            (payment: payment, display: networkPaymentDisplay(payment, showDetails: showSensitive)),
+        ];
         return CliCommandResult({
-          'summary': {'totalYuan': _finite(NetworkPayment.totalAmount(payments))},
+          'emptyReason': payments.isEmpty ? 'no_records' : null,
+          'emptyText': payments.isEmpty ? networkPaymentsEmptyText : null,
+          'summary': {'totalYuan': _finite(total)},
+          'display': payments.isEmpty ? null : {
+            'label': totalDisplay.label,
+            'value': totalDisplay.value,
+            'unit': totalDisplay.unit,
+          },
           'items': [
-            for (final payment in payments) {
+            for (final (:payment, :display) in rows) {
               'paidAt': payment.paidAt?.toIso8601String(),
               'paidAtText': payment.paidAtText,
               'kind': payment.kind,
               'amountYuan': _finite(payment.amount),
               if (showSensitive) 'terminal': payment.terminal,
               if (showSensitive) 'memo': payment.memo,
+              'display': {
+                'title': display.title,
+                'subtitle': display.subtitle,
+                'trailing': display.trailing,
+              },
             },
           ],
-        }, meta: const {'source': 'network'});
+        }, meta: const {'source': 'network'},
+          human: payments.isEmpty ? networkPaymentsEmptyText : [
+            '${totalDisplay.label}：${totalDisplay.value} ${totalDisplay.unit}',
+            for (final row in rows)
+              '${row.display.title} · ${row.display.trailing}\n${row.display.subtitle}',
+          ].join('\n'));
       }
       if (view == 'sessions' || view == 'devices' || view == 'device-screen') {
         Future<List<Map<String, Object?>>> online() async => [
           for (final session in await ctx.kernel.networkOnlineSessions(account, guid))
-            _sessionItem(session, account, guid, showDeviceAddresses),
+            _sessionItem(ctx, session, account, guid, showDeviceAddresses),
         ];
         Future<List<Map<String, Object?>>> bound() async => [
           for (final device in await ctx.kernel.networkDevices(account, guid))
-            _deviceItem(device, account, guid, showDeviceAddresses),
+            _deviceItem(ctx, device, account, guid, showDeviceAddresses),
         ];
         if (view == 'device-screen') {
           final onlineSection = await _recordSection(online, networkNoOnlineDevicesText);
@@ -510,25 +568,52 @@ class NetworkCommand extends CliCommand {
       }
       if (view == 'plans') {
         final plans = await ctx.kernel.networkPlans(account, guid);
-        return CliCommandResult({'items': [
-          for (final plan in plans) {
-            'name': plan.name,
-            'description': plan.description,
-            'selectable': plan.selectable,
-          },
-        ]}, meta: const {'source': 'network'});
+        return CliCommandResult({
+          'items': [
+            for (final plan in plans) {
+              'id': plan.id,
+              'name': plan.name,
+              'description': plan.description,
+              'selectable': plan.selectable,
+            },
+          ],
+          'emptyText': plans.isEmpty ? networkPlansEmptyText : null,
+          'guidanceText': plans.isNotEmpty ? networkPlansGuidanceText : null,
+        }, meta: const {'source': 'network'}, human: plans.isEmpty
+            ? networkPlansEmptyText
+            : [
+                for (final plan in plans)
+                  '${plan.name}${plan.description.isEmpty ? '' : '：${plan.description}'}'
+                  '${plan.id.isEmpty ? '' : '（资费 ${plan.id}）'}',
+                networkPlansGuidanceText,
+              ].join('\n'));
       }
       if (view == 'operations') {
         final logs = await ctx.kernel.networkOperatorLogs(account, guid);
-        return CliCommandResult({'items': [
-          for (final log in logs) {
-            'operatedAt': log.operatedAt?.toIso8601String() ?? log.operatedAtText,
-            'operatedAtText': log.operatedAtText,
-            'description': log.description,
-            if (showSensitive) 'terminal': log.terminal,
-            if (showSensitive) 'memo': log.memo,
-          },
-        ]}, meta: const {'source': 'network'});
+        final rows = [
+          for (final log in logs)
+            (log: log, display: networkOperatorLogDisplay(log, showDetails: showSensitive)),
+        ];
+        return CliCommandResult({
+          'emptyReason': logs.isEmpty ? 'no_records' : null,
+          'emptyText': logs.isEmpty ? networkOperatorLogsEmptyText : null,
+          'items': [
+            for (final (:log, :display) in rows) {
+              'operatedAt': log.operatedAt?.toIso8601String() ?? log.operatedAtText,
+              'operatedAtText': log.operatedAtText,
+              'description': log.description,
+              if (showSensitive) 'terminal': log.terminal,
+              if (showSensitive) 'memo': log.memo,
+              'display': _logDisplayJson(display),
+            },
+          ],
+        }, meta: const {'source': 'network'},
+          human: logs.isEmpty ? networkOperatorLogsEmptyText : [
+            for (final row in rows) ...[
+              row.display.title,
+              if (row.display.subtitle.isNotEmpty) row.display.subtitle,
+            ],
+          ].join('\n'));
       }
       if (const {'service-logs', 'stop-logs', 'reopen-logs', 'package-logs'}.contains(view)) {
         Future<List<Map<String, Object?>>> stops() async => [
@@ -594,17 +679,30 @@ class NetworkCommand extends CliCommand {
       }
       if (view == 'package-options') {
         final options = await ctx.kernel.networkPackageOptions(account, guid);
+        final hasAmbiguousChoices = options.any((plan) => !plan.canReserve);
         return CliCommandResult({
           'effectiveTiming': NetworkPackageOptions.effectiveTiming,
           'effectText': NetworkPackageOptions.effectText,
+          if (hasAmbiguousChoices)
+            'warningText': NetworkPackageOptions.ambiguousChoiceText,
           'items': [
             for (final plan in options) {
               'name': plan.name,
               'description': plan.description,
               'planRef': plan.planRef,
+              'canReserve': plan.canReserve,
+              if (!plan.canReserve) 'disabledReason': 'ambiguous_plan',
             },
           ],
-        }, meta: const {'source': 'network'});
+        }, meta: const {'source': 'network'}, human: [
+          if (options.isEmpty) '暂无可选套餐。' else ...[
+            '${NetworkPackageOptions.effectText}。',
+            for (final plan in options)
+              '${plan.name}${plan.description.isEmpty ? '' : '：${plan.description}'}'
+                  '${plan.canReserve ? '' : '（不可预约）'}',
+            if (hasAmbiguousChoices) NetworkPackageOptions.ambiguousChoiceText,
+          ],
+        ].join('\n'));
       }
       final result = await ctx.kernel.networkOverview(account, guid);
       final usage = projectNetworkUsage(account, result);
@@ -788,9 +886,10 @@ class NetworkCommand extends CliCommand {
   }
 
   Map<String, Object?> _sessionItem(
-    NetworkOnlineSession session, String account, String guid, bool showAddresses,
+    CliRunContext ctx, NetworkOnlineSession session, String account, String guid,
+    bool showAddresses,
   ) => {
-    'key': NetworkServiceRemoteDataSource.sessionKey(account, guid, session),
+    'key': ctx.kernel.networkSessionKey(account, guid, session),
     'loginAt': session.loginAt?.toIso8601String(),
     'loginAtText': session.loginAtText,
     'usedSeconds': session.useSeconds,
@@ -803,9 +902,10 @@ class NetworkCommand extends CliCommand {
   };
 
   Map<String, Object?> _deviceItem(
-    NetworkDevice device, String account, String guid, bool showAddresses,
+    CliRunContext ctx, NetworkDevice device, String account, String guid,
+    bool showAddresses,
   ) => {
-    'key': NetworkServiceRemoteDataSource.deviceKey(account, guid, device),
+    'key': ctx.kernel.networkDeviceKey(account, guid, device),
     'online': device.online,
     'terminalType': device.terminalLabel,
     'lastLoginAt': device.lastLoginText,
@@ -845,6 +945,20 @@ class NetworkCommand extends CliCommand {
     };
   });
 
+  CliCommandResult _serviceScreenResult(Map<String, Object?> account, {required String source}) =>
+      CliCommandResult({
+        'account': account,
+        'actions': [
+          for (final entry in NetworkAccountServiceEntry.values)
+            {
+              'id': entry.id,
+              'title': entry.title,
+              'description': entry.description,
+              'enabled': entry.enabled,
+            },
+        ],
+      }, meta: {'source': source}, human: _humanServices(account));
+
   String _humanServices(Map<String, Object?> account) => [
         if (account['error'] case {'message': final String message}) message,
         if (account['data'] case final Map<String, Object?> data) ...[
@@ -861,6 +975,11 @@ class NetworkCommand extends CliCommand {
         '查看可选套餐：sjxufe network package-options',
       ].join('\n');
 
+  Map<String, Object?> _sectionError(CliException error) => {
+    'status': 'error',
+    'error': {'code': error.code.wire, 'message': error.message},
+  };
+
   Future<Map<String, Object?>> _readSection(
     Future<Map<String, Object?>> Function() read,
   ) async {
@@ -876,11 +995,7 @@ class NetworkCommand extends CliCommand {
     } on UnsupportedError {
       // Parsing non-finite remote numbers can fail in integer fields.
     }
-    final error = _requestFailed();
-    return {
-      'status': 'error',
-      'error': {'code': error.code.wire, 'message': error.message},
-    };
+    return _sectionError(_requestFailed());
   }
 
   CliException _requestFailed() =>
@@ -938,7 +1053,7 @@ class NetworkCommand extends CliCommand {
     } catch (_) {
       throw CliUsageException(inputHelp);
     }
-    const fields = {'phone', 'email', 'address', 'company'};
+    final fields = {for (final field in NetworkContactField.values) field.name};
     if (input is! Map<String, dynamic> ||
         input.length != fields.length ||
         input.keys.any((key) => !fields.contains(key)) ||

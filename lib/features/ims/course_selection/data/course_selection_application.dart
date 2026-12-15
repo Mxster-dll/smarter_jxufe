@@ -10,6 +10,7 @@ import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_ext
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_models.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_parsers.dart'
     show CourseSection, SelectionReportException;
+import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_queries.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_write_check.dart';
 
 typedef CourseSelectionStudentIdResolver =
@@ -440,9 +441,7 @@ class CourseSelectionApplication {
     required SelectionSession session,
     required CourseSectionQuery query,
   }) async {
-    if (!session.ok) return const [];
-    final id = await studentId(session);
-    if (id.isEmpty) return const [];
+    final id = await _requireStudentId(session);
     return _repository.fetchSections(
       session: session,
       studentId: id,
@@ -453,7 +452,7 @@ class CourseSelectionApplication {
   Future<SelectionExtraRows> timetable({
     required SelectionSession session,
   }) async {
-    final id = await _extraStudentId(session);
+    final id = await _requireStudentId(session);
     final page = await _repository.fetchTimetable(
       session: session,
       studentId: id,
@@ -471,7 +470,7 @@ class CourseSelectionApplication {
   Future<SelectionExtraRows> expansion({
     required SelectionSession session,
   }) async {
-    final id = await _extraStudentId(session);
+    final id = await _requireStudentId(session);
     final page = await _repository.fetchExpand(
       session: session,
       studentId: id,
@@ -486,7 +485,7 @@ class CourseSelectionApplication {
     );
   }
 
-  Future<String> _extraStudentId(SelectionSession session) async {
+  Future<String> _requireStudentId(SelectionSession session) async {
     if (!session.ok) throw const SelectionQueryUnavailable.invalidSession();
     final id = await studentId(session);
     if (id.isEmpty) throw const SelectionQueryUnavailable.noStudentId();

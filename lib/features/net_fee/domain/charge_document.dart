@@ -17,26 +17,33 @@
 /// 本仓有自己的设计语言 —— 「问题N」这种加粗标题用我们自己的样式表达。
 library;
 
+const chargeHelpTitle = '充值问题';
+
 /// 那两页的标识（key 落缓存、title 兜底标题、url 是**必须显示**的出处）。
 enum ChargeDocKind {
   faq(
     'charge02',
     '充值问题答疑',
+    '充值成功但余额为 0 / 充错账号 / 报错与套餐 / 连上路由器仍不能上网',
     'https://wxcourse.jxufe.cn/course_consumer/imageFile/charge02.html',
   ),
   notice(
     'charge01',
     '网费充值须知',
+    '充值前必读：所有套餐计费周期都是 30 个日历日',
     'https://wxcourse.jxufe.cn/course_consumer/imageFile/charge01.html',
   );
 
-  const ChargeDocKind(this.key, this.title, this.url);
+  const ChargeDocKind(this.key, this.title, this.helpSubtitle, this.url);
 
   /// 缓存键与文件名。
   final String key;
 
   /// 页面标题（页面自己给了 `<h1>` 就用页面的）。
   final String title;
+
+  /// 校园网页「充值问题」区的入口说明。
+  final String helpSubtitle;
 
   /// 出处 URL（页脚必须原样显示）。
   final String url;
@@ -58,6 +65,10 @@ class ChargeFaqItem {
 
   /// 答复正文（**不含**「答复：」前缀；没答出来给空串）。
   final String answer;
+
+  String get questionLabel => index.isEmpty ? '问' : '问题$index';
+
+  String get answerText => answer.isEmpty ? '（这一问原页没有答复）' : answer;
 
   ChargeFaqItem copyWith({String? answer}) => ChargeFaqItem(
     index: index,
@@ -126,7 +137,7 @@ class ChargeDoc {
   /// 抓取时刻 —— 页脚「更新于 HH:mm:ss」用的就是它。
   final DateTime fetchedAt;
 
-  /// 本次是不是**回退到上次缓存**（断网时为真）。
+  /// 本次是否读自缓存（主动离线读取或在线失败后回退）。
   final bool fromCache;
 
   /// 取不到时的原因（有缓存时也填：页面要如实说「这次没取到，下面是上次的」）。
@@ -138,6 +149,29 @@ class ChargeDoc {
   /// 有没有真内容（没有就该走「取不到」那套文案，不是空白）。
   bool get hasContent =>
       items.isNotEmpty || lines.isNotEmpty || phones.isNotEmpty;
+
+  String get pageTitle => kind.title;
+
+  String? get heading => title.isEmpty || title == pageTitle ? null : title;
+
+  String? get cacheNotice {
+    if (!hasContent || !fromCache) return null;
+    final reason = error;
+    return reason == null
+        ? '下面是上次读到的缓存内容。'
+        : '这次没取到（$reason），下面是上次读到的内容。';
+  }
+
+  String get sourceLabel => hasContent
+      ? '出处（学校公开页，内容原样取自这里）：'
+      : '内容来自学校公开页，可以自己打开看：';
+
+  String? get updatedAtLabel {
+    if (!hasContent) return null;
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '更新于 ${two(fetchedAt.hour)}:${two(fetchedAt.minute)}:'
+        '${two(fetchedAt.second)}${fromCache ? '（缓存内容）' : ''}';
+  }
 
   ChargeDoc copyWith({
     String? title,
@@ -202,7 +236,9 @@ class ChargeDoc {
       '电话=${phones.isEmpty ? '—' : '有'}, 缓存=$fromCache)';
 }
 
-/// 「联系电话」这个小标题（解析器与页面共用一份，别各写一套）。
+/// GUI 和 CLI 共用的阅读分节标题；电话标题也供解析器使用。
+const String kChargeFaqLabel = '常见问题';
+const String kChargeNoticeLabel = '须知';
 const String kChargePhoneLabel = '联系电话';
 
 /// 解析一页（纯函数，时钟与 HTML 都从外面给）。

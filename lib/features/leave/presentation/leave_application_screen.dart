@@ -9,13 +9,14 @@ import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
-import 'package:smarter_jxufe/features/leave/data/datasources/leave_application_remote_datasource.dart';
-import 'package:smarter_jxufe/features/leave/data/leave_application_draft_store.dart';
 import 'package:smarter_jxufe/features/leave/data/leave_material_compressor.dart';
 import 'package:smarter_jxufe/features/leave/data/providers/leave_application_providers.dart';
 import 'package:smarter_jxufe/features/leave/data/providers/leave_providers.dart';
 import 'package:smarter_jxufe/features/leave/domain/leave_application.dart';
+import 'package:smarter_jxufe/features/leave/domain/leave_application_flow.dart';
+import 'package:smarter_jxufe/features/leave/domain/leave_saved_draft.dart';
 import 'package:smarter_jxufe/features/leave/presentation/leave_date_range_dialog.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 class LeaveApplicationScreen extends ConsumerStatefulWidget {
   const LeaveApplicationScreen({super.key});
@@ -32,8 +33,11 @@ class _LeaveApplicationScreenState
   final _dormController = TextEditingController();
   final _phoneController = TextEditingController();
   final _parentPhoneController = TextEditingController();
-  final _classHoursController = TextEditingController();
-  final _reasonController = TextEditingController();
+  final _defaults = LeaveSavedDraft.fresh(DateTime.now());
+  late final _classHoursController = TextEditingController(
+    text: _defaults.classHours,
+  );
+  late final _reasonController = TextEditingController(text: _defaults.reason);
 
   bool _initialized = false;
   bool _draftHandled = false;
@@ -41,22 +45,16 @@ class _LeaveApplicationScreenState
   bool _submitting = false;
   bool _uploading = false;
   bool _resultUnknown = false;
-  bool _leavesNanchang = false;
-  bool _promised = false;
+  late bool _leavesNanchang = _defaults.leavesNanchang;
+  late bool _promised = _defaults.promised;
   String _sex = '';
-  LeaveApplicationType _type = LeaveApplicationType.personal;
+  late LeaveApplicationType _type = _defaults.type;
   LeaveActor? _actor;
   LeaveMaterial? _material;
   Uint8List? _materialPreviewBytes;
-  LeaveApplicationDraftStore? _draftStore;
-  String? _draftAccount;
-  DateTime _start = _today();
-  DateTime _end = _today();
-
-  static DateTime _today() {
-    final now = DateTime.now();
-    return DateTime(now.year, now.month, now.day);
-  }
+  LeaveApplicationFlow? _applicationFlow;
+  late DateTime _start = _defaults.start;
+  late DateTime _end = _defaults.end;
 
   @override
   void dispose() {
@@ -78,7 +76,7 @@ class _LeaveApplicationScreenState
     _dormController.text = value.prefill.dormitory;
     _phoneController.text = value.prefill.phone;
     _parentPhoneController.text = value.prefill.parentPhone;
-    if (value.session.actors.length == 1) _actor = value.session.actors.single;
+    _actor = AppKernel.leaveSubmissionRules.defaultApprover(value.session);
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _offerSavedDraft(value),
     );
@@ -87,10 +85,9 @@ class _LeaveApplicationScreenState
   Future<void> _offerSavedDraft(LeaveApplicationContext value) async {
     if (_draftHandled || !mounted) return;
     _draftHandled = true;
-    final store = await ref.read(leaveApplicationDraftStoreProvider.future);
-    _draftStore = store;
-    _draftAccount = value.session.username;
-    final saved = store.read(value.session.username);
+    final flow = await ref.read(leaveApplicationFlowProvider.future);
+    _applicationFlow = flow;
+    final saved = flow.readDraft();
     if (saved == null || !mounted) return;
     final keep = await showDialog<bool>(
       context: context,
@@ -125,15 +122,14 @@ class _LeaveApplicationScreenState
         _materialPreviewBytes = null;
       });
     } else {
-      await store.clear(value.session.username);
+      await flow.clearDraft();
     }
   }
 
   Future<void> _saveDraft() async {
-    final account = _draftAccount;
-    final store = _draftStore;
-    if (account == null || store == null) return;
-    await store.save(account, _savedDraft());
+    final flow = _applicationFlow;
+    if (flow == null) return;
+    await flow.saveDraft(_savedDraft());
   }
 
   @override
@@ -365,7 +361,7 @@ class _LeaveApplicationScreenState
   }
 
   Widget _dateRow(BuildContext context) {
-    final days = _end.difference(_start).inDays + 1;
+    final days = leaveDaysInclusive(_start, _end);
     return SizedBox(
       width: double.infinity,
       child: OutlinedButton.icon(
@@ -378,11 +374,12 @@ class _LeaveApplicationScreenState
   }
 
   Future<void> _pickDateRange() async {
+    final bounds = leaveDatePickerBounds(DateTime.now());
     final picked = await showLeaveDateRangeDialog(
       context: context,
       initialRange: DateTimeRange(start: _start, end: _end),
-      firstDate: DateTime.now().subtract(const Duration(days: 1)),
-      lastDate: DateTime.now().add(const Duration(days: 365)),
+      firstDate: bounds.firstDate,
+      lastDate: bounds.lastDate,
     );
     if (picked == null || !mounted) return;
     setState(() {
@@ -482,8 +479,8 @@ class _LeaveApplicationScreenState
     }
     setState(() => _uploading = true);
     try {
-      final gateway = await ref.read(leaveApplicationGatewayProvider.future);
-      final material = await gateway.uploadMaterial(
+      final flow = await ref.read(leaveApplicationFlowProvider.future);
+      final material = await flow.uploadMaterial(
         session: session,
         fileName: prepared.fileName,
         bytes: prepared.bytes,
@@ -599,15 +596,18 @@ class _LeaveApplicationScreenState
                           compressionError = null;
                         });
                         try {
-                          final result = await compressLeaveMaterial(
-                            bytes,
-                            maxBytes: maxBytes,
-                          );
+                          final result = await AppKernel.instance
+                              .prepareCompressedLeaveMaterial(
+                                bytes,
+                                maxBytes: maxBytes,
+                              );
+                          if (!dialogContext.mounted) return;
                           setDialogState(() {
                             compressed = result;
                             compressing = false;
                           });
                         } catch (error) {
+                          if (!dialogContext.mounted) return;
                           setDialogState(() {
                             compressionError = error;
                             compressing = false;
@@ -676,9 +676,9 @@ class _LeaveApplicationScreenState
     var bytes = _materialPreviewBytes;
     if (bytes == null) {
       try {
-        final gateway = await ref.read(leaveApplicationGatewayProvider.future);
+        final flow = await ref.read(leaveApplicationFlowProvider.future);
         bytes = Uint8List.fromList(
-          await gateway.fetchMaterialPreview(
+          await flow.fetchMaterialPreview(
             session: session,
             material: material,
           ),
@@ -736,40 +736,47 @@ class _LeaveApplicationScreenState
         parentPhone: _parentPhoneController.text,
       ),
     );
-    final errors = draft.validate();
-    if (errors.isNotEmpty) {
-      _showMessage(errors.first);
+    final selected = _actor;
+    if (selected == null) return;
+    final review = AppKernel.leaveSubmissionRules.review(
+      value.session,
+      draft,
+      approverUsername: selected.username,
+    );
+    if (review.validationErrors.isNotEmpty) {
+      _showMessage(review.validationErrors.first);
       return;
     }
-    final actor = _actor;
-    if (actor == null) return;
+    final actor = review.approver;
+    final confirmation = review.confirmation;
+    if (actor == null || confirmation == null) {
+      _showMessage('班主任账号不在本次候选中，或匹配不唯一。');
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         scrollable: true,
-        title: const Text('确认提交请假申请'),
+        title: const Text(LeaveSubmissionConfirmation.title),
         content: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _confirmRow(
               '申请人',
-              '${value.session.name}（${value.session.username}）',
+              '${confirmation.applicantName}（${confirmation.applicantUsername}）',
             ),
-            _confirmRow('类型', draft.type.label),
-            _confirmRow(
-              '时间',
-              '${_formatDate(draft.start)} 至 ${_formatDate(draft.end)}',
-            ),
-            _confirmRow('天数', '${draft.days} 天'),
-            _confirmRow('是否离昌', draft.leavesNanchang ? '是' : '否'),
-            if (draft.type == LeaveApplicationType.classLeave)
-              _confirmRow('课假节次', draft.classHours),
-            _confirmRow('班主任', actor.name),
-            _confirmRow('事由', draft.reason),
-            _confirmRow('请假材料', draft.material?.fileName ?? '未上传'),
+            _confirmRow('类型', confirmation.typeLabel),
+            _confirmRow('时间', '${confirmation.start} 至 ${confirmation.end}'),
+            _confirmRow('天数', '${confirmation.days} 天'),
+            _confirmRow('是否离昌', confirmation.leavesNanchang ? '是' : '否'),
+            if (confirmation.classHours case final hours?)
+              _confirmRow('课假节次', hours),
+            _confirmRow('班主任', confirmation.approverName),
+            _confirmRow('事由', confirmation.reason),
+            _confirmRow('请假材料', confirmation.materialFileName ?? '未上传'),
             const SizedBox(height: 10),
             Text(
-              '提交后无法在本功能中撤回，请确认全部信息无误。',
+              LeaveSubmissionConfirmation.warning,
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           ],
@@ -777,12 +784,12 @@ class _LeaveApplicationScreenState
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('返回修改'),
+            child: const Text(LeaveSubmissionConfirmation.cancelLabel),
           ),
           FilledButton(
             key: const Key('leaveApplicationConfirm'),
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('确认提交'),
+            child: const Text(LeaveSubmissionConfirmation.confirmLabel),
           ),
         ],
       ),
@@ -791,18 +798,17 @@ class _LeaveApplicationScreenState
 
     setState(() => _submitting = true);
     try {
-      final gateway = await ref.read(leaveApplicationGatewayProvider.future);
-      final receipt = await gateway.submit(
+      final flow = await ref.read(leaveApplicationFlowProvider.future);
+      _applicationFlow = flow;
+      final receipt = await flow.submit(
         session: value.session,
         draft: draft,
         actor: actor,
       );
       ref.invalidate(leaveListProvider);
       _submitted = receipt.message == '操作成功';
-      final store = _draftStore;
-      final account = _draftAccount;
-      if (_submitted && store != null && account != null) {
-        await store.clear(account);
+      if (_submitted) {
+        await flow.clearDraft();
       }
       if (!mounted) return;
       Navigator.of(context).pop(_submitted);

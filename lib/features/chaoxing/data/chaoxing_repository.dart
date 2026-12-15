@@ -358,6 +358,7 @@ class ChaoxingRepository {
       fetchedAt: _now(),
       failedCourseKeys: works.failedCourseKeys,
       failedSignCourseKeys: works.failedSignCourseKeys,
+      confirmedSignCourseKeys: works.confirmedSignCourseKeys,
       pendingCourseKeys: works.pendingCourseKeys,
       skippedCourseKeys: works.skippedCourseKeys,
       throttled: works.challenged,
@@ -615,6 +616,12 @@ class ChaoxingRepository {
       failedSignCourseKeys: [
         ...failedSigns,
         ...current.failedSignCourseKeys.where(
+          (k) => !okKeys.contains(k) && !failedSigns.contains(k),
+        ),
+      ],
+      confirmedSignCourseKeys: [
+        ...okKeys,
+        ...current.confirmedSignCourseKeys.where(
           (k) => !okKeys.contains(k) && !failedSigns.contains(k),
         ),
       ],

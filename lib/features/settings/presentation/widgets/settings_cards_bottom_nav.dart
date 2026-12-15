@@ -4,10 +4,10 @@
 /// 三块：
 /// 1. **中心导航条**：可放哪些格（[kBottomNavMaxItems] 上限）+ 上下调序；
 /// 2. **左 / 右圆钮**：各选一项（「不显示」= 收成 0 宽、也不占位）；
-/// 3. 一行说明：底栏只在窄屏出现（`bottomNavVisibleFor` 的判据）。
+/// 3. 一行说明：底栏的当前生效状态来自共享目录。
 ///
 /// 归在设置页的「底部导航」节（紧挨「主页布局」）：两者都是「导航长什么样」。
-/// 改动即时生效（`BottomNavPrefsStore` 是 `ChangeNotifier`，底栏 watch 同一个实例）。
+/// 改动即时保存；底栏启用后才会使用这些设置。
 library;
 
 import 'package:flutter/material.dart';
@@ -43,7 +43,7 @@ class SettingsBottomNavCard extends ConsumerWidget {
             child: SettingsSubLabel(
               icon: Icons.smartphone_outlined,
               title: '底部导航栏',
-              subtitle: '窄屏（手机 / 把窗口拖窄）时屏幕底部那条悬浮胶囊',
+              subtitle: '管理悬浮底栏的导航条和两侧圆钮',
               accent: accent,
             ),
           ),
@@ -99,8 +99,7 @@ class SettingsBottomNavCard extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
             child: Text(
-              '底栏只在「窗口窄于 900 且主页不是左侧导航栏视图」时出现；'
-              '两颗圆钮「不显示」时宽度收成 0，导航条会自动占满整行。',
+              bottomNavAvailability.description,
               style: TextStyle(
                 fontSize: 12,
                 height: 1.3,

@@ -12,9 +12,10 @@ import 'package:smarter_jxufe/features/library_edu/data/tsgxs_api_remote_datasou
 import 'package:smarter_jxufe/features/library_edu/data/tsgxs_auth_remote_datasource.dart';
 import 'package:smarter_jxufe/features/library_edu/data/tsgxs_repository.dart';
 import 'package:smarter_jxufe/features/library_edu/domain/tsgxs_exam.dart';
+import 'package:smarter_jxufe/features/library_edu/domain/tsgxs_grade_display.dart';
 import 'package:smarter_jxufe/features/library_edu/domain/tsgxs_models.dart';
-import 'package:smarter_jxufe/features/read_credit/data/datasources/read_credit_api_remote_datasource.dart';
-import 'package:smarter_jxufe/features/read_credit/domain/read_credit_models.dart';
+import 'package:smarter_jxufe/features/read_credit/domain/read_credit_exception.dart';
+import 'package:smarter_jxufe/features/read_credit/domain/read_credit_progress.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// Library education views and explicit learning / exam operations.
@@ -27,14 +28,17 @@ class LibraryEduCommand extends CliCommand {
 
   @override
   String get usage =>
-      'sjxufe library-edu [summary|grades|chapters|ranking|profile|bank|content NODE_ID --force|clue-sweep CHAPTER_ID --force|exam-pass CHAPTER_ID --force|exam-pass-all --force|exam-(status|start|probe|finish|forget) CHAPTER_ID --force|exam-question CHAPTER_ID [--question ID]|exam-answer CHAPTER_ID --question ID --answer VALUE [--prop KEY] --force] [--account ID] [--show-sensitive]\n'
+      'sjxufe library-edu [summary|grades|chapters|ranking|profile|bank|content NODE_ID --force|clue-sweep CHAPTER_ID --force|exam-pass CHAPTER_ID --force|exam-pass-all --force|exam-(status|start|reopen|probe|finish|forget) CHAPTER_ID --force|exam-question CHAPTER_ID [--question ID]|exam-answer CHAPTER_ID --question ID --answer VALUE [--prop KEY] --force] [--account ID] [--show-sensitive]\n'
       '  summary   独立读取本次成绩与章节进度；单项失败时保留另一项。\n'
-      '  sjxufe library-edu screen [--account ID]   分区读取首页学分卡、成绩、章节进度与批量入口状态。\n'
+      '  sjxufe library-edu screen [--account ID]   分区读取首页学分卡、成绩、章节进度与批量入口状态；学分卡提供明细命令。\n'
       '  sjxufe library-edu chapter CHAPTER_ID [--account ID]   只读指定章节地图、本机线索进度和入口状态。\n'
       '  sjxufe library-edu exam-preview CHAPTER_ID --force [--account ID]   查看章节页考试状态；访问考试页可能建立平台考试记录，有本机考试检查点时不访问。\n'
       '  sjxufe library-edu relogin --force [--account ID]   重新建立指定账号的入馆教育会话。\n'
       '  sjxufe library-edu image IMAGE_SOURCE --output PATH   导出公开图片，无需登录，不重新记录阅读。\n'
       '  exam-question --question ID   查看有可用道具的前一题。\n'
+      '  exam-reopen CHAPTER_ID --force   仅在未作答且首题仍返回非 JSON 时重开一次。\n'
+      '  exam-probe CHAPTER_ID --force   探底模式重开被明确拒绝后，仅在本章已解锁、有未完成线索、且服务端复核可开考时补扫后再试一次；回执不明即停。\n'
+      '  exam-pass-all --force   按章节顺序执行；回执不明时在 error.details.batchProgress 保留本轮已确认及停止后未尝试的章节。\n'
       '  --prop KEY   使用前一题回执中的道具重答该题，不使用则照常答下一题或交卷。';
 
   @override
@@ -52,7 +56,7 @@ class LibraryEduCommand extends CliCommand {
     if (ctx.options.has('output')) {
       throw CliUsageException('--output 只能用于 library-edu image。');
     }
-    const exam = {'exam-status', 'exam-start', 'exam-question', 'exam-answer', 'exam-probe', 'exam-finish', 'exam-forget'};
+    const exam = {'exam-status', 'exam-start', 'exam-reopen', 'exam-question', 'exam-answer', 'exam-probe', 'exam-finish', 'exam-forget'};
     const valid = {
       'summary', 'screen', 'grades', 'chapters', 'chapter', 'ranking', 'profile', 'bank', 'content', 'clue-sweep',
       'exam-preview', 'exam-pass', 'exam-pass-all', 'relogin', ...exam,
@@ -102,10 +106,7 @@ class LibraryEduCommand extends CliCommand {
       case 'screen':
         return _screen(ctx, repo, account);
       case 'grades':
-        return CliCommandResult(
-          _grades(await repo.fetchGrades(account)),
-          meta: const {'source': 'network', 'view': 'grades'},
-        );
+        return _gradeDetails(await _readGradeReport(repo, account));
       case 'chapters':
         return CliCommandResult(
           await _chapters(ctx, repo, account),
@@ -137,7 +138,7 @@ class LibraryEduCommand extends CliCommand {
             '${chapter.displayTitle(index)} · ${chapter.statusLabel}',
             if (TsgxsChapterEntryPoints(chapter, answerMode).showClues)
               for (final (nodeIndex, node) in chapter.nodes.indexed) ...[
-                '${node.name ?? '线索 ${nodeIndex + 1}'} · '
+                '${node.displayTitle(nodeIndex)} · '
                 '${visited.contains(node.id) ? '本机已学习' : '本机无学习记录'}',
                 if (_clueOpenArgv(node) case final argv?)
                   '  打开线索：sjxufe ${argv.join(' ')}（同一账号，需显式加 --force）',
@@ -261,22 +262,55 @@ class LibraryEduCommand extends CliCommand {
               dispatched = true;
             },
           );
-          await visited.markVisited(args[1]);
         } on Exception {
           if (dispatched) throw uncertain;
           rethrow;
         }
-        ctx.endRemoteWrite();
         final images = content.imageUris;
-        return CliCommandResult({
+        final emptyMessage = images.isEmpty ? TsgxsContent.emptyMessage : null;
+        Map<String, Object?> destination(TsgxsContentDestination item, String view) {
+          final id = item.id;
+          return {
+            'label': item.label,
+            'argv': id == null ? null : ['library-edu', view, id],
+            'requiresForce': id != null && view == 'content',
+          };
+        }
+        String showDestination(TsgxsContentDestination item, String view) {
+          final id = item.id;
+          if (id == null) return '${item.label}：不可用';
+          final confirmation = view == 'content' ? '（需显式加 --force）' : '';
+          return '${item.label}：sjxufe library-edu $view $id$confirmation';
+        }
+        CliCommandResult result(bool localVisitRecorded) => CliCommandResult({
           'nodeId': content.nodeId,
           'title': content.title,
           'imageUrls': [for (final image in images) image.path],
           'imageSources': [for (final image in images) image.toString()],
+          'emptyMessage': emptyMessage,
           'previousNodeId': content.prevNodeId,
           'nextNodeId': content.nextNodeId,
           'chapterId': content.chapterId,
-        }, meta: const {'source': 'network', 'view': 'content'});
+          'navigation': {
+            'sameAccountRequired': true,
+            'previous': destination(content.previous, 'content'),
+            'map': destination(content.map, 'chapter'),
+            'next': destination(content.next, 'content'),
+          },
+          'localVisitRecorded': localVisitRecorded,
+        }, meta: const {'source': 'network', 'view': 'content'}, human: [
+          content.title,
+          ?emptyMessage,
+          for (final image in images) image.toString(),
+          showDestination(content.previous, 'content'),
+          showDestination(content.map, 'chapter'),
+          showDestination(content.next, 'content'),
+          '后续命令请使用同一账号。',
+          if (!localVisitRecorded) '本机已浏览标记未确认。',
+        ].join('\n'));
+        ctx.endRemoteWrite(timeoutResult: result(false));
+        ctx.ensureActive();
+        return result(await visited.tryMarkVisited(args[1]));
       default:
         return _summary(ctx, repo, account);
     }
@@ -364,6 +398,16 @@ class LibraryEduCommand extends CliCommand {
         : '请检查网络连接后重试。',
   );
 
+  Future<TsgxsGradeReport> _readGradeReport(
+    TsgxsRepository repo, String account,
+  ) async {
+    try {
+      return await repo.fetchGrades(account);
+    } on TsgxsApiException {
+      throw CliException(CliErrorCode.network, '未能读取入馆教育成绩。');
+    }
+  }
+
   Future<CliCommandResult> _summary(
     CliRunContext ctx,
     TsgxsRepository repo,
@@ -379,7 +423,8 @@ class LibraryEduCommand extends CliCommand {
         if (error is! DioException &&
             error is! TsgxsApiException &&
             error is! TsgxsAccessDeniedException &&
-            error is! TsgxsSessionExpiredException) {
+            error is! TsgxsSessionExpiredException &&
+            error is! CliException) {
           rethrow;
         }
         firstFailure ??= (error, stack);
@@ -390,7 +435,7 @@ class LibraryEduCommand extends CliCommand {
 
     // Keep the requests sequential: either panel may renew the same session.
     final chapters = await read('chapters', () => _chapters(ctx, repo, account));
-    final grades = await read('grades', () => repo.fetchGrades(account));
+    final grades = await read('grades', () => _readGradeReport(repo, account));
     if (chapters == null && grades == null) {
       final (error, stack) = firstFailure!;
       Error.throwWithStackTrace(error, stack);
@@ -416,23 +461,43 @@ class LibraryEduCommand extends CliCommand {
       return (status: 'ok', data: data);
     });
     final grades = await _screenPanel(ctx, '入馆教育成绩', () async {
-      final rows = await repo.fetchGrades(account);
-      return (status: rows.isEmpty ? 'empty' : 'ok', data: _grades(rows));
+      final report = await _readGradeReport(repo, account);
+      final empty = report.cardState == TsgxsGradeCardState.empty;
+      return (status: empty ? 'empty' : 'ok', data: _grades(report));
     });
     final credit = await _screenPanel(ctx, '入馆教育学分', () async {
       final progress = await ctx.kernel.readCreditProgress(account: account);
-      final part = progress.partOf(ReadCreditKind.libraryEdu);
+      final part = progress.partOf(readCreditEduCardKind);
       return part == null
           ? (status: 'empty', data: null)
-          : (status: 'ok', data: readCreditPartJson(part));
+          : (status: 'ok', data: {
+              ...readCreditPartJson(part),
+              'title': readCreditEduCardTitle,
+              'detailsArgv': ['read-credit', 'detail', readCreditEduCardKind.name],
+            });
     });
+    final canStartBatchPass = answerMode.canStartBatchPass(chapterCount);
     return CliCommandResult({
       'readCredit': credit,
       'grades': grades,
       'chapters': chapters,
+      'moreEntries': [
+        for (final destination in TsgxsHomeDestination.values)
+          {
+            'label': destination.label,
+            'subtitle': destination.subtitle,
+            'argv': ['library-edu', switch (destination) {
+              TsgxsHomeDestination.ranking => 'ranking',
+              TsgxsHomeDestination.profile => 'profile',
+            }],
+          },
+      ],
       'batchPass': {
         'visible': answerMode.showsBatchPass,
-        'enabled': answerMode.canStartBatchPass(chapterCount),
+        'enabled': canStartBatchPass,
+        'startArgv': canStartBatchPass
+            ? ['library-edu', 'exam-pass-all', '--force']
+            : null,
       },
     }, meta: const {'source': 'network', 'view': 'screen'});
   }
@@ -500,9 +565,29 @@ class LibraryEduCommand extends CliCommand {
       },
       'chapters': [
         for (var i = 0; i < chapters.length; i++)
-          _chapter(chapters[i], i, visited, home.chapterIds, answerMode),
+          {
+            ..._chapter(chapters[i], i, visited, home.chapterIds, answerMode),
+            'homeEntry': _chapterHomeEntry(TsgxsChapterHomeEntry(
+              chapters[i], i, i > 0 ? chapters[i - 1] : null,
+            )),
+          },
       ],
     });
+  }
+
+  Map<String, Object?> _chapterHomeEntry(TsgxsChapterHomeEntry entry) {
+    List<String>? chapterArgv(String? id) =>
+        id == null ? null : ['library-edu', 'chapter', id];
+    final message = entry.lockedMessage;
+    return {
+      'subtitle': entry.subtitle,
+      'openArgv': chapterArgv(entry.openChapterId),
+      'lockedHint': message == null ? null : {
+        'message': message,
+        'actionLabel': entry.previousActionLabel,
+        'argv': chapterArgv(entry.previousActionChapterId),
+      },
+    };
   }
 
   Map<String, Object?> _chapter(
@@ -529,7 +614,8 @@ class LibraryEduCommand extends CliCommand {
       },
       'visitedNodeCount': chapter.nodes.where((node) => visited.contains(node.id)).length,
       'nodes': [
-        for (final node in chapter.nodes) _node(node, visited, showClues: entries.showClues),
+        for (final (nodeIndex, node) in chapter.nodes.indexed)
+          _node(node, nodeIndex, visited, showClues: entries.showClues),
       ],
     };
   }
@@ -609,12 +695,18 @@ class LibraryEduCommand extends CliCommand {
   List<String>? _clueOpenArgv(TsgxsNode node) =>
       isGuid(node.id) ? ['library-edu', 'content', node.id] : null;
 
-  Map<String, Object?> _node(TsgxsNode node, Set<String> visited, {required bool showClues}) {
+  Map<String, Object?> _node(
+    TsgxsNode node,
+    int index,
+    Set<String> visited, {
+    required bool showClues,
+  }) {
     final image = node.imageUri;
     final openArgv = showClues ? _clueOpenArgv(node) : null;
     return {
       'id': node.id,
       'name': node.name,
+      'displayTitle': node.displayTitle(index),
       'imageUrl': image?.path,
       'imageSource': image?.toString(),
       'visitedLocally': visited.contains(node.id),
@@ -624,10 +716,60 @@ class LibraryEduCommand extends CliCommand {
     };
   }
 
-  Map<String, Object?> _grades(List<TsgxsGrade> grades) => {
-    'grades': [for (final grade in grades) _grade(grade)],
-    // The GUI's 「本次成绩」 card displays the first platform row, not the max.
-    'currentGrade': grades.isEmpty ? null : _grade(grades.first),
+  CliCommandResult _gradeDetails(TsgxsGradeReport report) {
+    final display = TsgxsGradeDisplay(report);
+    final headings = TsgxsGradeDisplay.columns.join(' · ');
+    final empty = display.emptyMessage;
+    return CliCommandResult({
+      ..._grades(report),
+      'display': {
+        'title': TsgxsGradeDisplay.title,
+        'emptyMessage': empty,
+        'current': display.isEmpty ? null : {
+          'title': TsgxsGradeDisplay.currentTitle,
+          'emptyMessage': display.currentEmptyMessage,
+        },
+        'historyTitle': display.historyTitle,
+        'columns': display.isEmpty ? null : TsgxsGradeDisplay.columns,
+        'notice': display.notice,
+      },
+    }, meta: const {'source': 'network', 'view': 'grades'}, human: [
+      TsgxsGradeDisplay.title,
+      if (empty != null) empty else ...[
+        TsgxsGradeDisplay.currentTitle,
+        if (report.current case final grade?) ...[
+          headings,
+          TsgxsGradeDisplay.cells(grade).join(' · '),
+        ] else ...[?display.currentEmptyMessage],
+        if (display.historyTitle case final title?) ...[
+          title,
+          headings,
+          for (final grade in report.history)
+            TsgxsGradeDisplay.cells(grade).join(' · '),
+        ],
+        ?display.notice,
+      ],
+    ].join('\n'));
+  }
+
+  Map<String, Object?> _grades(TsgxsGradeReport report) => {
+    'grades': [for (final grade in report.grades) _grade(grade)],
+    'currentGrade': switch (report.current) {
+      final grade? => _grade(grade),
+      null => null,
+    },
+    'examHistory': [for (final grade in report.history) _grade(grade)],
+    'gradeCard': _gradeCard(report.cardState),
+  };
+
+  Map<String, Object?> _gradeCard(TsgxsGradeCardState state) => {
+    'status': switch (state) {
+      TsgxsGradeCardState.current => 'current',
+      TsgxsGradeCardState.historyOnly => 'history_only',
+      TsgxsGradeCardState.empty => 'empty',
+    },
+    'message': state.message,
+    'detailsArgv': state.canOpenDetails ? const ['library-edu', 'grades'] : null,
   };
 
   Map<String, Object?> _grade(TsgxsGrade grade) => {

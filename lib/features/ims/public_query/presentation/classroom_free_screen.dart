@@ -171,35 +171,6 @@ class _ClassroomFreeScreenState extends ConsumerState<ClassroomFreeScreen> {
     });
   }
 
-  String _clockText(DateTime time) =>
-      '${time.hour.toString().padLeft(2, '0')}:'
-      '${time.minute.toString().padLeft(2, '0')}';
-
-  /// 自动选段的说明（用户要看得见「为什么是这几节」）。
-  String _autoPeriodHint(({int start, int end}) auto) {
-    final table = _periodTable();
-    final startAt = table.periodOf(auto.start)?.start;
-    (int, int)? next;
-    for (final segment in classroomPeriodSegments(table)) {
-      if (segment.$1 > auto.end) {
-        next = segment;
-        break;
-      }
-    }
-    final nextAt = next == null ? null : table.periodOf(next.$1)?.start;
-    final buffer = StringBuffer(
-      '已按现在时间（${_clockText(_now)}）自动选中 '
-      '${classroomPeriodBlocksLabel([(auto.start, auto.end)])}',
-    );
-    if (startAt != null) buffer.write('，第 ${auto.start} 节 $startAt 开始');
-    buffer.write('；这一段到第 ${auto.end} 节为止');
-    if (next != null && nextAt != null) {
-      buffer.write('，下一段从第 ${next.$1} 节（$nextAt）开始');
-    }
-    buffer.write('。点「按现在时间」可重算。');
-    return buffer.toString();
-  }
-
   // ---------------- 请求 ----------------
 
   PublicQueryTerm? _effectiveTerm(List<PublicQueryTerm> terms) {
@@ -337,8 +308,8 @@ class _ClassroomFreeScreenState extends ConsumerState<ClassroomFreeScreen> {
     final term = _effectiveTerm(terms);
     // 作息表（教务实时 → 只读缓存 → 内置兜底）+「按现在时间」自动选出的那一段。
     final periodTable = _periodTable();
-    final autoPeriods = classroomAutoPeriodRange(table: periodTable, now: _now);
-    final periods = _effectivePeriods(autoPeriods);
+    final autoPeriods = classroomAutoPeriodSelection(table: periodTable, now: _now);
+    final periods = _effectivePeriods(autoPeriods?.range);
     final infos = _classroomInfos();
 
     return Scaffold(
@@ -819,7 +790,7 @@ class _ClassroomFreeScreenState extends ConsumerState<ClassroomFreeScreen> {
     PublicQueryTerm? term,
     List<ClassroomInfo> infos, {
     required Set<int> periods,
-    required ({int start, int end})? auto,
+    required ClassroomAutoPeriodSelection? auto,
   }) {
     final request = _timeRequest(term);
     return [
@@ -840,7 +811,7 @@ class _ClassroomFreeScreenState extends ConsumerState<ClassroomFreeScreen> {
   Widget _whenCard(
     BuildContext context, {
     required Set<int> periods,
-    required ({int start, int end})? auto,
+    required ClassroomAutoPeriodSelection? auto,
   }) {
     return AppCard(
       elevation: 0,
@@ -921,7 +892,7 @@ class _ClassroomFreeScreenState extends ConsumerState<ClassroomFreeScreen> {
             if (auto != null && !_periodsTouched) ...[
               const SizedBox(height: 6),
               Text(
-                _autoPeriodHint(auto),
+                '${auto.message}点「按现在时间」可重算。',
                 key: const Key('classroomFreePeriodAutoHint'),
                 style: TextStyle(
                   fontSize: 11.5,

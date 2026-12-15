@@ -20,6 +20,7 @@ class ChaoxingSnapshot {
     this.fetchedAt,
     this.failedCourseKeys = const [],
     this.failedSignCourseKeys = const [],
+    this.confirmedSignCourseKeys = const [],
     this.pendingCourseKeys = const [],
     this.skippedCourseKeys = const [],
     this.throttled = false,
@@ -52,6 +53,10 @@ class ChaoxingSnapshot {
   /// 签到与作业是同一批课程上的两个请求，可能一个成一个败（实测存在），
   /// 合成一句话说会把「作业拿到了但签到没拿到」说成整门课失败。
   final List<String> failedSignCourseKeys;
+
+  /// 最新一次已尝试读取成功的签到清单（含确认空列表），以课班键记录。
+  /// 旧缓存缺该字段时无确认凭据，不能仅凭作业扫描时间推断签到已取到。
+  final List<String> confirmedSignCourseKeys;
 
   /// **本轮没扫到**的课程键（分批轮转：下一轮从这里接着扫）。
   ///
@@ -172,6 +177,7 @@ class ChaoxingSnapshot {
     'fetchedAt': fetchedAt?.toIso8601String(),
     'failedCourseKeys': failedCourseKeys,
     'failedSignCourseKeys': failedSignCourseKeys,
+    'confirmedSignCourseKeys': confirmedSignCourseKeys,
     'pendingCourseKeys': pendingCourseKeys,
     'skippedCourseKeys': skippedCourseKeys,
     'throttled': throttled,
@@ -187,6 +193,10 @@ class ChaoxingSnapshot {
     fetchedAt: _date(json['fetchedAt']),
     failedCourseKeys: _keys(json['failedCourseKeys']),
     failedSignCourseKeys: _keys(json['failedSignCourseKeys']),
+    confirmedSignCourseKeys: [
+      if (json['confirmedSignCourseKeys'] case final List keys)
+        for (final key in keys) if (key is String) key,
+    ],
     pendingCourseKeys: _keys(json['pendingCourseKeys']),
     skippedCourseKeys: _keys(json['skippedCourseKeys']),
     throttled: json['throttled'] == true,
@@ -226,6 +236,7 @@ class ChaoxingSnapshot {
     DateTime? fetchedAt,
     List<String>? failedCourseKeys,
     List<String>? failedSignCourseKeys,
+    List<String>? confirmedSignCourseKeys,
     List<String>? pendingCourseKeys,
     List<String>? skippedCourseKeys,
     bool? throttled,
@@ -238,6 +249,7 @@ class ChaoxingSnapshot {
     fetchedAt: fetchedAt ?? this.fetchedAt,
     failedCourseKeys: failedCourseKeys ?? this.failedCourseKeys,
     failedSignCourseKeys: failedSignCourseKeys ?? this.failedSignCourseKeys,
+    confirmedSignCourseKeys: confirmedSignCourseKeys ?? this.confirmedSignCourseKeys,
     pendingCourseKeys: pendingCourseKeys ?? this.pendingCourseKeys,
     skippedCourseKeys: skippedCourseKeys ?? this.skippedCourseKeys,
     throttled: throttled ?? this.throttled,

@@ -54,6 +54,13 @@ void main() {
   });
 
   group('第一部分 · 经典阅读', () {
+    test('无可用实时来源时不把经典阅读计为零', () {
+      final bundle = buildReadCreditProgress(score: null);
+      final part = bundle.partOf(ReadCreditKind.classic)!;
+      expect(part.actualMet, isNull);
+      expect(part.bars.map((bar) => bar.actual), [null, null]);
+    });
+
     test('按明细实时统计册数与时长，两条进度条，平台不提供计数', () {
       final detail = _detail(
         ReadCreditKind.classic,
@@ -104,6 +111,22 @@ void main() {
   });
 
   group('第二部分 · 普通阅读', () {
+    test('只有纸质借阅时不编造总册数，纸质已达标仍可确认完成', () {
+      for (final borrowed in [3, 10]) {
+        final bundle = buildReadCreditProgress(
+          score: null,
+          borrowCounts: {'本年': borrowed},
+        );
+        final part = bundle.partOf(ReadCreditKind.ordinary)!;
+        expect(part.bars.single.actual, isNull);
+        expect(part.actualMet, borrowed == 10 ? true : null);
+        expect(part.lines, [
+          '电子阅读：实际 未取得',
+          '纸质借阅：实际 $borrowed 册（数据中心 · 本年借阅）',
+        ]);
+      }
+    });
+
     test('纸质取数据中心本年借阅，电子取明细，平台侧给汇总计数', () {
       final bundle = buildReadCreditProgress(
         score: ReadCreditScore(
@@ -190,7 +213,15 @@ void main() {
       // 措辞含「未按未通过计」：取不到状态 ≠ 未通过（否则一次网络抖动
       // 就会把整项显示成未完成）。
       expect(part.actualSourceNote, contains('未按未通过计'));
-      expect(part.lines.single, contains('暂无'));
+      expect(part.lines.single, contains('未取得'));
+      final empty = buildReadCreditProgress(
+        score: null,
+        details: {
+          ReadCreditKind.libraryEdu:
+              _detail(ReadCreditKind.libraryEdu, ['是否通过'], []),
+        },
+      );
+      expect(empty.partOf(ReadCreditKind.libraryEdu)!.lines.single, contains('暂无'));
     });
 
     test('部分章节通过时给出分数进度', () {
@@ -267,6 +298,26 @@ void main() {
   });
 
   group('进度区渲染', () {
+    testWidgets('信息素养明细未取得与确认零个视频分开显示', (tester) async {
+      for (final detail in <ReadCreditDetail?>[
+        null,
+        _detail(ReadCreditKind.infoLiteracy, ['学习视频数量'], []),
+      ]) {
+        final bundle = buildReadCreditProgress(
+          score: null,
+          details: {ReadCreditKind.infoLiteracy: ?detail},
+        );
+        await tester.pumpWidget(MaterialApp(
+          home: Scaffold(body: ReadCreditPartCard(
+            part: bundle.partOf(ReadCreditKind.infoLiteracy)!,
+          )),
+        ));
+        expect(find.text('实际 未取得'), detail == null ? findsOneWidget : findsNothing);
+        expect(find.text('实际 0 / 20 个'), detail == null ? findsNothing : findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+    });
+
     testWidgets('两档口径都出现，且无布局异常', (tester) async {
       final bundle = buildReadCreditProgress(
         score: ReadCreditScore(

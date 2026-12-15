@@ -41,6 +41,7 @@ class _Reads {
   int paper = 0;
   ChaoxingCourseStudy? studyData;
   ChaoxingCourseMaterial? materialData;
+  Object? materialError;
   int get courseReads => chapters + materials + study;
 }
 
@@ -58,7 +59,9 @@ Future<void> _mount(WidgetTester tester, _Controller controller, _Reads reads,
       reads.chapters++; return const ChaoxingCourseProgress();
     }),
     chaoxingCourseMaterialProvider.overrideWith((ref, key) async {
-      reads.materials++; return reads.materialData ?? const ChaoxingCourseMaterial();
+      reads.materials++;
+      if (reads.materialError case final error?) throw error;
+      return reads.materialData ?? const ChaoxingCourseMaterial();
     }),
     chaoxingCourseStudyProvider.overrideWith((ref, key) async {
       reads.study++; return reads.studyData ?? const ChaoxingCourseStudy();
@@ -240,12 +243,31 @@ void main() {
     expect(find.text('学习记录页里没有可解析的统计卡。'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('课程资料读取失败可重试，成功查空才显示空目录', (tester) async {
+    final reads = _Reads()..materialError = StateError('示例读取失败');
+    await _mount(tester, _controller(), reads);
+    await tester.tap(_mainRow);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('chaoxingCourseOpenMaterials')));
+    await tester.pumpAndSettle();
+    expect(find.text('资料没取到'), findsOneWidget);
+    const emptyText = '这个资料夹里没有可解析的条目。';
+    expect(find.text(emptyText), findsNothing);
+    reads.materialError = null;
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(reads.materials, 2);
+    expect(find.text('资料没取到'), findsNothing);
+    expect(find.text(emptyText), findsOneWidget);
+  });
+
   testWidgets('课程资料行显示按权限启用的下载和资料夹入口', (tester) async {
     final reads = _Reads()..materialData = const ChaoxingCourseMaterial(rows: [
       ChaoxingMaterialRow(name: '讲义.pdf', size: '1 MB', dataId: 'file-1',
         type: 'pdf', downloadAllowed: true),
       ChaoxingMaterialRow(name: '受限.pdf', dataId: 'file-2', type: 'pdf'),
       ChaoxingMaterialRow(name: '课件', dataId: 'folder-1', type: 'afolder'),
+      ChaoxingMaterialRow(name: '未取得入口', type: 'afolder'),
     ]);
     await _mount(tester, _controller(), reads, width: 320, scale: 2);
     await tester.tap(_mainRow);
@@ -264,6 +286,11 @@ void main() {
     expect(tester.widget<IconButton>(downloadButton.first).onPressed, isNotNull);
     expect(tester.widget<IconButton>(blockedButton.first).onPressed, isNull);
     expect(find.byTooltip('打开资料夹'), findsOneWidget);
+    final unavailableFolder = find.ancestor(
+      of: find.byTooltip('无法打开资料夹'), matching: find.byType(IconButton));
+    expect(tester.widget<IconButton>(unavailableFolder.first).onPressed, isNull);
+    expect(find.text('无法打开资料夹'), findsOneWidget);
+    expect(find.text('1 MB'), findsOneWidget);
     expect(find.textContaining('文件本体要回学习通下载'), findsNothing);
     expect(tester.takeException(), isNull);
   });

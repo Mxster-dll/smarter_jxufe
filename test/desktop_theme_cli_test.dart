@@ -114,6 +114,8 @@ void main() {
       bool? nativeCloseToTray;
       var acknowledgeTray = true;
       var acceptNotification = true;
+      Completer<void>? pendingNotificationStarted;
+      Completer<bool>? pendingNotificationReceipt;
       final notifications = <Map>[];
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -122,6 +124,11 @@ void main() {
         (call) async {
           if (call.method == 'notify') {
             notifications.add(call.arguments as Map);
+            final pending = pendingNotificationReceipt;
+            if (pending != null) {
+              pendingNotificationStarted!.complete();
+              return pending.future;
+            }
             return acceptNotification;
           }
           expect(call.method, 'setCloseToTray');
@@ -149,8 +156,15 @@ void main() {
         'maximized': false,
         'minimized': false,
         'active': true,
+        'visible': true,
       };
+      List<Map<String, Object>> trayMenu({required bool visible}) => [
+        {'id': 'show', 'label': '显示主窗口', 'enabled': !visible, 'default': true},
+        {'id': 'hide', 'label': '隐藏到托盘', 'enabled': visible, 'default': false},
+        {'id': 'quit', 'label': '退出', 'enabled': true, 'default': false},
+      ];
       final windowActions = <String?>[];
+      var deferShow = false;
       final windowCloseActions = <DesktopWindowCloseAction>[];
       bool? nativeCloseQueued = true;
       final routeHistory = RouteHistory();
@@ -194,12 +208,15 @@ void main() {
             windowState = {...windowState, 'maximized': true, 'minimized': false};
           } else if (action == 'restore') {
             windowState = {...windowState, 'maximized': false, 'minimized': false};
-          } else if (action == 'show') {
-            windowState = {...windowState, 'visible': true};
+          } else if (action == 'show' && !deferShow) {
+            windowState = {...windowState, 'visible': true, 'minimized': false};
           } else if (action == 'hide') {
             windowState = {...windowState, 'visible': false, 'active': false};
           }
-          return windowState;
+          return {
+            ...windowState,
+            'trayMenu': trayMenu(visible: windowState['visible'] == true),
+          };
         },
         checkNoticePush: () async {
           switch (++noticeChecks) {
@@ -275,6 +292,7 @@ void main() {
 
       final windowStatus = await cli(['window', 'status']);
       expect((windowStatus['data'] as Map)['active'], isTrue);
+      expect(windowStatus['data'], containsPair('trayMenu', trayMenu(visible: true)));
       expect(windowActions, [null]);
       final windowHistory = await cli(['window', 'history']);
       expect(windowHistory['data'], containsPair('currentId', isNull));
@@ -392,28 +410,36 @@ void main() {
       await cli(['window', 'history', 'go', 'unknown'], code: 2);
       final minimized = await cli(['window', 'minimize']);
       expect((minimized['data'] as Map)['minimized'], isTrue);
+      expect((minimized['data'] as Map)['executionConfirmed'], isTrue);
+      expect(minimized['data'], containsPair('trayMenu', trayMenu(visible: true)));
       expect(windowActions.last, 'minimize');
       final maximized = await cli(['window', 'maximize']);
       expect((maximized['data'] as Map)['maximized'], isTrue);
+      expect((maximized['data'] as Map)['executionConfirmed'], isTrue);
       expect(windowActions.last, 'maximize');
       final restored = await cli(['window', 'restore']);
       expect((restored['data'] as Map)['maximized'], isFalse);
       expect((restored['data'] as Map)['minimized'], isFalse);
+      expect((restored['data'] as Map)['executionConfirmed'], isTrue);
       expect(windowActions.last, 'restore');
       await cli(['window', 'maximize']);
       final hidden = await cli(['window', 'hide']);
       expect(hidden['data'], containsPair('action', 'hide'));
       expect(hidden['data'], containsPair('accepted', true));
+      expect(hidden['data'], containsPair('executionConfirmed', true));
       expect(hidden['data'], containsPair('visible', false));
       expect(hidden['data'], containsPair('maximized', true));
       final hiddenStatus = await cli(['window', 'status']);
       expect(hiddenStatus['data'], containsPair('visible', false));
+      expect(hiddenStatus['data'], containsPair('trayMenu', trayMenu(visible: false)));
       final shown = await cli(['window', 'show']);
       expect(shown['data'], containsPair('action', 'show'));
       expect(shown['data'], containsPair('accepted', true));
+      expect(shown['data'], containsPair('executionConfirmed', true));
       expect(shown['data'], containsPair('visible', true));
       expect(shown['data'], containsPair('maximized', true));
       expect(shown['data'], containsPair('active', false));
+      expect(shown['data'], containsPair('trayMenu', trayMenu(visible: true)));
       for (final args in [
         ['window', 'quit'],
         ['window', 'quit', '--force=false'],
@@ -451,6 +477,15 @@ void main() {
       expect(windowActions, [
         null, 'minimize', 'maximize', 'restore', 'maximize', 'hide', null, 'show',
       ]);
+      await cli(['window', 'minimize']);
+      deferShow = true;
+      final deferred = await cli(['window', 'show']);
+      expect(deferred['data'], containsPair('accepted', true));
+      expect(deferred['data'], containsPair('visible', true));
+      expect(deferred['data'], containsPair('minimized', true));
+      expect(deferred['data'], containsPair('executionConfirmed', false));
+      final readOnly = await cli(['window', 'status']);
+      expect((readOnly['data'] as Map).containsKey('executionConfirmed'), isFalse);
 
       final envelope = await cli(['set', 'theme_mode', 'dark']);
       expect(envelope['ok'], isTrue);
@@ -689,22 +724,50 @@ void main() {
       acceptNotification = false;
       final rejected = await cli(['alerts-test-send'], code: 6);
       expect((rejected['error'] as Map)['code'], 'unavailable');
+      expect((rejected['error'] as Map)['details'], {'reason': 'host_rejected'});
       expect(notifications, hasLength(2));
       expect(await kernel.appSettingsSnapshot(), live['data']);
+
+      Future<void> verifyMissingTestReceipt(String command) async {
+        final started = Completer<void>();
+        final receipt = Completer<bool>();
+        pendingNotificationStarted = started;
+        pendingNotificationReceipt = receipt;
+        final result = cli([command, '--timeout', '2'], code: 7);
+        try {
+          await Future.wait<void>([
+            started.future.timeout(const Duration(seconds: 5)),
+            result.then((reply) {
+              expect(reply['error'], containsPair('code', 'outcome_unknown'));
+              expect((reply['error'] as Map)['details'],
+                  {'reason': 'receipt_unconfirmed'});
+            }),
+          ]);
+        } finally {
+          pendingNotificationStarted = null;
+          pendingNotificationReceipt = null;
+          receipt.complete(true);
+        }
+      }
+
+      await verifyMissingTestReceipt('alerts-test-send');
+      expect(notifications, hasLength(3));
 
       final noticePreview = await cli(['notice-push-test-preview', '--cached']);
       final cachedNotice = await cli(
         ['notice-push-test-send', '--cached'], code: 2,
       );
       expect((cachedNotice['error'] as Map)['code'], 'usage');
-      expect(notifications, hasLength(2));
+      expect(notifications, hasLength(3));
       acceptNotification = true;
       final notice = await cli(['notice-push-test-send']);
       expect(notice['data'], {'accepted': true, 'deliveryConfirmed': false});
-      expect(notifications, hasLength(3));
+      expect(notifications, hasLength(4));
       final previews = (noticePreview['data'] as Map)['notifications'] as Map;
       expect(notifications.last, previews['windows']);
       expect(await kernel.appSettingsSnapshot(), live['data']);
+      await verifyMissingTestReceipt('notice-push-test-send');
+      expect(notifications, hasLength(5));
 
       for (final flag in ['--cached', '--record', '--no-refresh', '--force']) {
         final invalidCheck = await cli(['alerts-check-send', flag], code: 2);
@@ -843,6 +906,7 @@ void main() {
 
       final noHost = await cli(['alerts-test-send'], code: 6);
       expect((noHost['error'] as Map)['code'], 'unavailable');
+      expect((noHost['error'] as Map)['details'], {'reason': 'no_desktop_host'});
       final noCheckHost = await cli(['alerts-check-send'], code: 6);
       expect((noCheckHost['error'] as Map)['code'], 'unavailable');
       final noNoticeHost = await cli([checkNotice], code: 6);

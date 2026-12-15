@@ -221,8 +221,10 @@ void main() {
 
     test('设置页注册了新节，课表页齿轮也能到', () {
       final screen = read('lib/features/settings/presentation/settings_screen.dart');
-      expect(screen.contains('section: SettingsSection.classReminder,'), isTrue);
-      expect(screen.contains('card: const SettingsClassReminderCard(),'), isTrue);
+      expect(
+        screen.contains('SettingsSection.classReminder => const SettingsClassReminderCard()'),
+        isTrue,
+      );
 
       final schedule = read(
         'lib/features/ims/schedule/presentation/schedule_screen.dart',

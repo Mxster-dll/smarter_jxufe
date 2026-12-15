@@ -148,6 +148,9 @@ class ChaoxingSign {
   /// 是否已读取并识别个人状态（统计列表或旧详情）；false不等于未签。
   final bool statusLoaded;
 
+  /// 快照已有可展示的个人状态，不必再补读单条详情。
+  bool get hasKnownStatus => statusLoaded && status.isKnown;
+
   /// 活动状态，2为结束、1为进行中；旧缓存/未识别值保留时间语义。
   final int? activityStatus;
 

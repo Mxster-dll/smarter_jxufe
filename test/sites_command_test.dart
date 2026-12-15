@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,19 @@ import 'package:smarter_jxufe/cli/cli_options.dart';
 import 'package:smarter_jxufe/cli/commands/sites_commands.dart';
 import 'package:smarter_jxufe/cli/external_url_opener.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
+
+class _Launcher extends Fake implements Process {
+  _Launcher(this.exitCode);
+
+  @override
+  final Future<int> exitCode;
+
+  @override
+  Stream<List<int>> get stdout => const Stream.empty();
+
+  @override
+  Stream<List<int>> get stderr => const Stream.empty();
+}
 
 void main() {
   late Directory tempDir;
@@ -43,6 +57,7 @@ void main() {
     final result = await command.run(context(['sites', 'open', site.url]));
     expect(opened, Uri.parse(site.url));
     expect(result.data, {'name': site.name, 'url': site.url, 'opened': true});
+    expect(result.human, '已将网站地址交给系统启动器：${site.url}');
 
     opened = null;
     await expectLater(
@@ -74,9 +89,11 @@ void main() {
     await openExternalUrl(
       uri,
       operatingSystem: 'windows',
-      startProcess: (program, args) async {
+      startProcess: (program, args, {required mode}) async {
         executable = program;
         arguments = args;
+        expect(mode, ProcessStartMode.detached);
+        return _Launcher(Completer<int>().future);
       },
     );
     expect(executable, 'explorer.exe');
@@ -86,9 +103,47 @@ void main() {
       openExternalUrl(
         Uri.parse('file:///C:/private.txt'),
         operatingSystem: 'windows',
-        startProcess: (_, _) async {},
+        startProcess: (_, _, {required mode}) async =>
+            throw StateError('Invalid URLs must not start a launcher'),
       ),
       throwsA(isA<CliUsageException>()),
     );
   });
+
+  test('sites open reports a Linux launcher rejection as unavailable', () async {
+    final command = SitesCommand(
+      openExternal: (uri) => openExternalUrl(
+        uri,
+        operatingSystem: 'linux',
+        startProcess: (program, args, {required mode}) async {
+          expect(program, 'xdg-open');
+          expect(args, [uri.toString()]);
+          expect(mode, ProcessStartMode.normal);
+          return _Launcher(Future.value(3));
+        },
+      ),
+    );
+    final url = (await kernel.findCampusSites()).sections.first.sites.first.url;
+    await expectLater(
+      command.run(context(['sites', 'open', url])),
+      throwsA(isA<CliException>().having(
+        (error) => error.code,
+        'code',
+        CliErrorCode.unavailable,
+      )),
+    );
+  });
+
+  for (final exitImmediately in [true, false]) {
+    test('external URL handoff succeeds with immediate exit=$exitImmediately',
+        () async {
+      await openExternalUrl(
+        Uri.parse('https://example.invalid/'),
+        operatingSystem: 'linux',
+        startProcess: (_, _, {required mode}) async => _Launcher(
+          exitImmediately ? Future.value(0) : Completer<int>().future,
+        ),
+      );
+    });
+  }
 }

@@ -29,12 +29,8 @@ IconData dzjSubPageIcon(String title) {
   return Icons.dashboard_customize_outlined;
 }
 
-/// 一行明细最多铺几条（超出给「还有 N 条」）。
-///
-/// 用户 2026-09-20 七轮：「就只能看到参加几次，看不到每次参加的内容」—— 明细要真的铺开，
-/// 20 条太紧（选课 37 条 / 任课教师 37 条 / 消费明细上百条都被截在 20）。改 50，
-/// 与中台单次取数上限（pageSize 60）同一档。
-const int dzjBlockRowLimit = 50;
+/// 兼容已有调用；展示上限由两端共用的领域模型决定。
+const int dzjBlockRowLimit = DzjBlockData.displayRowLimit;
 
 /// 一个「数据中台子页面」（如 关联同学 / 指导教师 / 学业信息 …）。
 ///
@@ -103,19 +99,20 @@ class _DzjSubPageScreenState extends ConsumerState<DzjSubPageScreen> {
 
   Widget _buildContent(BuildContext context, DzjSubPageData data) {
     final shown = data.shown;
+    final emptyReason = data.emptyReason;
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
           child: Text(
-            '数据来源：学校「个人数据中心 › ${data.title}」'
+            '数据来源：${data.dataSource}'
             '${shown.isEmpty ? '' : ' · ${data.valueCount} 项指标 / ${data.tableCount} 张明细'}'
             '${data.truncated > 0 ? ' · 另有 ${data.truncated} 个模块未展开' : ''}',
             style: TextStyle(fontSize: 11.5, color: AppColors.textMuted(context)),
           ),
         ),
-        if (shown.isEmpty) _emptyCard(context, data),
+        if (emptyReason != null) _emptyCard(context, data, emptyReason),
         for (final b in shown) ...[
           _blockCard(context, b),
           const SizedBox(height: 12),
@@ -124,10 +121,15 @@ class _DzjSubPageScreenState extends ConsumerState<DzjSubPageScreen> {
     );
   }
 
-  Widget _emptyCard(BuildContext context, DzjSubPageData data) {
-    final text = data.blocks.isEmpty
-        ? '这一页暂时没有可展示的数据'
-        : '这一页的模块学校侧暂无数据';
+  Widget _emptyCard(
+    BuildContext context,
+    DzjSubPageData data,
+    DzjSubPageEmptyReason reason,
+  ) {
+    final text = switch (reason) {
+      DzjSubPageEmptyReason.noBlocks => '这一页暂时没有可展示的数据',
+      DzjSubPageEmptyReason.noData => '这一页的模块学校侧暂无数据',
+    };
     return AppCard(
       shape: appCardShape(context),
       child: Padding(
@@ -168,7 +170,7 @@ class _DzjSubPageScreenState extends ConsumerState<DzjSubPageScreen> {
               icon: b.rows.isEmpty
                   ? Icons.insights_outlined
                   : Icons.table_rows_outlined,
-              title: b.block.title.isEmpty ? '数据' : b.block.title,
+              title: b.displayTitle,
               accent: AppColors.tone(context, accent),
               trailing: b.rows.isNotEmpty
                   ? Text(
@@ -233,8 +235,7 @@ class _DzjSubPageScreenState extends ConsumerState<DzjSubPageScreen> {
 
   /// 明细：每行 = 序号 + 首列（加粗）+ 其余列拼一行小字。
   Widget _rows(BuildContext context, DzjBlockData b) {
-    final rows = b.rows.take(dzjBlockRowLimit).toList();
-    final more = b.rows.length - rows.length;
+    final rows = b.rows.take(b.displayedRowCount);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -275,10 +276,10 @@ class _DzjSubPageScreenState extends ConsumerState<DzjSubPageScreen> {
             ],
           ),
         ],
-        if (more > 0) ...[
+        if (b.omittedRowCount > 0) ...[
           const SizedBox(height: 8),
           Text(
-            '共 ${b.rows.length} 条，此处列出前 $dzjBlockRowLimit 条',
+            '共 ${b.rows.length} 条，此处列出前 ${b.displayedRowCount} 条',
             style: TextStyle(fontSize: 11, color: AppColors.textMuted(context)),
           ),
         ],

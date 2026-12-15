@@ -54,8 +54,9 @@ class _VolunteerHoursScreenState extends ConsumerState<VolunteerHoursScreen> {
             onRetry: () => ref.invalidate(volunteerActivitiesProvider),
           ),
           data: (activities) {
-            if (activities.isEmpty) {
-              return const AppEmptyState(message: '暂无志愿活动数据');
+            final empty = VolunteerHoursEmptyState.fromActivities(activities);
+            if (empty != null) {
+              return AppEmptyState(message: empty.message);
             }
             return _buildActivityList(context, activities);
           },
@@ -100,9 +101,10 @@ class _VolunteerHoursScreenState extends ConsumerState<VolunteerHoursScreen> {
     }
 
     final loaded = ref.read(volunteerActivitiesProvider).valueOrNull;
-    if (loaded != null && loaded.isEmpty) {
+    final empty = VolunteerHoursEmptyState.fromActivities(loaded);
+    if (empty != null) {
       debugPrint('[volunteer_export] 记录为空，跳过导出');
-      _snack('暂无可导出的志愿时长记录');
+      _snack(empty.exportMessage);
       return;
     }
 

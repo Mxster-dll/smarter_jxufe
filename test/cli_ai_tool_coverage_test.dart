@@ -22,7 +22,7 @@ void main() {
   });
 
   test(
-    'every GUI AI domain tool has a CLI counterpart or an explicit UI-only reason',
+    'every GUI AI domain tool has a CLI counterpart',
     () {
       final guiTools = {for (final tool in kAllAiTools) tool.spec.name};
       final cliTools = {
@@ -33,9 +33,7 @@ void main() {
 
       expect(
         guiTools.difference(cliTools),
-        {'update_app_setting', 'open_page'},
-        reason:
-            'Setting mutations require the GUI confirmation flow; page navigation is presentation-only.',
+        isEmpty,
       );
       expect(
         cliTools.difference(guiTools),

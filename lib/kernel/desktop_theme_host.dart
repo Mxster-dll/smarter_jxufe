@@ -6,9 +6,12 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/core/navigation/desktop_history_request.dart';
+import 'package:smarter_jxufe/features/alerts/domain/alert_state.dart';
 import 'package:smarter_jxufe/features/alerts/domain/desktop_alert_check_receipt.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_push.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/desktop_chaoxing_check_receipt.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
+import 'package:smarter_jxufe/features/library_sync/domain/libsp_session_snapshot.dart';
 import 'package:uuid/uuid.dart';
 
 export 'package:smarter_jxufe/core/navigation/desktop_history_request.dart';
@@ -29,6 +32,22 @@ enum DesktopWindowAction {
 
   static DesktopWindowAction? fromCommand(String command) =>
       values.where((action) => action.command == command).firstOrNull;
+
+  /// Only confirms the observed native state, not focus, animation or cause.
+  bool matchesObservedState(Map<String, Object?> state) => switch (this) {
+    minimize => state['minimized'] == true,
+    maximize => state['visible'] == true &&
+        state['maximized'] == true && state['minimized'] == false,
+    restore => state['visible'] == true &&
+        state['maximized'] == false && state['minimized'] == false,
+    hide => state['visible'] == false,
+    show => state['visible'] == true && state['minimized'] == false,
+    toggleMaximize => switch (state['targetMaximized']) {
+      true => maximize.matchesObservedState(state),
+      false => restore.matchesObservedState(state),
+      _ => false,
+    },
+  };
 }
 
 enum DesktopWindowCloseAction { close, quit }
@@ -64,6 +83,8 @@ class DesktopThemeHost {
     this._resizeWindow,
     this._requestWindowClose,
     this._windowHistory,
+    this._syncNotificationSettings,
+    this._librarySyncSnapshot,
   );
 
   static const _closeToTray = 'window_close_to_tray';
@@ -72,6 +93,21 @@ class DesktopThemeHost {
     'background_app_image',
     'background_splash_image',
   };
+  static const _alertSettingsKeys = {
+    'alerts_electricity_enabled',
+    'alerts_electricity_mode',
+    'alerts_electricity_threshold',
+    'alerts_electricity_days_threshold',
+    'alerts_net_fee_enabled',
+    'alerts_net_fee_days',
+    'alerts_net_fee_manual_expire_on',
+    'alerts_grade_enabled',
+    'alerts_grade_score_enabled',
+    'alerts_rank_enabled',
+    'alerts_tice_enabled',
+    'alerts_volunteer_enabled',
+  };
+  static const _noticePushEnabled = 'chaoxing_notice_push_enabled';
   static const _keys = {
     'theme_mode',
     'theme_accent',
@@ -108,6 +144,8 @@ class DesktopThemeHost {
     'my_campus',
     'class_reminder_enabled',
     'class_reminder_lead_minutes',
+    ..._alertSettingsKeys,
+    _noticePushEnabled,
   };
   static const unconfirmedWrite = '无法确认运行中的桌面应用是否已应用该设置。';
   static const unconfirmedAlertTest = '无法确认 Windows 是否接受了测试通知，请勿直接重试。';
@@ -147,6 +185,8 @@ class DesktopThemeHost {
   final Future<Map<String, Object?>?> Function(int, int)? _resizeWindow;
   final DesktopWindowCloseRequest? _requestWindowClose;
   final DesktopWindowHistory? _windowHistory;
+  final Future<bool> Function(AppKernel, {required bool alerts})? _syncNotificationSettings;
+  final LibspSessionSnapshot? Function()? _librarySyncSnapshot;
   StreamSubscription<FileSystemEvent>? _watch;
   Future<void> _queue = Future.value();
   bool _closed = false;
@@ -190,6 +230,8 @@ class DesktopThemeHost {
     Future<Map<String, Object?>?> Function(int, int)? resizeWindow,
     DesktopWindowCloseRequest? requestWindowClose,
     DesktopWindowHistory? windowHistory,
+    Future<bool> Function(AppKernel, {required bool alerts})? syncNotificationSettings,
+    LibspSessionSnapshot? Function()? librarySyncSnapshot,
   }) async {
     RandomAccessFile? owner;
     DesktopThemeHost? host;
@@ -229,6 +271,8 @@ class DesktopThemeHost {
         resizeWindow,
         requestWindowClose,
         windowHistory,
+        syncNotificationSettings,
+        librarySyncSnapshot,
       );
       // Dart's Windows watcher does not add the extended-length prefix. The
       // inbox and file operations can succeed even when its watch fails.
@@ -249,24 +293,33 @@ class DesktopThemeHost {
 
   /// Returns null only when no request was sent. After publishing, a lost
   /// acknowledgement does not fall back to a second write against Hive.
-  static Future<({bool accepted, Map<String, Object?>? snapshot})?> trySet({
+  static Future<({bool accepted, Map<String, Object?>? snapshot, bool? notificationReady})?> trySet({
     required String dataDir,
     required String key,
     required String value,
     required void Function() beforeDispatch,
   }) async {
-    if (!_allowsValue(key, value)) return null;
+    if (!_allowsValue(key, value)) {
+      if (_isNotificationSetting(key)) {
+        return (accepted: false, snapshot: null, notificationReady: null);
+      }
+      return null;
+    }
     return _dispatch(
       dataDir,
       {'key': key, 'value': value},
       decode: (json) => _decodeSettingsReply(json, key: key),
       beforeDispatch: beforeDispatch,
       unconfirmedWrite: unconfirmedWrite,
+      requireOwnerMailbox: _isNotificationSetting(key),
     );
   }
 
+  static bool _isNotificationSetting(String key) =>
+      _alertSettingsKeys.contains(key) || key == _noticePushEnabled;
+
   /// Like [trySet], a dispatched reset never falls back to a local write.
-  static Future<({bool accepted, Map<String, Object?>? snapshot})?> tryReset({
+  static Future<({bool accepted, Map<String, Object?>? snapshot, bool? notificationReady})?> tryReset({
     required String dataDir,
     required String key,
     required void Function() beforeDispatch,
@@ -283,6 +336,86 @@ class DesktopThemeHost {
 
   static bool _allowsReset(String key) =>
       supports(key) && AppKernel.canResetAppSetting(key);
+
+  static const _alertsStatusOperation = 'alerts-status';
+  static const _noticePushStatusOperation = 'notice-push-status';
+  static const _librarySyncStatusOperation = 'library-sync-session-status';
+
+  static Future<LibspSessionSnapshot?> tryLibrarySyncSnapshot(String dataDir) =>
+      _dispatch(
+        dataDir,
+        const {'op': _librarySyncStatusOperation},
+        decode: LibspSessionSnapshot.fromJson,
+        beforeDispatch: () {},
+        responseWait: const Duration(seconds: 1),
+      );
+
+  static Future<Map<String, dynamic>?> tryNotificationStatus({
+    required String dataDir,
+    required bool alerts,
+    required void Function() beforeDispatch,
+  }) => _dispatch(
+    dataDir,
+    {'op': alerts ? _alertsStatusOperation : _noticePushStatusOperation},
+    decode: (json) {
+      if (json is! Map<String, dynamic> ||
+          !json.containsKey('account') ||
+          (json['account'] != null && json['account'] is! String) ||
+          json['prefs'] is! Map<String, dynamic> ||
+          json['state'] is! Map<String, dynamic>) {
+        return null;
+      }
+      return json;
+    },
+    beforeDispatch: beforeDispatch,
+    unconfirmedWrite: '运行中的桌面应用未返回通知状态。',
+    requireOwnerMailbox: true,
+  );
+
+  Future<Map<String, Object?>> _notificationStatus({required bool alerts}) async {
+    final account = await _kernel.resolveAccount();
+    if (account.isNotEmpty && await _kernel.savedAccount(account) == null) {
+      return const {};
+    }
+    if (alerts) {
+      final prefs = await _kernel.alertPreferences();
+      final state = account.isEmpty ? const AlertState() : alertStateForAccount(
+        await _kernel.desktopAlertStateStore().read(), account,
+      );
+      return {
+        'account': account.isEmpty ? null : account,
+        'prefs': prefs.toJson(),
+        'state': {
+          'lastCheckAt': state.lastCheckAt?.toIso8601String(),
+          'lastResult': state.lastResult,
+          'electricityStatus': state.electricityStatus,
+          'netFeeStatus': state.netFeeStatus,
+          'gradeStatus': state.gradeStatus,
+          'gradeScoreStatus': state.gradeScoreStatus,
+          'rankStatus': state.rankStatus,
+          'ticeStatus': state.ticeStatus,
+          'volunteerStatus': state.volunteerStatus,
+        },
+      };
+    }
+    final config = await _kernel.chaoxingNoticePushConfig();
+    final status = account.isEmpty
+        ? null
+        : await _kernel.desktopNoticePushStateStore().readStatus(account);
+    final state = status?.state ?? const ChaoxingNoticePushState();
+    return {
+      'account': account.isEmpty ? null : account,
+      'prefs': config.toJson(),
+      'state': {
+        'seeded': state.seeded,
+        'lastCheckAt': state.lastCheckAt?.toIso8601String(),
+        'lastResult': state.lastResult,
+        'lastNewCount': status?.lastNewCount,
+        'challengeUntil': state.challengeUntil?.toIso8601String(),
+        'sessionBlockedUntil': state.sessionBlockedUntil?.toIso8601String(),
+      },
+    };
+  }
 
   /// A read can safely return the original local-data error if the host is
   /// unavailable. It never sends a settings key or account to the host.
@@ -414,6 +547,13 @@ class DesktopThemeHost {
     if (state.containsKey('clientSize') && (size is! Map || size.length != 2 ||
         !_validObservedWindowDimension(size['width']) ||
         !_validObservedWindowDimension(size['height']))) {
+      return null;
+    }
+    final trayMenu = state['trayMenu'];
+    if (state.containsKey('trayMenu') && (trayMenu is! List ||
+        !trayMenu.every((item) => item is Map && item.length == 4 &&
+            item['id'] is String && item['label'] is String &&
+            item['enabled'] is bool && item['default'] is bool))) {
       return null;
     }
     return Map<String, Object?>.from(state);
@@ -556,21 +696,31 @@ class DesktopThemeHost {
     return null;
   }
 
-  static ({bool accepted, Map<String, Object?>? snapshot})? _decodeSettingsReply(
+  static ({bool accepted, Map<String, Object?>? snapshot, bool? notificationReady})? _decodeSettingsReply(
     Object? json, {
     String? key,
   }) {
     if (json is! Map) return null;
+    if (key != null &&
+        _isNotificationSetting(key) &&
+        json['notificationHandlerUnavailable'] == true) {
+      throw const LocalDataBusyException('运行中的桌面应用未接入通知排程设置，偏好未修改。');
+    }
     if (key == _closeToTray && json['nativeApplied'] == false) {
       throw const LocalDataBusyException(
         '设置可能已保存，但未确认 Windows 已应用关闭窗口行为。',
       );
     }
-    if (json['accepted'] == false) return (accepted: false, snapshot: null);
+    if (json['accepted'] == false) {
+      return (accepted: false, snapshot: null, notificationReady: null);
+    }
     if (json['accepted'] != true || json['snapshot'] is! Map) return null;
     return (
       accepted: true,
       snapshot: Map<String, Object?>.from(json['snapshot'] as Map),
+      notificationReady: json['notificationReady'] is bool
+          ? json['notificationReady'] as bool
+          : null,
     );
   }
 
@@ -580,21 +730,34 @@ class DesktopThemeHost {
     required T? Function(Object?) decode,
     required void Function() beforeDispatch,
     String? unconfirmedWrite,
+    bool requireOwnerMailbox = false,
     Duration responseWait = _wait,
   }) async {
     late final File request;
     late final File response;
+    var ownerFound = false;
+    void ensureSafeFallback() {
+      if (requireOwnerMailbox && ownerFound) {
+        throw const LocalDataBusyException('运行中的桌面应用未提供可用的设置通道。');
+      }
+    }
     try {
       final scope = await _scopeFor(dataDir, null);
       if (scope == null || !await _hasOwner(scope)) return null;
+      ownerFound = true;
       final epoch = await _read(File(p.join(scope.path, 'current')), 36);
-      if (!_idPattern.hasMatch(epoch)) return null;
+      if (!_idPattern.hasMatch(epoch)) {
+        ensureSafeFallback();
+        return null;
+      }
       final prefix = p.join(scope.path, epoch, const Uuid().v4());
       request = File('$prefix.request');
       response = File('$prefix.response');
     } on FileSystemException {
+      ensureSafeFallback();
       return null;
     } on FormatException {
+      ensureSafeFallback();
       return null;
     }
 
@@ -669,6 +832,24 @@ class DesktopThemeHost {
       final ttl =
           (json['until'] as int) - DateTime.now().millisecondsSinceEpoch;
       if (ttl <= 0 || ttl > _wait.inMilliseconds || _closed) return;
+      final op = json['op'];
+      if (op == _librarySyncStatusOperation && json.length == 2) {
+        final snapshot = _librarySyncSnapshot?.call();
+        await _publish(
+          File(p.join(_inbox.path, '$id.response')),
+          jsonEncode(snapshot?.toJson() ?? const {'sessionUnavailable': true}),
+        );
+        return;
+      }
+      if ((op == _alertsStatusOperation || op == _noticePushStatusOperation) &&
+          json.length == 2) {
+        final status = await _notificationStatus(alerts: op == _alertsStatusOperation);
+        await _publish(
+          File(p.join(_inbox.path, '$id.response')),
+          jsonEncode(status),
+        );
+        return;
+      }
       if (json['op'] == alertCheckOperation && json.length == 2) {
         // A slow campus read must not block settings or another check's busy
         // receipt. Only the GUI runtime arbitrates concurrent checks.
@@ -780,6 +961,7 @@ class DesktopThemeHost {
       }
       final bool accepted;
       var syncTray = false;
+      String? notificationKey;
       if (json['op'] == 'snapshot' && json.length == 2) {
         accepted = true;
       } else if (json['op'] == 'reset' && json.length == 3) {
@@ -794,7 +976,30 @@ class DesktopThemeHost {
           return;
         }
         syncTray = key == _closeToTray;
+        if (_isNotificationSetting(key)) {
+          if (_syncNotificationSettings == null) {
+            await _publish(
+              File(p.join(_inbox.path, '$id.response')),
+              jsonEncode({'notificationHandlerUnavailable': true}),
+            );
+            return;
+          }
+          notificationKey = key;
+        }
         accepted = await _kernel.updateAppSetting(key, value);
+      }
+      bool? notificationReady;
+      if (accepted && notificationKey != null) {
+        // Apply the timer configuration only. Immediate checks have separate
+        // CLI commands with their own online and confirmation gates.
+        try {
+          notificationReady = await _syncNotificationSettings!(
+            _kernel,
+            alerts: _alertSettingsKeys.contains(notificationKey),
+          );
+        } catch (_) {
+          notificationReady = false;
+        }
       }
       final snapshot = accepted ? await _kernel.appSettingsSnapshot() : null;
       var nativeApplied = true;
@@ -809,6 +1014,7 @@ class DesktopThemeHost {
           'accepted': accepted,
           if (snapshot != null && nativeApplied) 'snapshot': snapshot,
           if (!nativeApplied) 'nativeApplied': false,
+          if (notificationReady != null) 'notificationReady': notificationReady,
         }),
       );
     } on IOException {

@@ -19,7 +19,7 @@ class AccountAvatar extends ConsumerWidget {
   /// 半径（外径 = 2 × radius）。
   final double radius;
 
-  /// 首字回退用的名字（如「我的」页的学籍姓名）；为空时用本地账户显示名。
+  /// 首字回退用的名字（如「我的」页的学籍姓名）；仅为 null 时用本地账户显示名。
   final String? name;
 
   /// 传入即为可点击（圆形容器 + 水波纹），缺省只做展示。

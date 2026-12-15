@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart' show rootBundle;
 
 import 'package:smarter_jxufe/features/campus_address/data/campus_map_repository.dart';
+import 'package:smarter_jxufe/features/campus_address/data/anti_corruption/campus_map_parser.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/campus_map_geometry.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
@@ -12,10 +13,8 @@ final campusMapAssetReaderProvider = Provider<Future<String> Function(String)>(
 
 /// 取数入口（无状态，可安全重建）。
 final campusMapRepositoryProvider = Provider<CampusMapRepository>(
-  (ref) => CampusMapRepository(
-    assets: AppKernel.instance.campusMapAssets(
-      readText: ref.watch(campusMapAssetReaderProvider),
-    ),
+  (ref) => AppKernel.instance.campusMapRepository(
+    readText: ref.watch(campusMapAssetReaderProvider),
   ),
 );
 
@@ -31,7 +30,7 @@ final campusMapRepositoryProvider = Provider<CampusMapRepository>(
 final campusMapGeometryProvider =
     FutureProvider.family<CampusMapGeometry, String>((ref, id) async {
   final repo = ref.watch(campusMapRepositoryProvider);
-  return repo.load(id);
+  return const CampusMapParser().parse(await repo.vector(id), fallbackId: id);
 });
 
 /// 把 [MyCampus] 直接喂给 [campusMapGeometryProvider]，省得每个调用点自己拆枚举名。

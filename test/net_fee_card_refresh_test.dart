@@ -20,12 +20,40 @@ const _guid = 'synthetic-guid-a';
 const _otherGuid = 'synthetic-guid-b';
 
 void main() {
+  testWidgets('未配置实时源且没有余额时不声称正在显示门户余额', (tester) async {
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        platformGuidProvider.overrideWith((ref) async => null),
+        netFeeSummaryProvider.overrideWith((ref) async => const NetFeeSummary(
+          source: NetFeeSource.none, hasGuid: false,
+        )),
+        networkAccountProvider.overrideWith((ref) async {
+          throw const NetworkServiceException(kNetworkServiceNeedGuid, needGuid: true);
+        }),
+      ],
+      child: const MaterialApp(home: NetFeeScreen()),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('启用实时源'), findsOneWidget);
+    expect(find.textContaining('当前无法查询实时计费'), findsOneWidget);
+    expect(find.textContaining('当前余额来自门户个人数据中心'), findsNothing);
+    expect(find.text('充值问题'), findsOneWidget);
+    expect(find.text('充值问题答疑'), findsOneWidget);
+    expect(find.text('充值成功但余额为 0 / 充错账号 / 报错与套餐 / 连上路由器仍不能上网'),
+        findsOneWidget);
+    expect(find.text('网费充值须知'), findsOneWidget);
+    expect(find.text('充值前必读：所有套餐计费周期都是 30 个日历日'), findsOneWidget);
+  });
+
   testWidgets('余额先显示缓存，成功展示差额，重刷失败保留新余额并停止流光', (
     tester,
   ) async {
     final (:remote, container: _) = await _mount(tester);
     expect(remote.requests, hasLength(1));
     expect(_balance('31'), findsOneWidget);
+    expect(find.text('实时源配置'), findsOneWidget);
+    expect(find.textContaining('未配置微信平台标识，当前'), findsNothing);
     expect(find.text('账号 $_account'), findsOneWidget);
     expect(find.text('正在更新…'), findsOneWidget);
     expect(_refreshPulse, findsOneWidget);

@@ -9,16 +9,22 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 
 enum ChaoxingWorkFilter {
-  all('全部'),
-  todo('待做'),
-  pendingReview('待批阅'),
-  done('已完成');
+  all('all', '全部'),
+  todo('todo', '待做'),
+  pendingReview('pending-review', '待批阅'),
+  done('done', '已完成');
 
-  const ChaoxingWorkFilter(this.label);
+  const ChaoxingWorkFilter(this.code, this.label);
+  final String code;
   final String label;
 }
 
-enum ChaoxingNoticeFilter { all, unread, pinned }
+enum ChaoxingNoticeFilter {
+  all('全部'), unread('未读'), pinned('置顶');
+
+  const ChaoxingNoticeFilter(this.label);
+  final String label;
+}
 
 typedef ChaoxingWorkScanCoverage = ({
   int currentTermScopeCount,
@@ -29,11 +35,50 @@ typedef ChaoxingWorkScanCoverage = ({
   String description,
 });
 
+enum ChaoxingCoverageReason {
+  throttled('throttled'),
+  failedWorks('failed_works'),
+  failedSigns('failed_signs'),
+  pendingWorks('pending_works'),
+  noticesUnavailable('notices_unavailable');
+
+  const ChaoxingCoverageReason(this.code);
+  final String code;
+}
+
+typedef ChaoxingCoverageWarning = ({
+  List<ChaoxingCoverageReason> reasons,
+  String message,
+});
+
+ChaoxingCoverageWarning? _coverageWarning(ChaoxingSnapshot snapshot) {
+  final parts = <(ChaoxingCoverageReason, String)>[
+    if (snapshot.throttled)
+      (ChaoxingCoverageReason.throttled, '学习通限流，本轮沿用上次数据'),
+    if (snapshot.failedCourseKeys.isNotEmpty)
+      (ChaoxingCoverageReason.failedWorks, '${snapshot.failedCourseKeys.length} 门课的作业没取到'),
+    if (snapshot.failedSignCourseKeys.isNotEmpty)
+      (ChaoxingCoverageReason.failedSigns, '${snapshot.failedSignCourseKeys.length} 门课的签到没取到'),
+    if (snapshot.pendingCourseKeys.isNotEmpty)
+      (ChaoxingCoverageReason.pendingWorks, '另有 ${snapshot.pendingCourseKeys.length} 门课本轮还没跑到'),
+    if (!snapshot.noticesAvailable)
+      (ChaoxingCoverageReason.noticesUnavailable, '通知这次没取到，保留上次数据'),
+  ];
+  if (parts.isEmpty) return null;
+  return (
+    reasons: List.unmodifiable(parts.map((part) => part.$1)),
+    message: '${parts.map((part) => part.$2).join(' · ')}。可能因此有遗漏。',
+  );
+}
+
+int _currentWorkScanScope(ChaoxingSnapshot snapshot) =>
+    (snapshot.courses.length - snapshot.skippedCourseKeys.length)
+        .clamp(0, snapshot.courses.length);
+
 ChaoxingWorkScanCoverage _workScanCoverage(ChaoxingSnapshot snapshot) {
-  final total = snapshot.courses.length;
   final skipped = snapshot.skippedCourseKeys.length;
   // 扫描范围包含本轮尚未扫描或失败的当下学期课程，不是成功总数。
-  final scope = (total - skipped).clamp(0, total);
+  final scope = _currentWorkScanScope(snapshot);
   final failed = snapshot.failedCourseKeys.length;
   final pending = snapshot.pendingCourseKeys.length;
   return (
@@ -61,6 +106,7 @@ typedef ChaoxingToday = ({
   int cachedUnreadNoticeCount,
   int courseCount,
   ChaoxingWorkScanCoverage workScanCoverage,
+  ChaoxingCoverageWarning? coverageWarning,
   bool noticesAvailable,
   List<ChaoxingSign> openSigns,
   List<ChaoxingWork> openWorks,
@@ -84,6 +130,7 @@ ChaoxingToday chaoxingToday(ChaoxingSnapshot snapshot, DateTime now) {
     cachedUnreadNoticeCount: unread.length,
     courseCount: snapshot.courses.length,
     workScanCoverage: _workScanCoverage(snapshot),
+    coverageWarning: _coverageWarning(snapshot),
     noticesAvailable: snapshot.noticesAvailable,
     openSigns: signs.take(2).toList(growable: false),
     openWorks: open.take(3).toList(growable: false),
@@ -105,24 +152,36 @@ enum ChaoxingSignFilter {
 
   bool matches(ChaoxingSign sign, DateTime now) => switch (this) {
     all => true,
-    unknown => !sign.statusLoaded || !sign.status.isKnown,
-    known => sign.statusLoaded && sign.status.isKnown,
+    unknown => !sign.hasKnownStatus,
+    known => sign.hasKnownStatus,
     ongoing => sign.isOpenAt(now),
   };
 }
 
 typedef ChaoxingSignExplanation = ({String reason, String text});
 typedef ChaoxingSignWarning = ({String reason, String title, String message});
+const chaoxingOngoingSignsTitle = '正在进行的签到';
 typedef ChaoxingSignHistoryGroup = ({
   String courseTitle,
   String summary,
   List<ChaoxingSign> signs,
 });
 
+enum _CourseSignCoverage { failed, confirmed, skipped, pending, unknown }
+
+_CourseSignCoverage _courseSignCoverage(ChaoxingSnapshot snapshot, String key) {
+  if (snapshot.failedSignCourseKeys.contains(key)) return _CourseSignCoverage.failed;
+  if (snapshot.confirmedSignCourseKeys.contains(key)) return _CourseSignCoverage.confirmed;
+  if (snapshot.skippedCourseKeys.contains(key)) return _CourseSignCoverage.skipped;
+  if (snapshot.pendingCourseKeys.contains(key)) return _CourseSignCoverage.pending;
+  return _CourseSignCoverage.unknown;
+}
+
 /// Both frontends read and explain the same snapshot without requesting more data.
 ({
   int totalCount,
   int unknownCount,
+  String summary,
   List<ChaoxingSign> signs,
   List<ChaoxingSign> ongoingSigns,
   List<ChaoxingSignHistoryGroup> historyGroups,
@@ -151,8 +210,12 @@ typedef ChaoxingSignHistoryGroup = ({
       if (course == null || key == course.key) key,
   ];
   final failedKeys = scopedKeys(snapshot.failedSignCourseKeys);
-  final pendingKeys = scopedKeys(snapshot.pendingCourseKeys);
-  final skippedKeys = scopedKeys(snapshot.skippedCourseKeys);
+  final confirmed = snapshot.confirmedSignCourseKeys.toSet();
+  final pendingKeys = scopedKeys(snapshot.pendingCourseKeys)
+      .where((key) => !confirmed.contains(key)).toList();
+  final skippedKeys = scopedKeys(snapshot.skippedCourseKeys)
+      .where((key) => !confirmed.contains(key)).toList();
+  final courseCoverage = course == null ? null : _courseSignCoverage(snapshot, course.key);
   final signs = filterChaoxingSigns(scoped,
     query: query, filter: filter, now: now, courseNames: courseNames);
   final ongoingSigns = <ChaoxingSign>[];
@@ -179,8 +242,9 @@ typedef ChaoxingSignHistoryGroup = ({
           : '${failedKeys.length} 门课的签到清单本轮没取到，'
             '已有记录沿用上次数据。$failedCourseNote',
     );
-  } else if (course != null && (skippedKeys.isNotEmpty || pendingKeys.isNotEmpty)) {
-    final skipped = skippedKeys.isNotEmpty;
+  } else if (courseCoverage == _CourseSignCoverage.skipped ||
+      courseCoverage == _CourseSignCoverage.pending) {
+    final skipped = courseCoverage == _CourseSignCoverage.skipped;
     coverageWarning = (
       reason: skipped ? 'skipped' : 'pending',
       title: '本课签到覆盖范围',
@@ -204,7 +268,7 @@ typedef ChaoxingSignHistoryGroup = ({
     );
   } else if (course == null) {
     empty = (reason: 'unconfirmed', text: '还没有签到记录；部分课程可能尚未扫描到。');
-  } else if (coverageWarning != null || snapshot.fetchedAt == null) {
+  } else if (courseCoverage != _CourseSignCoverage.confirmed) {
     empty = (reason: 'unconfirmed', text: '本课签到尚未确认，暂未获取到记录。');
   } else {
     empty = (reason: 'no_records', text: '本课没有签到记录。');
@@ -213,6 +277,7 @@ typedef ChaoxingSignHistoryGroup = ({
   return (
     totalCount: scoped.length,
     unknownCount: scoped.where((sign) => ChaoxingSignFilter.unknown.matches(sign, now)).length,
+    summary: '显示 ${signs.length} / ${scoped.length} 条 · 当前活动优先',
     signs: signs,
     ongoingSigns: ongoingSigns,
     historyGroups: [
@@ -247,7 +312,7 @@ List<ChaoxingSign> filterChaoxingSigns(
         sign.typeName,
         sign.courseName,
         courseNames[sign.courseId] ?? '',
-        sign.statusLoaded && sign.status.isKnown ? sign.status.label : '状态未知',
+        sign.hasKnownStatus ? sign.status.label : '状态未知',
       ])).toList();
   result.sort((a, b) {
     final aOpen = a.isOpenAt(now), bOpen = b.isOpenAt(now);
@@ -259,6 +324,30 @@ List<ChaoxingSign> filterChaoxingSigns(
     return bStart.compareTo(aStart);
   });
   return result;
+}
+
+/// Entries shown in a course overview, not evidence that a remote read succeeded.
+enum ChaoxingCourseLearningTool {
+  progress('章节与任务点', '查看本次可读取章节、完成进度和待完成任务点 · 1 个请求'),
+  study('学习记录', '章节任务、在线学习、课程积分与签到统计 · 按需读取'),
+  materials('课程资料', '查看教师上传的课件和资料 · 1 个请求'),
+  discussion(
+    '讨论区', '讨论页面需要独立权限；目前无法读取话题内容',
+    noticeTitle: '讨论话题暂不可读取',
+    notice: '讨论列表接口返回「你没有权限操作」，且需要独立的 Discuss.circle 会话参数；目前不能确认本课程是否有话题。'
+        '请到学习通查看和参与讨论。',
+  );
+
+  const ChaoxingCourseLearningTool(this.title, this.description, {
+    this.noticeTitle, this.notice,
+  });
+
+  final String title;
+  final String description;
+  final String? noticeTitle;
+  final String? notice;
+
+  bool get canRequest => notice == null;
 }
 
 typedef ChaoxingCourseOverview = ({
@@ -273,6 +362,11 @@ typedef ChaoxingCourseOverview = ({
 });
 
 extension ChaoxingCourseOverviewDisplay on ChaoxingCourseOverview {
+  String get workSummary => '${works.length} 条 · 待做 $openWorkCount 条';
+
+  String get workListDescription =>
+      scanNote.isEmpty ? '点开作业查看题目、编辑与提交' : scanNote;
+
   String? get workEmptyMessage => works.isNotEmpty ? null
       : scanNote.isEmpty ? '这门课没有作业记录。' : scanNote;
 
@@ -291,16 +385,18 @@ ChaoxingCourseOverview chaoxingCourseOverview(
 ) {
   final works = chaoxingOrderedCourseWorks(snapshot.works, course);
   final workScanStatus = chaoxingWorkScanStatus(snapshot, course.key);
-  final scanNote = workScanStatus.note;
-  final signCoverage = snapshot.failedSignCourseKeys.contains(course.key)
-      ? '本轮没取到，显示上次记录'
-      : scanNote.isNotEmpty ? '本轮扫描不完整，记录可能有遗漏' : '';
+  final signCoverage = switch (_courseSignCoverage(snapshot, course.key)) {
+    _CourseSignCoverage.failed => '本轮没取到，显示上次记录',
+    _CourseSignCoverage.confirmed => '',
+    _CourseSignCoverage.skipped || _CourseSignCoverage.pending => '本轮扫描不完整，记录可能有遗漏',
+    _CourseSignCoverage.unknown => '签到清单尚未确认',
+  };
   return (
     works: works,
     openWorkCount: works.where((work) => work.status.isOpen).length,
     signs: snapshot.signs.where((sign) => sign.belongsToCourse(course)).toList(),
     notices: chaoxingNoticesOfCourse(snapshot.notices, course),
-    scanNote: scanNote,
+    scanNote: workScanStatus.note,
     workScanStatus: workScanStatus,
     signCoverage: signCoverage,
     noticesAvailable: snapshot.noticesAvailable,
@@ -351,21 +447,47 @@ bool chaoxingMatchesQuery(String query, Iterable<String> values) {
   return (summary: '显示 $matched / $total 门课程', empty: empty);
 }
 
-/// Courses visible in the GUI course list, filtered by exact term and shared search.
-/// Terms actually present in the list, newest first. No inferred terms.
-List<String> chaoxingCourseTerms(Iterable<ChaoxingCourse> courses) => {
-  for (final course in courses)
-    if (course.termLabel.isNotEmpty) course.termLabel,
-}.toList()..sort((a, b) => b.compareTo(a));
-
-List<ChaoxingCourse> chaoxingFilteredCourses(
-  Iterable<ChaoxingCourse> courses, {
+/// Course list. Terms come from the available courses, newest first.
+/// GUI may clear a stale selection after refresh; explicit CLI filters stay exact.
+({
+  List<ChaoxingCourse> courses,
+  List<String> availableTerms,
+  String? selectedTerm,
+  int totalCount,
+  String allTermsLabel,
+  String summary,
+  ({String reason, String text})? empty,
+}) chaoxingCourseList(
+  List<ChaoxingCourse> courses, {
   String? term,
   String query = '',
-}) => courses.where((course) =>
-  (term == null || course.termLabel == term) &&
-  chaoxingMatchesQuery(query, [course.displayName, course.termLabel])
-).toList();
+  bool clearStaleTerm = false,
+  bool live = false,
+}) {
+  final terms = {
+    for (final course in courses)
+      if (course.termLabel.isNotEmpty) course.termLabel,
+  }.toList()..sort((a, b) => b.compareTo(a));
+  final selectedTerm = clearStaleTerm && !terms.contains(term) ? null : term;
+  final visible = courses.where((course) =>
+    (selectedTerm == null || course.termLabel == selectedTerm) &&
+    chaoxingMatchesQuery(query, [course.displayName, course.termLabel])
+  ).toList();
+  final display = chaoxingCourseListDisplay(
+    matched: visible.length, total: courses.length,
+    unknownTerm: selectedTerm != null && !terms.contains(selectedTerm),
+    query: query, live: live,
+  );
+  return (
+    courses: visible,
+    availableTerms: terms,
+    selectedTerm: selectedTerm,
+    totalCount: courses.length,
+    allTermsLabel: '全部（${courses.length}）',
+    summary: display.summary,
+    empty: display.empty,
+  );
+}
 
 List<ChaoxingNotice> chaoxingFilteredNotices(
   Iterable<ChaoxingNotice> notices, {
@@ -381,6 +503,50 @@ List<ChaoxingNotice> chaoxingFilteredNotices(
     query, [notice.title, notice.sender, notice.content],
   );
 }).toList();
+
+/// Saved inbox display shared by the native screen and the offline command.
+/// Counts describe the snapshot, not the current search or the entire inbox.
+({
+  List<ChaoxingNotice> notices,
+  List<({ChaoxingNoticeFilter filter, int? count, String text})> filterOptions,
+  String summary,
+  String? warningText,
+  ({String reason, String text})? empty,
+}) chaoxingNoticeList(
+  ChaoxingSnapshot? snapshot, {
+  required ChaoxingNoticeFilter filter,
+  required String query,
+}) {
+  final all = snapshot ?? ChaoxingSnapshot.empty;
+  final notices = chaoxingFilteredNotices(all.notices, filter: filter, query: query);
+  final empty = switch (notices.isEmpty) {
+    false => null,
+    true when query.trim().isNotEmpty =>
+      (reason: 'no_matches', text: '没有匹配的通知，试试其他关键词'),
+    true when !all.noticesAvailable =>
+      (reason: 'unavailable', text: '通知暂不可用，请稍后刷新'),
+    true when all.fetchedAt == null =>
+      (reason: 'not_fetched', text: '尚未读取通知，请先刷新学习通'),
+    true when all.notices.isNotEmpty =>
+      (reason: 'filtered_out', text: '暂时没有符合此筛选的通知'),
+    true => (reason: 'no_notices', text: '暂时没有通知'),
+  };
+  return (
+    notices: notices,
+    filterOptions: ChaoxingNoticeFilter.values.map((option) {
+      final count = switch (option) {
+        ChaoxingNoticeFilter.all => all.notices.length,
+        ChaoxingNoticeFilter.unread => all.unreadNoticeCount,
+        ChaoxingNoticeFilter.pinned => null,
+      };
+      return (filter: option, count: count,
+        text: count == null ? option.label : '${option.label}（$count）');
+    }).toList(),
+    summary: '显示 ${notices.length} 条 · 阅读不会标记已读',
+    warningText: all.noticesAvailable ? null : '通知这次没取到，下面保留上次的内容。',
+    empty: empty,
+  );
+}
 
 List<ChaoxingWork> chaoxingFilteredWorks(
   ChaoxingSnapshot snapshot, {
@@ -404,4 +570,58 @@ List<ChaoxingWork> chaoxingFilteredWorks(
   return works.where((w) => chaoxingMatchesQuery(
     query, [w.title, w.courseName],
   )).toList();
+}
+
+typedef ChaoxingWorkListCoverage = ({
+  int scopeCount,
+  int confirmedCount,
+  int unresolvedCount,
+  int skippedCount,
+});
+
+/// 作业列表及其扫描说明。筛选项的数量不随搜索词改变。
+({
+  List<ChaoxingWork> works,
+  List<({ChaoxingWorkFilter filter, int count})> filterOptions,
+  ChaoxingWorkListCoverage coverage,
+  String summary,
+  ({String reason, String text})? empty,
+}) chaoxingWorkList(
+  ChaoxingSnapshot snapshot, {
+  required ChaoxingWorkFilter filter,
+  required String query,
+}) {
+  final works = chaoxingFilteredWorks(snapshot, filter: filter, query: query);
+  final scope = _currentWorkScanScope(snapshot);
+  final unresolved = snapshot.unscannedCourseCount;
+  final skipped = snapshot.skippedCourseKeys.length;
+  final confirmed = (scope - unresolved).clamp(0, scope);
+  final label = filter == ChaoxingWorkFilter.all ? '作业' : '${filter.label}作业';
+  final uncertain = [
+    if (unresolved > 0) '本轮仍有 $unresolved 门课程未确认',
+    if (skipped > 0) '$skipped 门往期课程未扫描',
+  ].join('；');
+  final empty = switch (works.isEmpty) {
+    false => null,
+    true when query.trim().isNotEmpty =>
+      (reason: 'no_matches', text: '没有匹配的作业，试试其他关键词'),
+    true when snapshot.fetchedAt == null =>
+      (reason: 'not_fetched', text: '还没有读取作业清单，请先更新学习通'),
+    true when uncertain.isNotEmpty =>
+      (reason: 'incomplete_scan', text: '已确认扫描的当下学期课程中没有$label；$uncertain。'),
+    true when scope == 0 =>
+      (reason: 'no_scope', text: '当前没有可确认的课程作业范围。'),
+    true => (reason: 'no_works', text: '已扫描的 $scope 门当下学期课程中没有$label。'),
+  };
+  return (
+    works: works,
+    filterOptions: [for (final option in ChaoxingWorkFilter.values)
+      (filter: option, count: chaoxingFilteredWorks(snapshot, filter: option).length)],
+    coverage: (scopeCount: scope, confirmedCount: confirmed,
+      unresolvedCount: unresolved, skippedCount: skipped),
+    summary: '显示 ${works.length} 条 · 当下学期已确认 $confirmed/$scope 门'
+      '${unresolved > 0 ? ' · 本轮未确认 $unresolved 门' : ''}'
+      '${skipped > 0 ? ' · 往期未扫描 $skipped 门' : ''}',
+    empty: empty,
+  );
 }

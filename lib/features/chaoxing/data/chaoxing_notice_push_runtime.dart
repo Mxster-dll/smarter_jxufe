@@ -42,8 +42,8 @@ abstract class ChaoxingNoticePushRuntime {
   /// 立刻检查一次。桌面端是**同步跑完一趟**（结果立刻可见）；Android 只是排任务。
   Future<bool> checkNow();
 
-  /// 当前运行状态（账本 / 上次检查 / 冷却）。
-  Future<ChaoxingNoticePushState> readState();
+  /// 当前运行状态。桌面端指定账号时也纳入该账号的手动检查记录。
+  Future<ChaoxingNoticePushState> readState({String? account});
 
   /// 发一条**测试**通知（设置页按钮；不碰账本）。
   Future<bool> presentTest();
@@ -66,7 +66,7 @@ class ChaoxingNoticePushNoopRuntime implements ChaoxingNoticePushRuntime {
   Future<bool> checkNow() async => false;
 
   @override
-  Future<ChaoxingNoticePushState> readState() async =>
+  Future<ChaoxingNoticePushState> readState({String? account}) async =>
       const ChaoxingNoticePushState();
 
   @override
@@ -91,7 +91,7 @@ class ChaoxingNoticePushAndroidRuntime implements ChaoxingNoticePushRuntime {
   Future<bool> checkNow() => ChaoxingNoticePushBridge.checkNow();
 
   @override
-  Future<ChaoxingNoticePushState> readState() =>
+  Future<ChaoxingNoticePushState> readState({String? account}) =>
       ChaoxingNoticePushBridge.readState();
 
   @override
@@ -164,7 +164,8 @@ class ChaoxingNoticePushDesktopRuntime implements ChaoxingNoticePushRuntime {
   }
 
   @override
-  Future<ChaoxingNoticePushState> readState() => _store.read();
+  Future<ChaoxingNoticePushState> readState({String? account}) async =>
+      account == null ? _store.read() : (await _store.readStatus(account)).state;
 
   @override
   Future<bool> presentTest() => presentTestOnWindows();
@@ -240,7 +241,7 @@ class ChaoxingNoticePushDesktopRuntime implements ChaoxingNoticePushRuntime {
         recorded = await _store.write(
           state.copyWith(
             lastCheckAt: now,
-            lastResult: '本次没取到通知（网络或学习通限额），下一趟再试',
+            lastResult: chaoxingDesktopNoticeCheckText(plan: null, firstRun: !state.seeded),
           ),
           canWrite: () => !accountChanged,
         );
@@ -274,17 +275,10 @@ class ChaoxingNoticePushDesktopRuntime implements ChaoxingNoticePushRuntime {
       }
       if (accountChanged) return result(DesktopChaoxingCheckStatus.accountChanged);
 
-      final pushed = candidateCount;
-      final String checkText;
-      if (firstRun) {
-        checkText = '首次检查只记账（不补推历史通知）';
-      } else if (pushed == 0) {
-        checkText = '本次没有新通知';
-      } else if (acceptedCount == 0) {
-        checkText = '抓到 $pushed 条新通知，但系统没接受桌面通知（检查托盘与通知设置）';
-      } else {
-        checkText = '抓到 $pushed 条新通知';
-      }
+      final pushed = plan.newCount;
+      final checkText = chaoxingDesktopNoticeCheckText(
+        plan: plan, firstRun: firstRun, delivered: acceptedCount,
+      );
       recorded = await _store.write(
         state.copyWith(
           seenIds: plan.seenIds,

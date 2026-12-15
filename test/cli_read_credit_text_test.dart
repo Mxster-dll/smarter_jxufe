@@ -10,8 +10,8 @@ void main() {
       kind: ReadCreditKind.ordinary,
       headers: ['读者学号', '姓名', '书名'],
       rows: [
-        [account, '同学甲', '合成记录甲'],
-        [account, '同学乙', '合成记录乙'],
+        [account, '同学甲', '书甲'],
+        [account, '同学乙', '书乙'],
       ],
     );
     expect(readCreditIdentityMatches(consistent, account), isTrue);
@@ -20,18 +20,18 @@ void main() {
       kind: ReadCreditKind.ordinary,
       headers: ['读者学号', '姓名', '书名'],
       rows: [
-        [account, '同学甲', '合成记录甲'],
-        ['2202500002', '同学乙', '合成记录乙'],
+        [account, '同学甲', '书甲'],
+        ['2202500002', '同学乙', '书乙'],
       ],
     );
     expect(readCreditIdentityMatches(laterRowMismatch, account), isFalse);
 
     const missingSelectedCell = ReadCreditDetail(
       kind: ReadCreditKind.ordinary,
-      headers: ['读者学号', '姓名'],
+      headers: ['书名', '读者学号'],
       rows: [
-        [account, '同学甲'],
-        ['同学乙'],
+        ['书甲', account],
+        ['书乙'],
       ],
     );
     expect(readCreditIdentityMatches(missingSelectedCell, account), isFalse);
@@ -41,7 +41,7 @@ void main() {
       headers: ['读者学号', '姓名'],
       rows: [
         [account, '同学甲'],
-        ['', '同学乙'],
+        ['  ', '同学乙'],
       ],
     );
     expect(readCreditIdentityMatches(emptySelectedCell, account), isFalse);
@@ -53,8 +53,7 @@ void main() {
       kind: ReadCreditKind.ordinary,
       headers: ['一卡通号', '读者学号', '学号'],
       rows: [
-        [account, '2202500002', '2202500003'],
-        [account, '2202500004', '2202500005'],
+        [account, 'other student number', 'another student number'],
       ],
     );
     expect(readCreditIdentityMatches(readerIdPreferred, account), isTrue);
@@ -67,6 +66,38 @@ void main() {
       ],
     );
     expect(readCreditIdentityMatches(conflictingDuplicate, account), isFalse);
+  });
+
+  test('progress distinguishes unavailable literacy detail from a confirmed zero', () {
+    final unavailable = buildReadCreditProgress(score: null);
+    final empty = buildReadCreditProgress(
+      score: null,
+      details: {
+        ReadCreditKind.infoLiteracy: ReadCreditDetail(
+          kind: ReadCreditKind.infoLiteracy,
+          headers: ['学习视频数量', '时长(秒)'],
+          rows: [],
+        ),
+      },
+    );
+    Map<String, Object?> literacy(ReadCreditProgressBundle bundle) {
+      final parts = readCreditProgressJson(bundle)['parts']
+          as List<Map<String, Object?>>;
+      return parts.singleWhere((part) => part['kind'] == 'infoLiteracy');
+    }
+
+    expect(literacy(unavailable), containsPair('actualMet', null));
+    expect(literacy(unavailable)['bars'], [
+      allOf(containsPair('actual', null), containsPair('actualRatio', null),
+          containsPair('actualReached', null)),
+    ]);
+    expect(readCreditProgressText(unavailable), contains('学习视频：实际 未取得'));
+    expect(literacy(empty), containsPair('actualMet', false));
+    expect(literacy(empty)['bars'], [
+      allOf(containsPair('actual', 0), containsPair('actualRatio', 0),
+          containsPair('actualReached', false)),
+    ]);
+    expect(readCreditProgressText(empty), contains('学习视频：实际 0 / 20 个'));
   });
 
   test('read-credit human progress shares both source outcomes and details', () {
@@ -87,6 +118,7 @@ void main() {
               remote: 8,
               target: 10,
               unit: '册',
+              actualNote: '个人阅读统计',
             ),
           ],
         ),
@@ -96,22 +128,38 @@ void main() {
           actualMet: null,
           remoteMet: null,
         ),
+        ReadCreditPartProgress(
+          kind: ReadCreditKind.infoLiteracy,
+          requirementText: '完成信息素养学习',
+          actualMet: false,
+          remoteMet: true,
+        ),
       ],
       actualMetCount: 1,
-      remoteMetCount: 0,
+      remoteMetCount: 1,
       completedCount: 1,
       creditGranted: false,
     );
 
     final text = readCreditProgressText(bundle);
     expect(text, contains('阅读学分：未获得学分'));
-    expect(text, contains('四部分完成：1/2 · 实际达标：1 · 平台达标：0'));
+    expect(text, contains('四部分完成：1/3 · 实际达标：1 · 平台达标：1'));
     expect(text, contains('经典阅读 · 经典阅读 10 册'));
-    expect(text, contains('实际：达标；平台：未通过（未通过 · 更新于 2026年11月01日）'));
+    expect(text, contains('实际 已达标；服务端 未通过（未通过 · 更新于 2026年11月01日）'));
     expect(text, contains('已读册数：实际 12 / 10 册；平台 8 / 10 册'));
+    expect(text, contains('个人阅读统计'));
     expect(text, contains('畅想之星：已读 12 册'));
     expect(text, contains('入馆教育 · 通过入馆教育平台测试'));
-    expect(text, contains('实际：未提供；平台：未提供'));
+    expect(text, contains('实际 无数据；服务端 未提供'));
+    expect(text, contains('实际 未达标；服务端 通过'));
+
+    final parts = readCreditProgressJson(bundle)['parts']
+        as List<Map<String, Object?>>;
+    expect(parts.map((part) => (part['actualBadge'], part['platformBadge'])), [
+      ('实际 已达标', '服务端 未通过'),
+      ('实际 无数据', '服务端 未提供'),
+      ('实际 未达标', '服务端 通过'),
+    ]);
   });
 
   test('progress exposes the GUI overview and platform completion without counts', () {

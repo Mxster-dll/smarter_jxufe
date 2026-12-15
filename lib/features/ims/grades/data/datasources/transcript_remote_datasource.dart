@@ -2,14 +2,11 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
-import 'package:smarter_jxufe/core/errors/app_exception.dart';
+import 'package:smarter_jxufe/features/ims/grades/domain/transcript_exception.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/transcript_report.dart';
 
-/// 本科生成绩单接口异常（message 面向 UI 直显，服务端 message 优先）。
-class TranscriptApiException extends AppException {
-
-  const TranscriptApiException(super.message);
-}
+export 'package:smarter_jxufe/features/ims/grades/domain/transcript_exception.dart'
+    show TranscriptApiException;
 
 /// 智慧江财「本科生成绩单」数据源（门户 H5 `layuiApp` 域）。
 ///
@@ -83,17 +80,36 @@ class TranscriptRemoteDataSource {
     required String email,
     required String courseId,
   }) async {
-    final data = await _post('$layuiBasePath/score/bkscj', <String, dynamic>{
-      'userId': enc,
-      'email': email,
-      'courseId': courseId,
-    });
-    final message = _message(data, data['status'] == true ? '已提交发送' : '发送失败');
-    if (data['status'] != true) {
-      throw TranscriptApiException(message);
+    final Map<String, dynamic> data;
+    try {
+      final response = await _postForm('$layuiBasePath/score/bkscj', {
+        'userId': enc,
+        'email': email,
+        'courseId': courseId,
+      });
+      final statusCode = response.statusCode;
+      if (statusCode == null || statusCode < 200 || statusCode >= 300) {
+        throw const TranscriptDeliveryOutcomeUnknownException();
+      }
+      data = _body(response);
+    } on DioException {
+      throw const TranscriptDeliveryOutcomeUnknownException();
+    } on TranscriptApiException {
+      throw const TranscriptDeliveryOutcomeUnknownException();
     }
-    return message;
+    return switch (data['status']) {
+      true => _message(data, '已提交发送'),
+      false => throw TranscriptApiException(_message(data, '发送失败')),
+      _ => throw const TranscriptDeliveryOutcomeUnknownException(),
+    };
   }
+
+  Future<Response<dynamic>> _postForm(String path, Map<String, dynamic> form) =>
+      _dio.post<dynamic>(
+        path,
+        data: form,
+        options: Options(contentType: Headers.formUrlEncodedContentType),
+      );
 
   Future<Map<String, dynamic>> _post(
     String path,
@@ -101,11 +117,7 @@ class TranscriptRemoteDataSource {
   ) async {
     final Response<dynamic> resp;
     try {
-      resp = await _dio.post<dynamic>(
-        path,
-        data: form,
-        options: Options(contentType: Headers.formUrlEncodedContentType),
-      );
+      resp = await _postForm(path, form);
     } on DioException catch (e) {
       throw TranscriptApiException('请求失败：${_dioText(e)}');
     }

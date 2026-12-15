@@ -15,6 +15,7 @@ import 'package:smarter_jxufe/features/school_calendar/data/wxcal_repository.dar
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_mark.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/school_calendar.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_semester.dart';
+import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_source.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/school_time_timeline.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/teaching_week.dart';
 import 'package:smarter_jxufe/features/school_calendar/presentation/calendar_day_sheet.dart';
@@ -410,7 +411,7 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
   ) {
     final textTheme = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
-    final live = wxArrangements.valueOrNull?.isLive;
+    final source = wxArrangements.valueOrNull?.sourceReason;
 
     return _WhiteCard(
       child: Column(
@@ -424,11 +425,11 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
                   title: '官方安排',
                 ),
               ),
-              if (live != null) Tooltip(
-                message: live ? '实时（智慧江财）' : '内置数据（2026-09 快照）',
+              if (source != null) Tooltip(
+                message: source.description,
                 child: InkWell(
                   borderRadius: BorderRadius.circular(6),
-                  onTap: () => _showSourceDialog(context, guid),
+                  onTap: () => _showSourceDialog(context, guid, source),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 6,
@@ -438,7 +439,7 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
-                          live
+                          source.isLive
                               ? Icons.cloud_done_outlined
                               : Icons.archive_outlined,
                           size: 15,
@@ -446,7 +447,7 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          live ? '实时' : '内置',
+                          source.label,
                           style: textTheme.bodySmall?.copyWith(
                             color: scheme.primary.withValues(alpha: 0.9),
                             fontWeight: FontWeight.w600,
@@ -461,7 +462,7 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
                 icon: const Icon(Icons.settings_outlined, size: 18),
                 tooltip: '数据源设置',
                 visualDensity: VisualDensity.compact,
-                onPressed: () => _showSourceDialog(context, guid),
+                onPressed: () => _showSourceDialog(context, guid, source),
               ),
             ],
           ),
@@ -596,7 +597,11 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
   }
 
   /// 数据源说明 / 设置弹窗（填平台 GUID 后走实时）。
-  void _showSourceDialog(BuildContext context, String? current) {
+  void _showSourceDialog(
+    BuildContext context,
+    String? current,
+    WxArrangementSourceReason? source,
+  ) {
     final field = GlobalKey<FormFieldState<String>>();
     var value = current ?? '';
     String? error;
@@ -604,7 +609,7 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('校历数据源'),
+        title: Text(wxCalendarSourceGuide.title),
         content: SizedBox(
           width: 460,
           child: SingleChildScrollView(
@@ -613,16 +618,16 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  '官方安排 = 小程序「智慧江财-校历」的学期逐日安排'
-                  '（放假 / 补课 / 运动会 / 期中 / 军训等）。\n'
-                  '该校历接口需平台用户标识（GUID，仅微信授权可得），'
-                  '因此未配置时使用内置快照；填入你自己的 GUID 后每次打开'
-                  '优先尝试实时拉取；缺少构建密钥或请求失败时仍使用内置快照。',
+                  wxCalendarSourceGuide.description,
                   style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                     height: 1.6,
                     color: AppColors.textBase(context),
                   ),
                 ),
+                if (source != null) ...[
+                  const SizedBox(height: 6),
+                  Text(source.message, style: Theme.of(ctx).textTheme.bodySmall),
+                ],
                 const SizedBox(height: 12),
                 TextFormField(
                   key: field,
@@ -644,7 +649,7 @@ class _SchoolCalendarScreenState extends ConsumerState<SchoolCalendarScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '留空并保存 = 回到内置快照。GUID 等同账号标识，请勿泄露。',
+                  '留空并保存可清除标识。${wxCalendarSourceGuide.privacyNotice}',
                   style: Theme.of(
                     ctx,
                   ).textTheme.bodySmall?.copyWith(

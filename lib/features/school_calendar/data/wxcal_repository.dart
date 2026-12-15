@@ -7,9 +7,17 @@ library;
 import 'package:smarter_jxufe/features/school_calendar/data/datasources/wxcal_remote_datasource.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/wxcal_offline_data.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_semester.dart';
+import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_source.dart';
 
 /// The resolved dataset and its actual provenance, not live-source eligibility.
-typedef WxArrangementSnapshot = ({List<WxSemesterArrangement> terms, bool isLive});
+class WxArrangementSnapshot {
+  const WxArrangementSnapshot(this.terms, this.sourceReason);
+
+  final List<WxSemesterArrangement> terms;
+  final WxArrangementSourceReason sourceReason;
+
+  bool get isLive => sourceReason.isLive;
+}
 
 /// 把内置离线快照（const 双层模型）转成运行时域模型。
 List<WxSemesterArrangement> wxcalOfflineToDomain() => [
@@ -65,16 +73,19 @@ class WxcalRepository {
       (await fetchWithSource()).terms;
 
   Future<WxArrangementSnapshot> fetchWithSource() async {
-    if (hasLive) {
-      try {
-        // 测试可显式覆盖；生产的 null 会回落到构建参数密钥。
-        final terms = await live.fetchAll(guid: guid!.trim(), secret: secret);
-        if (terms.isNotEmpty) return (terms: terms, isLive: true);
-      } catch (_) {
-        // 实时失败静默回退内置快照。
-      }
+    WxArrangementSnapshot fallback(WxArrangementSourceReason reason) =>
+        WxArrangementSnapshot(wxcalOfflineToDomain(), reason);
+
+    if (!hasGuid) return fallback(WxArrangementSourceReason.guidMissing);
+    if (!hasLive) return fallback(WxArrangementSourceReason.buildKeyMissing);
+    try {
+      final terms = await live.fetchAll(guid: guid!.trim(), secret: secret);
+      return terms.isEmpty
+          ? fallback(WxArrangementSourceReason.liveEmpty)
+          : WxArrangementSnapshot(terms, WxArrangementSourceReason.live);
+    } catch (_) {
+      return fallback(WxArrangementSourceReason.liveFailed);
     }
-    return (terms: wxcalOfflineToDomain(), isLive: false);
   }
 
   /// 在结果中找 (xn, xq) 对应的学期（无匹配返回 null，如暑期 xq=2）。

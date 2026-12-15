@@ -2,14 +2,16 @@ import 'dart:io';
 
 import 'package:smarter_jxufe/cli/cli_error.dart';
 
-typedef ExternalUrlProcessStarter = Future<void> Function(
+typedef ExternalUrlProcessStarter = Future<Process> Function(
   String executable,
-  List<String> arguments,
-);
+  List<String> arguments, {
+  required ProcessStartMode mode,
+});
 
 /// Hands a caller-validated URL to the operating system's default browser.
 ///
-/// URLs are passed as a single process argument; no shell command is composed.
+/// The receipt covers the launcher handoff. URLs are passed as a single
+/// process argument without invoking a shell.
 Future<void> openExternalUrl(
   Uri uri, {
   String? operatingSystem,
@@ -31,7 +33,34 @@ Future<void> openExternalUrl(
   };
 
   try {
-    await (startProcess ?? _startDetached)(executable, arguments);
+    // Explorer can delegate to an existing instance. Its process status
+    // isn't a documented receipt for URL dispatch.
+    final windows = os == 'windows';
+    final process = await (startProcess ?? Process.start)(
+      executable,
+      arguments,
+      mode: windows ? ProcessStartMode.detached : ProcessStartMode.normal,
+    );
+    if (windows) return;
+
+    final stdout = process.stdout.listen(null);
+    final stderr = process.stderr.listen(null);
+    try {
+      // Some desktop handlers keep the launcher alive with the browser.
+      // Observe immediate rejection without waiting for browser shutdown.
+      final code = await process.exitCode.then<int?>((code) => code).timeout(
+        const Duration(milliseconds: 500),
+        onTimeout: () => null,
+      );
+      if (code != null && code != 0) {
+        throw CliException(
+          CliErrorCode.unavailable,
+          '系统启动器未能打开网站，请手动打开。',
+        );
+      }
+    } finally {
+      await Future.wait([stdout.cancel(), stderr.cancel()]);
+    }
   } on ProcessException {
     throw CliException(
       CliErrorCode.unavailable,

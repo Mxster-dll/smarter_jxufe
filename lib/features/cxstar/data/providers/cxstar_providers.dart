@@ -12,7 +12,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/network/dio_providers.dart';
 import 'package:smarter_jxufe/features/cxstar/data/datasources/cxstar_remote_datasource.dart';
-import 'package:smarter_jxufe/features/cxstar/domain/cxstar_models.dart';
+import 'package:smarter_jxufe/features/cxstar/domain/cxstar_book_report.dart';
+import 'package:smarter_jxufe/features/cxstar/domain/cxstar_overview_read.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 final cxstarRemoteDataSourceProvider = Provider<CxstarRemoteDataSource>(
@@ -22,8 +23,16 @@ final cxstarRemoteDataSourceProvider = Provider<CxstarRemoteDataSource>(
 /// 页面聚合：账号 + 统计 + 逐书记录。
 ///
 /// 取数顺序：统一认证个人会话 → 手工令牌 → 校园网 IP 公用账号兜底；
-/// `CxstarOverview.source` / `fallbackNote` 反映真实来源，界面必须据此标注。
-final cxstarOverviewProvider = FutureProvider<CxstarOverview>((ref) async {
+/// `overview.source` / `fallbackNote` 反映真实来源，界面必须据此标注。
+final cxstarOverviewProvider = FutureProvider<CxstarOverviewRead>((ref) {
   final account = ref.watch(currentAccountProvider);
-  return AppKernel.instance.cxstarOverview(account: account);
+  return AppKernel.instance.cxstarOverviewRead(account: account);
+});
+
+/// Keyed by the displayed snapshot and book, so duplicate rows share a request
+/// and a refreshed snapshot never inherits an older snapshot's report.
+final cxstarBookReportProvider = FutureProvider.autoDispose.family<
+    CxstarBookReport?, (CxstarOverviewRead, String)>((ref, key) {
+  final (read, bookId) = key;
+  return read.readReport(bookId);
 });

@@ -4,11 +4,11 @@
 
 #include <flutter/standard_method_codec.h>
 
+#include <array>
 #include <cwchar>
 #include <string>
 
 #include "resource.h"
-#include "window_chrome.h"
 
 namespace {
 
@@ -25,6 +25,21 @@ constexpr UINT kTrayIconId = 1;
 constexpr UINT kMenuShow = 1;
 constexpr UINT kMenuHide = 2;
 constexpr UINT kMenuQuit = 3;
+
+struct TrayMenuItem {
+  UINT command;
+  const char* id;
+  const char* label;
+  bool enabled;
+  bool is_default;
+};
+
+std::array<TrayMenuItem, 3> TrayMenuItems(HWND window) {
+  const bool visible = IsWindowVisible(window) != FALSE;
+  return {{{kMenuShow, "show", "显示主窗口", !visible, true},
+           {kMenuHide, "hide", "隐藏到托盘", visible, false},
+           {kMenuQuit, "quit", "退出", true, false}}};
+}
 
 // NOTIFYICONDATA 的缓冲区容量（系统定义：标题 64、正文 256 个宽字符）。
 constexpr size_t kTitleMax = 63;
@@ -204,17 +219,22 @@ void TrayIcon::ShowFromTray() {
   if (top_level_ == nullptr) {
     return;
   }
-  RevealDesktopWindow(top_level_);
+  if (IsIconic(top_level_)) {
+    ShowWindow(top_level_, SW_RESTORE);
+  } else if (!IsWindowVisible(top_level_)) {
+    // 唤回托盘隐藏窗口时保留原来的最大化状态。
+    ShowWindow(top_level_, IsZoomed(top_level_) ? SW_SHOWMAXIMIZED : SW_SHOW);
+  }
   // Windows 对 SetForegroundWindow 有前台锁限制，但「用户刚点了本应用的托盘图标」
   // 属于允许抢前台的场景。
   SetForegroundWindow(top_level_);
 }
 
 void TrayIcon::HideToTray() {
-  if (top_level_ == nullptr) {
+  if (top_level_ == nullptr || !IsWindowVisible(top_level_)) {
     return;
   }
-  HideDesktopWindow(top_level_);
+  ShowWindow(top_level_, SW_HIDE);
   if (!hide_hint_shown_) {
     // 只在本次进程内提示一次：用户已经知道点 ✕ 会收进托盘之后，每次再弹就是打扰。
     hide_hint_shown_ = true;
@@ -240,6 +260,19 @@ bool TrayIcon::Quit() {
 
 // ---------------------------------------------------------------- 右键菜单
 
+flutter::EncodableList TrayIcon::MenuState() const {
+  flutter::EncodableList items;
+  for (const auto& item : TrayMenuItems(top_level_)) {
+    items.emplace_back(flutter::EncodableMap{
+        {flutter::EncodableValue("id"), flutter::EncodableValue(item.id)},
+        {flutter::EncodableValue("label"), flutter::EncodableValue(item.label)},
+        {flutter::EncodableValue("enabled"), flutter::EncodableValue(item.enabled)},
+        {flutter::EncodableValue("default"), flutter::EncodableValue(item.is_default)},
+    });
+  }
+  return items;
+}
+
 void TrayIcon::ShowContextMenu() {
   if (top_level_ == nullptr) {
     return;
@@ -248,15 +281,15 @@ void TrayIcon::ShowContextMenu() {
   if (menu == nullptr) {
     return;
   }
-  const bool visible = IsWindowVisible(top_level_) != FALSE;
-  AppendMenuW(menu, MF_STRING | (visible ? MF_GRAYED : MF_ENABLED), kMenuShow,
-              L"显示主窗口");
-  AppendMenuW(menu, MF_STRING | (visible ? MF_ENABLED : MF_GRAYED), kMenuHide,
-              L"隐藏到托盘");
-  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, MF_STRING, kMenuQuit, L"退出");
-  // 双击默认项（回车） = 显示主窗口。
-  SetMenuDefaultItem(menu, kMenuShow, FALSE);
+  for (const auto& item : TrayMenuItems(top_level_)) {
+    if (item.command == kMenuQuit) {
+      AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    }
+    const auto label = Utf8ToWide(item.label);
+    AppendMenuW(menu, MF_STRING | (item.enabled ? MF_ENABLED : MF_GRAYED),
+                item.command, label.c_str());
+    if (item.is_default) SetMenuDefaultItem(menu, item.command, FALSE);
+  }
 
   POINT cursor{};
   GetCursorPos(&cursor);

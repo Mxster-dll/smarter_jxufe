@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/breakpoints.dart';
@@ -11,10 +13,9 @@ import 'package:smarter_jxufe/features/tice/data/providers/tice_providers.dart';
 import 'package:smarter_jxufe/features/tice/data/tice_estimate_prefs.dart';
 import 'package:smarter_jxufe/features/tice/data/tice_item_readings.dart';
 import 'package:smarter_jxufe/features/tice/data/tice_overall_application_service.dart';
-import 'package:smarter_jxufe/features/tice/data/tice_remote_datasource.dart';
-import 'package:smarter_jxufe/features/tice/data/tice_stu_num.dart';
 import 'package:smarter_jxufe/features/tice/domain/tice_overall.dart';
 import 'package:smarter_jxufe/features/tice/domain/tice_standard.dart';
+import 'package:smarter_jxufe/features/tice/domain/tice_student_profile.dart';
 import 'package:smarter_jxufe/features/tice/presentation/tice_band_axis.dart';
 import 'package:smarter_jxufe/features/tice/presentation/tice_estimate_sheet.dart';
 import 'package:smarter_jxufe/features/tice/presentation/tice_grade_style.dart';
@@ -25,7 +26,7 @@ import 'package:smarter_jxufe/design/pane_chrome.dart';
 /// 体测成绩页（仅查当前登录账号本人）。
 ///
 /// 数据源为微信小程序「赛康精益」后端（www.skjycx.com），零鉴权接口；
-/// 学号自动取自当前登录账号，页面只提供测试年度切换。
+/// 学号取自当前账号已核验归属的学籍，页面只提供测试年度切换。
 ///
 /// **2026-11-07 改版（用户五条口径）**：
 /// ① 顶部加**总评成绩**（前三个学年平均 × 50% + 第四学年 × 50%，< 50 分不发毕业证）；
@@ -86,6 +87,7 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
   late int _year;
 
   TiceStudentProfile? _profile;
+  String _account = '';
 
   /// 四次体测的学年（前三个学年 + 第四次 = 毕业当年），升序。
   List<int> _runYears = const [];
@@ -98,9 +100,6 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
 
   /// 请求序号：重试/换年时自增，过期响应丢弃。
   int _requestSeq = 0;
-
-  TiceRemoteDataSource get _dataSource =>
-      ref.read(ticeRemoteDataSourceProvider);
 
   TiceEstimateStore get _store => ref.read(ticeEstimateStoreProvider);
 
@@ -125,16 +124,29 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
   /// 取学籍 → 定四次学年 → 并行查这几个学年。
   Future<void> _bootstrap() async {
     final seq = ++_requestSeq;
+    final account = ref.read(currentAccountProvider).trim();
     setState(() {
+      if (_account != account) _year = _currentXn;
+      _account = account;
+      _profile = null;
+      _runYears = const [];
+      _results = const {};
       _loading = true;
       _error = null;
     });
-    final profile = await resolveTiceProfile(ref);
-    if (!mounted || seq != _requestSeq) return;
-    if (profile.stuNum.isEmpty) {
+    final reader = ref.read(ticeAccountReaderProvider);
+    final TiceStudentProfile? profile;
+    try {
+      profile = (await reader.read(account, allowProfileRefresh: true))?.profile;
+    } catch (error) {
+      _setReadError(seq, error);
+      return;
+    }
+    if (!_isCurrent(seq)) return;
+    if (profile == null) {
       setState(() {
         _loading = false;
-        _error = '未获取到学号，请先登录后重试';
+        _error = '未找到可确认属于当前账号的体测学籍，请先登录教务系统后重试';
       });
       return;
     }
@@ -148,13 +160,26 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
     // 退回第四次所在学年，免得默认选中一个必然空白的年份。
     final year = runYears.contains(_year)
         ? _year
-        : (runYears.last > current ? current : runYears.last);
+        : ticeDefaultTestYear(runYears, current);
     setState(() {
       _profile = profile;
       _runYears = runYears;
       _year = year;
     });
     await _loadYears({...runYears, year}, seq);
+  }
+
+  bool _isCurrent(int seq) => mounted && seq == _requestSeq &&
+      _account == ref.read(currentAccountProvider).trim();
+
+  void _setReadError(int seq, Object error) {
+    if (!_isCurrent(seq)) return;
+    setState(() {
+      _loading = false;
+      _error = error is AppException
+          ? friendlyErrorText(error)
+          : '暂时无法读取体测数据，请重试';
+    });
   }
 
   /// 四次体测的学年：前三个学年 + 第四次（毕业当年 = 入学年 + 学制 − 1）。
@@ -174,10 +199,9 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
 
   /// 查一批学年（已查过的跳过）。
   Future<void> _loadYears(Set<int> years, int seq) async {
-    final missing = years.where((y) => !_results.containsKey(y)).toList()
-      ..sort();
+    final missing = years.where((y) => !_hasYear(y)).toList();
     if (missing.isEmpty) {
-      if (mounted && seq == _requestSeq) {
+      if (_isCurrent(seq)) {
         setState(() {
           _loading = false;
         });
@@ -185,79 +209,55 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
       return;
     }
     try {
-      final missingRunYears = missing.where(_runYears.contains).toSet();
-      final fetched = <int, TiceResult>{};
-      if (missingRunYears.isNotEmpty && _profile != null) {
-        final report = await TiceOverallApplicationService(
-          remote: _dataSource,
-          readEstimateScores: (studentNumber, year) async {
-            final estimates = _store.forYear(studentNumber, year);
-            final scores = <TiceItemKind, double>{};
-            for (final entry in estimates.entries) {
-              final score = entry.value.score;
-              if (score != null && score.isFinite) scores[entry.key] = score;
-            }
-            return scores;
-          },
-        ).read(profile: _profile!, currentYear: _currentXn);
-        fetched.addAll(report.results);
-      }
-      final extraYears = missing.where((year) => !_runYears.contains(year)).toSet();
-      if (extraYears.isNotEmpty) {
-        fetched.addAll(await _dataSource.queryYears(_stuNum, extraYears.toList()));
-      }
-      if (!mounted || seq != _requestSeq) return;
+      final read = await ref.read(ticeAccountReaderProvider).read(
+        _account,
+        years: missing,
+      );
+      if (!_isCurrent(seq)) return;
       setState(() {
         _loading = false;
-        _results = {..._results, ...fetched};
+        if (read == null || read.profile.stuNum != _stuNum) {
+          _profile = null;
+          _runYears = const [];
+          _results = const {};
+          _error = '体测学籍已变更或无法核验，请重试';
+        } else {
+          _results = {..._results, ...read.results};
+        }
       });
-    } on TiceRequestException catch (e) {
-      if (!mounted || seq != _requestSeq) return;
-      setState(() {
-        _loading = false;
-        _error = e.message;
-      });
-    } catch (e) {
-      if (!mounted || seq != _requestSeq) return;
-      setState(() {
-        _loading = false;
-        _error = '查询出错：$e';
-      });
+    } catch (error) {
+      _setReadError(seq, error);
     }
   }
 
   Future<void> _reload() async {
+    if (_profile == null) return _bootstrap();
     final seq = ++_requestSeq;
     setState(() {
       _loading = true;
       _error = null;
       _results = const {};
     });
-    final years = {..._runYears, _year};
-    if (years.isEmpty) {
-      await _bootstrap();
-      return;
-    }
-    await _loadYears(years, seq);
+    await _loadYears({..._runYears, _year}, seq);
   }
 
   void _selectYear(int year) {
     if (year == _year) return;
     final seq = ++_requestSeq;
     setState(() => _year = year);
-    if (!_results.containsKey(year)) {
+    if (!_hasYear(year)) {
       _loadYears({year}, seq);
     }
   }
 
   // ---------- 数据整形 ----------
 
-  /// 某一学年的接口结果（精确命中优先；只有一条记录时才认那一条）。
-  TiceYearResult? _yearResultOf(int year) {
-    final result = _results[year];
-    if (result == null || !result.ok) return null;
-    return result.bestYear(year);
-  }
+  TiceYearResult? _yearResultOf(int year) => ticeYearResultOf(_results, year);
+
+  bool _hasYear(int year) => _results.containsKey(year) ||
+      _yearResultOf(year) != null || _notice != null;
+
+  TiceResult? get _notice => _results.values.where((r) => r.isNotice).firstOrNull;
 
   /// 该学年是第几次（1 = 大一那年的第一次）。
   int _gradeOfYear(int year) {
@@ -335,6 +335,11 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
   }
 
   Future<void> _openEstimate(_ItemRow row) async {
+    final seq = _requestSeq;
+    final studentNumber = _stuNum;
+    final year = _year;
+    final store = _store;
+    if (studentNumber.isEmpty) return;
     final result = await showTiceEstimateSheet(
       context,
       kind: row.kind,
@@ -342,18 +347,18 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
       level: _levelOfYear(_year),
       title:
           '${_yearLabel(_year)} · ${row.name}（第 ${_gradeOfYear(_year)} 学年标准）',
-      initial: _store.of(_stuNum, _year, row.kind),
+      initial: store.of(studentNumber, year, row.kind),
       actualRaw: row.actualRaw,
       actualScore: row.actualScore,
     );
-    if (result == null || !mounted) return;
+    if (result == null || !_isCurrent(seq) || _year != year) return;
     if (result.cleared) {
-      await _store.remove(_stuNum, _year, row.kind);
+      await store.remove(studentNumber, year, row.kind);
       return;
     }
     final value = result.value;
     if (value == null) return;
-    await _store.put(_stuNum, _year, row.kind, value);
+    await store.put(studentNumber, year, row.kind, value);
   }
 
   /// 打开自绘的国标标准表（用户 2026-11-07：不要图片表格，要我们自己的 UI）。
@@ -387,6 +392,9 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(currentAccountProvider, (previous, next) {
+      if (_account != next.trim()) _bootstrap();
+    });
     // 估分改动要立刻反映在分数与总评上。
     ref.watch(ticeEstimateStoreProvider);
     return Scaffold(
@@ -585,7 +593,7 @@ class _TiceScreenState extends ConsumerState<TiceScreen> {
   // ---------- 数据内容 ----------
 
   Widget _buildContent() {
-    final result = _results[_year];
+    final result = _results[_year] ?? _notice;
     final overall = _overall;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),

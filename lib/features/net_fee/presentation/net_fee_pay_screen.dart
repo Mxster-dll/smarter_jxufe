@@ -13,9 +13,9 @@ import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/features/net_fee/data/datasources/net_fee_recharge_remote_datasource.dart';
 import 'package:smarter_jxufe/features/net_fee/data/providers/net_fee_providers.dart';
-import 'package:smarter_jxufe/features/net_fee/data/qr_pay_url.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_models.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_recharge.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 轮询间隔（校方扫码页自己也是 3 秒一次，见 `wxpaySaoma.js`）。
 const Duration kNetFeePayPollInterval = Duration(seconds: 3);
@@ -120,7 +120,7 @@ class _NetFeePayScreenState extends ConsumerState<NetFeePayScreen> {
       _order = order;
       final bytes = await _source.fetchQrImage(order.orderNo);
       // 解码是纯本地计算（139×139 的图，毫秒级），失败也不影响下面的二维码显示。
-      final payUrl = decodeWeChatPayUrl(bytes);
+      final payUrl = AppKernel.instance.netFeeWeChatPayUrl(bytes);
       if (!mounted) return;
       setState(() {
         _order = order;

@@ -6,11 +6,9 @@
 library;
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path/path.dart' as p;
 import 'package:smarter_jxufe/design/app_background.dart';
 import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
@@ -30,7 +28,9 @@ import 'package:smarter_jxufe/features/home/domain/home_sidebar_side.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
 import 'package:smarter_jxufe/features/settings/data/app_background_picker.dart';
 import 'package:smarter_jxufe/features/settings/data/app_background_prefs.dart';
+import 'package:smarter_jxufe/features/settings/data/app_background_storage.dart';
 import 'package:smarter_jxufe/features/settings/data/theme_prefs.dart';
+import 'package:smarter_jxufe/features/settings/domain/settings_pinned_profile.dart';
 // ⚠ 反向 import 桶文件（Dart 允许互相 import，见文件头那段口径）：本件要用桶里
 // 那个共用的 `SettingsSubLabel`。
 import 'package:smarter_jxufe/features/settings/presentation/widgets/settings_cards.dart';
@@ -74,8 +74,8 @@ class SettingsPinnedAccountCard extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
             child: SettingsSubLabel(
               icon: Icons.person_outline,
-              title: '我的',
-              subtitle: '学籍个人信息 · 账号与登录',
+              title: SettingsPinnedProfile.title,
+              subtitle: SettingsPinnedProfile.subtitle,
               accent: accent,
             ),
           ),
@@ -85,11 +85,11 @@ class SettingsPinnedAccountCard extends StatelessWidget {
             contentPadding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
             leading: const AccountAvatar(radius: 15),
             title: const Text(
-              '进入「我的」',
+              SettingsPinnedProfile.actionLabel,
               style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
             ),
             subtitle: Text(
-              '学号 / 姓名 / 学院专业 / 培养方案等',
+              SettingsPinnedProfile.actionSubtitle,
               style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
             ),
             trailing: Icon(
@@ -115,30 +115,6 @@ class SettingsEffectCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final effects = CampusPreferenceEffects(mine);
-    final address = effects.pinnedAddress;
-    final maps = effects.pinnedMapEntries;
-    final lines = <String>[
-      switch (effects.electricityStatus) {
-        CampusElectricityDefaultStatus.unset =>
-          '电费绑定：所选校区有宿舍电费服务时，可作为默认校区',
-        CampusElectricityDefaultStatus.unsupported =>
-          '电费绑定：${effects.campusLabel}无宿舍电费服务，不作为默认校区',
-        CampusElectricityDefaultStatus.available =>
-          '电费绑定：默认预选「${effects.electricityDefaultCampusLabel}」，仍可手动更改',
-      },
-      if (!effects.configured) ...[
-        '学校地址：该校区条目置顶',
-        '校区地图：该校区相关地图置顶',
-      ] else ...[
-        address == null
-            ? '学校地址：无对应地址条目'
-            : '学校地址：「$address」已置顶',
-        maps.isEmpty
-            ? '校区地图：无对应地图条目'
-            : '校区地图：「${maps.join('、')}」已置顶',
-      ],
-    ];
-
     return AppCard(
       elevation: 0,
       margin: EdgeInsets.zero,
@@ -149,7 +125,7 @@ class SettingsEffectCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              effects.configured ? '当前已生效：' : '设置后将在三处生效：',
+              effects.displayTitle,
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w500,
@@ -157,7 +133,7 @@ class SettingsEffectCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 10),
-            for (final line in lines)
+            for (final line in effects.displayLines)
               Padding(
                 padding: const EdgeInsets.only(bottom: 6),
                 child: Row(
@@ -191,11 +167,6 @@ class SettingsEffectCard extends StatelessWidget {
   }
 }
 
-/// 「主页布局」卡：宫格视图 / 左侧导航栏（用户 2026-09-15 裁定）。
-///
-/// 切换入口**只在这里**（不往顶栏加按钮），选择落 Hive `homePrefs`
-/// （`HomeLayoutStore`，改动即时通知 → 主页无需重进即跟随）；
-/// 手机端恒为宫格，判定集中在 `features/home/domain/home_layout.dart`。
 /// 「外观」节：跟随系统 / 浅色 / 深色（用户 2026-09-16 拍板，默认跟随系统）。
 ///
 /// - 选择存 Hive（`features/settings/data/theme_prefs.dart`），`MaterialApp.themeMode`
@@ -528,11 +499,9 @@ class SettingsAppearanceCard extends ConsumerWidget {
     required Future<void> Function() onPick,
     required VoidCallback onClear,
   }) {
-    final chosen = (path ?? '').isNotEmpty;
-    // ⚠ 「选过一张图但读不到」要**说出来**（2026-10-11 真机踩过）：文件被移走 / 删掉，
-    // 或者进程本身没权限读那个目录时，背景层只会**静默不画** —— 用户看到的是
-    // 「背景图没生效」，而界面上一个字都没有。这里用一个 stat 把它标出来。
-    final unreadable = chosen && !File(path!).existsSync();
+    final file = inspectBackgroundImageFile(path);
+    final chosen = file.status != BackgroundImageStatus.notSet;
+    final unreadable = file.status == BackgroundImageStatus.unavailable;
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: Column(
@@ -575,11 +544,7 @@ class SettingsAppearanceCard extends ConsumerWidget {
           const SizedBox(height: 2),
           Text(
             // 只显示文件名：整条本机路径又长又含用户名（隐私），要全路径可看提示。
-            chosen
-                ? '当前：${p.basename(path!)}${
-                    unreadable ? '  ⚠ 读不到这个文件' : ''
-                  }'
-                : '当前：未设置',
+            file.displayText(),
             key: valueKey,
             style: TextStyle(
               fontSize: 12.5,
@@ -738,6 +703,7 @@ class SettingsAppearanceCard extends ConsumerWidget {
   }
 }
 
+/// 「主页布局」卡：布局切换与侧栏外观偏好，适用规则由领域层提供。
 class SettingsHomeLayoutCard extends ConsumerWidget {
   const SettingsHomeLayoutCard({super.key});
 
@@ -756,7 +722,7 @@ class SettingsHomeLayoutCard extends ConsumerWidget {
           // 「窄窗口自动收起侧栏」（用户 2026-10-10：「加一个在 900 时，侧边栏自动收起的
           // 设置项，默认开启」）。⚠ 只在选了**侧栏布局**时才显示 —— 宫格视图下这条线
           // 本来就不生效，摆一个按不动的开关只会让人困惑。
-          if (store.layout == HomeLayout.sidebar)
+          if (store.layout.showsSidebarSettings)
             SwitchListTile(
               key: const Key('homeAutoCollapseSidebarSwitch'),
               value: store.autoCollapseSidebar,
@@ -767,7 +733,7 @@ class SettingsHomeLayoutCard extends ConsumerWidget {
                 style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
               ),
               subtitle: Text(
-                '窗口宽度小于 900 时侧栏自动收成窄轨（之后仍可手动展开）',
+                homeSidebarAutoCollapseDescription,
                 style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
               ),
               contentPadding: const EdgeInsets.fromLTRB(16, 2, 16, 2),
@@ -821,8 +787,7 @@ class SettingsHomeLayoutCard extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
             child: Text(
-              '侧栏视图只在电脑端生效（窗口宽度 ≥ '
-              '${homeSidebarMinWidth.toInt()}px）；手机端始终是宫格视图。',
+              homeSidebarApplicabilityDescription,
               style: TextStyle(
                 fontSize: 12,
                 height: 1.3,
@@ -1010,9 +975,9 @@ class SettingsHomeLayoutCard extends ConsumerWidget {
           //
           // ⚠ **只在选了侧栏视图时显示**：宫格视图下压根没有侧栏，摆一排按不动的方向
           // 只会让人困惑（与上面那个「窄窗口自动收起侧栏」同一条口径）。
-          if (store.layout == HomeLayout.sidebar)
+          if (store.layout.showsSidebarSettings)
             _sidebarSideRow(scheme, store),
-          if (store.layout == HomeLayout.sidebar) const Divider(height: 1),
+          if (store.layout.showsSidebarSettings) const Divider(height: 1),
           // 卡片间距（用户 2026-10-09 三轮原话：「我希望卡片与卡片之间的距离为 2a、
           // 卡片与窗口之间（卡片与标题栏之间的距离不受此限制）的距离为 a；
           // 然后 a 可以通过设置调」）。滑杆按 `kCardGapStops` 吸附，落盘整数文本。

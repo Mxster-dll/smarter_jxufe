@@ -40,7 +40,6 @@ import 'package:smarter_jxufe/features/ims/schedule/data/providers/schedule_repo
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_time.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/period_time.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_entry.dart';
-import 'package:smarter_jxufe/features/ims/student_info/data/providers/student_info_repository_provider.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/wxcal_repository.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/teaching_week.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
@@ -460,20 +459,7 @@ void main() {
 
   group('快照与系统提示词', () {
     test('★ 快照带上学期参数与可选学期（模型不必先试错一轮）', () async {
-      final container = ProviderContainer(
-        overrides: [
-          // 快照里学籍那块是守卫过的可选行，这里直接让它失败，免碰 Hive
-          studentInfoRepositoryProvider.overrideWith(
-            (ref) async => throw Exception('测试不读学籍'),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      final snap = await buildAiSnapshot(
-        container.read(Provider<Ref>((ref) => ref)),
-        now: _now,
-      );
+      final snap = await AppKernel.instance.offlineAiSnapshot(_now);
       expect(snap, contains('学期：2026-2027学年第一学期（xn=2026，xq=0）'));
       expect(snap, contains('第 6 教学周'));
       expect(snap, contains('可选学期：'));

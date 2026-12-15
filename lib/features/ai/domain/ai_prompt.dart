@@ -1,6 +1,8 @@
 /// Flutter-free shared system-prompt construction for GUI and CLI AI clients.
 library;
 
+import 'package:smarter_jxufe/features/ai/domain/ai_setting_change.dart';
+
 String aiSystemPrompt({
   String snapshot = '',
   String dataPack = '',
@@ -26,8 +28,15 @@ String aiSystemPrompt({
       ..writeln('4. 当前可用工具：${availableTools.isEmpty ? '无' : availableTools.join('、')}。不要调用列表之外的工具。')
       ..writeln('5. 当前前端不提供写操作或页面跳转；不得声称已修改 App 设置或打开页面。')
       ..writeln('6. 时间以「现在」为基准推算。')
-      ..writeln('7. $scheduleTermRule')
-      ..writeln();
+      ..writeln('7. $scheduleTermRule');
+    if (availableTools.contains('open_page')) {
+      buffer.writeln('8. 需要指引用户使用某项功能时，可用 open_page 查相应的命令用法，但不要执行。');
+    }
+    if (availableTools.contains(aiSettingChangeToolName)) {
+      buffer.writeln('- 用户明确要求修改设置时，可用 $aiSettingChangeToolName 生成待确认的提案。'
+          '提案不会修改设置；用户需要在对话之外单独确认。');
+    }
+    buffer.writeln();
   } else if (toolsEnabled) {
     buffer
       ..writeln('## 工作方式')

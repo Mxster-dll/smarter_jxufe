@@ -5,6 +5,7 @@ import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/network_service/data/providers/network_service_providers.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_bill_display.dart';
+import 'package:smarter_jxufe/features/network_service/domain/network_service_log_display.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_usage_record_display.dart';
 import 'package:smarter_jxufe/features/network_service/presentation/network_common.dart';
@@ -392,12 +393,14 @@ class _NetworkRecordsScreenState extends ConsumerState<NetworkRecordsScreen>
                 return networkEmptyCard(
                   context,
                   icon: Icons.account_balance_wallet_outlined,
-                  text:
-                      '暂无充值记录。\n'
-                      '（自助服务系统的交费明细；通过小程序充值后这里会出现记录）',
+                  text: networkPaymentsEmptyText,
                 );
               }
-              final total = NetworkPayment.totalAmount(payments);
+              final total = networkPaymentTotalDisplay(NetworkPayment.totalAmount(payments));
+              final rows = [
+                for (final payment in payments)
+                  networkPaymentDisplay(payment, showDetails: true),
+              ];
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -405,9 +408,9 @@ class _NetworkRecordsScreenState extends ConsumerState<NetworkRecordsScreen>
                     context,
                     child: networkMetric(
                       context,
-                      label: '充值合计',
-                      value: total.toStringAsFixed(2),
-                      unit: '元',
+                      label: total.label,
+                      value: total.value,
+                      unit: total.unit,
                       color: networkAccent(context),
                     ),
                   ),
@@ -417,7 +420,7 @@ class _NetworkRecordsScreenState extends ConsumerState<NetworkRecordsScreen>
                     padding: EdgeInsets.zero,
                     child: Column(
                       children: [
-                        for (var i = 0; i < payments.length; i++) ...[
+                        for (var i = 0; i < rows.length; i++) ...[
                           if (i > 0)
                             Divider(
                               height: 1,
@@ -429,17 +432,9 @@ class _NetworkRecordsScreenState extends ConsumerState<NetworkRecordsScreen>
                           networkRecordTile(
                             context,
                             icon: Icons.add_card_outlined,
-                            title: payments[i].kind.isEmpty
-                                ? '校园网充值'
-                                : payments[i].kind,
-                            subtitle: [
-                              payments[i].paidAtText,
-                              if (payments[i].terminal.isNotEmpty)
-                                '受理终端 ${payments[i].terminal}',
-                              if (payments[i].memo.isNotEmpty) payments[i].memo,
-                            ].join(' · '),
-                            trailing:
-                                '+${payments[i].amount.toStringAsFixed(2)} 元',
+                            title: rows[i].title,
+                            subtitle: rows[i].subtitle,
+                            trailing: rows[i].trailing,
                           ),
                         ],
                       ],
@@ -479,15 +474,18 @@ class _NetworkRecordsScreenState extends ConsumerState<NetworkRecordsScreen>
                 return networkEmptyCard(
                   context,
                   icon: Icons.assignment_turned_in_outlined,
-                  text: '暂无业务办理记录。',
+                  text: networkOperatorLogsEmptyText,
                 );
               }
+              final rows = [
+                for (final log in logs) networkOperatorLogDisplay(log, showDetails: true),
+              ];
               return networkCard(
                 context,
                 padding: EdgeInsets.zero,
                 child: Column(
                   children: [
-                    for (var i = 0; i < logs.length; i++) ...[
+                    for (var i = 0; i < rows.length; i++) ...[
                       if (i > 0)
                         Divider(
                           height: 1,
@@ -497,15 +495,8 @@ class _NetworkRecordsScreenState extends ConsumerState<NetworkRecordsScreen>
                       networkRecordTile(
                         context,
                         icon: Icons.assignment_outlined,
-                        title: logs[i].description.isEmpty
-                            ? '业务办理'
-                            : logs[i].description,
-                        subtitle: [
-                          logs[i].operatedAtText,
-                          if (logs[i].terminal.isNotEmpty)
-                            '受理终端 ${logs[i].terminal}',
-                          if (logs[i].memo.isNotEmpty) logs[i].memo,
-                        ].join(' · '),
+                        title: rows[i].title,
+                        subtitle: rows[i].subtitle,
                       ),
                     ],
                   ],

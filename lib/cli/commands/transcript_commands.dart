@@ -2,7 +2,7 @@ import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
 import 'package:smarter_jxufe/cli/external_url_opener.dart';
-import 'package:smarter_jxufe/features/ims/grades/data/datasources/transcript_remote_datasource.dart';
+import 'package:smarter_jxufe/features/ims/grades/domain/transcript_exception.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/transcript_report.dart';
 
 /// Read transcript policy and available types, or explicitly request delivery.
@@ -133,16 +133,25 @@ class TranscriptCommand extends CliCommand {
     if (!transcriptEmailValid(email)) {
       throw CliUsageException('--email 不是有效邮箱地址。');
     }
+    final uncertain = CliException(
+      CliErrorCode.outcomeUnknown,
+      const TranscriptDeliveryOutcomeUnknownException().message,
+      hint: '请核对目标邮箱；结果未确认时不要直接重试。',
+    );
     try {
       final message = await ctx.kernel.sendTranscript(
         email: email,
         courseId: courseId,
+        beforeSubmit: () => ctx.beginRemoteWrite(uncertain),
       );
+      ctx.endRemoteWrite();
       return CliCommandResult(
         {'sent': true, 'email': email, 'courseId': courseId, 'message': message},
         meta: const {'source': 'network'},
         human: message,
       );
+    } on TranscriptDeliveryOutcomeUnknownException {
+      throw uncertain;
     } on TranscriptApiException catch (e) {
       throw CliException(CliErrorCode.network, e.message);
     }

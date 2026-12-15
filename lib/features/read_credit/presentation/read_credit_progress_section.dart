@@ -506,16 +506,12 @@ class ReadCreditPartCard extends StatelessWidget {
             runSpacing: 6,
             children: [
               readCreditChip(
-                part.actualMet == true
-                    ? '实际 已达标'
-                    : (part.actualMet == false ? '实际 未达标' : '实际 无数据'),
+                part.actualBadge,
                 actual.bg,
                 actual.fg,
               ),
               readCreditChip(
-                part.remoteMet == true
-                    ? '服务端 通过'
-                    : (part.remoteMet == false ? '服务端 未通过' : '服务端 未提供'),
+                part.platformBadge,
                 server.bg,
                 server.fg,
               ),
@@ -604,6 +600,7 @@ class ReadCreditPartCard extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final actualColor = readCreditActualBarColor(context);
     final serverColor = readCreditServerBarColor(context);
+    final actualRatio = bar.actualRatio;
     final serverRatio = bar.effectiveRemoteRatio(remoteMet: serverPassed);
     final serverProgress = bar.effectiveRemoteText(remoteMet: serverPassed);
     final serverText = serverProgress == null ? null : '服务端 $serverProgress';
@@ -658,11 +655,12 @@ class ReadCreditPartCard extends StatelessWidget {
                     color: scheme.surfaceContainerHighest,
                   ),
                   // 浅红：实际数据。
-                  Container(
-                    height: 8,
-                    width: width * bar.actualRatio,
-                    color: actualColor,
-                  ),
+                  if (actualRatio != null)
+                    Container(
+                      height: 8,
+                      width: width * actualRatio,
+                      color: actualColor,
+                    ),
                   // 深红：服务端数据，覆盖在浅红条之上。
                   if (serverRatio != null)
                     Container(

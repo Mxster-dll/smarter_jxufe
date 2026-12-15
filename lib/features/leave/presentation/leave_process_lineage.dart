@@ -71,7 +71,7 @@ class _ApprovalNode extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  step.actName.isEmpty ? '审批节点' : step.actName,
+                  step.displayActName,
                   style: const TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w600,

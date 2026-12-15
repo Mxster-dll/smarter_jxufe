@@ -56,7 +56,7 @@ class _ChaoxingSignDetailDialogState
   @override
   void initState() {
     super.initState();
-    final unknown = !widget.sign.statusLoaded || !widget.sign.status.isKnown;
+    final unknown = !widget.sign.hasKnownStatus;
     if (widget.queryOnOpen && unknown && widget.onRefresh != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _query();
@@ -78,7 +78,7 @@ class _ChaoxingSignDetailDialogState
       await widget.onRefresh!();
       if (!mounted) return;
       final sign = _currentSign();
-      if (!sign.statusLoaded || !sign.status.isKnown) {
+      if (!sign.hasKnownStatus) {
         _error = '这次没能确认我的状态，仍显示「状态未知」。可以重试。';
       }
     } catch (error) {
@@ -95,19 +95,8 @@ class _ChaoxingSignDetailDialogState
           .where((s) => s.key == widget.sign.key && s.classId == widget.sign.classId).firstOrNull,
     )) ?? widget.sign;
     final p = fluent(context);
-    final unknown = !sign.statusLoaded || !sign.status.isKnown;
+    final unknown = !sign.hasKnownStatus;
     final detail = chaoxingSignDetailDisplay(sign, widget.now, courseName: widget.courseName);
-    final rows = <(String, String)>[
-      ('我的状态', detail.statusText),
-      if (detail.signedAtText case final text?) ('签到时间', text),
-      if (detail.courseName case final text?) ('课程', text),
-      ('方式', detail.methodText),
-      ('开始时间', detail.startAtText),
-      ('结束时间', detail.endAtText),
-      if (detail.durationText case final text?) ('时长', text),
-      ('当前', detail.openText),
-      if (detail.attendCountText case final text?) ('签到人数', text),
-    ];
     return AlertDialog(
       scrollable: true,
       icon: const Icon(Icons.how_to_reg_outlined),
@@ -118,7 +107,7 @@ class _ChaoxingSignDetailDialogState
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            for (final (label, value) in rows)
+            for (final (label, value) in detail.rows)
               Padding(
                 padding: const EdgeInsets.only(bottom: FluentSpacing.sm),
                 child: Row(

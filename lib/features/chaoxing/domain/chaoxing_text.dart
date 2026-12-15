@@ -60,11 +60,28 @@ String chaoxingTimeText(DateTime? at, DateTime now) {
 
 /// 作业状态胶囊文案（已完成带分数）。
 String chaoxingWorkStatusText(ChaoxingWork work) {
-  if (work.status == ChaoxingWorkStatus.done && work.score != null) {
-    return '已完成 ${_trimNum(work.score!)} 分';
+  final score = work.score;
+  if (work.status == ChaoxingWorkStatus.done && score != null && score.isFinite) {
+    return '已完成 ${_trimNum(score)} 分';
   }
   if (work.status == ChaoxingWorkStatus.unknown) return '状态未知';
   return work.status.label;
+}
+
+typedef ChaoxingWorkDisplay = ({
+  String statusText, bool overdue, String dueText, String? countdownText,
+});
+
+/// 作业列表与 CLI 共用的展示投影；平台原始状态仍单独保留在 [ChaoxingWork] 上。
+ChaoxingWorkDisplay chaoxingWorkDisplay(ChaoxingWork work, DateTime now) {
+  final overdue = work.isOverdueAt(now);
+  return (
+    statusText: overdue ? '已过期' : chaoxingWorkStatusText(work),
+    overdue: overdue,
+    dueText: chaoxingDueText(work.dueAt),
+    countdownText: work.status.isOpen
+        ? chaoxingCountdownText(work.dueAt, now) : null,
+  );
 }
 
 /// 距截止还差多久（中文短文案，用于分组标题行）。
@@ -89,7 +106,7 @@ String chaoxingSignTimeText(DateTime? start, DateTime? end) {
 /// ⚠ `statusLoaded == false` 时说「状态未知」而**不是**「未签」——旧缓存或统计接口未给出
 /// 可识别的个人状态（见 `chaoxing_sign.dart`）。
 String chaoxingSignStatusText(ChaoxingSign sign) =>
-    sign.statusLoaded && sign.status.isKnown ? sign.status.label : '状态未知';
+    sign.hasKnownStatus ? sign.status.label : '状态未知';
 
 /// 签到状态的补充说明（签上了给时刻：`10-09 09:51:58`）。
 String chaoxingSignSignedAtText(ChaoxingSign sign) =>
@@ -107,24 +124,45 @@ String chaoxingSignSignedAtText(ChaoxingSign sign) =>
   bool ongoing,
   String openText,
   String? attendCountText,
+  List<(String, String)> rows,
 }) chaoxingSignDetailDisplay(
   ChaoxingSign sign,
   DateTime now, {
   String? courseName,
 }) {
   final course = (courseName ?? sign.courseName).trim();
+  final shownCourse = course.isEmpty ? null : course;
   final ongoing = sign.isOpenAt(now);
+  final statusText = chaoxingSignStatusText(sign);
+  final methodText = sign.typeName.isEmpty ? '签到' : sign.typeName;
+  final startAtText = chaoxingMomentText(sign.startAt);
+  final endAtText = chaoxingMomentText(sign.endAt);
+  final signedAtText = sign.signedAt == null ? null : chaoxingSignSignedAtText(sign);
+  final durationText = sign.durationText;
+  final openText = ongoing ? '进行中' : '已结束';
+  final attendCountText = sign.attendCount > 0 ? '${sign.attendCount} 人' : null;
   return (
-    statusText: chaoxingSignStatusText(sign),
-    methodText: sign.typeName.isEmpty ? '签到' : sign.typeName,
-    courseName: course.isEmpty ? null : course,
-    startAtText: chaoxingMomentText(sign.startAt),
-    endAtText: chaoxingMomentText(sign.endAt),
-    signedAtText: sign.signedAt == null ? null : chaoxingSignSignedAtText(sign),
-    durationText: sign.durationText,
+    statusText: statusText,
+    methodText: methodText,
+    courseName: shownCourse,
+    startAtText: startAtText,
+    endAtText: endAtText,
+    signedAtText: signedAtText,
+    durationText: durationText,
     ongoing: ongoing,
-    openText: ongoing ? '进行中' : '已结束',
-    attendCountText: sign.attendCount > 0 ? '${sign.attendCount} 人' : null,
+    openText: openText,
+    attendCountText: attendCountText,
+    rows: [
+      ('我的状态', statusText),
+      if (signedAtText != null) ('签到时间', signedAtText),
+      if (shownCourse != null) ('课程', shownCourse),
+      ('方式', methodText),
+      ('开始时间', startAtText),
+      ('结束时间', endAtText),
+      if (durationText != null) ('时长', durationText),
+      ('当前', openText),
+      if (attendCountText != null) ('签到人数', attendCountText),
+    ],
   );
 }
 

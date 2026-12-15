@@ -2,7 +2,7 @@ import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
 import 'package:smarter_jxufe/features/read_credit/domain/read_credit_detail_ownership.dart';
-import 'package:smarter_jxufe/features/read_credit/data/datasources/read_credit_api_remote_datasource.dart';
+import 'package:smarter_jxufe/features/read_credit/domain/read_credit_exception.dart';
 import 'package:smarter_jxufe/features/read_credit/domain/read_credit_models.dart';
 import 'package:smarter_jxufe/features/read_credit/domain/read_credit_progress.dart';
 
@@ -48,18 +48,23 @@ String readCreditProgressText(ReadCreditProgressBundle bundle) => [
   for (final part in bundle.parts) ...[
     '',
     '${part.kind.label} · ${part.requirementText}',
-    if (part.kind == ReadCreditKind.culture)
-      '  $readCreditCultureNote'
-    else
+    if (part.kind == ReadCreditKind.culture) ...[
+      '  $readCreditCultureNote',
+      '  平台：${part.remoteOutcomeLabel}'
+          '${part.remoteStatusText.isEmpty ? '' : '（${part.remoteStatusText}）'}',
+    ] else ...[
       '  完成状态：${switch (_completionOutcome(part)) {
         true => '已完成',
         false => '未完成',
         null => '未取得',
       }}',
-    '  实际：${part.actualMet == null ? '未提供' : part.actualMet! ? '达标' : '未达标'}；'
-        '平台：${part.remoteOutcomeLabel}'
-        '${part.remoteStatusText.isEmpty ? '' : '（${part.remoteStatusText}）'}',
-    for (final bar in part.bars) _progressBarText(bar, part.remoteMet),
+      '  ${part.actualBadge}；${part.platformBadge}'
+          '${part.remoteStatusText.isEmpty ? '' : '（${part.remoteStatusText}）'}',
+    ],
+    for (final bar in part.bars) ...[
+      _progressBarText(bar, part.remoteMet),
+      if (bar.actualNote case final note?) '    $note',
+    ],
     for (final line in part.lines) '  $line',
     if (part.actualSourceNote case final note?) '  实际口径：$note',
     if (_progressDestination(part.kind) case final destination?)
@@ -102,6 +107,10 @@ Map<String, Object?> readCreditPartJson(ReadCreditPartProgress part) => {
   'requirement': part.requirementText,
   'actualMet': part.actualMet,
   'remoteMet': part.remoteMet,
+  if (part.kind != ReadCreditKind.culture) ...{
+    'actualBadge': part.actualBadge,
+    'platformBadge': part.platformBadge,
+  },
   'completed': part.kind == ReadCreditKind.culture
       ? null
       : readCreditPartCompleted(part),

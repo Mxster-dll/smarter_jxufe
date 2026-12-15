@@ -420,6 +420,18 @@ void main() {
       expect(find.text('余额 12.50 元'), findsOneWidget);
     });
 
+    testWidgets('资费页展示套餐与共用办理指引', (tester) async {
+      await pump(tester, _RouteAdapter(_routes()));
+
+      await tester.tap(find.text('资费介绍'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('包月（学生50元）'), findsOneWidget);
+      expect(find.text('学生宿舍有线网络适用'), findsOneWidget);
+      expect(find.text('资费 2'), findsOneWidget);
+      expect(find.text(networkPlansGuidanceText), findsOneWidget);
+    });
+
     testWidgets('立即报停：确认后 POST service/stop（flag=1 + token）', (tester) async {
       final adapter = _RouteAdapter(_routes())
         ..dashboardAfterStatusWrite = _dashboardHtml.replaceFirst('"useFlag":1', '"useFlag":0');
@@ -480,6 +492,26 @@ void main() {
         contains('csrftoken=csrf-pkg'),
       );
       expect(find.text('已确认套餐预约'), findsOneWidget);
+    });
+
+    testWidgets('预约套餐：不能唯一核对的候选不可点选', (tester) async {
+      final routes = _routes();
+      routes['service/package'] = '${routes['service/package']}'
+          '<a data-package="3">套餐：包月（学生50元）</a>';
+      final adapter = _RouteAdapter(routes);
+      await pump(tester, adapter);
+
+      await tester.tap(find.text('预约套餐'));
+      await tester.pumpAndSettle();
+      final dialog = find.byType(AlertDialog);
+      final options = find.descendant(of: dialog, matching: find.byType(ListTile));
+      expect(options, findsNWidgets(2));
+      expect(tester.widgetList<ListTile>(options).every((item) => !item.enabled), isTrue);
+      expect(find.text('无法唯一核对的套餐暂不可预约。'), findsOneWidget);
+      await tester.tap(options.first);
+      await tester.pumpAndSettle();
+      expect(dialog, findsOneWidget);
+      expect(adapter.callFor('service/doPackage'), isNull);
     });
 
     testWidgets('预约套餐：同名候选被替换时不提交', (tester) async {
@@ -583,6 +615,33 @@ void main() {
       expect(find.textContaining('upstream-response'), findsNothing);
     });
 
+    testWidgets('充值与办理记录：明确空列表和异常响应显示不同状态', (tester) async {
+      final routes = _routes()
+        ..['bill/getOperatorLog'] = '{"message":"upstream-synthetic-error"}';
+      final dio = Dio()..httpClientAdapter = _RouteAdapter(routes);
+      addTearDown(() => dio.close(force: true));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentAccountProvider.overrideWith((ref) => _account.userName),
+            wxcourseDioProvider.overrideWithValue(dio),
+            networkServiceGuidProvider.overrideWith((ref) async => 'GUID-1'),
+          ],
+          child: const MaterialApp(
+            home: NetworkRecordsScreen(initialTab: NetworkRecordsTab.payments),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(networkPaymentsEmptyText), findsOneWidget);
+
+      await tester.tap(find.text('业务办理'));
+      await tester.pumpAndSettle();
+      expect(find.text(networkOperatorLogsEmptyText), findsNothing);
+      expect(find.textContaining('校园网业务办理记录响应格式异常'), findsOneWidget);
+      expect(find.textContaining('upstream-synthetic-error'), findsNothing);
+    });
+
     testWidgets('充值明细分页：显示返回明细的充值合计', (tester) async {
       await tester.pumpWidget(
         ProviderScope(
@@ -594,10 +653,12 @@ void main() {
               ),
             ),
             networkPaymentsProvider.overrideWith((ref) async => [
-              NetworkPayment.fromRow(['2026-09-01 10:00:00', '在线充值', 20]),
-              NetworkPayment.fromRow(['2026-09-02 10:00:00', '在线充值', 2.5]),
+              NetworkPayment.fromRow(['2026-09-01 10:00:00', '在线充值', 20, '示例终端', '示例备注']),
+              NetworkPayment.fromRow(['2026年9月2日 10:00', '', 2.5]),
             ]),
-            networkOperatorLogsProvider.overrideWith((ref) async => const []),
+            networkOperatorLogsProvider.overrideWith((ref) async => [
+              NetworkOperatorLog.fromRow(['2026-11-29 10:00:00', '套餐办理', '示例终端', null, '示例备注']),
+            ]),
           ],
           child: const MaterialApp(
             home: NetworkRecordsScreen(initialTab: NetworkRecordsTab.payments),
@@ -608,6 +669,15 @@ void main() {
 
       expect(find.text('充值合计'), findsOneWidget);
       expect(find.text('22.50'), findsOneWidget);
+      expect(find.text('2026-09-01 10:00:00 · 受理终端 示例终端 · 示例备注'), findsOneWidget);
+      expect(find.text('校园网充值'), findsOneWidget);
+      expect(find.text('2026年9月2日 10:00'), findsOneWidget);
+      expect(find.text('+2.50 元'), findsOneWidget);
+
+      await tester.tap(find.text('业务办理'));
+      await tester.pumpAndSettle();
+      expect(find.text('套餐办理'), findsOneWidget);
+      expect(find.text('2026-11-29 10:00:00 · 受理终端 示例终端 · 示例备注'), findsOneWidget);
     });
 
     testWidgets('历史账单分页：按年查询并给年度合计', (tester) async {

@@ -126,10 +126,37 @@ enum OptionalCourseSearchAction {
   final String label;
 }
 
+typedef OptionalCourseEmptyState = ({
+  OptionalCourseEmptyReason reason,
+  OptionalCourseSearchAction? suggestedAction,
+});
+
+/// Presentation of the same server response and client-side selection in both
+/// frontends. The server total can be larger than the number of returned rows.
+({String? title, OptionalCourseEmptyState? empty}) optionalCourseListDisplay({
+  required List<OptionalCourse> returned,
+  required List<OptionalCourse> filtered,
+  required int? total,
+  required bool windowOpen,
+  required bool onlyWithVacancy,
+}) {
+  final empty = optionalCourseEmptyState(
+    returned: returned, filtered: filtered,
+    windowOpen: windowOpen, onlyWithVacancy: onlyWithVacancy,
+  );
+  if (empty != null) return (title: null, empty: empty);
+  final displayedTotal = total ?? returned.length;
+  return (
+    title: filtered.length == returned.length
+        ? '可选课程（$displayedTotal）'
+        : '可选课程（${filtered.length}/$displayedTotal）',
+    empty: null,
+  );
+}
+
 /// Distinguish an empty server list from a nonempty list hidden by filters.
 /// The vacancy suggestion is an option to try, not proof full courses exist.
-({OptionalCourseEmptyReason reason, OptionalCourseSearchAction? suggestedAction})?
-optionalCourseEmptyState({
+OptionalCourseEmptyState? optionalCourseEmptyState({
   required List<OptionalCourse> returned,
   required List<OptionalCourse> filtered,
   required bool windowOpen,

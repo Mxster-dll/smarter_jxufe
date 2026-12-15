@@ -28,6 +28,60 @@ class ChaoxingNoticePushStateStore {
     return const ChaoxingNoticePushState();
   }
 
+  String _checkKey(String account) => 'noticePushCheck:$account';
+
+  /// Newest visible check for this account, without changing delivery history
+  /// or using a headless check to postpone the next desktop poll.
+  Future<({ChaoxingNoticePushState state, int? lastNewCount})> readStatus(
+    String account,
+  ) async {
+    account = account.trim();
+    final state = chaoxingNoticePushStateForAccount(await read(), account);
+    final lastPoll = state.lastCheckAt;
+    final fallback = (state: state, lastNewCount: lastPoll == null ? null : state.lastNewCount);
+    if (account.isEmpty) return fallback;
+    try {
+      final raw = (await _box()).get(_checkKey(account));
+      if (raw == null) return fallback;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return fallback;
+      final checkedAt = DateTime.tryParse(decoded['checkedAt']?.toString() ?? '');
+      final text = decoded['text'];
+      final count = decoded['newCount'];
+      if (checkedAt == null || text is! String || text.isEmpty ||
+          (lastPoll != null && !checkedAt.isAfter(lastPoll))) {
+        return fallback;
+      }
+      final newCount = count is int && count >= 0 ? count : null;
+      return (
+        state: state.copyWith(lastCheckAt: checkedAt.toLocal(), lastResult: text,
+          lastNewCount: newCount),
+        lastNewCount: newCount,
+      );
+    } catch (error) {
+      appLog('[chaoxing_push] 检查记录读取失败（${error.runtimeType}）');
+      return fallback;
+    }
+  }
+
+  /// Only for an explicit headless check. Surface storage errors to the caller
+  /// so it cannot report a receipt that was never persisted.
+  Future<void> recordCheck(
+    String account, {
+    required DateTime checkedAt,
+    required int? newCount,
+    required String text,
+    void Function()? beforeWrite,
+  }) async {
+    final box = await _box();
+    beforeWrite?.call();
+    await box.put(_checkKey(account), jsonEncode({
+      'checkedAt': checkedAt.toIso8601String(),
+      'newCount': newCount,
+      'text': text,
+    }));
+  }
+
   Future<bool> write(
     ChaoxingNoticePushState state, {
     bool Function()? canWrite,

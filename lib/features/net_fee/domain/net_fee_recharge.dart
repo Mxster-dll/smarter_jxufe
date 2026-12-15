@@ -23,8 +23,30 @@
 /// 所以 [netFeeRechargeUrl] 只给一个 PC 口径地址，两端都能吃到账号与金额预填。
 library;
 
+import 'dart:typed_data';
+
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_models.dart';
+
+/// Failure returned by the shared cashier checkout capability.
+class NetFeeRechargeException extends AppException {
+  const NetFeeRechargeException(super.message);
+}
+
+class NetFeeRechargeOutcomeUnknownException extends NetFeeRechargeException {
+  const NetFeeRechargeOutcomeUnknownException()
+    : super('校方可能已创建充值订单，但没有返回可确认的回执。请先核对，不要直接重试。');
+}
+
+/// GUI and CLI use the same per-order checkout contract supplied by AppKernel.
+/// A session owns its cookies and CSRF state and must not be shared between orders.
+abstract interface class NetFeeCheckout {
+  Future<NetFeeOrder> createOrder({required String account, required double amount});
+
+  Future<String> fetchPayState(String orderNo);
+
+  Future<Uint8List> fetchQrImage(String orderNo);
+}
 
 /// 校方自助支付页（Dr.COM WebPay）的站点根。
 const String kNetFeeWebPayOrigin = 'https://self.jxufe.cn';
@@ -265,6 +287,12 @@ class NetFeeRechargeRequest {
   /// 充值方式（微信 / 校园卡）。
   final NetFeeChargeKind kind;
 
+  /// A missing reference is unknown, not evidence of ownership.
+  bool? isToOwnAccount(String? ownAccount) {
+    final own = ownAccount?.trim();
+    return own == null || own.isEmpty ? null : account == own;
+  }
+
   /// 校方支付页地址（账号与金额预填）——**只对微信那条路有意义**。
   String get url => netFeeRechargeUrl(account: account, amount: amount);
 
@@ -276,6 +304,7 @@ class NetFeeRechargeRequest {
 
 typedef NetFeeRechargeConfirmation = ({String title, String message, String confirmLabel});
 
+/// The same direct-debit disclosure shown before GUI and CLI confirmation.
 NetFeeRechargeConfirmation netFeeCampusCardConfirmation(NetFeeRechargeRequest request) {
   final amount = fmtYuan(request.amount);
   return (
@@ -283,6 +312,22 @@ NetFeeRechargeConfirmation netFeeCampusCardConfirmation(NetFeeRechargeRequest re
     message: '将从校园卡余额中扣除 $amount 元，为账号 ${request.account} 充值网费。\n\n'
         '校方说明：校园卡扣费只能给自己充值；扣款成功即为网费充值成功。',
     confirmLabel: '确认扣款 $amount 元',
+  );
+}
+
+/// The same disclosure used by GUI and CLI for a known other recipient.
+NetFeeRechargeConfirmation? netFeeWeChatRecipientConfirmation(
+  NetFeeRechargeRequest request, {
+  required String? ownAccount,
+}) {
+  final own = ownAccount?.trim();
+  if (own == null || request.kind != NetFeeChargeKind.weixin ||
+      request.isToOwnAccount(own) != false) return null;
+  return (
+    title: '给别人充值？',
+    message: '账号 ${request.account} 不是你的上网账号（$own）。\n\n'
+        '充值成功后这笔钱会进对方账号，退不回来。',
+    confirmLabel: '确认给别人充',
   );
 }
 

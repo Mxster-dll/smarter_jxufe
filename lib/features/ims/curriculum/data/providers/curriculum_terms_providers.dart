@@ -10,10 +10,11 @@ import 'package:hive/hive.dart';
 
 import 'package:smarter_jxufe/core/constants/hive_box_names.dart';
 import 'package:smarter_jxufe/features/ims/curriculum/data/datasources/curriculum_terms_local_datasource.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 侧表 box（lazy 打开，无需改 `main.dart`）。
 final curriculumTermsBoxProvider = FutureProvider<Box<String>>(
-  (ref) => Hive.openBox<String>(curriculumTermsBoxName),
+  (ref) => AppKernel.instance.box(curriculumTermsBoxName),
 );
 
 final curriculumTermsLocalDataSourceProvider =

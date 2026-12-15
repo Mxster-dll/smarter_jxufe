@@ -197,6 +197,17 @@ void main() {
       );
     });
 
+    test('窗口命令读同一份菜单，显示和隐藏走托盘动作', () {
+      final tray = _read('windows/runner/tray_icon.cpp');
+      final chrome = _read('windows/runner/window_chrome.cpp');
+      final runner = _read('windows/runner/flutter_window.cpp');
+      expect('TrayMenuItems(top_level_)'.allMatches(tray), hasLength(2));
+      expect(chrome, contains('tray_->MenuState()'));
+      expect(chrome, contains('tray_->ShowFromTray()'));
+      expect(chrome, contains('tray_->HideToTray()'));
+      expect(runner, contains('chrome_->AttachTray(tray_.get())'));
+    });
+
     test('点图标只还原窗口；跳页挂点气泡（NIN_BALLOONUSERCLICK）', () {
       final cpp = _read('windows/runner/tray_icon.cpp');
       expect(cpp.contains('NIN_BALLOONUSERCLICK'), isTrue);

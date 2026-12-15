@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/anti_corruption/competition_parser.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/competition_image_picker.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/models/competition.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/data/ssp_exception.dart';
 
 String _fixture(String name) => File('test/fixtures/$name').readAsStringSync();
 
@@ -55,10 +56,10 @@ void main() {
       expect(first.approved, isFalse);
     });
 
-    test('结构不符时不抛异常，返回空表', () {
+    test('结构不符与有效空表区分', () {
       expect(
-        parseCompetitionApplyList('<html><body>没有表格</body></html>'),
-        isEmpty,
+        () => parseCompetitionApplyList('<html><body>没有表格</body></html>'),
+        throwsA(isA<SspApiException>()),
       );
     });
   });

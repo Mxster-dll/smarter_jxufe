@@ -9,6 +9,8 @@ import 'package:smarter_jxufe/features/data_center/domain/dzj_page_body.dart';
 import 'package:smarter_jxufe/features/data_center/domain/dzj_page_tree.dart';
 import 'package:smarter_jxufe/features/data_center/domain/dzj_peer.dart';
 
+typedef _RelationRead<T> = ({T? value, Object? error});
+
 /// 学生个人数据中心业务仓库。
 ///
 /// 职责：
@@ -136,25 +138,43 @@ class DataCenterRepository {
     return DzjPeerRoster(pages.first, pages.length == 2 ? pages.last : null);
   }
 
+  static Future<_RelationRead<T>> _readRelationSource<T>(
+    Future<T?> Function() fetch,
+  ) async {
+    try {
+      return (value: await fetch(), error: null);
+    } catch (error) {
+      return (value: null, error: error);
+    }
+  }
+
+  Future<({
+    _RelationRead<Map<String, int>> school,
+    _RelationRead<Map<String, int>> related,
+  })> _readRelationCounts(String account) async {
+    final school = _readRelationSource(() => fetchPeerCounts(account));
+    final related = _readRelationSource(() => fetchRelatedCounts(account));
+    return (school: await school, related: await related);
+  }
+
+  /// 单独读取两组计数，不读取名单；一组失败时保留另一组。
+  Future<({Map<String, int>? schoolRelations, Map<String, int>? relatedPeople})>
+  fetchRelationCounts(String account) async {
+    final (:school, :related) = await _readRelationCounts(account);
+    if (school.value == null && related.value == null) {
+      throw school.error ?? related.error ??
+          DzjApiException('个人数据中心关系数据加载失败');
+    }
+    return (schoolRelations: school.value, relatedPeople: related.value);
+  }
+
   /// 取齐关系卡各来源，独立来源失败时仍保留其他来源的数据。
   Future<DzjRelationCardSnapshot> fetchRelationCard(String account) async {
-    Future<({T? value, Object? error})> load<T>(
-      Future<T?> Function() fetch,
-    ) async {
-      try {
-        return (value: await fetch(), error: null);
-      } catch (error) {
-        return (value: null, error: error);
-      }
-    }
-
-    final schoolRequest = load(() => fetchPeerCounts(account));
-    final relatedRequest = load(() => fetchRelatedCounts(account));
-    final gradeCollegeRequest = load(
+    final countsRequest = _readRelationCounts(account);
+    final gradeCollegeRequest = _readRelationSource(
       () => fetchPeerCount(account, DzjPeerDimension.gradeCollege),
     );
-    final school = await schoolRequest;
-    final related = await relatedRequest;
+    final (:school, :related) = await countsRequest;
     final gradeCollege = await gradeCollegeRequest;
     if (school.value == null && related.value == null &&
         (gradeCollege.value ?? 0) <= 0) {
@@ -169,7 +189,8 @@ class DataCenterRepository {
     );
     final merged = entries.where((entry) => entry.relation.merges).toList();
     final rosters = await Future.wait([
-      for (final entry in merged) load(() => fetchPeerRoster(account, entry.relation)),
+      for (final entry in merged)
+        _readRelationSource(() => fetchPeerRoster(account, entry.relation)),
     ]);
     final gradeCount = school.value?[DzjPeerDimension.grade.key];
     return DzjRelationCardSnapshot(

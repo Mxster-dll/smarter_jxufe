@@ -117,6 +117,12 @@ class DzjFieldMerge {
   bool get visible => state != DzjFieldState.empty;
 }
 
+const dzjEmptyFieldText = '（无）';
+
+/// Keep the original local text unless the row actually comes from the center.
+String dzjFieldDisplayValue(String local, DzjFieldMerge? merge) =>
+    (merge?.usesCenterValue ?? false) ? merge!.value : local;
+
 /// 值等价判定：去首尾空白、全角空格、压缩中间空白、忽略大小写，另外两条例外：
 ///
 /// - **尾部残留的分隔符不算差异**：学籍 XML 里籍贯常写成「江西省\」（实测该账号就是），

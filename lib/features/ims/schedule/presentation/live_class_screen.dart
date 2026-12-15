@@ -316,7 +316,6 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
   /// 通知栏胶囊的放大预览。
   Widget _buildCapsulePreview(BuildContext context) {
     final state = _resolve();
-    final content = state == null ? null : liveNotificationContent(state, _now);
 
     return AppCard(
       elevation: 0,
@@ -333,23 +332,18 @@ class _LiveClassScreenState extends ConsumerState<LiveClassScreen> {
               accent: fp(context).cardAccent,
             ),
             const SizedBox(height: 14),
-            _capsule(context, content, state),
+            _capsule(context, state),
           ],
         ),
       ),
     );
   }
 
-  Widget _capsule(
-    BuildContext context,
-    LiveNotificationContent? content,
-    LiveSession? state,
-  ) {
+  Widget _capsule(BuildContext context, LiveSession? state) {
     final scheme = Theme.of(context).colorScheme;
     final inClass = state is LiveInClass;
-    final preview = liveClassPreview(
-      content, _now, teachingWeekKnown: _teachingWeek != null,
-    );
+    final preview = liveClassPreview(state, _now);
+    final content = preview.notification;
     final countdownLabel = preview.countdownLabel;
     final accent = content == null ? scheme.outline : fp(context).cardAccent;
 

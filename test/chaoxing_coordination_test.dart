@@ -226,7 +226,38 @@ void main() {
       expect(result.signs.map((s) => s.courseId), ['2', '3']);
       expect(result.failedCourseKeys, [courses[0].key]);
       expect(result.failedSignCourseKeys, [courses[1].key]);
+      expect(result.confirmedSignCourseKeys, [courses[0].key]);
       expect(result.pendingCourseKeys, [courses[2].key]);
+    });
+
+    test('签到按教学班确认；失败和未尝试各自保留正确覆盖', () async {
+      final selected = _course('1');
+      const sibling = ChaoxingCourse(courseId: '1', classId: 'sibling',
+        cpi: 'synthetic', name: '261学期 示例乙班');
+      const archived = ChaoxingCourse(courseId: '2', classId: 'archived',
+        cpi: 'synthetic', name: '252学期 示例往期班');
+      const stillFailed = ChaoxingCourse(courseId: '3', classId: 'archived',
+        cpi: 'synthetic', name: '252学期 示例未更新班');
+      final courses = [selected, sibling, archived, stillFailed];
+      final previous = ChaoxingSnapshot(courses: courses,
+        confirmedSignCourseKeys: [sibling.key, archived.key],
+        failedSignCourseKeys: [selected.key, stillFailed.key],
+        signs: [for (final c in [selected, sibling]) ChaoxingSign(
+          activeId: 'same-activity', courseId: c.courseId, classId: c.classId)],
+      );
+      final scan = ChaoxingRefreshCoordinator(
+        readWorks: (_) async => [],
+        readSigns: (course) async {
+          if (course == sibling) throw StateError('sign unavailable');
+          return [];
+        },
+        concurrency: 1, scanWindow: 0, currentTermCode: '261',
+      );
+      final result = await scan.scan(courses, previous: previous);
+      expect(result.signs.map((sign) => sign.classId), [sibling.classId]);
+      expect(result.confirmedSignCourseKeys, [selected.key, archived.key]);
+      expect(result.failedSignCourseKeys, [sibling.key, stillFailed.key]);
+      expect(result.skippedCourseKeys, [archived.key, stillFailed.key]);
     });
 
     test('风控后不再调度新课程，未扫课沿用旧作业', () async {

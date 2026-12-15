@@ -2,15 +2,10 @@ import 'package:hive/hive.dart';
 
 import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
 
+export 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart'
+    show MyCampusSource;
+
 const myCampusPrefsBoxName = 'myCampusPrefs';
-
-enum MyCampusSource {
-  manual,
-  center;
-
-  static MyCampusSource? fromName(String? name) =>
-      values.where((source) => source.name == name).firstOrNull;
-}
 
 /// GUI 与 CLI 共用同一份偏好键、来源和存档格式。
 class MyCampusStorage {

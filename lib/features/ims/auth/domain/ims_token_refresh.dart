@@ -67,6 +67,32 @@ bool imsProbeBodyLooksValid(String body) {
 String maskImsToken(String token) =>
     token.length <= 8 ? token : '${token.substring(0, 8)}…';
 
+/// 本地状态标签；有令牌不代表已经在线验证。
+String imsLocalSessionLabel({required bool hasSession, required bool renewalFailed}) {
+  if (hasSession) return '已就绪';
+  return renewalFailed ? '不可用' : '未就绪';
+}
+
+/// Settings-card labels shared by the GUI and CLI; no token data is needed.
+abstract final class ImsSessionDisplay {
+  static const title = '教务登录令牌（IMS 会话）';
+  static const subtitle = '成绩 / 课表 / 选课 / 公共查询 共用同一张令牌';
+  static const refreshLabel = '刷新登录令牌';
+  static const refreshNotice =
+      '点击后先探活：令牌仍有效就只提示、不重复换票；确认失效'
+      '（或本机没有、判不出）才走统一身份认证重新取票并落盘。'
+      '业务页面遇到「凭证已失效」会自动换票重试，平时不必手动点。';
+
+  static String issuedAtLabel(DateTime? issuedAt) => issuedAt == null
+      ? '签发时间未知（本次启动尚未换票）'
+      : '签发 ${clock(issuedAt)}';
+
+  static String clock(DateTime time) =>
+      '${time.hour.toString().padLeft(2, '0')}:'
+      '${time.minute.toString().padLeft(2, '0')}:'
+      '${time.second.toString().padLeft(2, '0')}';
+}
+
 /// 探活结论文案（卡片上「最近探活 …」那行）。
 String imsProbeLabel(ImsProbeResult result) => switch (result) {
   ImsProbeResult.alive => '令牌有效',

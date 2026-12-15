@@ -6,7 +6,7 @@
 ///
 /// 上一轮从数据中心接进来的 14 行（录取时间 / 毕业中学 / 证件类型 / 学籍状态 …）
 /// 当时漏配了图标 —— 这种缺失**在页面上看不出来**（只是左边空一块），靠人眼复查必然
-/// 再漏。故这里做成**源码守卫**：
+/// 再漏。这里用真实卡片投影对照 GUI 的图标登记：
 /// 1. 页面每一行标签都必须在 `_iconFor` 里有分支（漏一行就红）；
 /// 2. 图标表里不许留陈旧的登记项（没有对应行）；
 /// 3. 用户点名的那五项既要在页面上，也要真接上 `dzj` 来源，且标签与
@@ -19,6 +19,9 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:smarter_jxufe/features/data_center/domain/dzj_basic_info.dart';
+import 'package:smarter_jxufe/features/ims/student_info/data/anti_corruption/student_info_xml_parser.dart';
+import 'package:smarter_jxufe/features/ims/student_info/domain/student_profile_cards.dart';
+import 'package:smarter_jxufe/features/ims/student_info/domain/student_profile_fields.dart';
 
 const _pagePath =
     'lib/features/ims/student_info/presentation/student_info_screen.dart';
@@ -26,11 +29,23 @@ const _pagePath =
 void main() {
   final src = File(_pagePath).readAsStringSync();
 
-  /// 页面上的行标签（`_r(context, '…'` 的第一个参数）。
-  Set<String> rowLabels() => RegExp(r"_r\(\s*context\s*,\s*'([^']+)'")
-      .allMatches(src)
-      .map((m) => m.group(1)!)
-      .toSet();
+  const account = '2202500001';
+  const sample = '示例数据中心值';
+  final info = const StudentInfoXmlParser().parse('<data><yhxh>$account</yhxh></data>');
+  final profile = mergeStudentProfileFields(
+    info: info,
+    account: account,
+    basicInfo: {
+      for (final field in dzjBasicFields) field.label: sample,
+      '一卡通号': account,
+    },
+    myFields: {'一卡通号': account, '宿舍评分': sample, '班主任': sample, '班主任电话': sample},
+  );
+  final cards = studentProfileCards(
+    info: info, account: account, fields: profile.fields, showSensitiveLocal: true,
+  );
+  final rows = {for (final card in cards) for (final row in card.rows) row.label: row};
+  Set<String> rowLabels() => rows.keys.toSet();
 
   /// `_iconFor` 里登记了图标的标签（只在那个 switch 体内取，避免误收别处的 switch）。
   Set<String> iconLabels() {
@@ -42,12 +57,16 @@ void main() {
   }
 
   /// 某一行是不是「有标签 + 接了 dzj 来源」。
-  bool wired(String label) => RegExp(
-    "_r\\(context, '$label', [^)]*dzj: dzj\\['$label'\\]",
-  ).hasMatch(src);
+  bool wired(String label) {
+    final row = rows[label];
+    return row?.merge.label == label && row?.merge.usesCenterValue == true &&
+        row?.displayText == sample;
+  }
 
   group('行图标（用户要求「要与现有项统一」）', () {
     test('页面上每一行都有图标', () {
+      expect(cards, hasLength(10));
+      expect(rowLabels(), containsAll(['宿舍评分', '班主任', '班主任电话']));
       final missing = rowLabels().difference(iconLabels());
       expect(
         missing,

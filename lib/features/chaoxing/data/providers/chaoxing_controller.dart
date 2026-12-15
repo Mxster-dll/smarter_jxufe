@@ -192,12 +192,12 @@ class ChaoxingController extends AsyncNotifier<ChaoxingSnapshot> {
   /// **按需**取一条签到活动的状态（成本 1 个请求）。
   ///
   /// 用于旧缓存或统计接口未给出可识别状态的人工兜底（见 `chaoxing_sign.dart`），
-  /// 仅在用户主动查询时补读。已有结论（`statusLoaded`）的条目不再重复请求。
+  /// 仅在用户主动查询时补读。已有结论的条目不再重复请求。
   /// 失败不抛出，返回 false（界面照旧显示「状态未知」）。
   Future<bool> loadSignDetail(ChaoxingSign sign) => _run(false, (current) async {
     final snapshot = _snapshot;
     if (snapshot == null) return false;
-    if (sign.statusLoaded && sign.status.isKnown) return true;
+    if (sign.hasKnownStatus) return true;
     final repository = await ref.read(chaoxingRepositoryProvider.future);
     try {
       if (!current()) return false;

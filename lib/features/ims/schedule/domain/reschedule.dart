@@ -420,3 +420,36 @@ class Reschedule {
 /// 节次区间描述：`3-4节`；单节时为 `第 3 节`。
 String periodRangeText(int start, int end) =>
     start == end ? '第 $start 节' : '$start-$end节';
+
+/// Validates a user-authored reschedule before it is previewed or persisted.
+/// Kept in the domain so GUI and CLI share the same acceptance rules.
+String? validateRescheduleRecord(Reschedule record) {
+  if (record.id.trim().isEmpty) return '记录 ID 不能为空';
+  if (record.courseName.trim().isEmpty) return '请填写课程名称';
+  if (record.week < 1 || record.week > 24) return '生效周必须在 1 到 24 周之间';
+  if (record.kind == RescheduleKind.cancel) return null;
+  final start = record.targetStartPeriod;
+  final end = record.targetEndPeriod;
+  if (record.targetDay == null || start == null || end == null) {
+    return '调课或补课必须填写目标星期与节次';
+  }
+  if (start < 1 || end > 12 || start > end) {
+    return '目标节次必须在 1 到 12 节之间，且起始节次不能晚于结束节次';
+  }
+  if (record.kind == RescheduleKind.move &&
+      record.originDay == record.targetDay &&
+      record.originStartPeriod == start &&
+      record.originEndPeriod == end &&
+      record.targetClassroom.trim() == record.originClassroom.trim() &&
+      (record.newTeacher ?? record.originTeacher).trim() ==
+          record.originTeacher.trim()) {
+    return '时间和地点都没变，无需调课';
+  }
+  if (record.kind != RescheduleKind.extra &&
+      (record.originDay == null ||
+          record.originStartPeriod == null ||
+          record.originEndPeriod == null)) {
+    return '调课或停课必须指定原课程时段';
+  }
+  return null;
+}

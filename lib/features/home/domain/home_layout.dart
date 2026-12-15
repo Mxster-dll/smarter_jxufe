@@ -26,6 +26,9 @@ enum HomeLayout {
   /// 设置页里的说明文案。
   final String description;
 
+  /// 仅选择侧栏布局时，设置页才展示位置和自动收起控件。
+  bool get showsSidebarSettings => this == HomeLayout.sidebar;
+
   /// 从落盘字符串还原（未知值 / null → 宫格，旧数据不会导致崩溃）。
   static HomeLayout fromName(String? name) {
     for (final value in values) {
@@ -35,7 +38,7 @@ enum HomeLayout {
   }
 }
 
-/// 侧栏布局的最小可用宽度：窄于它（或非桌面平台）一律回落到宫格。
+/// 桌面侧栏布局的最小可用宽度：桌面窄于它时回落到宫格。
 ///
 /// **2026-10-10 由 900 降到 600**（用户裁定「B」：把「页面宫格⇄侧栏」与「顶栏宽⇄窄」
 /// 两条线合成一条 ✓，此前 900/600 两段各变一次、用户看到的是两次形态切换 ✗）。
@@ -44,13 +47,22 @@ enum HomeLayout {
 /// 但自动收成 40 宽的窄轨，把地方让给内容。
 const double homeSidebarMinWidth = 600;
 
+/// 设置页与 CLI 共用的侧栏布局适用说明。
+String get homeSidebarApplicabilityDescription =>
+    '桌面端窗口宽度 ≥ ${homeSidebarMinWidth.toInt()} 逻辑像素时显示侧栏，'
+    '更窄时回到宫格；移动端不受宽度限制，左右位置为抽屉，上下位置为横栏。';
+
 /// 侧栏**自动收起**的宽度线：可用宽度窄于它时，侧栏自动收成窄轨（40 宽）。
 ///
 /// 用户 2026-10-10：「加一个在 900 时，侧边栏自动收起的设置项，默认开启」——
 /// 开关落在设置页「主页布局」卡里（`autoCollapseSidebar`，默认 true）。
-/// **只在「跨过这条线」的那一刻收一次**：用户随后手动展开仍然算数（不会被反复按住），
-/// 否则窄窗口里想看一眼完整侧栏都做不到 ✗。
+/// 桌面没有手动选择时才跟随这条宽度线；移动端没有手动选择时默认收起。
 const double homeSidebarAutoCollapseWidth = 900;
+
+/// 设置页与 CLI 共用的自动收起说明。
+String get homeSidebarAutoCollapseDescription =>
+    '桌面侧栏在窗口宽度小于 ${homeSidebarAutoCollapseWidth.toInt()} 逻辑像素时自动收起，'
+    '宽度恢复后自动展开，手动选择优先；移动端默认收起，不受此开关影响。';
 
 /// 侧栏宽度（内容区 = 窗口宽 − 232 − 1px 分隔线）。
 const double homeSidebarWidth = 232;

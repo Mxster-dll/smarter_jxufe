@@ -1,6 +1,19 @@
 /// Shared bottom navigation catalog; Flutter attaches icons separately.
 library;
 
+/// Whether a stored bottom navigation configuration can be used at runtime.
+enum BottomNavAvailability {
+  disabled('底部导航栏目前停用，已保存的配置暂不生效。'),
+  narrowWindow('底部导航栏仅在窄窗口且主页未使用侧栏布局时显示。');
+
+  const BottomNavAvailability(this.description);
+
+  final String description;
+}
+
+/// Retain preferences while the sidebar-based menu replaces the bottom bar.
+const bottomNavAvailability = BottomNavAvailability.disabled;
+
 /// 一条目标怎么落地。
 enum BottomNavKind {
   /// 走跳转缝的服务页（`lib/core/navigation/service_nav.dart`）：点击 = `openServiceScreenById`。

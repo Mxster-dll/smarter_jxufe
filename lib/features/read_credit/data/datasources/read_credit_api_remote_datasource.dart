@@ -3,17 +3,11 @@ library;
 
 import 'package:dio/dio.dart';
 
-import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/core/network/cas_redirect.dart';
 import 'package:smarter_jxufe/features/read_credit/data/anti_corruption/read_credit_parser.dart';
 import 'package:smarter_jxufe/features/read_credit/data/datasources/read_credit_auth_remote_datasource.dart';
+import 'package:smarter_jxufe/features/read_credit/domain/read_credit_exception.dart';
 import 'package:smarter_jxufe/features/read_credit/domain/read_credit_models.dart';
-
-/// 阅读学分平台业务请求失败。
-class ReadCreditApiException extends AppException {
-
-  const ReadCreditApiException(super.message);
-}
 
 /// 业务数据源：带会话 Cookie 取页面并交给解析器。
 class ReadCreditApiRemoteDataSource {

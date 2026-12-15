@@ -28,7 +28,10 @@ void main() {
     title: '本馆概况',
     isVisitAll: false,
     examinations: 1,
-    nodes: [TsgxsNode(id: 'clue', name: '示例线索', imageUrl: '')],
+    nodes: [
+      TsgxsNode(id: 'clue', name: '示例线索', imageUrl: ''),
+      TsgxsNode(id: 'unnamed-clue', imageUrl: ''),
+    ],
   );
 
   Future<void> showMap(
@@ -62,6 +65,7 @@ void main() {
   testWidgets('公共模式显示线索，未学完时只提示', (tester) async {
     await showMap(tester, TsgxsAnswerMode.normal);
     expect(find.text('示例线索'), findsOneWidget);
+    expect(find.text('线索 2'), findsOneWidget);
     expect(find.text('通过此章节'), findsNothing);
     await tester.tap(find.text('开始闯关'));
     await tester.pumpAndSettle();
@@ -71,6 +75,7 @@ void main() {
   testWidgets('后门模式显示通过入口而非线索卡片', (tester) async {
     await showMap(tester, TsgxsAnswerMode.backdoor);
     expect(find.text('示例线索'), findsNothing);
+    expect(find.text('线索 2'), findsNothing);
     expect(find.text('通过此章节'), findsOneWidget);
   });
 

@@ -130,6 +130,7 @@ class ChaoxingCourseMaterial {
   int get count => rows.length;
 
   bool get isEmpty => rows.isEmpty;
+
   String? get emptyMessage => isEmpty ? '这个资料夹里没有可解析的条目。' : null;
   String get displayTitle => folderName.isEmpty ? '课程资料' : folderName;
   static const accessNotice = '仅提供站方标记允许下载的文件；资料夹可进入查看。不会移动或删除课程资料。';
@@ -148,21 +149,13 @@ class ChaoxingCourseMaterial {
 
 /// 解析「资料」页 HTML。
 ///
-/// 容错：认不出的行跳过、整页认不出 → 空清单（界面据此说「这门课的资料页没给可解析的条目」）。
+/// 兼容旧版列表和个别坏行；报空前必须认出资料表头和列表容器，且没有无法解析的行。
 ChaoxingCourseMaterial parseChaoxingCourseMaterial(
   String html, {
   String courseId = '',
   String pageUrl = '',
 }) {
-  if (html.trim().isEmpty) {
-    return ChaoxingCourseMaterial(courseId: courseId);
-  }
-  final Document doc;
-  try {
-    doc = html_parser.parse(html);
-  } catch (_) {
-    return ChaoxingCourseMaterial(courseId: courseId);
-  }
+  final doc = html_parser.parse(html);
 
   final rows = <ChaoxingMaterialRow>[];
   // ⚠ 只遍历**行容器** `ul.dataBody_td`：把 `li.dataBody_name_stu` 也放进同一个逗号选择器，
@@ -188,6 +181,12 @@ ChaoxingCourseMaterial parseChaoxingCourseMaterial(
         downloadAllowed: scope.attributes['isdown'] == '1',
       ),
     );
+  }
+
+  if (rows.isEmpty && (rowNodes.isNotEmpty ||
+      doc.querySelector('.dataHead_th .dataHead_name') == null ||
+      doc.querySelector('.dataBody') == null)) {
+    throw const FormatException('学习通没有返回可识别的资料清单');
   }
 
   final crumb = _text(doc.querySelector('.crumbs, .breadcrumb, #folderName'));

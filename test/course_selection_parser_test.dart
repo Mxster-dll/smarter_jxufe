@@ -107,6 +107,18 @@ void main() {
       final sections = parseSections(fixture('course_selection_sections.html'));
       expect(sections.every((e) => e.classCode.contains('-')), isTrue);
     });
+
+    test('教学班只接受可核对的记录数，不把缺行或矛盾计数当作空表', () {
+      const row = '<table><tr id="tr0"><td name="skbjmc">示例教学班</td>'
+          '</tr></table>';
+      String count(int n) => '<script>parent.showTotalRecord("6142", "$n");</script>';
+      expect(parseSections(count(0)), isEmpty);
+      for (final html in [count(1), count(0) + row, count(0) + count(1)]) {
+        expect(() => parseSections(html), throwsA(isA<SelectionReportException>()));
+      }
+      final section = parseSections(row + count(1)).single;
+      expect(section.display, (title: '教学班 · 示例教学班', details: ''));
+    });
   });
 
   group('选课结果（wsxk.zxjg.jsp）', () {

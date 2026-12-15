@@ -90,6 +90,7 @@ class _FillFormScreenState extends ConsumerState<FillFormScreen> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final emptyState = _form?.emptyState;
     return Scaffold(
       appBar: paneAppBar(
         context,
@@ -138,8 +139,8 @@ class _FillFormScreenState extends ConsumerState<FillFormScreen> {
             if (_form == null) _introCard(context) else ...[
               _fileCard(context),
               const SizedBox(height: 4),
-              if (_form!.scan.fields.isEmpty)
-                _noFieldCard(context)
+              if (emptyState != null)
+                _noFieldCard(context, emptyState.title, emptyState.message, emptyState.actionLabel)
               else ...[
                 for (final group in docxFieldSections(_form!.scan.fields))
                   ..._groupSection(context, group),
@@ -288,7 +289,7 @@ class _FillFormScreenState extends ConsumerState<FillFormScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    form.title.isEmpty ? _fileName : form.title,
+                    form.displayTitle(_fileName),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -334,7 +335,12 @@ class _FillFormScreenState extends ConsumerState<FillFormScreen> {
   ///
   /// 实测确实会撞上：选成《评选办法》《名额分配》这类没有待填项的说明文件，
   /// 或者下载到的是一份**别人已经填过**的版本 —— 两种都不该只给一个空白列表。
-  Widget _noFieldCard(BuildContext context) {
+  Widget _noFieldCard(
+    BuildContext context,
+    String title,
+    String message,
+    String actionLabel,
+  ) {
     final scheme = Theme.of(context).colorScheme;
     return AppCard(
       key: const Key('fillFormNoField'),
@@ -349,19 +355,15 @@ class _FillFormScreenState extends ConsumerState<FillFormScreen> {
               children: [
                 Icon(Icons.search_off, size: 18, color: scheme.outline),
                 const SizedBox(width: 8),
-                const Text(
-                  '这份文档里没找到待填的空位',
-                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                Text(
+                  title,
+                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
                 ),
               ],
             ),
             const SizedBox(height: 8),
             Text(
-              '三种常见原因：\n'
-              '· 选到的不是表格模版（评选办法 / 名额分配 / 材料要求这类说明文件本来就没有空位）；\n'
-              '· 这份是**已经填过**的版本，格子都不是空的了；\n'
-              '· 表格整体是图片或排版特殊，读不出文字。\n\n'
-              '换一份学校下发的空白表格再试即可。',
+              message,
               style: TextStyle(
                 fontSize: 12,
                 height: 1.7,
@@ -372,7 +374,7 @@ class _FillFormScreenState extends ConsumerState<FillFormScreen> {
             FilledButton.icon(
               onPressed: _busy ? null : _pickFile,
               icon: const Icon(Icons.swap_horiz, size: 18),
-              label: const Text('换一份表格'),
+              label: Text(actionLabel),
             ),
           ],
         ),
@@ -450,7 +452,7 @@ class _FillFormScreenState extends ConsumerState<FillFormScreen> {
                     '自动填入',
                     style: TextStyle(fontSize: 10, color: scheme.primary),
                   ),
-                if (auto && _filledValue(f.id) != _auto[f.id]) ...[
+                if (canRestoreDocxField(_auto[f.id], _values[f.id])) ...[
                   const SizedBox(width: 6),
                   InkWell(
                     onTap: () => setState(() {

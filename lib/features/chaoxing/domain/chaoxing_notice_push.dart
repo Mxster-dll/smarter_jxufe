@@ -373,6 +373,8 @@ class ChaoxingNoticePushPlan {
   /// 因为超过 [chaoxingNoticePushMaxPerRun] 而没单独发的条数。
   final int overflow;
 
+  int get newCount => fresh.length + overflow;
+
   /// 更新后的「已推过」账本。
   final List<String> seenIds;
 
@@ -383,6 +385,27 @@ class ChaoxingNoticePushPlan {
   String toString() =>
       'ChaoxingNoticePushPlan(fresh=${fresh.length}, overflow=$overflow, '
       'seen=${seenIds.length}, seeded=$seeded)';
+}
+
+/// Same desktop check wording for the GUI and headless receipts. A null
+/// delivery count means no system delivery was attempted; a null plan means
+/// the inbox could not be fetched at all.
+String chaoxingDesktopNoticeCheckText({
+  required ChaoxingNoticePushPlan? plan,
+  required bool firstRun,
+  int? delivered,
+}) {
+  if (plan == null) return _desktopFetchFailure;
+  if (firstRun) {
+    return delivered == null
+        ? '尚未建立桌面推送基线；本次只记录检查，未发送系统通知'
+        : '首次检查只记账（不补推历史通知）';
+  }
+  final count = plan.newCount;
+  if (count == 0) return '本次没有新通知';
+  if (delivered == null) return '发现 $count 条待推送通知；未发送系统通知';
+  if (delivered == 0) return '抓到 $count 条新通知，但系统没接受桌面通知（检查托盘与通知设置）';
+  return '抓到 $count 条新通知';
 }
 
 /// 算出「这次要推哪些」。

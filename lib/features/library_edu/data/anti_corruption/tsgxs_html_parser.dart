@@ -62,7 +62,8 @@ TsgxsChapter parseTsgxsChapter(String html, String chapterId) {
 
   var isVisitAll = false;
   var examinations = 0;
-  final examRe = RegExp(r"""exam\(\s*'(\w+)'\s*,\s*'[^']*'\s*,\s*(\d+)\s*\)""");
+  final examRe = RegExp(r"""exam\(\s*'(true|false)'\s*,\s*'[^']*'\s*,\s*(\d+)\s*\)""",
+    caseSensitive: false);
   final em = examRe.firstMatch(html);
   if (em != null) {
     isVisitAll = em.group(1)!.toLowerCase() == 'true';
@@ -124,8 +125,8 @@ TsgxsContent parseTsgxsContent(String html, String nodeId) {
   );
 }
 
-/// 解析「我的成绩」页的两张表(本次成绩 / 考试记录)。
-List<TsgxsGrade> parseTsgxsGrades(String html) {
+/// 解析成绩表行；不用于识别行所属分区。
+List<TsgxsGrade> _parseGradeRows(String html) {
   final out = <TsgxsGrade>[];
   for (final row in _tableRows(html)) {
     if (row.length < 3) continue;
@@ -141,19 +142,31 @@ List<TsgxsGrade> parseTsgxsGrades(String html) {
   return out;
 }
 
-/// A populated 「本次成绩」 table is issued after completing the final chapter.
-/// The separate 「考试记录」 table is not evidence of this run's completion.
-bool tsgxsHasCurrentGrade(String html) {
-  final current = RegExp(
-    r'''<div\b[^>]*\bclass=["'][^"']*\bbiaoge11\b[^"']*["'][^>]*>\s*(<table\b[^>]*>.*?</table>)''',
-    caseSensitive: false,
-    dotAll: true,
-  ).firstMatch(html)?.group(1);
-  if (current == null) return false;
-  return parseTsgxsGrades(current).any((grade) =>
-      grade.examTime.isNotEmpty && grade.elapsed.isNotEmpty &&
-      (double.tryParse(grade.score)?.isFinite ?? false));
+/// Returns null for a response that neither has known sections nor says it is empty.
+TsgxsGradeReport? parseTsgxsGradeReport(String html) {
+  final document = html_parser.parse(html);
+  final currentSection = document.querySelector('.biaoge11');
+  final historySection = document.querySelector('.biaoge22');
+  if (currentSection == null && historySection == null &&
+      !(document.body?.text.contains('暂无成绩记录') ?? false)) {
+    return null;
+  }
+  return TsgxsGradeReport(
+    current: _gradeRows(currentSection?.querySelector('table')?.outerHtml)
+        .firstOrNull,
+    history: _gradeRows(historySection?.querySelector('table')?.outerHtml),
+  );
 }
+
+Iterable<TsgxsGrade> _gradeRows(String? table) => table == null
+    ? const <TsgxsGrade>[]
+    : _parseGradeRows(table).where((grade) =>
+        grade.examTime.isNotEmpty && grade.elapsed.isNotEmpty &&
+        (double.tryParse(grade.score)?.isFinite ?? false));
+
+/// Only 「本次成绩」 is evidence of completing this run, not 「考试记录」.
+bool tsgxsHasCurrentGrade(String html) =>
+    parseTsgxsGradeReport(html)?.current != null;
 
 /// 解析排行榜页；无法确认是排行榜或表体无法读取时返回 null。
 TsgxsRanking? parseTsgxsRanking(String html) {

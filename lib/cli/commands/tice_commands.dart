@@ -72,13 +72,18 @@ class TiceCommand extends CliCommand {
       terms: AppKernel.offlineSemesterTerms(),
     ).xn;
     if (estimateMode) return _runEstimate(ctx, currentYear);
-    final year = opts.has('year') ? opts.intOpt('year') : currentYear;
 
     final account = await ctx.ensureAccount();
     if (await ctx.kernel.savedAccount(account) == null) {
       throw CliException(CliErrorCode.notLoggedIn, '指定账号未保存在本机。');
     }
-    final profile = await ctx.kernel.cachedTiceProfile(account);
+    final explicitYear = opts.has('year')
+        ? _parseYear(opts.intOpt('year'))
+        : null;
+    final profile = (await ctx.kernel.read(
+      account,
+      allowProfileRefresh: !ctx.offline,
+    ))?.profile;
     if (profile == null) {
       throw CliException(CliErrorCode.unavailable, '未找到可确认属于本人的体测学号。',
           hint: '先用同一账号刷新教务学籍（sjxufe student --refresh）。');
@@ -95,13 +100,18 @@ class TiceCommand extends CliCommand {
         }
         return _overallResult(report);
       }
-      final requestedYear = _validateYear(profile, year, currentYear);
+      final requestedYear = _validateYear(
+        profile,
+        explicitYear ??
+            ticeDefaultTestYear(_runYears(profile, currentYear), currentYear),
+        currentYear,
+      );
       final isFuture = requestedYear > currentYear;
       final result = isFuture
           ? const TiceResult(kind: TiceResultKind.noRecord, message: '未来学年尚无实测成绩。')
-          : await ctx.kernel.ticeRemoteDataSource.query(profile.stuNum, requestedYear);
-      if (result.ok && result.info?.stuNum.trim() != profile.stuNum) {
-        throw CliException(CliErrorCode.network, '无法确认体测成绩为当前账号本人。');
+          : await ctx.kernel.ticeYearResult(account, requestedYear);
+      if (result == null) {
+        throw CliException(CliErrorCode.unavailable, '未找到可确认属于本人的体测学号。');
       }
       final estimates = await ctx.kernel.ticeEstimates(account, year: requestedYear);
       if (estimates == null) {
@@ -112,7 +122,7 @@ class TiceCommand extends CliCommand {
         'kind': result.kind.name,
         'message': result.ok ? '' : result.message,
         'yearReport': _yearReportJson(
-          requestedYear, result.bestYear(requestedYear), estimates,
+          requestedYear, result.resultForYear(requestedYear), estimates,
           sex: profile.sex ?? TiceSex.male,
           level: _yearLevel(profile, requestedYear, currentYear),
         ),
@@ -239,7 +249,9 @@ class TiceCommand extends CliCommand {
           hint: '先用同一账号刷新教务学籍（sjxufe student --refresh）。');
     }
     final year = _validateYear(
-      profile, opts.has('year') ? opts.intOpt('year') : currentYear, currentYear,
+      profile,
+      opts.has('year') ? _parseYear(opts.intOpt('year')) : currentYear,
+      currentYear,
     );
 
     if (action == 'list') {
@@ -355,14 +367,14 @@ class TiceCommand extends CliCommand {
   }
 }
 
-int _validateYear(
-  TiceStudentProfile profile,
-  int? year,
-  int currentYear,
-) {
+int _parseYear(int? year) {
   if (year == null || year < 2000 || year > 9999) {
     throw CliUsageException('--year 要填写四位学年起始年。');
   }
+  return year;
+}
+
+int _validateYear(TiceStudentProfile profile, int year, int currentYear) {
   if (profile.enrollYear != null && year < profile.enrollYear!) {
     throw CliUsageException('--year 不能早于本人入学学年。');
   }

@@ -69,7 +69,7 @@ class FillFormData {
   final List<ZcMaterial> materials;
 
   /// 「填表当天」（**注入**而不是读时钟：纯函数才好单测，口径同
-  /// `buildAiSnapshot(ref, {required DateTime now})`）。null = 填表时间留空。
+  /// `AppKernel.offlineAiSnapshot`）。null = 填表时间留空。
   final DateTime? now;
 
   const FillFormData({

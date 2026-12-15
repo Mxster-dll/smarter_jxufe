@@ -468,7 +468,7 @@ class _CxstarShelfScreenState extends ConsumerState<CxstarShelfScreen> {
   Widget _bookTile(ColorScheme scheme, CxstarBook book) {
     return InkWell(
       borderRadius: BorderRadius.circular(10),
-      onTap: book.id.isEmpty
+      onTap: !book.canOpenReader
           ? null
           : () => Navigator.of(context).push(
               MaterialPageRoute<void>(
@@ -535,7 +535,7 @@ class _CxstarShelfScreenState extends ConsumerState<CxstarShelfScreen> {
       padding: const EdgeInsets.fromLTRB(_pad, 14, _pad, 40),
       children: [
         Text(
-          '热门检索',
+          CxstarHotSearchPanel.title,
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w600,
@@ -548,23 +548,24 @@ class _CxstarShelfScreenState extends ConsumerState<CxstarShelfScreen> {
             padding: EdgeInsets.all(16),
             child: Center(child: CircularProgressIndicator()),
           ),
-          error: (error, _) => Text(
-            '热门词获取失败：$error',
-            style: TextStyle(fontSize: 11.5, color: scheme.error),
+          error: (error, _) => AppErrorState(
+            error: error,
+            compact: true,
+            onRetry: () => ref.invalidate(cxstarHotSearchProvider),
           ),
-          data: (words) => words.isEmpty
-              ? Text(
-                  '暂无热门词，直接输入关键词检索即可。',
+          data: (panel) => switch (panel.emptyText) {
+              final String message => Text(
+                  message,
                   style: TextStyle(
                     fontSize: 11.5,
                     color: scheme.onSurfaceVariant,
                   ),
-                )
-              : Wrap(
+                ),
+              null => Wrap(
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    for (final word in words)
+                    for (final word in panel.keywords)
                       _chip(
                         context,
                         scheme,
@@ -574,11 +575,11 @@ class _CxstarShelfScreenState extends ConsumerState<CxstarShelfScreen> {
                       ),
                   ],
                 ),
+            },
         ),
         const SizedBox(height: 20),
         Text(
-          '提示：按分类浏览请点右上角「退出检索」。书架与阅读器共用个人会话，'
-          '在校园网内会自动 IP 免密，但个人进度需先「使用统一身份认证登录」。',
+          CxstarHotSearchPanel.guidance,
           style: TextStyle(
             fontSize: 11.5,
             height: 1.5,

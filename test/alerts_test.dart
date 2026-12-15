@@ -1141,11 +1141,39 @@ void main() {
       expect(find.byKey(const Key('alertsGradeSwitch')), findsOneWidget);
       expect(find.byKey(const Key('alertsCheckNow')), findsOneWidget);
       expect(find.byKey(const Key('alertsStatus')), findsOneWidget);
+      expect(find.textContaining('关掉 App 就收不到'), findsOneWidget);
+      expect(find.textContaining('实际触发时间由系统省电策略决定'), findsNothing);
       // 没开电费预警时，细则整块置灰但仍在树上（值保留，开回来还在）。
       expect(
         find.byKey(const Key('alertsElectricityModeRow')),
         findsOneWidget,
       );
+    });
+
+    testWidgets('alert threshold sheet shows the preset labels and note', (tester) async {
+      tester.view.physicalSize = const Size(900, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final store = AlertPrefsStore(
+        initial: const AlertPrefs(electricityEnabled: true),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [alertPrefsStoreProvider.overrideWith((ref) => store)],
+          child: const MaterialApp(
+            home: SettingsScreen(sections: [SettingsSection.alerts]),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('alertsElectricityThresholdRow')));
+      await tester.pumpAndSettle();
+      final sheet = find.byKey(const Key('alertsElectricityThresholdSheet'));
+      expect(sheet, findsOneWidget);
+      expect(find.descendant(of: sheet, matching: find.text('余量低于多少度提醒')), findsOneWidget);
+      expect(find.descendant(of: sheet, matching: find.text('100 度')), findsOneWidget);
+      expect(find.descendant(of: sheet, matching: find.textContaining('默认 20 度')), findsOneWidget);
     });
 
     testWidgets('★ 拨开关会落盘 + 同步运行期（唯一写入点是这张卡）', (tester) async {

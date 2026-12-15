@@ -18,6 +18,7 @@ import 'package:hive/hive.dart';
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_prefs.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_runtime.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_state_store.dart';
 import 'package:smarter_jxufe/core/desktop/tray_bridge.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_notice_push_providers.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
@@ -129,6 +130,32 @@ void main() {
     expect(other.lastResult, isEmpty);
     expect((await runtime.readState()).seeded, isTrue);
     expect(notifyCalls(), isEmpty);
+  });
+
+  test('设置页能读手动检查记录，但记录不代替桌面首轮轮询', () async {
+    final c = container();
+    addTearDown(c.dispose);
+    const store = ChaoxingNoticePushStateStore();
+    await store.recordCheck('2202500001',
+      checkedAt: DateTime.now().subtract(const Duration(seconds: 1)),
+      newCount: 0,
+      text: '手动检查，未发送系统通知',
+    );
+    final statuses = c.listen(chaoxingNoticePushStateProvider, (_, next) {});
+    addTearDown(statuses.close);
+    final before = await c.read(chaoxingNoticePushStateProvider.future);
+    expect(before.lastResult, '手动检查，未发送系统通知');
+    expect(before.seeded, isFalse);
+
+    notices = [_notice('n1', '历史通知')];
+    final runtime = c.read(chaoxingNoticePushRuntimeProvider)
+        as ChaoxingNoticePushDesktopRuntime;
+    await runtime.tick();
+    expect(notifyCalls(), isEmpty);
+    final after = await runtime.readState(account: '2202500001');
+    expect(after.seeded, isTrue);
+    expect(after.seenIds, ['n1']);
+    expect(after.lastResult, contains('首次检查只记账'));
   });
 
   test('★ 第二轮只弹账本里没有的那条，且同一批不会再弹第二次', () async {

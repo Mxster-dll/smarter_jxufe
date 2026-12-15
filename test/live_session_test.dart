@@ -7,6 +7,7 @@ import 'package:smarter_jxufe/features/ims/schedule/data/anti_corruption/period_
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_time.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/live_session.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/period_time.dart';
+import 'package:smarter_jxufe/features/ims/schedule/domain/reschedule_engine.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_entry.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/wxcal_repository.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/teaching_week.dart';
@@ -489,7 +490,7 @@ void main() {
       expect(c.totalMinutes, 0);
     });
 
-    test('今日无课 → 无通知内容（应撤销通知）', () {
+    test('今日课程已结束 → 无通知内容（应撤销通知）', () {
       final now = DateTime(2026, 9, 14, 23, 0);
       final state = resolveLiveSession(
         entries: [entry()],
@@ -498,6 +499,26 @@ void main() {
         now: now,
       );
       expect(liveNotificationContent(state, now), isNull);
+      final preview = liveClassPreview(state, now);
+      expect(preview.title, '今日课程已结束');
+      expect(preview.countdownLabel, isNull);
+    });
+
+    test('无课、全部停课与教学周未知不会显示课程已结束', () {
+      final now = DateTime(2026, 9, 14, 23);
+      final course = entry();
+      final cancelled = ScheduledSession(
+        entry: course,
+        classTime: course.classTimes.single,
+        startAt: DateTime(2026, 9, 14, 8),
+        endAt: DateTime(2026, 9, 14, 9, 35),
+        mark: EffectiveMark.cancelled,
+      );
+      expect(liveClassPreview(const LiveIdle([]), now).title, '今日无课');
+      final preview = liveClassPreview(LiveIdle([cancelled]), now);
+      expect(preview.title, '今日无课');
+      expect(preview.notification, isNull);
+      expect(liveClassPreview(null, now).title, '实况未知');
     });
 
     test('去重键：上课中与下一节不同；同一状态稳定', () {

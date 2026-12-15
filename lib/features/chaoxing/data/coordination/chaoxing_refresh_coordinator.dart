@@ -79,8 +79,9 @@ class ChaoxingRefreshCoordinator {
     final failedSigns = <String>[];
     /// **扫成功**的课（只有这些课的数据才允许替换旧数据）。
     final okIds = <String>{};
-    /// **签到清单**扫成功的课（与 [okIds] 分开：签到失败不该丢掉作业）。
-    final okSignIds = <String>{};
+    // 签到按课班，不按 courseId：同课另一班失败时仍须保留其数据。
+    final okSignKeys = <String>{};
+    final okSignCourseIds = <String>{};
     var challenged = false;
     var done = 0;
     var next = 0;
@@ -107,7 +108,8 @@ class ChaoxingRefreshCoordinator {
         if (!challenged) {
           try {
             signs.addAll(await _readSigns(course));
-            okSignIds.add(course.courseId);
+            okSignKeys.add(course.key);
+            okSignCourseIds.add(course.courseId);
           } on ChaoxingChallengedException catch (e) {
             challenged = true;
             failedSigns.add(course.key);
@@ -130,7 +132,7 @@ class ChaoxingRefreshCoordinator {
     // ⚠ 兜底口径（本 bug 的修复要点）：**只要某门课本轮没扫成功，它的旧作业就原样搬过来**
     // —— 无论是「窗口外没轮到」还是「扫了但失败/被风控拦下」。所以刷新永远不会让
     // 作业凭空消失；只有「扫成功 + 页面确认」才允许替换（哪怕是替换成空）。
-    // 签到用**另一套** okSignIds（两个请求各自成功/失败）。
+    // 签到用**另一套**成功键（两个请求各自成功/失败）。
     if (previous != null) {
       if (previous.works.isNotEmpty) {
         works.addAll([
@@ -141,7 +143,8 @@ class ChaoxingRefreshCoordinator {
       if (previous.signs.isNotEmpty) {
         signs.addAll([
           for (final s in previous.signs)
-            if (!okSignIds.contains(s.courseId)) s,
+            if (s.classId.isEmpty ? !okSignCourseIds.contains(s.courseId)
+                : !okSignKeys.contains('${s.courseId}/${s.classId}')) s,
         ]);
       }
     }
@@ -154,11 +157,22 @@ class ChaoxingRefreshCoordinator {
       for (final c in pool)
         if (!okIds.contains(c.courseId) && !failedIds.contains(c.courseId)) c.key,
     ];
+    final knownKeys = {for (final course in courses) course.key};
+    final failedSignKeys = failedSigns.toSet();
+    bool keepSignCoverage(String key) => knownKeys.contains(key) &&
+        !okSignKeys.contains(key) && !failedSignKeys.contains(key);
     return ChaoxingScanResult(
       works: works,
       signs: signs,
       failedCourseKeys: failed,
-      failedSignCourseKeys: failedSigns,
+      failedSignCourseKeys: [
+        ...failedSigns,
+        ...?previous?.failedSignCourseKeys.where(keepSignCoverage),
+      ],
+      confirmedSignCourseKeys: [
+        ...okSignKeys,
+        ...?previous?.confirmedSignCourseKeys.where(keepSignCoverage),
+      ],
       pendingCourseKeys: pending,
       skippedCourseKeys: [for (final c in skipped) c.key],
       challenged: challenged,
@@ -174,6 +188,7 @@ class ChaoxingScanResult {
     this.signs = const [],
     required this.failedCourseKeys,
     this.failedSignCourseKeys = const [],
+    this.confirmedSignCourseKeys = const [],
     this.pendingCourseKeys = const [],
     this.skippedCourseKeys = const [],
     this.challenged = false,
@@ -188,6 +203,9 @@ class ChaoxingScanResult {
 
   /// 签到清单失败的课程键（与 [failedCourseKeys] 分开记）。
   final List<String> failedSignCourseKeys;
+
+  /// 已成功确认签到清单的课班（未尝试的课班沿用之前的确认）。
+  final List<String> confirmedSignCourseKeys;
 
   /// 本轮窗口外（或撞风控后收手）而**没跑到**的课程键 —— 数据用的是上一次的。
   final List<String> pendingCourseKeys;

@@ -18,6 +18,17 @@ typedef AiSystemMessageBuilder = Future<AiChatMessage> Function({
 });
 typedef AiToolExecutor = Future<AiToolResult> Function(AiToolCall call);
 
+/// A capability the configured endpoint rejected during this turn.
+enum AiConversationDegradation {
+  streamUnsupported('stream_unsupported', '当前 AI 接口不支持流式输出，已改为一次性返回。'),
+  toolsUnsupported('tools_unsupported', '当前 AI 接口不支持工具调用，已改为不调用工具。');
+
+  const AiConversationDegradation(this.code, this.message);
+
+  final String code;
+  final String message;
+}
+
 /// A single conversation turn, shared by the GUI stop button and CLI interrupt.
 class AiTurnCancellation {
   final _requestToken = CancelToken();
@@ -71,6 +82,7 @@ class AiConversationRunner {
     required void Function(AiChatMessage message) onToolMessage,
     required void Function(String text) onNotice,
     required String Function() newId,
+    void Function(AiConversationDegradation)? onDegradation,
     void Function(AiUsage usage)? onUsage,
     bool rebuildSystemOnToolRejection = false,
   }) async {
@@ -108,6 +120,7 @@ class AiConversationRunner {
         cancellation: cancellation,
         onText: onText,
         onReasoning: onReasoning,
+        onDegradation: onDegradation,
         onToolsRejected: rebuildSystemOnToolRejection ? degradedSystem : null,
       );
       if (result.cancelled || cancellation.isCancelled) return stopped();
@@ -197,6 +210,7 @@ class AiConversationRunner {
     required AiTurnCancellation cancellation,
     required void Function(String text) onText,
     required void Function(String text) onReasoning,
+    void Function(AiConversationDegradation)? onDegradation,
     Future<AiChatMessage> Function()? onToolsRejected,
   }) async {
     var includeStreamOptions = true;
@@ -249,11 +263,13 @@ class AiConversationRunner {
       if (failure.streamUnsupported && stream) {
         stream = false;
         _streamDisabled = true;
+        onDegradation?.call(AiConversationDegradation.streamUnsupported);
         continue;
       }
       if (failure.toolsUnsupported && !droppedTools) {
         droppedTools = true;
         _toolsDisabled = true;
+        onDegradation?.call(AiConversationDegradation.toolsUnsupported);
         if (onToolsRejected != null) requestSystem = await onToolsRejected();
         continue;
       }

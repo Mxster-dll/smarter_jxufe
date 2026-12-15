@@ -143,11 +143,49 @@ class TsgxsRepository {
     Future<void> Function()? onBeforeNodeFetch,
     FutureOr<void> Function(int done, int total, String nodeId)? onNodeFetched,
   }) async {
-    var chapter = await fetchChapter(
+    final chapter = await fetchChapter(
       account,
       chapterId: chapterId,
       themeId: themeId,
     );
+    return _sweepChapterClues(account, chapter, themeId: themeId, dwell: dwell,
+      onBeforeNodeFetch: onBeforeNodeFetch, onNodeFetched: onNodeFetched);
+  }
+
+  /// A refusal alone does not say why the exam is blocked. Only repair clues
+  /// when the listed, unlocked chapter map confirms an unfinished exam chapter.
+  /// A successful result permits one further open, not another repair loop.
+  Future<TsgxsClueSweepResult?> prepareExamReopenAfterRefusal(
+    String account, {
+    required String chapterId,
+    required TsgxsExamPage refusal,
+    required Future<void> Function() onBeforeNodeFetch,
+    FutureOr<void> Function(int done, int total, String nodeId)? onNodeFetched,
+  }) async {
+    if (!refusal.blocked || refusal.passed || refusal.session != null) return null;
+    final home = await fetchHome(account);
+    if (!home.chapterIds.any((id) => id.toLowerCase() == chapterId.toLowerCase())) {
+      return null;
+    }
+    final themeId = home.themeId ?? tsgxsDefaultThemeId;
+    final chapter = await fetchChapterOrLocked(account, chapterId: chapterId, themeId: themeId);
+    if (chapter.locked || chapter.isVisitAll || chapter.nodes.isEmpty ||
+        (chapter.examinations != 1 && chapter.examinations != 4)) {
+      return null;
+    }
+    return _sweepChapterClues(account, chapter, themeId: themeId,
+      dwell: tsgxsClueSweepDwell, requireExamEligibility: true,
+      onBeforeNodeFetch: onBeforeNodeFetch, onNodeFetched: onNodeFetched);
+  }
+
+  Future<TsgxsClueSweepResult> _sweepChapterClues(
+    String account, TsgxsChapter chapter, {
+    required String themeId,
+    required Duration dwell,
+    bool requireExamEligibility = false,
+    Future<void> Function()? onBeforeNodeFetch,
+    FutureOr<void> Function(int done, int total, String nodeId)? onNodeFetched,
+  }) async {
     final total = chapter.nodes.length;
     if (chapter.isVisitAll) {
       return TsgxsClueSweepResult(
@@ -178,12 +216,12 @@ class TsgxsRepository {
     while (attempts < tsgxsClueSweepVerifyAttempts) {
       attempts++;
       await Future<void>.delayed(tsgxsClueSweepVerifyGap);
-      chapter = await fetchChapter(
+      final updated = await fetchChapter(
         account,
-        chapterId: chapterId,
+        chapterId: chapter.id,
         themeId: themeId,
       );
-      if (chapter.isVisitAll) {
+      if (requireExamEligibility ? updated.canStartExam : updated.isVisitAll) {
         verified = true;
         break;
       }
@@ -198,7 +236,7 @@ class TsgxsRepository {
   }
 
   /// 我的成绩。
-  Future<List<TsgxsGrade>> fetchGrades(String account) =>
+  Future<TsgxsGradeReport> fetchGrades(String account) =>
       _withSession(account, (cookie) => _api.fetchGrades(cookie));
 
   /// 排行榜。

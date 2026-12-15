@@ -26,28 +26,15 @@ import 'package:smarter_jxufe/features/network_service/data/datasources/network_
 import 'package:smarter_jxufe/features/network_service/data/providers/network_service_providers.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
 
+import 'fixtures/net_fee_qr.dart' show sampleWeChatQrPng;
+
 /// 1×1 的透明 PNG —— 收银台要 `Image.memory` 一张真图，假数据源给它。
 final Uint8List _tinyPng = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAE'
   'hQGAhKmMIQAAAABJRU5ErkJggg==',
 );
 
-/// 一张**能被解码**的合成二维码，内容是 `weixin://wxpay/bizpayurl?pr=TESTONLYTOKEN`。
-///
-/// 由 cv2 现生成（1-bit PNG，334 字节 → base64 448 字符）；**不是**真机那张 ——
-/// 真机二维码里装的是一次性支付 token，不该进仓库（§34 隐私纪律）。
-///
-/// ⚠ 这张 1-bit PNG 顺带钉住一条实测口径：`image` 解 1-bit / 调色板 PNG 时
-/// `getPixel()` 给的是**未缩放的通道值**（0/1 而不是 0/255），少了
-/// `decodeWeChatPayUrl` 里那次 `convert(numChannels: 3)` 就会解不出来。
-final Uint8List _weChatQrPng = base64Decode(
-  'iVBORw0KGgoAAAANSUhEUgAAAKQAAACkAQAAAAAxzrjsAAABFUlEQVR42u2XsZHsMAxDH3cuhzrY'
-  '/styB2AFuMDe6H6I7C+dSAwwmicKGE/4W/viX/Xt/h/dmTkcYO9lS1cJA4OOks55fwBGyGQEoy6d'
-  'iznaPvVzxMpd3RjBlYW4ozuBAX2cAeSGP5C7RPCzjju6OMTi/jq6L8DCA0arS6c2vzqs4H0hhlR0'
-  'SYJsQ4QS9fgaK8TkucbWvSWxY6NnU5ozGxFZ99FrHEKMhWOVOEyA0Yo1aEHU3huKIiSTEocXcMzs'
-  'bJbjlp9xm4Mj2S77g4ySO4LocYgVlj1SUI8D8DxhCfc4PK6gSKHkD5883jfGM3I3N98XuxPtlHP+'
-  'jcgxJV//8JUAPyFXmrOdgbUijenl/Pc/4Nv91C9F2PqLdBaxlwAAAABJRU5ErkJggg==',
-);
+final _weChatQrPng = sampleWeChatQrPng;
 
 /// 按 URL 子串路由的假适配器（服务校园卡那几个接口，不碰真网络）。
 class _FakeApiAdapter implements HttpClientAdapter {
@@ -1016,6 +1003,9 @@ void main() {
 
       // 还没确认 → 一个接口都不该发
       expect(adapter.calls, isEmpty);
+      expect(find.text('用校园卡支付？'), findsOneWidget);
+      expect(find.textContaining('校方说明：校园卡扣费只能给自己充值'), findsOneWidget);
+      expect(find.text('确认扣款 10 元'), findsOneWidget);
       expect(find.byKey(const Key('netfeeCampusPayConfirm')), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('netfeeCampusPayConfirm')));

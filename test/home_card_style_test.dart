@@ -337,6 +337,10 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
+    const autoCollapse = Key('homeAutoCollapseSidebarSwitch');
+    expect(find.byKey(autoCollapse), findsOneWidget);
+    expect(find.text(homeSidebarApplicabilityDescription), findsOneWidget);
+    expect(find.text(homeSidebarAutoCollapseDescription), findsOneWidget);
     for (final side in HomeSidebarSide.values) {
       expect(
         find.byKey(Key('homeSidebarSide-${side.name}')),
@@ -349,6 +353,7 @@ void main() {
     await tester.runAsync(() => store.save(HomeLayout.grid));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(autoCollapse), findsNothing);
     expect(
       find.byKey(const Key('homeSidebarSide-top')),
       findsNothing,

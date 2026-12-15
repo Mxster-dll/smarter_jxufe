@@ -11,6 +11,7 @@ library;
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 
 import 'cxstar_book_report.dart';
+import 'cxstar_duration.dart';
 import 'cxstar_json.dart';
 
 export 'cxstar_duration.dart' show cxstarDurationText;
@@ -119,6 +120,18 @@ class CxstarReadSummary {
     this.level = 0,
   });
 
+  ({
+    String finishCount,
+    String readDuration,
+    String todayReadDuration,
+    String notesAndComments,
+  }) get display => (
+    finishCount: '$finishCount 本',
+    readDuration: cxstarDurationText(readMinutes),
+    todayReadDuration: cxstarDurationText(todayReadMinutes),
+    notesAndComments: '$noteCount / $commentCount',
+  );
+
   factory CxstarReadSummary.fromJson(Map<String, dynamic> json) =>
       CxstarReadSummary(
         readCount: cxstarNum(json['readCount']),
@@ -146,6 +159,16 @@ class CxstarReadRecord {
 
   /// 逐书报告优先；报告没取到时才回退到列表字段。
   bool finishedWith(CxstarBookReport? report) => report?.finished ?? ifReadFinish;
+
+  String get displayTitle => title.isEmpty ? '（无书名）' : title;
+
+  String get displaySubtitle => [
+    if (author.isNotEmpty) author,
+    if (readingTime.isNotEmpty) readingTime,
+  ].join(' · ');
+
+  String statusLabelWith(CxstarBookReport? report) =>
+      finishedWith(report) ? '已读完' : '阅读中';
 
   const CxstarReadRecord({
     this.id = '',

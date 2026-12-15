@@ -117,15 +117,16 @@ class _ChargeDocScreenState extends ConsumerState<ChargeDocScreen> {
 
   List<Widget> _body(BuildContext context, ColorScheme scheme, ChargeDoc doc) {
     final children = <Widget>[];
+    final heading = doc.heading;
 
     // 页面自己的 `<h1>`（须知页有「江西财经大学网费充值须知」）—— 标题栏用的是
     // 短名，正式标题属于**内容**，照原样放在正文最上面。
-    if (doc.title.isNotEmpty && doc.title != widget.kind.title) {
+    if (heading != null) {
       children.add(
         Padding(
           padding: const EdgeInsets.only(bottom: 12),
           child: Text(
-            doc.title,
+            heading,
             key: const Key('chargeDocTitle'),
             style: TextStyle(
               fontSize: 16,
@@ -151,12 +152,13 @@ class _ChargeDocScreenState extends ConsumerState<ChargeDocScreen> {
         ),
       );
       children.add(const SizedBox(height: 8));
-      children.add(_sourceCard(context, scheme, doc, onlyUrl: true));
+      children.add(_sourceCard(context, scheme, doc));
       return children;
     }
 
     // 有缓存但这次没取到 → 说清「下面是上次的内容」（不许假装是最新的）。
-    if (doc.error != null || doc.fromCache) {
+    final cacheNotice = doc.cacheNotice;
+    if (cacheNotice != null) {
       children.add(
         Container(
           key: const Key('chargeDocStale'),
@@ -173,7 +175,7 @@ class _ChargeDocScreenState extends ConsumerState<ChargeDocScreen> {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  '这次没取到（${doc.error ?? '未知原因'}），下面是上次读到的内容。',
+                  cacheNotice,
                   style: TextStyle(
                     fontSize: 12.5,
                     height: 1.5,
@@ -189,7 +191,7 @@ class _ChargeDocScreenState extends ConsumerState<ChargeDocScreen> {
     }
 
     if (doc.items.isNotEmpty) {
-      children.add(appSectionTitle(context, text: '常见问题'));
+      children.add(appSectionTitle(context, text: kChargeFaqLabel));
       children.add(const SizedBox(height: 10));
       children.add(
         AppCard(
@@ -212,7 +214,7 @@ class _ChargeDocScreenState extends ConsumerState<ChargeDocScreen> {
     }
 
     if (doc.lines.isNotEmpty) {
-      children.add(appSectionTitle(context, text: '须知'));
+      children.add(appSectionTitle(context, text: kChargeNoticeLabel));
       children.add(const SizedBox(height: 10));
       children.add(
         AppCard(
@@ -302,7 +304,7 @@ class _ChargeDocScreenState extends ConsumerState<ChargeDocScreen> {
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
-                  item.index.isEmpty ? '问' : '问题${item.index}',
+                  item.questionLabel,
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
@@ -328,7 +330,7 @@ class _ChargeDocScreenState extends ConsumerState<ChargeDocScreen> {
           Padding(
             padding: const EdgeInsets.only(left: 2),
             child: Text(
-              item.answer.isEmpty ? '（这一问原页没有答复）' : item.answer,
+              item.answerText,
               style: TextStyle(
                 fontSize: 13,
                 height: 1.6,
@@ -347,9 +349,9 @@ class _ChargeDocScreenState extends ConsumerState<ChargeDocScreen> {
   Widget _sourceCard(
     BuildContext context,
     ColorScheme scheme,
-    ChargeDoc doc, {
-    bool onlyUrl = false,
-  }) {
+    ChargeDoc doc,
+  ) {
+    final updatedAtLabel = doc.updatedAtLabel;
     return Container(
       key: const Key('chargeDocFooter'),
       padding: const EdgeInsets.all(14),
@@ -362,9 +364,7 @@ class _ChargeDocScreenState extends ConsumerState<ChargeDocScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            onlyUrl
-                ? '内容来自学校公开页，可以自己打开看：'
-                : '出处（学校公开页，内容原样取自这里）：',
+            doc.sourceLabel,
             style: TextStyle(
               fontSize: 12,
               color: scheme.onSurfaceVariant,
@@ -381,11 +381,10 @@ class _ChargeDocScreenState extends ConsumerState<ChargeDocScreen> {
               color: scheme.primary,
             ),
           ),
-          if (!onlyUrl) ...[
+          if (updatedAtLabel != null) ...[
             const SizedBox(height: 6),
             Text(
-              '更新于 ${_clock(doc.fetchedAt)}'
-              '${doc.fromCache ? '（缓存内容）' : ''}',
+              updatedAtLabel,
               key: const Key('chargeDocUpdatedAt'),
               style: TextStyle(
                 fontSize: 11.5,
@@ -406,10 +405,4 @@ class _ChargeDocScreenState extends ConsumerState<ChargeDocScreen> {
       ),
     );
   }
-}
-
-/// 抓取时刻 `HH:mm:ss`（⑦ 要求页脚标「更新于」到这个精度）。
-String _clock(DateTime at) {
-  String two(int n) => n.toString().padLeft(2, '0');
-  return '${two(at.hour)}:${two(at.minute)}:${two(at.second)}';
 }

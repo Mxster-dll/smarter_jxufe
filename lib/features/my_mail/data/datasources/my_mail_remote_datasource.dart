@@ -2,26 +2,8 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
-import 'package:smarter_jxufe/core/errors/app_exception.dart';
+import 'package:smarter_jxufe/features/my_mail/domain/my_mail_exception.dart';
 import 'package:smarter_jxufe/features/my_mail/domain/student_mailbox.dart';
-
-/// 未配置平台标识（GUID）时的固定文案。
-const String kMyMailNeedGuid = '未配置微信平台标识（GUID），无法读取邮箱账号';
-
-/// 我的邮箱接口异常（message 面向 UI 直显）。
-class MyMailApiException extends AppException {
-
-  const MyMailApiException(super.message);
-}
-
-class MyMailGuidRequiredException extends MyMailApiException {
-  const MyMailGuidRequiredException() : super(kMyMailNeedGuid);
-}
-
-class MyMailAccountMismatchException extends MyMailApiException {
-  const MyMailAccountMismatchException()
-    : super('平台标识返回的学生邮箱与当前账号不一致，未显示账号或初始密码。');
-}
 
 /// 智慧江财「我的邮箱」数据源（门户 `platForm` 域的邮箱接口）。
 ///

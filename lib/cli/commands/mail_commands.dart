@@ -1,7 +1,7 @@
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
-import 'package:smarter_jxufe/features/my_mail/data/datasources/my_mail_remote_datasource.dart';
+import 'package:smarter_jxufe/features/my_mail/domain/my_mail_exception.dart';
 import 'package:smarter_jxufe/features/my_mail/domain/student_mailbox.dart';
 
 /// 我的邮箱：读取 GUI 同一接口返回的邮箱地址与初始密码。
@@ -45,12 +45,7 @@ class MailCommand extends CliCommand {
         throw CliUsageException(usage);
       }
       return CliCommandResult(
-        const {
-          'webHost': myMailWebHost,
-          'campusNetworkOnly': myMailCampusNetworkOnly,
-          'passwordKind': myMailPasswordKind,
-          'text': myMailGuidanceText,
-        },
+        myMailGuidanceData,
         meta: const {'source': 'bundled', 'account': null},
         human: myMailGuidanceText,
       );
@@ -65,10 +60,13 @@ class MailCommand extends CliCommand {
           'email': mailbox.email,
           'password': reveal ? mailbox.password : mailbox.maskedPassword,
           'maskedPassword': mailbox.maskedPassword,
-          'passwordRevealed': reveal,
+          'passwordRevealed': reveal && mailbox.password.isNotEmpty,
+          'guidance': myMailGuidanceData,
         },
         meta: const {'source': 'network'},
-        human: '${mailbox.email}\n${reveal ? mailbox.password : mailbox.maskedPassword}',
+        human:
+            '${mailbox.email}\n${reveal ? mailbox.password : mailbox.maskedPassword}'
+            '\n\n$myMailGuidanceText',
       );
     } on MyMailAccountMismatchException catch (e) {
       throw CliException(

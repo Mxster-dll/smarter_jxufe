@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:smarter_jxufe/design/fluent/fluent.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
-import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_display.dart';
 
 /// 一条通知。[onTap] 非空时整行可点（并出一枚右箭头提示），点开 = 详情弹窗。
 class ChaoxingNoticeRow extends StatelessWidget {
@@ -9,7 +9,7 @@ class ChaoxingNoticeRow extends StatelessWidget {
     super.key,
     required this.notice,
     required this.now,
-    this.snippetLength = 80,
+    this.snippetLength = chaoxingCompactNoticeSnippetLength,
     this.onTap,
   });
 
@@ -23,8 +23,8 @@ class ChaoxingNoticeRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = fluent(context);
-    final sender = notice.sender.trim().isEmpty ? '学习通' : notice.sender;
-    final snippet = chaoxingNoticeSnippet(notice.content, max: snippetLength);
+    final display = chaoxingNoticeRowDisplay(notice, now, snippetLength: snippetLength);
+    final unread = display.tags.contains(ChaoxingNoticeTag.unread);
     return FluentTappableRow(
       onTap: onTap,
       child: Row(
@@ -38,7 +38,7 @@ class ChaoxingNoticeRow extends StatelessWidget {
               height: 6,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: notice.read ? Colors.transparent : p.critical,
+                color: unread ? p.critical : Colors.transparent,
               ),
             ),
           ),
@@ -48,18 +48,18 @@ class ChaoxingNoticeRow extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    if (notice.top) ...[
-                      FluentTag(text: '置顶', tone: p.accent),
+                    if (display.tags.contains(ChaoxingNoticeTag.pinned)) ...[
+                      FluentTag(text: ChaoxingNoticeTag.pinned.label, tone: p.accent),
                       const SizedBox(width: FluentSpacing.sm),
                     ],
                     Expanded(
                       child: Text(
-                        notice.title.isEmpty ? '（无标题）' : notice.title,
+                        display.title,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: (notice.read
-                                ? FluentType.body
-                                : FluentType.bodyStrong)
+                        style: (unread
+                                ? FluentType.bodyStrong
+                                : FluentType.body)
                             .copyWith(color: p.textPrimary),
                       ),
                     ),
@@ -67,13 +67,13 @@ class ChaoxingNoticeRow extends StatelessWidget {
                 ),
                 const SizedBox(height: FluentSpacing.xs),
                 Text(
-                  '$sender · ${chaoxingTimeText(notice.sentAt, now)}',
+                  '${display.sender} · ${display.sentAtText}',
                   style: FluentType.caption.copyWith(color: p.textTertiary),
                 ),
-                if (snippet.isNotEmpty) ...[
+                if (display.snippet.isNotEmpty) ...[
                   const SizedBox(height: FluentSpacing.xs),
                   Text(
-                    snippet,
+                    display.snippet,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: FluentType.caption.copyWith(

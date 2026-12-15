@@ -110,6 +110,12 @@ void main() {
   });
 
   group('展示口径', () {
+    test('本地会话状态标签', () {
+      expect(imsLocalSessionLabel(hasSession: true, renewalFailed: false), '已就绪');
+      expect(imsLocalSessionLabel(hasSession: false, renewalFailed: false), '未就绪');
+      expect(imsLocalSessionLabel(hasSession: false, renewalFailed: true), '不可用');
+    });
+
     test('令牌掩码只露前 8 位', () {
       expect(maskImsToken('0123456789ABCDEF0123456789ABCDEF'), '01234567…');
       expect(maskImsToken('ABCDEFGH'), 'ABCDEFGH');
@@ -165,8 +171,19 @@ void main() {
       final code = _code(
         'lib/features/settings/presentation/settings_screen.dart',
       );
-      expect(code, contains("'刷新登录令牌'"));
-      expect(code, contains("'教务登录令牌（IMS 会话）'"));
+      final display = _code('lib/features/ims/auth/domain/ims_token_refresh.dart');
+      // The contract is the label wired to the card, regardless of where it lives.
+      for (final (field, label) in [
+        ('title', '教务登录令牌（IMS 会话）'),
+        ('refreshLabel', '刷新登录令牌'),
+      ]) {
+        if (display.contains('class ImsSessionDisplay')) {
+          expect(code, contains('ImsSessionDisplay.$field'));
+          expect(display, contains("static const $field = '$label'"));
+        } else {
+          expect(code, contains("'$label'"));
+        }
+      }
       expect(code, contains('await session.refreshIfNeeded()'));
       expect(code, isNot(contains('session.probe()')));
       expect(code, isNot(contains('session.renew()')));

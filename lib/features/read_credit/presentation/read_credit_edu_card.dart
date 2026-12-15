@@ -9,7 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/features/read_credit/data/providers/read_credit_providers.dart';
-import 'package:smarter_jxufe/features/read_credit/domain/read_credit_models.dart';
+import 'package:smarter_jxufe/features/read_credit/domain/read_credit_progress.dart';
 import 'package:smarter_jxufe/features/read_credit/presentation/read_credit_detail_screen.dart';
 import 'package:smarter_jxufe/features/read_credit/presentation/read_credit_progress_section.dart';
 import 'package:smarter_jxufe/features/read_credit/presentation/widgets/read_credit_ui.dart';
@@ -39,7 +39,7 @@ class ReadCreditEduCard extends ConsumerWidget {
       error: (error, _) =>
           readCreditCard(context, child: _errorBody(context, ref, '$error')),
       data: (bundle) {
-        final part = bundle.partOf(ReadCreditKind.libraryEdu);
+        final part = bundle.partOf(readCreditEduCardKind);
         if (part == null) {
           return readCreditCard(
             context,
@@ -54,11 +54,11 @@ class ReadCreditEduCard extends ConsumerWidget {
         }
         return ReadCreditPartCard(
           part: part,
-          titleOverride: '阅读学分 · 第三部分 入馆教育',
+          titleOverride: readCreditEduCardTitle,
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) =>
-                  const ReadCreditDetailScreen(kind: ReadCreditKind.libraryEdu),
+                  const ReadCreditDetailScreen(kind: readCreditEduCardKind),
             ),
           ),
         );

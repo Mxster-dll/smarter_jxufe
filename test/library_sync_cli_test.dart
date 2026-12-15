@@ -29,6 +29,7 @@ import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_prefs.dart';
 import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_service.dart';
 import 'package:smarter_jxufe/features/library_sync/data/providers/libsp_providers.dart';
 import 'package:smarter_jxufe/features/library_sync/domain/libsp_remote.dart';
+import 'package:smarter_jxufe/features/library_sync/domain/libsp_session_snapshot.dart';
 import 'package:smarter_jxufe/features/library_sync/presentation/libsp_sync_card.dart';
 import 'package:smarter_jxufe/features/score_estimate/data/ge_store.dart';
 import 'package:smarter_jxufe/features/zongce/data/zc_store.dart';
@@ -79,12 +80,14 @@ void main() {
         cmd.run(context(['local-status', '--cached']));
 
     final guest = await read();
-    expect(guest.data['guiActions'], {
-      'toggleAutomaticSync': false,
-      'upload': false,
-      'restore': false,
-      'clear': false,
-    });
+    const unknownGuiActions = {
+      'toggleAutomaticSync': null,
+      'upload': null,
+      'restore': null,
+      'clear': null,
+    };
+    expect(guest.data['guiActions'], unknownGuiActions);
+    expect(guest.data['guiCurrentAccount'], containsPair('sessionUnavailable', true));
     expect(guest.data['display'], containsPair(
       'accountHint', '需要先登录（同步用的是你的统一身份认证账号）',
     ));
@@ -96,17 +99,16 @@ void main() {
     );
     expect(guestWithExplicitAccount.data['guiActions'], guest.data['guiActions']);
 
+    await (await kernel.libspSyncStorage()).setEnabled(true);
+    final guestWithSyncEnabled = await read();
+    expect(guestWithSyncEnabled.data['guiActions'], unknownGuiActions);
+
     await (await kernel.accountRepository()).saveAccount(
       const Account(cardNumber: account, password: 'Test123456'),
     );
     await kernel.setCurrentAccount(account);
     final signedIn = await read();
-    expect(signedIn.data['guiActions'], {
-      'toggleAutomaticSync': true,
-      'upload': true,
-      'restore': true,
-      'clear': true,
-    });
+    expect(signedIn.data['guiActions'], unknownGuiActions);
     expect(signedIn.data['display'], containsPair(
       'accountHint', '存到图书馆「我的订阅」，换机或重装后可恢复',
     ));
@@ -203,8 +205,15 @@ void main() {
     await kernel.close();
 
     remote.beforeList = () => fail('cached status contacted the library');
+    const guiSession = LibspSessionSnapshot(
+      hasAccount: true,
+      busy: false,
+      status: LibspSyncStatus.ok,
+      outcome: LibspSessionOutcome.restored,
+    );
     final readOnly = LibrarySyncCommand(
       serviceFactory: (_, _) async => fail('cached status opened a remote session'),
+      readGuiSession: (_) async => guiSession,
     );
     Future<String> read(String selected, String mode) async {
       final out = StringBuffer();
@@ -232,10 +241,13 @@ void main() {
       'localChangesSinceVerifiedUpload', '未知（无法核对本机数据）',
     ));
     expect(selected['guiCurrentAccount'], {
+      'sessionUnavailable': false,
+      'session': guiSession.toJson(),
       'hasAccount': true,
       'localChangesSinceVerifiedUpload': 'different',
       'display': current['display'],
     });
+    expect(selected['display'], isNot(contains('session')));
     expect(selected['guiActions'], current['guiActions']);
     final human = await read(other, '--human');
     expect(human, contains('GUI 当前账号 · 本机与上次完整上传相比：有改动'));
@@ -407,6 +419,49 @@ void main() {
     expect(remote.deleteCount, 0);
   });
 
+  test('disable does not change the global setting for a different explicit account', () async {
+    const current = '2202500001';
+    const other = '2202500002';
+    final repository = await kernel.accountRepository();
+    for (final id in [current, other]) {
+      await repository.saveAccount(Account(cardNumber: id, password: 'Test123456'));
+    }
+    await kernel.setCurrentAccount(current);
+    final storage = await kernel.libspSyncStorage();
+    await storage.setEnabled(true);
+    final cmd = command();
+
+    for (final id in [other, ' ']) {
+      await expectLater(
+        cmd.run(context(['disable', '--account', id])),
+        throwsA(isA<CliUsageException>()),
+      );
+      expect(storage.read().enabled, isTrue);
+    }
+    await cmd.run(context(['disable', '--account', current]));
+    expect(storage.read().enabled, isFalse);
+    expect((await kernel.currentAccountRecord())?.cardNumber, current);
+    expect(remote.addCount, 0);
+    expect(remote.deleteCount, 0);
+  });
+
+  test('disable can stop automatic sync without a local account or library session', () async {
+    final storage = await kernel.libspSyncStorage();
+    await storage.setEnabled(true);
+    final cmd = LibrarySyncCommand(serviceFactory: (_, _) async {
+      fail('stopping automatic sync must not open a library session');
+    });
+
+    await expectLater(
+      cmd.run(context(['disable', '--account', '2202500001'])),
+      throwsA(isA<CliException>().having((e) => e.code, 'code', CliErrorCode.notLoggedIn)),
+    );
+    expect(storage.read().enabled, isTrue);
+    final result = await cmd.run(context(['disable']));
+    expect(result.data, containsPair('enabled', false));
+    expect(storage.read().enabled, isFalse);
+  });
+
   test('manual upload records success but not automatic quota; only clean clear resets timestamps', () async {
     const account = '2202500001';
     final box = await kernel.box(libspSyncPrefsBoxName);
@@ -506,38 +561,70 @@ void main() {
     });
   }
 
-  for (final failReadback in [false, true]) {
-    test('clear JSON reports counts only after readback (failure: $failReadback)', () async {
+  for (final outcome in ['clean', 'residual', 'unconfirmed']) {
+    test('clear GUI and CLI agree on $outcome readback', () async {
       const account = '2202500001';
       final cmd = command();
       await cmd.run(context(['upload', '--force', '--account', account]));
-      final targets = remote.words.skip(1).toList();
+      final initialWords = [...remote.words];
+      final targets = initialWords.skip(1).toList();
       expect(targets.length, greaterThan(1));
-      remote.refuseDelete.add(targets.first.subId);
+      final clean = outcome == 'clean';
+      final failReadback = outcome == 'unconfirmed';
+      if (!clean) remote.refuseDelete.add(targets.first.subId);
       if (failReadback) {
         remote.beforeList = () async {
           if (remote.deleteCount != 0) throw StateError(_FakeRemote.privateWord);
         };
       }
+      final prefs = LibspSyncPrefsStore(open: kernel.libspSyncStorage);
+      addTearDown(prefs.dispose);
+      final gui = LibspSyncController(
+        service: (_) async => service,
+        prefs: prefs,
+        gate: LibspSyncStorage.gate,
+        account: () => account,
+      );
+      addTearDown(gui.dispose);
+      final receipt = await gui.clearCloud(expectedAccount: account);
+      expect(gui.status, clean ? LibspSyncStatus.ok : LibspSyncStatus.failed);
+      expect(gui.message, isNot(contains(_FakeRemote.privateWord)));
+      if (failReadback) {
+        expect(receipt, isNull);
+        expect(gui.message, contains('不要直接重试'));
+      } else {
+        expect(receipt?.deleted, targets.length - (clean ? 0 : 1));
+        expect(receipt?.remaining, clean ? 0 : 1);
+      }
+      expect(remote.deleteCount, targets.length);
+      remote.deleteCount = 0;
+      remote.words
+        ..clear()
+        ..addAll(initialWords);
       await kernel.close();
 
       final out = StringBuffer();
       final err = StringBuffer();
       expect(await runCli([
         '--data-dir', temp.path, 'library-sync', 'clear', '--force',
-        '--account', account, '--json',
+        '--account', account, clean ? '--human' : '--json',
       ], commands: [cmd], now: now, out: out, err: err),
-          CliErrorCode.network.exitCode);
+          clean ? 0 : CliErrorCode.network.exitCode);
+      expect(remote.deleteCount, targets.length);
+      expect(remote.words.map((word) => word.subId), [1, if (!clean) targets.first.subId]);
+      expect(out.toString(), isNot(contains(_FakeRemote.privateWord)));
+      expect(err.toString(), isNot(contains(_FakeRemote.privateWord)));
+      if (clean) {
+        expect(out.toString().trim(), gui.message);
+        return;
+      }
       final response = jsonDecode(out.toString()) as Map<String, dynamic>;
       expect(response['ok'], false);
       expect(response['error']['code'], 'network_failed');
-      expect(remote.deleteCount, targets.length);
-      expect(remote.words.map((word) => word.subId), [1, targets.first.subId]);
-      expect(out.toString(), isNot(contains(_FakeRemote.privateWord)));
-      expect(err.toString(), isNot(contains(_FakeRemote.privateWord)));
+      expect(response['error']['message'], gui.message);
       expect(response['error']['details'], failReadback ? isNull : {
-        'deleted': targets.length - 1,
-        'remaining': 1,
+        'deleted': receipt!.deleted,
+        'remaining': receipt.remaining,
       });
     });
   }
@@ -609,6 +696,50 @@ void main() {
     expect(exhausted.human, contains('次数已用尽，未上传'));
     expect(accounts, isEmpty);
     expect(remote.addCount, 0);
+  });
+
+  test('conditional automatic upload only sends verified local changes', () async {
+    const account = '2202500001';
+    var time = now;
+    var sessions = 0;
+    final cmd = LibrarySyncCommand(
+      clock: () => time,
+      serviceFactory: (_, selected) async {
+        sessions++;
+        return LibspSyncService(
+          remote: remote,
+          store: kernel.libspLocalStore(account: selected),
+          newId: () => 'test-id-$sessions',
+        );
+      },
+    );
+    await (await kernel.accountRepository()).saveAccount(
+      const Account(cardNumber: account, password: 'Test123456'),
+    );
+    await kernel.setCurrentAccount(account);
+    await (await kernel.libspSyncStorage()).setEnabled(true);
+
+    Future<Map<String, Object?>> conditional(String flag) async =>
+        (await cmd.run(context(['--if-changed', 'auto-upload', flag]))).data;
+
+    expect(await conditional('--force'), containsPair('skippedReason', 'comparison_unavailable'));
+    expect(sessions, 0);
+    await cmd.run(context(['upload', '--force']));
+    time = time.add(const Duration(minutes: 1));
+    expect(await conditional('--force'), containsPair('skippedReason', 'unchanged'));
+    expect(sessions, 1);
+
+    await (await kernel.box(kLibspSyncedPrefBoxes.first)).put('test-value', 'changed');
+    expect(await conditional('--cached'), containsPair('eligible', true));
+    expect(sessions, 1);
+    final result = await conditional('--force');
+    expect(result, containsPair('uploaded', true));
+    expect(result, containsPair('remainingAutomaticUploadsToday', 19));
+    expect(sessions, 2);
+
+    time = time.add(const Duration(minutes: 1));
+    expect(await conditional('--cached'), containsPair('skippedReason', 'unchanged'));
+    expect(sessions, 2);
   });
 
   test('offline automatic upload reports a missing implicit account', () async {
@@ -842,6 +973,83 @@ void main() {
     await invoke(['clear', '--force'], code: CliErrorCode.cacheMiss.exitCode);
   });
 
+  testWidgets('signed-out GUI can stop automatic sync but cannot turn it back on', (tester) async {
+    final prefs = LibspSyncPrefsStore(open: kernel.libspSyncStorage);
+    await tester.runAsync(() async {
+      await prefs.setEnabled(true);
+      await prefs.ensureLoaded();
+    });
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        currentAccountProvider.overrideWith((ref) => ''),
+        libspSyncPrefsProvider.overrideWith((ref) => prefs),
+        libspLocalChangesProvider('').overrideWith((ref) async => LibspLocalChanges.unknown),
+        libspSyncControllerProvider.overrideWith((ref) => LibspSyncController(
+          service: (_) async => fail('opting out must not open a library session'),
+          prefs: prefs,
+          gate: LibspSyncStorage.gate,
+          account: () => ref.read(currentAccountProvider),
+        )),
+      ],
+      child: const MaterialApp(home: Scaffold(body: LibspSyncCard())),
+    ));
+
+    final tile = find.byType(SwitchListTile);
+    expect(tester.widget<SwitchListTile>(tile).value, isTrue);
+    await tester.runAsync(() async {
+      final storage = await prefs.storage;
+      // Subscribe before tapping so a fast Hive write cannot race the assertion.
+      final disabled = storage.watch().firstWhere((state) => !state.enabled);
+      await tester.tap(tile);
+      await disabled.timeout(const Duration(seconds: 2));
+    });
+    await tester.pumpAndSettle();
+    final stopped = tester.widget<SwitchListTile>(tile);
+    expect(stopped.value, isFalse);
+    expect(stopped.onChanged, isNull);
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets('automatic sync consent expires when the GUI account changes', (tester) async {
+    const first = '2202500001';
+    const second = '2202500002';
+    final prefs = LibspSyncPrefsStore(open: kernel.libspSyncStorage);
+    await tester.runAsync(prefs.ensureLoaded);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        currentAccountProvider.overrideWith((ref) => first),
+        libspSyncPrefsProvider.overrideWith((ref) => prefs),
+        for (final account in [first, second])
+          libspLocalChangesProvider(account).overrideWith((ref) async => LibspLocalChanges.unknown),
+        libspSyncControllerProvider.overrideWith((ref) => LibspSyncController(
+          service: (_) async => fail('disclosure must not open a library session'),
+          prefs: prefs,
+          gate: LibspSyncStorage.gate,
+          account: () => ref.read(currentAccountProvider),
+        )),
+      ],
+      child: const MaterialApp(home: Scaffold(body: LibspSyncCard())),
+    ));
+
+    final tile = find.byType(SwitchListTile);
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    final container = ProviderScope.containerOf(tester.element(find.byType(LibspSyncCard)));
+    container.read(currentAccountProvider.notifier).state = second;
+    await tester.pump();
+    expect(container.read(currentAccountProvider), second);
+    await tester.tap(find.text(kLibspSyncEnableLabel));
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.textContaining('请重新确认'), findsOneWidget);
+    expect(tester.widget<SwitchListTile>(tile).value, isFalse);
+    final storage = (await tester.runAsync(() => prefs.storage))!;
+    expect(storage.read().enabled, isFalse);
+  });
+
   testWidgets('clear preview matches the GUI confirmation and cancel stays read-only', (tester) async {
     const account = '2202500001';
     final result = (await tester.runAsync(
@@ -868,6 +1076,8 @@ void main() {
     final dialog = tester.widget<AlertDialog>(find.byType(AlertDialog));
     expect(result.data['confirmationTitle'], (dialog.title as Text).data);
     expect(result.data['confirmationText'], (dialog.content as Text).data);
+    expect(result.data['confirmationLabel'],
+        (dialog.actions!.whereType<FilledButton>().single.child as Text).data);
     expect(result.data['automaticSyncEnabled'], isFalse);
 
     await tester.tap(find.text('取消'));
@@ -947,23 +1157,66 @@ void main() {
     await tester.pumpAndSettle();
     final dialog = tester.widget<AlertDialog>(find.byType(AlertDialog));
     final title = (dialog.title as Text).data!;
+    final action = (dialog.actions!.whereType<FilledButton>().single.child as Text).data!;
     final body = (dialog.content as Column).children.whereType<Text>().map((text) => text.data!).toList();
     expect(result.data['confirmationTitle'], title);
     expect(result.data['confirmationText'], body.skip(1).join('\n'));
+    expect(result.data['confirmationLabel'], action);
+    expect(result.data['requiresAccount'], isTrue);
     expect(result.human, contains(title));
+    expect(result.human, contains(action));
     for (final line in body) {
       expect(result.human, contains(line));
     }
     expect(result.human, contains(result.snapshot['label'] as String));
     expect(result.human, contains('留档失败则不会恢复'));
     final snapshotId = result.snapshot['snapshotId'];
-    expect(result.human, contains('--force --snapshot-id $snapshotId'));
+    expect(result.human, contains('--force --snapshot-id $snapshotId --account ID'));
     expect(result.human, isNot(contains(_FakeRemote.privateWord)));
 
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
     expect((remote.addCount, remote.deleteCount, store.localWrites), result.before);
+  });
+
+  testWidgets('restore confirmation stops if the GUI account changes', (tester) async {
+    const first = '2202500001';
+    const second = '2202500002';
+    expect((await service.upload(account: first, nowMs: 1000)).ok, isTrue);
+    final before = (remote.addCount, remote.deleteCount, store.localWrites);
+    final selectedAccounts = <String>[];
+    final prefs = LibspSyncPrefsStore(open: kernel.libspSyncStorage);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        currentAccountProvider.overrideWith((ref) => first),
+        libspSyncPrefsProvider.overrideWith((ref) => prefs),
+        for (final account in [first, second])
+          libspLocalChangesProvider(account).overrideWith((ref) async => LibspLocalChanges.unknown),
+        libspSyncControllerProvider.overrideWith((ref) => LibspSyncController(
+          service: (selected) async {
+            selectedAccounts.add(selected);
+            return service;
+          },
+          prefs: prefs,
+          gate: LibspSyncStorage.gate,
+          account: () => ref.read(currentAccountProvider),
+        )),
+      ],
+      child: const MaterialApp(home: Scaffold(body: LibspSyncCard())),
+    ));
+
+    await tester.tap(find.text('从云端恢复'));
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(tester.element(find.byType(LibspSyncCard)));
+    container.read(currentAccountProvider.notifier).state = second;
+    await tester.pump();
+    await tester.tap(find.text('覆盖本机数据'));
+    await tester.pumpAndSettle();
+
+    expect(selectedAccounts, [first]);
+    expect(find.textContaining('账号已变更，未恢复'), findsWidgets);
+    expect((remote.addCount, remote.deleteCount, store.localWrites), before);
   });
 
   for (final readFails in [false, true]) {
@@ -1005,11 +1258,42 @@ void main() {
       } else {
         final preview = await result;
         expect(preview.data, containsPair('snapshot', null));
-        expect(preview.human, contains('没有可恢复的快照'));
+        expect(preview.data, containsPair('confirmation', null));
+        expect(preview.data, containsPair('requiresSnapshotId', false));
+        expect(preview.data, containsPair('emptyState', {'message': empty}));
+        expect(preview.human, empty);
       }
       expect((remote.addCount, remote.deleteCount, store.localWrites), (0, 0, 0));
     });
   }
+
+  test('restore refuses an implicit account even after previewing the active account', () async {
+    const first = '2202500001';
+    const second = '2202500002';
+    final repository = await kernel.accountRepository();
+    for (final account in [first, second]) {
+      await repository.saveAccount(Account(cardNumber: account, password: 'Test123456'));
+    }
+    await kernel.setCurrentAccount(first);
+    expect((await service.upload(account: first, nowMs: 1000)).ok, isTrue);
+    final selectedAccounts = <String>[];
+    final cmd = LibrarySyncCommand(serviceFactory: (_, selected) async {
+      selectedAccounts.add(selected);
+      return service;
+    });
+    final preview = await executeCliCommand(cmd, context(['restore']));
+    final snapshot = preview.data['snapshot'] as Map<String, Object?>;
+    final snapshotId = snapshot['snapshotId'] as String;
+    await kernel.setCurrentAccount(second);
+    final before = (remote.addCount, remote.deleteCount, store.localWrites);
+
+    await expectLater(
+      executeCliCommand(cmd, context(['restore', '--force', '--snapshot-id', snapshotId])),
+      throwsA(isA<CliUsageException>()),
+    );
+    expect(selectedAccounts, [first]);
+    expect((remote.addCount, remote.deleteCount, store.localWrites), before);
+  });
 
   test('restore refuses an unseen newer version before uploading a backup', () async {
     const account = '2202500001';
@@ -1062,6 +1346,8 @@ void main() {
     ]));
     expect(restored.data['restored'], isTrue);
     expect(restored.data['snapshot'], snapshot);
+    expect(restored.data['message'], '已从云端恢复');
+    expect(restored.human, contains('已从云端恢复'));
     expect(store.localWrites, greaterThan(0));
     final nextPreview = await cmd.run(context(['restore', '--account', account]));
     expect(nextPreview.data['snapshot'], isNot(equals(snapshot)));

@@ -57,7 +57,8 @@ class HomeStartupController extends Notifier<HomeStartupState> {
         authRepositoryForAccountProvider(account.cardNumber).future,
       );
       if (!current()) return;
-      auth.cacheCredentials(account.cardNumber, account.password);
+      await auth.cacheCredentials(account.cardNumber, account.password);
+      if (!current()) return;
       owner = account.cardNumber;
       ref.read(currentAccountProvider.notifier).state = owner;
       state = HomeStartupState(HomeStartupPhase.restoring, account: owner);

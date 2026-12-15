@@ -658,6 +658,24 @@ class HomeGridDropTarget {
       'pushed=${pushed.length})';
 }
 
+/// Apply a drop consistently for both frontends. A non-merge that leaves
+/// every service in place must not commit the temporary single-cell extraction.
+HomeGridLayout? homeGridDropResult(
+  HomeGridLayout layout,
+  HomeGridDropTarget plan,
+) {
+  final next = plan.apply(layout);
+  if (!next.isValid) return null;
+  if (plan.isMerge) return next;
+  Map<String, GridCell> positions(HomeGridLayout value) => {
+    for (final tile in value.tiles)
+      for (var i = 0; i < tile.cells.length; i++) tile.titles[i]: tile.cells[i],
+  };
+  return const MapEquality<String, GridCell>().equals(
+    positions(layout), positions(next),
+  ) ? layout : next;
+}
+
 /// 判定一次拖动的落点（纯函数）。
 ///
 /// - [pointerCell]：指针所在的格子；

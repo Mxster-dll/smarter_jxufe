@@ -257,8 +257,7 @@ class SettingsScheduleDisplayCard extends ConsumerWidget {
                 const SizedBox(width: 6),
                 const Expanded(
                   child: Text(
-                    '关掉的只是「这一周这一天没课」时的那一列：有课的那一周照常显示，'
-                    '课程、调课记录与统计也都不受影响，列数与列宽会自动按剩余天数铺满。',
+                    '$scheduleWeekendVisibilityDescription 列数与列宽会自动按剩余天数铺满。',
                     style: TextStyle(fontSize: 11.5, height: 1.5),
                   ),
                 ),

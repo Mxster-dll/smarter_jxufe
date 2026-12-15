@@ -20,6 +20,7 @@ import 'package:smarter_jxufe/features/cxstar/data/providers/cxstar_reader_provi
 import 'package:smarter_jxufe/features/cxstar/data/providers/cxstar_refresh_gate_provider.dart';
 import 'package:smarter_jxufe/features/cxstar/domain/cxstar_book_report.dart';
 import 'package:smarter_jxufe/features/cxstar/domain/cxstar_models.dart';
+import 'package:smarter_jxufe/features/cxstar/domain/cxstar_overview_read.dart';
 import 'package:smarter_jxufe/features/cxstar/presentation/cxstar_reader_screen.dart';
 import 'package:smarter_jxufe/features/cxstar/presentation/cxstar_shelf_screen.dart';
 import 'package:smarter_jxufe/features/read_credit/data/providers/read_credit_providers.dart';
@@ -53,7 +54,7 @@ class _CxstarScreenState extends ConsumerState<CxstarScreen> {
   /// 「刷新了但平台还没结算」，见 [cxstarReturnSettleDelays]）。
   DateTime? _updatedAt;
 
-  ProviderSubscription<AsyncValue<CxstarOverview>>? _overviewSub;
+  ProviderSubscription<AsyncValue<CxstarOverviewRead>>? _overviewSub;
 
   /// 结算补刷是否已排队（多次返回不叠加）。
   bool _settleScheduled = false;
@@ -62,7 +63,7 @@ class _CxstarScreenState extends ConsumerState<CxstarScreen> {
   void initState() {
     super.initState();
     _autoRefresh.start();
-    _overviewSub = ref.listenManual<AsyncValue<CxstarOverview>>(
+    _overviewSub = ref.listenManual<AsyncValue<CxstarOverviewRead>>(
       cxstarOverviewProvider,
       (previous, next) {
         if (!mounted || next.isLoading || !next.hasValue) return;
@@ -88,11 +89,6 @@ class _CxstarScreenState extends ConsumerState<CxstarScreen> {
       return;
     }
     invalidateIfLoaded(ref, cxstarOverviewProvider);
-    // 逐书报告（累计时长 / 完成时间）随统计一起刷新；统计还没到位时不动，
-    // 免得把记录行刚发起的报告请求作废重发。
-    if (ref.read(cxstarOverviewProvider).hasValue) {
-      ref.invalidate(cxstarBookReportProvider);
-    }
   }
 
   /// 下拉刷新：连学分平台侧明细一起重取（该明细归并在本页，见
@@ -151,7 +147,7 @@ class _CxstarScreenState extends ConsumerState<CxstarScreen> {
   /// 右上角图标按需打开；**只在服务返回公用数据时**在页首留一行提醒
   /// （否则会把全校汇总值当成个人进度看）。
   Future<void> _openSessionDialog() async {
-    final overview = ref.read(cxstarOverviewProvider).valueOrNull;
+    final overview = ref.read(cxstarOverviewProvider).valueOrNull?.overview;
     final messenger = ScaffoldMessenger.of(context);
     if (overview == null) {
       messenger.showSnackBar(const SnackBar(content: Text('数据还在加载中，请稍后再试')));
@@ -207,55 +203,58 @@ class _CxstarScreenState extends ConsumerState<CxstarScreen> {
             padding: _padding,
             children: [_ErrorCard(message: '$error')],
           ),
-          data: (overview) => ListView(
-            padding: _padding,
-            children: [
-              if (!overview.personal) ...[
-                _SharedAccountNotice(
-                  viaCampusNetwork: overview.source == CxstarSessionSource.ipShared,
-                  onTap: _openSessionDialog,
+          data: (read) {
+            final overview = read.overview;
+            return ListView(
+              padding: _padding,
+              children: [
+                if (!overview.personal) ...[
+                  _SharedAccountNotice(
+                    viaCampusNetwork: overview.source == CxstarSessionSource.ipShared,
+                    onTap: _openSessionDialog,
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                _SummaryCard(
+                  summary: overview.summary,
+                  updating: overviewAsync.isLoading,
+                  updatedAt: _updatedAt,
+                ),
+                const SizedBox(height: 22),
+                const _SectionTitle(text: '找书 · 书架'),
+                const SizedBox(height: 10),
+                _ShelfEntryCard(onOpenChild: _openChild),
+                const SizedBox(height: 22),
+                const _SectionTitle(text: '阅读记录'),
+                const SizedBox(height: 10),
+                if (overview.records.isEmpty)
+                  const _InfoCard(text: '该账号下暂无阅读记录。')
+                else
+                  _RecordsCard(
+                    read: read,
+                    onOpenChild: _openChild,
+                  ),
+                const SizedBox(height: 22),
+                const _SectionTitle(text: '学分平台 · 经典阅读明细'),
+                const SizedBox(height: 6),
+                Text(
+                  '服务端（阅读学分平台）认定的经典阅读记录，按书名汇总、时长精确到秒；'
+                  '与上方畅想之星实时计数不是同一套数据。',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.6,
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
                 const SizedBox(height: 10),
+                const _ReadCreditClassicSection(),
+                const SizedBox(height: 22),
+                const _SectionTitle(text: '说明'),
+                const SizedBox(height: 10),
+                const _NoteCard(),
               ],
-              _SummaryCard(
-                summary: overview.summary,
-                updating: overviewAsync.isLoading,
-                updatedAt: _updatedAt,
-              ),
-              const SizedBox(height: 22),
-              const _SectionTitle(text: '找书 · 书架'),
-              const SizedBox(height: 10),
-              _ShelfEntryCard(onOpenChild: _openChild),
-              const SizedBox(height: 22),
-              const _SectionTitle(text: '阅读记录'),
-              const SizedBox(height: 10),
-              if (overview.records.isEmpty)
-                const _InfoCard(text: '该账号下暂无阅读记录。')
-              else
-                _RecordsCard(
-                  records: overview.records,
-                  onOpenChild: _openChild,
-                ),
-              const SizedBox(height: 22),
-              const _SectionTitle(text: '学分平台 · 经典阅读明细'),
-              const SizedBox(height: 6),
-              Text(
-                '服务端（阅读学分平台）认定的经典阅读记录，按书名汇总、时长精确到秒；'
-                '与上方畅想之星实时计数不是同一套数据。',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  height: 1.6,
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 10),
-              const _ReadCreditClassicSection(),
-              const SizedBox(height: 22),
-              const _SectionTitle(text: '说明'),
-              const SizedBox(height: 10),
-              const _NoteCard(),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );
@@ -554,6 +553,7 @@ class _SummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final display = summary.display;
     return _Card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -600,19 +600,10 @@ class _SummaryCard extends StatelessWidget {
             spacing: 28,
             runSpacing: 10,
             children: [
-              _Metric(label: '读完本数', value: '${summary.finishCount} 本'),
-              _Metric(
-                label: '累计时长',
-                value: cxstarDurationText(summary.readMinutes),
-              ),
-              _Metric(
-                label: '今日时长',
-                value: cxstarDurationText(summary.todayReadMinutes),
-              ),
-              _Metric(
-                label: '笔记 / 书评',
-                value: '${summary.noteCount} / ${summary.commentCount}',
-              ),
+              _Metric(label: '读完本数', value: display.finishCount),
+              _Metric(label: '累计时长', value: display.readDuration),
+              _Metric(label: '今日时长', value: display.todayReadDuration),
+              _Metric(label: '笔记 / 书评', value: display.notesAndComments),
             ],
           ),
           if (updating || updatedAt != null) ...[
@@ -690,20 +681,21 @@ class _Metric extends StatelessWidget {
 /// 打开阅读器走 [onOpenChild]（= `_CxstarScreenState._openChild`），返回时它负责刷新统计。
 /// 每行右下角另给「阅读报告」入口（累计时长 / 阅读天数 / **完成时间**，逐书惰性拉取）。
 class _RecordsCard extends StatelessWidget {
-  final List<CxstarReadRecord> records;
+  final CxstarOverviewRead read;
   final Future<void> Function(Widget page) onOpenChild;
 
-  const _RecordsCard({required this.records, required this.onOpenChild});
+  const _RecordsCard({required this.read, required this.onOpenChild});
 
   @override
   Widget build(BuildContext context) {
+    final records = read.overview.records;
     return _Card(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
       child: Column(
         children: [
           for (var i = 0; i < records.length; i++) ...[
             if (i > 0) const Divider(height: 1),
-            _RecordRow(record: records[i], onOpenChild: onOpenChild),
+            _RecordRow(read: read, record: records[i], onOpenChild: onOpenChild),
           ],
         ],
       ),
@@ -713,26 +705,33 @@ class _RecordsCard extends StatelessWidget {
 
 /// 单条阅读记录行：书名 / 作者·最近阅读 / 逐书统计（惰性拉取）。
 class _RecordRow extends ConsumerWidget {
+  final CxstarOverviewRead read;
   final CxstarReadRecord record;
   final Future<void> Function(Widget page) onOpenChild;
 
-  const _RecordRow({required this.record, required this.onOpenChild});
+  const _RecordRow({
+    required this.read,
+    required this.record,
+    required this.onOpenChild,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
     // 逐书报告（累计时长 / 阅读天数 / 完成时间）：取不到就静默省略这一行。
-    final report = record.bookId.isEmpty
-        ? null
-        : ref.watch(cxstarBookReportProvider(record.bookId)).valueOrNull;
+    final bookId = record.bookId;
+    final canOpenBook = isCxstarResourceId(bookId);
+    final report = read.canReadReport(bookId)
+        ? ref.watch(cxstarBookReportProvider((read, bookId))).valueOrNull
+        : null;
     final finished = record.finishedWith(report);
     return InkWell(
       borderRadius: BorderRadius.circular(8),
-      onTap: record.bookId.isEmpty
-          ? null
-          : () => onOpenChild(
-              CxstarReaderScreen(bookId: record.bookId, title: record.title),
-            ),
+      onTap: canOpenBook
+          ? () => onOpenChild(
+              CxstarReaderScreen(bookId: bookId, title: record.title),
+            )
+          : null,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 10),
         child: Row(
@@ -749,7 +748,7 @@ class _RecordRow extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    record.title.isEmpty ? '（无书名）' : record.title,
+                    record.displayTitle,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -759,10 +758,7 @@ class _RecordRow extends ConsumerWidget {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    [
-                      if (record.author.isNotEmpty) record.author,
-                      if (record.readingTime.isNotEmpty) record.readingTime,
-                    ].join(' · '),
+                    record.displaySubtitle,
                     style: TextStyle(
                       fontSize: 11.5,
                       color: scheme.onSurfaceVariant,
@@ -786,10 +782,10 @@ class _RecordRow extends ConsumerWidget {
             ),
             const SizedBox(width: 8),
             _Chip(
-              text: finished ? '已读完' : '阅读中',
+              text: record.statusLabelWith(report),
               color: finished ? fp(context).cxstar : scheme.outline,
             ),
-            if (record.bookId.isNotEmpty) ...[
+            if (canOpenBook) ...[
               const SizedBox(width: 4),
               Icon(Icons.chevron_right, size: 18, color: scheme.outline),
             ],

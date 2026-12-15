@@ -5,6 +5,7 @@ import 'package:smarter_jxufe/core/network/dio_providers.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
 import 'package:smarter_jxufe/features/network_service/data/datasources/network_service_remote_datasource.dart';
 import 'package:smarter_jxufe/features/network_service/data/providers/network_service_providers.dart';
+import 'package:smarter_jxufe/features/network_service/domain/network_profile_display.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
 import 'package:smarter_jxufe/features/network_service/presentation/network_actions.dart';
 import 'package:smarter_jxufe/features/network_service/presentation/network_common.dart';
@@ -57,7 +58,7 @@ class _NetworkProfileScreenState extends ConsumerState<NetworkProfileScreen> {
     return Scaffold(
       appBar: paneAppBar(
         context,
-        title: const Text('账号设置'),
+        title: const Text(NetworkProfileDisplay.title),
         centerTitle: false,
         backgroundColor: Theme.of(context).cardTheme.color,
         surfaceTintColor: Colors.transparent,
@@ -83,56 +84,23 @@ class _NetworkProfileScreenState extends ConsumerState<NetworkProfileScreen> {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    networkSectionTitle(context, '账号信息'),
+                    networkSectionTitle(context, NetworkProfileDisplay.accountTitle),
                     const SizedBox(height: 8),
                     networkCard(
                       context,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          networkInfoRow(
-                            context,
-                            label: '上网账号',
-                            value: account.userName,
-                          ),
-                          networkInfoRow(
-                            context,
-                            label: '姓名',
-                            value: account.realName,
-                          ),
-                          networkInfoRow(
-                            context,
-                            label: '证件号码',
-                            value: networkMaskIdNumber(account.idNumber),
-                          ),
-                          networkInfoRow(
-                            context,
-                            label: '当前套餐',
-                            value: account.planName,
-                          ),
-                          if (account.expireAt != null ||
-                              account.startAt != null)
+                          for (final row in NetworkProfileDisplay.rows(account))
                             networkInfoRow(
                               context,
-                              // 术语 = 「计费周期」（小程序 / 学校 `/dashboard` 口径），
-                              // 起 ~ 止一起显示。见 ⑦ 的 7.2 与 `net_fee_alert.dart`。
-                              label: kNetFeeCycleLabel,
-                              value: netFeeCycleText(
-                                startAt: account.startAt,
-                                expireAt: account.expireAt,
-                              ),
+                              label: row.label,
+                              value: row.value,
                             ),
-                          networkInfoRow(
-                            context,
-                            label: '在线设备',
-                            value:
-                                '${account.ipCount} / ${account.ipMaxCount} 台'
-                                '${account.multiLogin ? '（允许多终端）' : '（单终端）'}',
-                          ),
                           Padding(
                             padding: const EdgeInsets.only(top: 8),
                             child: Text(
-                              '证件号码由学校统一维护，App 内不可修改。',
+                              NetworkProfileDisplay.idNumberNotice,
                               style: TextStyle(
                                 fontSize: 11.5,
                                 height: 1.5,
@@ -148,7 +116,7 @@ class _NetworkProfileScreenState extends ConsumerState<NetworkProfileScreen> {
               },
             ),
             const SizedBox(height: 22),
-            networkSectionTitle(context, '联系方式'),
+            networkSectionTitle(context, NetworkProfileDisplay.contactTitle),
             const SizedBox(height: 8),
             networkCard(
               context,
@@ -156,7 +124,7 @@ class _NetworkProfileScreenState extends ConsumerState<NetworkProfileScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '用于自助服务系统的资料与通知；留空表示不修改该项。',
+                    NetworkProfileDisplay.contactNotice,
                     style: TextStyle(
                       fontSize: 11.5,
                       height: 1.5,
@@ -164,18 +132,18 @@ class _NetworkProfileScreenState extends ConsumerState<NetworkProfileScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  _field(_phoneCtrl, '联系电话', Icons.phone_outlined),
+                  _field(_phoneCtrl, NetworkContactField.phone.label, Icons.phone_outlined),
                   const SizedBox(height: 10),
                   _field(
                     _emailCtrl,
-                    '电子邮箱',
+                    NetworkContactField.email.label,
                     Icons.mail_outline,
                     keyboard: TextInputType.emailAddress,
                   ),
                   const SizedBox(height: 10),
-                  _field(_addressCtrl, '账单地址', Icons.home_outlined),
+                  _field(_addressCtrl, NetworkContactField.address.label, Icons.home_outlined),
                   const SizedBox(height: 10),
-                  _field(_companyCtrl, '单位 / 院系', Icons.business_outlined),
+                  _field(_companyCtrl, NetworkContactField.company.label, Icons.business_outlined),
                   const SizedBox(height: 14),
                   Align(
                     alignment: Alignment.centerRight,
@@ -183,14 +151,14 @@ class _NetworkProfileScreenState extends ConsumerState<NetworkProfileScreen> {
                       key: const Key('netsvc_profile_save'),
                       onPressed: _save,
                       icon: const Icon(Icons.save_outlined, size: 18),
-                      label: const Text('保存资料'),
+                      label: const Text(NetworkProfileDisplay.contactAction),
                     ),
                   ),
                 ],
               ),
             ),
             const SizedBox(height: 22),
-            networkSectionTitle(context, '上网密码'),
+            networkSectionTitle(context, NetworkProfileDisplay.passwordTitle),
             const SizedBox(height: 8),
             networkCard(
               context,
@@ -198,9 +166,9 @@ class _NetworkProfileScreenState extends ConsumerState<NetworkProfileScreen> {
               child: networkRecordTile(
                 context,
                 icon: Icons.lock_outline,
-                title: '修改上网密码',
-                subtitle: '6–16 位数字或英文，不能包含空格；修改后需重新认证',
-                trailing: '修改',
+                title: NetworkProfileDisplay.passwordDescription,
+                subtitle: NetworkProfileDisplay.passwordNotice,
+                trailing: NetworkProfileDisplay.passwordAction,
                 onTap: _changePassword,
               ),
             ),
@@ -270,7 +238,7 @@ class _NetworkProfileScreenState extends ConsumerState<NetworkProfileScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         icon: const Icon(Icons.lock_outline),
-        title: const Text('修改上网密码'),
+        title: const Text(NetworkProfileDisplay.passwordDescription),
         content: SizedBox(
           width: 380,
           child: Form(

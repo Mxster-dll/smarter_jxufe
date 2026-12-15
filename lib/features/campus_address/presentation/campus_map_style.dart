@@ -1,33 +1,18 @@
 import 'package:flutter/material.dart';
 
 import 'package:smarter_jxufe/design/status_palette.dart';
+import 'package:smarter_jxufe/features/campus_address/domain/campus_map_preference.dart';
 import 'package:smarter_jxufe/features/campus_address/presentation/campus_map_painter.dart';
 
-/// 校区地图的两种风格。
-///
-/// 用户 2026-10 原话：「可以手动切换两种风格的地图」。定案 =
-/// **浅色（日间）/ 深色（夜间）**，默认跟随 App 主题，页内再给一个手动开关
-/// 覆盖它（手动选过之后以手动为准，直到用户再切回「跟随」）。
-enum CampusMapStyleKind {
-  /// 浅色：米白底图 + 白路面 + 暖灰建筑。
-  light('浅色', Icons.light_mode_outlined, '日间'),
+export 'package:smarter_jxufe/features/campus_address/domain/campus_map_preference.dart'
+    show CampusMapDisplayStyle, CampusMapStyleKind;
 
-  /// 深色：炭灰底图 + 中灰路面 + 深灰建筑，夜间不刺眼。
-  dark('深色', Icons.dark_mode_outlined, '夜间');
-
-  const CampusMapStyleKind(this.label, this.icon, this.hint);
-
-  /// 开关上显示的名字。
-  final String label;
-
-  final IconData icon;
-
-  /// 副标题（说明这是什么场景用的）。
-  final String hint;
-
-  /// 另一个风格（切换按钮用）。
-  CampusMapStyleKind get other =>
-      this == CampusMapStyleKind.light ? CampusMapStyleKind.dark : light;
+/// Flutter 渲染层的风格适配器。风格身份及文案由 domain 定义。
+extension CampusMapStylePresentation on CampusMapStyleKind {
+  IconData get icon => switch (this) {
+        CampusMapStyleKind.light => Icons.light_mode_outlined,
+        CampusMapStyleKind.dark => Icons.dark_mode_outlined,
+      };
 
   /// 把配色组装成渲染端要的 [CampusMapStyle]。
   ///
@@ -69,25 +54,15 @@ enum CampusMapStyleKind {
           ),
       };
 
-  /// 从持久化值还原（认不出就返回 null = 跟随主题）。
-  static CampusMapStyleKind? fromName(String? name) {
-    if (name == null || name.isEmpty) return null;
-    for (final k in CampusMapStyleKind.values) {
-      if (k.name == name) return k;
-    }
-    return null;
-  }
 }
 
-/// 当前该用哪套风格：**手动优先，没手动过就跟主题**。
-///
-/// 单独抽成纯函数是为了能直接单测（不需要 pump 页面）。
-CampusMapStyleKind resolveCampusMapStyle({
+/// 将 Flutter 已解析的 App 亮度交给共享的风格规则。
+CampusMapDisplayStyle campusMapDisplayForTheme({
   required CampusMapStyleKind? manual,
-  required Brightness platformBrightness,
-}) {
-  if (manual != null) return manual;
-  return platformBrightness == Brightness.dark
+  required Brightness themeBrightness,
+}) => CampusMapDisplayStyle(
+  manual: manual,
+  appTheme: themeBrightness == Brightness.dark
       ? CampusMapStyleKind.dark
-      : CampusMapStyleKind.light;
-}
+      : CampusMapStyleKind.light,
+);

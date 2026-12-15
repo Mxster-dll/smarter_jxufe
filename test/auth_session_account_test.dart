@@ -263,7 +263,7 @@ void main() {
       await local.saveTgc('A', 'tgc-A');
       final repoA = buildRepo(account: 'A');
       // 与真实切号流程一致：先 cacheCredentials（写盘），再 prepareLogin + login。
-      repoA.cacheCredentials('B', 'pw-B');
+      await repoA.cacheCredentials('B', 'pw-B');
       final prepared = await repoA.prepareLogin();
       expect(prepared.isRight(), isTrue);
 

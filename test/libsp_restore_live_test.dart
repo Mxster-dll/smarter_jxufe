@@ -290,7 +290,10 @@ void main() {
       expect(controller.status, LibspSyncStatus.ok);
 
       final preview = (await controller.preview())!;
-      expect(await controller.restoreFromCloud(expectedSnapshotId: preview.snapshotId), isTrue);
+      expect(await controller.restoreFromCloud(
+        expectedAccount: preview.account,
+        expectedSnapshotId: preview.summary.snapshotId,
+      ), isTrue);
       expect(restored, 1);
     });
 
@@ -299,7 +302,10 @@ void main() {
       final (controller, _) = await build(onRestored: () => restored++);
       addTearDown(controller.dispose);
 
-      expect(await controller.restoreFromCloud(expectedSnapshotId: 'missing'), isFalse);
+      expect(await controller.restoreFromCloud(
+        expectedAccount: '2000000000',
+        expectedSnapshotId: 'missing',
+      ), isFalse);
       expect(controller.status, LibspSyncStatus.failed);
       expect(restored, 0, reason: '什么都没恢复，不该让页面重读');
     });

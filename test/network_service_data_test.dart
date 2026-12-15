@@ -509,8 +509,8 @@ void main() {
 
     test('空 rows → 空列表（不抛）', () async {
       final routes = _routes()
-        ..['bill/getPayMent'] = '{}'
-        ..['bill/getOperatorLog'] = '{}';
+        ..['bill/getPayMent'] = '{"rows":[]}'
+        ..['bill/getOperatorLog'] = '{"rows":[]}';
       final ds = NetworkServiceRemoteDataSource(_dio(_RouteAdapter(routes)));
 
       expect(await ds.fetchPayments('g'), isEmpty);

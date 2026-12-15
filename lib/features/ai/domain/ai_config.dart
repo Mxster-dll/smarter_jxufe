@@ -162,6 +162,22 @@ class AiConfig {
     model: preset.defaultModel,
   );
 
+  /// 应用供应商预设而非只改标签；旧密钥不随供应商或请求地址迁移。
+  /// 自定义预设没有默认主模型，保留草稿的主模型供用户继续编辑。
+  AiConfig applyPreset(AiPreset preset, {String? baseUrl}) {
+    final next = copyWith(
+      presetId: preset.id,
+      name: preset.name,
+      baseUrl: aiNormalizeBaseUrl(baseUrl ?? preset.baseUrl),
+      model: preset.defaultModel.isEmpty ? model : preset.defaultModel,
+      visionModel: '',
+    );
+    if (next.presetId != presetId || next.chatCompletionsUrl != chatCompletionsUrl) {
+      return next.copyWith(apiKey: '');
+    }
+    return next;
+  }
+
   /// 空白配置（首次进设置页时的占位，不是可用配置）。
   factory AiConfig.blank({required String id}) => AiConfig(
     id: id,
@@ -181,6 +197,13 @@ class AiConfig {
     if (model.trim().isEmpty) return '模型名';
     if (apiKey.trim().isEmpty) return 'API Key';
     return null;
+  }
+
+  /// Compact model and readiness hint for the GUI and CLI profile lists.
+  String get profileSubtitle {
+    final missing = missingField;
+    return '${model.isEmpty ? '未填模型' : model}'
+        '${missing == null ? '' : ' · 缺少$missing'}';
   }
 
   /// 实际请求的 URL。
@@ -425,22 +448,46 @@ List<String> aiModelOptions({
   required List<String> live,
   required List<String> suggested,
   int limit = kAiModelOptionLimit,
-}) {
-  final out = <String>[];
-  final seen = <String>{};
-  void take(Iterable<String> source) {
-    for (final raw in source) {
-      if (out.length >= limit) return;
-      final name = raw.trim();
-      if (name.isEmpty) continue;
-      if (!seen.add(name)) continue;
-      out.add(name);
+}) => AiModelCatalog(live: live, suggested: suggested, limit: limit).sources.keys.toList();
+
+enum AiModelSource { live, preset }
+
+/// What the model picker can actually show; a reachable endpoint can return
+/// no usable model names, and a preset suggestion is not a verified model.
+class AiModelCatalog {
+  final Map<String, AiModelSource> sources;
+  final int liveCount;
+
+  AiModelCatalog._(this.sources, this.liveCount);
+
+  factory AiModelCatalog({
+    required List<String> live,
+    required List<String> suggested,
+    int limit = kAiModelOptionLimit,
+  }) {
+    final uniqueLive = {for (final name in live.map((id) => id.trim())) if (name.isNotEmpty) name};
+    final out = <String, AiModelSource>{};
+    void take(Iterable<String> names, AiModelSource source) {
+      for (final name in names) {
+        if (out.length >= limit) return;
+        if (name.isNotEmpty) out.putIfAbsent(name, () => source);
+      }
     }
+
+    take(uniqueLive, AiModelSource.live);
+    take(suggested.map((id) => id.trim()), AiModelSource.preset);
+    return AiModelCatalog._(Map.unmodifiable(out), uniqueLive.length);
   }
 
-  take(live);
-  take(suggested);
-  return out;
+  String get message {
+    if (sources.isEmpty) return '没有可用的模型候选。';
+    if (liveCount == 0) return '以上是预设的建议值；可从接口获取实时模型名。';
+    final shownLive = sources.values.where((source) => source == AiModelSource.live).length;
+    final shownPreset = sources.length - shownLive;
+    final limit = shownLive < liveCount ? '，此处列出前 $shownLive 个' : '';
+    final presets = shownPreset == 0 ? '' : '，另列 $shownPreset 个预设建议值';
+    return '已从接口取得 $liveCount 个模型名$limit$presets。';
+  }
 }
 
 /// 供设置页和命令行确认的删除影响；不持有端点、密钥或完整配置档。

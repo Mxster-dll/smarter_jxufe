@@ -7,15 +7,17 @@ library;
 
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
+import 'package:smarter_jxufe/features/auth/domain/account_avatar.dart';
 import 'package:smarter_jxufe/features/data_center/domain/dzj_my_fields.dart';
-import 'package:smarter_jxufe/features/ims/student_info/data/student_info_repository.dart';
 import 'package:smarter_jxufe/features/ims/student_info/domain/student_info.dart';
+import 'package:smarter_jxufe/features/ims/student_info/domain/student_profile_cards.dart';
 import 'package:smarter_jxufe/features/ims/student_info/domain/student_profile_fields.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
+import 'package:smarter_jxufe/kernel/student_info_read.dart';
 
 /// `sjxufe student` —— 学籍信息。
 class StudentCommand extends CliCommand {
-  static const platformArgv = ['student'];
+  static const platformArgv = ['student', '--profile-cards'];
 
   @override
   CliAiToolDescriptor? get aiToolDescriptor => CliAiToolDescriptor(
@@ -56,11 +58,12 @@ class StudentCommand extends CliCommand {
 
   @override
   String get usage =>
-      'sjxufe student [--refresh] [--cached] [--full] [--with-data-center] [--show-sensitive --force]\n'
+      'sjxufe student [--refresh] [--cached] [--full] [--profile-cards] [--with-data-center] [--show-sensitive --force]\n'
       '  标识：cardNumber（一卡通号）、serialNo（教务序号）、registeredStudentId（学号，缺失为 null）\n'
       '  --refresh  联网重取并覆盖本地缓存\n'
       '  --cached   只读本地缓存（等价 --no-refresh）\n'
       '  --full     额外带上联系方式/生源地等非敏感字段\n'
+      '  --profile-cards  输出 GUI「我的」的身份头部、头像形态及学籍卡片（可离线）\n'
       '  --with-data-center  联网读取「我的」补充字段与冲突，不覆盖学籍（不能离线）\n'
       '  --show-sensitive --force  核实学籍账号并明确确认后输出敏感字段（证件照片字段也仅在此确认后返回；银行账号、班主任电话另需联网且来源账号匹配）';
 
@@ -78,38 +81,30 @@ class StudentCommand extends CliCommand {
     }
 
     final account = await ctx.ensureAccount();
-    final repo = await ctx.kernel.studentInfoRepository(account: account);
-
     final refresh = ctx.options.boolOf('refresh') && !ctx.offline;
-    StudentInfo? info;
-    var source = 'cache';
-
-    if (!refresh) {
-      info = repo.getCachedStudentInfo().fold((failure) {
-        if (ctx.offline && failure is StudentInfoAccountMismatch) {
-          throw _accountMismatch();
-        }
-        return null;
-      }, (i) => i);
+    final read = await ctx.kernel.readStudentInfo(
+      account: account,
+      offline: ctx.offline,
+      refresh: refresh,
+    );
+    if (read.status == StudentInfoReadStatus.accountMismatch) {
+      throw _accountMismatch();
     }
-    if (info == null) {
-      if (ctx.offline) {
-        throw CliException(
-          CliErrorCode.cacheMiss,
-          '本地没有学籍缓存。',
-          hint: '去掉 `--cached` 联网取一次。',
-        );
-      }
-      final fetched = await repo.getStudentInfo(forceRefresh: refresh);
-      info = fetched.fold((failure) {
-        if (failure is StudentInfoAccountMismatch) throw _accountMismatch();
-        throw CliException(
-          CliErrorCode.network,
-          '取学籍失败：${failure.message ?? '未知错误'}',
-        );
-      }, (i) => i);
-      source = 'network';
+    if (read.status == StudentInfoReadStatus.cacheMiss) {
+      throw CliException(
+        CliErrorCode.cacheMiss,
+        '本地没有学籍缓存。',
+        hint: '去掉 `--cached` 联网取一次。',
+      );
     }
+    if (read.status == StudentInfoReadStatus.failed) {
+      throw CliException(
+        CliErrorCode.network,
+        '取学籍失败：${read.failureMessage ?? '未知错误'}',
+      );
+    }
+    final info = read.info;
+    final source = read.source ?? 'cache';
     if (info == null) {
       throw CliException(CliErrorCode.internal, '学籍数据为空（解析可能失败）。');
     }
@@ -122,13 +117,26 @@ class StudentCommand extends CliCommand {
     }
 
     final profile = withDataCenter ? await _loadProfile(ctx, account, info) : null;
+    bool allowCenterField(String label) => _profileFields.contains(label) ||
+        (showSensitive && _sensitiveProfileFields.contains(label));
     final profileRows = <DzjFieldMerge>[
       if (profile != null)
         for (final row in profile.fields.values)
-          if (row.visible && (_profileFields.contains(row.label) ||
-              (showSensitive && _sensitiveProfileFields.contains(row.label))))
-            row,
+          if (row.visible && allowCenterField(row.label)) row,
     ];
+    final withCards = ctx.options.boolOf('profile-cards');
+    final cards = withCards ? studentProfileCards(
+      info: info,
+      account: account,
+      fields: profile?.fields ?? const {},
+      showSensitiveLocal: showSensitive,
+      allowCenterField: allowCenterField,
+    ) : null;
+    final header = withCards ? studentProfileHeader(info) : null;
+    final avatar = header == null ? null : resolveAvatarKind(
+      hasFile: await _hasProfileAvatar(ctx, account),
+      displayName: header.name,
+    );
     final unavailable = <String>[
       if (profile?.basicInfoAvailable == false) 'basicInfo',
       if (profile?.myFieldsAvailable == false) 'myFields',
@@ -248,6 +256,19 @@ class StudentCommand extends CliCommand {
           },
           'unavailableSources': unavailable,
         },
+      if (header != null && avatar != null)
+        'profileHeader': {
+          'name': header.name,
+          'college': header.college,
+          'className': header.className,
+          'userId': header.userId,
+          'studentId': header.studentId,
+          'avatar': {
+            'kind': avatar.kind.name,
+            'initial': avatar.initial.isEmpty ? null : avatar.initial,
+          },
+        },
+      if (cards != null) 'profileCards': cards.map(_studentCardJson).toList(),
       'omittedFields': [
         if (full && !showSensitive) ...const [
               'idCardNo / idCardAltCode（证件号码）',
@@ -297,16 +318,67 @@ class StudentCommand extends CliCommand {
         human.addAll(['── 数据中心补充信息 ──', ...supplement]);
       }
     }
+    final cardText = cards == null ? null : [
+      if (header != null && avatar != null) ...[
+        '── 我的 ──',
+        if (header.name.isNotEmpty) '姓名：${header.name}',
+        if (header.college.isNotEmpty) '学院：${header.college}',
+        if (header.className.isNotEmpty) '班级：${header.className}',
+        if (header.userId.isNotEmpty) '一卡通号：${header.userId}',
+        if (header.studentId.isNotEmpty) '学号：${header.studentId}',
+        '头像：${switch (avatar.kind) {
+          AvatarKind.image => '本地图片',
+          AvatarKind.initial => '姓名首字（${avatar.initial}）',
+          AvatarKind.placeholder => '通用图标',
+        }}',
+      ],
+      if (unavailable.isNotEmpty)
+        '未取得：${unavailable.map((s) => s == 'basicInfo' ? '学工系统' : '个人首页／住宿信息').join('、')}',
+      for (final card in cards) ...[
+        '── ${card.title} ──',
+        for (final row in card.rows)
+          _studentProfileHumanRow(row.merge, label: row.label, value: row.displayText),
+      ],
+    ];
     return CliCommandResult(
       data,
       meta: {'source': source},
-      human: human.join('\n'),
+      human: (cardText ?? human).join('\n'),
     );
   }
 }
 
-String _studentProfileHumanRow(DzjFieldMerge row) {
-  final shown = '${row.label}：${row.value}';
+Future<bool> _hasProfileAvatar(CliRunContext ctx, String account) async {
+  try {
+    return await ctx.kernel.hasAccountAvatarFile(account);
+  } catch (_) {
+    // Avatar storage is optional; an unsaved account or a failed local read
+    // falls back to the school name without hiding the profile itself.
+    ctx.log('无法读取本机头像，按学籍姓名回退。');
+    return false;
+  }
+}
+
+Map<String, Object?> _studentCardJson(StudentProfileCard card) => {
+  'title': card.title,
+  'column': card.column.name,
+  'rows': [
+    for (final row in card.rows) {
+      'label': row.label,
+      'value': row.value,
+      'displayText': row.displayText,
+      'local': row.merge.local,
+      'remote': row.merge.remote,
+      'source': row.merge.source,
+      'state': row.merge.state.name,
+      'valueSource': row.value.isEmpty ? null :
+          row.merge.usesCenterValue ? 'dataCenter' : 'local',
+    },
+  ],
+};
+
+String _studentProfileHumanRow(DzjFieldMerge row, {String? label, String? value}) {
+  final shown = '${label ?? row.label}：${value ?? row.value}';
   return switch (row.state) {
     DzjFieldState.conflict =>
       '$shown（冲突：${row.source}为 ${row.remoteValue}）',
@@ -395,7 +467,7 @@ const _sensitiveLabels = {
 
 CliException _accountMismatch() => CliException(
   CliErrorCode.unavailable,
-  StudentInfoAccountMismatch.description,
+  '学籍数据与所选账号不符。',
   hint: '请核对账号，再运行 student --refresh。',
 );
 
@@ -404,22 +476,12 @@ Future<StudentProfileFields> _loadProfile(
   String account,
   StudentInfo info,
 ) async {
-  final repository = ctx.kernel.dataCenterRepository(account: account);
-  Future<Map<String, String>> read({required bool basic}) async {
-    try {
-      final repo = await repository;
-      return basic
-          ? await repo.fetchBasicInfo(account, allowMfa: false)
-          : await repo.fetchMyFields(account, allowMfa: false);
-    } catch (_) {
-      // These are independent optional sources; no upstream error bodies go to stdout.
-      return const {};
-    }
-  }
-
-  final sources = await Future.wait([read(basic: true), read(basic: false)]);
+  final sources = await ctx.kernel.studentProfileSources(account);
   return mergeStudentProfileFields(
-    info: info, account: account, basicInfo: sources[0], myFields: sources[1],
+    info: info,
+    account: account,
+    basicInfo: sources.basicInfo,
+    myFields: sources.myFields,
   );
 }
 

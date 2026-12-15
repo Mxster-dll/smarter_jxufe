@@ -8,8 +8,6 @@
 /// 「下拉刷新」编排（`refreshDashboard`，依赖 home_widget 同步）留在 presentation。
 library;
 
-import 'dart:convert';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/network/dio_providers.dart';
@@ -67,19 +65,9 @@ String todayLabel(DateTime now) {
 
 /// 电费：当前账号若有本地绑定记忆，取服务端实时余额；否则为 null（未绑定）。
 final dashboardElectricityBindingProvider =
-    FutureProvider.autoDispose.family<RoomBindingRecord?, String>((ref, account) async {
-  if (account.isEmpty) return null;
-  final box = await ref.read(electricityBindingBoxProvider.future);
-  final raw = box.get(account);
-  if (raw == null || raw.isEmpty) return null;
-  final decoded = jsonDecode(raw);
-  if (decoded is! Map) return null;
-  final record = RoomBindingRecord.fromJson(
-    decoded.map((k, v) => MapEntry(k.toString(), v)),
-  );
-  if (record.roomId <= 0) return null;
-  return record;
-});
+    FutureProvider.autoDispose.family<RoomBindingRecord?, String>(
+  (ref, account) => AppKernel.instance.electricityBinding(account),
+);
 
 /// 保持远端数据入口单一；首页展示层另行负责快照与更新状态。
 final dashboardElectricityProvider = FutureProvider<ElectricityBalance?>((

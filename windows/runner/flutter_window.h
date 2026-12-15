@@ -31,13 +31,13 @@ class FlutterWindow : public Win32Window {
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
 
-  // 自绘标题栏的原生侧（隐藏系统标题栏 + 三键命中测试 + 拖动 / 贴靠 / 缩放）。
-  // 口径见 `docs/agents/42-….md`。
-  std::unique_ptr<WindowChrome> chrome_;
-
   // 系统托盘里的那枚图标（常显）：右键菜单 / 点 ✕ 收进托盘 / 气泡通知。
   // 口径见 `docs/agents/57-系统托盘.md`。
   std::unique_ptr<TrayIcon> tray_;
+
+  // 自绘标题栏的原生侧（隐藏系统标题栏 + 三键命中测试 + 拖动 / 贴靠 / 缩放）。
+  // 口径见 `docs/agents/43-桌面窗口标题栏（隐藏系统标题栏·自绘三键·贴靠）.md`。
+  std::unique_ptr<WindowChrome> chrome_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

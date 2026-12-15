@@ -817,7 +817,12 @@ void main() {
     expect(source, isNot(contains('以上信息由智慧江财官方表单自动填入')));
     expect(source, isNot(contains('单张不超过')));
     expect(source, contains('_submitting || _uploading || _resultUnknown'));
-    expect(source, contains('提交后无法在本功能中撤回'));
+    expect(source, contains('AppKernel.leaveSubmissionRules.review('));
+    expect(source, contains('LeaveSubmissionConfirmation.warning'));
+    expect(
+      LeaveSubmissionConfirmation.warning,
+      contains('提交后无法在本功能中撤回'),
+    );
     expect(source, contains('上次提交结果未知，已锁定再次提交'));
   });
 }

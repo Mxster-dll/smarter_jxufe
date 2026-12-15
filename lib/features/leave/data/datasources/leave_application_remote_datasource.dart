@@ -2,14 +2,8 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
-import 'package:smarter_jxufe/core/errors/app_exception.dart';
-import 'package:smarter_jxufe/features/leave/data/datasources/leave_remote_datasource.dart';
 import 'package:smarter_jxufe/features/leave/domain/leave_application.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/datasources/wxcal_remote_datasource.dart';
-
-class LeaveSubmissionUnknownException extends AppException {
-  const LeaveSubmissionUnknownException(super.message);
-}
 
 const _submissionUnknown = LeaveSubmissionUnknownException(
   '未收到明确的提交结果。请勿重复提交，先返回列表刷新核对。',

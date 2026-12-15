@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/features/ims/schedule/data/period_table_repository.dart';
-import 'package:smarter_jxufe/features/ims/schedule/data/providers/schedule_repository_provider.dart';
 import 'package:smarter_jxufe/features/ims/schedule/data/schedule_cache_repository.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/period_time.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/providers/wxcal_providers.dart';
@@ -45,8 +44,5 @@ final teachingWeekProvider = FutureProvider<TeachingWeek?>((ref) async {
 
 /// 课表缓存仓库（cache-first，离线可用）。
 final scheduleCacheRepositoryProvider = FutureProvider<ScheduleCacheRepository>(
-  (ref) async {
-    final inner = await ref.watch(scheduleRepositoryProvider.future);
-    return ScheduleCacheRepository(inner);
-  },
+  (ref) => AppKernel.instance.scheduleRepository(),
 );

@@ -193,4 +193,8 @@ class LibspClearResult {
   final int remaining;
 
   bool get clean => remaining == 0;
+
+  String get summary => clean
+      ? '已清除云端的 $deleted 条同步数据'
+      : '清除未完成：已清除 $deleted 条，仍有 $remaining 条残留，请先查询云端状态。';
 }

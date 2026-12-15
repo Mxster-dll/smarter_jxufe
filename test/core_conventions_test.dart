@@ -471,7 +471,7 @@ void main() {
         'SelectionSessionExpired':
             'lib/features/ims/course_selection/data/datasources/course_selection_remote_datasource.dart',
         'TranscriptApiException':
-            'lib/features/ims/grades/data/datasources/transcript_remote_datasource.dart',
+            'lib/features/ims/grades/domain/transcript_exception.dart',
         'LeaveApiException':
             'lib/features/leave/domain/leave_application.dart',
         'TsgxsApiException':
@@ -489,13 +489,13 @@ void main() {
         'LibspWriteRejectedException':
             'lib/features/library_sync/domain/libsp_remote.dart',
         'MyMailApiException':
-            'lib/features/my_mail/data/datasources/my_mail_remote_datasource.dart',
+            'lib/features/my_mail/domain/my_mail_exception.dart',
         'NetFeeApiException':
-            'lib/features/net_fee/data/datasources/net_fee_remote_datasource.dart',
+            'lib/features/net_fee/domain/net_fee_exception.dart',
         'NetworkServiceException':
-            'lib/features/network_service/data/datasources/network_service_remote_datasource.dart',
+            'lib/features/network_service/domain/network_service_failures.dart',
         'ReadCreditApiException':
-            'lib/features/read_credit/data/datasources/read_credit_api_remote_datasource.dart',
+            'lib/features/read_credit/domain/read_credit_exception.dart',
         'ReadCreditSessionExpiredException':
             'lib/features/read_credit/data/datasources/read_credit_auth_remote_datasource.dart',
         'TiceRequestException':
@@ -589,16 +589,16 @@ void main() {
         'lib/features/data_center/data/datasource/dzj_auth_remote_datasource.dart',
         'lib/features/electricity/data/models/electricity_models.dart',
         'lib/features/ims/course_selection/data/datasources/course_selection_remote_datasource.dart',
-        'lib/features/ims/grades/data/datasources/transcript_remote_datasource.dart',
+        'lib/features/ims/grades/domain/transcript_exception.dart',
         'lib/features/leave/domain/leave_application.dart',
         'lib/features/library_edu/data/tsgxs_api_remote_datasource.dart',
         'lib/features/library_edu/data/tsgxs_auth_remote_datasource.dart',
         'lib/features/library_sync/data/datasources/libsp_auth_remote_datasource.dart',
         'lib/features/library_sync/data/datasources/libsp_subscribe_remote_datasource.dart',
-        'lib/features/my_mail/data/datasources/my_mail_remote_datasource.dart',
-        'lib/features/net_fee/data/datasources/net_fee_remote_datasource.dart',
-        'lib/features/network_service/data/datasources/network_service_remote_datasource.dart',
-        'lib/features/read_credit/data/datasources/read_credit_api_remote_datasource.dart',
+        'lib/features/my_mail/domain/my_mail_exception.dart',
+        'lib/features/net_fee/domain/net_fee_exception.dart',
+        'lib/features/network_service/domain/network_service_failures.dart',
+        'lib/features/read_credit/domain/read_credit_exception.dart',
         'lib/features/read_credit/data/datasources/read_credit_auth_remote_datasource.dart',
         'lib/features/tice/data/tice_remote_datasource.dart',
         'lib/features/zongce/data/zc_store.dart',

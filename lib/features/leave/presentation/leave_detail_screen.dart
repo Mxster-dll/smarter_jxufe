@@ -165,7 +165,7 @@ class LeaveDetailScreen extends ConsumerWidget {
                     ],
                   ),
                 ),
-                _statusChip(context, scheme, statusOk, info.statusName),
+                _statusChip(context, scheme, statusOk, info.displayStatus),
               ],
             ),
           ),
@@ -319,7 +319,7 @@ class LeaveDetailScreen extends ConsumerWidget {
         borderRadius: BorderRadius.circular(999),
       ),
       child: Text(
-        status.isEmpty ? (ok ? '已同意' : '办理中') : status,
+        status,
         style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: fg),
       ),
     );

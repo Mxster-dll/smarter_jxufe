@@ -13,8 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:smarter_jxufe/design/app_states.dart';
-import 'package:smarter_jxufe/features/ims/course_selection/data/course_selection_repository.dart' show OptionalCourseQuery;
-import 'package:smarter_jxufe/features/ims/course_selection/data/datasources/course_selection_remote_datasource.dart';
+import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_queries.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/providers/course_selection_providers.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_models.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/presentation/selection_online_view.dart';
@@ -72,6 +71,7 @@ Widget _app({
   List<CourseScope> crossTermMajors = const [],
   SelectionSession session = _session,
   List<OptionalCourse> courses = _courses,
+  int? serverTotal,
 }) => ProviderScope(
   overrides: [
     selectionSessionProvider.overrideWith((ref, channel) async => session),
@@ -97,7 +97,7 @@ Widget _app({
       (ref, query) async {
         onLoadCourses?.call();
         onCourseQuery?.call(query);
-        return (courses: courses, total: courses.length);
+        return (courses: courses, total: serverTotal);
       },
     ),
     // 2026-10-11：本页现在还会读「毕业学分缺口」给每门课贴标签（B）。
@@ -126,6 +126,7 @@ Future<void> _pump(
   List<CourseScope> crossTermMajors = const [],
   SelectionSession session = _session,
   List<OptionalCourse> courses = _courses,
+  int? serverTotal,
 }) async {
   tester.view.physicalSize = const Size(1100, 2600);
   tester.view.devicePixelRatio = 1.0;
@@ -133,6 +134,7 @@ Future<void> _pump(
   await tester.pumpWidget(_app(
     onLoadCourses: onLoadCourses, session: session, courses: courses,
     onCourseQuery: onCourseQuery, crossTermMajors: crossTermMajors,
+    serverTotal: serverTotal,
   ));
   await tester.pumpAndSettle();
 }
@@ -236,7 +238,8 @@ void main() {
   });
 
   testWidgets('课程类别按 kclb2_kclb1 过滤', (tester) async {
-    await _pump(tester);
+    await _pump(tester, serverTotal: 12);
+    expect(find.text('可选课程（12）'), findsOneWidget);
     await tester.tap(_dropdownWithLabel('课程类别'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('2302_04').last);
@@ -244,6 +247,7 @@ void main() {
 
     expect(find.text('会计学'), findsOneWidget);
     expect(find.text('体育3'), findsNothing);
+    expect(find.text('可选课程（1/12）'), findsOneWidget);
   });
 
   testWidgets('筛选后为空时可一键清除类别和属性', (tester) async {

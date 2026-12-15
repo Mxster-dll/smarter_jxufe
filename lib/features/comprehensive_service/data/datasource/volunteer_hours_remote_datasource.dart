@@ -132,10 +132,19 @@ class VolunteerHoursRemoteDataSource {
 
     final rows = tbody.querySelectorAll('tr');
     final List<VolunteerActivity> activities = [];
+    var hasUnrecognizedDataRow = false;
 
     for (final row in rows) {
       final cells = row.querySelectorAll('td');
-      if (cells.length < 10) continue;
+      if (cells.isEmpty) continue; // Header, not a data row.
+      if (cells.length == 1 && cells.single.attributes['colspan'] == '10' &&
+          const {'暂无数据', '暂无记录'}.contains(cells.single.text.trim())) {
+        continue;
+      }
+      if (cells.length < 10 || cells[1].text.trim().isEmpty) {
+        hasUnrecognizedDataRow = true;
+        continue;
+      }
 
       try {
         final indexText = cells[0].text.trim();
@@ -182,9 +191,13 @@ class VolunteerHoursRemoteDataSource {
         );
       } catch (_) {
         // 跳过解析失败的行
+        hasUnrecognizedDataRow = true;
       }
     }
 
+    if (activities.isEmpty && hasUnrecognizedDataRow) {
+      throw const SspApiException('未能识别志愿时长列表，请稍后重试。');
+    }
     return activities;
   }
 }

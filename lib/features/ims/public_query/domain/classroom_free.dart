@@ -636,6 +636,50 @@ List<(int start, int end)> classroomPeriodSegments(PeriodTable? table) {
   return (start: last.$1, end: last.$2);
 }
 
+typedef ClassroomAutoPeriodSelection = ({
+  ({int start, int end}) range,
+  String clock,
+  String? startTime,
+  ({int startPeriod, String startTime})? nextSegment,
+  String message,
+});
+
+/// Automatic selection and its explanation use the same timetable and clock.
+ClassroomAutoPeriodSelection? classroomAutoPeriodSelection({
+  required PeriodTable table,
+  required DateTime now,
+}) {
+  final range = classroomAutoPeriodRange(table: table, now: now);
+  if (range == null) return null;
+  final clock = '${now.hour.toString().padLeft(2, '0')}:'
+      '${now.minute.toString().padLeft(2, '0')}';
+  final startTime = table.periodOf(range.start)?.start;
+  final nextStart = classroomPeriodSegments(table)
+      .where((segment) => segment.$1 > range.end)
+      .firstOrNull?.$1;
+  final nextTime = nextStart == null ? null : table.periodOf(nextStart)?.start;
+  final nextSegment = nextStart == null || nextTime == null
+      ? null
+      : (startPeriod: nextStart, startTime: nextTime);
+  final message = StringBuffer(
+    '已按现在时间（$clock）自动选中 '
+    '${classroomPeriodBlocksLabel([(range.start, range.end)])}',
+  );
+  if (startTime != null) message.write('，第 ${range.start} 节 $startTime 开始');
+  message.write('；这一段到第 ${range.end} 节为止');
+  if (nextSegment != null) {
+    message.write('，下一段从第 ${nextSegment.startPeriod} 节（${nextSegment.startTime}）开始');
+  }
+  message.write('。');
+  return (
+    range: range,
+    clock: clock,
+    startTime: startTime,
+    nextSegment: nextSegment,
+    message: message.toString(),
+  );
+}
+
 /// 把「勾中的节次」并成连续区间：`{1,2,3,4,5}` → `[(1,5)]`、`{1,3}` → `[(1,1),(3,3)]`。
 ///
 /// 1-12 每节独立勾选之后（2026-09-19 二轮），展示与领域入参都走这里 —— 否则摘要会印成

@@ -12,13 +12,13 @@ import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
 import 'package:smarter_jxufe/cli/commands/live_class_watch.dart';
-import 'package:smarter_jxufe/features/ims/schedule/data/schedule_cache_repository.dart';
-import 'package:smarter_jxufe/features/ims/schedule/data/reschedule_application.dart';
+import 'package:smarter_jxufe/features/ims/schedule/domain/cached_schedule.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_time.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/effective_mark_display.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/live_session.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/period_time.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_board.dart';
+import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_display_days.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_entry.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_week_dates.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/reschedule.dart';
@@ -384,14 +384,17 @@ class ScheduleCommand extends CliCommand {
       year: '${term.xn}',
       semester: '${term.xq}',
     );
-    final hasDates = week != null && termContext.firstMonday != null;
+    final displayPrefs = await ctx.kernel.scheduleDisplayPrefs();
+    final hidesEmptyWeekend = !displayPrefs.showSaturday || !displayPrefs.showSunday;
+    final needsCalendar = termContext.firstMonday != null &&
+        (week != null || hidesEmptyWeekend);
     final (periodTable, calendarEffects) = await (
       ctx.kernel.periodTableRepository.getCurrentTable(
         now: ctx.now,
         terms: terms,
         cachedOnly: ctx.offline,
       ),
-      hasDates
+      needsCalendar
           ? ctx.kernel.calendarEffects(cachedOnly: ctx.offline)
           : Future.value(null),
     ).wait;
@@ -406,6 +409,19 @@ class ScheduleCommand extends CliCommand {
       week: week,
       weekMonday: week == null ? null : calendar.mondayOfWeek(week),
       calendar: calendar,
+    );
+    // 模板数据不按日期改写，但可见列按 GUI 的实际课次逐周判断。
+    final daysWithClass = week == null && calendarEffects != null
+        ? scheduleDaysWithClass(
+            entries: schedule.entries,
+            reschedules: reschedules,
+            calendar: calendar,
+          )
+        : {for (final column in columns) if (column.hasClass) column.dayIndex};
+    final visibleDays = scheduleVisibleDays(
+      showSaturday: displayPrefs.showSaturday,
+      showSunday: displayPrefs.showSunday,
+      daysWithClass: daysWithClass,
     );
     final includePlaceholders = ctx.options.boolOf('all');
     final byEntry = {
@@ -445,6 +461,10 @@ class ScheduleCommand extends CliCommand {
       'count': byEntry.length,
       if (emptyMessage case final message?) 'emptyMessage': message,
       'periodTable': periodTable.toJson(),
+      'display': {
+        'visibleDays': [for (final day in visibleDays) DayOfWeek.values[day].name],
+        'showGridLines': displayPrefs.showGridLines,
+      },
       'days': [for (final column in columns) _dayJson(column.plan)],
       'courses': [
         for (final item in byEntry.entries)
@@ -463,7 +483,7 @@ class ScheduleCommand extends CliCommand {
         'source': schedule.fromCache ? 'cache' : 'network',
         'fetchedAt': schedule.fetchedAt?.toIso8601String(),
         'lastWeekSource': lastWeekSource,
-        if (calendarEffects != null)
+        if (week != null && calendarEffects != null)
           'calendar': _calendarSource(calendarEffects.isLive),
         if (schedule.refreshError != null)
           'refreshError': schedule.refreshError,
@@ -725,7 +745,7 @@ class ReschedulesCommand extends CliCommand {
       if (action == 'edit' && record.id != extraPositionals.single) {
         throw CliUsageException('编辑时 JSON 中的 id 必须与命令 ID 相同。');
       }
-      final validation = RescheduleApplication.validate(record);
+      final validation = validateRescheduleRecord(record);
       if (validation != null) throw CliUsageException(validation);
       if (conflictPreview) {
         final schedule = record.isCancel
@@ -1283,10 +1303,8 @@ class LiveClassCommand extends CliCommand {
       effect: effects.effectOf(now),
       beforeTermStart: teachingWeek?.isBeforeTerm ?? false,
     );
-    final display = state == null ? null : liveNotificationContent(state, now);
-    final preview = liveClassPreview(
-      display, now, teachingWeekKnown: teachingWeek != null,
-    );
+    final preview = liveClassPreview(state, now);
+    final display = preview.notification;
     final contextDisplay = liveClassContextDisplay(
       teachingWeek: teachingWeek,
       term: term,
@@ -1355,9 +1373,10 @@ class LiveClassCommand extends CliCommand {
         },
       },
       human: [
-        if (display == null)
-          todayEmpty?.text ?? '今天已无后续课程'
-        else ...[display.title, display.body],
+        if (display == null && todayEmpty?.text != preview.body)
+          todayEmpty?.text ?? '今天已无后续课程',
+        preview.title,
+        preview.body,
         [
           '当前教学周：${contextDisplay.teachingWeek}',
           ?contextDisplay.teachingWeekParity,

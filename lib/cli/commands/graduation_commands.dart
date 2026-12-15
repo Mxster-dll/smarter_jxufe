@@ -194,6 +194,25 @@ class GraduationCommand extends CliCommand {
           '待修必修课 ${pending.length} 门 · ${creditGapText(pendingCredits)}',
           for (final course in pending) '  ${course.name} · ${course.statusText}',
         ],
+        if (gap.requirementsReady) ...[
+          '选修课 已修 ${creditTextOf(progress.electiveCounted)} 学分 · '
+              '要求 ${creditTextOf(progress.electiveRequired)} 学分 · '
+              '${progress.electives.length} 项 · '
+              '${progress.satisfiedElectives.length} 项已满足 · '
+              '${progress.electivesSatisfied ? '选修要求已全部满足' : creditGapText(progress.electiveRemaining)}',
+          if (progress.electiveInProgress > 0)
+            '  另有 ${creditTextOf(progress.electiveInProgress)} 学分已选未考',
+        ] else
+          '选修课 暂无法统计',
+        if (practice.available) ...[
+          '实践环节 已修 ${creditTextOf(practice.earned)} 学分 · '
+              '要求 ${creditTextOf(practice.required)} 学分 · '
+              '${practice.doneCount}/${practice.totalCount} 项已修 · '
+              '${practice.satisfied ? '实践环节已全部修完' : creditGapText(practice.remaining)}',
+          if (practice.inProgress > 0)
+            '  另有 ${creditTextOf(practice.inProgress)} 学分已选未考',
+        ] else
+          '实践环节表拿不到，暂无法统计',
         if (requirementsNotice != null) ...[
           if (requirementsNotice.title != null) requirementsNotice.title!,
           requirementsNotice.message,

@@ -114,11 +114,12 @@ void main() {
     });
 
     test('每个校区都解析得出几何，且裁剪依据不是 bbox 兜底', () async {
+      const parser = CampusMapParser();
       final repo = CampusMapRepository(
         assets: CampusMapAssets(rootBundle.loadString),
       );
       for (final c in MyCampus.values) {
-        final g = await repo.load(c.name);
+        final g = parser.parse(await repo.vector(c.name), fallbackId: c.name);
         expect(g.name, expectedNames[c.name]);
         expect(g.projection.originLon, isNot(0.0));
         expect(g.projection.originLat, isNot(0.0));
@@ -130,11 +131,12 @@ void main() {
     });
 
     test('★ 蛟桥园 / 麦庐园 有真实内容；枫林园 / 青山园 如实标为稀疏', () async {
+      const parser = CampusMapParser();
       final repo = CampusMapRepository(
         assets: CampusMapAssets(rootBundle.loadString),
       );
-      final jq = await repo.load('jiaoqiao');
-      final ml = await repo.load('mailu');
+      final jq = parser.parse(await repo.vector('jiaoqiao'), fallbackId: 'jiaoqiao');
+      final ml = parser.parse(await repo.vector('mailu'), fallbackId: 'mailu');
       expect(jq.buildings.length, greaterThanOrEqualTo(20),
           reason: '蛟桥园实测 46 栋，掉到 20 以下说明裁剪或抓取变了');
       expect(ml.buildings.length, greaterThanOrEqualTo(20),
@@ -143,13 +145,14 @@ void main() {
       expect(jq.labels.length, greaterThanOrEqualTo(15));
 
       // 这两个校区 OSM 上几乎没测，`isSparse` 必须在界面上如实提示。
-      final fl = await repo.load('fenglin');
-      final qs = await repo.load('qingshan');
+      final fl = parser.parse(await repo.vector('fenglin'), fallbackId: 'fenglin');
+      final qs = parser.parse(await repo.vector('qingshan'), fallbackId: 'qingshan');
       expect(fl.isSparse, isTrue, reason: '枫林园实测只有 2 栋楼');
       expect(qs.isSparse, isTrue, reason: '青山园实测只有 2 栋楼');
     });
 
     test('★ 别校的建筑不许出现在财大地图里（东华理工那次）', () async {
+      const parser = CampusMapParser();
       final repo = CampusMapRepository(
         assets: CampusMapAssets(rootBundle.loadString),
       );
@@ -158,7 +161,7 @@ void main() {
       // 把 95 栋外校建筑画进了财大地图 —— 这条断言就是为了别再犯。
       const alien = ['核工楼', '测绘楼', '软件楼', '地学楼', '国防科技楼', '东华理工'];
       for (final c in MyCampus.values) {
-        final g = await repo.load(c.name);
+        final g = parser.parse(await repo.vector(c.name), fallbackId: c.name);
         for (final label in g.labels) {
           for (final a in alien) {
             expect(label.name.contains(a), isFalse,
@@ -179,11 +182,12 @@ void main() {
     });
 
     test('标签优先级只出现 1..3，且至少有一个找路锚点', () async {
+      const parser = CampusMapParser();
       final repo = CampusMapRepository(
         assets: CampusMapAssets(rootBundle.loadString),
       );
       for (final c in MyCampus.values) {
-        final g = await repo.load(c.name);
+        final g = parser.parse(await repo.vector(c.name), fallbackId: c.name);
         for (final l in g.labels) {
           expect(l.priority, inInclusiveRange(1, 3));
         }
@@ -375,28 +379,28 @@ void main() {
   group('两种风格解析（手动优先 / 否则跟主题）', () {
     test('没手选过 → 跟主题', () {
       expect(
-        resolveCampusMapStyle(
-            manual: null, platformBrightness: Brightness.light),
+        campusMapDisplayForTheme(
+            manual: null, themeBrightness: Brightness.light).effective,
         CampusMapStyleKind.light,
       );
       expect(
-        resolveCampusMapStyle(
-            manual: null, platformBrightness: Brightness.dark),
+        campusMapDisplayForTheme(
+            manual: null, themeBrightness: Brightness.dark).effective,
         CampusMapStyleKind.dark,
       );
     });
 
     test('手选过 → 以手选为准（哪怕与主题相反）', () {
       expect(
-        resolveCampusMapStyle(
+        campusMapDisplayForTheme(
             manual: CampusMapStyleKind.light,
-            platformBrightness: Brightness.dark),
+            themeBrightness: Brightness.dark).effective,
         CampusMapStyleKind.light,
       );
       expect(
-        resolveCampusMapStyle(
+        campusMapDisplayForTheme(
             manual: CampusMapStyleKind.dark,
-            platformBrightness: Brightness.light),
+            themeBrightness: Brightness.light).effective,
         CampusMapStyleKind.dark,
       );
     });
@@ -565,6 +569,7 @@ void main() {
       await clearStyleOnce(tester); // 必须在 store 订阅 box 之前清
       await pumpApp(tester);
       expect(find.textContaining('跟随系统'), findsOneWidget);
+      expect(find.byTooltip('跟随系统「浅色」· 点击固定为「深色」'), findsOneWidget);
       await tester.tap(find.byKey(const Key('campusMapStyleToggle')));
       // ⚠ `save()` 里 `await ensureLoaded()` 有真异步 IO；`pumpAndSettle` 只推进
       // 测试时钟、不等真实 IO，所以给一点真实时间。
@@ -575,6 +580,7 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.textContaining('已手动固定'), findsOneWidget);
       expect(find.textContaining('风格「深色」已手动固定'), findsOneWidget);
+      expect(find.byTooltip('当前固定「深色」· 点击切到「浅色」'), findsOneWidget);
     });
 
     testWidgets('★ 点一下风格按钮就换到另一款，并固定在那一款', (tester) async {

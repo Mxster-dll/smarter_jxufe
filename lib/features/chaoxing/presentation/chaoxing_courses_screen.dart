@@ -30,11 +30,13 @@ class _ChaoxingCoursesScreenState extends ConsumerState<ChaoxingCoursesScreen> {
   @override
   Widget build(BuildContext context) {
     final snapshot = ref.watch(chaoxingControllerProvider).valueOrNull ?? ChaoxingSnapshot.empty;
-    final terms = chaoxingCourseTerms(snapshot.courses);
-    final selectedTerm = terms.contains(_term) ? _term : null;
-    final courses = chaoxingFilteredCourses(
-      snapshot.courses, term: selectedTerm, query: _query,
+    final list = chaoxingCourseList(
+      snapshot.courses, term: _term, query: _query, clearStaleTerm: true,
     );
+    final terms = list.availableTerms;
+    final selectedTerm = list.selectedTerm;
+    final courses = list.courses;
+    final empty = list.empty;
     final byCourse = chaoxingWorksByCourse(snapshot);
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -44,16 +46,15 @@ class _ChaoxingCoursesScreenState extends ConsumerState<ChaoxingCoursesScreen> {
         hasActiveFilters: selectedTerm != null,
         onChanged: (q) => setState(() => _query = q),
         onReset: () => setState(() { _query = ''; _term = null; }),
-        summary: '显示 ${courses.length} / ${snapshot.courses.length} 门课程',
+        summary: list.summary,
         filters: terms.isEmpty ? null : FluentSelectorBar(
-          items: ['全部（${snapshot.courses.length}）', ...terms],
+          items: [list.allTermsLabel, ...terms],
           selectedIndex: selectedTerm == null ? 0 : terms.indexOf(selectedTerm) + 1,
           onChanged: (i) => setState(() => _term = i == 0 ? null : terms[i - 1]),
         ),
       ),
-      Expanded(child: courses.isEmpty
-        ? Center(child: ChaoxingEmptyHint(text: _query.trim().isEmpty
-          ? '没有读到课程' : '没有匹配的课程，试试其他关键词', icon: Icons.school_outlined))
+      Expanded(child: empty != null
+        ? Center(child: ChaoxingEmptyHint(text: empty.text, icon: Icons.school_outlined))
         : ListView.separated(
             key: const PageStorageKey('chaoxingCoursesList'),
             padding: const EdgeInsets.fromLTRB(FluentSpacing.lg, 0, FluentSpacing.lg, 48),

@@ -20,6 +20,7 @@ import 'package:smarter_jxufe/features/school_calendar/domain/school_time.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/school_time_timeline.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/teaching_week.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_semester.dart';
+import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_source.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
 import 'package:smarter_jxufe/features/ai/domain/ai_tool_result.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
@@ -121,8 +122,9 @@ class CalendarCommand extends CliCommand {
   @override
   String get usage =>
       'sjxufe calendar [--year 2026] [--term 0|1|2] [--no-fetch] [--cached]\n'
-      'sjxufe calendar day YYYY-MM-DD [--no-fetch | --cached]\n'
-      '  --year/--term  指定学期（默认「当下学期」）\n'
+      'sjxufe calendar day YYYY-MM-DD [--year 2026] [--term 0|1|2] [--no-fetch | --cached]\n'
+      'sjxufe calendar source [--cached]  查看官方安排的数据源说明（不联网）\n'
+      '  --year/--term  指定学段（总览默认当下学期；单日默认按查询日期推定）\n'
       '  --no-fetch     只用内置快照（不联网读取教务月历和学年时间线）\n'
       '  --cached       等价 --no-fetch';
 
@@ -142,6 +144,12 @@ class CalendarCommand extends CliCommand {
     if (options.flags.keys.any((key) => !allowed.contains(key))) {
       throw CliUsageException(usage);
     }
+    if (args.firstOrNull == 'source') {
+      if (args.length != 1 || options.has('year') || options.has('term')) {
+        throw CliUsageException(usage);
+      }
+      return;
+    }
     final isDay = args.firstOrNull == 'day';
     if (isDay ? args.length != 2 : args.isNotEmpty) {
       throw CliUsageException(usage);
@@ -151,6 +159,7 @@ class CalendarCommand extends CliCommand {
         throw CliUsageException('日期必须为有效的 YYYY-MM-DD。');
       }
     }
+
     final year = options.intOpt('year');
     final term = options.intOpt('term');
     if (options.has('year') && (year == null || year < 2000 || year > 2100)) {
@@ -167,6 +176,7 @@ class CalendarCommand extends CliCommand {
     // AI 调度会继承当前账号。公共快照不读取账号，直接命令仍先走 validateOptions。
     _validateOptions(ctx.options, inheritedAccount: noFetch && ctx.options.rest.isEmpty);
     if (ctx.options.rest.firstOrNull == 'day') return _day(ctx, noFetch: noFetch);
+    if (ctx.options.rest.firstOrNull == 'source') return _sourceGuide(ctx);
     // Match the GUI: live arrangements supply events, not the teaching anchor.
     final offlineTerms = AppKernel.offlineSemesterTerms();
     final current = currentSchoolTerm(ctx.now, terms: offlineTerms);
@@ -183,24 +193,33 @@ class CalendarCommand extends CliCommand {
         .firstOrNull;
     final emptyReason = WxArrangementEmptyReason.forTerm(arrangement, xq: xq);
 
-    SchoolCalendar? calendar;
-    Object? fetchError;
-    if (!noFetch) {
-      try {
-        final repo = ctx.kernel.schoolCalendarRepository;
-        calendar = await repo.fetchCalendar(xn: xn, xq: xq);
-      } catch (e) {
-        // 校历取不到不算失败：内置快照仍然能回答「学期起止 + 假期」。
-        fetchError = '$e';
-      }
-    }
+    final grid = noFetch ? null : await ctx.kernel.refreshSchoolCalendarGrid(
+      xn: xn,
+      xq: xq,
+      isActive: () => !ctx.timedOut,
+    );
+    final calendar = grid?.calendar;
+    final cachedAt = grid?.cachedAt;
+    final fetchError = grid?.error;
 
     final Map<String, Object?>? schoolYear;
     final CalendarMarkIndex? marks;
     if (includeSchoolYear && calendar != null) {
       final viewer = await ctx.kernel.calendarViewer();
-      final table = await ctx.kernel.schoolTimeTable(xn, loadedCalendar: calendar);
-      schoolYear = _schoolYearJson(table, xn, arrangement, audience: viewer.trainLevel);
+      if (cachedAt == null) {
+        final table = await ctx.kernel.schoolTimeTable(
+          xn,
+          loadedCalendar: calendar,
+        );
+        schoolYear = _schoolYearJson(
+          table,
+          xn,
+          arrangement,
+          audience: viewer.trainLevel,
+        );
+      } else {
+        schoolYear = null;
+      }
       marks = CalendarMarkIndex.build(
         terms: terms,
         options: (await ctx.kernel.calendarDisplayPrefs()).markOptions(viewer),
@@ -213,12 +232,7 @@ class CalendarCommand extends CliCommand {
     final data = <String, Object?>{
       'now': ctx.now.toIso8601String(),
       if (date != null) 'queryDate': _date(date),
-      'currentTerm': {
-        'xn': current.xn,
-        'xq': current.xq,
-        'label': schoolTermLabel(current.xn, current.xq),
-        'code': schoolTermCode(current.xn, current.xq),
-      },
+      'currentTerm': _termJson(current.xn, current.xq),
       'teachingWeek': teaching == null
           ? null
           : {
@@ -228,12 +242,7 @@ class CalendarCommand extends CliCommand {
               'firstMonday': _date(teaching.firstMonday),
               'weekMonday': _date(teaching.weekMonday),
             },
-      'queriedTerm': {
-        'xn': xn,
-        'xq': xq,
-        'label': schoolTermLabel(xn, xq),
-        'code': schoolTermCode(xn, xq),
-      },
+      'queriedTerm': _termJson(xn, xq),
       'arrangement': arrangement == null
           ? null
           : {
@@ -254,88 +263,144 @@ class CalendarCommand extends CliCommand {
       'arrangementEmptyReason': emptyReason?.name,
       if (calendar != null) 'calendar': _calendarJson(calendar, marks: marks),
       if (includeSchoolYear) 'schoolYear': schoolYear,
-      if (fetchError != null) 'fetchError': fetchError,
+      'fetchError': ?fetchError,
     };
 
     return CliCommandResult(
       data,
       meta: {
-        'source': calendar == null ? 'snapshot' : 'network',
-        'arrangementSource': official.isLive ? 'network' : 'snapshot',
+        'source': switch (grid) {
+          (calendar: null, cachedAt: _, error: _) || null => 'snapshot',
+          (calendar: _, cachedAt: null, error: _) => 'network',
+          _ => 'cache',
+        },
+        ..._sourceMeta(official.sourceReason),
+        ..._gridMeta(grid),
         'months': calendar?.months.length ?? 0,
       },
       human: _human(
         data,
-        arrangementIsLive: official.isLive,
+        source: official.sourceReason,
         arrangement: arrangement,
         emptyReason: emptyReason,
+        cachedAt: cachedAt,
       ),
     );
   }
 
+  CliCommandResult _sourceGuide(CliRunContext ctx) {
+    const guide = wxCalendarSourceGuide;
+    const commands = {
+      'guide': 'sjxufe settings guid guide',
+      'status': 'sjxufe settings guid status',
+      'set': 'sjxufe settings guid set --stdin',
+      'clear': 'sjxufe settings guid clear --force',
+    };
+    return CliCommandResult({
+      'title': guide.title,
+      'description': guide.description,
+      'snapshotMonth': guide.snapshotMonth,
+      'privacyNotice': guide.privacyNotice,
+      'guidCommands': commands,
+    }, meta: const {'source': 'built-in', 'account': null}, human: [
+      guide.title, guide.description, guide.privacyNotice, ...commands.values,
+    ].join('\n'));
+  }
+
+  static Map<String, String> _sourceMeta(WxArrangementSourceReason source) => {
+    'arrangementSource': source.source,
+    'arrangementSourceReason': source.name,
+  };
+
+  static Map<String, Object> _termJson(int xn, int xq) => {
+    'xn': xn,
+    'xq': xq,
+    'label': schoolTermLabel(xn, xq),
+    'code': schoolTermCode(xn, xq),
+  };
+
   Future<CliCommandResult> _day(CliRunContext ctx, {required bool noFetch}) async {
     final args = ctx.options.rest;
-    const allowed = {'cached', 'no-refresh', 'no-fetch', 'data-dir', 'assets-dir',
-      'timeout', 'json', 'human', 'verbose'};
-    if (args.length != 2 || ctx.options.flags.keys.any((key) => !allowed.contains(key))) {
-      throw CliUsageException(usage);
-    }
     final raw = args[1];
-    final date = RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(raw)
-        ? DateTime.tryParse(raw) : null;
-    if (date == null || date.year < 1 || _date(date) != raw) {
-      throw CliUsageException('日期必须为有效的 YYYY-MM-DD。');
-    }
+    final date = DateTime.parse(raw);
 
-    final selected = currentSchoolTerm(date, terms: AppKernel.offlineSemesterTerms());
+    final year = ctx.options.intOpt('year');
+    final term = ctx.options.intOpt('term');
+    final inferred = currentSchoolTerm(date, terms: AppKernel.offlineSemesterTerms());
+    final xn = year ?? inferred.xn;
+    final xq = term ?? inferred.xq;
     final official = await ctx.kernel.wxcalArrangements(cachedOnly: noFetch);
     final viewer = await ctx.kernel.calendarViewer();
     final prefs = await ctx.kernel.calendarDisplayPrefs();
-    CalendarMonth? month;
-    var calendarCoverage = 'not_requested';
-    if (!noFetch) {
-      ctx.ensureActive();
-      try {
-        final calendar = await ctx.kernel.fetchSchoolCalendar(
-          xn: selected.xn, xq: selected.xq,
-        );
-        month = calendar.months.where((m) => m.year == date.year &&
-            m.month == date.month).firstOrNull;
-        calendarCoverage = month == null ? 'month_missing' : 'month_available';
-      } catch (_) {
-        calendarCoverage = 'unavailable';
-      }
-    }
+    final grid = noFetch ? null : await ctx.kernel.refreshSchoolCalendarGrid(
+      xn: xn,
+      xq: xq,
+      isActive: () => !ctx.timedOut,
+    );
+    final calendar = grid?.calendar;
+    final calendarTitle = calendar?.title;
+    final month = calendar?.months.where((month) =>
+        month.year == date.year && month.month == date.month).firstOrNull;
+    final calendarCoverage = switch ((noFetch, calendar, month)) {
+      (true, _, _) => 'not_requested',
+      (_, null, _) => 'unavailable',
+      (_, _, null) => 'month_missing',
+      _ => 'month_available',
+    };
     final row = month?.byDay[date.day];
     final mark = CalendarMarkIndex.build(
       terms: official.terms, options: prefs.markOptions(viewer),
     ).markOf(date, calendarKind: row?.kind);
-    final hasDateEvidence = mark.events.isNotEmpty || row != null ||
+    // Like the GUI month grid, project every day of a fetched month.
+    final hasDateEvidence = month != null || mark.events.isNotEmpty ||
         official.terms.any((term) => term.coversDailyEvents(date));
     return CliCommandResult({
       'date': raw,
       'weekday': date.weekday,
+      'queriedTerm': _termJson(xn, xq),
+      'calendarTitle': calendarTitle,
       'calendarCoverage': calendarCoverage,
       'weekNo': row?.weekNo,
       'dayMark': hasDateEvidence ? _dayMarkJson(mark) : null,
     }, meta: {
-      'arrangementSource': official.isLive ? 'network' : 'snapshot',
+      ..._sourceMeta(official.sourceReason),
+      ..._gridMeta(grid),
       'source': noFetch ? 'snapshot' : 'mixed',
     }, human: [
       raw,
+      calendarTitle ?? schoolTermLabel(xn, xq),
+      if (grid?.cachedAt case final cachedAt?) _gridCacheNotice(cachedAt),
       if (!hasDateEvidence) '没有覆盖该日的校历资料' else ...[
         if (mark.hasBadge) '${mark.badge} · ${mark.reason}' else mark.reason,
+        if (mark.events.isEmpty) '该日无官方安排',
         for (final event in mark.events) '${event.rangeText} ${event.text}',
       ],
       if (row == null) '未取得该日的教务月历标注',
+      if (row?.weekNo case final weekNo?) '教务周次：$weekNo',
+      official.sourceReason.message,
     ].join('\n'));
   }
 
+  static Map<String, Object?> _gridMeta(SchoolCalendarGridRefresh? grid) => {
+    'calendarSource': switch (grid) {
+      null => 'not_requested',
+      (calendar: null, cachedAt: _, error: _) => 'unavailable',
+      (calendar: _, cachedAt: null, error: _) => 'network',
+      _ => 'cache',
+    },
+    if (grid?.cachedAt case final cachedAt?)
+      'calendarFetchedAt': cachedAt.toIso8601String(),
+  };
+
+  static String _gridCacheNotice(DateTime savedAt) =>
+      '教务月历刷新失败，显示缓存（${savedAt.toLocal().toIso8601String()}）';
+
   static String _human(
     Map<String, Object?> data, {
-    required bool arrangementIsLive,
+    required WxArrangementSourceReason source,
     required WxSemesterArrangement? arrangement,
     required WxArrangementEmptyReason? emptyReason,
+    required DateTime? cachedAt,
   }) {
     final lines = <String>[];
     if (data['queryDate'] != null) {
@@ -350,6 +415,7 @@ class CalendarCommand extends CliCommand {
     if (week != null) {
       lines.add('教学周：${week['label']}（第 1 周周一 ${week['firstMonday']}）');
     }
+    if (cachedAt != null) lines.add(_gridCacheNotice(cachedAt));
     final year = data['schoolYear'] as Map?;
     if (year != null) {
       lines.add('学年时间：${year['label']}');
@@ -358,7 +424,8 @@ class CalendarCommand extends CliCommand {
         lines.add('  ${slot['name']}：${slot['rangeText']}');
       }
     }
-    lines.add('官方安排来源：${arrangementIsLive ? '实时' : '内置快照'}');
+    lines.add('官方安排来源：${source.description}');
+    if (!source.isLive) lines.add(source.message);
     if (arrangement != null) {
       lines.add('学期起止：${_date(arrangement.start)} ~ ${_date(arrangement.end)}');
     }
@@ -425,30 +492,18 @@ class CalendarCommand extends CliCommand {
 
   /// 月历 → JSON。`days` 用**日号数字**（null = 不在本月），`kinds` 用枚举名。
   static Map<String, Object?> _calendarJson(
-    SchoolCalendar c, {
+    SchoolCalendar calendar, {
     CalendarMarkIndex? marks,
-  }) => {
-    'title': c.title,
-    'xn': c.xn,
-    'xq': c.xq,
-    'notes': c.notes,
-    'months': [
-      for (final m in c.months)
-        {
-          'year': m.year,
-          'month': m.month,
-          if (marks != null) 'dayMarks': _dayMarksJson(m, marks),
-          'weeks': [
-            for (final w in m.rows)
-              {
-                'weekNo': w.weekNo,
-                'days': w.days,
-                'kinds': [for (final k in w.kinds) k?.name],
-              },
-          ],
-        },
-    ],
-  };
+  }) {
+    final json = encodeSchoolCalendarGrid(calendar);
+    if (marks != null) {
+      final months = json['months'] as List<Map<String, Object?>>;
+      for (final (index, month) in calendar.months.indexed) {
+        months[index]['dayMarks'] = _dayMarksJson(month, marks);
+      }
+    }
+    return json;
+  }
 
   static List<Map<String, Object?>> _dayMarksJson(
     CalendarMonth month,

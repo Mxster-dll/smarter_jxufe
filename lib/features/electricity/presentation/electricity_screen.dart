@@ -11,8 +11,10 @@ import 'package:smarter_jxufe/features/electricity/data/electricity_recharge_app
 import 'package:smarter_jxufe/features/electricity/data/models/electricity_models.dart';
 import 'package:smarter_jxufe/features/electricity/data/providers/electricity_providers.dart';
 import 'package:smarter_jxufe/features/electricity/domain/electricity_balance_card.dart';
+import 'package:smarter_jxufe/features/electricity/domain/electricity_binding_action.dart';
 import 'package:smarter_jxufe/features/electricity/domain/electricity_building_directory.dart';
 import 'package:smarter_jxufe/features/electricity/domain/electricity_recharge.dart';
+import 'package:smarter_jxufe/features/electricity/domain/electricity_room_picker.dart';
 import 'package:smarter_jxufe/features/electricity/presentation/electricity_recharge_sheet.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
 import 'package:smarter_jxufe/design/pane_chrome.dart';
@@ -46,7 +48,7 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
 
   List<RoomNode> _campuses = [];
   List<RoomNode> _buildings = [];
-  List<FloorGroup> _floorGroups = [];
+  ElectricityRoomPicker? _roomPicker;
 
   int? _campusId;
   int? _buildingId;
@@ -70,6 +72,7 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
   /// 电量与充值记录共用同一查询目标；换房后丢弃旧请求的结果。
   int _queryId = 0;
   ({String account, int roomId})? _queryTarget;
+  ElectricityRoomReadPurpose? _queryPurpose;
   AsyncValue<List<ChargingRecord>>? _records;
   ElectricityRechargeChannels? _rechargeChannels;
   bool _loadingPayTypes = false;
@@ -108,7 +111,10 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
     if (guid == null || guid.trim().isEmpty) {
       return (account: _originalUsername, recharge: null);
     }
-    final recharge = await _rechargeApplication.openAccount(guid);
+    final recharge = await _rechargeApplication.openAccount(
+      guid,
+      expectedAccount: _originalUsername.isEmpty ? null : _originalUsername,
+    );
     final account = recharge.account;
     if (mounted) {
       setState(() {
@@ -135,7 +141,6 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
     try {
       final room = await AppKernel.instance.electricityScreenRoom(
         username,
-        fallbackAccount: _originalUsername,
         recharge: serviceContext.recharge,
       );
       if (room == null || !mounted || queryId != _queryId) return;
@@ -153,8 +158,9 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
     } catch (e) {
       if (!mounted || queryId != _queryId) return;
       setState(() {
+        if (e is ElectricityScreenBindingException) _binding = e.remembered;
         _error = elMessageOf(e);
-        _needBind = e is ElectricityApiException && e.needsRoomBinding;
+        _needBind = e is ElectricityScreenBindingException;
       });
     }
   }
@@ -195,7 +201,7 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
       _loadingBuildings = true;
       _buildings = [];
       _buildingId = null;
-      _floorGroups = [];
+      _roomPicker = null;
       _roomId = null;
       _error = null;
     });
@@ -218,7 +224,7 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
   Future<void> _loadRoomsGrouped(int buildingId) async {
     setState(() {
       _loadingRooms = true;
-      _floorGroups = [];
+      _roomPicker = null;
       _roomId = null;
       _error = null;
     });
@@ -226,7 +232,7 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
       final groups = await _dataSource.fetchRoomsGroupedByFloor(buildingId);
       if (!mounted) return;
       setState(() {
-        _floorGroups = groups;
+        _roomPicker = ElectricityRoomPicker(groups);
         _loadingRooms = false;
       });
     } catch (e) {
@@ -243,7 +249,11 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
   String _username() => _usernameController.text.trim();
 
   /// 核心查询：target = 待查房间（记忆绑定房或手动选择房）。
-  Future<void> _autoQuery({required int roomId, String? usernameOverride}) async {
+  Future<void> _autoQuery({
+    required int roomId,
+    String? usernameOverride,
+    ElectricityRoomReadPurpose purpose = ElectricityRoomReadPurpose.roomQuery,
+  }) async {
     final username = usernameOverride ?? _username();
     if (username.isEmpty) {
       _showError('请输入学号');
@@ -257,19 +267,20 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
       _needBind = false;
       _balance = null;
       _queryTarget = target;
-      _records = const AsyncLoading();
+      _queryPurpose = purpose;
+      _records = null;
     });
     try {
-      final balance = await _dataSource.fetchBalance(
-        username: username,
+      final balance = await AppKernel.instance.readElectricityRoomBalance(
+        account: target.account,
         roomId: roomId,
+        source: _dataSource,
       );
       if (!mounted || queryId != _queryId) return;
       setState(() {
         _balance = balance;
         _busy = false;
       });
-      await _loadRecords(target, queryId);
     } catch (e) {
       if (!mounted || queryId != _queryId) return;
       final message = elMessageOf(e);
@@ -278,7 +289,9 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
         _error = message;
         _needBind = e is ElectricityApiException && e.needsRoomBinding;
       });
+      if (!purpose.readRecordsOnBalanceFailure) return;
     }
+    await _loadRecords(target, queryId);
   }
 
   Future<void> _loadRechargeChannels() async {
@@ -379,33 +392,40 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
     required ElectricityBoundRechargeRoom rechargeRoom,
     required String serviceAccount,
   }) async {
+    final queryId = _queryId;
     setState(() => _busy = true);
+    final String? remark;
     try {
-      final remark = await recharge.payByCampusCard(rechargeRoom, request);
-      if (!mounted) return;
-      setState(() => _busy = false);
-      ScaffoldMessenger.of(context)
-        ..clearSnackBars()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              remark?.isNotEmpty == true
-                  ? remark!
-                  : '校园卡充值请求已提交，电费到账可能会延迟，请稍后刷新。',
-            ),
-          ),
-        );
-      await _autoQuery(
-        roomId: rechargeRoom.id,
-        usernameOverride: serviceAccount,
-      );
+      remark = await recharge.payByCampusCard(rechargeRoom, request);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || queryId != _queryId) return;
+      final sameAccount = ref.read(currentAccountProvider).trim() == _originalUsername;
       setState(() {
         _busy = false;
-        _error = elMessageOf(e);
+        if (sameAccount) _error = elMessageOf(e);
       });
+      return;
     }
+    if (!mounted) return;
+    if (queryId == _queryId) setState(() => _busy = false);
+    if (ref.read(currentAccountProvider).trim() != _originalUsername) return;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            remark?.isNotEmpty == true
+                ? remark!
+                : '校园卡充值请求已提交，电费到账可能会延迟，请稍后刷新。',
+          ),
+        ),
+      );
+    if (queryId != _queryId) return;
+    await _autoQuery(
+      roomId: rechargeRoom.id,
+      usernameOverride: serviceAccount,
+      purpose: ElectricityRoomReadPurpose.acceptedPayment,
+    );
   }
 
   Future<void> _loadRecords(
@@ -426,10 +446,14 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
     setState(() => _records = result);
   }
 
+  ElectricityBindingAction get _bindingAction => ElectricityBindingAction(
+    rememberedRoom: _binding, selectedRoomId: _roomId,
+  );
+
   /// 「绑定到当前房间并查询」：把当前学号绑定到目标房间后重查。
   Future<void> _bindAndQuery() async {
     final username = _username();
-    final targetRoomId = _binding?.roomId ?? _roomId;
+    final targetRoomId = _bindingAction.roomId;
     if (username.isEmpty || targetRoomId == null) return;
     setState(() {
       _busy = true;
@@ -481,6 +505,7 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
     setState(() {
       _queryId++;
       _queryTarget = null;
+      _queryPurpose = null;
       _records = null;
       _busy = false;
       _picking = true;
@@ -526,24 +551,25 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
   }
 
   Future<void> _pickRoom() async {
-    if (_loadingRooms) return;
-    if (!_floorGroups.any((g) => g.rooms.isNotEmpty)) {
-      _showError('该楼栋暂无房间数据');
+    final picker = _roomPicker;
+    if (_loadingRooms || picker == null) return;
+    if (picker.emptyMessage case final message?) {
+      _showError(message);
       return;
     }
     final roomId = await showElectricityPicker<int>(
       context: context,
-      title: '选择房间',
-      subtitle: '房号按楼层聚合',
-      blocks: _roomBlocks(),
+      title: ElectricityRoomPicker.title,
+      subtitle: ElectricityRoomPicker.subtitle,
+      blocks: _roomBlocks(picker.visibleFloors),
     );
-    if (roomId == null || !mounted) return;
+    if (roomId == null || !mounted || !identical(picker, _roomPicker)) return;
     // 从已经查过的目录构建本地记忆，不重复请求。
     final campus = _campuses.where((node) => node.id == _campusId).firstOrNull;
     final building = _buildings.where((node) => node.id == _buildingId).firstOrNull;
     RoomNode? floor;
     RoomNode? room;
-    for (final g in _floorGroups) {
+    for (final g in picker.visibleFloors) {
       room = g.rooms.where((node) => node.id == roomId).firstOrNull;
       if (room == null) continue;
       floor = RoomNode(id: g.floorId, name: g.floorName);
@@ -603,10 +629,7 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
     ];
   }
 
-  List<Widget> _roomBlocks() {
-    final groups = _floorGroups
-        .where((g) => g.rooms.isNotEmpty)
-        .toList(growable: false);
+  List<Widget> _roomBlocks(List<FloorGroup> groups) {
     return [
       for (final group in groups) ...[
         elDialogGroupHeader(context, group.floorName),
@@ -696,7 +719,8 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
           ],
           const SizedBox(height: 24),
           _buildResult(context),
-          if (_binding != null && _balance != null) ...[
+          if (_binding != null && _records != null &&
+              (_balance != null || (_queryPurpose?.readRecordsOnBalanceFailure ?? false))) ...[
             const SizedBox(height: 24),
             _sectionLabel(context, '充值记录'),
             const SizedBox(height: 10),
@@ -719,9 +743,10 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
       ),
       error: (error, _) => AppErrorState(
         compact: true,
-        title: '未能查询充值记录',
+        title: ChargingRecord.errorTitle,
         error: error is ElectricityChargingRecordsException
             ? error : '充值记录暂时不可用。',
+        retryLabel: ChargingRecord.retryLabel,
         onRetry: () {
           if (_records?.hasError ?? false) _loadRecords(target, queryId);
         },
@@ -736,7 +761,7 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
       return const AppEmptyState(
         compact: true,
         icon: Icons.receipt_long_outlined,
-        message: '暂无充值记录',
+        message: ChargingRecord.emptyText,
       );
     }
     return Container(
@@ -778,7 +803,7 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
 
   String? _selectedRoomLabel() {
     if (_roomId == null) return null;
-    for (final group in _floorGroups) {
+    for (final group in _roomPicker?.visibleFloors ?? const <FloorGroup>[]) {
       for (final r in group.rooms) {
         if (r.id == _roomId) {
           return r.code == null || r.code!.isEmpty
@@ -844,7 +869,7 @@ class _ElectricityScreenState extends ConsumerState<ElectricityScreen> {
                 ),
               ),
               icon: const Icon(Icons.link, size: 18),
-              label: Text(_binding != null ? '绑定该宿舍并查询' : '绑定到当前房间并查询'),
+              label: Text(_bindingAction.label),
             ),
           ],
         ],

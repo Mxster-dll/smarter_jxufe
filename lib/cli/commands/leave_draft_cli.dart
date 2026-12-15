@@ -5,11 +5,9 @@ import 'package:dio/dio.dart';
 import 'package:path/path.dart' as p;
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
-import 'package:smarter_jxufe/features/leave/data/datasources/leave_application_remote_datasource.dart';
-import 'package:smarter_jxufe/features/leave/data/datasources/leave_remote_datasource.dart';
-import 'package:smarter_jxufe/features/leave/data/leave_application_draft_store.dart';
-import 'package:smarter_jxufe/features/leave/data/leave_application_gateway.dart';
 import 'package:smarter_jxufe/features/leave/domain/leave_application.dart';
+import 'package:smarter_jxufe/features/leave/domain/leave_saved_draft.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 const leaveSubmitUsage =
     'sjxufe leave submit --approver USERNAME --force [--values FILE] [--prefill FILE]';
@@ -18,7 +16,8 @@ const leaveDraftUsage =
     'sjxufe leave draft show [--cached]\n'
     'sjxufe leave draft save --values FILE\n'
     'sjxufe leave draft clear --force\n'
-    'sjxufe leave draft preview [--values FILE] [--prefill FILE] [--show-sensitive]\n'
+    'sjxufe leave draft preview [--values FILE] [--prefill FILE] [--approver USERNAME] [--show-sensitive]\n'
+    'sjxufe leave draft preview --use-defaults [--cached]  （离线新表单）\n'
     'sjxufe leave draft upload --file PATH --force\n'
     'sjxufe leave draft detach --force [--account ID]\n'
     'sjxufe leave draft attachment --output PATH';
@@ -27,7 +26,8 @@ Future<CliCommandResult> runLeaveDraft(CliRunContext ctx) async {
   final args = ctx.options.rest;
   final isSubmit = args.firstOrNull == 'submit';
   final action = isSubmit ? 'submit' : args.elementAtOrNull(1);
-  final usesForm = action == 'preview' || isSubmit;
+  final freshPreview = action == 'preview' && ctx.options.has('use-defaults');
+  final usesForm = (action == 'preview' || isSubmit) && !freshPreview;
   String? pathOption(String name) {
     final value = ctx.options.opt(name)?.trim();
     return value == null || value.isEmpty ? null : value;
@@ -39,21 +39,22 @@ Future<CliCommandResult> runLeaveDraft(CliRunContext ctx) async {
   final exportPath = pathOption('output');
   final confirmed = ctx.options.boolOf('force');
   final allowed = {
-    'account',
+    if (!freshPreview) 'account',
     'data-dir',
     'timeout',
     'json',
     'human',
     'verbose',
-    if (action == 'show') ...['cached', 'no-refresh'],
+    if (action == 'show' || freshPreview) ...['cached', 'no-refresh'],
+    if (freshPreview) 'use-defaults',
     if (action == 'save' || usesForm) 'values',
     if (usesForm) 'prefill',
-    if (action == 'preview') 'show-sensitive',
+    if (action == 'preview' && !freshPreview) 'show-sensitive',
     if (action == 'clear' || action == 'upload' || action == 'detach' || isSubmit)
       'force',
     if (action == 'upload') 'file',
     if (action == 'attachment') 'output',
-    if (isSubmit) 'approver',
+    if (usesForm) 'approver',
   };
   final validFormPaths = (!ctx.options.has('values') || path != null) &&
       (!ctx.options.has('prefill') || prefillPath != null);
@@ -61,8 +62,10 @@ Future<CliCommandResult> runLeaveDraft(CliRunContext ctx) async {
     'show' => true,
     'save' => path != null,
     'clear' || 'detach' => confirmed,
+    'preview' when freshPreview => ctx.options.boolOf('use-defaults'),
     'preview' =>
       validFormPaths &&
+          (!ctx.options.has('approver') || approver != null) &&
           (!ctx.options.has('show-sensitive') ||
               ctx.options.boolOf('show-sensitive')),
     'upload' => confirmed && uploadPath != null,
@@ -79,24 +82,26 @@ Future<CliCommandResult> runLeaveDraft(CliRunContext ctx) async {
     );
   }
 
+  if (freshPreview) return _freshPreview(ctx.now);
+
   final account = await ctx.ensureAccount();
-  final store = await ctx.kernel.leaveApplicationDraftStore();
+  final flow = await ctx.kernel.leaveApplicationFlow(account: account);
   const local = {'source': 'local-draft'};
   if (action == 'detach') {
     ctx.ensureActive();
-    final removed = await store.detachMaterial(account);
+    final removed = await flow.detachMaterial();
     return CliCommandResult(
       {'removed': removed},
       meta: local,
       human: removed ? '已从本机草稿移除材料；未删除校方文件。' : '本机草稿没有可移除的材料。',
     );
   }
-  final saved = store.read(account);
+  final saved = flow.readDraft();
   if (action == 'show') {
     return CliCommandResult(_draftJson(saved), meta: local);
   }
   if (action == 'clear') {
-    await store.clear(account);
+    await flow.clearDraft();
     return CliCommandResult({'cleared': saved != null}, meta: local);
   }
   final draft = path == null ? saved : await _readValues(path, saved?.material);
@@ -109,7 +114,7 @@ Future<CliCommandResult> runLeaveDraft(CliRunContext ctx) async {
     if (draft.end.isBefore(draft.start)) {
       throw CliUsageException('结束日期不能早于开始日期。');
     }
-    await store.save(account, draft);
+    await flow.saveDraft(draft);
     return CliCommandResult(_draftJson(draft), meta: local);
   }
 
@@ -127,8 +132,7 @@ Future<CliCommandResult> runLeaveDraft(CliRunContext ctx) async {
   }
 
   try {
-    final gateway = await ctx.kernel.leaveApplicationGateway(account: account);
-    final prepared = await gateway.prepare();
+    final prepared = await flow.prepare();
     final session = prepared.session;
     if (uploadPath != null) {
       final file = File(uploadPath);
@@ -142,7 +146,7 @@ Future<CliCommandResult> runLeaveDraft(CliRunContext ctx) async {
       ctx.beginRemoteWrite(uncertain);
       final LeaveMaterial material;
       try {
-        material = await gateway.uploadMaterial(
+        material = await flow.uploadMaterial(
           session: session,
           fileName: fileName,
           bytes: bytes,
@@ -152,7 +156,7 @@ Future<CliCommandResult> runLeaveDraft(CliRunContext ctx) async {
       }
       var draftSaved = false;
       try {
-        await store.save(account, draft.withMaterial(material));
+        await flow.saveDraft(draft.withMaterial(material));
         draftSaved = true;
       } catch (_) {
         ctx.log('材料已上传，但未能写入本地草稿。');
@@ -164,7 +168,7 @@ Future<CliCommandResult> runLeaveDraft(CliRunContext ctx) async {
       }, meta: {'source': 'network'});
     }
     if (output != null && attachment != null) {
-      final bytes = await gateway.fetchMaterialPreview(
+      final bytes = await flow.fetchMaterialPreview(
         session: session,
         material: attachment,
       );
@@ -189,19 +193,26 @@ Future<CliCommandResult> runLeaveDraft(CliRunContext ctx) async {
       phone: overrides['phone'] as String? ?? defaults.phone,
       parentPhone: overrides['parentPhone'] as String? ?? defaults.parentPhone,
     ));
-    final errors = form.validate();
+    final review = AppKernel.leaveSubmissionRules.review(
+      session,
+      form,
+      approverUsername: approver,
+    );
+    final errors = review.validationErrors;
+    if (isSubmit && errors.isNotEmpty) {
+      throw CliException(CliErrorCode.usage, '请假表单未通过校验。',
+        details: {'validationErrors': errors},
+      );
+    }
+    final actor = review.approver;
+    if (approver != null && actor == null) {
+      throw CliUsageException('班主任账号不在本次候选中，或匹配不唯一。',
+        hint: '请先用 sjxufe leave draft preview 查看候选。',
+      );
+    }
     if (isSubmit) {
-      if (errors.isNotEmpty) {
-        throw CliException(CliErrorCode.usage, '请假表单未通过校验。',
-          details: {'validationErrors': errors},
-        );
-      }
-      final matches = session.actors.where((actor) => actor.username == approver);
-      final actor = matches.singleOrNull;
-      if (actor == null) {
-        throw CliUsageException('班主任账号不在本次候选中，或匹配不唯一。',
-          hint: '请先用 sjxufe leave draft preview 查看候选。',
-        );
+      if (approver == null || actor == null) {
+        throw CliUsageException('请显式指定班主任账号。', hint: leaveSubmitUsage);
       }
       final uncertain = CliException(
         CliErrorCode.outcomeUnknown,
@@ -211,13 +222,13 @@ Future<CliCommandResult> runLeaveDraft(CliRunContext ctx) async {
       ctx.beginRemoteWrite(uncertain);
       final LeaveSubmissionReceipt receipt;
       try {
-        receipt = await gateway.submit(session: session, draft: form, actor: actor);
+        receipt = await flow.submit(session: session, draft: form, actor: actor);
       } on LeaveSubmissionUnknownException {
         throw uncertain;
       }
       var draftCleared = false;
       try {
-        await store.clear(account);
+        await flow.clearDraft();
         draftCleared = true;
       } catch (_) {
         ctx.log('申请已提交，但未能清理本地草稿。');
@@ -228,7 +239,7 @@ Future<CliCommandResult> runLeaveDraft(CliRunContext ctx) async {
         'draftCleared': draftCleared,
       }, meta: {'source': 'network'});
     }
-    return _preview(ctx, draft, session, form, errors);
+    return _preview(ctx, draft, session, form, review);
   } on LeaveApplicationGuidMissingException catch (error) {
     throw CliException(CliErrorCode.unavailable, error.message);
   } on LeaveApiException catch (error) {
@@ -238,20 +249,39 @@ Future<CliCommandResult> runLeaveDraft(CliRunContext ctx) async {
   }
 }
 
+CliCommandResult _freshPreview(DateTime now) {
+  final draft = LeaveSavedDraft.fresh(now);
+  final bounds = leaveDatePickerBounds(now);
+  return CliCommandResult({
+    ..._draftJson(draft),
+    'typeOptions': [
+      for (final type in LeaveApplicationType.values)
+        {'value': type.name, 'label': type.label},
+    ],
+    'days': leaveDaysInclusive(draft.start, draft.end),
+    'dateRange': {
+      'firstDate': _dateText(bounds.firstDate),
+      'lastDate': _dateText(bounds.lastDate),
+    },
+  }, meta: {'source': 'built-in', 'account': null});
+}
+
 CliCommandResult _preview(
   CliRunContext ctx,
   LeaveSavedDraft draft,
   LeaveApplicationSession session,
   LeaveDraft form,
-  List<String> errors,
+  LeaveSubmissionReview review,
 ) {
   final showPhones = ctx.options.boolOf('show-sensitive');
+  final actor = review.approver;
+  final confirmation = review.confirmation;
   return CliCommandResult(
     {
       ..._draftJson(draft),
       'days': form.days,
-      'formValid': errors.isEmpty,
-      'validationErrors': errors,
+      'formValid': review.validationErrors.isEmpty,
+      'validationErrors': review.validationErrors,
       'applicant': {
         'username': session.username,
         'name': session.name,
@@ -263,9 +293,10 @@ CliCommandResult _preview(
         if (showPhones) 'parentPhone': form.parentPhone,
       },
       'approvers': [
-        for (final actor in session.actors)
-          {'username': actor.username, 'name': actor.name},
+        for (final actor in session.actors) _approverJson(actor),
       ],
+      'selectedApprover': actor == null ? null : _approverJson(actor),
+      'confirmation': confirmation == null ? null : _confirmationJson(confirmation),
       'materialRequirements': {
         'extensions': session.uploadPolicy.extensions,
         'maxBytes': session.uploadPolicy.maxBytes,
@@ -275,6 +306,29 @@ CliCommandResult _preview(
     meta: {'source': 'network'},
   );
 }
+
+Map<String, String> _approverJson(LeaveActor actor) =>
+    {'username': actor.username, 'name': actor.name};
+
+Map<String, Object?> _confirmationJson(
+  LeaveSubmissionConfirmation confirmation,
+) => {
+  'title': LeaveSubmissionConfirmation.title,
+  'warning': LeaveSubmissionConfirmation.warning,
+  'confirmLabel': LeaveSubmissionConfirmation.confirmLabel,
+  'cancelLabel': LeaveSubmissionConfirmation.cancelLabel,
+  'applicantName': confirmation.applicantName,
+  'applicantUsername': confirmation.applicantUsername,
+  'typeLabel': confirmation.typeLabel,
+  'start': confirmation.start,
+  'end': confirmation.end,
+  'days': confirmation.days,
+  'leavesNanchang': confirmation.leavesNanchang,
+  'classHours': ?confirmation.classHours,
+  'approverName': confirmation.approverName,
+  'reason': confirmation.reason,
+  'materialFileName': confirmation.materialFileName,
+};
 
 Map<String, Object?> _draftJson(LeaveSavedDraft? draft) => {
   'values': draft == null

@@ -7,10 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/design/app_segmented_control.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
-import 'package:smarter_jxufe/features/ims/course_selection/data/course_selection_repository.dart';
+import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_queries.dart';
 import 'package:smarter_jxufe/features/ims/auth/data/providers/ims_session_provider.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/providers/course_selection_providers.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_confirmation.dart';
+import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_form.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_models.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_parsers.dart';
 import 'package:smarter_jxufe/features/score_estimate/presentation/ge_common.dart';
@@ -112,7 +113,7 @@ class _CourseSectionSheetState extends ConsumerState<_CourseSectionSheet> {
                   error: (error, _) => Padding(
                     padding: const EdgeInsets.symmetric(vertical: 24),
                     child: Text(
-                      '教学班加载失败：$error',
+                      friendlyErrorText(error),
                       style: TextStyle(fontSize: 12.5, color: scheme.error),
                     ),
                   ),
@@ -120,7 +121,7 @@ class _CourseSectionSheetState extends ConsumerState<_CourseSectionSheet> {
                       ? Padding(
                           padding: const EdgeInsets.symmetric(vertical: 24),
                           child: Text(
-                            '该课程暂无可选教学班',
+                            CourseSection.emptyMessage,
                             style: TextStyle(
                               fontSize: 13,
                               color: scheme.outline,
@@ -135,7 +136,7 @@ class _CourseSectionSheetState extends ConsumerState<_CourseSectionSheet> {
                                 ButtonSegment(
                                   value: section.classCode,
                                   label: _sectionOption(context, section),
-                                  tooltip: _sectionDetails(section),
+                                  tooltip: section.display.details,
                                 ),
                             ],
                             selected: {
@@ -157,21 +158,21 @@ class _CourseSectionSheetState extends ConsumerState<_CourseSectionSheet> {
                 dense: true,
                 contentPadding: EdgeInsets.zero,
                 value: _isCx,
-                title: const Text('重修', style: TextStyle(fontSize: 13.5)),
+                title: const Text(SelectionForm.retakeLabel, style: TextStyle(fontSize: 13.5)),
                 onChanged: (value) => setState(() => _isCx = value),
               ),
               SwitchListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
                 value: _isYxtj,
-                title: const Text('允许调剂', style: TextStyle(fontSize: 13.5)),
+                title: const Text(SelectionForm.recommendSelectionLabel, style: TextStyle(fontSize: 13.5)),
                 onChanged: (value) => setState(() => _isYxtj = value),
               ),
               SwitchListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
                 value: _allowTimeConflict,
-                title: const Text('允许时间冲突', style: TextStyle(fontSize: 13.5)),
+                title: const Text(SelectionForm.allowTimeConflictLabel, style: TextStyle(fontSize: 13.5)),
                 onChanged: (value) =>
                     setState(() => _allowTimeConflict = value),
               ),
@@ -183,9 +184,7 @@ class _CourseSectionSheetState extends ConsumerState<_CourseSectionSheet> {
                   child: Text(
                     _submitting
                         ? '提交中…'
-                        : widget.session.open
-                        ? '提交选课'
-                        : '不在选课时间',
+                        : SelectionForm.actionLabel(windowOpen: widget.session.open),
                   ),
                 ),
               ),
@@ -196,32 +195,19 @@ class _CourseSectionSheetState extends ConsumerState<_CourseSectionSheet> {
     );
   }
 
-  String _sectionDetails(CourseSection section) {
-    final details = <String>[
-      if (section.teacher.isNotEmpty) section.teacher,
-      if (section.timePlace.isNotEmpty) section.timePlace,
-      if (section.campus.isNotEmpty) section.campus,
-      if (section.enrolled.isNotEmpty) '已选 ${section.enrolled}',
-      if (section.limit.isNotEmpty) '限选 ${section.limit}',
-    ];
-    return details.join(' · ');
-  }
-
   Widget _sectionOption(BuildContext context, CourseSection section) {
     final scheme = Theme.of(context).colorScheme;
+    final display = section.display;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          [
-            section.classCode.isEmpty ? '教学班' : section.classCode,
-            if (section.className.isNotEmpty) section.className,
-          ].join(' · '),
+          display.title,
           style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
         ),
-        if (_sectionDetails(section).isNotEmpty)
+        if (display.details.isNotEmpty)
           Text(
-            _sectionDetails(section),
+            display.details,
             style: TextStyle(fontSize: 12, color: scheme.outline),
           ),
       ],
@@ -232,13 +218,13 @@ class _CourseSectionSheetState extends ConsumerState<_CourseSectionSheet> {
     final scheme = Theme.of(context).colorScheme;
     return Row(
       children: [
-        const Text('购买教材', style: TextStyle(fontSize: 13.5)),
+        const Text(SelectionForm.buyBookLabel, style: TextStyle(fontSize: 13.5)),
         const SizedBox(width: 12),
         Expanded(
           child: AppSegmentedControl<bool>(
-            segments: const [
-              ButtonSegment(value: true, label: Text('是')),
-              ButtonSegment(value: false, label: Text('否')),
+            segments: [
+              for (final choice in SelectionForm.buyBookChoices.entries)
+                ButtonSegment(value: choice.key, label: Text(choice.value)),
             ],
             selected: _buyBook == null ? const <bool>{} : {_buyBook!},
             onSelectionChanged: (selection) =>
@@ -258,11 +244,11 @@ class _CourseSectionSheetState extends ConsumerState<_CourseSectionSheet> {
     final isYxtj = _isYxtj;
     final allowTimeConflict = _allowTimeConflict;
     if (section == null) {
-      _toast('请先选定上课班号');
+      _toast('请先选定${SelectionForm.classLabel}');
       return;
     }
     if (buyBook == null) {
-      _toast('需选定是否购买教材');
+      _toast('需选定是否${SelectionForm.buyBookLabel}');
       return;
     }
     if (!widget.session.open) {

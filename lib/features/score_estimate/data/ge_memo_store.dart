@@ -8,10 +8,13 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
 import '../domain/ge_memo.dart';
+
+const geMemoPreviewMaxBytes = 4 * 1024 * 1024;
 
 class GeMemoStore {
   GeMemoStore(this.directory);
@@ -41,6 +44,86 @@ class GeMemoStore {
     final file = File(pathOf(account, courseId, fileName));
     return FileSystemEntity.typeSync(file.path, followLinks: false) ==
         FileSystemEntityType.file ? file.absolute.path : null;
+  }
+
+  /// Reads a registered image for a bounded CLI preview.
+  ///
+  /// Account, course, and file entries must be real filesystem entries. The
+  /// data root itself may be a configured directory alias.
+  Future<({String mimeType, Uint8List bytes})?> readImagePreview(
+    String account,
+    String courseId,
+    String fileName,
+  ) async {
+    if (!_isFileName(fileName)) return null;
+
+    final String rootPath;
+    try {
+      rootPath = await directory.resolveSymbolicLinks();
+    } on FileSystemException {
+      return null;
+    }
+    final accountDir = Directory(p.join(rootPath, geMemoSafeSegment(account)));
+    final courseDir = Directory(p.join(
+      accountDir.path,
+      geMemoSafeSegment(courseId),
+    ));
+    final imageFile = File(p.join(courseDir.path, fileName));
+    if (await FileSystemEntity.type(
+          accountDir.path,
+          followLinks: false,
+        ) !=
+        FileSystemEntityType.directory ||
+        await FileSystemEntity.type(
+          courseDir.path,
+          followLinks: false,
+        ) !=
+        FileSystemEntityType.directory ||
+        await FileSystemEntity.type(
+          imageFile.path,
+          followLinks: false,
+        ) !=
+        FileSystemEntityType.file) {
+      return null;
+    }
+
+    final Uint8List bytes;
+    try {
+      final file = await imageFile.open();
+      try {
+        final size = await file.length();
+        if (size <= 0 || size > geMemoPreviewMaxBytes) {
+          if (size > geMemoPreviewMaxBytes) {
+            throw const FormatException('图片超过 4 MiB 预览上限。');
+          }
+          return null;
+        }
+        bytes = await file.read(geMemoPreviewMaxBytes + 1);
+        if (bytes.length != size) return null;
+      } finally {
+        await file.close();
+      }
+    } on FileSystemException {
+      return null;
+    }
+
+    final String? mimeType;
+    try {
+      mimeType = switch (img.findFormatForData(bytes).name) {
+        'png' => 'image/png',
+        'jpg' || 'jpeg' => 'image/jpeg',
+        'gif' => 'image/gif',
+        'bmp' => 'image/bmp',
+        'webp' => 'image/webp',
+        _ => null,
+      };
+    } catch (_) {
+      throw const FormatException('本地备忘录图片格式无法识别。');
+    }
+    if (mimeType == null) {
+      throw const FormatException('本地备忘录图片格式无法识别。');
+    }
+    return (mimeType: mimeType, bytes: bytes);
   }
 
   /// 落盘一张图片，返回文件名。

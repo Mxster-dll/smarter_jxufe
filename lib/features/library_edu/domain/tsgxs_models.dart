@@ -62,6 +62,8 @@ class TsgxsNode {
 
   const TsgxsNode({required this.id, required this.imageUrl, this.name});
 
+  String displayTitle(int index) => name ?? '线索 ${index + 1}';
+
   Uri? get imageUri => tsgxsImageUri(imageUrl);
 }
 
@@ -114,8 +116,49 @@ class TsgxsChapter {
   }
 }
 
+enum TsgxsHomeDestination {
+  ranking('排行榜', '全校闯关成绩排名'),
+  profile('个人资料', '账号 / 姓名 / 学院信息');
+
+  const TsgxsHomeDestination(this.label, this.subtitle);
+
+  final String label;
+  final String subtitle;
+}
+
+/// Chapter affordance on the home screen, not a guarantee of access later.
+class TsgxsChapterHomeEntry {
+  const TsgxsChapterHomeEntry(this.chapter, this.index, this.previous);
+
+  final TsgxsChapter chapter;
+  final int index;
+  final TsgxsChapter? previous;
+
+  String get subtitle => chapter.locked
+      ? '未解锁 · 需先通过上一章的闯关考试'
+      : '线索 ${chapter.nodes.length} 个';
+
+  String? get openChapterId => chapter.locked ? null : chapter.id;
+
+  String? get lockedMessage {
+    if (!chapter.locked) return null;
+    final before = previous;
+    if (before == null) return '本章未解锁:请先完成前一章的线索学习与闯关';
+    return '本章未解锁:需先通过「${before.displayTitle(index - 1)}」的闯关考试';
+  }
+
+  String? get previousActionLabel =>
+      chapter.locked && previous != null ? '去上一章' : null;
+
+  String? get previousActionChapterId => chapter.locked ? previous?.id : null;
+}
+
+typedef TsgxsContentDestination = ({String label, String? id});
+
 /// 学习内容页(正文以图片形式下发)。
 class TsgxsContent {
+  static const emptyMessage = '本节点暂无图文内容';
+
   final String nodeId;
   final String title;
   final List<String> imageUrls;
@@ -135,6 +178,10 @@ class TsgxsContent {
   });
 
   List<Uri> get imageUris => imageUrls.map(tsgxsImageUri).nonNulls.toList();
+
+  TsgxsContentDestination get previous => (label: '上一节', id: prevNodeId);
+  TsgxsContentDestination get map => (label: '返回地图', id: chapterId);
+  TsgxsContentDestination get next => (label: '下一节', id: nextNodeId);
 }
 
 /// 单次考试成绩。
@@ -158,6 +205,40 @@ class TsgxsGrade {
 
   @override
   int get hashCode => Object.hash(examTime, elapsed, score);
+}
+
+enum TsgxsGradeCardState {
+  current,
+  historyOnly,
+  empty;
+
+  bool get canOpenDetails => this != empty;
+
+  String? get message => this == current
+      ? null
+      : '暂无本次成绩 · 完成五章闯关后自动生成';
+}
+
+/// 校方的「本次成绩」和「考试记录」是独立分区，历史不能代替本次。
+class TsgxsGradeReport {
+  TsgxsGradeReport({required this.current, required Iterable<TsgxsGrade> history})
+    : history = List.unmodifiable(history);
+
+  final TsgxsGrade? current;
+  final List<TsgxsGrade> history;
+
+  TsgxsGradeCardState get cardState => current != null
+      ? TsgxsGradeCardState.current
+      : history.isNotEmpty
+      ? TsgxsGradeCardState.historyOnly
+      : TsgxsGradeCardState.empty;
+
+  /// 兼容原有去重的合并视图，保留本次成绩优先的顺序。
+  List<TsgxsGrade> get grades => [
+    ?current,
+    for (final grade in history)
+      if (grade != current) grade,
+  ];
 }
 
 /// 排行榜行。

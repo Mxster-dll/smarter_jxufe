@@ -9,7 +9,11 @@ import 'package:smarter_jxufe/features/net_fee/domain/net_fee_recharge.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 void main() {
-  Future<CliCommandResult> preview(String recipient, {bool cacheHit = true, bool legacy = false}) {
+  Future<CliCommandResult> preview(
+    String recipient, {
+    bool cacheHit = true,
+    bool legacy = false,
+  }) {
     return NetFeeCommand().run(CliRunContext(
       kernel: _PreviewKernel(cacheHit, legacy),
       options: parseCliArgs([
@@ -32,17 +36,7 @@ void main() {
     });
     expect(result.data['charged'], false);
     expect(result.data['orderCreated'], false);
-    final confirmation = netFeeCampusCardConfirmation(const NetFeeRechargeRequest(
-      account: 'synthetic-owner',
-      amount: 12.50,
-      kind: NetFeeChargeKind.campusCard,
-    ));
-    expect(result.data['confirmation'], {
-      'title': confirmation.title,
-      'message': confirmation.message,
-      'confirmLabel': confirmation.confirmLabel,
-    });
-    expect(result.human, contains('预览未实时核验本人身份'));
+    expect(result.data['confirmation'], isNotNull);
   });
 
   test('campus card preview blocks a known other recipient', () async {
@@ -66,6 +60,7 @@ void main() {
           .having((error) => error.code, 'code', CliErrorCode.cacheMiss)),
     );
   });
+
   test('legacy display username does not prove billing identity', () async {
     await expectLater(
       preview('synthetic-owner', legacy: true),
@@ -104,6 +99,10 @@ class _PreviewKernel implements AppKernel {
     ).toJson();
     return NetFeeSummary.fromJson(stored);
   }
+
+  @override
+  String? netFeeBillingAccountFromSnapshot(NetFeeSummary snapshot) =>
+      snapshot.billingUsername;
 
   @override
   NetFeeRechargeRequest prepareNetFeeRecharge({

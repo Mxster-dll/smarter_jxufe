@@ -33,7 +33,16 @@ class CxstarBookshelf {
     _session.token, pinst: _session.pinst,
   );
 
-  Future<List<String>> hotSearch() => _source.fetchHotSearch(pinst: _session.pinst);
+  Future<CxstarHotSearchPanel> hotSearch() async {
+    try {
+      return CxstarHotSearchPanel(
+        await _source.fetchHotSearch(pinst: _session.pinst),
+      );
+    } on CxstarApiException {
+      // The upstream diagnostic can include the gateway's response body.
+      throw const CxstarApiException('暂时无法获取热门检索词，请稍后重试。');
+    }
+  }
 
   /// Without a requested group use the same initial selection as the GUI.
   /// Explicit group requests never fall back or select a hidden node.

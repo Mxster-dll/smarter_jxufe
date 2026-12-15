@@ -119,7 +119,7 @@ class _TsgxsExamScreenState extends ConsumerState<TsgxsExamScreen> {
     }
     await _passChapter(skipConfirm: true);
     if (!mounted) return;
-    _popWithResult(_finish?.passed == true);
+    _popWithResult(_finish?.passed == true || _page?.passed == true);
   }
 
   /// 批量流程用:把本章结果回传给调用方(未被批量调用时什么都不做)。
@@ -214,7 +214,7 @@ class _TsgxsExamScreenState extends ConsumerState<TsgxsExamScreen> {
   /// 后门模式:慢速逐节点「打开」本章线索,让服务端把线索记为已学习。
   ///
   /// 返回 null 表示未执行/失败(原因写进 [_sweepError] 与运行记录)。
-  Future<TsgxsClueSweepResult?> _sweepClues({bool auto = false}) async {
+  Future<TsgxsClueSweepResult?> _sweepClues({bool auto = false, TsgxsExamPage? afterRefusal}) async {
     if (_sweeping) return null;
     setState(() {
       _sweeping = true;
@@ -230,6 +230,8 @@ class _TsgxsExamScreenState extends ConsumerState<TsgxsExamScreen> {
       final result = await runClueSweep(
         ref,
         chapterId: widget.chapterId,
+        afterRefusal: afterRefusal,
+        onBeforeNodeFetch: _ensureProbeActive,
         onProgress: (done, total, _) {
           if (!mounted) return;
           setState(() {
@@ -244,7 +246,7 @@ class _TsgxsExamScreenState extends ConsumerState<TsgxsExamScreen> {
         _sweeping = false;
         _sweep = result;
       });
-      _addLog('补全结果:${result.summary}');
+      if (result != null) _addLog('补全结果:${result.summary}');
       return result;
     } catch (e) {
       if (!mounted) return null;
@@ -318,9 +320,9 @@ class _TsgxsExamScreenState extends ConsumerState<TsgxsExamScreen> {
 
     // ② 确保已经有开考记录(线索刚补完时上一份记录多半是空的)。
     if (_session == null) {
-      final ok = await _reopenExamRecord();
+      final page = await _reopenExamRecord();
       if (!mounted) return;
-      if (!ok) {
+      if (page?.canAnswer != true) {
         setState(() {
           _passing = false;
           _error = '答题尚未放行:重新开考失败,请稍后再试一次';
@@ -337,10 +339,14 @@ class _TsgxsExamScreenState extends ConsumerState<TsgxsExamScreen> {
   /// 是否允许「重开考试记录」自愈:仅本场第 1 题、且还没提交过任何答案时。
   /// 答题中途重开会丢掉服务端已记录的作答,故不允许。
   bool _canRecoverExam(int i) =>
-      i == 0 && _index == 0 && _result == null && !_anySubmitted;
+      !_probing && i == 0 && _index == 0 && _result == null && !_anySubmitted;
+
+  Future<void> _ensureProbeActive() async {
+    if (!mounted) throw StateError('答题页面已关闭');
+  }
 
   /// 重新打开答题页换取新的开考记录与题目(自愈用)。
-  Future<bool> _reopenExamRecord() async {
+  Future<TsgxsExamPage?> _reopenExamRecord() async {
     _addLog('题目不在当前开考记录里,重新开考取新题…');
     try {
       final repo = await ref.read(tsgxsRepositoryProvider.future);
@@ -348,20 +354,28 @@ class _TsgxsExamScreenState extends ConsumerState<TsgxsExamScreen> {
       final page = await repo.fetchExamPage(
         account,
         chapterId: widget.chapterId,
+        beforeDispatch: _ensureProbeActive,
       );
+      if (!mounted) return null;
       _page = page;
       final session = page.session;
       if (session == null) {
-        _addLog('重新开考失败:答题页没给题目清单');
-        return false;
+        if (!page.passed) _addLog('重新开考失败:答题页没给题目清单');
+        return page;
+      }
+      if (session.chapterId.toLowerCase() != widget.chapterId.toLowerCase() ||
+          session.length != session.questionIds.length ||
+          session.questionIds.map((id) => id.toLowerCase()).toSet().length != session.length) {
+        _addLog('重新开考结果不明:题目清单未通过核对');
+        return null;
       }
       _session = session;
       _startedAt = DateTime.now();
       _addLog('已重新开考:本次共 ${session.questionIds.length} 题');
-      return true;
+      return page;
     } catch (e) {
       _addLog('重新开考失败:$e');
-      return false;
+      return null;
     }
   }
 
@@ -378,13 +392,13 @@ class _TsgxsExamScreenState extends ConsumerState<TsgxsExamScreen> {
         questionId: questionId,
         examPageUrl: _examPageUrl,
       );
-    } on TsgxsApiException catch (e) {
+    } on TsgxsNonJsonResponseException {
       // 服务端对「不属于当前开考记录的题目 id」返回 200 + text/html 的 500
       // 错误页(实测)。本场尚未提交任何答案、且是第 1 题时,重开一次考试记录
       // 拿新题再试;已在答题中途则原样抛出,免得丢掉已提交的作答。
-      if (!_canRecoverExam(i) || !'$e'.contains('不是 JSON')) rethrow;
+      if (!_canRecoverExam(i)) rethrow;
       final recovered = await _reopenExamRecord();
-      if (!recovered) rethrow;
+      if (recovered?.canAnswer != true) rethrow;
       question = await repo.fetchExamQuestion(
         account,
         questionId: _session!.questionIds[i],
@@ -447,6 +461,7 @@ class _TsgxsExamScreenState extends ConsumerState<TsgxsExamScreen> {
         spendtime: _elapsedSeconds,
         helpId: helpId,
         examPageUrl: _examPageUrl,
+        beforeDispatch: _probing ? _ensureProbeActive : null,
       );
       // 本场已向服务端提交过作答:此后不允许「重开考试记录」自愈(会丢作答)。
       _anySubmitted = true;
@@ -550,6 +565,7 @@ class _TsgxsExamScreenState extends ConsumerState<TsgxsExamScreen> {
         chapterId: session.chapterId,
         spendtime: _elapsedSeconds,
         examPageUrl: _examPageUrl,
+        beforeDispatch: _probing ? _ensureProbeActive : null,
       );
       _addLog(
         '结算:Success=${res.success}${res.message.isEmpty ? '' : ' ${res.message}'}',
@@ -569,7 +585,7 @@ class _TsgxsExamScreenState extends ConsumerState<TsgxsExamScreen> {
 
   /// 一键探底:逐题提交收集答案。
   ///
-  /// **后门模式**:若本轮被判「本章闯关失败」/未走完,自动重新开考(必要时先补全
+  /// **后门模式**:仅在服务端明确判定「本章闯关失败」后,自动重新开考(必要时先补全
   /// 线索)继续探底,直到通过;最多重启 [TsgxsExamScreen.maxProbeRounds] 轮,避免服务端始终不放行
   /// 时无限循环。**公共模式**:一旦失败立即停止(与网页一致,不代做)。
   ///
@@ -661,16 +677,17 @@ class _TsgxsExamScreenState extends ConsumerState<TsgxsExamScreen> {
           }
           if (res.correctRaw.trim().isNotEmpty) collected++;
           setState(() => _result = res);
-          if (res.isRestart) {
+          if (res.chapterPassed) {
+            _finish = TsgxsExamFinishResult(success: -1, message: res.message,
+              nextChapterId: res.nextChapterId, jumpWhich: res.jumpWhich);
+            aborted = true;
+            break;
+          }
+          if (res.graded && res.hasGradingResult && res.failedChapter) {
             roundFailed = true;
             break;
           }
-          if (!res.graded) {
-            if (res.chapterPassed) {
-              // 服务端认为本关已通过 → 交由下方收尾判定。
-              aborted = true;
-              break;
-            }
+          if (!res.graded || !res.hasGradingResult) {
             roundStop =
                 '服务端返回异常:${res.message.isEmpty ? 'Success=${res.success}' : res.message}';
             aborted = true;
@@ -691,8 +708,9 @@ class _TsgxsExamScreenState extends ConsumerState<TsgxsExamScreen> {
       if (answeredAll) await _settle();
       if (!mounted) break;
       if (_finish?.passed ?? false) break; // 本关已通过
+      roundFailed = roundFailed || _finish?.needRestart == true;
 
-      if (!backdoor) {
+      if (!backdoor || !roundFailed) {
         stopReason =
             roundStop ??
             (roundFailed
@@ -715,15 +733,21 @@ class _TsgxsExamScreenState extends ConsumerState<TsgxsExamScreen> {
       _anySubmitted = false;
       _session = null;
       _question = null;
-      var ok = await _reopenExamRecord();
-      if (!ok) {
-        _addLog('重新开考被拒(线索可能被重置),先补全线索再试…');
-        final swept = await _sweepClues(auto: true);
-        if (swept != null && swept.ok) ok = await _reopenExamRecord();
-        if (!ok) {
-          stopReason = '重新开考失败,已停止自动重启';
-          break;
+      _finish = null;
+      var page = await _reopenExamRecord();
+      if (!mounted) break;
+      if (page != null && page.blocked) {
+        _addLog('重新开考被拒,先核对本章线索状态…');
+        final swept = await _sweepClues(auto: true, afterRefusal: page);
+        if (!mounted) break;
+        if (swept?.ok == true) {
+          page = await _reopenExamRecord();
         }
+      }
+      if (page?.passed == true) break;
+      if (page?.canAnswer != true) {
+        stopReason = '重新开考未放行或结果不明,已停止自动重启';
+        break;
       }
     }
 

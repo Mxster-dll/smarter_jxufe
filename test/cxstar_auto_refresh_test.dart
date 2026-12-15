@@ -33,6 +33,7 @@ import 'package:smarter_jxufe/features/cxstar/data/providers/cxstar_reader_provi
 import 'package:smarter_jxufe/features/cxstar/data/providers/cxstar_refresh_gate_provider.dart';
 import 'package:smarter_jxufe/features/cxstar/domain/cxstar_book_report.dart';
 import 'package:smarter_jxufe/features/cxstar/domain/cxstar_models.dart';
+import 'package:smarter_jxufe/features/cxstar/domain/cxstar_overview_read.dart';
 import 'package:smarter_jxufe/features/cxstar/domain/cxstar_reader.dart';
 import 'package:smarter_jxufe/features/cxstar/presentation/cxstar_reader_screen.dart';
 import 'package:smarter_jxufe/features/cxstar/presentation/cxstar_screen.dart';
@@ -54,14 +55,15 @@ class _CountingRemoteDataSource extends CxstarRemoteDataSource {
   @override
   Future<String> ipLogin() async => 'fake-token';
 
-  Future<CxstarOverview> overview() async {
+  Future<CxstarOverviewRead> overview() async {
     final token = await ipLogin();
-    return CxstarOverview(
+    final overview = CxstarOverview(
       user: await fetchUser(token),
       summary: await fetchSummary(token),
       records: await fetchRecords(token),
       source: source,
     );
+    return CxstarOverviewRead(overview, (id) => fetchBookReport(token, id));
   }
 
   @override
@@ -92,7 +94,9 @@ class _CountingRemoteDataSource extends CxstarRemoteDataSource {
   Future<List<CxstarReadRecord>> fetchRecords(
     String token, {
     int page = 1,
-  }) async => const [
+  }) async => records;
+
+  List<CxstarReadRecord> records = const [
     CxstarReadRecord(
       id: 'r1',
       bookId: 'book-1',
@@ -104,13 +108,16 @@ class _CountingRemoteDataSource extends CxstarRemoteDataSource {
 
   /// 逐书报告取数次数（记录行每次都只该取一次）。
   int reportCalls = 0;
+  Completer<void>? reportGate;
 
   /// 报告形态开关：true = 已读完（带完成时间），false = 未读完。
   bool bookFinished = true;
 
   @override
   Future<CxstarBookReport?> fetchBookReport(String token, String bookId) async {
+    expect(token, 'fake-token', reason: '报告沿用总览会话，不另取阅读器令牌');
     reportCalls++;
+    await reportGate?.future;
     return CxstarBookReport(
       bookId: bookId,
       title: '测试书',
@@ -216,7 +223,7 @@ class _FakeReaderDataSource extends CxstarReaderRemoteDataSource {
   }) async => throw const CxstarApiException('单测不取正文');
 
   @override
-  Future<int?> fetchProgress({
+  Future<int?> fetchProgressOrThrow({
     required String token,
     required String bookId,
   }) async => 1;
@@ -531,7 +538,7 @@ void main() {
         currentAccountProvider.overrideWith((ref) => ''),
         cxstarOverviewProvider.overrideWith((ref) => remote.overview()),
         cxstarRemoteDataSourceProvider.overrideWithValue(remote),
-        // 逐书报告与阅读器同用个人会话（公用账号是全校聚合，不给逐书口径）。
+        // 阅读器另有会话；记录行的报告必须不依赖它。
         cxstarReaderContextProvider.overrideWith(
           (ref) async => const CxstarReaderContext(token: 't', pinst: 'pinst-x'),
         ),
@@ -540,7 +547,50 @@ void main() {
     );
 
     setUp(() {
-      remote = _CountingRemoteDataSource();
+      remote = _CountingRemoteDataSource()
+        ..source = CxstarSessionSource.unifiedAuth;
+    });
+
+    testWidgets('报告不阻塞总览；刷新成公用数据时不沿用个人报告', (tester) async {
+      final gate = remote.reportGate = Completer<void>();
+      await tester.pumpWidget(app(const CxstarScreen()));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('cxstar_read_count')), findsOneWidget);
+      expect(find.text('测试书'), findsOneWidget);
+      expect(remote.reportCalls, 1);
+      expect(find.byTooltip('阅读报告'), findsNothing);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('阅读报告'), findsOneWidget);
+
+      remote.userName = 'IPUSER-test';
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(CxstarScreen)),
+      );
+      container.invalidate(cxstarOverviewProvider);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('当前是公用账号'), findsOneWidget);
+      expect(find.byTooltip('阅读报告'), findsNothing);
+      expect(remote.reportCalls, 1, reason: '不能用另有的个人阅读器会话读公用记录');
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('非法书号仅显示记录，不取报告也不打开阅读器', (tester) async {
+      remote.records = const [
+        CxstarReadRecord(bookId: 'invalid/id', title: '不完整书目'),
+      ];
+      await tester.pumpWidget(app(const CxstarScreen()));
+      await tester.pumpAndSettle();
+
+      expect(remote.reportCalls, 0);
+      await tester.tap(find.text('不完整书目'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CxstarReaderScreen), findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('记录行直接显示累计时长 + 阅读天数/次数 + 完成时间', (tester) async {

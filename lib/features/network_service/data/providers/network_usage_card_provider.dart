@@ -2,11 +2,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/cache/cached_remote_card.dart';
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
-import 'package:smarter_jxufe/features/network_service/data/network_usage_snapshot.dart';
+import 'package:smarter_jxufe/features/network_service/data/network_usage_snapshot.dart'
+    show networkUsageSnapshotKey, networkUsageSnapshotStore;
 import 'package:smarter_jxufe/features/network_service/data/providers/network_service_providers.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
+import 'package:smarter_jxufe/features/network_service/domain/network_usage_snapshot.dart';
 
-export 'package:smarter_jxufe/features/network_service/data/network_usage_snapshot.dart'
+export 'package:smarter_jxufe/features/network_service/domain/network_usage_snapshot.dart'
     show NetworkUsageChange, NetworkUsageChangeKind;
 
 typedef _Identity = ({String account, String key});

@@ -99,10 +99,7 @@ Widget elBuildRecordRow(BuildContext context, ChargingRecord record) {
               ),
               const SizedBox(height: 2),
               Text(
-                [
-                  if (record.payTypeName.isNotEmpty) record.payTypeName,
-                  ?record.paidAtText,
-                ].join(' · '),
+                record.detailText,
                 style: TextStyle(
                   fontSize: 11.5,
                   color: scheme.onSurfaceVariant,
@@ -113,7 +110,7 @@ Widget elBuildRecordRow(BuildContext context, ChargingRecord record) {
         ),
         const SizedBox(width: 8),
         Text(
-          '+${record.amountYuan.toStringAsFixed(2)} 元',
+          record.amountText,
           style: TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.w600,

@@ -74,7 +74,7 @@ final tsgxsContentProvider = FutureProvider.family<TsgxsContent, String>((
 });
 
 /// 我的成绩。
-final tsgxsGradesProvider = FutureProvider<List<TsgxsGrade>>((ref) async {
+final tsgxsGradesProvider = FutureProvider<TsgxsGradeReport>((ref) async {
   final account = ref.watch(currentAccountProvider);
   if (account.isEmpty) {
     throw const TsgxsApiException('请先登录后再查看入馆教育');

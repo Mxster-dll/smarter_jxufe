@@ -41,27 +41,10 @@ class SettingsMyCampusTile extends StatelessWidget {
     required this.onTap,
   });
 
-  /// 值来源的角标文案。
-  ///
-  /// 老存档（本功能之前设的）只写了 `campus` 一个键 → 没有来源标记；那时候的值
-  /// 只可能是用户在设置页手选的，故照样标「手动设置」（别显示成一片空白）。
-  String get _sourceBadge =>
-      source == MyCampusSource.center ? '数据中心' : '手动设置';
-
   /// 校区名下面那一行小字。
-  String get _subtitle {
-    final mine = this.mine;
-    final hint = center;
-    if (mine == null) {
-      return hint == null ? '未设置 · 点击选择' : '正在采用数据中心的值…';
-    }
-    final head = '${mine.label} · $_sourceBadge';
-    final conflict = conflictingCenterCampus(saved: mine, center: hint);
-    if (conflict != null) {
-      return '$head（数据中心显示：${conflict.label}）';
-    }
-    return head;
-  }
+  String get _subtitle => mine == null
+      ? (center == null ? '未设置 · 点击选择' : '正在采用数据中心的值…')
+      : myCampusSubtitle(mine: mine, source: source, center: center);
 
   @override
   Widget build(BuildContext context) {

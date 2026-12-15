@@ -4,64 +4,11 @@ import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:html/parser.dart' as html_parser;
 
-import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_reopen_date_window.dart';
+import 'package:smarter_jxufe/features/network_service/domain/network_service_failures.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
 
-/// 网络服务接口异常（message 面向 UI 直显）。
-class NetworkServiceException extends AppException {
-
-  /// 是否需要用户先去设置平台标识（GUID）。
-  final bool needGuid;
-  final bool accountMismatch;
-
-  const NetworkServiceException(super.message, {
-    this.needGuid = false,
-    this.accountMismatch = false,
-  });
-}
-
-enum NetworkPackageWriteFailure { choiceUnavailable, rejected, outcomeUnknown }
-
-class NetworkPackageWriteException extends AppException {
-  const NetworkPackageWriteException(this.failure, super.message);
-
-  final NetworkPackageWriteFailure failure;
-}
-
-enum NetworkStatusWriteFailure { alreadyEffective, rejected, outcomeUnknown }
-
-enum NetworkStatusAction { stop, reopen }
-
-enum NetworkDeviceWriteFailure { targetUnavailable, outcomeUnknown }
-
-enum NetworkPasswordWriteFailure { invalidInput, rejected, outcomeUnknown }
-
-enum NetworkProfileWriteFailure { rejected, outcomeUnknown }
-
-class NetworkProfileWriteException extends AppException {
-  const NetworkProfileWriteException(this.failure, super.message);
-
-  final NetworkProfileWriteFailure failure;
-}
-
-class NetworkPasswordWriteException extends AppException {
-  const NetworkPasswordWriteException(this.failure, super.message);
-
-  final NetworkPasswordWriteFailure failure;
-}
-
-class NetworkDeviceWriteException extends AppException {
-  const NetworkDeviceWriteException(this.failure, super.message);
-
-  final NetworkDeviceWriteFailure failure;
-}
-
-class NetworkStatusWriteException extends AppException {
-  const NetworkStatusWriteException(this.failure, super.message);
-
-  final NetworkStatusWriteFailure failure;
-}
+export 'package:smarter_jxufe/features/network_service/domain/network_service_failures.dart';
 
 /// 「网络服务」（智慧江财「生活 > 网络服务」）远程数据源。
 ///
@@ -455,20 +402,42 @@ class NetworkServiceRemoteDataSource {
 
   /// 充值明细（`bill/getPayMent`，列 = 时间 / 类型 / 金额 / 受理终端 / 备注）。
   Future<List<NetworkPayment>> fetchPayments(String guid) async {
-    final data = networkMap(await _getJson(guid, 'bill/getPayMent'));
-    return [
-      for (final row in networkList(data['rows']))
-        if (row is List) NetworkPayment.fromRow(row),
-    ];
+    final rows = await _fetchBillRows(
+      guid, 'bill/getPayMent', minColumns: 3, label: '充值明细',
+    );
+    return [for (final row in rows) NetworkPayment.fromRow(row)];
   }
 
   /// 业务办理记录（`bill/getOperatorLog`）。
   Future<List<NetworkOperatorLog>> fetchOperatorLogs(String guid) async {
-    final data = networkMap(await _getJson(guid, 'bill/getOperatorLog'));
-    return [
-      for (final row in networkList(data['rows']))
-        if (row is List) NetworkOperatorLog.fromRow(row),
-    ];
+    final rows = await _fetchBillRows(
+      guid, 'bill/getOperatorLog', minColumns: 2, label: '业务办理记录',
+    );
+    return [for (final row in rows) NetworkOperatorLog.fromRow(row)];
+  }
+
+  Future<List<List<dynamic>>> _fetchBillRows(
+    String guid,
+    String path, {
+    required int minColumns,
+    required String label,
+  }) async {
+    final data = networkMap(await _getJson(guid, path, requireSuccess: true));
+    final rows = data['rows'];
+    final invalid = NetworkServiceException('校园网$label响应格式异常');
+    if (rows is! List) throw invalid;
+    if (data.containsKey('total')) {
+      final total = int.tryParse(networkStr(data['total']));
+      if (total == null || total < rows.length || (rows.isEmpty && total > 0)) {
+        throw invalid;
+      }
+    }
+    final records = <List<dynamic>>[];
+    for (final row in rows) {
+      if (row is! List || row.length < minColumns) throw invalid;
+      records.add(row);
+    }
+    return records;
   }
 
   /// 我的设备（`service/getMacList`）。
@@ -490,11 +459,32 @@ class NetworkServiceRemoteDataSource {
 
   /// 资费介绍（`service/getUserGroups`）。
   Future<List<NetworkPlan>> fetchPlans(String guid) async {
-    final data = networkMap(await _getJson(guid, 'service/getUserGroups'));
-    return [
-      for (final item in networkList(data['rows']))
-        if (item is Map) NetworkPlan.fromJson(networkMap(item)),
-    ];
+    final data = networkMap(await _getJson(
+      guid, 'service/getUserGroups', requireSuccess: true,
+    ));
+    const invalid = NetworkServiceException('校园网资费响应格式异常');
+    final rows = data['rows'];
+    if (rows is! List) throw invalid;
+    if (data.containsKey('total')) {
+      final total = int.tryParse(networkStr(data['total']));
+      if (total == null || total < rows.length || (rows.isEmpty && total > 0)) {
+        throw invalid;
+      }
+    }
+    final plans = <NetworkPlan>[];
+    for (final item in rows) {
+      final row = networkMap(item);
+      final name = row['defaultName'];
+      final description = row['extend'];
+      final id = row['id'];
+      if (name is! String || name.trim().isEmpty ||
+          (description != null && description is! String) ||
+          (id != null && id is! int && id is! String)) {
+        throw invalid;
+      }
+      plans.add(NetworkPlan.fromJson(row));
+    }
+    return plans;
   }
 
   /// 报停记录。

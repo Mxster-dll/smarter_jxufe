@@ -32,6 +32,7 @@ final chaoxingNoticePushStateProvider =
     FutureProvider.autoDispose<ChaoxingNoticePushState>((ref) async {
       final account = ref.watch(currentAccountProvider);
       if (account.isEmpty) return const ChaoxingNoticePushState();
-      final state = await ref.watch(chaoxingNoticePushRuntimeProvider).readState();
+      final state = await ref.watch(chaoxingNoticePushRuntimeProvider)
+          .readState(account: account);
       return chaoxingNoticePushStateForAccount(state, account);
     });

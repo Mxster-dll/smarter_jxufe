@@ -13,6 +13,8 @@
 
 #include <flutter/standard_method_codec.h>
 
+#include "tray_icon.h"
+
 namespace {
 
 constexpr double kMinClientWidth = 200;
@@ -98,19 +100,6 @@ double ValueAsDouble(const flutter::EncodableValue& value, double fallback) {
 }
 
 }  // namespace
-
-void RevealDesktopWindow(HWND window) {
-  if (IsIconic(window)) {
-    ShowWindow(window, SW_RESTORE);
-  } else if (!IsWindowVisible(window)) {
-    // 唤回托盘隐藏窗口时保留原来的最大化状态。
-    ShowWindow(window, IsZoomed(window) ? SW_SHOWMAXIMIZED : SW_SHOW);
-  }
-}
-
-void HideDesktopWindow(HWND window) {
-  ShowWindow(window, SW_HIDE);
-}
 
 // Windows 11（build ≥ 22000）判定。
 //
@@ -278,10 +267,16 @@ void WindowChrome::OnMethodCall(
         } else {
           resize_error = SetClientSize(resize_width, resize_height);
         }
-      } else if (*action == "hide") {
-        HideDesktopWindow(top_level_);
-      } else if (*action == "show") {
-        RevealDesktopWindow(top_level_);
+      } else if (*action == "hide" || *action == "show") {
+        if (tray_ == nullptr) {
+          result->Error("tray_unavailable", "桌面托盘尚未就绪");
+          return;
+        }
+        if (*action == "hide") {
+          tray_->HideToTray();
+        } else {
+          tray_->ShowFromTray();
+        }
       } else {
         result->Error("bad_action", "不支持的窗口操作");
         return;
@@ -325,7 +320,12 @@ void WindowChrome::OnMethodCall(
       state[flutter::EncodableValue("toggleUnavailable")] =
           flutter::EncodableValue(*toggle_unavailable);
     }
-    reply[flutter::EncodableValue("state")] = flutter::EncodableValue(state);
+    if (tray_ != nullptr) {
+      state[flutter::EncodableValue("trayMenu")] =
+          flutter::EncodableValue(tray_->MenuState());
+    }
+    reply[flutter::EncodableValue("state")] =
+        flutter::EncodableValue(state);
     result->Success(flutter::EncodableValue(reply));
     return;
   }

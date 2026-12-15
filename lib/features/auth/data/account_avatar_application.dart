@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/features/auth/data/account_avatar_store.dart';
 import 'package:smarter_jxufe/features/auth/data/account_repository.dart';
+import 'package:smarter_jxufe/features/auth/domain/account_avatar.dart';
 import 'package:smarter_jxufe/features/auth/domain/entities/account.dart';
 
 enum AccountAvatarFailure { accountMissing, invalidImage, unavailable, storage }
@@ -16,6 +17,12 @@ class AccountAvatarException extends AppException {
 }
 
 typedef AccountAvatarState = ({String fileName, String? path});
+typedef AccountAvatarPresentation = ({
+  AvatarKind kind,
+  AvatarKind fallbackKind,
+  String? initial,
+  String? format,
+});
 
 /// Shared account-scoped avatar operations. Frontends decide how to pick and
 /// present files, but never change the avatar field or private files directly.
@@ -33,7 +40,7 @@ class AccountAvatarApplication {
     (accounts) => accounts,
   );
 
-  AccountAvatarState read(String account) {
+  Account _requireAccount(String account) {
     final record = _readAccounts()
         .where((record) => record.cardNumber == account).firstOrNull;
     if (record == null) {
@@ -41,10 +48,33 @@ class AccountAvatarApplication {
         AccountAvatarFailure.accountMissing, '本地没有该账号。',
       );
     }
-    final name = record.avatar;
-    return (fileName: name, path: _files.ownsName(account, name)
+    return record;
+  }
+
+  AccountAvatarState _avatarState(Account account) {
+    final name = account.avatar;
+    return (fileName: name, path: _files.ownsName(account.cardNumber, name)
         ? _files.resolve(name)
         : null);
+  }
+
+  AccountAvatarState read(String account) => _avatarState(_requireAccount(account));
+
+  /// Describes the local account avatar without exposing its file path. An
+  /// image is a configured file, not a guarantee that a GUI can decode it.
+  AccountAvatarPresentation describe(String account) {
+    final record = _requireAccount(account);
+    final avatar = _avatarState(record);
+    final resolved = resolveAvatarKind(
+      hasFile: avatar.path != null,
+      displayName: record.displayName,
+    );
+    return (
+      kind: resolved.kind,
+      fallbackKind: resolved.initial.isEmpty ? AvatarKind.placeholder : AvatarKind.initial,
+      initial: resolved.initial.isEmpty ? null : resolved.initial,
+      format: avatar.path == null ? null : p.extension(avatar.fileName).substring(1),
+    );
   }
 
   Future<T> _serial<T>(Future<T> Function() operation) {

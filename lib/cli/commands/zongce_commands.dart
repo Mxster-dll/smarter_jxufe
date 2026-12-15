@@ -78,6 +78,7 @@ class MaterialsCommand extends CliCommand {
       '       materials scan IMAGE\n'
       '       materials images-to-pdf IMAGE... --output PATH\n'
       '       materials attachments MATERIAL_ID [--account ID] [--cached]\n'
+      '       materials attachment MATERIAL_ID INDEX --output PATH [--account ID]\n'
       '       materials add --record-json JSON [--account ID]\n'
       '       materials edit MATERIAL_ID --record-json JSON [--account ID]\n'
       '       materials attach MATERIAL_ID PATH... [--account ID]\n'
@@ -92,7 +93,7 @@ class MaterialsCommand extends CliCommand {
   CliCachedMode cachedModeFor(CliOptions options) => switch (
     options.rest.firstOrNull
   ) {
-    'add' || 'edit' || 'attach' || 'detach' || 'delete' ||
+    'add' || 'edit' || 'attach' || 'detach' || 'delete' || 'attachment' ||
     'images-to-pdf' => CliCachedMode.writes,
     'scan' => CliCachedMode.unavailable,
     _ => cachedMode,
@@ -108,6 +109,7 @@ class MaterialsCommand extends CliCommand {
       'activities' => args.length == 2 || args.length == 3,
       'attachments' || 'edit' || 'delete' || 'delete-preview' || 'scan' =>
         args.length == 2,
+      'attachment' => args.length == 3,
       'detach' => args.length == 3,
       'attach' => args.length >= 3,
       'images-to-pdf' => args.length >= 2,
@@ -126,12 +128,14 @@ class MaterialsCommand extends CliCommand {
     if (!recordWrite && ctx.options.has('record-json')) {
       throw CliUsageException('--record-json 仅用于 materials add / edit。');
     }
-    if (action != 'images-to-pdf' && ctx.options.has('output')) {
-      throw CliUsageException('--output 仅用于 materials images-to-pdf。');
+    if (!{'images-to-pdf', 'attachment'}.contains(action) &&
+        ctx.options.has('output')) {
+      throw CliUsageException('--output 仅用于 materials images-to-pdf / attachment。');
     }
     final patch = recordWrite ? _materialPatch(ctx.options.opt('record-json')) : null;
     if (action == 'scan') return _scan(ctx, args[1]);
     if (action == 'images-to-pdf') return _exportPdf(ctx, args.sublist(1));
+    if (action == 'attachment') return _exportAttachment(ctx, args[1], args[2]);
     if (action == 'activities') return _activities(args[1], args.elementAtOrNull(2));
     if (action == 'types') {
       return CliCommandResult({
@@ -213,6 +217,62 @@ class MaterialsCommand extends CliCommand {
       'materialIds': [for (final material in group.materials) material.id],
     },
   ];
+
+  Future<CliCommandResult> _exportAttachment(
+    CliRunContext ctx,
+    String materialId,
+    String rawIndex,
+  ) async {
+    final index = int.tryParse(rawIndex);
+    if (index == null || index < 0) {
+      throw CliUsageException('附件 INDEX 必须是从 0 开始的整数。');
+    }
+    final outputPath = ctx.options.opt('output');
+    if (outputPath == null || outputPath.trim().isEmpty) {
+      throw CliUsageException('导出材料附件必须指定 --output PATH。');
+    }
+    final store = await ctx.kernel.zcStore(await _savedAccount(ctx));
+    try {
+      final items = await store.loadMaterials();
+      final matches = items.where((item) => item.id == materialId).toList();
+      if (matches.length != 1 || index >= matches.single.files.length) {
+        throw CliException(CliErrorCode.unavailable, '没有找到指定的本地材料附件。');
+      }
+      final material = matches.single;
+      final bytes = await store.readAttachmentBytes(material.files[index]);
+      final output = File(outputPath);
+      var createdOutput = false;
+      try {
+        await output.create(exclusive: true);
+        createdOutput = true;
+        await output.writeAsBytes(bytes, flush: true);
+      } on FileSystemException {
+        // Exclusive create can fail because a pre-existing (even empty) target
+        // exists. Never remove it; cleanup is allowed only after our create won.
+        if (createdOutput) {
+          try {
+            await output.delete();
+          } on FileSystemException {
+            // Best effort cleanup of a partial file created by this command.
+          }
+        }
+        throw CliException(
+          CliErrorCode.unavailable,
+          '输出路径已存在或无法写入；不会覆盖已有文件。',
+        );
+      }
+      return CliCommandResult({
+        'exported': true,
+        'materialId': material.id,
+        'index': index,
+        'name': material.files[index],
+        'path': output.absolute.path,
+        'bytes': bytes.length,
+      }, meta: const {'source': 'local-files', 'write': true});
+    } on ZcFileException catch (error) {
+      throw CliException(CliErrorCode.unavailable, error.message);
+    }
+  }
 
   static CliCommandResult _activities(String typeId, String? keyword) {
     final type = ZcTypeId.values.asNameMap()[typeId];

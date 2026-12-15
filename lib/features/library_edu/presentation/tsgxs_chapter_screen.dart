@@ -321,7 +321,19 @@ class TsgxsChapterScreen extends ConsumerWidget {
         borderRadius: BorderRadius.circular(12),
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute(
-            builder: (_) => TsgxsContentScreen(nodeId: node.id),
+            builder: (_) => TsgxsContentScreen(
+              nodeId: node.id,
+              openMap: (readerContext, target) {
+                final navigator = Navigator.of(readerContext);
+                if (target.toLowerCase() == chapterId.toLowerCase()) {
+                  navigator.pop();
+                } else {
+                  navigator.pushReplacement(MaterialPageRoute(
+                    builder: (_) => TsgxsChapterScreen(chapterId: target),
+                  ));
+                }
+              },
+            ),
           ),
         ),
         child: Padding(
@@ -351,7 +363,7 @@ class TsgxsChapterScreen extends ConsumerWidget {
                   const SizedBox(width: 4),
                   Flexible(
                     child: Text(
-                      node.name ?? '线索 ${index + 1}',
+                      node.displayTitle(index),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(

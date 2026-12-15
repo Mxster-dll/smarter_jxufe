@@ -95,16 +95,16 @@ ThemeMode? themeModeFromName(String? name) {
 
 /// 设置页「外观」节三档的标题（唯一出处）。
 String themeModeLabel(ThemeMode mode) => switch (mode) {
-  ThemeMode.system => '跟随系统',
-  ThemeMode.light => '浅色',
-  ThemeMode.dark => '深色',
+  ThemeMode.system => themeModeOptionLabel('system'),
+  ThemeMode.light => themeModeOptionLabel('light'),
+  ThemeMode.dark => themeModeOptionLabel('dark'),
 };
 
 /// 三档的说明文案（唯一出处）。
 String themeModeDescription(ThemeMode mode) => switch (mode) {
-  ThemeMode.system => '随系统的深色 / 浅色设置自动切换',
-  ThemeMode.light => '始终使用浅色外观',
-  ThemeMode.dark => '始终使用深色外观',
+  ThemeMode.system => themeModeOptionDescription('system'),
+  ThemeMode.light => themeModeOptionDescription('light'),
+  ThemeMode.dark => themeModeOptionDescription('dark'),
 };
 
 /// 外观模式 provider。

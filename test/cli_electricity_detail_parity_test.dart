@@ -52,6 +52,20 @@ void main() {
     expect(jsonEncode(selected.data), isNot(contains(_account)));
 
     adapter.requests.clear();
+    final screen = await run(['electricity', 'screen', '--account', _account]);
+    expect(screen.data['balanceCard'], containsPair('value', '18.0'));
+    expect(screen.data['rechargeOptionsAction'], {
+      'label': '查看充值表单',
+      'argv': ['electricity', 'recharge-options', 'form'],
+      'readOnly': true,
+      'sameAccountRequired': true,
+    });
+    expect(adapter.requests.map((request) => request.uri.pathSegments.last), [
+      'findRoomBalance',
+      'findRoomChargesRecord',
+    ]);
+
+    adapter.requests.clear();
     adapter.failRecords = false;
     final result = await run(argv);
     expect(result.data['roomSource'], 'local');

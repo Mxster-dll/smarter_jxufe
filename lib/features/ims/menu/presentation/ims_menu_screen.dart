@@ -5,6 +5,7 @@ import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/features/ims/menu/domain/ims_tab.dart';
 import 'package:smarter_jxufe/features/ims/menu/presentation/ims_tab_container.dart';
+import 'package:smarter_jxufe/features/platform/domain/native_platform_catalog.dart';
 import 'package:smarter_jxufe/features/platform/presentation/platform_selection_screen.dart';
 
 class ImsMenuScreen extends ConsumerWidget {
@@ -27,7 +28,7 @@ class ImsMenuScreen extends ConsumerWidget {
             );
           },
         ),
-        title: const Text('教学信息服务'),
+        title: Text(NativePlatform.ims.title),
         centerTitle: true,
       ),
       body: Center(
@@ -43,7 +44,7 @@ class ImsMenuScreen extends ConsumerWidget {
               ),
               const SizedBox(height: 16),
               Text(
-                '教学信息服务',
+                NativePlatform.ims.title,
                 style: theme.textTheme.headlineSmall?.copyWith(
                   fontWeight: FontWeight.bold,
                 ),
@@ -60,7 +61,7 @@ class ImsMenuScreen extends ConsumerWidget {
               Wrap(
                 spacing: 10,
                 runSpacing: 10,
-                children: ImsTab.values
+                children: ImsMenuEntry.values.map(ImsTab.forEntry)
                     .map(
                       (tab) => _buildFunctionButton(
                         context,

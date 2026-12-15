@@ -2,8 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/network/dio_providers.dart';
 import 'package:smarter_jxufe/features/leave/data/leave_application_draft_store.dart';
-import 'package:smarter_jxufe/features/leave/data/leave_application_gateway.dart';
 import 'package:smarter_jxufe/features/leave/domain/leave_application.dart';
+import 'package:smarter_jxufe/features/leave/domain/leave_application_flow.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
@@ -12,12 +12,15 @@ final leaveApplicationDraftStoreProvider =
       (ref) => AppKernel.instance.leaveApplicationDraftStore(),
     );
 
-final leaveApplicationGatewayProvider = FutureProvider<LeaveApplicationGateway>(
-  (ref) async {
-    final account = ref.watch(currentAccountProvider);
-    // GUID changes invalidate this provider; the kernel owns credential reads.
-    await ref.watch(platformGuidProvider.future);
-    return AppKernel.instance.leaveApplicationGateway(account: account);
+/// GUI and CLI share the account-scoped leave application workflow.
+/// Constructing it only opens local draft storage; remote setup stays lazy.
+final leaveApplicationFlowProvider = FutureProvider<LeaveApplicationFlow>(
+  (ref) {
+    // Observe GUID changes without forcing remote credentials for local drafts.
+    ref.watch(platformGuidProvider);
+    return AppKernel.instance.leaveApplicationFlow(
+      account: ref.watch(currentAccountProvider),
+    );
   },
 );
 
@@ -27,6 +30,9 @@ final leaveApplicationGatewayProvider = FutureProvider<LeaveApplicationGateway>(
 /// 不再依赖教务缓存是否完整或新鲜。
 final leaveApplicationContextProvider =
     FutureProvider.autoDispose<LeaveApplicationContext>((ref) async {
-      final gateway = await ref.watch(leaveApplicationGatewayProvider.future);
-      return gateway.prepare();
+      // Keep the existing refresh dependency while routing the capability
+      // through the same workflow interface used by CLI commands.
+      await ref.watch(platformGuidProvider.future);
+      final flow = await ref.watch(leaveApplicationFlowProvider.future);
+      return flow.prepare();
     });

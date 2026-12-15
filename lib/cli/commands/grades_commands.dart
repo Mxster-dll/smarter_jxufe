@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_grades_json.dart';
+import 'package:smarter_jxufe/core/errors/failures.dart';
 import 'package:smarter_jxufe/features/ims/course/data/models/course_importance.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/failed_grade.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/grade.dart';
@@ -197,13 +198,35 @@ class GradesCommand extends CliCommand {
 
     final repo = await ctx.kernel.gradesRepository(account: account);
     final result = await repo.getGrades(params, forceRefresh: true);
-    final failure = result.fold<Object?>((f) => f, (_) => null);
+    final failure = result.fold<Failure?>((f) => f, (_) => null);
     if (failure != null) {
-      throw CliException(
-        CliErrorCode.network,
-        '取成绩失败：${(failure as dynamic).message ?? failure}',
-        hint: '会话过期可重试一次；仍失败就用 `--cached` 看本地缓存。',
-      );
+      final ({GradesResult result, String key, bool exactMatch})? hit;
+      try {
+        hit = repo.getBestCachedGrades(params, exact: true);
+      } catch (_) {
+        // A damaged cache must not replace the original refresh error.
+        throw _refreshFailure(failure);
+      }
+      if (hit != null) {
+        _checkRetakeCourses(retake, hit.result.grades);
+        final inputs = await ctx.kernel.gradesReportInputs(
+          account: account,
+          cacheOnly: true,
+        );
+        return _result(
+          hit.result,
+          source: 'cache',
+          account: account,
+          params: params,
+          cacheKey: hit.key,
+          cacheExactMatch: hit.exactMatch,
+          refreshFailed: true,
+          sort: sort,
+          inputs: inputs,
+          retake: retake,
+        );
+      }
+      throw _refreshFailure(failure);
     }
     final grades = result.fold((_) => const GradesResult(grades: []), (r) => r);
     _checkRetakeCourses(retake, grades.grades);
@@ -218,6 +241,12 @@ class GradesCommand extends CliCommand {
       retake: retake,
     );
   }
+
+  static CliException _refreshFailure(Failure failure) => CliException(
+    CliErrorCode.network,
+    '取成绩失败：${failure.message ?? failure}',
+    hint: '会话过期可重试一次；仍失败就用 `--cached` 看本地缓存。',
+  );
 
   static Map<String, String> _parseRetake(String? raw) {
     Object? decoded;
@@ -256,8 +285,10 @@ class GradesCommand extends CliCommand {
 
   static Future<String> _enrollYear(CliRunContext ctx) async {
     final account = await ctx.ensureAccount();
-    final repo = await ctx.kernel.studentInfoRepository(account: account);
-    final cached = repo.getCachedStudentInfo().fold((_) => null, (i) => i);
+    final cached = (await ctx.kernel.readStudentInfo(
+      account: account,
+      offline: true,
+    )).info;
     final year = (cached?.enrollYear ?? '').trim();
     if (year.isEmpty) {
       throw CliException(
@@ -279,6 +310,7 @@ class GradesCommand extends CliCommand {
     required ({GradeSortColumn column, bool ascending})? sort,
     String? cacheKey,
     bool? cacheExactMatch,
+    bool refreshFailed = false,
   }) {
     final report = GradesReport(
       result.grades, practice: inputs.practice, importance: inputs.importance, retakeScores: retake,
@@ -342,8 +374,12 @@ class GradesCommand extends CliCommand {
         'account': account,
         'cacheKey': ?cacheKey,
         'cacheExactMatch': ?cacheExactMatch,
+        if (refreshFailed) 'refreshError': CliErrorCode.network.wire,
       },
-      human: _human(grades, summary, report, changeNotice),
+      human: [
+        if (refreshFailed) '成绩刷新失败，仍显示本地缓存。',
+        _human(grades, summary, report, changeNotice),
+      ].join('\n'),
     );
   }
 

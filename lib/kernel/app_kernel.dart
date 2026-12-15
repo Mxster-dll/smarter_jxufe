@@ -16,6 +16,7 @@
 /// 内核的 repository 取用是**按账号缓存**的，与 provider 的 `keepAlive` 语义一致。
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -46,6 +47,7 @@ import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
 import 'package:smarter_jxufe/features/home/data/home_layout_storage.dart';
 import 'package:smarter_jxufe/features/home/data/home_grid_storage.dart';
 import 'package:smarter_jxufe/features/home/domain/home_grid_layout.dart';
+import 'package:smarter_jxufe/features/home/domain/home_grid_edit.dart';
 import 'package:smarter_jxufe/features/home/domain/home_service_ids.dart';
 import 'package:smarter_jxufe/features/home/domain/dashboard_today_courses.dart';
 import 'package:smarter_jxufe/features/home_widget/domain/home_widget_dashboard.dart';
@@ -222,10 +224,12 @@ import 'package:smarter_jxufe/features/ims/grades/data/anti_corruption/grades_ht
 import 'package:smarter_jxufe/features/ims/grades/data/anti_corruption/weighted_grade_html_parser.dart';
 import 'package:smarter_jxufe/features/ims/grades/data/datasources/grades_local_datasource.dart';
 import 'package:smarter_jxufe/features/ims/grades/data/failed_grades.dart';
+import 'package:smarter_jxufe/features/ims/grades/domain/failed_grade.dart';
 import 'package:smarter_jxufe/features/ims/grades/data/datasources/grades_remote_datasource.dart';
 import 'package:smarter_jxufe/features/ims/grades/data/datasources/weighted_grade_remote_datasource.dart';
 import 'package:smarter_jxufe/features/ims/grades/data/grades_repository.dart';
-import 'package:smarter_jxufe/features/ims/grades/data/datasources/transcript_remote_datasource.dart';
+import 'package:smarter_jxufe/features/ims/grades/data/datasources/transcript_remote_datasource.dart'
+    show TranscriptRemoteDataSource;
 import 'package:smarter_jxufe/features/ims/grades/data/weighted_grade_repository.dart';
 import 'package:smarter_jxufe/features/ims/grades/data/weighted_grade_snapshot.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/grade_rankings.dart';
@@ -233,6 +237,7 @@ import 'package:smarter_jxufe/features/ims/grades/domain/grades_query_params.dar
 import 'package:smarter_jxufe/features/ims/grades/domain/time_limit.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/weighted_grade.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/transcript_report.dart';
+import 'package:smarter_jxufe/features/ims/grades/domain/transcript_exception.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/recommendation_weighted.dart';
 import 'package:smarter_jxufe/features/ims/data/ims_exception.dart';
 import 'package:smarter_jxufe/features/ims/graduation_requirements/data/anti_corruption/general_education_catalog_parser.dart';
@@ -275,12 +280,17 @@ import 'package:smarter_jxufe/features/ims/student_info/data/datasources/student
 import 'package:smarter_jxufe/features/ims/student_info/data/datasources/student_info_remote_datasource.dart';
 import 'package:smarter_jxufe/features/ims/student_info/data/student_info_repository.dart';
 import 'package:smarter_jxufe/features/ims/student_info/domain/student_info.dart';
+import 'package:smarter_jxufe/kernel/student_info_read.dart';
 import 'package:smarter_jxufe/features/leave/data/datasources/leave_application_remote_datasource.dart';
 import 'package:smarter_jxufe/features/leave/data/datasources/leave_remote_datasource.dart';
 import 'package:smarter_jxufe/features/leave/data/leave_api_guard_interceptor.dart';
 import 'package:smarter_jxufe/features/leave/data/leave_application_draft_store.dart';
+import 'package:smarter_jxufe/features/leave/data/leave_application_flow_adapter.dart';
 import 'package:smarter_jxufe/features/leave/data/leave_application_gateway.dart';
+import 'package:smarter_jxufe/features/leave/data/leave_material_compressor.dart';
 import 'package:smarter_jxufe/features/leave/data/leave_proof_image.dart';
+import 'package:smarter_jxufe/features/leave/domain/leave_application.dart';
+import 'package:smarter_jxufe/features/leave/domain/leave_application_flow.dart';
 import 'package:smarter_jxufe/features/leave/domain/leave_flowchart.dart';
 import 'package:smarter_jxufe/features/leave/domain/leave_models.dart';
 import 'package:smarter_jxufe/features/score_estimate/data/ge_prior_grades.dart';
@@ -299,15 +309,18 @@ import 'package:smarter_jxufe/features/rules/domain/doc_blocks.dart';
 import 'package:smarter_jxufe/features/rules/domain/rule_doc.dart';
 import 'package:smarter_jxufe/features/campus_wiki/data/campus_wiki_library.dart';
 import 'package:smarter_jxufe/features/campus_address/data/campus_map_assets.dart';
+import 'package:smarter_jxufe/features/campus_address/data/campus_map_repository.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/campus_map_preference.dart';
 import 'package:smarter_jxufe/features/network_service/data/datasources/network_service_remote_datasource.dart';
 import 'package:smarter_jxufe/features/network_service/domain/network_service_models.dart';
 import 'package:smarter_jxufe/features/network_service/data/network_usage_snapshot.dart';
 import 'package:smarter_jxufe/features/my_mail/data/datasources/my_mail_remote_datasource.dart';
+import 'package:smarter_jxufe/features/my_mail/domain/my_mail_exception.dart';
 import 'package:smarter_jxufe/features/my_mail/domain/student_mailbox.dart';
 import 'package:smarter_jxufe/features/net_fee/data/datasources/net_fee_remote_datasource.dart';
 import 'package:smarter_jxufe/features/net_fee/data/datasources/net_fee_recharge_remote_datasource.dart';
 import 'package:smarter_jxufe/features/net_fee/data/net_fee_application_service.dart';
+import 'package:smarter_jxufe/features/net_fee/data/qr_pay_url.dart';
 import 'package:smarter_jxufe/features/net_fee/data/charge_doc_application.dart';
 import 'package:smarter_jxufe/features/net_fee/data/datasources/charge_page_remote_datasource.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/charge_document.dart';
@@ -318,9 +331,11 @@ import 'package:smarter_jxufe/features/school_calendar/data/anti_corruption/scho
 import 'package:smarter_jxufe/features/school_calendar/data/datasources/school_calendar_remote_datasource.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/datasources/wxcal_remote_datasource.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/school_calendar_repository.dart';
+import 'package:smarter_jxufe/features/school_calendar/data/school_calendar_grid_snapshot.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/calendar_prefs_storage.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/wxcal_repository.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_semester.dart';
+import 'package:smarter_jxufe/features/school_calendar/domain/wxcal_source.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_effect.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_mark.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/school_term.dart';
@@ -329,6 +344,8 @@ import 'package:smarter_jxufe/features/site_nav/data/site_favorites_storage.dart
 import 'package:smarter_jxufe/features/site_nav/domain/campus_site.dart';
 import 'package:smarter_jxufe/features/site_nav/domain/site_directory.dart';
 import 'package:smarter_jxufe/features/tice/data/tice_remote_datasource.dart';
+import 'package:smarter_jxufe/features/tice/data/models/tice_models.dart';
+import 'package:smarter_jxufe/features/tice/data/tice_account_reader.dart';
 import 'package:smarter_jxufe/features/tice/data/tice_standard_document.dart';
 import 'package:smarter_jxufe/features/tice/data/tice_overall_application_service.dart';
 import 'package:smarter_jxufe/features/read_credit/data/read_credit_repository.dart';
@@ -336,6 +353,7 @@ import 'package:smarter_jxufe/features/read_credit/data/read_credit_auth_reposit
 import 'package:smarter_jxufe/features/read_credit/data/read_credit_auth_local_datasource.dart';
 import 'package:smarter_jxufe/features/read_credit/data/datasources/read_credit_auth_remote_datasource.dart';
 import 'package:smarter_jxufe/features/read_credit/data/datasources/read_credit_api_remote_datasource.dart';
+import 'package:smarter_jxufe/features/read_credit/domain/read_credit_exception.dart';
 import 'package:smarter_jxufe/features/read_credit/domain/read_credit_models.dart';
 import 'package:smarter_jxufe/features/read_credit/domain/read_credit_progress.dart';
 import 'package:smarter_jxufe/features/cxstar/data/cxstar_auth_local_datasource.dart';
@@ -346,6 +364,7 @@ import 'package:smarter_jxufe/features/cxstar/data/datasources/cxstar_reader_rem
 import 'package:smarter_jxufe/features/cxstar/data/datasources/cxstar_remote_datasource.dart';
 import 'package:smarter_jxufe/features/cxstar/domain/cxstar_book_report.dart';
 import 'package:smarter_jxufe/features/cxstar/domain/cxstar_models.dart';
+import 'package:smarter_jxufe/features/cxstar/domain/cxstar_overview_read.dart';
 import 'package:smarter_jxufe/features/cxstar/domain/cxstar_reader.dart';
 import 'package:smarter_jxufe/features/library_edu/data/tsgxs_api_remote_datasource.dart';
 import 'package:smarter_jxufe/features/library_edu/data/tsgxs_auth_local_datasource.dart';
@@ -406,18 +425,53 @@ enum AccountNameSyncResult {
   cancelled,
 }
 
+/// Safe to display even when the underlying account data is malformed.
+class SavedAccountsReadException extends AppException {
+  const SavedAccountsReadException() : super('无法读取本地账户列表。');
+}
+
+/// A row on the account management screen, not an authentication record.
+class SavedAccountCard {
+  const SavedAccountCard._({
+    required this.cardNumber,
+    required this.displayName,
+    required this.isCurrent,
+  });
+
+  final String cardNumber;
+  final String displayName;
+  final bool isCurrent;
+
+  /// Whether this row offers the sign-in action, not whether CAS will accept it.
+  bool get canSignIn => !isCurrent;
+
+  /// This screen shows a name initial or generic icon, never the saved photo.
+  String? get avatarInitial => displayName.isEmpty
+      ? null
+      : String.fromCharCode(displayName.runes.first);
+}
+
 /// 一次「打开」得到的应用内核（进程内单例）。
 ///
 /// 生命周期：
 /// - **GUI**：`main()` 里 `HiveInitializer.init()` 之后 `AppKernel.open(initHive: false)`；
 ///   账号变化时只调 [useAccount]，不必重开；
 /// - **CLI**：`main()` 里 `AppKernel.open(dataDir: ...)`，命令执行完 `close()`。
-class AppKernel {
-  AppKernel._(this.dataDir, {String? hiveDir}) : _hiveDir = hiveDir;
+class AppKernel implements TiceAccountReader {
+  AppKernel._(
+    this.dataDir, {
+    String? hiveDir,
+    String? wxcalSecretOverride,
+    String? leaveSecretOverride,
+  }) : _hiveDir = hiveDir,
+       _wxcalSecretOverride = wxcalSecretOverride,
+       _leaveSecretOverride = leaveSecretOverride;
 
   /// 本地数据目录（`app_data/` 的绝对路径）。CLI 的 `--data-dir` 就改它。
   final String dataDir;
   final String? _hiveDir;
+  final String? _wxcalSecretOverride;
+  final String? _leaveSecretOverride;
 
   /// 设备画像（UA / 指纹）—— 与 GUI 完全同一份口径。
   final DeviceProfileRepository deviceProfile = const DeviceProfileRepository();
@@ -444,6 +498,8 @@ class AppKernel {
     String? dataDir,
     String? account,
     bool initHive = true,
+    String? wxcalSecretOverride,
+    String? leaveSecretOverride,
   }) async {
     final targetDir = (dataDir ?? resolveDataDir()).trim();
     final existing = _current;
@@ -462,7 +518,12 @@ class AppKernel {
       Hive.init(targetDir);
     }
     registerHiveAdapters();
-    final kernel = AppKernel._(targetDir, hiveDir: targetDir);
+    final kernel = AppKernel._(
+      targetDir,
+      hiveDir: targetDir,
+      wxcalSecretOverride: wxcalSecretOverride,
+      leaveSecretOverride: leaveSecretOverride,
+    );
     _current = kernel;
     if (account != null && account.trim().isNotEmpty) {
       await kernel.useAccount(account.trim());
@@ -586,6 +647,17 @@ class AppKernel {
   }) => CampusMapAssets(
     readText ??
         (asset) => _campusMapFile(asset, assetsDirOverride).readAsString(),
+  );
+
+  /// GUI and CLI use the same repository interface for bundled campus maps.
+  CampusMapRepository campusMapRepository({
+    String? assetsDirOverride,
+    Future<String> Function(String asset)? readText,
+  }) => CampusMapRepository(
+    assets: campusMapAssets(
+      assetsDirOverride: assetsDirOverride,
+      readText: readText,
+    ),
   );
 
   Future<String> officialCampusMapPath(
@@ -785,6 +857,7 @@ class AppKernel {
     }
     _sessions.clear();
     _authFutures.clear();
+    _authLocalDataSource = null;
     _repos.clear();
     _boxes.clear();
     _netFeeApplication = null;
@@ -831,6 +904,29 @@ class AppKernel {
     final state = alertStateForAccount(await desktopAlertStateStore().read(), account);
     return desktopAlertReaders(account, now).check(
       prefs: prefs, state: state, now: now,
+    );
+  }
+
+  /// Run the desktop alert check and persist its account-scoped ledger without
+  /// attempting platform notification delivery (the CLI has no tray adapter).
+  Future<AlertCheckResult?> recordDesktopAlerts(String account, DateTime now) async {
+    final result = await previewDesktopAlerts(account, now);
+    if (result == null) return null;
+    final state = result.state.copyWith(
+      lastResult: 'CLI 检查完成：找到 ${result.notifications.length} 条候选提醒，未发送系统通知',
+    );
+    await desktopAlertStateStore().write(state);
+    return AlertCheckResult(
+      state: state,
+      notifications: result.notifications,
+      unavailableReadings: result.unavailableReadings,
+      electricityStatus: result.electricityStatus,
+      netFeeStatus: result.netFeeStatus,
+      gradeStatus: result.gradeStatus,
+      gradeScoreStatus: result.gradeScoreStatus,
+      rankStatus: result.rankStatus,
+      ticeStatus: result.ticeStatus,
+      volunteerStatus: result.volunteerStatus,
     );
   }
 
@@ -972,11 +1068,71 @@ class AppKernel {
     await prefs.delete(homeGridLayoutKey);
   }
 
+  /// Apply an optimistic, GUI-coordinate home-grid edit through the shared domain model.
+  Future<HomeGridChange> editHomeGrid({
+    required int cols,
+    required HomeGridLayout? expectedSavedLayout,
+    required HomeGridEdit edit,
+    void Function()? beforeWrite,
+  }) async {
+    if (cols < 1 || cols > kHomeGridMaxColumns) {
+      return (status: HomeGridChangeStatus.invalid, layout: null, previous: null);
+    }
+    final prefs = await openHomeGridPrefsBox();
+    final previous = homeGridLayoutFromJson(prefs.get(homeGridLayoutKey));
+    if (previous != expectedSavedLayout) {
+      return (status: HomeGridChangeStatus.conflict, layout: previous, previous: previous);
+    }
+    final display = HomeGridLayout.forDisplay(
+      saved: previous, titles: homeGridServices, cols: cols,
+    );
+    final next = edit.apply(display);
+    if (next == null || !next.isValid) {
+      return (status: HomeGridChangeStatus.invalid, layout: null, previous: previous);
+    }
+    if (next == display) {
+      return (status: HomeGridChangeStatus.unchanged, layout: previous, previous: previous);
+    }
+    if (next.tiles.any((tile) =>
+        tile.cells.any((cell) => cell.y > kHomeGridMaxImportRow))) {
+      return (status: HomeGridChangeStatus.invalid, layout: null, previous: previous);
+    }
+    beforeWrite?.call();
+    await prefs.put(homeGridLayoutKey, homeGridLayoutJson(next));
+    return (status: HomeGridChangeStatus.saved, layout: next, previous: previous);
+  }
+
+  Future<bool> restoreHomeGridLayout({
+    required HomeGridLayout? expectedSavedLayout,
+    required HomeGridLayout? previousSavedLayout,
+    void Function()? beforeWrite,
+  }) async {
+    final prefs = await openHomeGridPrefsBox();
+    final current = homeGridLayoutFromJson(prefs.get(homeGridLayoutKey));
+    if (current != expectedSavedLayout) return false;
+    beforeWrite?.call();
+    if (previousSavedLayout == null) {
+      await prefs.delete(homeGridLayoutKey);
+    } else {
+      await prefs.put(homeGridLayoutKey, homeGridLayoutJson(previousSavedLayout));
+    }
+    return true;
+  }
+
   Future<Box<String>> openAppBackgroundPrefsBox() =>
       typedBox<String>(appBackgroundPrefsBoxName);
 
   Future<BackgroundPrefs> appBackgroundPrefs() async =>
       readBackgroundPrefs((await openAppBackgroundPrefsBox()).get);
+
+  Future<({BackgroundImageFile app, BackgroundImageFile splash})>
+  appBackgroundFiles() async {
+    final prefs = await appBackgroundPrefs();
+    return (
+      app: inspectBackgroundImageFile(prefs.appImagePath),
+      splash: inspectBackgroundImageFile(prefs.splashImagePath),
+    );
+  }
 
   /// Read or update the user's campus preference without exposing its Hive schema
   /// to application frontends.
@@ -1196,6 +1352,25 @@ class AppKernel {
         (await box(homeworkDeadlinePrefsBoxName)).get(homeworkDeadlinePrefsKey),
       );
 
+  Future<CampusMapStyleKind?> _readCampusMapStyle() async =>
+      CampusMapStyleKind.fromName((await box(campusMapPreferencesBoxName))
+          .get(campusMapStylePreferenceKey));
+
+  /// Resolve the persisted map preference without inferring OS brightness.
+  Future<({CampusMapDisplayStyle display, String themeMode})> campusMapDisplay({
+    CampusMapStyleKind? systemBrightness,
+  }) async {
+    final theme = await openThemePrefsBox();
+    final themeMode = storedThemeModeName(theme.get(themeModePrefsKey));
+    return (
+      display: CampusMapDisplayStyle(
+        manual: await _readCampusMapStyle(),
+        appTheme: CampusMapStyleKind.fromName(themeMode) ?? systemBrightness,
+      ),
+      themeMode: themeMode,
+    );
+  }
+
   /// Snapshot of shared preferences. Secrets and endpoint paths are excluded.
   Future<Map<String, Object?>> appSettingsSnapshot() async {
     final theme = await openThemePrefsBox();
@@ -1203,8 +1378,7 @@ class AppKernel {
     final windowBar = readWindowBarPrefs((await openWindowBarPrefsBox()).get);
     final home = readHomeLayoutPrefs((await openHomePrefsBox()).get);
     final campus = MyCampusStorage(await box(myCampusPrefsBoxName)).read();
-    final campusMapStyle = (await box(campusMapPreferencesBoxName))
-        .get(campusMapStylePreferenceKey);
+    final campusMapStyle = await _readCampusMapStyle();
     final publicQueryPrefs = await publicQueryPreferences();
     final schedulePrefs = await openSchedulePrefsBox();
     final scheduleDisplay = await scheduleDisplayPrefs();
@@ -1235,6 +1409,8 @@ class AppKernel {
       'themeAccent': storedThemeAccentName(theme.get(themeAccentPrefsKey)),
       'themeModeOptions': const ['system', 'light', 'dark'],
       'themeAccentOptions': kThemeAccentNames,
+      'themeModeOptionDetails': themeModeOptionDetails,
+      'themeAccentOptionDetails': themeAccentOptionDetails,
       // The snapshot also feeds AI tools. Do not include local file paths.
       'background': {
         'hasAppImage': background.hasAppImage,
@@ -1269,7 +1445,27 @@ class AppKernel {
         ),
         'closeToTray': windowBar.closeToTray,
       },
+      'windowBarOptions': [
+        for (final style in WindowButtonsStyle.values)
+          {
+            'id': style.name,
+            'label': windowButtonsStyleLabel(style),
+            'description': windowButtonsStyleDescription(style),
+            'defaultButtonsOnLeft': windowButtonsOnLeft(
+              style: style,
+              swapSides: false,
+            ),
+          },
+      ],
       'homeLayout': home.layout.name,
+      'homeLayoutOptions': [
+        for (final layout in HomeLayout.values)
+          {
+            'id': layout.name,
+            'label': layout.label,
+            'description': layout.description,
+          },
+      ],
       'homeAppearance': {
         'sidebarSide': home.sidebarSide.name,
         'autoCollapseSidebar': home.autoCollapseSidebar,
@@ -1283,6 +1479,30 @@ class AppKernel {
         'cardGlassBlur': home.cardGlassBlur,
       },
       'homeAppearanceOptions': {
+        'sidebarLayout': {
+          'desktopMinWidth': homeSidebarMinWidth,
+          'description': homeSidebarApplicabilityDescription,
+        },
+        'sidebarSide': {
+          'visibleInSettings': home.layout.showsSidebarSettings,
+          'choices': [
+            for (final side in HomeSidebarSide.values)
+              {
+                'id': side.name,
+                'label': side.label,
+                'description': side.description,
+                'mobilePresentation':
+                    homeSidebarAsOverlay(side: side, desktop: false)
+                        ? 'drawer'
+                        : 'inline',
+              },
+          ],
+        },
+        'autoCollapseSidebar': {
+          'visibleInSettings': home.layout.showsSidebarSettings,
+          'desktopWidthLessThan': homeSidebarAutoCollapseWidth,
+          'description': homeSidebarAutoCollapseDescription,
+        },
         'cardStyle': [
           for (final style in HomeCardStyle.values)
             {'id': style.name, 'label': style.label, 'description': style.description},
@@ -1310,10 +1530,18 @@ class AppKernel {
       },
       'myCampus': campus.campus?.name,
       'myCampusSource': campus.source?.name,
+      'myCampusOptions': [
+        for (final option in MyCampus.values)
+          {'id': option.name, 'label': option.label, 'hint': option.preferenceHint},
+        {'id': myCampusClearId, 'label': myCampusClearLabel, 'hint': null},
+      ],
       'campusEffects': CampusPreferenceEffects(campus.campus).toJson(),
-      'campusMapStyle': campusMapStyle == 'light' || campusMapStyle == 'dark'
-          ? campusMapStyle
-          : null,
+      'campusMapStyle': campusMapStyle?.name,
+      'campusMapStyleOptions': [
+        {'id': campusMapFollowThemeId, 'label': campusMapFollowThemeLabel},
+        for (final kind in CampusMapStyleKind.values)
+          {'id': kind.name, 'label': kind.label, 'hint': kind.hint},
+      ],
       'publicQueryDefaultBuilding': publicQueryPrefs.building?.toJson(),
       'scheduleDisplay': scheduleDisplay.toJson(),
       'classReminder': classReminder.toJson(),
@@ -1322,6 +1550,10 @@ class AppKernel {
           {'minutes': minutes, 'label': classReminderLeadLabel(minutes)},
       ],
       'bottomNav': bottomNav.toJson(),
+      'bottomNavAvailability': {
+        'status': bottomNavAvailability.name,
+        'description': bottomNavAvailability.description,
+      },
       'bottomNavOptions': allBottomNavOptions,
       'bottomNavOptionsBySlot': {
         'center': bottomNavOptions(bottomNavCenterOptions),
@@ -1362,6 +1594,10 @@ class AppKernel {
           {'minutes': minutes, 'label': chaoxingNoticePushIntervalLabel(minutes)},
       ],
       'libraryEducationAnswerMode': tsgxsAnswerMode.name,
+      'libraryEducationAnswerModeOptions': [
+        for (final mode in TsgxsAnswerMode.values)
+          {'id': mode.name, 'label': mode.label, 'description': mode.hint},
+      ],
       'ai': {
         'floatingBall': ai.floatingBall,
         'maxToolRounds': ai.maxToolRounds,
@@ -1385,12 +1621,13 @@ class AppKernel {
     switch (key) {
       case 'campus_map_style':
         final prefs = await box(campusMapPreferencesBoxName);
-        if (value == 'follow-theme') {
+        if (value == campusMapFollowThemeId) {
           await prefs.delete(campusMapStylePreferenceKey);
           return true;
         }
-        if (value != 'light' && value != 'dark') return false;
-        await prefs.put(campusMapStylePreferenceKey, value);
+        final kind = CampusMapStyleKind.fromName(value);
+        if (kind == null) return false;
+        await prefs.put(campusMapStylePreferenceKey, kind.name);
         return true;
       case 'theme_mode':
         if (!kThemeModeNames.contains(value)) return false;
@@ -1479,11 +1716,9 @@ class AppKernel {
       case 'home_content_card_glass':
         return _setHomePref(homeContentCardGlassKey, _parseBool(value)?.toString());
       case 'my_campus':
-        final campus = value == 'none' ? null : MyCampus.fromName(value);
-        if (campus == null && value != 'none') return false;
-        await MyCampusStorage(
-          await box(myCampusPrefsBoxName),
-        ).save(campus, MyCampusSource.manual);
+        final campus = MyCampus.fromName(value);
+        if (campus == null && value != myCampusClearId) return false;
+        await setMyCampusPreference(campus);
         return true;
       case 'public_query_default_building':
         PublicQueryBuilding? building;
@@ -1542,6 +1777,17 @@ class AppKernel {
         }
         final prefsBox = await openBottomNavPrefsBox();
         final prefs = BottomNavConfig.decode(prefsBox.get(bottomNavItemsKey));
+        if (isCenter) {
+          final candidates = bottomNavCenterOptions
+              .map((item) => item.id)
+              .toSet();
+          // The GUI can reorder saved legacy entries but cannot add new ones.
+          if (items.any(
+            (id) => !candidates.contains(id) && !prefs.items.contains(id),
+          )) {
+            return false;
+          }
+        }
         final side = clear ? null : value;
         final next = switch (key) {
           'bottom_nav_items' => prefs.copyWith(items: items),
@@ -1675,7 +1921,7 @@ class AppKernel {
         return true;
       case 'alerts_net_fee_days':
         final days = int.tryParse(value);
-        if (days == null || days < 1 || days > 60) return false;
+        if (days == null || !kAlertNetFeeDays.contains(days)) return false;
         await _saveAlertPrefs((await _alertPrefs()).copyWith(netFeeDays: days));
         return true;
       case 'alerts_net_fee_manual_expire_on':
@@ -1916,7 +2162,7 @@ class AppKernel {
   }
 
   Future<CxstarOverview> cxstarOverview({required String account}) async =>
-      (await _cxstarOverviewSession(account)).overview;
+      (await cxstarOverviewRead(account: account)).overview;
 
   /// 只附加与总览来自同一份个人会话的报告，单书失败不影响其他记录。
   Future<({
@@ -1926,25 +2172,22 @@ class AppKernel {
     required String account,
     void Function()? beforeReport,
   }) async {
-    final (overview: overview, token: token) = await _cxstarOverviewSession(account);
+    final read = await cxstarOverviewRead(account: account);
+    final overview = read.overview;
     final reports = <String, CxstarBookReport?>{};
-    if (overview.canReadPersonalReports) {
-      for (final id in overview.records.map((record) => record.bookId).toSet()) {
-        if (!isCxstarResourceId(id)) continue;
-        beforeReport?.call();
-        try {
-          reports[id] = await cxstarDataSource.fetchBookReport(token, id);
-        } on CxstarApiException {
-          // Missing key = fetch failed; null value = no report returned.
-        }
+    for (final id in overview.records.map((record) => record.bookId).toSet()) {
+      if (!read.canReadReport(id)) continue;
+      beforeReport?.call();
+      try {
+        reports[id] = await read.readReport(id);
+      } on CxstarApiException {
+        // Missing key = fetch failed; null value = no report returned.
       }
     }
     return (overview: overview, reports: reports);
   }
 
-  Future<({CxstarOverview overview, String token})> _cxstarOverviewSession(
-    String account,
-  ) async {
+  Future<CxstarOverviewRead> cxstarOverviewRead({required String account}) async {
     final acct = account.trim();
     final data = cxstarDataSource;
     String? fallbackNote;
@@ -2002,20 +2245,20 @@ class AppKernel {
     );
   }
 
-  Future<({CxstarOverview overview, String token})> _loadCxstarOverview(
+  Future<CxstarOverviewRead> _loadCxstarOverview(
     CxstarRemoteDataSource data,
     String token,
     CxstarSessionSource source, {
     String? fallbackNote,
-  }) async => (
-    overview: CxstarOverview(
+  }) async => CxstarOverviewRead(
+    CxstarOverview(
       user: await data.fetchUser(token),
       summary: await data.fetchSummary(token),
       records: await data.fetchRecords(token),
       source: source,
       fallbackNote: fallbackNote,
     ),
-    token: token,
+    (bookId) => data.fetchBookReport(token, bookId),
   );
 
   Dio? _tsgxsDio;
@@ -2900,6 +3143,43 @@ class AppKernel {
     required int xq,
   }) => schoolCalendarRepository.fetchCalendar(xn: xn, xq: xq);
 
+  Future<SchoolCalendarGridRefresh> refreshSchoolCalendarGrid({
+    required int xn,
+    required int xq,
+    bool Function()? isActive,
+  }) async {
+    String? key;
+    try {
+      final account = await resolveAccount();
+      key = schoolCalendarGridKey(account, xn, xq);
+    } catch (_) {}
+    if (isActive?.call() == false) {
+      throw TimeoutException('Command already timed out');
+    }
+
+    final SchoolCalendar calendar;
+    try {
+      calendar = await fetchSchoolCalendar(xn: xn, xq: xq);
+    } catch (error) {
+      final snapshot = key == null || isActive?.call() == false
+          ? null
+          : await schoolCalendarGridStore.read(key);
+      if (snapshot != null && snapshot.value.xn == xn && snapshot.value.xq == xq) {
+        return (
+          calendar: snapshot.value,
+          cachedAt: snapshot.savedAt,
+          error: '$error',
+        );
+      }
+      return (calendar: null, cachedAt: null, error: '$error');
+    }
+    if (key != null && isActive?.call() != false &&
+        calendar.xn == xn && calendar.xq == xq) {
+      await schoolCalendarGridStore.write(key, calendar, DateTime.now().toUtc());
+    }
+    return (calendar: calendar, cachedAt: null, error: null);
+  }
+
   Future<SchoolTimeTable> schoolTimeTable(
     int xn, {
     SchoolCalendar? loadedCalendar,
@@ -3160,6 +3440,41 @@ class AppKernel {
     return repo.getAccounts().fold((_) => const <Account>[], (list) => list);
   }
 
+  /// Offline account-page data without authentication material.
+  /// Null [activeCardNumber] uses the saved selection; an empty string means
+  /// the GUI has no active account. The CLI's per-run override is ignored.
+  Future<({String? currentAccount, List<SavedAccountCard> accounts})>
+  readSavedAccountCards({String? activeCardNumber}) async {
+    final AccountRepository repo;
+    try {
+      repo = await accountRepository();
+    } on LocalDataBusyException {
+      rethrow;
+    } catch (_) {
+      throw const SavedAccountsReadException();
+    }
+    final records = repo.getAccounts().fold(
+      (_) => throw const SavedAccountsReadException(),
+      (records) => records,
+    );
+    final current = activeCardNumber ?? repo.getCurrentAccount().fold(
+      (_) => throw const SavedAccountsReadException(),
+      (record) => record?.cardNumber,
+    );
+    return (
+      currentAccount: current == '' ? null : current,
+      accounts: List<SavedAccountCard>.unmodifiable([
+        for (final record in records)
+          SavedAccountCard._(
+            cardNumber: record.cardNumber,
+            displayName: record.displayName,
+            isCurrent: current != null && current.isNotEmpty &&
+                record.cardNumber == current,
+          ),
+      ]),
+    );
+  }
+
   /// Resolve an exact saved account, never fall back to another account.
   Future<Account?> savedAccount(String account) async => (await accounts())
       .where((record) => record.cardNumber == account)
@@ -3309,7 +3624,9 @@ class AppKernel {
       );
     }
     checkActive?.call();
-    if (saved.password.isNotEmpty) auth.cacheCredentials(account, saved.password);
+    if (saved.password.isNotEmpty) {
+      await auth.cacheCredentials(account, saved.password);
+    }
     await _persistCurrentAccount(account, checkActive: checkActive);
     return (
       reusedSession: reused,
@@ -3361,6 +3678,12 @@ class AppKernel {
   );
 
   final Map<String, Future<AuthRepository>> _authFutures = {};
+  AuthLocalDataSource? _authLocalDataSource;
+
+  /// GUI 辅助流程与 CAS 仓库共用唯一的本地认证数据源。
+  Future<AuthLocalDataSource> authLocalDataSource() async =>
+      _authLocalDataSource ??= AuthLocalDataSource(await box(authBoxName));
+
 
   /// 取某个账号的 CAS 仓库（按账号缓存）。
   ///
@@ -3369,7 +3692,7 @@ class AppKernel {
   Future<AuthRepository> authRepository({String? account}) async {
     final acct = (account ?? await resolveAccount()).trim();
     return _authFutures.putIfAbsent(acct, () async {
-      final local = AuthLocalDataSource(await box(authBoxName));
+      final local = await authLocalDataSource();
       await local.claimLegacyCredentials(acct);
       return AuthRepository(
         localDataSource: local,
@@ -3386,11 +3709,30 @@ class AppKernel {
   Future<LibspSyncStorage> libspSyncStorage() async =>
       LibspSyncStorage(await box(libspSyncPrefsBoxName));
 
+  /// GUI 与 CLI 共用的 LibSP 本机存储及 Hive box 装配。
+  HiveLibspLocalStore libspLocalStore({
+    required String account,
+    bool migrateLegacy = true,
+  }) => HiveLibspLocalStore(
+    account: account,
+    migrateLegacy: migrateLegacy,
+    openBox: box,
+    openAccountBox: (base, selectedAccount, {required migrateLegacy}) =>
+        migrateLegacy
+            ? accountBox(base, account: selectedAccount)
+            : box(
+                accountScopedBoxName(
+                  base,
+                  selectedAccount.trim().isEmpty ? null : selectedAccount,
+                ),
+              ),
+  );
+
   Future<LibspLocalChanges> libspLocalChanges({required String account}) async {
     final selected = account.trim();
     return (await libspSyncStorage()).compareLocal(
       selected,
-      HiveLibspLocalStore(account: selected, migrateLegacy: false),
+      libspLocalStore(account: selected, migrateLegacy: false),
     );
   }
 
@@ -3410,7 +3752,7 @@ class AppKernel {
           auth: LibspAuthRemoteDataSource(dio),
           authRepository: await authRepository(account: acct),
         ),
-        store: HiveLibspLocalStore(account: acct),
+        store: libspLocalStore(account: acct),
         newId: const Uuid().v4,
       );
     });
@@ -3479,7 +3821,10 @@ class AppKernel {
   }
 
   LeaveRemoteDataSource get _leaveRemoteDataSource =>
-      LeaveRemoteDataSource(leaveDio, secret: bnAppSecret);
+      LeaveRemoteDataSource(
+        leaveDio,
+        secret: _leaveSecretOverride ?? bnAppSecret,
+      );
 
   static const leaveFlowchart = LeaveFlowchart();
 
@@ -3582,12 +3927,25 @@ class AppKernel {
   Future<LeaveApplicationDraftStore> leaveApplicationDraftStore() async =>
       LeaveApplicationDraftStore(await box(leaveApplicationDraftBoxName));
 
+  Future<LeaveApplicationFlow> leaveApplicationFlow({
+    required String account,
+  }) async => LeaveApplicationFlowAdapter(
+    account: account,
+    drafts: await leaveApplicationDraftStore(),
+    gatewayBuilder: () => leaveApplicationGateway(account: account),
+  );
+
+  static const leaveSubmissionRules = LeaveSubmissionRules();
+
   Future<LeaveApplicationGateway> leaveApplicationGateway({
     required String account,
   }) async => LeaveApplicationGateway(
     guid: await platformGuid(),
     account: account,
-    remote: LeaveApplicationRemoteDataSource(leaveDio, secret: bnAppSecret),
+    remote: LeaveApplicationRemoteDataSource(
+      leaveDio,
+      secret: _leaveSecretOverride ?? bnAppSecret,
+    ),
   );
 
   /// Fetch the official signed leave certificate using the same account/GUID
@@ -3620,6 +3978,12 @@ class AppKernel {
     LeaveOfficialProof proof,
     LeaveProofFormat format,
   ) => exportLeaveProof(proof, format);
+
+  /// Prepare an attachment preview without reading or changing the draft.
+  Future<LeaveCompressedMaterial> prepareCompressedLeaveMaterial(
+    Uint8List bytes, {
+    required int maxBytes,
+  }) => compressLeaveMaterial(bytes, maxBytes: maxBytes);
 
   // ─────────────────────────── 综合服务平台 ───────────────────────────
 
@@ -3833,7 +4197,7 @@ class AppKernel {
         allowActions: allowActions,
       );
       try {
-        final url = await session.navigate(ChaoxingEndpoints.spaceBase);
+        final url = await session.goHome();
         return (session: session, url: url);
       } catch (_) {
         try {
@@ -4085,6 +4449,57 @@ class AppKernel {
     });
   }
 
+  /// Reads only the selected account's student record with shared cache/refresh policy.
+  Future<StudentInfoReadResult> readStudentInfo({
+    required String account,
+    required bool offline,
+    bool refresh = false,
+  }) async {
+    final acct = account.trim();
+    final repository = await studentInfoRepository(account: acct);
+    if (offline || !refresh) {
+      final cached = repository.getCachedStudentInfo();
+      final info = cached.fold((_) => null, (value) => value);
+      if (info != null) return StudentInfoReadResult.loaded(info, 'cache');
+      if (cached.isLeft()) {
+        final failure = cached.swap().getOrElse(() => UnknownFailure());
+        if (failure is StudentInfoAccountMismatch) {
+          return const StudentInfoReadResult.accountMismatch();
+        }
+      }
+    }
+    if (offline) return const StudentInfoReadResult.cacheMiss();
+
+    final fetched = await repository.getStudentInfo(forceRefresh: true);
+    return fetched.fold((failure) {
+      if (failure is StudentInfoAccountMismatch) {
+        return const StudentInfoReadResult.accountMismatch();
+      }
+      return StudentInfoReadResult.failed(failure.message ?? '未知错误');
+    }, (info) => StudentInfoReadResult.loaded(info, 'network'));
+  }
+
+  /// Optional «我的» additions; each remote source may fail independently.
+  Future<StudentProfileSourceData> studentProfileSources(String account) async {
+    final acct = account.trim();
+    Future<Map<String, String>> read({required bool basic}) async {
+      try {
+        final repository = await dataCenterRepository(account: acct);
+        return basic
+            ? await repository.fetchBasicInfo(acct, allowMfa: false)
+            : await repository.fetchMyFields(acct, allowMfa: false);
+      } catch (_) {
+        return const {};
+      }
+    }
+
+    final values = await Future.wait([read(basic: true), read(basic: false)]);
+    return (basicInfo: values[0], myFields: values[1]);
+  }
+
+  Future<bool> hasAccountAvatarFile(String account) async =>
+      (await accountAvatars()).read(account).path != null;
+
   Dio? _ticeDio;
   TiceRemoteDataSource? _ticeRemoteDataSource;
 
@@ -4106,10 +4521,59 @@ class AppKernel {
 
   /// 只读取指定账号自己的学籍，不用登录号猜测体测学号。
   Future<TiceStudentProfile?> cachedTiceProfile(String account) async {
-    final info = await _cachedOwnedStudentInfo(account);
+    return (await read(account))?.profile;
+  }
+
+  /// Reads the selected account's owned student profile and requested fitness
+  /// years. Online fitness reads may opt into a verified profile refresh.
+  /// Successful remote rows must identify the same student.
+  @override
+  Future<TiceAccountRead?> read(
+    String account, {
+    Iterable<int> years = const [],
+    bool allowProfileRefresh = false,
+  }) async {
+    final acct = account.trim();
+    if (acct.isEmpty) return null;
+    var info = await _cachedOwnedStudentInfo(acct);
+    if (info == null && allowProfileRefresh) {
+      final repository = await studentInfoRepository(account: acct);
+      final refreshed = await repository.refreshVerifiedStudentInfo();
+      info = refreshed.fold(
+        (_) => null,
+        (value) => value.userId.trim() == acct ? value : null,
+      );
+    }
     if (info == null) return null;
     final profile = TiceStudentProfile.fromStudentInfo(info);
-    return profile.stuNum.isEmpty ? null : profile;
+    if (profile.stuNum.isEmpty) return null;
+    final results = await _queryOwnedTiceYears(
+      profile,
+      years.toSet().toList()..sort(),
+    );
+    return TiceAccountRead(profile: profile, results: results);
+  }
+
+  Future<Map<int, TiceResult>> _queryOwnedTiceYears(
+    TiceStudentProfile profile,
+    List<int> years,
+  ) async {
+    if (years.isEmpty) return const {};
+    final results = await ticeRemoteDataSource.queryYears(profile.stuNum, years);
+    for (final result in results.values) {
+      final returnedStudent = result.info?.stuNum.trim();
+      if ((result.ok || (returnedStudent?.isNotEmpty ?? false)) &&
+          returnedStudent != profile.stuNum) {
+        throw const TiceRequestException('无法确认体测成绩为当前账号本人。');
+      }
+    }
+    return Map.unmodifiable(results);
+  }
+
+  /// Reads one test year using only the student identity owned by [account].
+  /// Callers never provide a student number; a missing profile returns null.
+  Future<TiceResult?> ticeYearResult(String account, int year) async {
+    return (await read(account, years: [year]))?.results[year];
   }
 
   /// 综测学年用结束年；实测对应此学年开始那一年的秋季窗口。
@@ -4118,19 +4582,10 @@ class AppKernel {
     String account,
     int yearEnd,
   ) async {
-    if (account.trim().isEmpty) return null;
-    final profile = await cachedTiceProfile(account);
-    if (profile == null) return null;
     final testYear = yearEnd - 1;
-    final result = await ticeRemoteDataSource.query(profile.stuNum, testYear);
-    final returnedStudent = result.info?.stuNum.trim();
-    if (returnedStudent != null && returnedStudent.isNotEmpty &&
-        returnedStudent != profile.stuNum) {
-      return (score: null, message: '返回记录与本人学籍不匹配');
-    }
-    final score = result.ok
-        ? result.years.where((row) => row.year == testYear).firstOrNull?.totalScore
-        : null;
+    final result = await ticeYearResult(account, testYear);
+    if (result == null) return null;
+    final score = result.ok ? result.resultForYear(testYear)?.totalScore : null;
     return (
       score: score != null && score.isFinite ? score.clamp(0, 100).toDouble() : null,
       message: result.message.isNotEmpty ? result.message : '无该学年有效体测成绩',
@@ -4145,7 +4600,7 @@ class AppKernel {
     final profile = await cachedTiceProfile(account);
     if (profile == null) return null;
     return TiceOverallApplicationService(
-      remote: ticeRemoteDataSource,
+      readResults: (years) => _queryOwnedTiceYears(profile, years),
       readEstimateScores: _readTiceEstimateScores,
     ).read(profile: profile, currentYear: currentYear);
   }
@@ -4538,6 +4993,16 @@ class AppKernel {
     ElectricityRemoteDataSource? source,
   }) => ElectricityRechargeApplication(source ?? electricityDataSource);
 
+  /// Read the exact room selected by the caller, without changing local memory
+  /// or substituting a cached balance for a failed live read.
+  Future<ElectricityBalance> readElectricityRoomBalance({
+    required String account,
+    required int roomId,
+    ElectricityRemoteDataSource? source,
+  }) => (source ?? electricityDataSource).fetchBalance(
+    username: account, roomId: roomId,
+  );
+
   /// Read one history page for the exact account and room chosen by the caller.
   /// Only a successful read can return an empty page.
   Future<({List<ChargingRecord> records, int total})> readElectricityChargingRecords({
@@ -4571,17 +5036,21 @@ class AppKernel {
   Future<({RoomBindingRecord remembered, int roomId, ElectricityBoundRechargeRoom? rechargeRoom})?>
   electricityScreenRoom(
     String account, {
-    String? fallbackAccount,
     ElectricityRechargeAccount? recharge,
   }) async {
-    final remembered = await electricityBinding(account, fallbackAccount: fallbackAccount);
+    final remembered = await electricityBinding(account);
     if (remembered == null) return null;
-    final target = await electricityReadbackRoom(remembered.roomId, recharge: recharge);
-    return (
-      remembered: remembered,
-      roomId: target.roomId,
-      rechargeRoom: target.rechargeRoom,
-    );
+    try {
+      final target = await electricityReadbackRoom(remembered.roomId, recharge: recharge);
+      return (
+        remembered: remembered,
+        roomId: target.roomId,
+        rechargeRoom: target.rechargeRoom,
+      );
+    } on ElectricityApiException catch (error) {
+      if (!error.needsRoomBinding) rethrow;
+      throw ElectricityScreenBindingException(remembered, error);
+    }
   }
 
   /// A recharge session determines the read target. If its lookup fails,
@@ -4678,6 +5147,7 @@ class AppKernel {
   Future<String> sendTranscript({
     required String email,
     required String courseId,
+    void Function()? beforeSubmit,
   }) async {
     final normalizedEmail = email.trim();
     if (!transcriptEmailValid(normalizedEmail)) {
@@ -4688,6 +5158,7 @@ class AppKernel {
     if (!types.any((type) => type.courseId == courseId)) {
       throw const TranscriptApiException('所选成绩单类型当前不可申请');
     }
+    beforeSubmit?.call();
     return transcriptRemoteDataSource.sendTranscript(
       enc: enc,
       email: normalizedEmail,
@@ -4734,17 +5205,42 @@ class AppKernel {
   static String offlineAiCalendarSnapshot(DateTime now) =>
       aiCalendarSnapshot(now, terms: offlineSemesterTerms());
 
+  /// The caller decides whether to attach the student context to a model request.
+  /// Read only an existing, verified account cache; never migrate or fetch it here.
+  Future<String> offlineAiSnapshot(DateTime now, {String? studentAccount}) async {
+    final calendar = offlineAiCalendarSnapshot(now);
+    final account = studentAccount?.trim();
+    if (account == null || account.isEmpty) return calendar;
+    try {
+      final box = await openExistingAccountScopedBox('studentInfo', account);
+      if (box == null) return calendar;
+      final info = StudentInfoLocalDataSource(box).getStudentInfo();
+      // An account-scoped box can still contain a previously migrated record.
+      if (info == null || info.userId.trim() != account) return calendar;
+      final enrollmentYear = info.enrollYear.trim();
+      final fields = [
+        info.name.trim(), info.college.trim(), info.major.trim(),
+        if (enrollmentYear.isNotEmpty) '$enrollmentYear 级',
+        info.className.trim(),
+      ].where((value) => value.isNotEmpty).join(' · ');
+      return fields.isEmpty ? calendar : '$calendar\n用户：$fields';
+    } catch (_) {
+      // Missing or unreadable identity must not block an ordinary conversation.
+      return calendar;
+    }
+  }
+
   /// 实时优先、内置快照兜底的小程序学期安排及实际来源。
   /// 离线模式不会读取 GUID，也不会初始化网络数据源。
   Future<WxArrangementSnapshot> wxcalArrangements({bool cachedOnly = false}) async =>
       cachedOnly
-          ? (terms: offlineSemesterTerms(), isLive: false)
+          ? WxArrangementSnapshot(offlineSemesterTerms(), WxArrangementSourceReason.offline)
           : (await _wxcalRepository()).fetchWithSource();
 
   Future<WxcalRepository> _wxcalRepository() async => WxcalRepository(
       guid: await platformGuid(),
       live: WxcalRemoteDataSource(wxcalDio),
-      secret: bnAppSecret,
+      secret: _wxcalSecretOverride ?? bnAppSecret,
     );
 
   /// Badge personalization uses only the selected account's local profile.
@@ -4780,12 +5276,15 @@ class AppKernel {
   );
 
   /// A checkout gets its own state; only the transport is shared by the kernel.
-  NetFeeRechargeRemoteDataSource netFeeCheckout({
+  NetFeeCheckout netFeeCheckout({
     Dio? dio,
     void Function()? beforeSubmit,
   }) => NetFeeRechargeRemoteDataSource(
     dio ?? netFeeWebPayDio, beforeSubmit: beforeSubmit,
   );
+
+  /// Extracts a WeChat payment link from the existing order's QR, without I/O.
+  String? netFeeWeChatPayUrl(Uint8List qr) => decodeWeChatPayUrl(qr);
 
   Future<double?> _fetchNetFeePortalBalance(String account) async {
     final repository = await dataCenterRepository(account: account);
@@ -4817,6 +5316,17 @@ class AppKernel {
     String? guid, {
     NetFeeApplicationService? service,
   }) => (service ?? _netFeeService).readCached(account, guid);
+
+  /// A comparison reference from the same balance card snapshot as GUI, never
+  /// the portal/display fallback or an on-demand school identity check.
+  String? netFeeBillingAccountFromSnapshot(NetFeeSummary snapshot) {
+    final username = snapshot.billingUsername;
+    if (snapshot.source != NetFeeSource.wxLive || !snapshot.hasGuid ||
+        username == null || netFeeRechargeAccountError(username) != null) {
+      return null;
+    }
+    return username.trim();
+  }
 
   /// GUI and CLI share live balance/history fetching and portal fallback rules.
   Future<NetFeeSummary> refreshNetFeeSummary(
@@ -4939,6 +5449,15 @@ class AppKernel {
       () => NetworkServiceRemoteDataSource(transport),
     );
   }
+
+  /// Stable, account-scoped references used by both network UI and CLI actions.
+  String? networkSessionKey(
+    String account, String guid, NetworkOnlineSession session,
+  ) => NetworkServiceRemoteDataSource.sessionKey(account, guid, session);
+
+  String? networkDeviceKey(
+    String account, String guid, NetworkDevice device,
+  ) => NetworkServiceRemoteDataSource.deviceKey(account, guid, device);
 
   /// Read the selected account's dashboard without updating the usage snapshot.
   Future<NetworkAccount> networkAccount(String account, String guid, {Dio? dio}) =>
@@ -5484,7 +6003,7 @@ class AppKernel {
     PublicQueryBuilding? saved,
     PublicQueryOption? campus,
     List<PublicQueryOption> campuses,
-    List<PublicQueryOption> buildings,
+    List<PublicQueryOption>? buildings,
   })> defaultPublicQueryBuildingPicker({
     required String account,
     String? campusCode,
@@ -5506,11 +6025,18 @@ class AppKernel {
     if (campusCode != null && campus == null) {
       throw KernelDataUnavailableError('教务校区目录中没有可用的指定校区。');
     }
-    final buildings = campus == null
-        ? const <PublicQueryOption>[]
-        : defaultBuildingPickerOptions(
-            await options.buildings(jsessionId: jsessionId, campusCode: campus.code),
-          );
+    // Keep the readable campus directory even if the selected campus's
+    // buildings failed to load. Null is not a successful empty directory.
+    List<PublicQueryOption>? buildings = const [];
+    if (campus != null) {
+      try {
+        buildings = defaultBuildingPickerOptions(
+          await options.buildings(jsessionId: jsessionId, campusCode: campus.code),
+        );
+      } on PublicQueryLocationDirectoryException {
+        buildings = null;
+      }
+    }
     return (saved: saved, campus: campus, campuses: campuses, buildings: buildings);
   }
 
@@ -5524,9 +6050,13 @@ class AppKernel {
       account: account,
       campusCode: campusCode,
     );
+    final buildings = picker.buildings;
+    if (buildings == null) {
+      throw const PublicQueryLocationDirectoryException();
+    }
     final selection = defaultBuildingPickerSelection(
       campus: picker.campus,
-      buildings: picker.buildings,
+      buildings: buildings,
       buildingCode: buildingCode,
     );
     if (selection == null) {

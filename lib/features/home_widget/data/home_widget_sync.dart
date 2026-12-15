@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,8 +5,6 @@ import 'package:smarter_jxufe/core/network/dio_providers.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/auth/data/providers/account_local_datasource_provider.dart';
 import 'package:smarter_jxufe/features/auth/data/providers/auth_local_datasource_provider.dart';
-import 'package:smarter_jxufe/features/electricity/data/models/electricity_models.dart';
-import 'package:smarter_jxufe/features/electricity/data/providers/electricity_providers.dart';
 import 'package:smarter_jxufe/features/home/data/providers/dashboard_providers.dart';
 import 'package:smarter_jxufe/features/home_widget/data/home_widget_bridge.dart';
 import 'package:smarter_jxufe/features/home_widget/domain/home_widget_dashboard.dart';
@@ -19,6 +15,7 @@ import 'package:smarter_jxufe/features/ims/grades/data/providers/weighted_grade_
 import 'package:smarter_jxufe/features/ims/student_info/data/providers/student_info_local_datasource_provider.dart';
 import 'package:smarter_jxufe/features/net_fee/data/providers/net_fee_providers.dart';
 import 'package:smarter_jxufe/features/platform_guid/data/providers/guid_providers.dart';
+import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 /// 桌面小组件数据同步：App 侧算好 → 原生只负责渲染。
 ///
@@ -174,18 +171,9 @@ class HomeWidgetSync {
       var roomId = 0;
       var roomName = '';
       try {
-        final box = await _ref.read(electricityBindingBoxProvider.future);
-        final raw = box.get(account);
-        if (raw != null && raw.isNotEmpty) {
-          final decoded = jsonDecode(raw);
-          if (decoded is Map) {
-            final record = RoomBindingRecord.fromJson(
-              decoded.map((k, v) => MapEntry(k.toString(), v)),
-            );
-            roomId = record.roomId;
-            roomName = record.roomName;
-          }
-        }
+        final record = await AppKernel.instance.electricityBinding(account);
+        roomId = record?.roomId ?? 0;
+        roomName = record?.roomName ?? '';
       } catch (e) {
         debugPrint('[home_widget] 读取宿舍绑定失败: $e');
       }

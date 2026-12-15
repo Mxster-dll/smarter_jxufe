@@ -19,6 +19,17 @@ library;
 
 import 'package:smarter_jxufe/features/campus_address/domain/campus_address.dart';
 
+const myCampusClearId = 'none';
+const myCampusClearLabel = '不设置';
+
+enum MyCampusSource {
+  manual,
+  center;
+
+  static MyCampusSource? fromName(String? name) =>
+      values.where((source) => source.name == name).firstOrNull;
+}
+
 /// 我所在的校区（用户在设置页指定；未指定时为 `null`）。
 enum MyCampus {
   jiaoqiao(
@@ -76,6 +87,9 @@ enum MyCampus {
   /// 电费绑定能否据本校区自动预选。
   bool get supportsElectricity => electricityCampusId != null;
 
+  String? get preferenceHint =>
+      supportsElectricity ? null : '无宿舍电费服务，其余功能正常';
+
   /// [c] 是否是本校区的学校地址条目。
   bool matchesAddress(CampusInfo c) => c.name == label;
 
@@ -110,6 +124,22 @@ MyCampus? conflictingCenterCampus({
   required MyCampus? center,
 }) => saved != null && saved != center ? center : null;
 
+/// The saved choice and its origin, with an advisory data-center difference.
+/// A saved value without a source predates the center fill and was set manually.
+String myCampusSubtitle({
+  required MyCampus? mine,
+  required MyCampusSource? source,
+  required MyCampus? center,
+}) {
+  if (mine == null) {
+    return center == null ? '未设置' : '未设置（数据中心显示：${center.label}）';
+  }
+  final sourceBadge = source == MyCampusSource.center ? '数据中心' : '手动设置';
+  final head = '${mine.label} · $sourceBadge';
+  final conflict = conflictingCenterCampus(saved: mine, center: center);
+  return conflict == null ? head : '$head（数据中心显示：${conflict.label}）';
+}
+
 enum CampusElectricityDefaultStatus { unset, unsupported, available }
 
 /// Describes what the saved campus changes, not the current room selection.
@@ -133,6 +163,30 @@ class CampusPreferenceEffects {
   String? get pinnedAddress => _campus?.addressInfo?.name;
   List<String> get pinnedMapEntries => _campus?.mapEntryNames ?? const [];
 
+  String get displayTitle => configured ? '当前已生效：' : '设置后将在三处生效：';
+
+  List<String> get displayLines => [
+    switch (electricityStatus) {
+      CampusElectricityDefaultStatus.unset =>
+        '电费绑定：所选校区有宿舍电费服务时，可作为默认校区',
+      CampusElectricityDefaultStatus.unsupported =>
+        '电费绑定：$campusLabel无宿舍电费服务，不作为默认校区',
+      CampusElectricityDefaultStatus.available =>
+        '电费绑定：默认预选「$electricityDefaultCampusLabel」，仍可手动更改',
+    },
+    if (!configured) ...[
+      '学校地址：该校区条目置顶',
+      '校区地图：该校区相关地图置顶',
+    ] else ...[
+      pinnedAddress == null
+          ? '学校地址：无对应地址条目'
+          : '学校地址：「$pinnedAddress」已置顶',
+      pinnedMapEntries.isEmpty
+          ? '校区地图：无对应地图条目'
+          : '校区地图：「${pinnedMapEntries.join('、')}」已置顶',
+    ],
+  ];
+
   Map<String, Object?> toJson() => {
     'electricityBinding': {
       'status': electricityStatus.name,
@@ -141,6 +195,7 @@ class CampusPreferenceEffects {
     },
     'pinnedAddress': pinnedAddress,
     'pinnedMapEntries': pinnedMapEntries,
+    'display': {'title': displayTitle, 'lines': displayLines},
   };
 }
 

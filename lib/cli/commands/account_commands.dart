@@ -240,18 +240,24 @@ class AccountsCommand extends CliCommand {
       );
     }
 
-    final accounts = await kernel.accounts();
-    final current = await kernel.currentAccountRecord();
+    final snapshot = await kernel.readSavedAccountCards()
+        .onError<SavedAccountsReadException>((error, _) {
+          throw CliException(CliErrorCode.internal, error.message);
+        });
+    final accounts = snapshot.accounts;
     return CliCommandResult(
       {
-        'currentAccount': current?.cardNumber,
+        'currentAccount': snapshot.currentAccount,
         'count': accounts.length,
         'accounts': [
           for (final a in accounts)
             {
               'cardNumber': a.cardNumber,
               'displayName': a.displayName,
-              'isCurrent': a.cardNumber == current?.cardNumber,
+              'isCurrent': a.isCurrent,
+              'canSignIn': a.canSignIn,
+              'avatarKind': a.avatarInitial == null ? 'placeholder' : 'initial',
+              'avatarInitial': a.avatarInitial,
             },
         ],
       },
@@ -261,9 +267,9 @@ class AccountsCommand extends CliCommand {
           : accounts
                 .map(
                   (a) =>
-                      '${a.cardNumber}${a.cardNumber == current?.cardNumber ? '（当前）' : ''}'
-                      '${a.cardNumber != current?.cardNumber ? '（登录后切换）' : ''}'
-                      '${a.displayName.isEmpty ? '' : ' ${a.displayName}'}',
+                      '${a.cardNumber}${a.isCurrent ? '（当前）' : ''}'
+                      '${a.displayName.isEmpty ? '' : ' ${a.displayName}'}'
+                      '${a.canSignIn ? '（登录后切换）' : ''}',
                 )
                 .join('\n'),
     );
@@ -391,6 +397,11 @@ class LoginCommand extends CliCommand {
         trustDevice: trustDevice,
         checkActive: ctx.ensureActive,
       );
+      await ctx.kernel.syncAccountDisplayName(
+        user,
+        shouldApply: () => !ctx.timedOut,
+      );
+      ctx.ensureActive();
       final methodLabel = result.reusedSession ? '复用会话' : '重新登录';
       return CliCommandResult(
         {
@@ -423,7 +434,8 @@ class LoginCommand extends CliCommand {
 
     ctx.ensureActive();
     // 落盘：凭据（TGC 过期后静默重登用）+ 账号记录 + 当前账号。
-    auth.cacheCredentials(user, password);
+    await auth.cacheCredentials(user, password);
+    ctx.ensureActive();
     final repo = await ctx.kernel.accountRepository();
     await repo.saveAccount(Account(cardNumber: user, password: password));
     await ctx.kernel.setCurrentAccount(user);

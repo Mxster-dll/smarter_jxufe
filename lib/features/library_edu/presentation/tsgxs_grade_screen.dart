@@ -5,6 +5,7 @@ import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/section_title.dart';
 import 'package:smarter_jxufe/features/library_edu/data/providers/tsgxs_providers.dart';
+import 'package:smarter_jxufe/features/library_edu/domain/tsgxs_grade_display.dart';
 import 'package:smarter_jxufe/features/library_edu/domain/tsgxs_models.dart';
 import 'package:smarter_jxufe/design/app_states.dart';
 
@@ -18,7 +19,7 @@ class TsgxsGradeScreen extends ConsumerWidget {
     final async = ref.watch(tsgxsGradesProvider);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('我的成绩'),
+        title: const Text(TsgxsGradeDisplay.title),
         actions: [
           IconButton(
             tooltip: '刷新',
@@ -39,39 +40,51 @@ class TsgxsGradeScreen extends ConsumerWidget {
             ),
           ),
         ),
-        data: (grades) => grades.isEmpty
-            ? Center(
-                child: Text(
-                  '暂无成绩记录',
+        data: (report) {
+          final display = TsgxsGradeDisplay(report);
+          if (display.emptyMessage case final message?) {
+            return Center(
+              child: Text(
+                message,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            );
+          }
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+            children: [
+              appSectionTitle(
+                context,
+                text: TsgxsGradeDisplay.currentTitle,
+                icon: Icons.military_tech_outlined,
+              ),
+              const SizedBox(height: 10),
+              if (report.current case final grade?)
+                _gradeTable(context, [grade])
+              else if (display.currentEmptyMessage case final message?)
+                Text(message),
+              if (display.historyTitle case final title?) ...[
+                const SizedBox(height: 22),
+                appSectionTitle(context, text: title, icon: Icons.history),
+                const SizedBox(height: 10),
+                _gradeTable(context, report.history),
+              ],
+              const SizedBox(height: 18),
+              if (display.notice case final notice?)
+                Text(
+                  notice,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 12,
+                    height: 1.6,
                     color: scheme.onSurfaceVariant,
                   ),
                 ),
-              )
-            : ListView(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-                children: [
-                  appSectionTitle(context, text: '本次成绩', icon: Icons.military_tech_outlined),
-                  const SizedBox(height: 10),
-                  _gradeTable(context, [grades.first]),
-                  if (grades.length > 1) ...[
-                    const SizedBox(height: 22),
-                    appSectionTitle(context, text: '考试记录', icon: Icons.history),
-                    const SizedBox(height: 10),
-                    _gradeTable(context, grades),
-                  ],
-                  const SizedBox(height: 18),
-                  Text(
-                    '成绩由平台按最高分保留;未通过考试不出现在排行榜中。',
-                    style: TextStyle(
-                      fontSize: 12,
-                      height: 1.6,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -85,13 +98,13 @@ class TsgxsGradeScreen extends ConsumerWidget {
       ),
       child: Column(
         children: [
-          _row(context, const ['考试时间', '闯关用时', '分数'], header: true),
+          _row(context, TsgxsGradeDisplay.columns, header: true),
           for (final g in grades) ...[
             Divider(
               height: 1,
               color: AppColors.hairline(context, 0.5),
             ),
-            _row(context, [g.examTime, g.elapsed, g.score]),
+            _row(context, TsgxsGradeDisplay.cells(g)),
           ],
         ],
       ),

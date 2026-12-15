@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:smarter_jxufe/core/network/current_account_provider.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/anti_corruption/volunteer_detail_parser.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/models/volunteer_activity.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/providers/volunteer_hours_providers.dart';
@@ -220,15 +221,26 @@ void main() {
     expect(beyondLimit.fraction, 1);
   });
 
-  group('志愿页显示每个活动的时间（用户 2026-09-16 要求）', () {
+  group('志愿页活动列表', () {
     Widget app(List<VolunteerActivity> activities) {
       return ProviderScope(
         overrides: [
+          currentAccountProvider.overrideWith((ref) => '2202500001'),
           volunteerActivitiesProvider.overrideWith((ref) async => activities),
         ],
         child: const MaterialApp(home: VolunteerHoursScreen()),
       );
     }
+
+    testWidgets('没有记录时显示空态且导出给出空记录提示', (tester) async {
+      await tester.pumpWidget(app(const []));
+      await tester.pumpAndSettle();
+      expect(find.text('暂无志愿活动数据'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('导出时长认定登记表').first);
+      await tester.pumpAndSettle();
+      expect(find.text('暂无可导出的志愿时长记录'), findsOneWidget);
+    });
 
     testWidgets('有时间的活动显示「活动时间：…」行', (tester) async {
       tester.view.physicalSize = const Size(1000, 1400);

@@ -9,23 +9,22 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
 /// 语义（Fluent 语义色，不是装饰色）：
 /// 已过期 → critical；**待做 → accent（要你动手）**；待批阅 → 中性（等老师，不用你管）；
 /// 已完成 / 未知 → 中性。
-class ChaoxingWorkStatusChip extends StatelessWidget {
-  const ChaoxingWorkStatusChip({super.key, required this.work, required this.now});
+class _WorkStatusChip extends StatelessWidget {
+  const _WorkStatusChip({required this.status, required this.display});
 
-  final ChaoxingWork work;
-  final DateTime now;
+  final ChaoxingWorkStatus status;
+  final ChaoxingWorkDisplay display;
 
   @override
   Widget build(BuildContext context) {
     final p = fluent(context);
-    final overdue = work.isOverdueAt(now);
     final Color fg;
     final Color bg;
-    if (overdue) {
+    if (display.overdue) {
       fg = p.critical;
       bg = p.criticalBg;
     } else {
-      switch (work.status) {
+      switch (status) {
         case ChaoxingWorkStatus.todo:
           fg = p.accent;
           bg = p.accentSubtle;
@@ -38,8 +37,7 @@ class ChaoxingWorkStatusChip extends StatelessWidget {
           bg = p.neutralBg;
       }
     }
-    final label = overdue ? '已过期' : chaoxingWorkStatusText(work);
-    return FluentTag(text: label, tone: fg, background: bg);
+    return FluentTag(text: display.statusText, tone: fg, background: bg);
   }
 }
 
@@ -71,17 +69,17 @@ class ChaoxingWorkRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final overdue = work.isOverdueAt(now);
+    final display = chaoxingWorkDisplay(work, now);
     final meta = <String>[
       if (showCourse) work.courseName,
-      '截止 ${chaoxingDueText(work.dueAt)}',
+      '截止 ${display.dueText}',
     ].join(' · ');
     return FluentTappableRow(
       onTap: onTap,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(child: _body(context, overdue, meta)),
+          Expanded(child: _body(context, display, meta)),
           if (onTap != null) ...[
             const SizedBox(width: FluentSpacing.xs),
             Padding(
@@ -98,7 +96,7 @@ class ChaoxingWorkRow extends StatelessWidget {
     );
   }
 
-  Widget _body(BuildContext context, bool overdue, String meta) {
+  Widget _body(BuildContext context, ChaoxingWorkDisplay display, String meta) {
     final p = fluent(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -116,7 +114,7 @@ class ChaoxingWorkRow extends StatelessWidget {
             ),
             if (showStatusChip) ...[
               const SizedBox(width: FluentSpacing.sm),
-              ChaoxingWorkStatusChip(work: work, now: now),
+              _WorkStatusChip(status: work.status, display: display),
             ],
           ],
         ),
@@ -128,13 +126,14 @@ class ChaoxingWorkRow extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: FluentType.caption.copyWith(color: p.textTertiary),
           );
-          final countdown = work.status.isOpen ? Text(
-            chaoxingCountdownText(work.dueAt, now),
+          final countdownText = display.countdownText;
+          final countdown = countdownText == null ? null : Text(
+            countdownText,
             style: FluentType.caption.copyWith(
               fontWeight: FontWeight.w600,
-              color: overdue ? p.critical : p.accent,
+              color: display.overdue ? p.critical : p.accent,
             ),
-          ) : null;
+          );
           final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
           if (constraints.maxWidth < Breakpoints.tight * scale) {
             return Column(

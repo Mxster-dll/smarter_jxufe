@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:smarter_jxufe/design/fluent/fluent.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_blocks.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_display.dart';
 
 /// 段落与富文本保持原顺序，纯文本回落也保留段间距。
 class ChaoxingNoticeBody extends StatelessWidget {
@@ -13,7 +14,7 @@ class ChaoxingNoticeBody extends StatelessWidget {
     final p = fluent(context);
     if (blocks.isEmpty) {
       return SelectionArea(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
-        children: paragraphs.isEmpty ? [const Text('这条通知没有正文。')] : [
+        children: paragraphs.isEmpty ? [const Text(chaoxingNoticeBodyEmptyMessage)] : [
           for (var i = 0; i < paragraphs.length; i++) ...[
             if (i > 0) const SizedBox(height: FluentSpacing.lg),
             Text(paragraphs[i], style: FluentType.body.copyWith(height: 1.6, color: p.textPrimary)),
@@ -68,7 +69,7 @@ class ChaoxingNoticeBody extends StatelessWidget {
                 const SizedBox(width: FluentSpacing.sm),
                 Expanded(
                   child: Text(
-                    '这条通知里嵌了一个页面（要学习通会话），App 里打不开。',
+                    chaoxingNoticeEmbedMessage,
                     style: FluentType.caption.copyWith(color: p.textTertiary),
                   ),
                 ),
@@ -85,21 +86,13 @@ class ChaoxingNoticeBody extends StatelessWidget {
 }
 
 class ChaoxingNoticeAttachmentRow extends StatelessWidget {
-  const ChaoxingNoticeAttachmentRow({super.key, required this.att, this.onTap});
+  const ChaoxingNoticeAttachmentRow({super.key, required this.att, required this.display, this.onTap});
   final ChaoxingNoticeAttachment att;
+  final ChaoxingNoticeAttachmentDisplay display;
   final VoidCallback? onTap;
   @override
   Widget build(BuildContext context) {
     final p = fluent(context);
-    final title = att.title.isEmpty ? (att.isWorkLike ? '（未命名作业）' : '（未命名附件）') : att.title;
-    final sub = [
-      if (att.kind.isNotEmpty) att.kind,
-      if (att.summary.isNotEmpty) att.summary,
-      if (att.cloudDownloadForbidden) '发件人禁止下载'
-       else if (onTap != null && att.isWorkLike) '点开看作业详情'
-       else if (att.canDownloadFile && onTap != null) '点开预览或下载'
-       else if (onTap == null) '当前附件类型暂不支持下载',
-    ].join(' · ');
     return FluentTappableRow(
       onTap: onTap,
       child: Row(
@@ -116,11 +109,11 @@ class ChaoxingNoticeAttachmentRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  title,
+                  display.title,
                   style: FluentType.bodyStrong.copyWith(color: p.textPrimary),
                 ),
                 const SizedBox(height: FluentSpacing.xs),
-                Text(sub, style: FluentType.caption.copyWith(color: p.textTertiary)),
+                Text(display.subtitle, style: FluentType.caption.copyWith(color: p.textTertiary)),
               ],
             ),
           ),

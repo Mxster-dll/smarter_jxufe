@@ -258,7 +258,7 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
                 return networkEmptyCard(
                   context,
                   icon: Icons.price_change_outlined,
-                  text: '暂无可选资费。',
+                  text: networkPlansEmptyText,
                 );
               }
               return Column(
@@ -293,7 +293,7 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    '资费由学校统一配置；更换套餐用上面的「预约套餐」。',
+                    networkPlansGuidanceText,
                     style: TextStyle(
                       fontSize: 11.5,
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -588,7 +588,7 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
             for (final plan in options)
               ListTile(
                 dense: true,
-                enabled: plan.planRef != null,
+                enabled: plan.canReserve,
                 contentPadding: EdgeInsets.zero,
                 title: Text(plan.name, style: const TextStyle(fontSize: 13.5)),
                 subtitle: plan.description.isEmpty
@@ -598,12 +598,12 @@ class _NetworkServicesScreenState extends ConsumerState<NetworkServicesScreen>
                         style: const TextStyle(fontSize: 11.5, height: 1.4),
                       ),
                 trailing: const Icon(Icons.chevron_right, size: 18),
-                onTap: plan.planRef == null
-                    ? null
-                    : () => Navigator.of(dialogContext).pop(plan),
+                onTap: plan.canReserve
+                    ? () => Navigator.of(dialogContext).pop(plan)
+                    : null,
               ),
-            if (options.any((plan) => plan.planRef == null))
-              const Text('无法唯一核对的套餐暂不可预约。'),
+            if (options.any((plan) => !plan.canReserve))
+              const Text(NetworkPackageOptions.ambiguousChoiceText),
           ],
         ),
         actions: [

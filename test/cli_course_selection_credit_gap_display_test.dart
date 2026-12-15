@@ -56,22 +56,59 @@ void main() {
     expect(result.data, isNot(contains('lines')));
     expect(result.data, isNot(contains('pendingCompulsory')));
   });
+
+  for (final cached in [false, true]) {
+    test(
+      'credit-gap records local report receipt with cached=$cached',
+      () async {
+        late DateTime reportReadyAt;
+        final result = await _readGap(
+          CreditGap.empty,
+          cached: cached,
+          onReportReady: () => reportReadyAt = DateTime.now().toUtc(),
+        );
+        final finishedAt = DateTime.now().toUtc();
+
+        final receivedAt = DateTime.parse(
+          result.data['reportReceivedAt'] as String,
+        );
+        expect(receivedAt.isUtc, isTrue);
+        expect(receivedAt.isBefore(reportReadyAt), isFalse);
+        expect(receivedAt.isAfter(finishedAt), isFalse);
+        expect(result.meta['source'], cached ? 'cache' : 'cache-or-network');
+        expect(
+          result.human,
+          contains('本次报告接收时间：${receivedAt.toLocal().toIso8601String()}'),
+        );
+      },
+    );
+  }
 }
 
-Future<CliCommandResult> _readGap(CreditGap gap) =>
-    CourseSelectionCommand().run(
-      CliRunContext(
-        kernel: _CreditGapKernel(gap),
-        options: parseCliArgs(['course-selection', 'credit-gap', '--cached']),
-        verbose: false,
-        diagnostics: StringBuffer(),
-      ),
-    );
+Future<CliCommandResult> _readGap(
+  CreditGap gap, {
+  bool cached = true,
+  void Function()? onReportReady,
+}) => CourseSelectionCommand().run(
+  CliRunContext(
+    kernel: _CreditGapKernel(gap, cached, onReportReady),
+    options: parseCliArgs([
+      'course-selection',
+      'credit-gap',
+      if (cached) '--cached',
+    ]),
+    verbose: false,
+    diagnostics: StringBuffer(),
+    now: DateTime.utc(2026, 9, 18),
+  ),
+);
 
 class _CreditGapKernel implements AppKernel {
-  _CreditGapKernel(this.gap);
+  _CreditGapKernel(this.gap, this.cached, this.onReportReady);
 
   final CreditGap gap;
+  final bool cached;
+  final void Function()? onReportReady;
 
   @override
   Future<String> resolveAccount({String? explicit}) async => '2202500001';
@@ -82,7 +119,8 @@ class _CreditGapKernel implements AppKernel {
     required DateTime now,
     bool cacheOnly = false,
   }) async {
-    expect(cacheOnly, isTrue);
+    expect(cacheOnly, cached);
+    onReportReady?.call();
     return _CreditGapReport(gap);
   }
 

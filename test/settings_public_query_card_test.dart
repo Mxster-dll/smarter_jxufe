@@ -75,6 +75,7 @@ Future<void> _pump(
   WidgetTester tester, {
   required _MemoryPrefsStore store,
   PublicQueryBuilding? initial,
+  String? unavailableBuildingsCampus,
 }) async {
   store._building = initial;
   tester.view.physicalSize = const Size(1100, 2000);
@@ -89,7 +90,12 @@ Future<void> _pump(
         ),
         publicQueryCampusesProvider.overrideWith((ref) async => _campuses),
         publicQueryBuildingsProvider.overrideWith(
-          (ref, campusCode) async => _buildings,
+          (ref, campusCode) async {
+            if (campusCode == unavailableBuildingsCampus) {
+              throw const PublicQueryLocationDirectoryException();
+            }
+            return _buildings;
+          },
         ),
       ],
       child: const MaterialApp(
@@ -199,6 +205,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(store.defaultBuilding, isNull);
     expect(find.text('未设置'), findsOneWidget);
+  });
+
+  testWidgets('楼房读取失败时仍能换校区，失败目录不可保存', (tester) async {
+    final store = _MemoryPrefsStore();
+    await _pump(tester, store: store, unavailableBuildingsCampus: '3');
+    await tester.tap(find.byKey(const Key('settingsDefaultBuilding')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('楼房列表加载失败'), findsOneWidget);
+    final save = find.byKey(const Key('settingsBuildingSave'));
+    expect(tester.widget<FilledButton>(save).onPressed, isNull);
+
+    await tester.tap(find.byKey(const Key('settingsBuildingCampusPicker')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('蛟桥园校区').last);
+    await tester.pumpAndSettle();
+    expect(find.text('楼房列表加载失败'), findsNothing);
+    await tester.tap(find.byKey(const Key('settingsBuildingPicker')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('北区综合楼').last);
+    await tester.pumpAndSettle();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+
+    expect(store.saves, 1);
+    expect(store.defaultBuilding?.label, '蛟桥园校区 · 北区综合楼');
   });
 
   group('源码守卫', () {

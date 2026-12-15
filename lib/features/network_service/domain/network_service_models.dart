@@ -520,6 +520,10 @@ class NetworkMonthBillSummary {
       );
 }
 
+const networkPaymentsEmptyText = '暂无充值记录。\n'
+    '（自助服务系统的交费明细；通过小程序充值后这里会出现记录）';
+const networkOperatorLogsEmptyText = '暂无业务办理记录。';
+
 /// 充值明细（`bill/getPayMent`）/ 在线充值记录（`service/onlinePayLog`）。
 ///
 /// 两处列定义不同，字段名按「列序」对齐 —— 见 [NetworkPayment.fromRow]
@@ -700,6 +704,9 @@ class NetworkDevice {
   }
 }
 
+const networkPlansEmptyText = '暂无可选资费。';
+const networkPlansGuidanceText = '资费由学校统一配置；如需更换，请使用「预约套餐」。';
+
 /// 资费 / 套餐（`service/getUserGroups` 资费介绍；`service/package` 可选套餐卡片）。
 class NetworkPlan {
   const NetworkPlan({
@@ -756,6 +763,7 @@ class NetworkPackageOptions {
   /// School-defined activation timing for a successfully reserved package.
   static const effectiveTiming = 'end_of_billing_cycle';
   static const effectText = '本计费周期结束后自动更换为新套餐';
+  static const ambiguousChoiceText = '无法唯一核对的套餐暂不可预约。';
 
   final List<NetworkPlan> options;
 
@@ -781,6 +789,8 @@ class NetworkPackageChoice {
 
   /// 名称或 ID 不唯一时不可确认。
   final String? planRef;
+
+  bool get canReserve => planRef != null;
 }
 
 /// 上网记录查询窗口（`bill/getUserOnlineLog` 必须带日期范围）。

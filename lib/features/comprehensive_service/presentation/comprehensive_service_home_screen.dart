@@ -7,6 +7,7 @@ import 'package:smarter_jxufe/design/status_palette.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/presentation/jh_read_screen.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/presentation/second_class_credit_screen.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/presentation/volunteer_hours_screen.dart';
+import 'package:smarter_jxufe/features/platform/domain/native_platform_catalog.dart';
 import 'package:smarter_jxufe/features/platform/presentation/platform_selection_screen.dart';
 
 class ComprehensiveServiceHomeScreen extends ConsumerWidget {
@@ -29,7 +30,7 @@ class ComprehensiveServiceHomeScreen extends ConsumerWidget {
             );
           },
         ),
-        title: const Text('综合管理服务平台'),
+        title: Text(NativePlatform.comprehensive.title),
         centerTitle: true,
       ),
       body: Center(
@@ -45,7 +46,7 @@ class ComprehensiveServiceHomeScreen extends ConsumerWidget {
               ),
               const SizedBox(height: 16),
               Text(
-                '综合管理服务平台',
+                NativePlatform.comprehensive.title,
                 style: theme.textTheme.headlineSmall?.copyWith(
                   fontWeight: FontWeight.bold,
                 ),
@@ -59,55 +60,37 @@ class ComprehensiveServiceHomeScreen extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 48),
-              _buildFunctionButton(
-                context,
-                icon: Icons.volunteer_activism,
-                label: '志愿时长',
-                subtitle: '查看学生志愿活动时长统计',
-                color: AppColors.tone(context, PlatformEntryTone.volunteer),
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const VolunteerHoursScreen(),
-                    ),
-                  );
-                },
-              ),
-              const SizedBox(height: 16),
-              _buildFunctionButton(
-                context,
-                icon: Icons.school_outlined,
-                label: '第二课堂',
-                subtitle: '成绩单与学分预警 · 毕业达标进度',
-                color: AppColors.tone(context, PlatformEntryTone.secondClass),
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const SecondClassCreditScreen(),
-                    ),
-                  );
-                },
-              ),
-              const SizedBox(height: 16),
-              _buildFunctionButton(
-                context,
-                icon: Icons.auto_stories_outlined,
-                label: '蛟湖阅读',
-                subtitle: '蛟湖阅读考核记录 · 入馆学习与借阅达标',
-                color: AppColors.tone(context, PlatformEntryTone.jhRead),
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const JhReadScreen()),
-                  );
-                },
-              ),
+              for (final entry in ComprehensiveMenuEntry.values) ...[
+                if (entry != ComprehensiveMenuEntry.values.first)
+                  const SizedBox(height: 16),
+                _buildEntry(context, entry),
+              ],
             ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildEntry(BuildContext context, ComprehensiveMenuEntry entry) {
+    final (icon, tone, page) = switch (entry) {
+      ComprehensiveMenuEntry.volunteer => (
+        Icons.volunteer_activism, PlatformEntryTone.volunteer, const VolunteerHoursScreen(),
+      ),
+      ComprehensiveMenuEntry.secondClass => (
+        Icons.school_outlined, PlatformEntryTone.secondClass, const SecondClassCreditScreen(),
+      ),
+      ComprehensiveMenuEntry.jhRead => (
+        Icons.auto_stories_outlined, PlatformEntryTone.jhRead, const JhReadScreen(),
+      ),
+    };
+    return _buildFunctionButton(
+      context,
+      icon: icon,
+      label: entry.title,
+      subtitle: entry.subtitle,
+      color: AppColors.tone(context, tone),
+      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => page)),
     );
   }
 

@@ -16,6 +16,12 @@ class TsgxsApiException extends AppException {
   const TsgxsApiException(super.message);
 }
 
+/// An HTTP 200 response that could not be decoded as JSON. Only a failed read
+/// of the first unanswered exam question may use this as a recovery signal.
+class TsgxsNonJsonResponseException extends TsgxsApiException {
+  const TsgxsNonJsonResponseException(super.message);
+}
+
 /// 服务端明确**未授权**的业务响应(302 → `/html/401.html`)。
 ///
 /// 与会话失效无关,不要触发重建会话:实测该账号(未开始学习)对
@@ -242,7 +248,7 @@ class TsgxsApiRemoteDataSource {
       final ct = resp.headers.value('content-type') ?? 'unknown';
       final snippet = _snippet(text);
       unawaited(_apiTrace('  非 JSON 响应: status=$status ct=$ct body=$snippet'));
-      throw TsgxsApiException('接口返回的不是 JSON(HTTP $status,$ct):$snippet');
+      throw TsgxsNonJsonResponseException('接口返回的不是 JSON(HTTP $status,$ct):$snippet');
     }
     if (decoded is! Map) {
       throw const TsgxsApiException('答题接口返回格式异常');
@@ -302,9 +308,13 @@ class TsgxsApiRemoteDataSource {
   }
 
   /// 我的成绩(本次成绩 + 考试记录)。
-  Future<List<TsgxsGrade>> fetchGrades(String cookie) async {
+  Future<TsgxsGradeReport> fetchGrades(String cookie) async {
     final html = await _getHtml('/Web/Center/MyGrades', cookie: cookie);
-    return parseTsgxsGrades(html);
+    final report = parseTsgxsGradeReport(html);
+    if (report == null) {
+      throw TsgxsApiException('无法识别入馆教育成绩页面');
+    }
+    return report;
   }
 
   Future<bool> hasCurrentGrade(String cookie) async => tsgxsHasCurrentGrade(

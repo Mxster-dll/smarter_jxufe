@@ -28,6 +28,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import 'package:smarter_jxufe/core/navigation/bottom_nav_catalog.dart';
 import 'package:smarter_jxufe/design/bottom_nav_theme.dart';
 import 'package:smarter_jxufe/design/breakpoints.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
@@ -87,24 +88,21 @@ double bottomNavItemOffset({
 /// 追问后定稿：**直接复用电脑端的侧边栏**，贴左右时**抽出来盖在内容区上方**（抽屉），
 /// 贴上下时与 PC 同款内联；「唯一的改变就是把展开按钮放到导航栏里」。
 ///
-/// 所以这里**直接 `return false`**，上面那两层判据（窄屏 + 主页没用侧栏）**暂时作废**——
+/// 由 GUI 与 CLI 共用的 [bottomNavAvailability] 停用底栏；旧配置仍然保留。
 /// 但**一行代码都没删**：
 /// - 底栏的实现（`bottom_nav_bar.dart` / `bottom_nav_host.dart` / 设置页那一节 /
 ///   `bottomNavPrefs`）**原样保留**；
 /// - `test/bottom_nav_test.dart` 那 40 例也照旧跑（它们直接测组件与判据函数，
 ///   不依赖"真实组装里是否显示"）。
 ///
-/// 想恢复：把下面这行删掉、恢复原来的 `width < Breakpoints.sidebarLayout && !homeUsesSidebar`
-/// 即可（函数的三个参数刻意**保留不改**，就是为了让恢复只是一行）。
+/// 恢复时只切换共享状态，设置页说明和 CLI 输出也会随之更新。
 bool bottomNavVisibleFor({
   required bool desktop,
   required double width,
   required bool homeUsesSidebar,
 }) {
-  // 用户 2026-10-11：「移动端先不显示底部导航栏，改为显示菜单栏（＝复用侧边栏）」。
-  if (true) return false;
-  // ignore: dead_code
-  return width < Breakpoints.sidebarLayout && !homeUsesSidebar;
+  return bottomNavAvailability == BottomNavAvailability.narrowWindow &&
+      width < Breakpoints.sidebarLayout && !homeUsesSidebar;
 }
 
 /// 桌面平台判定（与 `home_screen.dart` 同一口径：`Theme.of(context).platform`）。

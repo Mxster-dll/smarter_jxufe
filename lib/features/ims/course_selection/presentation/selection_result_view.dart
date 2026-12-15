@@ -11,7 +11,6 @@ import 'package:smarter_jxufe/design/app_states.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
 import 'package:smarter_jxufe/features/ims/auth/data/providers/ims_session_provider.dart';
-import 'package:smarter_jxufe/features/ims/course_selection/data/datasources/course_selection_remote_datasource.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/data/providers/course_selection_providers.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_confirmation.dart';
 import 'package:smarter_jxufe/features/ims/course_selection/domain/selection_models.dart'
@@ -138,7 +137,7 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
     String? dropNotice,
   ) {
     final scheme = Theme.of(context).colorScheme;
-    final remaining = result.remainingCredits;
+    final categoryLabels = result.displayCategoryLabels;
     return AppCard(
       elevation: 0,
       shape: geCardShape(context),
@@ -172,23 +171,17 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
               spacing: 18,
               runSpacing: 6,
               children: [
-                if (result.totalCredits != null)
-                  _metric(context, '已选学分', geFmt(result.totalCredits!)),
-                if (result.totalCount != null)
-                  _metric(context, '已选门数', '${result.totalCount}'),
-                if (result.creditLimit != null)
-                  _metric(context, '学分上限', geFmt(result.creditLimit!)),
-                if (remaining != null)
-                  _metric(context, '剩余学分', geFmt(remaining)),
+                for (final metric in result.displayMetrics)
+                  _metric(context, metric.label, metric.value),
               ],
             ),
-            if (result.categoryCredits.isNotEmpty) ...[
+            if (categoryLabels.isNotEmpty) ...[
               const SizedBox(height: 10),
               Wrap(
                 spacing: 8,
                 runSpacing: 6,
                 children: [
-                  for (final entry in result.categoryCredits.entries)
+                  for (final label in categoryLabels)
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
@@ -201,7 +194,7 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(
-                        '${entry.key} ${geFmt(entry.value)} 学分',
+                        label,
                         style: TextStyle(
                           fontSize: 11.5,
                           color: fp(context).cardAccent,
@@ -258,7 +251,7 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
             child: geCardTitle(
               context,
-              text: '已选课程（${result.courses.length}）',
+              text: result.coursesTitle,
               accent: fp(context).cardAccent,
             ),
           ),
@@ -279,13 +272,7 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      [
-                        if (course.courseCode.isNotEmpty) course.courseCode,
-                        if (course.credits != null)
-                          '${geFmt(course.credits!)} 学分',
-                        if (course.teacher.isNotEmpty) course.teacher,
-                        if (course.status.isNotEmpty) course.status,
-                      ].join(' · '),
+                      course.displaySubtitle,
                       style: TextStyle(fontSize: 12, color: scheme.outline),
                     ),
                     if (course.timePlace.isNotEmpty)
@@ -293,9 +280,9 @@ class _SelectionResultViewState extends ConsumerState<SelectionResultView> {
                         course.timePlace,
                         style: TextStyle(fontSize: 12, color: scheme.outline),
                       ),
-                    if (course.classCode.isNotEmpty)
+                    if (course.displayClassLabel case final label?)
                       Text(
-                        '上课班号 ${course.classCode}',
+                        label,
                         style: TextStyle(fontSize: 11.5, color: scheme.outline),
                       ),
                   ],

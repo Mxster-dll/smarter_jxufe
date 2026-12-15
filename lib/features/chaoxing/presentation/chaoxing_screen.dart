@@ -265,6 +265,7 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
   }
   Widget _buildOverview(ChaoxingSnapshot snapshot, bool busy, Object? error) {
     final today = chaoxingToday(snapshot, _now);
+    final warning = today.coverageWarning;
     final activeSigns = today.openSigns;
     final openWorks = today.openWorks;
     final unread = today.unreadNotices;
@@ -295,7 +296,10 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
             FluentInfoBar(severity: FluentInfoSeverity.error, title: '同步未完成',
               message: '${friendlyErrorText(error)} 仍显示上次保存的数据。'),
           ],
-          ..._buildAnomalies(snapshot),
+          if (warning != null) ...[
+            const SizedBox(height: FluentSpacing.sm),
+            FluentInfoBar(severity: FluentInfoSeverity.warning, message: warning.message),
+          ],
           const SizedBox(height: FluentSpacing.md),
           ChaoxingSectionCard(
             title: '现在要处理',
@@ -455,28 +459,6 @@ class _ChaoxingScreenState extends ConsumerState<ChaoxingScreen> {
       ),
     );
   }
-  /// 「本轮没扫全」这类异常：压缩成一条 InfoBar，别埋在一行 12px 灰字里。
-  List<Widget> _buildAnomalies(ChaoxingSnapshot snapshot) {
-    final parts = <String>[
-      if (snapshot.throttled) '学习通限流，本轮沿用上次数据',
-      if (snapshot.failedCourseKeys.isNotEmpty)
-        '${snapshot.failedCourseKeys.length} 门课的作业没取到',
-      if (snapshot.failedSignCourseKeys.isNotEmpty)
-        '${snapshot.failedSignCourseKeys.length} 门课的签到没取到',
-      if (snapshot.pendingCourseKeys.isNotEmpty)
-        '另有 ${snapshot.pendingCourseKeys.length} 门课本轮还没跑到',
-      if (!snapshot.noticesAvailable) '通知这次没取到，保留上次数据',
-    ];
-    if (parts.isEmpty) return const [];
-    return [
-      const SizedBox(height: FluentSpacing.sm),
-      FluentInfoBar(
-        severity: FluentInfoSeverity.warning,
-        message: '${parts.join(' · ')}。可能因此有遗漏。',
-      ),
-    ];
-  }
-
   /// 一条作业行 + **点开作业详情页**（`openChaoxingWorkDetail` 是全模块唯一入口）。
   ///
   /// ⚠ 详情是**独立页**，但从它返回**不**触发本页自动刷新：详情只读已取到的快照，

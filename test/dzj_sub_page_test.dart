@@ -20,6 +20,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
+import 'package:smarter_jxufe/cli/commands/data_center_commands.dart';
 import 'package:smarter_jxufe/features/data_center/data/providers/data_center_providers.dart';
 import 'package:smarter_jxufe/features/data_center/domain/dzj_page_body.dart';
 import 'package:smarter_jxufe/features/data_center/domain/dzj_page_tree.dart';
@@ -76,6 +77,72 @@ Future<void> pumpSubPage(
 }
 
 void main() {
+  test('CLI 子页面保留 GUI 指标摘要及同名列，并过滤敏感值', () {
+    const page = DzjSubPageData(
+      pageKey: 'example',
+      title: '示例页面',
+      skipped: 2,
+      truncated: 1,
+      blocks: [
+        DzjBlockData(
+          block: DzjBlock(id: 'metric', title: '指标', kind: DzjBlockKind.kpi),
+          fields: [MapEntry('次数', '3')],
+        ),
+        DzjBlockData(
+          block: DzjBlock(id: 'table', title: '明细', kind: DzjBlockKind.list),
+          rows: [[
+            MapEntry('项目', '甲'),
+            MapEntry('身份证', '不应输出'),
+            MapEntry('项目', '乙'),
+          ]],
+        ),
+        DzjBlockData(
+          block: DzjBlock(id: 'empty', title: '空模块', kind: DzjBlockKind.kpi),
+          failed: true,
+        ),
+      ],
+    );
+    final result = DataCenterCommand.subPageJson(page);
+    expect(result['valueCount'], page.valueCount);
+    expect(result['tableCount'], page.tableCount);
+    expect(result['isEmpty'], isFalse);
+    expect(result['emptyReason'], isNull);
+    expect(result['dataSource'], '学校「个人数据中心 › 示例页面」');
+    expect(result['blockCount'], 3);
+    expect(result['skipped'], 2);
+    expect(result['truncated'], 1);
+    final blocks = (result['blocks'] as List).cast<Map<String, Object?>>();
+    expect(blocks.map((b) => b['shown']), [true, true, false]);
+    expect(blocks.last['failed'], isTrue);
+    expect(blocks[1]['rows'], [{'项目': '乙'}]);
+    expect(blocks[1]['rowCount'], 1);
+    expect(blocks[1]['displayedRowCount'], 1);
+    expect(blocks[1]['omittedRowCount'], 0);
+    expect(blocks[1]['rowCells'], [[
+      {'label': '项目', 'value': '甲'},
+      {'label': '项目', 'value': '乙'},
+    ]]);
+    expect(result.toString(), isNot(contains('不应输出')));
+  });
+
+  test('CLI 区分没有可展示模块与已识别模块但没有内容', () {
+    const noBlocks = DzjSubPageData(
+      pageKey: 'example', title: '示例页面', blocks: [],
+    );
+    const noData = DzjSubPageData(
+      pageKey: 'example',
+      title: '示例页面',
+      blocks: [
+        DzjBlockData(
+          block: DzjBlock(id: 'empty', title: '', kind: DzjBlockKind.kpi),
+          failed: true,
+        ),
+      ],
+    );
+    expect(DataCenterCommand.subPageJson(noBlocks)['emptyReason'], 'no-blocks');
+    expect(DataCenterCommand.subPageJson(noData)['emptyReason'], 'no-data');
+  });
+
   group('子页面清单（服务端页面树）', () {
     test('真回包 → 九个可做页面的子页面，首页与「基本信息」被剔除', () {
       final tree = DzjPageTree.parse(realTreeResponse());
@@ -674,26 +741,30 @@ void main() {
       final rows = <List<MapEntry<String, String>>>[
         for (var i = 0; i < 60; i++) [MapEntry('课程名', '课 $i')],
       ];
-      await pumpSubPage(
-        tester,
-        data: DzjSubPageData(
-          pageKey: '93a9c73e6828',
-          title: '学业信息',
-          blocks: [
-            DzjBlockData(
-              block: const DzjBlock(
-                id: 'u:e9afd54487e9',
-                title: '选课情况',
-                kind: DzjBlockKind.list,
-              ),
-              rows: rows,
-            ),
-          ],
-        ),
+      final data = DzjSubPageData(
+        pageKey: '93a9c73e6828',
+        title: '学业信息',
+        blocks: [
+          DzjBlockData(
+            block: const DzjBlock(id: 'table', title: '', kind: DzjBlockKind.list),
+            rows: rows,
+          ),
+        ],
       );
+      await pumpSubPage(tester, data: data);
+      expect(find.text('数据'), findsOneWidget);
       expect(find.text('60 条'), findsOneWidget);
       expect(find.text('课 49'), findsOneWidget);
+      expect(find.text('课 50'), findsNothing);
       expect(find.textContaining('共 60 条，此处列出前 50 条'), findsOneWidget);
+      final block = (DataCenterCommand.subPageJson(data)['blocks'] as List).single as Map;
+      expect(block['title'], '');
+      expect(block['displayTitle'], '数据');
+      expect(block['rowCount'], 60);
+      expect(block['displayedRowCount'], 50);
+      expect(block['omittedRowCount'], 10);
+      expect(block['rows'], hasLength(60));
+      expect(block['rowCells'], hasLength(60));
     });
 
     testWidgets('一块都没数据 → 空态（不假装有值）', (tester) async {

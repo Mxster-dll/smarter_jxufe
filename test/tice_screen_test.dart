@@ -8,21 +8,20 @@
 // 用假数据源 + 假账号把整页跑起来，顺带在**手机宽度**下渲染一遍
 // （窄屏溢出会直接让测试红）。
 
-import 'package:dartz/dartz.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:smarter_jxufe/design/theme_accent.dart';
-import 'package:smarter_jxufe/core/errors/failures.dart';
 import 'package:smarter_jxufe/core/network/current_account_provider.dart';
-import 'package:smarter_jxufe/features/ims/student_info/data/student_info_repository.dart';
-import 'package:smarter_jxufe/features/ims/student_info/domain/student_info.dart';
-import 'package:smarter_jxufe/features/ims/student_info/data/providers/student_info_repository_provider.dart';
 import 'package:smarter_jxufe/features/tice/data/models/tice_models.dart';
+import 'package:smarter_jxufe/features/tice/data/tice_account_reader.dart';
 import 'package:smarter_jxufe/features/tice/data/providers/tice_providers.dart';
 import 'package:smarter_jxufe/features/tice/data/tice_estimate_prefs.dart';
 import 'package:smarter_jxufe/features/tice/data/tice_remote_datasource.dart';
+import 'package:smarter_jxufe/features/tice/domain/tice_student_profile.dart';
 import 'package:smarter_jxufe/features/tice/presentation/tice_screen.dart';
 import 'package:smarter_jxufe/features/tice/presentation/tice_standard_original_screen.dart';
 import 'package:smarter_jxufe/features/tice/presentation/tice_standard_sheet.dart';
@@ -57,40 +56,146 @@ class _FakeSource extends TiceRemoteDataSource {
         info: _info,
       );
     }
-    return TiceResult(message: '成功', info: _info, years: [result]);
+    return TiceResult(
+      message: '成功',
+      info: _info,
+      years: [
+        TiceYearResult(
+          year: year,
+          totalScore: result.totalScore,
+          totalGrade: result.totalGrade,
+          items: result.items,
+        ),
+      ],
+    );
   }
 }
 
-class _ProfileInfo implements StudentInfo {
-  _ProfileInfo(int year) : enrollYear = '$year';
+class _FakeAccountReader implements TiceAccountReader {
+  _FakeAccountReader(this.profile, this.source);
+
+  final TiceStudentProfile? profile;
+  final TiceRemoteDataSource source;
+  int requests = 0;
 
   @override
-  final String enrollYear;
-  @override
-  String get studyYears => '4';
-  @override
-  String get studentId => '2202500001';
-  @override
-  String get gender => '男';
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+  Future<TiceAccountRead?> read(
+    String account, {
+    Iterable<int> years = const [],
+    bool allowProfileRefresh = false,
+  }) async {
+    final owned = profile;
+    if (account.trim().isEmpty || owned == null) return null;
+    final requested = years.toList();
+    if (requested.isEmpty) {
+      return TiceAccountRead(profile: owned, results: const {});
+    }
+    requests++;
+    final results = await source.queryYears(owned.stuNum, requested);
+    for (final result in results.values) {
+      if (result.ok && result.info?.stuNum.trim() != owned.stuNum) {
+        throw const TiceRequestException('无法确认体测成绩为当前账号本人。');
+      }
+    }
+    return TiceAccountRead(profile: owned, results: results);
+  }
 }
 
-class _ProfileRepository implements StudentInfoRepository {
-  _ProfileRepository(this.enrollYear);
+class _ScriptedAccountReader implements TiceAccountReader {
+  _ScriptedAccountReader(this.onRead);
 
-  final int enrollYear;
-
-  @override
-  Future<Either<Failure, StudentInfo>> getStudentInfo({
-    bool forceRefresh = false,
-  }) async => Right(_ProfileInfo(enrollYear));
+  final Future<TiceAccountRead?> Function(String, Iterable<int>, bool) onRead;
 
   @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+  Future<TiceAccountRead?> read(
+    String account, {
+    Iterable<int> years = const [],
+    bool allowProfileRefresh = false,
+  }) => onRead(account, years, allowProfileRefresh);
 }
+
+Future<ProviderContainer> _pumpAccountScreen(
+  WidgetTester tester,
+  TiceAccountReader reader,
+) async {
+  await tester.pumpWidget(ProviderScope(
+    overrides: [
+      currentAccountProvider.overrideWith((ref) => '2202500001'),
+      ticeAccountReaderProvider.overrideWithValue(reader),
+      ticeEstimateStoreProvider.overrideWith((ref) => _MemoryEstimateStore()),
+    ],
+    child: const MaterialApp(home: TiceScreen()),
+  ));
+  return ProviderScope.containerOf(tester.element(find.byType(TiceScreen)));
+}
+
+TiceAccountRead _accountRead(String account, Iterable<int> years, double score) =>
+    TiceAccountRead(
+      profile: TiceStudentProfile(stuNum: account),
+      results: {
+        for (final year in years)
+          year: TiceResult(message: '成功', years: [TiceYearResult(
+            year: year,
+            totalScore: score,
+            totalGrade: '及格',
+            items: const [],
+          )]),
+      },
+    );
 
 void main() {
+  testWidgets('切换账号后忽略上一个账号迟到的体测成绩', (tester) async {
+    final oldResults = Completer<TiceAccountRead>();
+    List<int>? oldYears;
+    final container = await _pumpAccountScreen(tester, _ScriptedAccountReader(
+      (account, years, _) async {
+        if (account == '2202500001' && years.isNotEmpty) {
+          oldYears = years.toList();
+          return oldResults.future;
+        }
+        return _accountRead(account, years, 87);
+      },
+    ));
+    await tester.pump();
+    expect(oldYears, isNotEmpty);
+
+    container.read(currentAccountProvider.notifier).state = '2202500002';
+    await tester.pumpAndSettle();
+    expect(find.text('87.0'), findsWidgets);
+
+    oldResults.complete(_accountRead('2202500001', oldYears!, 62));
+    await tester.pumpAndSettle();
+    expect(find.text('87.0'), findsWidgets);
+    expect(find.text('62.0'), findsNothing);
+  });
+
+  testWidgets('学籍请求失败可重试，不查未核验账号的成绩', (tester) async {
+    var profileAttempts = 0;
+    var resultAttempts = 0;
+    await _pumpAccountScreen(tester, _ScriptedAccountReader(
+      (account, years, allowProfileRefresh) async {
+        if (years.isEmpty) {
+          expect(allowProfileRefresh, isTrue);
+          if (++profileAttempts == 1) throw StateError('fixture profile failure');
+        } else {
+          resultAttempts++;
+        }
+        return _accountRead(account, years, 87);
+      },
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('查询失败'), findsOneWidget);
+    expect(find.text('暂时无法读取体测数据，请重试'), findsOneWidget);
+    expect(find.textContaining('fixture profile failure'), findsNothing);
+    expect(resultAttempts, 0);
+
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(profileAttempts, 2);
+    expect(resultAttempts, 1);
+    expect(find.text('87.0'), findsWidgets);
+  });
+
   testWidgets('总评 + 当年估分（手机宽度整页渲染）', (tester) async {
     tester.view.physicalSize = const Size(1080, 2340);
     tester.view.devicePixelRatio = 3;
@@ -126,11 +231,9 @@ void main() {
       ProviderScope(
         overrides: [
           currentAccountProvider.overrideWith((ref) => '2202500001'),
-          // 学籍取不到 → 页面回退登录账号 + 男生标准（正是真机未登录 IMS 的形态）
-          studentInfoRepositoryProvider.overrideWith(
-            (ref) => throw UnimplementedError('测试里不取学籍'),
+          ticeAccountReaderProvider.overrideWithValue(
+            _FakeAccountReader(const TiceStudentProfile(stuNum: '2202500001'), fake),
           ),
-          ticeRemoteDataSourceProvider.overrideWithValue(fake),
           ticeEstimateStoreProvider.overrideWith(
             (ref) => _MemoryEstimateStore(),
           ),
@@ -339,10 +442,15 @@ void main() {
       ProviderScope(
         overrides: [
           currentAccountProvider.overrideWith((ref) => '2202500001'),
-          studentInfoRepositoryProvider.overrideWith(
-            (ref) async => _ProfileRepository(current - 1),
+          ticeAccountReaderProvider.overrideWithValue(
+            _FakeAccountReader(
+              TiceStudentProfile(
+                stuNum: '2202500001',
+                enrollYear: current - 1,
+              ),
+              fake,
+            ),
           ),
-          ticeRemoteDataSourceProvider.overrideWithValue(fake),
           ticeEstimateStoreProvider.overrideWith(
             (ref) => _MemoryEstimateStore(),
           ),

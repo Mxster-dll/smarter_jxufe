@@ -93,6 +93,7 @@ DateTime _parsePaidAt(String raw) =>
 /// 网费双源汇总结果。
 class NetFeeSummary {
   static const rechargeLabel = '充值';
+  static const recordsChangedLabel = '记录已更新';
 
   /// 实际展示来源。
   final NetFeeSource source;
@@ -106,7 +107,8 @@ class NetFeeSummary {
   /// 账号学号。
   final String? username;
 
-  /// 计费源返回的账号。门户、旧缓存及缺少账号的响应均没有此字段。
+  /// The real-time billing response's username, without the card's UI fallback.
+  /// Absent on portal results, old snapshots and responses without a username.
   final String? billingUsername;
 
   /// 充值记录（仅实时源返回；门户兜底为空）。
@@ -217,9 +219,32 @@ class NetFeeSummary {
 
 /// 稳定的网费卡片文案；加载中的遮蔽由前端决定。
 extension NetFeeSummaryDisplay on NetFeeSummary {
+  /// An empty section is visible only when a successful refresh removed records.
+  ({String title, String? updateText, String? emptyText})? recordsSection({
+    bool refreshing = false,
+  }) {
+    final changed = !refreshing && !isCached && recordsChanged;
+    if (records.isEmpty && !changed) return null;
+    return (
+      title: '充值记录',
+      updateText: changed ? NetFeeSummary.recordsChangedLabel : null,
+      emptyText: records.isEmpty ? '暂无充值记录' : null,
+    );
+  }
+
   String get sourceText => source == NetFeeSource.none
       ? '暂无可用数据源'
       : '当前数据源：${source.label}${hasGuid ? '' : '（免配置）'}';
+
+  String get liveSourceActionLabel => hasGuid ? '实时源配置' : '启用实时源';
+
+  String? get liveSourceSetupText {
+    if (hasGuid) return null;
+    final prefix = source == NetFeeSource.portal && balance != null
+        ? '未配置微信平台标识，当前余额来自门户个人数据中心（非实时计费）。'
+        : '未配置微信平台标识，当前无法查询实时计费。';
+    return '$prefix\n填写平台标识后，可获取实时余额与充值记录。';
+  }
 
   String? get balanceSourceText => switch (source) {
     NetFeeSource.wxLive => '实时校园网计费源',

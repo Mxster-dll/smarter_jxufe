@@ -325,7 +325,7 @@ class ChaoxingMoocRemoteDataSource {
     ChaoxingMaterialRow? folder,
   }) async {
     if ((current == null) != (folder == null) ||
-        (folder != null && (!folder.isFolder || folder.dataId.isEmpty))) {
+        (folder != null && !folder.canOpenFolder)) {
       throw ChaoxingPageException('资料目录参数无效');
     }
     final uri = folder == null
@@ -362,8 +362,15 @@ class ChaoxingMoocRemoteDataSource {
     );
     final body = _body(response);
     ChaoxingHttpClient.ensureUsable(response, body);
-    return parseChaoxingCourseMaterial(
-      body, courseId: course.courseId, pageUrl: response.realUri.toString());
+    if (response.statusCode != 200) {
+      throw ChaoxingSessionException('学习通课程资料请求失败');
+    }
+    try {
+      return parseChaoxingCourseMaterial(
+        body, courseId: course.courseId, pageUrl: response.realUri.toString());
+    } on FormatException catch (error) {
+      throw ChaoxingSessionException(error.message);
+    }
   }
 
   Future<ChaoxingAttachmentFile> downloadCourseMaterial(

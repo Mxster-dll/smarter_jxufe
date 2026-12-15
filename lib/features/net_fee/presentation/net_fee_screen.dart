@@ -79,6 +79,7 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
     final card = ref.watch(netFeeCardStateProvider);
     final refreshing = card.loading;
     final summary = card.summary;
+    final recordsSection = summary?.recordsSection(refreshing: refreshing);
 
     return Scaffold(
       appBar: paneAppBar(
@@ -107,24 +108,27 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
                   message: warning,
                 ),
               ],
-              if (!summary.hasGuid) ...[
+              if (summary.liveSourceSetupText case final message?) ...[
                 const SizedBox(height: 12),
-                _buildGuidHint(context, scheme),
+                _buildGuidHint(context, scheme, message),
               ],
-              if (summary.records.isNotEmpty || (!refreshing && summary.recordsChanged)) ...[
+              if (recordsSection != null) ...[
                 const SizedBox(height: 22),
                 appSectionTitle(
                   context,
-                  text: '充值记录',
-                  trailing: !refreshing && summary.recordsChanged
-                      ? Semantics(liveRegion: true, child: const Text('记录已更新'))
+                  text: recordsSection.title,
+                  trailing: recordsSection.updateText != null
+                      ? Semantics(
+                          liveRegion: true,
+                          child: Text(recordsSection.updateText!),
+                        )
                       : null,
                 ),
                 const SizedBox(height: 10),
-                if (summary.records.isNotEmpty)
-                  _buildRecordsCard(context, scheme, summary.records)
+                if (recordsSection.emptyText case final emptyText?)
+                  AppEmptyState(compact: true, message: emptyText)
                 else
-                  const AppEmptyState(compact: true, message: '暂无充值记录'),
+                  _buildRecordsCard(context, scheme, summary.records),
               ],
             ] else if (card.error case final error?)
               _whiteCard(
@@ -144,7 +148,7 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
             // 充值问题答疑 / 网费充值须知（2026-10-11 加 · ⑦ 的 7.5）。
             // 内容 = 学校那两页公开静态页，**网络取回 + 我们自己的 UI 渲染**
             // （不内嵌 WebView、不做内置副本）：学校改版自动跟上。
-            _sectionTitle(context, '充值问题'),
+            _sectionTitle(context, chargeHelpTitle),
             const SizedBox(height: 10),
             _buildChargeHelp(context, scheme),
             const SizedBox(height: 24),
@@ -191,7 +195,7 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
             summary.hasGuid ? Icons.settings_outlined : Icons.add_link_outlined,
             size: 16,
           ),
-          label: Text(summary.hasGuid ? '实时源配置' : '启用实时源'),
+          label: Text(summary.liveSourceActionLabel),
         ),
       ],
     );
@@ -401,12 +405,10 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
     );
     if (request == null || !mounted) return;
 
-    // 「不是给自己充」要单独确认一次：钱进了别人账号就退不回来（2026-10-09 六轮）。
-    final self = summary.username?.trim() ?? '';
-    if (self.isNotEmpty && request.account != self) {
-      if (request.kind == NetFeeChargeKind.campusCard) {
-        // 校方写死「校园卡扣费只能给自己充值」——面板里已经把账号锁回自己了，
-        // 这一条是兜底（例如余额是门户兜底值、或以后面板改了）。
+    // 校园卡：直接从卡余额扣，没有二维码那一步（校方 `…/pay/cardPay`）。
+    if (request.kind == NetFeeChargeKind.campusCard) {
+      // 面板已锁回本人；这里仍拦下已知不匹配，正式扣款会再向校方核验。
+      if (request.isToOwnAccount(summary.username) == false) {
         ScaffoldMessenger.of(context)
           ..clearSnackBars()
           ..showSnackBar(
@@ -416,36 +418,13 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
           );
         return;
       }
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          icon: const Icon(Icons.warning_amber_outlined),
-          title: const Text('给别人充值？'),
-          content: Text(
-            '账号 ${request.account} 不是你的上网账号（$self）。\n\n'
-            '充值成功后这笔钱会进对方账号，退不回来。',
-            style: const TextStyle(fontSize: 13, height: 1.6),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              key: const Key('netfeeOtherAccountConfirm'),
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('确认给别人充'),
-            ),
-          ],
-        ),
-      );
-      if (confirmed != true || !mounted) return;
-    }
-
-    // 校园卡：直接从卡余额扣，没有二维码那一步（校方 `…/pay/cardPay`）。
-    if (request.kind == NetFeeChargeKind.campusCard) {
       await _payByCampusCard(request);
       return;
+    }
+    final confirmation = netFeeWeChatRecipientConfirmation(request, ownAccount: summary.username);
+    if (confirmation != null) {
+      final confirmed = await _confirmWeChatRecipient(confirmation, const Key('netfeeOtherAccountConfirm'));
+      if (confirmed != true || !mounted) return;
     }
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -464,31 +443,9 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
     );
     if (request == null || !mounted) return;
 
-    final self = networkAccount.userName.trim();
-    if (self.isNotEmpty && request.account != self) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          icon: const Icon(Icons.warning_amber_outlined),
-          title: const Text('给别人充值？'),
-          content: Text(
-            '账号 ${request.account} 不是你的上网账号（$self）。\n\n'
-            '充值成功后这笔钱会进对方账号，退不回来。',
-            style: const TextStyle(fontSize: 13, height: 1.6),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              key: const Key('netsvcRechargeOtherConfirm'),
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('确认给别人充'),
-            ),
-          ],
-        ),
-      );
+    final confirmation = netFeeWeChatRecipientConfirmation(request, ownAccount: networkAccount.userName);
+    if (confirmation != null) {
+      final confirmed = await _confirmWeChatRecipient(confirmation, const Key('netsvcRechargeOtherConfirm'));
       if (confirmed != true || !mounted) return;
     }
 
@@ -500,6 +457,31 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
     if (paid == true && mounted) {
       _refreshAll();
     }
+  }
+
+  Future<bool?> _confirmWeChatRecipient(NetFeeRechargeConfirmation confirmation, Key confirmKey) {
+    return showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.warning_amber_outlined),
+        title: Text(confirmation.title),
+        content: Text(
+          confirmation.message,
+          style: const TextStyle(fontSize: 13, height: 1.6),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: confirmKey,
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(confirmation.confirmLabel),
+          ),
+        ],
+      ),
+    );
   }
 
   /// 校园卡支付：**真扣款**。
@@ -514,8 +496,8 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
     if (_campusCardPaymentInFlight) return;
     final selectedAccount = ref.read(currentAccountProvider);
     final amountText = fmtYuan(request.amount);
-    final confirmation = netFeeCampusCardConfirmation(request);
     final account = request.account;
+    final confirmation = netFeeCampusCardConfirmation(request);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -611,8 +593,6 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
             context,
             scheme,
             icon: Icons.help_outline,
-            title: ChargeDocKind.faq.title,
-            subtitle: '充值成功但余额为 0 / 充错账号 / 报错与套餐 / 连上路由器仍不能上网',
             kind: ChargeDocKind.faq,
           ),
           Divider(height: 1, indent: 60, color: scheme.outlineVariant),
@@ -620,8 +600,6 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
             context,
             scheme,
             icon: Icons.menu_book_outlined,
-            title: ChargeDocKind.notice.title,
-            subtitle: '充值前必读：所有套餐计费周期都是 30 个日历日',
             kind: ChargeDocKind.notice,
           ),
         ],
@@ -633,8 +611,6 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
     BuildContext context,
     ColorScheme scheme, {
     required IconData icon,
-    required String title,
-    required String subtitle,
     required ChargeDocKind kind,
   }) {
     return ListTile(
@@ -649,9 +625,9 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
         ),
         child: Icon(icon, size: 18, color: scheme.primary),
       ),
-      title: Text(title, style: const TextStyle(fontSize: 13.5)),
+      title: Text(kind.title, style: const TextStyle(fontSize: 13.5)),
       subtitle: Text(
-        subtitle,
+        kind.helpSubtitle,
         style: TextStyle(fontSize: 11.5, height: 1.4, color: scheme.onSurfaceVariant),
       ),
       trailing: Icon(Icons.chevron_right, size: 18, color: scheme.onSurfaceVariant),
@@ -663,7 +639,7 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
 
   // ---------- 未配置 GUID 提示 ----------
 
-  Widget _buildGuidHint(BuildContext context, ColorScheme scheme) {
+  Widget _buildGuidHint(BuildContext context, ColorScheme scheme, String message) {
     return _whiteCard(
       context,
       color: AppColors.tint(context, scheme.primary, 0.04),
@@ -681,8 +657,7 @@ class _NetFeeScreenState extends ConsumerState<NetFeeScreen> {
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                '未配置微信平台标识，当前余额来自门户个人数据中心（非实时计费）。\n'
-                '点击右上「启用实时源」填写平台标识后，可获取实时余额与充值记录。',
+                message,
                 style: TextStyle(
                   fontSize: 12.5,
                   height: 1.5,

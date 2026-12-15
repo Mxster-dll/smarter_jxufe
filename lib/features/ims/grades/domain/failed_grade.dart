@@ -47,3 +47,15 @@ class FailedGrade {
   String get scoreText =>
       score == null ? '—' : score!.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
 }
+
+/// Read-only result of inspecting the locally available grade cache.
+///
+/// [available] distinguishes a confirmed empty result from a missing or
+/// unusable cache. Consumers must not interpret unavailable records as "no
+/// failed grades".
+class FailedGradesSnapshot {
+  const FailedGradesSnapshot({required this.available, required this.records});
+
+  final bool available;
+  final List<FailedGrade> records;
+}

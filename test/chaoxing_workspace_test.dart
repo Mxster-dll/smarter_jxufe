@@ -169,6 +169,27 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('今天按快照覆盖情况显示告警，往期跳过不误报', (tester) async {
+    final data = _data();
+    final key = data.courses.single.key;
+    const warning = '学习通限流，本轮沿用上次数据 · 1 门课的作业没取到 · '
+        '1 门课的签到没取到 · 另有 1 门课本轮还没跑到 · '
+        '通知这次没取到，保留上次数据。可能因此有遗漏。';
+    await _mount(tester, const ChaoxingScreen(), _Controller(data.copyWith(
+      throttled: true,
+      failedCourseKeys: [key],
+      failedSignCourseKeys: [key],
+      pendingCourseKeys: [key],
+      noticesAvailable: false,
+    )));
+    expect(find.text(warning), findsOneWidget);
+
+    await _mount(tester, const ChaoxingScreen(), _Controller(data.copyWith(
+      skippedCourseKeys: [key],
+    )));
+    expect(find.textContaining('可能因此有遗漏'), findsNothing);
+  });
+
   testWidgets('搜索可一键清空，筛选与搜索可一次重置', (tester) async {
     await _mount(tester, const ChaoxingScreen(), _Controller(_data()));
     await tester.tap(find.text('作业').first);

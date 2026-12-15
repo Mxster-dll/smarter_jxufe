@@ -109,11 +109,11 @@ class AuthRepository {
   /// 缓存登录凭据，供后续 TGC 过期时自动重登使用。
   /// 应在获取到账户密码后尽早调用（不依赖 login 成功）。
   /// 同时持久化到 Hive，防止 AuthRepository 实例被重建后丢失。
-  void cacheCredentials(String username, String password) {
+  Future<void> cacheCredentials(String username, String password) {
     appLog('[AuthRepo] cacheCredentials: $username');
     _cachedUsername = username;
     _cachedPassword = password;
-    _localDataSource.saveCachedCredentials(username, password);
+    return _localDataSource.saveCachedCredentials(username, password);
   }
 
   /// 记录（或取消）「信任此设备」并持久化。

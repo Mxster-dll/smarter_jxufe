@@ -9,8 +9,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:smarter_jxufe/core/network/dio_providers.dart' show currentAccountProvider;
 import 'package:smarter_jxufe/features/cxstar/data/datasources/cxstar_reader_remote_datasource.dart';
-import 'package:smarter_jxufe/features/cxstar/data/providers/cxstar_providers.dart';
-import 'package:smarter_jxufe/features/cxstar/domain/cxstar_book_report.dart';
 import 'package:smarter_jxufe/features/cxstar/domain/cxstar_reader.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
@@ -57,17 +55,3 @@ final cxstarReadProgressProvider = FutureProvider.family<int?, String>((
       .watch(cxstarReaderDataSourceProvider)
       .fetchProgress(token: context.token, bookId: bookId);
 });
-
-/// 逐书阅读报告（累计时长 / 阅读天数 / **读完时间**），阅读记录行内联展示。
-///
-/// 与阅读器同用**个人会话**（[cxstarReaderContextProvider] 拒收校园网公用账号）：
-/// 公用账号是全校聚合，把它当个人逐书时长会严重高估。
-/// 取不到时返回 null（记录行的报告行静默省略，不打扰阅读记录本身）。
-final cxstarBookReportProvider =
-    FutureProvider.family<CxstarBookReport?, String>((ref, bookId) async {
-      if (bookId.isEmpty) return null;
-      final context = await ref.watch(cxstarReaderContextProvider.future);
-      return ref
-          .watch(cxstarRemoteDataSourceProvider)
-          .fetchBookReport(context.token, bookId);
-    });

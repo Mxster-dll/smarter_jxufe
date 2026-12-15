@@ -353,16 +353,6 @@ Future<void> showCreditGapDetailSheet(BuildContext context, CreditGap gap) {
                   separatorBuilder: (_, _) => const Divider(height: 1),
                   itemBuilder: (context, i) {
                     final line = gap.lines[i];
-                    final detail = [
-                      if (line.rule.isNotEmpty) line.rule,
-                      if (line.poolCount > 0)
-                        '可选 ${line.poolCount} 门 · 共 '
-                            '${creditTextOf(line.poolCredits)} 学分',
-                      '要求 ${creditTextOf(line.required)} · '
-                          '已修 ${creditTextOf(line.earned)}',
-                      if (line.inProgress > 0)
-                        '另有 ${creditTextOf(line.inProgress)} 学分已选未考',
-                    ].join(' · ');
                     return ListTile(
                       dense: true,
                       title: Text(
@@ -370,13 +360,11 @@ Future<void> showCreditGapDetailSheet(BuildContext context, CreditGap gap) {
                         style: const TextStyle(fontSize: 13.5),
                       ),
                       subtitle: Text(
-                        detail,
+                        line.detailText,
                         style: TextStyle(fontSize: 11.5, color: scheme.outline),
                       ),
                       trailing: Text(
-                        line.satisfied
-                            ? kCreditGapSatisfiedText
-                            : line.remainingText,
+                        line.detailStatusText,
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
@@ -452,13 +440,7 @@ Future<void> showPendingCompulsorySheet(BuildContext context, CreditGap gap) {
                         style: const TextStyle(fontSize: 13.5),
                       ),
                       subtitle: Text(
-                        [
-                          if (c.category.isNotEmpty) c.category,
-                          if (c.code.isNotEmpty) c.code,
-                          if (c.inProgress) '在修',
-                          if (c.failed)
-                            '挂科${c.score == null ? '' : ' ${c.scoreText} 分'}',
-                        ].join(' · '),
+                        selectionPendingCompulsoryDetailText(c),
                         style: TextStyle(fontSize: 11.5, color: scheme.outline),
                       ),
                       trailing: Text(

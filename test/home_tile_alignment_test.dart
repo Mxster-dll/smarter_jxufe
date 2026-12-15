@@ -43,6 +43,23 @@ void main() {
     }
   });
 
+  test('嵌入网页能力说明与 snapshot 的显式值读取协议一致', () {
+    final ehall = cliFeatureCoverage.firstWhere((feature) => feature.id == 'ehall');
+    final chaoxing = cliFeatureCoverage.firstWhere(
+      (feature) => feature.id == 'chaoxing',
+    );
+
+    for (final feature in [ehall, chaoxing]) {
+      expect(feature.note, contains('includeValues:true'));
+      expect(feature.note, contains('默认'));
+    }
+    expect(ehall.note, contains('密码、文件'));
+    expect(ehall.note, contains('navigationTruncated'));
+    expect(ehall.note, contains('可见链接、按钮和菜单项的 navigation 标签'));
+    expect(chaoxing.note, contains('浏览器可访问的同源嵌入页'));
+    expect(chaoxing.note, contains('跳过跨源、不透明及可识别的登录文档'));
+  });
+
   test('能力台账引用的命令都已注册，覆盖状态均明确', () async {
     final commandNames = await _discoverableCommands();
     const statuses = {'supported', 'partial', 'gui-only', 'missing'};
@@ -69,14 +86,36 @@ void main() {
     }
   });
 
+  test('「我的」页面可见能力均有 CLI 覆盖', () {
+    final student = cliFeatureCoverage.firstWhere((feature) => feature.id == 'student');
+    expect(student.status, 'supported');
+    expect(student.commands, containsAll([
+      'student', 'avatar', 'accounts', 'login', 'auth-qr', 'logout',
+    ]));
+    expect(student.note, contains('--profile-cards'));
+    expect(student.note, contains('--with-data-center'));
+  });
+
   test('每个已注册 CLI 业务命令都归属到 GUI 能力台账', () async {
     final commandNames = await _discoverableCommands();
-    commandNames.remove('capabilities'); // CLI 自省命令不是 GUI 业务。
-    final coveredCommands = cliFeatureCoverage
-        .expand((feature) => feature.commands)
-        .toSet();
+    final out = StringBuffer();
+    final err = StringBuffer();
+    final code = await runCli(['capabilities', '--json'], out: out, err: err);
+    expect(code, 0, reason: err.toString());
+    final data = (jsonDecode(out.toString()) as Map)['data'] as Map;
+    expect(
+      (data['commands'] as List).map((command) => command['name']),
+      unorderedEquals(commandNames),
+    );
 
-    expect(coveredCommands, containsAll(commandNames));
+    commandNames.remove('capabilities'); // CLI 自省命令不是 GUI 业务。
+    final coveredCommands = <String>{
+      for (final feature in data['features'] as List)
+        ...(feature['commands'] as List).cast<String>(),
+    };
+
+    expect(commandNames.difference(coveredCommands), isEmpty);
+    expect(coveredCommands.difference(commandNames), isEmpty);
   });
 
   test('目录条目齐全（33 条）', () {

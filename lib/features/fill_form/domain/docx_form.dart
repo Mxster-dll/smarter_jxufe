@@ -37,6 +37,21 @@ class DocxForm {
   /// 正文段落数（UI 用来给一句「共 N 段 / M 表」的概览）。
   final int paragraphCount;
 
+  String displayTitle(String originalName) => title.isEmpty ? originalName : title;
+
+  /// A valid DOCX in which the scanner found no editable positions.
+  ({String reason, String title, String message, String actionLabel})?
+      get emptyState => scan.fields.isNotEmpty ? null : const (
+    reason: 'no_fillable_fields',
+    title: '这份文档里没找到待填的空位',
+    message: '三种常见原因：\n'
+        '· 选到的不是表格模版（评选办法 / 名额分配 / 材料要求这类说明文件本来就没有空位）；\n'
+        '· 这份是**已经填过**的版本，格子都不是空的了；\n'
+        '· 表格整体是图片或排版特殊，读不出文字。\n\n'
+        '换一份学校下发的空白表格再试即可。',
+    actionLabel: '换一份表格',
+  );
+
   /// 导入。**不是 .docx（含旧版 .doc）→ null**。
   static DocxForm? fromBytes(List<int> bytes) {
     final data = bytes is Uint8List ? bytes : Uint8List.fromList(bytes);

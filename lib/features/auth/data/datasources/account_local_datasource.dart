@@ -42,11 +42,23 @@ class AccountLocalDataSource {
     await _saveList(accounts);
   }
 
-  /// 删除指定账户。
+  /// 删除指定账户；保留其他当前账户的身份，不自动选择剩余账户。
   Future<void> deleteAccount(String cardNumber) async {
     final accounts = getAccounts();
+    if (!accounts.any((a) => a.cardNumber == cardNumber)) return;
+    final currentIndex = getCurrentIndex();
+    final current = currentIndex != null && currentIndex >= 0 &&
+            currentIndex < accounts.length
+        ? accounts[currentIndex].cardNumber
+        : null;
     accounts.removeWhere((a) => a.cardNumber == cardNumber);
-    await _saveList(accounts);
+    final nextIndex = accounts.indexWhere((a) => a.cardNumber == current);
+    // Publish the list and selection together, so readers never resolve the
+    // old index against the shortened list. An empty index means unselected.
+    await _box.putAll({
+      _keyAccounts: _encodeList(accounts),
+      _keyCurrentIndex: nextIndex < 0 ? '' : nextIndex.toString(),
+    });
   }
 
   /// 获取当前登录账户索引。
@@ -84,7 +96,10 @@ class AccountLocalDataSource {
     await _box.delete(_keyCurrentIndex);
   }
 
-  Future<void> _saveList(List<Account> accounts) async {
+  Future<void> _saveList(List<Account> accounts) =>
+      _box.put(_keyAccounts, _encodeList(accounts));
+
+  String _encodeList(List<Account> accounts) {
     final data = accounts
         .map(
           (a) => {
@@ -95,7 +110,7 @@ class AccountLocalDataSource {
           },
         )
         .toList();
-    await _box.put(_keyAccounts, json.encode(data));
+    return json.encode(data);
   }
 
   /// 更新指定账户的显示名称（其余字段原样保留，别把头像冲掉）。

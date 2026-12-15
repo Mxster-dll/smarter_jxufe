@@ -7,6 +7,7 @@ import 'package:smarter_jxufe/design/fluent/fluent.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_providers.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_blocks.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_display.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_links.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_snapshot.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_text.dart';
@@ -36,6 +37,7 @@ class ChaoxingNoticeDetailScreen extends ConsumerWidget {
     final course = (courseName ?? '').trim().isNotEmpty
         ? courseName!.trim() : chaoxingCourseNameOf(snapshot, notice.courseId);
     final recipients = chaoxingNoticeRecipientText(notice);
+    final display = chaoxingNoticeDisplay(notice);
     final related = notice.attachments.isEmpty
         ? chaoxingNoticeRelatedWorks(snapshot, notice) : const [];
     return Scaffold(
@@ -43,17 +45,17 @@ class ChaoxingNoticeDetailScreen extends ConsumerWidget {
       body: SafeArea(top: false, child: FluentPageBackground(maxContentWidth: 800,
         child: ListView(padding: const EdgeInsets.fromLTRB(
           FluentSpacing.lg, FluentSpacing.xl, FluentSpacing.lg, 48), children: [
-          ChaoxingDetailHeader(title: notice.title.isEmpty ? '（无标题）' : notice.title,
+          ChaoxingDetailHeader(title: display.title,
             tags: [
-              if (notice.top) FluentTag(text: '置顶', tone: p.accent,
-                background: p.accentSubtle),
-              if (!notice.read) FluentTag(text: '未读', tone: p.critical,
-                background: p.criticalBg),
+              for (final tag in display.tags)
+                FluentTag(text: tag.label,
+                  tone: tag == ChaoxingNoticeTag.pinned ? p.accent : p.critical,
+                  background: tag == ChaoxingNoticeTag.pinned ? p.accentSubtle : p.criticalBg),
             ]),
           const SizedBox(height: FluentSpacing.xl),
           ChaoxingDetailSection(title: '通知信息', child: ChaoxingDetailMetadata(rows: [
             ('发件人', chaoxingNoticeSenderText(notice)),
-            ('时间', chaoxingMomentText(notice.sentAt)),
+            ('时间', display.sentAtText),
             if (course.isNotEmpty) ('所属课程', course),
             if (recipients.isNotEmpty) ('收件范围', recipients),
           ])),
@@ -61,9 +63,9 @@ class ChaoxingNoticeDetailScreen extends ConsumerWidget {
           ChaoxingDetailSection(title: '正文', child: ChaoxingNoticeBody(
             blocks: chaoxingNoticeBlocks(notice.rtfContent),
             paragraphs: chaoxingNoticeParagraphs(notice.content))),
-          if (notice.attachments.isNotEmpty) ...[
+          if (display.attachmentHeading case final heading?) ...[
             const SizedBox(height: FluentSpacing.xl),
-            ChaoxingDetailSection(title: '附件与关联（${notice.attachments.length}）',
+            ChaoxingDetailSection(title: heading,
               child: Column(children: [
                 for (final attachment in notice.attachments)
                   _attachment(context, ref, snapshot, attachment),
@@ -71,7 +73,7 @@ class ChaoxingNoticeDetailScreen extends ConsumerWidget {
           ],
           if (related.isNotEmpty) ...[
             const SizedBox(height: FluentSpacing.xl),
-            ChaoxingDetailSection(title: '这条通知提到的作业', child: Column(children: [
+            ChaoxingDetailSection(title: chaoxingNoticeRelatedWorksHeading, child: Column(children: [
               for (final work in related) ChaoxingWorkRow(work: work,
                 now: now, showCourse: false,
                 onTap: () => openChaoxingWorkDetail(context, work, now: now,
@@ -79,8 +81,7 @@ class ChaoxingNoticeDetailScreen extends ConsumerWidget {
             ])),
           ],
           const SizedBox(height: FluentSpacing.xl),
-          Text('在这里阅读不会把这条通知标为已读。作业关联可直接查看；允许下载的文件附件可在此预览或保存。'
-            '不支持的类型仍可回学习通打开。',
+          Text(chaoxingNoticeReadingNote,
             style: FluentType.caption.copyWith(height: 1.5, color: p.textTertiary)),
         ]))),
     );
@@ -89,12 +90,13 @@ class ChaoxingNoticeDetailScreen extends ConsumerWidget {
   Widget _attachment(BuildContext context, WidgetRef ref, ChaoxingSnapshot snapshot,
       ChaoxingNoticeAttachment attachment) {
     final work = chaoxingNoticeAttachmentWork(snapshot, attachment, notice);
+    final display = chaoxingNoticeAttachmentDisplay(attachment, hasRelatedWork: work != null);
     return ChaoxingNoticeAttachmentRow(
-      att: attachment,
+      att: attachment, display: display,
       onTap: work != null
           ? () => openChaoxingWorkDetail(context, work, now: DateTime.now(),
               courseName: work.courseName)
-          : attachment.canDownloadFile
+          : display.action == ChaoxingNoticeAttachmentAction.previewOrDownload
               ? () => openChaoxingAttachment(context,
                   title: attachment.title,
                   load: () async => (await ref.read(chaoxingRepositoryProvider.future))

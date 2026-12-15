@@ -2,15 +2,12 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
-import 'package:smarter_jxufe/core/errors/app_exception.dart';
+import 'package:smarter_jxufe/features/net_fee/domain/net_fee_exception.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_models.dart';
 import 'package:smarter_jxufe/features/net_fee/domain/net_fee_recharge.dart';
 
-/// 网费接口异常（message 面向 UI 直显）。
-class NetFeeApiException extends AppException {
-
-  const NetFeeApiException(super.message);
-}
+export 'package:smarter_jxufe/features/net_fee/domain/net_fee_exception.dart'
+    show NetFeeApiException;
 
 /// 智慧江财「网费充值」H5 数据源（wfcz 模块）。
 ///

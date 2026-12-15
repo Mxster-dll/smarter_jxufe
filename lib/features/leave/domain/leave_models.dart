@@ -182,6 +182,8 @@ class LeaveDetailInfo {
   /// 用包含判定会把**被驳回**的申请也算成已批准（本仓被守卫当场抓过一次）。
   bool get isApproved => statusName.trim() == '同意';
 
+  String get displayStatus => statusName.isEmpty ? '办理中' : statusName;
+
   /// 校方是否已经出具电子签章证明 = 审批通过。
   ///
   /// 口径照抄官方查看表单 `formId=199` 的自定义脚本：只有
@@ -240,6 +242,8 @@ class LeaveApprovalStep {
 
   final String assignDept;
   final DateTime? operTime;
+
+  String get displayActName => actName.isEmpty ? '审批节点' : actName;
 
   factory LeaveApprovalStep.fromJson(Map<String, dynamic> json) {
     return LeaveApprovalStep(

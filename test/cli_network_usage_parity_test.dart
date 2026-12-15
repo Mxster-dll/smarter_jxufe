@@ -9,6 +9,22 @@ import 'package:smarter_jxufe/features/network_service/domain/network_service_mo
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 void main() {
+  test('plans distinguishes same-name tariffs by their institution ID', () async {
+    final result = await NetworkCommand().run(CliRunContext(
+      kernel: _TariffKernel(),
+      options: parseCliArgs(['network', 'plans']),
+      verbose: false,
+      diagnostics: StringBuffer(),
+    ));
+
+    expect(result.data['items'], [
+      for (final id in ['00101', '00102'])
+        {'id': id, 'name': '示例套餐', 'description': '相同说明', 'selectable': false},
+    ]);
+    expect(result.human, contains('资费 00101'));
+    expect(result.human, contains('资费 00102'));
+  });
+
   test('services retains the GUI entries when the card is unavailable', () async {
     final kernel = _UsageKernel();
     final card = await kernel.human('services');
@@ -133,6 +149,14 @@ void main() {
     expect(result.data['emptyReason'], 'no_records');
     expect(kernel.queries, [(DateTime(2025), DateTime(2025, 12, 31))]);
   });
+}
+
+class _TariffKernel extends _UsageKernel {
+  @override
+  Future<List<NetworkPlan>> networkPlans(String account, String guid, {Dio? dio}) async => [
+    for (final id in ['00101', '00102'])
+      NetworkPlan(id: id, name: '示例套餐', description: '相同说明', selectable: false),
+  ];
 }
 
 class _UsageKernel implements AppKernel {

@@ -7,6 +7,10 @@ class LibspSyncAccountView {
 
   final bool allowsActions;
 
+  /// Stopping local uploads does not require a library account or session.
+  bool canToggleAutomaticSync({required bool enabled}) =>
+      enabled || allowsActions;
+
   String get hint => allowsActions
       ? '存到图书馆「我的订阅」，换机或重装后可恢复'
       : '需要先登录（同步用的是你的统一身份认证账号）';

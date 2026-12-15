@@ -528,27 +528,11 @@ class SettingsClassReminderProtectHint extends StatelessWidget {
   /// 「打开电池优化设置」。
   final VoidCallback onOpenBattery;
 
-  /// 是不是华为 / 荣耀系（`HUAWEI` / `HONOR` / 鸿蒙）。
-  bool get _isHuaweiStyle {
-    final name = manufacturer?.toLowerCase() ?? '';
-    return name.contains('huawei') || name.contains('honor');
-  }
-
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final accent = fp(context).cardAccent;
-    final title = _isHuaweiStyle
-        ? '华为 / 荣耀：需要允许后台运行与自启动'
-        : '收不到提醒？给应用开后台保护';
-    final body = _isHuaweiStyle
-        ? '鸿蒙 / EMUI 在你从最近任务划掉本应用后，会连它排好的闹钟一起停掉，'
-              '提醒就不会弹。请：① 在下面的「应用启动管理」里关掉自动管理，'
-              '打开自启动、关联启动、后台活动；② 在最近任务里把本应用**下拉**，'
-              '出现锁图标即锁定成功。'
-        : '部分系统在你从最近任务划掉本应用后，会连它排好的闹钟一起停掉，'
-              '提醒就不会弹。请到系统设置里允许本应用自启动 / 后台运行，'
-              '并把电池策略设为「不优化」。';
+    final guide = ClassReminderProtectionGuide(manufacturer);
     return Padding(
       key: const Key('classReminderProtectHint'),
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
@@ -561,7 +545,7 @@ class SettingsClassReminderProtectHint extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  title,
+                  guide.title,
                   style: const TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -572,7 +556,7 @@ class SettingsClassReminderProtectHint extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            body,
+            guide.body,
             style: TextStyle(
               fontSize: 11.5,
               height: 1.45,
@@ -587,19 +571,19 @@ class SettingsClassReminderProtectHint extends StatelessWidget {
                 key: const Key('classReminderOpenStartup'),
                 onPressed: onOpenStartup,
                 icon: const Icon(Icons.settings_suggest_outlined, size: 18),
-                label: const Text('打开启动管理'),
+                label: const Text(ClassReminderProtectionGuide.startupLabel),
               ),
               TextButton.icon(
                 key: const Key('classReminderOpenBattery'),
                 onPressed: onOpenBattery,
                 icon: const Icon(Icons.battery_saver_outlined, size: 18),
-                label: const Text('电池优化设置'),
+                label: const Text(ClassReminderProtectionGuide.batteryLabel),
               ),
             ],
           ),
           Text(
-            '点上面两个按钮会跳转到系统设置页；找不到对应开关时，'
-            '可手动进「设置 → 应用 → 应用启动管理」。',
+            '点上面两个按钮会跳转到系统设置页；'
+            '${ClassReminderProtectionGuide.manualHint}',
             style: TextStyle(
               fontSize: 11,
               height: 1.4,

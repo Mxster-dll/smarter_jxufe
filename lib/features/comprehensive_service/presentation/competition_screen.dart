@@ -19,6 +19,7 @@ import 'package:smarter_jxufe/features/comprehensive_service/data/models/competi
 import 'package:smarter_jxufe/features/comprehensive_service/data/providers/competition_providers.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/data/ssp_exception.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/domain/competition_delete_confirmation.dart';
+import 'package:smarter_jxufe/features/comprehensive_service/domain/competition_list_empty_state.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/presentation/competition_apply_form_screen.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/presentation/competition_detail_screen.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/presentation/competition_widgets.dart';
@@ -292,12 +293,11 @@ class _CompetitionScreenState extends ConsumerState<CompetitionScreen>
             ),
             data: (page) {
               if (page.items.isEmpty) {
-                return const CompetitionEmptyHint(
+                const empty = CompetitionListEmptyState.applications;
+                return CompetitionEmptyHint(
                   icon: Icons.emoji_events_outlined,
-                  title: '还没有申请记录',
-                  subtitle:
-                      '点右下角「申请竞赛」选择比赛、上传证书图片后提交，'
-                      '审批进度会显示在这里。',
+                  title: empty.title,
+                  subtitle: empty.subtitle,
                 );
               }
               return Column(
@@ -500,10 +500,11 @@ class _CompetitionScreenState extends ConsumerState<CompetitionScreen>
             ),
             data: (page) {
               if (page.items.isEmpty) {
-                return const CompetitionEmptyHint(
+                const empty = CompetitionListEmptyState.publicity;
+                return CompetitionEmptyHint(
                   icon: Icons.campaign_outlined,
-                  title: '没有公示记录',
-                  subtitle: '默认展示全校已公示的竞赛获奖，可按学号 / 姓名 / 班级搜索。',
+                  title: empty.title,
+                  subtitle: empty.subtitle,
                 );
               }
               return Column(

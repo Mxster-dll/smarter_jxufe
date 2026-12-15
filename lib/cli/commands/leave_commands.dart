@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
 import 'package:smarter_jxufe/cli/cli_command.dart';
 import 'package:smarter_jxufe/cli/cli_error.dart';
 import 'package:smarter_jxufe/cli/cli_options.dart';
@@ -14,7 +15,7 @@ class LeaveCommand extends CliCommand {
   @override
   String get name => 'leave';
   @override
-  String get summary => '查看请假流程图、查询本人请假、下载签章证明、管理草稿及提交申请';
+  String get summary => '查看请假流程图、查询本人请假、获取签章证明、管理草稿及提交申请';
   @override
   String get usage =>
       'sjxufe leave list [--page N] [--human]\n'
@@ -22,6 +23,8 @@ class LeaveCommand extends CliCommand {
       'sjxufe leave detail INSTANCE_ID [--with-approvals] [--show-sensitive --force]\n'
       'sjxufe leave flowchart [--cached]\n'
       'sjxufe leave proof INSTANCE_ID --output PATH [--format pdf|png]\n'
+      'sjxufe leave proof-link INSTANCE_ID --show-sensitive --force\n'
+      'sjxufe leave compress --file PATH --output IMAGE.jpg --max-bytes N [--cached]\n'
       '$leaveSubmitUsage\n'
       '$leaveDraftUsage';
 
@@ -30,11 +33,14 @@ class LeaveCommand extends CliCommand {
 
   @override
   CliCachedMode cachedModeFor(CliOptions options) {
-    if (options.rest.firstOrNull == 'flowchart') return CliCachedMode.readOnly;
+    if (options.rest.firstOrNull case 'flowchart' || 'compress') {
+      return CliCachedMode.readOnly;
+    }
     if (options.rest.firstOrNull == 'submit') return CliCachedMode.writes;
     if (options.rest.firstOrNull != 'draft') return CliCachedMode.unavailable;
     return switch (options.rest.elementAtOrNull(1)) {
       'show' => CliCachedMode.readOnly,
+      'preview' when options.boolOf('use-defaults') => CliCachedMode.readOnly,
       'save' || 'clear' || 'upload' || 'detach' => CliCachedMode.writes,
       _ => CliCachedMode.unavailable,
     };
@@ -58,7 +64,17 @@ class LeaveCommand extends CliCommand {
     if (subcommand == 'draft' || subcommand == 'submit') return runLeaveDraft(ctx);
     final showSensitive = ctx.options.boolOf('show-sensitive');
     final forceSensitive = ctx.options.boolOf('force');
-    if ((ctx.options.has('show-sensitive') || ctx.options.has('force')) &&
+    if (subcommand == 'proof-link') {
+      if (args.length != 2 || args[1].trim().isEmpty) {
+        throw CliUsageException('proof-link 需要 instance-id。', hint: usage);
+      }
+      if (!showSensitive || !forceSensitive) {
+        throw CliUsageException(
+          '请假证明下载地址含个人信息，须同时指定 --show-sensitive --force。',
+          hint: usage,
+        );
+      }
+    } else if ((ctx.options.has('show-sensitive') || ctx.options.has('force')) &&
         (subcommand != 'detail' || !showSensitive || !forceSensitive)) {
       throw CliUsageException(
         '请假详情的个人字段须同时指定 --show-sensitive --force。',
@@ -66,6 +82,10 @@ class LeaveCommand extends CliCommand {
       );
     }
     final outputPath = ctx.options.opt('output')?.trim();
+    if (subcommand == 'compress') return _compress(ctx, outputPath);
+    if (ctx.options.has('max-bytes')) {
+      throw CliUsageException('只有 compress 可用 --max-bytes。', hint: usage);
+    }
     var format = LeaveProofFormat.pdf;
     if (subcommand == 'proof') {
       if (args.length != 2 || args[1].trim().isEmpty) {
@@ -82,7 +102,7 @@ class LeaveCommand extends CliCommand {
         };
       }
     } else if (ctx.options.has('output')) {
-      throw CliUsageException('只有 proof 可用 --output。', hint: usage);
+      throw CliUsageException('只有 proof 或 compress 可用 --output。', hint: usage);
     } else if (ctx.options.has('format')) {
       throw CliUsageException('只有 proof 可用 --format。', hint: usage);
     }
@@ -177,6 +197,7 @@ class LeaveCommand extends CliCommand {
               'detail': {
                 'instanceId': v.instanceId,
                 'statusName': v.statusName,
+                'displayStatus': v.displayStatus,
                 'leaveType': v.leaveType,
                 'reason': v.reason,
                 'leaveStart': v.leaveStart,
@@ -210,6 +231,23 @@ class LeaveCommand extends CliCommand {
           {
             'instanceId': id,
             ..._approvalData(timeline),
+          },
+          meta: {'source': 'network'},
+        );
+      case 'proof-link':
+        final info = await ctx.kernel.leaveDetail(
+          guid: guid,
+          account: account,
+          instanceId: args[1].trim(),
+          requireOwnRecord: true,
+        );
+        ctx.ensureActive();
+        final proof = await ctx.kernel.leaveOfficialProof(account: account, info: info);
+        return CliCommandResult(
+          {
+            'sourceUrl': proof.sourceUrl,
+            'fileName': proof.fileName,
+            'mimeType': LeaveProofFormat.pdf.mimeType,
           },
           meta: {'source': 'network'},
         );
@@ -260,6 +298,56 @@ class LeaveCommand extends CliCommand {
     }
   }
 
+  Future<CliCommandResult> _compress(CliRunContext ctx, String? outputPath) async {
+    final inputPath = ctx.options.opt('file');
+    final maxBytes = int.tryParse(ctx.options.opt('max-bytes') ?? '', radix: 10);
+    if (ctx.options.rest.length != 1 || ctx.options.has('format') ||
+        inputPath == null || inputPath.trim().isEmpty ||
+        outputPath == null || outputPath.isEmpty) {
+      throw CliUsageException('compress 需要 --file、--output 和 --max-bytes。', hint: usage);
+    }
+    if (maxBytes == null || maxBytes < 1) {
+      throw CliUsageException('--max-bytes 须为正整数。', hint: usage);
+    }
+    if (!const {'.jpg', '.jpeg'}.contains(p.extension(outputPath).toLowerCase())) {
+      throw CliUsageException('输出路径必须以 .jpg 或 .jpeg 结尾。', hint: usage);
+    }
+    final input = File(inputPath);
+    final output = File(outputPath);
+    try {
+      if (await FileSystemEntity.type(output.path, followLinks: false) !=
+          FileSystemEntityType.notFound) {
+        throw CliUsageException('输出路径已存在，为保护数据不会覆盖：$outputPath');
+      }
+      if (await FileSystemEntity.type(input.path) != FileSystemEntityType.file) {
+        throw CliUsageException('--file 必须指向可读取的普通文件。');
+      }
+      final bytes = await input.readAsBytes();
+      final result = await ctx.kernel.prepareCompressedLeaveMaterial(
+        bytes,
+        maxBytes: maxBytes,
+      );
+      ctx.ensureActive();
+      await output.create(exclusive: true);
+      await output.writeAsBytes(result.bytes, flush: true);
+      return CliCommandResult(
+        {
+          'path': output.absolute.path,
+          'fileName': p.basename(output.path),
+          'mimeType': 'image/jpeg',
+          'width': result.width,
+          'height': result.height,
+          'sizeBytes': result.bytes.length,
+        },
+        meta: {'source': 'local-file', 'account': null},
+      );
+    } on FormatException catch (error) {
+      throw CliUsageException(error.message);
+    } on FileSystemException {
+      throw CliUsageException('无法读取输入或创建输出文件；不会覆盖已有路径。');
+    }
+  }
+
   Map<String, Object?> _approvalData(LeaveApprovalTimeline timeline) => {
     'status': timeline.status.name,
     'emptyText': timeline.emptyText,
@@ -267,6 +355,7 @@ class LeaveCommand extends CliCommand {
       for (final step in timeline.records)
         {
           'actName': step.actName,
+          'displayActName': step.displayActName,
           'sequenceName': step.sequenceName,
           'comment': step.comment,
           'assignName': step.assignName,

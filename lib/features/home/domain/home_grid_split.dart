@@ -132,6 +132,25 @@ Set<GridSeam> homeGridEffectiveCuts(
   return out;
 }
 
+/// Commit only cuts that disconnect a card, just as when leaving edit mode.
+HomeGridLayout homeGridLayoutWithCuts(HomeGridLayout layout, Set<GridSeam> cuts) {
+  final effective = homeGridEffectiveCuts(layout.tiles, cuts);
+  if (effective.isEmpty) return layout;
+  return HomeGridLayout(cols: layout.cols, tiles: homeGridSplitAll(layout.tiles, effective));
+}
+
+/// Base layout for dragging one service. The rest of the card stays in place.
+HomeGridLayout homeGridLayoutExtractCell(
+  HomeGridLayout layout, HomeGridTile tile, GridCell cell,
+) {
+  final extracted = homeGridExtractCell(tile, cell);
+  return HomeGridLayout(cols: layout.cols, tiles: [
+    for (final current in layout.tiles)
+      if (current.key == tile.key) ...[extracted.moved, ...extracted.rest]
+      else current,
+  ]);
+}
+
 /// 从一张卡里「抠出」一格（长按功能部分拖走 = 只移动这个功能）。
 ///
 /// 返回被抠出来的单格卡 + 剩下的部分 —— 剩下部分**可能不止一张**：抠走一条长条的

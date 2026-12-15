@@ -106,6 +106,8 @@ void main() {
     // 标题栏 = 节名（不是「设置」）。
     expect(find.text('校历'), findsWidgets);
     expect(find.text('设置'), findsNothing);
+    // 「我的」是页头；不随设置分节过滤。
+    expect(find.text('进入「我的」'), findsOneWidget);
     // 该节的卡片在（角标风格是「校历」节里的唯一子项）。
     expect(find.text('角标风格'), findsOneWidget);
     // 其它节一个都不在。
@@ -187,6 +189,8 @@ void main() {
 
     // 进的是设置页，且只显示「平台标识」节。
     expect(find.text('微信平台标识（GUID）'), findsOneWidget);
+    expect(find.text('未配置时相关功能自动回退离线 / 门户数据源'), findsOneWidget);
+    expect(find.text('去获取'), findsOneWidget);
     expect(find.text('角标风格'), findsNothing);
   });
 

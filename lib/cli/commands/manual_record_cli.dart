@@ -17,7 +17,8 @@ class ManualRecordCli {
   final String? id;
   final String? path;
 
-  static bool matches(CliOptions options) => options.rest.firstOrNull == 'record';
+  static bool matches(CliOptions options) =>
+      options.rest.firstOrNull == 'record';
 
   static bool matchesPreview(CliOptions options) =>
       matches(options) && options.rest.elementAtOrNull(1) == 'preview';
@@ -45,7 +46,11 @@ class ManualRecordCli {
     final path = options.opt('values');
     final valid = switch (action) {
       'add' => rest.length == 2 && path != null && path.trim().isNotEmpty,
-      'preview' => allowPreview && rest.length == 2 && path != null && path.trim().isNotEmpty,
+      'preview' =>
+        allowPreview &&
+            rest.length == 2 &&
+            path != null &&
+            path.trim().isNotEmpty,
       'edit' => rest.length == 3 && path != null && path.trim().isNotEmpty,
       'remove' =>
         rest.length == 3 && !options.has('values') && options.boolOf('force'),
@@ -71,14 +76,19 @@ class ManualRecordCli {
     try {
       if (action == 'remove') {
         final result = await ledger.remove(id!);
-        return CliCommandResult({'id': id, 'changed': result.changed}, meta: meta);
+        return CliCommandResult({
+          'id': id,
+          'changed': result.changed,
+        }, meta: meta);
       }
       final recordId = id ?? newId();
       final values = await readValues(fields);
       final record = await build(recordId, values);
       await ledger.save(record, replace: action == 'edit');
       return CliCommandResult({
-        'id': recordId, 'changed': true, 'record': encode(record),
+        'id': recordId,
+        'changed': true,
+        'record': encode(record),
       }, meta: meta);
     } on ManualAwardRecordException catch (error) {
       throw CliUsageException(error.message);

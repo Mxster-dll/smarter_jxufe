@@ -12,9 +12,10 @@ import 'package:smarter_jxufe/features/library_sync/data/libsp_dirty_watch.dart'
 import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_prefs.dart';
 import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_service.dart';
 import 'package:smarter_jxufe/features/library_sync/domain/libsp_remote.dart';
+import 'package:smarter_jxufe/features/library_sync/domain/libsp_session_snapshot.dart';
 
-/// 控制器状态。
-enum LibspSyncStatus { idle, running, ok, failed }
+export 'package:smarter_jxufe/features/library_sync/domain/libsp_session_snapshot.dart'
+    show LibspSyncStatus;
 
 /// 同步控制器。
 class LibspSyncController extends ChangeNotifier {
@@ -48,14 +49,17 @@ class LibspSyncController extends ChangeNotifier {
   /// 变更后的防抖窗口（默认 60s，与 `LibspSyncGate.minInterval` 同源）。
   final Duration debounce;
 
-  /// 由装配层注入的「本机有改动」监听器；恢复期间用它抑制自写事件。
-  LibspDirtyWatcher? dirtyWatcher;
-
+  LibspDirtyWatcher? _watcher;
+  String? _watchedAccount;
+  int _accountRevision = 0;
+  bool _disposed = false;
+  bool _applyingRestore = false;
   Timer? _debounceTimer;
-  bool _uploadPending = false;
+  bool _operationPending = false;
 
   LibspSyncStatus _status = LibspSyncStatus.idle;
   String? _message;
+  LibspSessionOutcome? _outcome;
   bool _dirty = false;
 
   LibspSyncStatus get status => _status;
@@ -63,89 +67,156 @@ class LibspSyncController extends ChangeNotifier {
   /// 最近一次同步的结果文案（成功/失败都有）。
   String? get message => _message;
 
-  bool get busy => _status == LibspSyncStatus.running || _uploadPending;
+  bool get busy => _operationPending;
+
+  LibspSessionSnapshot? get sessionSnapshot {
+    final account = _watchedAccount;
+    if (_disposed || account == null) return null;
+    return LibspSessionSnapshot(
+      hasAccount: account.isNotEmpty,
+      busy: busy,
+      status: status,
+      outcome: busy ? null : _outcome,
+    );
+  }
 
   /// 本机有改动尚未上传（防抖窗口内）。
   bool get dirty => _dirty;
+
+  /// 账号变化时立即废弃旧事件和防抖，保留已开始操作的互斥直到其结束。
+  Future<void> watchAccount(String account) async {
+    final selected = account.trim();
+    if (_disposed || _watchedAccount == selected) return;
+    _watchedAccount = selected;
+    final revision = ++_accountRevision;
+    _debounceTimer?.cancel();
+    _debounceTimer = null;
+    final previous = _watcher;
+    _watcher = null;
+    unawaited(previous?.dispose());
+    final changed = _dirty || _status != LibspSyncStatus.idle;
+    _dirty = false;
+    _status = LibspSyncStatus.idle;
+    _message = null;
+    _outcome = null;
+    if (changed) notifyListeners();
+    if (selected.isEmpty || !_isCurrent(selected, revision)) return;
+    final watcher = LibspDirtyWatcher(account: selected, onDirty: () {
+      if (_isCurrent(selected, revision)) markDirty();
+    });
+    _watcher = watcher;
+    await watcher.start();
+  }
+
+  bool _isCurrent(String account, int revision) => !_disposed &&
+      revision == _accountRevision && _account().trim() == account;
+
+  void _requireCurrent(String account, int revision) {
+    if (!_isCurrent(account, revision)) throw StateError('账号已变更，已停止同步');
+  }
 
   /// 标记「本机有改动」（由 [LibspDirtyWatcher] 在 Hive box 变化时调用）。
   ///
   /// 行为：开一个 [debounce] 窗口，窗口内再改只会**顺延**（Q12 的防抖）；
   /// 窗口到点才真的上传，而且上传仍要过 `LibspSyncGate`（60s + 每日上限）。
   void markDirty() {
+    if (_disposed || _applyingRestore) return;
+    final account = _account().trim();
+    if (account.isEmpty) return;
+    final revision = _accountRevision;
     final wasDirty = _dirty;
     _dirty = true;
     if (!wasDirty) notifyListeners();
     _debounceTimer?.cancel();
     _debounceTimer = Timer(debounce, () {
       _debounceTimer = null;
-      unawaited(syncNow(auto: true));
+      if (_isCurrent(account, revision)) unawaited(syncNow(auto: true));
     });
   }
 
   @override
   void dispose() {
+    _disposed = true;
     _debounceTimer?.cancel();
+    unawaited(_watcher?.dispose());
     super.dispose();
   }
 
   /// 同步（[auto] = 自动触发：未开启 / 闸门未过则直接返回）。
   Future<void> syncNow({bool auto = false}) async {
-    if (busy) return;
-    final account = _account();
-    if (auto && account.isEmpty) return;
-    _uploadPending = true;
-    var showResult = false;
+    if (_disposed || busy) return;
+    final account = _account().trim();
+    if (account.isEmpty) return;
+    final revision = _accountRevision;
+    void requireCurrent() => _requireCurrent(account, revision);
+    _operationPending = true;
+    var started = false;
     Future<LibspSyncService> begin(String selected) {
+      requireCurrent();
+      started = true;
       _status = LibspSyncStatus.running;
       _message = null;
+      _outcome = null;
       notifyListeners();
       return _service(selected);
     }
     try {
       final storage = await _prefs.storage;
+      if (!_isCurrent(account, revision)) return;
       final outcome = auto
           ? (await storage.uploadAutomatically(
               service: begin,
               account: () async => account,
               clock: _clock,
               uploadGate: _gate,
+              beforeRemoteWrite: requireCurrent,
             )).outcome
           : await storage.upload(
               service: () => begin(account),
               account: account,
               clock: _clock,
               uploadGate: _gate,
+              beforeRemoteWrite: requireCurrent,
             );
-      if (outcome == null) return;
-      showResult = true;
+      if (outcome == null || !_isCurrent(account, revision)) return;
       if (outcome.ok) {
         _dirty = false;
         _status = LibspSyncStatus.ok;
         _message = outcome.summary;
+        _outcome = LibspSessionOutcome.uploaded;
       } else {
         _status = LibspSyncStatus.failed;
         _message = outcome.message ?? '同步失败';
+        _outcome = LibspSessionOutcome.uploadFailed;
       }
     } catch (e) {
-      showResult = true;
-      _status = LibspSyncStatus.failed;
-      _message = '同步失败：$e';
+      if (_isCurrent(account, revision)) {
+        started = true;
+        _status = LibspSyncStatus.failed;
+        _message = '同步失败：$e';
+        _outcome = LibspSessionOutcome.uploadFailed;
+      }
     } finally {
-      _uploadPending = false;
-      if (showResult) notifyListeners();
+      _operationPending = false;
+      if (!_disposed && (started || revision != _accountRevision)) notifyListeners();
     }
   }
 
   /// 只读预览云端最新一版。读取失败抛出，不与没有快照混淆。
-  Future<LibspCloudSummary?> preview() async {
+  Future<({String account, LibspCloudSummary summary})?> preview() async {
+    final account = _account().trim();
+    final revision = _accountRevision;
+    _requireCurrent(account, revision);
     try {
-      final service = await _service(_account());
-      return await service.latestSummary();
+      final service = await _service(account);
+      final summary = await service.latestSummary();
+      _requireCurrent(account, revision);
+      return summary == null ? null : (account: account, summary: summary);
     } catch (_) {
-      if (!busy) {
+      if (_isCurrent(account, revision) && !busy) {
         _status = LibspSyncStatus.failed;
         _message = kLibspRestorePreviewFailed;
+        _outcome = LibspSessionOutcome.restorePreviewFailed;
         notifyListeners();
       }
       rethrow;
@@ -153,21 +224,49 @@ class LibspSyncController extends ChangeNotifier {
   }
 
   /// 从云端恢复：**先留档本机现状**，留档失败就不动本机（Q6）。
-  Future<bool> restoreFromCloud({required String expectedSnapshotId}) async {
-    if (busy) return false;
+  Future<bool> restoreFromCloud({
+    required String expectedAccount,
+    required String expectedSnapshotId,
+  }) async {
+    if (_disposed || busy) return false;
+    final account = _account().trim();
+    if (account.isEmpty || account != expectedAccount) {
+      _status = LibspSyncStatus.failed;
+      _message = '账号已变更，未恢复云端数据，请重新预览。';
+      _outcome = LibspSessionOutcome.restoreAccountChanged;
+      notifyListeners();
+      return false;
+    }
+    final revision = _accountRevision;
+    void requireCurrent() => _requireCurrent(account, revision);
+    _operationPending = true;
     _status = LibspSyncStatus.running;
     notifyListeners();
     try {
-      final account = _account();
       final service = await _service(account);
-      final watcher = dirtyWatcher;
+      requireCurrent();
       final result = await service.restoreLatest(
         account: account,
         expectedSnapshotId: expectedSnapshotId,
         clock: _clock,
-        // 暂停本机监听，避免恢复时的自写触发回传。
-        aroundApply: watcher == null ? null : (apply) => watcher.pauseWhile(apply),
+        beforeRemoteWrite: requireCurrent,
+        // 同一控制器在换号后仍会忽略已开始写盘的恢复事件。
+        aroundApply: (apply) async {
+          requireCurrent();
+          _applyingRestore = true;
+          try {
+            final watcher = _watcher;
+            if (watcher == null) {
+              await apply();
+            } else {
+              await watcher.pauseWhile(apply);
+            }
+          } finally {
+            _applyingRestore = false;
+          }
+        },
       );
+      if (!_isCurrent(account, revision)) return false;
       final failure = switch (result.blocked) {
         LibspRestoreBlock.noSnapshot => '云端没有完整的快照可恢复',
         LibspRestoreBlock.snapshotChanged => '云端快照已变化，请重新预览后再恢复',
@@ -177,20 +276,25 @@ class LibspSyncController extends ChangeNotifier {
       if (failure != null) {
         _status = LibspSyncStatus.failed;
         _message = failure;
-        notifyListeners();
+        _outcome = LibspSessionOutcome.restoreBlocked;
         return false;
       }
       _dirty = false;
       _status = LibspSyncStatus.ok;
-      _message = '已从云端恢复';
+      _message = kLibspSyncRestoredMessage;
+      _outcome = LibspSessionOutcome.restored;
       _notifyRestored();
-      notifyListeners();
       return true;
     } catch (e) {
-      _status = LibspSyncStatus.failed;
-      _message = '恢复失败：$e';
-      notifyListeners();
+      if (_isCurrent(account, revision)) {
+        _status = LibspSyncStatus.failed;
+        _message = '恢复失败：$e';
+        _outcome = LibspSessionOutcome.restoreFailed;
+      }
       return false;
+    } finally {
+      _operationPending = false;
+      if (!_disposed) notifyListeners();
     }
   }
 
@@ -207,38 +311,51 @@ class LibspSyncController extends ChangeNotifier {
 
   /// 清除云端数据（按结构全删 + 对账）。
   Future<LibspClearResult?> clearCloud({required String expectedAccount}) async {
-    if (busy) return null;
+    if (_disposed || busy) return null;
     final account = _account().trim();
     if (account.isEmpty || account != expectedAccount) {
       _status = LibspSyncStatus.failed;
       _message = '账号已变更，未清除云端数据，请重新确认。';
+      _outcome = LibspSessionOutcome.clearAccountChanged;
       notifyListeners();
       return null;
     }
+    final revision = _accountRevision;
+    void requireCurrent() => _requireCurrent(account, revision);
+    _operationPending = true;
     _status = LibspSyncStatus.running;
     notifyListeners();
     var attempts = 0;
     try {
       final service = await _service(account);
-      final result = await (await _prefs.storage).clearCloud(
+      final storage = await _prefs.storage;
+      requireCurrent();
+      final result = await storage.clearCloud(
         service,
         account: account,
-        beforeRemoteWrite: () { attempts++; },
+        beforeRemoteWrite: () {
+          requireCurrent();
+          attempts++;
+        },
       );
+      if (!_isCurrent(account, revision)) return null;
       if (result.clean) _dirty = false;
       _status = result.clean
           ? LibspSyncStatus.ok
           : LibspSyncStatus.failed;
-      _message = result.clean
-          ? '已清除云端的 ${result.deleted} 条同步数据'
-          : '清除未完成：仍有 ${result.remaining} 条残留，请重试';
-      notifyListeners();
+      _message = result.summary;
+      _outcome = result.clean ? LibspSessionOutcome.cleared : LibspSessionOutcome.clearIncomplete;
       return result;
     } catch (error) {
-      _status = LibspSyncStatus.failed;
-      _message = libspClearFailureMessage(error, attempts: attempts);
-      notifyListeners();
+      if (_isCurrent(account, revision)) {
+        _status = LibspSyncStatus.failed;
+        _message = libspClearFailureMessage(error, attempts: attempts);
+        _outcome = LibspSessionOutcome.clearFailed;
+      }
       return null;
+    } finally {
+      _operationPending = false;
+      if (!_disposed) notifyListeners();
     }
   }
 }

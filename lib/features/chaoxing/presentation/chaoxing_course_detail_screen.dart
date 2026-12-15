@@ -28,6 +28,29 @@ enum ChaoxingCourseTab {
   final String label;
 }
 
+extension on ChaoxingCourseLearningTool {
+  ChaoxingCourseTab get tab => switch (this) {
+    ChaoxingCourseLearningTool.progress => ChaoxingCourseTab.chapters,
+    ChaoxingCourseLearningTool.study => ChaoxingCourseTab.study,
+    ChaoxingCourseLearningTool.materials => ChaoxingCourseTab.material,
+    ChaoxingCourseLearningTool.discussion => ChaoxingCourseTab.discuss,
+  };
+
+  IconData get icon => switch (this) {
+    ChaoxingCourseLearningTool.progress => Icons.account_tree_outlined,
+    ChaoxingCourseLearningTool.study => Icons.insights_outlined,
+    ChaoxingCourseLearningTool.materials => Icons.folder_open_outlined,
+    ChaoxingCourseLearningTool.discussion => Icons.forum_outlined,
+  };
+
+  Key get rowKey => switch (this) {
+    ChaoxingCourseLearningTool.progress => const Key('chaoxingCourseOpenChapters'),
+    ChaoxingCourseLearningTool.study => const Key('chaoxingCourseOpenStudy'),
+    ChaoxingCourseLearningTool.materials => const Key('chaoxingCourseOpenMaterials'),
+    ChaoxingCourseLearningTool.discussion => const Key('chaoxingCourseOpenDiscuss'),
+  };
+}
+
 class ChaoxingCourseDetailScreen extends ConsumerStatefulWidget {
   const ChaoxingCourseDetailScreen({super.key, required this.course});
   final ChaoxingCourse course;
@@ -67,18 +90,17 @@ class _ChaoxingCourseDetailScreenState extends ConsumerState<ChaoxingCourseDetai
             ChaoxingCourseTab.signs => ChaoxingSignsScreen(
               key: ValueKey('courseSigns:${course.key}'), course: course, embedded: true),
             ChaoxingCourseTab.study => ChaoxingCourseStudyView(course: course),
-            ChaoxingCourseTab.discuss => const FluentInfoBar(
-              severity: FluentInfoSeverity.warning, title: '讨论话题暂不可读取',
-              message: '讨论列表接口返回「你没有权限操作」，且需要独立的 Discuss.circle 会话参数；目前不能确认本课程是否有话题。'
-                  '请到学习通查看和参与讨论。'),
+            ChaoxingCourseTab.discuss => FluentInfoBar(
+              severity: FluentInfoSeverity.warning,
+              title: ChaoxingCourseLearningTool.discussion.noticeTitle,
+              message: ChaoxingCourseLearningTool.discussion.notice!,
+            ),
           },
         ]))),
     );
   }
 
   Widget _overview(ChaoxingCourseOverview overview, DateTime now) {
-    final works = overview.works;
-    final openWorkCount = overview.openWorkCount;
     final signs = overview.signs;
     final notices = overview.notices;
     final note = overview.scanNote;
@@ -88,38 +110,15 @@ class _ChaoxingCourseDetailScreenState extends ConsumerState<ChaoxingCourseDetai
         title: '课程学习工具',
         description: '章节、统计和资料只在你打开时读取；讨论区目前受学习通权限限制。',
         child: Column(children: [
-          FluentListRow(
-            key: const Key('chaoxingCourseOpenChapters'),
-            title: '章节与任务点',
-            description: '查看本次可读取章节、完成进度和待完成任务点 · 1 个请求',
-            leading: const Icon(Icons.account_tree_outlined),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => setState(() => _tab = ChaoxingCourseTab.chapters),
-          ),
-          FluentListRow(
-            key: const Key('chaoxingCourseOpenStudy'),
-            title: '学习记录',
-            description: '章节任务、在线学习、课程积分与签到统计 · 按需读取',
-            leading: const Icon(Icons.insights_outlined),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => setState(() => _tab = ChaoxingCourseTab.study),
-          ),
-          FluentListRow(
-            key: const Key('chaoxingCourseOpenMaterials'),
-            title: '课程资料',
-            description: '查看教师上传的课件和资料 · 1 个请求',
-            leading: const Icon(Icons.folder_open_outlined),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => setState(() => _tab = ChaoxingCourseTab.material),
-          ),
-          FluentListRow(
-            key: const Key('chaoxingCourseOpenDiscuss'),
-            title: '讨论区',
-            description: '讨论页面需要独立权限；目前无法读取话题内容',
-            leading: const Icon(Icons.forum_outlined),
-            trailing: const Icon(Icons.info_outline),
-            onTap: () => setState(() => _tab = ChaoxingCourseTab.discuss),
-          ),
+          for (final tool in ChaoxingCourseLearningTool.values)
+            FluentListRow(
+              key: tool.rowKey,
+              title: tool.title,
+              description: tool.description,
+              leading: Icon(tool.icon),
+              trailing: Icon(tool.canRequest ? Icons.chevron_right : Icons.info_outline),
+              onTap: () => setState(() => _tab = tool.tab),
+            ),
         ]),
       ),
       const SizedBox(height: FluentSpacing.lg),
@@ -130,7 +129,7 @@ class _ChaoxingCourseDetailScreenState extends ConsumerState<ChaoxingCourseDetai
       ],
       ChaoxingDetailSection(title: '这门课', child: Column(children: [
         FluentListRow(title: '作业',
-          description: '${works.length} 条 · 待做 $openWorkCount 条',
+          description: overview.workSummary,
           trailing: const Icon(Icons.chevron_right),
           onTap: () => setState(() => _tab = ChaoxingCourseTab.works)),
         FluentListRow(
@@ -160,12 +159,10 @@ class _ChaoxingCourseDetailScreenState extends ConsumerState<ChaoxingCourseDetai
 
   Widget _works(ChaoxingCourseOverview overview, DateTime now) {
     final works = overview.works;
-    final note = overview.scanNote;
     if (overview.workEmptyMessage case final message?) {
       return chaoxingDetailPlain(context, message);
     }
-    return ChaoxingDetailSection(title: '课程作业', description: note.isEmpty
-        ? '点开作业查看题目、编辑与提交' : note,
+    return ChaoxingDetailSection(title: '课程作业', description: overview.workListDescription,
       child: Column(children: [
         for (final work in works) ChaoxingWorkRow(work: work, now: now,
           showCourse: false, onTap: () => openChaoxingWorkDetail(context, work,

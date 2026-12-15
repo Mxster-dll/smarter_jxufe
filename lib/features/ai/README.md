@@ -63,7 +63,7 @@ presentation/widgets/  Markdown 渲染器、写操作确认弹窗、设置节卡
 |---|---|---|
 | `search_rules` | 规章全文检索（关键词 → 命中小节摘要） | `assets/rules/text/*.md`（427KB，按标题切节 + 缓存） |
 | `read_rule` | 读某篇/某节的完整条文 | 同上 |
-| `get_my_schedule` | 我的课表（今天 / 本周 / 整学期） | 先 `scheduleCachedEntriesProvider` 本地缓存，缓存空才 `scheduleRepositoryProvider`（**那条是纯在线、会抛**） |
+| `get_my_schedule` | 我的课表（今天 / 本周 / 整学期） | 通过 `AppKernel.readAccountScheduleCache` 只读当前账号缓存；未命中才用 `scheduleRepositoryProvider` 在线查询 |
 | `find_free_time` | **无课时间**（我自己 / 教师 / 班级） | 同上 + `free_time.dart` 引擎；教师/班级走公共查询（需登录） |
 | `query_timetable` | 教师 / 班级 / 教室 / 课程课表 | 教务公共查询（需登录） |
 | `get_grades` | 成绩（可按课程/学期筛，给加权平均） | `gePriorGradesProvider`（离线） |
@@ -78,7 +78,7 @@ presentation/widgets/  Markdown 渲染器、写操作确认弹窗、设置节卡
 | `get_energy` | 宿舍电费 + 校园网费余额 | `dashboardElectricityProvider` + `netFeeSummaryProvider` |
 | `get_student_info` | 学籍（姓名/学院/专业/班级/辅导员） | `studentInfoRepository` 离线缓存 |
 | `get_app_settings` | 读设置 | 各偏好 store |
-| `update_app_setting` | **写设置（需确认）** | 同上 |
+| `update_app_setting` | GUI 弹窗确认后写设置；CLI 对话只返回提案，须另起 `ai apply-setting KEY VALUE --force` 才保存 | `domain/ai_setting_change.dart` 共用校验与确认文案，写入同一套本机偏好 |
 | `open_page` | 给界面递一个「打开某页」按钮 | 首页服务目录（不自己跳转） |
 
 ### 用户那句例子的落地路径
@@ -139,7 +139,7 @@ presentation/widgets/  Markdown 渲染器、写操作确认弹窗、设置节卡
 ⚠ **不改** `data/ai_chat_controller.dart`：那条空消息是协议要求的历史，删了会让下一轮
 请求 400。要挡的是「显示」，不是「存储」。
 
-## 三条自动降级（`AiChatController._streamOnce`）
+## 三条自动降级（GUI 与 CLI 共用 `AiConversationRunner`）
 
 1. 端点不认 `stream_options` → 去字段重发（保住多数端点的 token 用量）；
 2. 端点不支持流式 → 转非流式重发；
@@ -149,6 +149,12 @@ presentation/widgets/  Markdown 渲染器、写操作确认弹窗、设置节卡
 降级**不写回用户配置**（下次仍按用户设置来）；判定条件刻意保守
 （`aiLooksLikeToolsUnsupported` 要求同时出现关键词与否定词），
 否则一句普通 400 会让整个对话悄悄降级。
+
+仅第 2、3 条会显示能力降级提示：GUI 在当前对话显示临时提示；CLI 成功时通过
+`data.degradations` 返回原因码，降级后请求仍失败则通过 `error.details.degradations` 返回。`--human` 使用相同文案。
+CLI 对话可显式加 `--live-degradations`，在每次降级重试前向 stderr 输出
+`{"event":"ai.degradation","code":"stream_unsupported","message":"…"}` JSON 行；默认关闭。
+提示使用 GUI 共用的固定文案，不包含上游错误，也不进入历史或模型上下文。
 
 ## 安全与隐私
 
@@ -245,7 +251,7 @@ TargetPlatform.windows`，而且**必须在测试体内 `try/finally` 复位** �
 
 - **`ScheduleRepository.getSchedule` 是纯在线、无缓存的**，会话不在直接抛
   `Exception('获取 JSESSIONID 失败')`；cache-first 的是另一条路
-  （`ScheduleCacheRepository` / `scheduleCachedEntriesProvider`）。
+  （`scheduleCachedEntriesProvider` 调用 GUI 与 CLI 共用的内核，优先用核实归属的教务序号，再查登录号）。
   `dashboardTodayCoursesProvider` 走的是在线那条 —— 别以为它离线可用。
 - **`getCachedStudentInfo()` 是同步的 `Either<Failure, StudentInfo?>`**（不是 Future），
   取值必须 `repo.getCachedStudentInfo().fold((_) => null, (i) => i)`。

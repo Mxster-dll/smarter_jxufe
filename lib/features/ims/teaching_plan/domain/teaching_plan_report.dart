@@ -48,4 +48,9 @@ class TeachingPlanReport {
   final List<TeachingPlanCell> cells;
 
   bool get isEmpty => cells.every((cell) => cell.isHeader || cell.text.isEmpty);
+
+  String? get emptyMessage => rows == 0 || columns == 0 || isEmpty
+      ? '教务这张表里没有课程内容 —— 可能是本学年还没有下发教学计划，'
+          '或当前筛选下没有匹配的理论 / 实践课程。'
+      : null;
 }

@@ -50,7 +50,7 @@ dart run --verbosity=error bin/sjxufe.dart ehall-browser --allow-actions
 | `{"op":"source"}` | 读取当前页面 `document.documentElement.outerHTML` | HTML 字符串，页面大时可能很长 |
 | `{"op":"dom"}` | 读取当前页面的 DOM 树快照 | 含 URL、标题和树的对象 |
 | `{"op":"snapshot"}` / `{"op":"snapshot","limit":350}` / `{"op":"snapshot","includeValues":true}` | 只读提取当前页面及可读的同源嵌入页的语义摘要；limit 可选，范围 1..500，默认 200；includeValues 可选布尔值，默认 false | 主文档标题、文本、标题项、链接标签/同源标记、控件标签/状态；另含最多 10 个嵌入页摘要（`frames`）及 `framesTruncated`；显式授权后才返回限定类型的输入值 |
-| `{"op":"portal-entries"}` | 只读核对当前门户主文档中的三个已知名称，并读取可见导航标签 | `entries`（固定名称、是否观察到及分类计数）、`navigation`（标签与粗分类）、`truncated`、`navigationTruncated` |
+| `{"op":"portal-entries"}` | 只读核对门户主文档及可读同源嵌入页中的三个已知名称，并读取可见导航标签 | 主文档与每个嵌入页分别返回 `entries`、`navigation`、`truncated` 和 `navigationTruncated`；顶层另含 `frames` 和 `framesTruncated` |
 | `{"op":"history-state"}` | 只读查询两侧相邻历史项是否可达；学习通浏览器同样支持 | 仅 `canGoBack`、`canGoForward` 两个布尔值 |
 | `{"op":"back"}` / `{"op":"forward"}` | 浏览器历史后退 / 前进 | 是否成功进入目标历史项；没有允许的相邻项时为 `false` |
 | `{"op":"reload"}` | 在同一会话中刷新当前门户页面；只刷新已确认由 GET 加载的文档 | `true` = 已发起刷新；`false` = 未刷新（站外、加载失败、非 GET 或请求方法不明） |
@@ -72,7 +72,9 @@ dart run --verbosity=error bin/sjxufe.dart ehall-browser --allow-actions
 
 DOM 快照限制为最多 5,000 个节点、32 层深；超出时结果会标记 `truncated`。文本长度、属性数量和属性值长度也有限制。需要完整原始 HTML 时使用 `source`，但注意它可能返回大量内容。
 
-`portal-entries` 不需要 `--allow-actions`，不点击、不导航，也不返回原始地址、DOM 或票据。它在当前主文档中最多检查前 1,000 个候选控件，按规范化文字精确匹配三个固定名称；`matchesByKind` 分别计数 `portal_link`（同源 HTTP(S) 链接）、`other_link`（其他 HTTP(S) 链接）和 `control`（其余控件）。同时返回最多 200 个可见导航标签（单标签最长 200 字符）及其粗分类；超长标签会被略过并使 `navigationTruncated` 为 true，超过 200 项或扫描预算也会标记截断。读取时若主文档发生变化，丢弃结果。`observed: false` 仅表示本次未找到匹配控件；异步内容、子框架或扫描上限都可能影响结果。标签和计数不证明点击后的落点、权限或业务能力。
+`portal-entries` 不需要 `--allow-actions`，不点击、不导航，也不返回链接目标、原始 DOM 或票据。主文档最多扫描 1,000 个候选控件并返回 200 个导航项；每个可读同源嵌入页最多扫描 200 个候选控件并返回 50 个导航项。嵌入页的资格与数量上限同 `snapshot`，嵌入页只在 `frames` 单列，不合并进主文档的计数。超长标签（超过 200 字符）或导航项预算耗尽时，所在文档的 `navigationTruncated` 为 true。主文档在读取前后不一致则丢弃结果。
+
+`matchesByKind` 按规范化文案精确核对「网上办事大厅」「个人中心」「网络教学」三个名称，分别计数 `portal_link`（同源 HTTP(S) 链接）、`other_link`（其他 HTTP(S) 链接）和 `control`（其余控件）。导航项的 `disabled`、`expanded` 和标签页的 `selected` 是页面声明的状态。`observed: false` 只表示该文档本轮未找到匹配项；异步内容、不可读的嵌入页和扫描上限都可能影响结果。观察到标签或可用状态也不证明存在对应的 CLI 业务命令、账号有办理权限或操作会成功。
 
 `snapshot` 不需要 `--allow-actions`。一次隔离探针读取已核验的主文档，并通过浏览器原生 `contentDocument` 摘要最多 10 个可访问、在布局中显示的同源 HTTP(S) 嵌入页（含可达嵌套页）。跳过隐藏、跨源、沙箱不透明、未有可读文档或可识别为登录的嵌入页，不附失败占位。`frames` 为扁平列表，不输出 URL、frame ID 或 loader ID；超过 10 个可读嵌入页或超过 100 个候选的扫描上限时标记 `framesTruncated`。嵌入页文本最多 5,000 字符，每类最多 `min(limit, 50)` 项；主文档文本最多 20,000 字符、每类默认 200 项，最大 500 项。各文档的 `truncated` 分别提示文本或条目受限。读取前后核验主文档，发现导航则丢弃结果；不提供嵌入页专用动作。
 

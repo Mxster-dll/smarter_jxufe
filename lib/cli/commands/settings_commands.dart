@@ -16,26 +16,33 @@ import 'package:smarter_jxufe/features/ai/domain/ai_tool_spec.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_state.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_status.dart';
 import 'package:smarter_jxufe/features/alerts/domain/alert_prefs.dart'
-    show alertTestNotificationBody, alertTestNotificationTitle;
+    show AlertPrefs, alertTestNotificationBody, alertTestNotificationTitle;
+import 'package:smarter_jxufe/features/campus_address/domain/my_campus.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_notice_push.dart';
 import 'package:smarter_jxufe/features/home/data/homework_deadline_prefs_storage.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_gap.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_radius.dart';
 import 'package:smarter_jxufe/features/home/domain/home_card_style.dart';
+import 'package:smarter_jxufe/features/home/domain/home_grid_edit.dart';
 import 'package:smarter_jxufe/features/home/domain/home_grid_layout.dart';
 import 'package:smarter_jxufe/features/home/domain/home_service_ids.dart';
+import 'package:smarter_jxufe/features/home/domain/home_grid_shape.dart';
 import 'package:smarter_jxufe/features/home/domain/home_layout.dart';
 import 'package:smarter_jxufe/features/home/domain/home_sidebar_side.dart';
 import 'package:smarter_jxufe/features/home_widget/domain/home_widget_snapshot.dart';
+import 'package:smarter_jxufe/features/ims/auth/data/ims_session.dart' show ImsSessionPhase;
 import 'package:smarter_jxufe/features/ims/auth/domain/ims_token_refresh.dart';
 import 'package:smarter_jxufe/features/ims/public_query/data/public_query_prefs_storage.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_reminder_lead.dart';
+import 'package:smarter_jxufe/features/ims/schedule/domain/schedule_display_days.dart';
 import 'package:smarter_jxufe/features/ims/schedule/domain/class_start_reminder.dart'
-    show ClassReminderPlanStatus, ClassReminderTestPlan, classReminderHorizonDays,
+    show ClassReminderPlanStatus, ClassReminderProtectionGuide,
+        ClassReminderTestPlan, classReminderHorizonDays,
         classTestReminderDelay, classTestReminderLifetime;
 import 'package:smarter_jxufe/features/platform_guid/domain/platform_guid_guide.dart';
 import 'package:smarter_jxufe/features/school_calendar/data/calendar_prefs_storage.dart';
 import 'package:smarter_jxufe/features/school_calendar/domain/calendar_day_mark.dart';
+import 'package:smarter_jxufe/features/settings/data/window_bar_prefs_storage.dart';
 import 'package:smarter_jxufe/features/settings/domain/background_prefs.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart' show KernelAuthError;
 import 'package:smarter_jxufe/kernel/desktop_theme_host.dart';
@@ -62,19 +69,24 @@ class SettingsCommand extends CliCommand {
       throw CliUsageException(usage);
     }
     const resultMeta = {'source': 'built-in', 'account': null};
+    final header = settingsPinnedProfileHuman();
     if (args.length == 1) {
       return CliCommandResult(
-        {'sections': SettingsSection.values.map(settingsSectionJson).toList()},
+        {
+          'pinnedProfile': settingsPinnedProfileJson(),
+          'sections': SettingsSection.values.map(settingsSectionJson).toList(),
+        },
         meta: resultMeta,
-        human: SettingsSection.values.map(settingsSectionHuman).join('\n\n'),
+        human: [header, ...SettingsSection.values.map(settingsSectionHuman)]
+            .join('\n\n'),
       );
     }
     for (final section in SettingsSection.values) {
       if (section.name == args[1]) {
         return CliCommandResult(
-          settingsSectionJson(section),
+          {...settingsSectionJson(section), 'pinnedProfile': settingsPinnedProfileJson()},
           meta: resultMeta,
-          human: settingsSectionHuman(section),
+          human: '$header\n\n${settingsSectionHuman(section)}',
         );
       }
     }
@@ -193,10 +205,10 @@ class SettingsCommand extends CliCommand {
       'sjxufe settings sections [SECTION_ID] [--cached]\n'
       'sjxufe settings home-widgets [catalog]\n'
       'sjxufe settings home-widgets (dashboard|electricity|grades) [--size TAG] [--account ID] [--cached]\n'
-      'sjxufe settings home-grid [show [--cols N]|apply --stdin|reset --force]\n'
+      'sjxufe settings home-grid [show [--cols N]|apply --stdin|edit --stdin|undo --stdin|reset --force]\n'
       'sjxufe settings guid [guide|status|set --stdin|clear --force]\n'
       'sjxufe settings alerts-status [--account ID] [--cached]\n'
-      'sjxufe settings alerts-check [--account ID]\n'
+      'sjxufe settings alerts-check [--account ID] [--record]\n'
       'sjxufe settings alerts-check-send\n'
       'sjxufe settings alerts-test-preview\n'
       'sjxufe settings alerts-test-send\n'
@@ -210,11 +222,12 @@ class SettingsCommand extends CliCommand {
       'sjxufe settings default-building clear\n'
       'sjxufe settings class-reminder-plan [--account ID] [--cached]\n'
       'sjxufe settings class-reminder-test-preview [--cached]\n'
+      'sjxufe settings class-reminder-guidance [MANUFACTURER] [--cached]\n'
       'sjxufe settings notice-push-status [--account ID] [--cached]\n'
       'sjxufe settings ims-session [status|refresh] [--account ID]\n'
       '  alerts-status / notice-push-status 只读本机偏好与桌面账本，不执行检查或发送通知\n'
       '  未选账号时，alerts-status / notice-push-status 只显示本机偏好\n'
-      '  alerts-check 在线预览已开启的预警；全关闭时跳过，不发送通知或更新预警账本\n'
+      '  alerts-check 在线预览已开启的预警；--record 可记录检查与候选，但不发送系统通知；全关闭时跳过\n'
       '  alerts-check-send 由运行中的 Windows 应用为当前账号立即检查、投递并写账；可能需要在 GUI 完成认证\n'
       '  alerts-test-preview 离线查看 GUI 测试通知内容，不发送通知\n'
       '  alerts-test-send 由运行中的 Windows 应用发一条测试通知，只确认系统接受\n'
@@ -225,14 +238,19 @@ class SettingsCommand extends CliCommand {
       '  schedule-display 离线查看课表显示偏好及本学期周末课程门数\n'
       '  default-building 使用实时教务目录；离线用 settings show 查看已存设置，clear 只修改本地偏好\n'
       '  class-reminder-plan 离线预览课前提醒，不读取或修改系统排期\n'
-      '  ims-session 默认只读本地状态；refresh 先探活，非健康才换票\n'
-      '  background 显式查看本地图片路径；show 不输出路径\n'
+      '  class-reminder-guidance 离线查看 Android 后台保护说明，不访问设备\n'
+      '  ims-session 默认只读本地状态，无账号时显示未就绪；refresh 需要已保存账号，先探活再按需换票\n'
+      '  background 显式查看本地图片路径及文件状态；show 不输出路径\n'
       '  reset 恢复单项默认：background_overlay_alpha, background_blur, '
       'home_card_gap, home_card_radius, home_card_glass_blur\n'
       '  「我的校区」：campus hint 在线查看数据中心提示；campus sync 只补齐空设置\n'
       '  home-grid show 返回已保存的布局和服务目录；--cols 1..$kHomeGridMaxColumns 另返回按该列数排出的布局\n'
       '  home-grid apply 从 stdin 读一行 v1 布局 JSON（cols 与 tiles）；reset 删除自定义布局\n'
-      '  guid guide 离线查看配置说明和清除影响；status 仅返回配置状态和前 8 位掩码\n'
+      '  home-grid edit 从 stdin 读 {expectedSavedLayout, cols, from:[x,y], to:[x,y], single?, edge?}；edge 为 left/right/top/bottom\n'
+      '  拆分时用 cuts:[[[x1,y1],[x2,y2]],...] 代替 from、to、single、edge；坐标从 0 开始\n'
+      '  home-grid undo 从 stdin 读 {expectedSavedLayout, previousSavedLayout}；expectedSavedLayout 传 edit 返回的 savedLayout\n'
+      '  当前存档不匹配则拒绝撤销\n'
+      '  guid guide 离线查看配置说明和清除影响；status 返回脱敏状态和设置卡片说明\n'
       '  guid set 从 stdin 读取 {"guid":"..."}，clear 需 --force\n'
       '  keys: theme_mode, theme_accent, home_layout, my_campus, public_query_default_building, ai_floating_ball, ai_max_tool_rounds\n'
       '        window_buttons_style, window_swap_sides, window_close_to_tray\n'
@@ -250,15 +268,18 @@ class SettingsCommand extends CliCommand {
       '        alerts_grade_enabled, alerts_grade_score_enabled, alerts_rank_enabled, alerts_tice_enabled, alerts_volunteer_enabled\n'
       '        chaoxing_notice_push_enabled, chaoxing_notice_push_interval_minutes\n'
       '        library_edu_answer_mode\n'
-      '  values: theme_accent campusRed|blue|purple|stoneBlue|graphite; booleans true|false; campus jiaoqiao|mailu|fenglin|shenzhen|none; electricity mode a|b|c|d; push interval ${chaoxingNoticePushIntervals.join('|')}\n'
-      '          window_buttons_style windows|mac; desktop applies stored window/tray preferences on startup\n'
+      '  values: theme_accent campusRed|blue|purple|stoneBlue|graphite; booleans true|false; '
+      'campus ${MyCampus.values.map((campus) => campus.name).join('|')}|$myCampusClearId; '
+      'electricity mode a|b|c|d; push interval ${chaoxingNoticePushIntervals.join('|')}\n'
+      '          window_buttons_style ${WindowButtonsStyle.values.map((style) => style.name).join('|')}; '
+      'desktop applies stored window/tray preferences on startup\n'
       '          campus_map_style light|dark|follow-theme\n'
       '          library_edu_answer_mode normal|backdoor\n'
       '          ai_max_tool_rounds $kAiMinToolRounds..$kAiMaxToolRoundsLimit (integer, default $kAiDefaultMaxToolRounds)\n'
       '          home_sidebar_side top|bottom|left|right; home_card_style none|sidebar|content|both\n'
       '          home card integers: gap ${kCardGapMin.toInt()}..${kCardGapMax.toInt()}; radius ${kCardRadiusMin.toInt()}..${kCardRadiusMax.toInt()}; blur 0..${kGlassBlurMax.toInt()}\n'
       '          background images PATH|none; overlay alpha $kAppBackgroundOverlayMin..$kAppBackgroundOverlayMax|default; blur 0..${kGlassBlurMax.toInt()} (integer)\n'
-      '          net-fee manual date YYYY-MM-DD|none; thresholds electricity 0.1..100000 degrees / 0.5..60 days; net-fee days 1..60\n'
+      '          net-fee manual date YYYY-MM-DD|none; thresholds electricity 0.1..100000 degrees / 0.5..60 days; net-fee days 3|5|7|14|30\n'
       '          homework deadline threshold $kHomeworkDeadlineMinDays..$kHomeworkDeadlineMaxDays; formats days|hours|daysAndHours\n'
       '          class reminder lead minutes ${classReminderLeadOptions.join('|')}\n'
       '          bottom navigation GUI center choices: ${bottomNavCenterOptions.map((d) => d.id).join('|')}\n'
@@ -294,7 +315,7 @@ class SettingsCommand extends CliCommand {
     if (rest.length == 2) {
       switch ((rest.first, rest.last)) {
         case ('guid', 'set' || 'clear'):
-        case ('home-grid', 'apply' || 'reset'):
+        case ('home-grid', 'apply' || 'edit' || 'undo' || 'reset'):
         case ('reset', _):
         case ('ims-session', 'refresh'):
           return CliCachedMode.writes;
@@ -308,7 +329,7 @@ class SettingsCommand extends CliCommand {
     const acceptedFlags = {
       'account', 'data-dir', 'assets-dir', 'timeout', 'json', 'human',
       'verbose', 'cached', 'no-refresh',
-      'stdin', 'force', 'cols', 'campus', 'size',
+      'stdin', 'force', 'cols', 'campus', 'size', 'record',
     };
     if (ctx.options.flags.keys.any((key) => !acceptedFlags.contains(key))) {
       throw CliUsageException(usage);
@@ -319,6 +340,9 @@ class SettingsCommand extends CliCommand {
     if ((ctx.options.has('cols') && action != 'home-grid') ||
         (ctx.options.has('campus') && action != 'default-building') ||
         (ctx.options.has('size') && action != 'home-widgets')) {
+      throw CliUsageException(usage);
+    }
+    if (ctx.options.has('record') && action != 'alerts-check') {
       throw CliUsageException(usage);
     }
     if (action == 'sections') return _sections(ctx.options);
@@ -342,6 +366,7 @@ class SettingsCommand extends CliCommand {
     if (action == 'default-building') return _defaultBuilding(ctx);
     if (action == 'class-reminder-plan') return _classReminderPlan(ctx);
     if (action == 'class-reminder-test-preview') return _classReminderTestPreview(ctx);
+    if (action == 'class-reminder-guidance') return _classReminderGuidance(ctx.options);
     if (action == 'notice-push-status') return _noticePushStatus(ctx);
     if (action == 'home-widgets') return _homeWidgets(ctx);
     if (action == 'guid') return _guid(ctx, rest.skip(1).toList());
@@ -349,15 +374,17 @@ class SettingsCommand extends CliCommand {
     if (action == 'home-grid') return _homeGrid(ctx);
     if (action == 'background') {
       if (rest.length != 1) throw CliUsageException(usage);
-      final prefs = await ctx.kernel.appBackgroundPrefs();
+      final files = await ctx.kernel.appBackgroundFiles();
       return CliCommandResult(
         {
-          'appImagePath': prefs.appImagePath,
-          'splashImagePath': prefs.splashImagePath,
+          'appImagePath': files.app.path,
+          'splashImagePath': files.splash.path,
+          'appImageStatus': files.app.status.id,
+          'splashImageStatus': files.splash.status.id,
         },
         meta: const {'source': 'local-settings'},
-        human: '应用背景：${prefs.appImagePath ?? '未设置'}；'
-            '历史开屏背景：${prefs.splashImagePath ?? '未单独设置'}',
+        human: '应用背景：${files.app.displayText(fullPath: true)}；'
+            '历史开屏背景：${files.splash.displayText(fullPath: true)}',
       );
     }
     if (action == 'show' && rest.length > 1 ||
@@ -369,6 +396,7 @@ class SettingsCommand extends CliCommand {
     }
 
     Map<String, Object?>? hostedSettings;
+    bool? notificationReady;
     if (action == 'set') {
       if (ctx.offline) {
         throw CliUsageException('`settings set` 会修改本地偏好，不能与 --cached 一起使用。');
@@ -386,6 +414,7 @@ class SettingsCommand extends CliCommand {
       ctx.ensureActive();
       final changed = handoff?.accepted ?? await ctx.kernel.updateAppSetting(rest[1], rest[2]);
       hostedSettings = handoff?.snapshot;
+      notificationReady = handoff?.notificationReady;
       if (!changed) {
         throw CliUsageException('设置项或取值无效。\n$usage');
       }
@@ -434,6 +463,7 @@ class SettingsCommand extends CliCommand {
     final push = settings['chaoxingNoticePush'] as Map;
     final bottomNav = settings['bottomNav'] as Map;
     final bottomSides = bottomNav['sides'] as Map;
+    final bottomNavStatus = settings['bottomNavAvailability'] as Map;
     String navLabel(Object? id) =>
         id is String ? bottomNavDestinationById(id)?.label ?? id : '无';
     final navItems = (bottomNav['items'] as List).map(navLabel).join('、');
@@ -441,6 +471,11 @@ class SettingsCommand extends CliCommand {
       settings['calendarDisplay'] as Map<String, dynamic>,
     );
     final deadline = HomeworkDeadlinePrefs.fromJson(settings['homeworkDeadline']);
+    final campusEffectDisplay = (settings['campusEffects'] as Map)['display'] as Map;
+    final notificationRequested = notificationReady != null &&
+        (rest[1].startsWith('alerts_')
+            ? settings['alertsAnyEnabled'] == true
+            : push['enabled'] == true);
     String onOff(Object? value) => value == true ? '开启' : '关闭';
     return CliCommandResult(
       settings,
@@ -448,6 +483,7 @@ class SettingsCommand extends CliCommand {
         'source': 'local-settings',
         if (hostedSettings != null) 'desktopHost': true,
         if (hostedSettings != null) 'account': null,
+        if (notificationReady != null) 'notificationReady': notificationReady,
       },
       human: '设置：外观 ${settings['themeMode']}（主题色 ${settings['themeAccent']}）；主页 ${homeLayout.label}；'
           '侧栏 ${sidebarSide.label}，窄窗自动收起 ${onOff(home['autoCollapseSidebar'])}；'
@@ -459,15 +495,18 @@ class SettingsCommand extends CliCommand {
           '模糊 ${background['blur']}；'
           '窗口三键 ${windowBar['buttonsStyle']}（${windowBar['buttonsOnLeft'] == true ? '左' : '右'}侧），关闭时收进托盘 ${onOff(windowBar['closeToTray'])}；'
           '我的校区 ${settings['myCampus'] ?? '未设置'}；'
+          '${campusEffectDisplay['title']}${(campusEffectDisplay['lines'] as List).join('；')}；'
           '校历显示：${calendar.badgeStyle.label}、非新生显示军训 ${onOff(calendar.alwaysShowMilitary)}、按培养层次过滤 ${onOff(calendar.filterByCategory)}；'
           '默认教学楼 ${building?.label ?? '未设置'}；'
           '课表显示：周六 ${onOff(schedule['showSaturday'])}、周日 ${onOff(schedule['showSunday'])}、网格线 ${onOff(schedule['showGridLines'])}；'
           '上课提醒 ${onOff(reminder['enabled'])}（提前 ${reminder['leadMinutes']} 分钟）；'
           '底部导航：${navItems.isEmpty ? '无' : navItems}（左 ${navLabel(bottomSides['left'])}、右 ${navLabel(bottomSides['right'])}）；'
+          '${bottomNavStatus['description']} '
           '作业倒计时：阈值 ${deadline.thresholdDays} 天、阈值前 ${deadline.beforeThreshold.label}、超过阈值后 ${deadline.afterThreshold.label}；'
           'AI 悬浮球 ${onOff(ai['floatingBall'])}，工具调用轮次上限 ${ai['maxToolRounds']} 轮；'
           '通知预警 ${onOff(settings['alertsAnyEnabled'])}（${_alertSwitchText(_alertSwitches(settings['alerts'] as Map))}）；'
-          '学习通推送 ${onOff(push['enabled'])}（检查间隔 ${push['intervalMinutes']} 分钟）',
+          '学习通推送 ${onOff(push['enabled'])}（检查间隔 ${push['intervalMinutes']} 分钟）'
+          '${notificationReady == false && notificationRequested ? '\n偏好已保存，但本机未报告通知排程就绪。' : ''}',
     );
   }
 
@@ -527,7 +566,6 @@ class SettingsCommand extends CliCommand {
     }
     final maximized = state['maximized'] == true;
     final minimized = state['minimized'] == true;
-    bool? executionConfirmed;
     if (windowAction == DesktopWindowAction.toggleMaximize) {
       final blocked = state['toggleUnavailable'];
       if (blocked == 'hidden' || blocked == 'minimized') {
@@ -537,9 +575,6 @@ class SettingsCommand extends CliCommand {
           details: {'reason': blocked},
         );
       }
-      final target = state['targetMaximized'];
-      executionConfirmed = target is bool && state['visible'] == true &&
-          !minimized && maximized == target;
     }
     final statusText = switch ((state['visible'], minimized, maximized)) {
       (false, _, _) => '隐藏',
@@ -569,6 +604,7 @@ class SettingsCommand extends CliCommand {
         if (item['enabled'] == true)
           if (trayCommands[item['id']] case final List<String> argv) argv,
     ];
+    final executionConfirmed = windowAction?.matchesObservedState(state);
     final menuText = trayMenu?.map((item) =>
       "${item['label']}（${item['enabled'] == true ? '可用' : '禁用'}"
       "${item['default'] == true ? '，默认项' : ''}）",
@@ -580,7 +616,7 @@ class SettingsCommand extends CliCommand {
         'trayArgv': ?trayArgv,
         'action': action,
         'accepted': true,
-        if (executionConfirmed != null) 'executionConfirmed': executionConfirmed,
+        'executionConfirmed': ?executionConfirmed,
       },
       meta: const {'account': null, 'desktopHost': true},
       human: mutating
@@ -592,11 +628,7 @@ class SettingsCommand extends CliCommand {
               'show' => '显示',
               _ => '还原',
             }}请求；当前状态：$statusText。'
-            '${switch (executionConfirmed) {
-              true => '已观察到目标状态。',
-              false => '未确认达到目标状态。',
-              null => '',
-            }}'
+            '${executionConfirmed == true ? '已观察到目标状态。' : '未确认达到目标状态。'}'
           : '窗口状态：$statusText。$activityText${_clientSizeText(state)}'
             '${menuText == null ? '' : '\n托盘菜单：$menuText。'}'
             '${trayCommandText?.isNotEmpty == true ? '\n$trayCommandText' : ''}',
@@ -877,19 +909,34 @@ class SettingsCommand extends CliCommand {
     );
     final campus = picker.campus;
     final saved = picker.saved;
+    final buildings = picker.buildings;
+    final campuses = [
+      for (final c in picker.campuses) {'code': c.code, 'displayName': c.displayName},
+    ];
+    if (buildings == null) {
+      throw CliException(
+        CliErrorCode.network,
+        '楼房列表加载失败；校区目录仍可用。',
+        hint: '可用 --campus CODE 选择其他校区。',
+        details: {
+          'reason': 'buildings_unavailable',
+          'saved': saved?.toJson(),
+          'campusCode': campus?.code,
+          'campuses': campuses,
+        },
+      );
+    }
     final buildingCode = campus == null
         ? null
-        : saved?.codeInCampus(campus.code, picker.buildings.map((b) => b.code));
+        : saved?.codeInCampus(campus.code, buildings.map((b) => b.code));
     return CliCommandResult(
       {
         'saved': saved?.toJson(),
         'campusCode': campus?.code,
         'buildingCode': buildingCode,
-        'campuses': [
-          for (final c in picker.campuses) {'code': c.code, 'displayName': c.displayName},
-        ],
+        'campuses': campuses,
         'buildings': [
-          for (final b in picker.buildings) {'code': b.code, 'displayName': b.displayName},
+          for (final b in buildings) {'code': b.code, 'displayName': b.displayName},
         ],
       },
       meta: const {'source': 'ims-directory'},
@@ -900,8 +947,8 @@ class SettingsCommand extends CliCommand {
           for (final c in picker.campuses) '${c.code}  ${c.displayName}',
         ] else ...[
           '${campus.displayName}（${campus.code}）：',
-          if (picker.buildings.isEmpty) '没有可选楼房',
-          for (final b in picker.buildings) '${b.code}  ${b.displayName}',
+          if (buildings.isEmpty) '没有可选楼房',
+          for (final b in buildings) '${b.code}  ${b.displayName}',
         ],
       ].join('\n'),
     );
@@ -962,13 +1009,40 @@ class SettingsCommand extends CliCommand {
         'status': status,
         'term': {'xn': summary.term.xn, 'xq': summary.term.xq},
         'preferences': prefs.toJson(),
+        'weekendVisibility': scheduleWeekendVisibilityDescription,
         'weekendCourseCounts': counts == null ? null : {
           'saturday': counts.saturday, 'sunday': counts.sunday,
         },
       },
       meta: const {'source': 'local'},
-      human: human,
+      human: '$human；$scheduleWeekendVisibilityDescription',
     );
+  }
+
+  CliCommandResult _classReminderGuidance(CliOptions options) {
+    const allowed = {'data-dir', 'assets-dir', 'timeout', 'json', 'human',
+      'verbose', 'cached', 'no-refresh'};
+    if (options.rest.length > 2 ||
+        options.flags.keys.any((flag) => !allowed.contains(flag))) {
+      throw CliUsageException('后台保护说明只接受可选厂商名。', hint: usage);
+    }
+    final guide = ClassReminderProtectionGuide(
+      options.rest.length == 2 ? options.rest[1] : null,
+    );
+    const labels = [ClassReminderProtectionGuide.startupLabel,
+      ClassReminderProtectionGuide.batteryLabel];
+    const manualHint = ClassReminderProtectionGuide.manualHint;
+    return CliCommandResult({
+      'platform': 'android',
+      'deviceStatus': 'not_checked',
+      'title': guide.title,
+      'body': guide.body,
+      'settingsLabels': labels,
+      'manualHint': manualHint,
+    }, meta: const {'account': null, 'source': 'built-in'}, human: [
+      guide.title, guide.body, 'GUI 按钮：${labels.join('、')}', manualHint,
+      '仅提供 Android 设置说明，未访问设备或打开系统设置。',
+    ].join('\n'));
   }
 
   CliCommandResult _classReminderTestPreview(CliRunContext ctx) {
@@ -1093,6 +1167,10 @@ class SettingsCommand extends CliCommand {
     }
 
     if (ctx.offline || hasCols) throw CliUsageException(usage);
+    if ((action == 'edit' || action == 'undo') &&
+        options.boolOf('stdin') && !hasForce) {
+      return _changeHomeGrid(ctx, undo: action == 'undo');
+    }
     if (action == 'apply' && options.boolOf('stdin') && !hasForce) {
       final line = await ctx.readInputLine?.call();
       Object? raw;
@@ -1119,6 +1197,110 @@ class SettingsCommand extends CliCommand {
       );
     }
     throw CliUsageException(usage);
+  }
+
+  Future<CliCommandResult> _changeHomeGrid(
+    CliRunContext ctx, {required bool undo}
+  ) async {
+    final line = await ctx.readInputLine?.call();
+    final Object? raw;
+    try {
+      raw = jsonDecode(line ?? '');
+    } on FormatException {
+      throw CliUsageException('请通过 --stdin 提供一行宫格操作 JSON。');
+    }
+    final keys = undo
+        ? const {'expectedSavedLayout', 'previousSavedLayout'}
+        : const {'expectedSavedLayout', 'cols', 'from', 'to', 'single', 'edge', 'cuts'};
+    if (raw is! Map<String, dynamic> || raw.keys.any((key) => !keys.contains(key))) {
+      throw CliUsageException('宫格操作 JSON 格式无效。');
+    }
+    final input = raw;
+    HomeGridLayout? snapshot(String key) {
+      if (input.containsKey(key)) {
+        final value = input[key];
+        if (value == null) return null;
+        final parsed = HomeGridLayout.parseImport(value);
+        if (parsed != null) return parsed;
+      }
+      throw CliUsageException('宫格操作必须提供有效的 $key（默认布局用 null）。');
+    }
+
+    Never conflict() => throw CliException(
+      CliErrorCode.usage, '首页宫格存档已变化，未写入。',
+      hint: '重新执行 settings home-grid show 核对存档。',
+      details: const {'reason': 'home_grid_conflict'},
+    );
+    const meta = {'source': 'local-settings'};
+    final expected = snapshot('expectedSavedLayout');
+    if (undo) {
+      final previous = snapshot('previousSavedLayout');
+      if (!await ctx.kernel.restoreHomeGridLayout(
+        expectedSavedLayout: expected,
+        previousSavedLayout: previous,
+        beforeWrite: ctx.ensureActive,
+      )) {
+        conflict();
+      }
+      return CliCommandResult(
+        {'savedLayout': previous?.toJson()}, meta: meta,
+        human: '已恢复首页宫格的先前布局。',
+      );
+    }
+
+    final cols = input['cols'];
+    if (cols is! int || cols < 1 || cols > kHomeGridMaxColumns) {
+      throw CliUsageException('操作列数必须是 1..$kHomeGridMaxColumns 的整数。');
+    }
+    GridCell cell(Object? value) {
+      if (value case [final int x, final int y]
+          when x >= 0 && x < cols && y >= 0 && y <= kHomeGridMaxImportRow) {
+        return (x: x, y: y);
+      }
+      throw CliUsageException('宫格坐标必须是有效的零基整数对 [列,行]。');
+    }
+
+    final HomeGridEdit edit;
+    if (input.containsKey('cuts')) {
+      final cuts = input['cuts'];
+      if (cuts is! List || cuts.isEmpty ||
+          const ['from', 'to', 'single', 'edge'].any(input.containsKey)) {
+        throw CliUsageException('cuts 必须是非空的缝列表，且不可与拖动参数同用。');
+      }
+      edit = HomeGridCut(cuts.map((cut) {
+        if (cut case [final a, final b]) return (a: cell(a), b: cell(b));
+        throw CliUsageException('每条缝须提供两个相邻坐标。');
+      }));
+    } else {
+      final single = input['single'];
+      if (input.containsKey('single') && single is! bool) {
+        throw CliUsageException('single 必须是布尔值。');
+      }
+      final edge = HomeGridMergeEdge.values.where((e) => e.name == input['edge']).firstOrNull;
+      if (input.containsKey('edge') && edge == null) {
+        throw CliUsageException('edge 必须是 left、right、top 或 bottom。');
+      }
+      edit = HomeGridDrag(from: cell(input['from']), to: cell(input['to']),
+        single: single == true, edge: edge);
+    }
+
+    final change = await ctx.kernel.editHomeGrid(
+      cols: cols, expectedSavedLayout: expected, edit: edit, beforeWrite: ctx.ensureActive,
+    );
+    switch (change.status) {
+      case HomeGridChangeStatus.conflict:
+        conflict();
+      case HomeGridChangeStatus.invalid:
+        throw CliUsageException('无法应用此宫格操作：请检查来源、落点、外露边或卡片内部格缝。');
+      case HomeGridChangeStatus.saved:
+      case HomeGridChangeStatus.unchanged:
+        final changed = change.status == HomeGridChangeStatus.saved;
+        return CliCommandResult({
+          'changed': changed,
+          'savedLayout': change.layout?.toJson(),
+          'previousSavedLayout': change.previous?.toJson(),
+        }, meta: meta, human: changed ? '已保存首页宫格布局。' : '首页宫格布局未变化。');
+    }
   }
 
   Future<CliCommandResult> _guid(
@@ -1161,16 +1343,19 @@ class SettingsCommand extends CliCommand {
       );
     }
     if (action == 'status' && args.length <= 1 && !stdin && !force) {
-      final guid = await ctx.kernel.platformGuid();
-      final masked = guid == null
-          ? null
-          : guid.length <= 8
-          ? guid
-          : '${guid.substring(0, 8)}…';
+      final display = PlatformGuidCardDisplay(await ctx.kernel.platformGuid());
       return CliCommandResult(
-        {'configured': guid != null, 'masked': ?masked},
+        {
+          'configured': display.configured,
+          'masked': ?display.masked,
+          'display': {
+            'statusLabel': display.statusLabel,
+            'message': display.message,
+            'actionLabel': display.actionLabel,
+          },
+        },
         meta: const {'source': 'local-settings'},
-        human: guid == null ? '平台 GUID 未配置' : '平台 GUID 已配置（$masked）',
+        human: '平台 GUID ${display.statusLabel}\n${display.message}',
       );
     }
     if (action == 'set' && args.length == 1 && stdin && !force) {
@@ -1209,14 +1394,18 @@ class SettingsCommand extends CliCommand {
     throw CliUsageException(usage);
   }
 
-  Future<String?> _desktopStatusAccount(
-    CliRunContext ctx, {
-    bool allowNoAccount = false,
-  }) async {
+  void _validateDesktopStatusOptions(CliRunContext ctx) {
     if (ctx.options.rest.length != 1 ||
         ctx.options.has('stdin') || ctx.options.has('force')) {
       throw CliUsageException(usage);
     }
+  }
+
+  Future<String?> _desktopStatusAccount(
+    CliRunContext ctx, {
+    bool allowNoAccount = false,
+  }) async {
+    _validateDesktopStatusOptions(ctx);
     final account = allowNoAccount && !ctx.options.has('account')
         ? await ctx.kernel.resolveAccount()
         : await ctx.ensureAccount();
@@ -1255,29 +1444,49 @@ class SettingsCommand extends CliCommand {
   ].join('、');
 
   Future<CliCommandResult> _alertsCheck(CliRunContext ctx) async {
+    if (ctx.options.rest.length != 1 || ctx.options.has('cached') ||
+        ctx.options.has('no-refresh') || ctx.options.has('force')) {
+      throw CliUsageException(usage);
+    }
     if (ctx.offline) {
       throw CliUsageException('alerts-check 需要联网；离线请改用 alerts-status。');
     }
     final account = (await _desktopStatusAccount(ctx))!;
-    final result = await ctx.kernel.previewDesktopAlerts(account, ctx.now);
+    final recording = ctx.options.has('record');
+    final result = recording
+        ? await ctx.kernel.recordDesktopAlerts(account, ctx.now)
+        : await ctx.kernel.previewDesktopAlerts(account, ctx.now);
     final statuses = _alertStatuses(result?.state ?? const AlertState());
     final candidates = result?.notifications ?? const [];
+    final unavailableReadings = [
+      if (result != null)
+        for (final kind in result.unavailableReadings) kind.name,
+    ];
     return CliCommandResult(
       {
         'account': account,
-        'preview': true,
+        'preview': !recording,
+        'delivery': 'not_attempted',
         'checkStatus': result == null ? 'disabled' : 'checked',
         'checkedAt': result?.state.lastCheckAt?.toIso8601String(),
         'statuses': statuses,
+        'unavailableReadings': unavailableReadings,
         'candidates': [
           for (final n in candidates)
             {'id': n.id, 'title': n.title, 'body': n.body, 'route': n.route},
         ],
       },
-      meta: {'account': account, 'source': 'desktop-alert-preview'},
+      meta: {
+        'account': account,
+        'source': recording ? 'desktop-alert-ledger' : 'desktop-alert-preview',
+      },
       human: [
         if (result == null) '所有预警均未开启，未执行检查'
-        else '检查预览：${candidates.length} 条候选提醒（未发送、未更新预警账本）',
+        else recording
+            ? '检查已记录：${candidates.length} 条候选提醒（未发送系统通知）'
+            : '检查预览：${candidates.length} 条候选提醒（未发送、未更新预警账本）',
+        if (unavailableReadings.isNotEmpty)
+          '本次缺少判定数据：${unavailableReadings.map((key) => _alertLabels[key] ?? key).join('、')}',
         for (final entry in statuses.entries)
           if (entry.value != null) '${_alertLabels[entry.key]}：${entry.value}',
         for (final n in candidates) '${n.title}：${n.body}',
@@ -1354,26 +1563,35 @@ class SettingsCommand extends CliCommand {
         ctx.options.flags.keys.any((key) => !flags.contains(key))) {
       throw CliUsageException(usage);
     }
-    final accepted = await DesktopThemeHost.tryPresentTest(
-      dataDir: ctx.kernel.dataDir,
-      kind: kind,
-      beforeDispatch: () => ctx.beginRemoteWrite(CliException(
-        CliErrorCode.unavailable,
-        DesktopThemeHost.unconfirmedAlertTest,
-      )),
+    final uncertain = CliException(
+      CliErrorCode.outcomeUnknown,
+      DesktopThemeHost.unconfirmedAlertTest,
+      details: const {'reason': 'receipt_unconfirmed'},
     );
+    final bool? accepted;
+    try {
+      accepted = await DesktopThemeHost.tryPresentTest(
+        dataDir: ctx.kernel.dataDir,
+        kind: kind,
+        beforeDispatch: () => ctx.beginRemoteWrite(uncertain),
+      );
+    } on LocalDataBusyException {
+      throw uncertain;
+    }
     ctx.endRemoteWrite();
     ctx.ensureActive();
     if (accepted == null) {
       throw CliException(
         CliErrorCode.unavailable,
         '需要同一数据目录下运行中的 Windows GUI 才能发送测试通知。',
+        details: const {'reason': 'no_desktop_host'},
       );
     }
     if (!accepted) {
       throw CliException(
         CliErrorCode.unavailable,
         '未获得 Windows 托盘的接受确认，请检查应用版本与系统托盘。',
+        details: const {'reason': 'host_rejected'},
       );
     }
     return CliCommandResult(
@@ -1413,14 +1631,41 @@ class SettingsCommand extends CliCommand {
     );
   }
 
+  Future<Map<String, dynamic>?> _hostedNotificationStatus(
+    CliRunContext ctx, {
+    required bool alerts,
+  }) async {
+    _validateDesktopStatusOptions(ctx);
+    // Consult the host before opening any Hive box. The CLI could otherwise
+    // hold an account box that the host needs to resolve the current account.
+    // The host only projects its current account. Never substitute it for
+    // a caller's explicit account selection.
+    if (ctx.options.has('account')) return null;
+    return DesktopThemeHost.tryNotificationStatus(
+      dataDir: ctx.kernel.dataDir,
+      alerts: alerts,
+      beforeDispatch: ctx.ensureActive,
+    );
+  }
+
   Future<CliCommandResult> _alertsStatus(CliRunContext ctx) async {
-    final account = await _desktopStatusAccount(ctx, allowNoAccount: true);
-    final state = account == null
-        ? const AlertState()
-        : alertStateForAccount(
-            await ctx.kernel.desktopAlertStateStore().read(), account,
-          );
-    final prefs = await ctx.kernel.alertPreferences();
+    String? account;
+    late AlertState state;
+    late AlertPrefs prefs;
+    final reply = await _hostedNotificationStatus(ctx, alerts: true);
+    if (reply == null) {
+      account = await _desktopStatusAccount(ctx, allowNoAccount: true);
+      state = account == null
+          ? const AlertState()
+          : alertStateForAccount(
+              await ctx.kernel.desktopAlertStateStore().read(), account,
+            );
+      prefs = await ctx.kernel.alertPreferences();
+    } else {
+      account = reply['account'] as String?;
+      state = AlertState.fromJson(reply['state'] as Map<String, dynamic>);
+      prefs = AlertPrefs.fromJson(reply['prefs'] as Map<String, dynamic>);
+    }
     final status = alertStatus(prefs: prefs, state: state, background: false);
     final switches = _alertSwitches(prefs.toJson());
     final statuses = _alertStatuses(state);
@@ -1441,6 +1686,7 @@ class SettingsCommand extends CliCommand {
       meta: {
         'account': account,
         'source': account == null ? 'local-settings' : 'desktop-alert-ledger',
+        if (reply != null) 'desktopHost': true,
       },
       human: [
         status.text,
@@ -1456,13 +1702,26 @@ class SettingsCommand extends CliCommand {
   }
 
   Future<CliCommandResult> _noticePushStatus(CliRunContext ctx) async {
-    final account = await _desktopStatusAccount(ctx, allowNoAccount: true);
-    final config = await ctx.kernel.chaoxingNoticePushConfig();
-    final state = account == null
-        ? const ChaoxingNoticePushState()
-        : chaoxingNoticePushStateForAccount(
-            await ctx.kernel.desktopNoticePushStateStore().read(), account,
-          );
+    String? account;
+    late ChaoxingNoticePushConfig config;
+    late ChaoxingNoticePushState state;
+    int? lastNewCount;
+    final reply = await _hostedNotificationStatus(ctx, alerts: false);
+    if (reply == null) {
+      account = await _desktopStatusAccount(ctx, allowNoAccount: true);
+      config = await ctx.kernel.chaoxingNoticePushConfig();
+      final desktopStatus = account == null
+          ? null
+          : await ctx.kernel.desktopNoticePushStateStore().readStatus(account);
+      state = desktopStatus?.state ?? const ChaoxingNoticePushState();
+      lastNewCount = desktopStatus?.lastNewCount;
+    } else {
+      account = reply['account'] as String?;
+      config = ChaoxingNoticePushConfig.fromJson(reply['prefs'] as Map<String, dynamic>);
+      final fields = reply['state'] as Map<String, dynamic>;
+      state = ChaoxingNoticePushState.fromJson(fields);
+      lastNewCount = fields['lastNewCount'] as int?;
+    }
     final status = chaoxingNoticePushStatus(
       config: config, state: state, now: ctx.now, background: false,
     );
@@ -1479,13 +1738,14 @@ class SettingsCommand extends CliCommand {
         'statusText': status.text,
         'lastCheckAt': checkedAt,
         'lastResult': lastResult,
-        'lastNewCount': checkedAt == null ? null : state.lastNewCount,
+        'lastNewCount': lastNewCount,
         'challengeUntil': challengeUntil?.toIso8601String(),
         'sessionBlockedUntil': sessionBlockedUntil?.toIso8601String(),
       },
       meta: {
         'account': account,
         'source': account == null ? 'local-settings' : 'desktop-notice-push-ledger',
+        if (reply != null) 'desktopHost': true,
       },
       human: [
         status.text,
@@ -1503,11 +1763,14 @@ class SettingsCommand extends CliCommand {
       throw CliUsageException(usage);
     }
     final refresh = args.length == 2 && args.last == 'refresh';
-    final account = await ctx.ensureAccount();
-    if (await ctx.kernel.savedAccount(account) == null) {
+    final selected = refresh
+        ? await ctx.ensureAccount()
+        : await ctx.kernel.resolveAccount(explicit: ctx.options.opt('account'));
+    if (selected.isNotEmpty && await ctx.kernel.savedAccount(selected) == null) {
       throw CliException(CliErrorCode.notLoggedIn, '指定账号未保存在本机。');
     }
-    final session = await ctx.kernel.imsSession(account: account);
+    final account = selected.isEmpty ? null : selected;
+    final session = ctx.kernel.imsSessionForAccount(selected);
     final result = refresh
         ? await session.refreshIfNeeded(beforeRenew: ctx.ensureActive)
         : null;
@@ -1518,23 +1781,52 @@ class SettingsCommand extends CliCommand {
         authFailed ? CliErrorCode.auth : CliErrorCode.network,
         authFailed ? '无法通过统一身份认证续期教务会话。' : '无法完成教务会话续期。',
         hint: authFailed ? '请在 App 或 CLI 重新登录该账号后重试。' : '请检查校园网络后重试。',
-        details: {'probe': result!.probe.name},
+        details: {
+          'probe': result!.probe.name,
+          'probeLabel': imsProbeLabel(result.probe),
+          'refreshOutcome': imsRefreshOutcomeText(
+            probe: result.probe,
+            success: false,
+          ),
+        },
       );
     }
     final local = await session.localStatus();
+    final issuedAtLabel = ImsSessionDisplay.issuedAtLabel(local.issuedAt);
+    final refreshOutcome = result == null
+        ? null
+        : imsRefreshOutcomeText(probe: result.probe, success: true);
     return CliCommandResult(
       {
         'account': account,
         'hasSession': local.hasSession,
         'phase': local.phase.name,
+        'statusLabel': imsLocalSessionLabel(
+          hasSession: local.hasSession,
+          renewalFailed: local.phase == ImsSessionPhase.failed,
+        ),
         'issuedAt': local.issuedAt?.toIso8601String(),
         if (result != null) 'probe': result.probe.name,
+        if (result != null) 'probeLabel': imsProbeLabel(result.probe),
         if (result != null) 'renewed': result.renewed,
+        'display': {
+          'title': ImsSessionDisplay.title,
+          'subtitle': ImsSessionDisplay.subtitle,
+          'issuedAtLabel': issuedAtLabel,
+          'refreshLabel': ImsSessionDisplay.refreshLabel,
+          'refreshNotice': ImsSessionDisplay.refreshNotice,
+          'refreshOutcome': refreshOutcome,
+        },
       },
       meta: {'account': account, 'source': refresh ? 'ims-session' : 'local'},
-      human: result == null
-          ? (local.hasSession ? '本地有教务会话（未探活）' : '本地没有教务会话')
-          : imsRefreshOutcomeText(probe: result.probe, success: true),
+      human: [
+        refreshOutcome ??
+            (local.hasSession ? '本地有教务会话（未探活）' : '本地没有教务会话'),
+        ImsSessionDisplay.title,
+        ImsSessionDisplay.subtitle,
+        issuedAtLabel,
+        '${ImsSessionDisplay.refreshLabel}：${ImsSessionDisplay.refreshNotice}',
+      ].join('\n'),
     );
   }
 }

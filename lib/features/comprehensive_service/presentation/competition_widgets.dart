@@ -6,6 +6,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import 'package:smarter_jxufe/core/errors/app_exception.dart';
 import 'package:smarter_jxufe/design/app_card.dart';
 import 'package:smarter_jxufe/design/app_theme.dart';
 import 'package:smarter_jxufe/design/feature_palette.dart';
@@ -559,7 +560,7 @@ class CompetitionErrorCard extends StatelessWidget {
             Icon(Icons.error_outline, color: scheme.error, size: 32),
             const SizedBox(height: 8),
             Text(
-              '$error',
+              friendlyErrorText(error),
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
             ),

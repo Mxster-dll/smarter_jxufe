@@ -5,7 +5,7 @@
 ///
 /// 语义三条：
 /// - **值 = 用户手选过的风格**；键不存在 = 没手选过 → **跟随 App 主题**
-///   （判定在 `presentation/campus_map_style.dart` 的 `resolveCampusMapStyle`）；
+///   （判定在 [CampusMapDisplayStyle]）；
 /// - 用户再点一次当前风格**不清空**：切换控件只有两档，没有「跟随」这一档。
 ///   要恢复跟随主题，走设置页的「校区地图」节（那里给三态）；
 /// - 读失败 / 存档损坏一律视作「没手选过」，绝不抛异常。
@@ -25,7 +25,6 @@ import 'package:hive/hive.dart';
 
 import 'package:smarter_jxufe/core/storage/box_reload_watcher.dart';
 import 'package:smarter_jxufe/features/campus_address/domain/campus_map_preference.dart';
-import 'package:smarter_jxufe/features/campus_address/presentation/campus_map_style.dart';
 
 /// 存储 box 名（与 `myCampusPrefs`、`calendarPrefs` 等分开）。
 const campusMapPrefsBoxName = campusMapPreferencesBoxName;

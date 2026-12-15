@@ -700,9 +700,9 @@ void main() {
       expect(m.documentCount, 1);
       expect(m.rows[1].extension, 'mp4', reason: '扩展名要小写');
       expect(m.mediaCount, 1);
-      // 空/垃圾页不抛
-      expect(parseChaoxingCourseMaterial('').isEmpty, isTrue);
-      expect(parseChaoxingCourseMaterial('<html><body>空</body></html>').isEmpty, isTrue);
+      expect(() => parseChaoxingCourseMaterial(''), throwsFormatException);
+      expect(() => parseChaoxingCourseMaterial('<html><body>空</body></html>'),
+        throwsFormatException);
     });
 
     test('★ 课程页「学习记录」解析（stat2 · 2026-10-17 · 结构化自实测原子）', () {
@@ -2367,6 +2367,10 @@ class _FakeRepository implements ChaoxingRepository {
   @override
   Future<ChaoxingCourse> learningSpaceCourse(String key) =>
       throw UnimplementedError();
+
+  @override
+  Future<({ChaoxingCourse course, List<ChaoxingNotice> notices, int pageNoticeCount})>
+  learningSpaceCourseNotices(String key) => throw UnimplementedError();
 
   @override
   Future<({ChaoxingCourse course, List<ChaoxingSign> signs})>

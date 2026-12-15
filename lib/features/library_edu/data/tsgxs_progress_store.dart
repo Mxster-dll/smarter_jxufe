@@ -24,4 +24,16 @@ class TsgxsVisitedStore {
     final all = load()..add(nodeId);
     await _box.put(_key, all.join(','));
   }
+
+  /// The local map marker is optional; storage failure must not hide content.
+  Future<bool> tryMarkVisited(String nodeId) async {
+    try {
+      await markVisited(nodeId);
+      return true;
+    } on HiveError {
+      return false;
+    } on Exception {
+      return false;
+    }
+  }
 }

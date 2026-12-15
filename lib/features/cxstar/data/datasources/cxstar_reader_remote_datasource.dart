@@ -26,15 +26,32 @@ class CxstarReaderRemoteDataSource {
   const CxstarReaderRemoteDataSource(this._dio);
 
   /// 打开阅读会话并确定起始页，不写续读位。两端的前台阅读器共用此流程。
-  Future<({CxstarReadSession session, CxstarReaderPaging paging})> openReading({
+  Future<({
+    CxstarReadSession session,
+    CxstarReaderPaging paging,
+    CxstarResumeStatus resumeStatus,
+  })> openReading({
     required CxstarReaderContext context,
     required String bookId,
   }) async {
     final session = await fetchSession(
       token: context.token, bookId: bookId, pinst: context.pinst,
     );
-    final resume = await fetchProgress(token: context.token, bookId: bookId);
-    return (session: session, paging: session.pagingFrom(resume));
+    int? resume;
+    final CxstarResumeStatus status;
+    try {
+      resume = await fetchProgressOrThrow(token: context.token, bookId: bookId);
+      status = resume != null
+          ? CxstarResumeStatus.available
+          : CxstarResumeStatus.noPosition;
+    } on CxstarApiException {
+      return (
+        session: session,
+        paging: session.pagingFrom(null),
+        resumeStatus: CxstarResumeStatus.unavailable,
+      );
+    }
+    return (session: session, paging: session.pagingFrom(resume), resumeStatus: status);
   }
 
   Map<String, String> _headers({
@@ -144,7 +161,8 @@ class CxstarReaderRemoteDataSource {
     }
   }
 
-  /// Queries the resume position without treating a failed request as empty.
+  /// Returns a positive page, or null when there is no saved position.
+  /// Failed requests and malformed positions are not treated as empty.
   Future<int?> fetchProgressOrThrow({
     required String token,
     required String bookId,
@@ -156,12 +174,15 @@ class CxstarReaderRemoteDataSource {
     );
     final page = json['page'];
     if (page == null) return null;
-    if (page is int) return page;
-    if (page is num && page.isFinite) return page.toInt();
+    if (page is int) return page > 0 ? page : null;
+    if (page is num && page.isFinite) {
+      final number = page.toInt();
+      if (number == page) return number > 0 ? number : null;
+    }
     if (page is String) {
       if (page.trim().isEmpty) return null;
       final number = int.tryParse(page.trim());
-      if (number != null) return number;
+      if (number != null) return number > 0 ? number : null;
     }
     throw const CxstarApiException('畅想之星续读页码格式异常');
   }

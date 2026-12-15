@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smarter_jxufe/cli/cli_app.dart';
@@ -9,6 +10,7 @@ import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_attachment.dart'
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_course.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_paper.dart';
+import 'package:smarter_jxufe/features/chaoxing/domain/chaoxing_work_submit.dart';
 import 'package:smarter_jxufe/kernel/app_kernel.dart';
 
 const _account = '2202500001';
@@ -27,6 +29,63 @@ final _work = ChaoxingWork(
 );
 
 void main() {
+  test('chaoxing work submit displays only an explicit rejection', () async {
+    final dir = await Directory.systemTemp.createTemp('chaoxing-work-receipt-');
+    addTearDown(() async {
+      await dir.delete(recursive: true);
+    });
+    final values = File.fromUri(dir.uri.resolve('answers.json'));
+    await values.writeAsString(jsonEncode({'4': 'synthetic-private-answer'}));
+
+    for (final (receipt, code, wire, message) in <(Object?, int, String, String)>[
+      (
+        {
+          'msg': ' 作业已截止 ',
+          'url': 'https://example.invalid/synthetic-private-redirect',
+          'token': 'synthetic-private-receipt-token',
+        },
+        6, 'unavailable', '学习通说：作业已截止',
+      ),
+      ({'msg': '作业\n已截止'}, 6, 'unavailable', '学习通说：作业 已截止'),
+      (
+        {'msg': ' ', 'stuStatus': 3, 'token': 'synthetic-private-receipt-token'},
+        7, 'outcome_unknown', '作业写入可能已发出，但没有收到明确回执。',
+      ),
+      (null, 7, 'outcome_unknown', '作业写入可能已发出，但没有收到明确回执。'),
+      (
+        'synthetic-private-unparseable-body',
+        7, 'outcome_unknown', '作业写入可能已发出，但没有收到明确回执。',
+      ),
+    ]) {
+      for (final format in ['--json', '--human']) {
+        final out = StringBuffer();
+        final err = StringBuffer();
+        final repository = _WorkRepository(
+          const ChaoxingWorkGate(open: true), true, true,
+        )..receipt = receipt;
+        final exit = await runCli([
+          'chaoxing', 'work', _work.key, 'submit', '--live',
+          '--course-key', _course.key, '--account', _account,
+          '--values', values.path, '--force', format,
+        ], out: out, err: err, commands: [ChaoxingCommand()],
+          openKernel: ({dataDir, account}) async => _WorkKernel(
+            repository.gate, true, true, repository: repository,
+          ),
+        );
+        expect(exit, code, reason: '$out\n$err');
+        expect(repository.submissions, 1);
+        expect('$out\n$err', isNot(contains('synthetic-private')));
+        if (format == '--json') {
+          final error = jsonDecode(out.toString())['error'];
+          expect(error['code'], wire);
+          expect(error['message'], message);
+        } else {
+          expect(err.toString(), contains('（$wire）：$message'));
+        }
+      }
+    }
+  });
+
   test('chaoxing work previews a writable form without exposing fields', () async {
     const gate = ChaoxingWorkGate(open: true);
     final text = await _readWork(gate, completeForm: true);
@@ -132,11 +191,13 @@ Future<String> _readWork(ChaoxingWorkGate gate, {
 }
 
 class _WorkKernel implements AppKernel {
-  _WorkKernel(this.gate, this.completeForm, this.hasQuestions);
+  _WorkKernel(this.gate, this.completeForm, this.hasQuestions, {this.repository});
 
   final ChaoxingWorkGate gate;
   final bool completeForm;
   final bool hasQuestions;
+
+  final _WorkRepository? repository;
 
   @override
   String get dataDir => 'synthetic-data';
@@ -150,7 +211,7 @@ class _WorkKernel implements AppKernel {
 
   @override
   Future<ChaoxingRepository> chaoxingRepository({required String account}) async =>
-      _WorkRepository(gate, completeForm, hasQuestions);
+      repository ?? _WorkRepository(gate, completeForm, hasQuestions);
 
   @override
   Future<void> close() async {}
@@ -165,6 +226,19 @@ class _WorkRepository implements ChaoxingRepository {
   final ChaoxingWorkGate gate;
   final bool completeForm;
   final bool hasQuestions;
+  Object? receipt;
+  int submissions = 0;
+
+  @override
+  Future<ChaoxingWorkSubmitResult> submitWork({
+    required ChaoxingWorkSubmitRequest request,
+    required String referer,
+    void Function()? beforeSend,
+  }) async {
+    beforeSend?.call();
+    submissions++;
+    return ChaoxingWorkSubmitResult.fromJson(receipt, draft: request.draft);
+  }
 
   @override
   Future<({ChaoxingCourse course, ChaoxingWork work})> learningSpaceWork(

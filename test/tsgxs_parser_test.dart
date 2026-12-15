@@ -79,12 +79,15 @@ void main() {
   });
 
   group('我的成绩', () {
-    test('两张表去重后得到一条成绩', () {
-      final grades = parseTsgxsGrades(_fixture('tsgxs_grades.html'));
+    test('保留独立的本次成绩与历史，兼容列表仍去重', () {
+      final report = parseTsgxsGradeReport(_fixture('tsgxs_grades.html'))!;
+      final grades = report.grades;
       expect(grades.length, 1);
-      expect(grades.first.score, '93.00');
-      expect(grades.first.elapsed, '8分59秒');
-      expect(grades.first.examTime, '2026/7/1 15:29:33');
+      expect(report.history, [grades.single]);
+      expect(report.current, grades.single);
+      expect(report.current!.score, '93.00');
+      expect(report.current!.elapsed, '8分59秒');
+      expect(report.current!.examTime, '2026/7/1 15:29:33');
     });
   });
 

@@ -365,21 +365,8 @@ class _HomeServiceGridState extends State<HomeServiceGrid> {
     final from = _extractFrom;
     final cell = _extractCell;
     if (from == null || cell == null) return base;
-    final tiles = <HomeGridTile>[];
-    var found = false;
-    for (final t in base.tiles) {
-      if (t.key != from) {
-        tiles.add(t);
-        continue;
-      }
-      found = true;
-      final extracted = homeGridExtractCell(t, cell);
-      tiles
-        ..add(extracted.moved)
-        ..addAll(extracted.rest);
-    }
-    if (!found) return base;
-    return HomeGridLayout(cols: base.cols, tiles: tiles);
+    final tile = base.tileByKey(from);
+    return tile == null ? base : homeGridLayoutExtractCell(base, tile, cell);
   }
 
   /// 渲染布局 = 已保存布局 +（编辑模式）把剪断的缝两侧拆成各自的卡。
@@ -642,13 +629,8 @@ class _HomeServiceGridState extends State<HomeServiceGrid> {
     final notify = widget.onLayoutChanged;
     if (metrics == null || notify == null) return;
     final base = _savedLayout(metrics);
-    final effective = homeGridEffectiveCuts(base.tiles, cuts);
-    if (effective.isEmpty) return;
-    final next = HomeGridLayout(
-      cols: base.cols,
-      tiles: homeGridSplitAll(base.tiles, effective),
-    );
-    if (next.isValid) notify(next);
+    final next = homeGridLayoutWithCuts(base, cuts);
+    if (!identical(next, base) && next.isValid) notify(next);
   }
 
   /// 被抬起的卡片（跟着指针走，带投影；自己原来的格子先空着）。
@@ -841,8 +823,8 @@ class _HomeServiceGridState extends State<HomeServiceGrid> {
     setState(_clearDrag);
     final notify = widget.onLayoutChanged;
     if (plan == null || before == null || notify == null) return;
-    final next = plan.apply(before);
-    if (!next.isValid) return;
+    final next = homeGridDropResult(before, plan);
+    if (next == null) return;
     // ⚠ **结果与基准一样 = 这一次拖动什么都没改**（长按不动就松手；或者拖出去又拖回来），
     //   此时**不许回调** —— 否则「长按某一格不动就松手」也会把那张卡拆成「这一格 + 其余」
     //   两张（`_baseLayout` 已经把这一格抠出来了，落点又把它放回原处 → 分卡方式变了、
@@ -852,27 +834,9 @@ class _HomeServiceGridState extends State<HomeServiceGrid> {
     //   不起来」）：把两张**相邻**的卡并起来时，每个服务占的格子一格都没动（A@0,0 与 B@1,0
     //   并成一张卡后还是 A@0,0、B@1,0）—— 语义指纹看不出差别，可它恰恰是一次货真价实的
     //   合并（分卡方式变了）。合并一定改变分卡方式，所以 `isMerge` 直接放行。
-    if (!plan.isMerge && _layoutSignature(next) == _layoutSignature(before)) return;
+    if (identical(next, before)) return;
     notify(next);
     if (plan.isMerge) _announceMerge(plan, before, notify);
-  }
-
-  /// 布局的**语义指纹**：每个服务 → 它占的那一格。
-  ///
-  /// 用于判断「这次拖动到底改没改动布局」。不能直接比 `HomeGridLayout`：它的值相等连
-  /// **分卡方式**与**卡片顺序**一起比，而拖单格的基准布局里那一格已经被抠成单独一张卡
-  /// （`_baseLayout`），落点再把它放回原处就会出现「服务位置全一样、值却不相等」。
-  static String _layoutSignature(HomeGridLayout layout) {
-    final parts = <String>[];
-    for (final tile in layout.tiles) {
-      final n = math.min(tile.titles.length, tile.cells.length);
-      for (var i = 0; i < n; i++) {
-        final c = tile.cells[i];
-        parts.add('${tile.titles[i]}@${c.x},${c.y}');
-      }
-    }
-    parts.sort();
-    return parts.join('|');
   }
 
   /// 合并给一条可撤销的提示。

@@ -7,13 +7,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:smarter_jxufe/features/cxstar/data/cxstar_bookshelf.dart';
 import 'package:smarter_jxufe/features/cxstar/data/datasources/cxstar_remote_datasource.dart';
 import 'package:smarter_jxufe/features/cxstar/data/providers/cxstar_shelf_providers.dart';
+import 'package:smarter_jxufe/features/cxstar/domain/cxstar_models.dart';
 import 'package:smarter_jxufe/features/cxstar/domain/cxstar_reader.dart';
 import 'package:smarter_jxufe/features/cxstar/domain/cxstar_shelf.dart';
 import 'package:smarter_jxufe/features/cxstar/presentation/cxstar_shelf_screen.dart';
 
 class _ShelfSource extends CxstarRemoteDataSource {
-  _ShelfSource() : super(Dio());
+  _ShelfSource({this.loadHotSearch}) : super(Dio());
 
+  final Future<List<String>> Function()? loadHotSearch;
   final delayedCategory = Completer<CxstarBookPage>();
   final reads = <(String, String?)>[];
 
@@ -27,7 +29,10 @@ class _ShelfSource extends CxstarRemoteDataSource {
   ]);
 
   @override
-  Future<List<String>> fetchHotSearch({required String pinst}) async => ['测试词'];
+  Future<List<String>> fetchHotSearch({required String pinst}) async {
+    final load = loadHotSearch;
+    return load == null ? ['测试词'] : await load();
+  }
 
   @override
   Future<CxstarBookPage> fetchCategoryBooks(
@@ -45,8 +50,11 @@ class _ShelfSource extends CxstarRemoteDataSource {
     if (categoryId == 'A') return delayedCategory.future;
     expect(categoryId, '0');
     return CxstarBookPage(
-      books: const [CxstarBook(id: 'new-book', title: '检索图书')],
-      total: 1, page: page, size: size,
+      books: const [
+        CxstarBook(id: 'new-book', title: '检索图书'),
+        CxstarBook(id: 'invalid/id', title: '无效标识图书'),
+      ],
+      total: 2, page: page, size: size,
     );
   }
 }
@@ -84,6 +92,51 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('分类图书'), findsNothing);
     expect(find.text('检索图书'), findsOneWidget);
-    expect(find.text('「测试词」 · 共 1 本'), findsOneWidget);
+    expect(find.text('「测试词」 · 共 2 本'), findsOneWidget);
+    await tester.tap(find.text('无效标识图书'));
+    await tester.pumpAndSettle();
+    expect(find.text('「测试词」 · 共 2 本'), findsOneWidget);
+  });
+
+  testWidgets('hot search distinguishes failure from a valid empty result', (
+    tester,
+  ) async {
+    var attempts = 0;
+    final source = _ShelfSource(loadHotSearch: () async {
+      if (++attempts == 1) {
+        throw const CxstarApiException('synthetic upstream diagnostic');
+      }
+      return const [];
+    });
+    source.delayedCategory.complete(const CxstarBookPage(
+      books: [CxstarBook(id: 'old-book', title: '分类图书')],
+      total: 1, page: 1, size: 20,
+    ));
+
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        cxstarBookshelfProvider.overrideWith((ref) => CxstarBookshelf(
+          source,
+          const CxstarReaderContext(token: 'synthetic-token', pinst: 'test-institution'),
+        )),
+      ],
+      child: const MaterialApp(home: CxstarShelfScreen()),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('检索'));
+    await tester.pumpAndSettle();
+    final empty = find.text(CxstarHotSearchPanel(const []).emptyText!);
+    expect(attempts, 1);
+    expect(empty, findsNothing);
+    expect(find.text('暂时无法获取热门检索词，请稍后重试。'), findsOneWidget);
+    expect(find.textContaining('synthetic upstream diagnostic'), findsNothing);
+
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(attempts, 2);
+    expect(empty, findsOneWidget);
+    expect(find.text('重试'), findsNothing);
+    expect(source.reads, [('A', '')]);
   });
 }

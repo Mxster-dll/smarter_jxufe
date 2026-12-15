@@ -58,7 +58,7 @@ class SitesCommand extends CliCommand {
         'name': site.name,
         'url': site.url,
         'opened': true,
-      }, meta: {'source': 'local'});
+      }, meta: {'source': 'local'}, human: '已将网站地址交给系统启动器：${site.url}');
     }
     if (sub == 'favorite' || sub == 'unfavorite') {
       if (ctx.offline) {

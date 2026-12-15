@@ -4,18 +4,6 @@ import 'package:smarter_jxufe/core/logging/app_log.dart';
 import 'package:smarter_jxufe/features/ims/grades/data/datasources/grades_local_datasource.dart';
 import 'package:smarter_jxufe/features/ims/grades/domain/failed_grade.dart';
 
-/// A local-cache projection shared by GUI and CLI.
-///
-/// [available] means at least one valid grades cache was read. An available
-/// empty [records] list means the cache confirms no failed grades; unavailable
-/// means no usable cache exists and must not be presented as "none".
-class FailedGradesSnapshot {
-  const FailedGradesSnapshot({required this.available, required this.records});
-
-  final bool available;
-  final List<FailedGrade> records;
-}
-
 FailedGradesSnapshot readFailedGrades(Box<String>? box) {
   if (box == null) {
     return const FailedGradesSnapshot(available: false, records: []);

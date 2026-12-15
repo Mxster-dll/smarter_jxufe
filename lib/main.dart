@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'package:smarter_jxufe/core/desktop/tray_bridge.dart';
 import 'package:smarter_jxufe/features/alerts/data/alerts_runtime.dart';
+import 'package:smarter_jxufe/features/alerts/data/alerts_sync.dart';
 import 'package:smarter_jxufe/features/alerts/data/providers/alerts_providers.dart';
 import 'package:smarter_jxufe/features/alerts/domain/desktop_alert_check_receipt.dart';
 import 'package:smarter_jxufe/core/logging/app_log.dart';
@@ -36,6 +37,7 @@ import 'package:smarter_jxufe/features/auth/data/auth_exception.dart';
 import 'package:smarter_jxufe/features/auth/data/mfa_relogin_service.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_poll_entry.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_runtime.dart';
+import 'package:smarter_jxufe/features/chaoxing/data/chaoxing_notice_push_sync.dart';
 import 'package:smarter_jxufe/features/chaoxing/data/providers/chaoxing_notice_push_providers.dart';
 import 'package:smarter_jxufe/features/chaoxing/domain/desktop_chaoxing_check_receipt.dart';
 import 'package:smarter_jxufe/features/comprehensive_service/presentation/comprehensive_service_home_screen.dart';
@@ -49,6 +51,7 @@ import 'package:smarter_jxufe/features/ims/teaching_plan/presentation/teaching_p
 import 'package:smarter_jxufe/features/home_widget/data/home_widget_background.dart';
 import 'package:smarter_jxufe/features/home_widget/presentation/home_widget_launcher.dart';
 import 'package:smarter_jxufe/features/qr_login/presentation/qr_login_viewmodel.dart';
+import 'package:smarter_jxufe/features/library_sync/data/providers/libsp_providers.dart';
 import 'package:smarter_jxufe/features/settings/data/app_background_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/bottom_nav_prefs.dart';
 import 'package:smarter_jxufe/features/settings/data/theme_prefs.dart';
@@ -304,6 +307,7 @@ void main() async {
   );
   final bottomNavStore = BottomNavPrefsStore();
   final backgroundStore = AppBackgroundStore();
+  final libspSessionObserver = LibspSessionObserver();
   try {
     final dataDir = await HiveInitializer.init();
     // 应用内核（GUI 与 CLI 共用的唯一装配处，2026-11-04）：
@@ -325,6 +329,19 @@ void main() async {
         applyCloseToTray: windowBarStore.syncCloseToTray,
         checkAlerts: _checkDesktopAlerts,
         checkNoticePush: _checkDesktopNoticePush,
+        syncNotificationSettings: (_, {required alerts}) async {
+          final context = navigatorKey.currentContext;
+          if (context == null || !context.mounted) return false;
+          try {
+            final container = ProviderScope.containerOf(context, listen: false);
+            return alerts
+                ? await container.read(alertsSyncProvider).syncNow()
+                : await container.read(chaoxingNoticePushSyncProvider).syncNow();
+          } on StateError {
+            return false;
+          }
+        },
+        librarySyncSnapshot: libspSessionObserver.snapshot,
         controlWindow: controlDesktopWindow,
         resizeWindow: resizeDesktopWindow,
         windowHistory: (action, id) {
@@ -355,6 +372,7 @@ void main() async {
 
   runApp(
     ProviderScope(
+      observers: [libspSessionObserver],
       overrides: [
         themeModeStoreProvider.overrideWith((ref) => themeModeStore),
         windowBarPrefsProvider.overrideWith((ref) => windowBarStore),

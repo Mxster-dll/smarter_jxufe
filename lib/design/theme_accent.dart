@@ -48,24 +48,24 @@ export 'package:smarter_jxufe/features/settings/domain/theme_accent_names.dart'
 /// 加一个 `Color` 入参才是「任意取色」—— 后者会让语义色撞色没法兜。
 enum ThemeAccent {
   /// 校红（默认档，= 校徽红 `#C3282E`；与改造前逐值一致）。
-  campusRed('校红', Color(0xFFC3282E), Color(0xFFF2555A)),
+  campusRed(Color(0xFFC3282E), Color(0xFFF2555A)),
 
   /// 蓝（Material Blue 800 / 300 档）。
-  blue('蓝', Color(0xFF1565C0), Color(0xFF64B5F6)),
+  blue(Color(0xFF1565C0), Color(0xFF64B5F6)),
 
   /// 紫（Material Purple 800 / 200 档）。
-  purple('紫', Color(0xFF6A1B9A), Color(0xFFCE93D8)),
+  purple(Color(0xFF6A1B9A), Color(0xFFCE93D8)),
 
   /// 石青（传统色名 · 深青，Material Teal 800 / 300 档）。
-  stoneBlue('石青', Color(0xFF00695C), Color(0xFF4DB6AC)),
+  stoneBlue(Color(0xFF00695C), Color(0xFF4DB6AC)),
 
   /// 深灰（中性档：让强调色退到后面，界面只剩深浅灰）。
-  graphite('深灰', Color(0xFF37474F), Color(0xFF90A4AE));
+  graphite(Color(0xFF37474F), Color(0xFF90A4AE));
 
-  const ThemeAccent(this.label, this.accentLight, this.accentDark);
+  const ThemeAccent(this.accentLight, this.accentDark);
 
   /// 设置页里显示的名字。
-  final String label;
+  String get label => themeAccentOptionLabel(name);
 
   /// 浅色主题的 `primary`（同时是 `ColorScheme.fromSeed` 的种子）。
   final Color accentLight;

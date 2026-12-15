@@ -43,6 +43,33 @@ const int classStartTestNotifyId = classStartNotifyIdBase + 999;
 const Duration classTestReminderDelay = Duration(seconds: 5);
 const Duration classTestReminderLifetime = Duration(seconds: 15);
 
+/// Android troubleshooting copy shared by GUI and CLI. No device state is read.
+class ClassReminderProtectionGuide {
+  ClassReminderProtectionGuide(String? manufacturer)
+      : _manufacturer = manufacturer?.toLowerCase() ?? '';
+
+  final String _manufacturer;
+  bool get _huaweiStyle =>
+      _manufacturer.contains('huawei') || _manufacturer.contains('honor');
+
+  String get title => _huaweiStyle
+      ? '华为 / 荣耀：需要允许后台运行与自启动'
+      : '收不到提醒？给应用开后台保护';
+
+  String get body => _huaweiStyle
+      ? '鸿蒙 / EMUI 在你从最近任务划掉本应用后，会连它排好的闹钟一起停掉，'
+          '提醒就不会弹。请：① 在下面的「应用启动管理」里关掉自动管理，'
+          '打开自启动、关联启动、后台活动；② 在最近任务里把本应用**下拉**，'
+          '出现锁图标即锁定成功。'
+      : '部分系统在你从最近任务划掉本应用后，会连它排好的闹钟一起停掉，'
+          '提醒就不会弹。请到系统设置里允许本应用自启动 / 后台运行，'
+          '并把电池策略设为「不优化」。';
+
+  static const startupLabel = '打开启动管理';
+  static const batteryLabel = '电池优化设置';
+  static const manualHint = '找不到对应开关时，可手动进「设置 → 应用 → 应用启动管理」。';
+}
+
 /// The Android sample schedule, shared by GUI delivery and CLI preview.
 class ClassReminderTestPlan {
   ClassReminderTestPlan(DateTime now) : when = now.add(classTestReminderDelay);

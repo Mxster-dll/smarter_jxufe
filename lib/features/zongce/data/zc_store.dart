@@ -269,6 +269,16 @@ class ZcStore {
     return path;
   }
 
+  /// Read an attachment through the same validated path used by GUI previews.
+  Future<List<int>> readAttachmentBytes(String rel) async {
+    final file = File(fileAbsPath(rel));
+    try {
+      return await file.readAsBytes();
+    } on FileSystemException {
+      throw const ZcFileException('材料附件不存在或无法读取。');
+    }
+  }
+
   Future<void> deleteFile(String rel) async {
     final f = File(fileAbsPath(rel));
     if (await f.exists()) await f.delete();

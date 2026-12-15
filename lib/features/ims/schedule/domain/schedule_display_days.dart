@@ -34,6 +34,11 @@ const List<String> scheduleDayNames = <String>[
 const int scheduleSaturdayIndex = 5;
 const int scheduleSundayIndex = 6;
 
+/// Both GUI and CLI must explain that disabled weekend columns never hide a
+/// week that actually has classes on that day.
+const String scheduleWeekendVisibilityDescription =
+    '关闭周六或周日显示后，只会收起所查看周次中没有课的对应列；有课的周仍照常显示，课程、调课记录与统计不受影响。';
+
 /// 当前可见的天（下标列表，0 = 周一）。
 ///
 /// 关掉周六 / 周日只影响**显示**：剩下的天重新等分可用宽度，

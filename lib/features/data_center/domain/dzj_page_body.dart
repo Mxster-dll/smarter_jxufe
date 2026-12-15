@@ -31,6 +31,16 @@ enum DzjBlockKind {
   list,
 }
 
+/// 子页没有可展示数据时，区分未识别到模块与模块无内容。
+enum DzjSubPageEmptyReason {
+  noBlocks('no-blocks'),
+  noData('no-data');
+
+  const DzjSubPageEmptyReason(this.code);
+
+  final String code;
+}
+
 /// 一个可渲染的数据块 = 页面定义里的一个数据组件。
 class DzjBlock {
   const DzjBlock({
@@ -142,6 +152,15 @@ class DzjBlockData {
   final bool failed;
 
   bool get isEmpty => fields.isEmpty && rows.isEmpty;
+
+  String get displayTitle => block.title.isEmpty ? '数据' : block.title;
+
+  /// GUI 最多展示前 50 条；取回的明细仍全部保留在 [rows]。
+  static const displayRowLimit = 50;
+
+  int get displayedRowCount => rows.length.clamp(0, displayRowLimit);
+
+  int get omittedRowCount => rows.length - displayedRowCount;
 }
 
 /// 一个子页面的**完整可渲染数据**（页面定义已解析 + 每块数据已取回）。
@@ -176,6 +195,14 @@ class DzjSubPageData {
   int get tableCount => shown.where((b) => b.rows.isNotEmpty).length;
 
   bool get isEmpty => shown.isEmpty;
+
+  String get dataSource => '学校「个人数据中心 › $title」';
+
+  DzjSubPageEmptyReason? get emptyReason => !isEmpty
+      ? null
+      : blocks.isEmpty
+          ? DzjSubPageEmptyReason.noBlocks
+          : DzjSubPageEmptyReason.noData;
 }
 
 /// 一个子页面的页面定义解析结果。
