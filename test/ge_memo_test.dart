@@ -264,6 +264,28 @@ void main() {
       expect(s.bytesOf('a', 'c1'), greaterThan(0));
     });
 
+    test('拒绝通过备忘录内的目录链接读取另一账号的图片', () async {
+      final s = store();
+      final bytes = jpegBytes(10, 10);
+      final name = await s.save(
+        account: 'a',
+        courseId: 'c1',
+        bytes: bytes,
+        ext: 'jpg',
+      );
+      final alias = Link(s.courseDir('b', 'c2').path);
+      await alias.create(s.courseDir('a', 'c1').absolute.path, recursive: true);
+      try {
+        final own = await s.readImagePreview('a', 'c1', name);
+        expect(own?.mimeType, 'image/jpeg');
+        expect(own?.bytes, bytes);
+        expect(s.resolve('b', 'c2', name), isNull);
+        expect(await s.readImagePreview('b', 'c2', name), isNull);
+      } finally {
+        await alias.delete();
+      }
+    });
+
     test('账号与课程互相隔离；账号里的怪字符被清洗', () async {
       final s = store();
       final name = await s.save(

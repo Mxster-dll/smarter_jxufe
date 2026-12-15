@@ -42,8 +42,24 @@ class GeMemoStore {
   String? resolve(String account, String courseId, String fileName) {
     if (!_isFileName(fileName)) return null;
     final file = File(pathOf(account, courseId, fileName));
-    return FileSystemEntity.typeSync(file.path, followLinks: false) ==
-        FileSystemEntityType.file ? file.absolute.path : null;
+    try {
+      if (FileSystemEntity.typeSync(file.path, followLinks: false) !=
+          FileSystemEntityType.file) {
+        return null;
+      }
+      // Permit a configured data-root alias, but reject links inside the store.
+      final expected = p.join(
+        directory.absolute.parent.resolveSymbolicLinksSync(),
+        p.basename(directory.absolute.path),
+        geMemoSafeSegment(account),
+        geMemoSafeSegment(courseId),
+        fileName,
+      );
+      if (!p.equals(file.resolveSymbolicLinksSync(), expected)) return null;
+    } on FileSystemException {
+      return null;
+    }
+    return file.absolute.path;
   }
 
   /// Reads a registered image for a bounded CLI preview.
