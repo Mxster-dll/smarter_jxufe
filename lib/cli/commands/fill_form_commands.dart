@@ -113,6 +113,8 @@ class FillFormCommand extends CliCommand {
         'paragraphCount': form.paragraphCount,
         'yearEnd': year,
         'account': account.isEmpty ? null : account,
+        'fieldCount': form.scan.fields.length,
+        'suggestedFieldCount': values.length,
         'fields': [for (final field in form.scan.fields) _fieldJson(field, values)],
         'sections': _sectionsJson(form.scan.fields, values),
       }, meta: meta);
@@ -180,6 +182,8 @@ class FillFormCommand extends CliCommand {
         'paragraphCount': form.paragraphCount,
         'yearEnd': year,
         'account': account.isEmpty ? null : account,
+        'fieldCount': form.scan.fields.length,
+        'suggestedFieldCount': suggestions.length,
         'fields': [for (final field in form.scan.fields) {
           ..._fieldJson(field, suggestions),
           'effectiveValue': values[field.id],
@@ -276,6 +280,15 @@ Map<String, Object?> _fieldJson(DocxField field, Map<String, String> values) => 
   'initial': field.initial,
   'suggestedValue': values[field.id],
   'column': field.column,
+  if (field.listTable case final table?)
+    'listTable': {
+      'format': 'tsv',
+      'materialRows': table.materialRows,
+      'columns': [
+        for (final column in table.columns)
+          {'header': column.header, 'kind': column.kind.name},
+      ],
+    },
 };
 
 String _normalizePath(String path) =>
