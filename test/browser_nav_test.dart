@@ -5,12 +5,18 @@
 // ⚠ 真 WebView 在 widget 测试里建不出来（`InAppWebViewPlatform.instance` 没被设置过 →
 // 一 build 就断言失败），所以这里分两层：
 // 1. **行为**：`BrowserNavService` 是纯逻辑（只吃回调 + 状态），可以直接推；
-// 2. **接线**：`InAppWebScreen` / `WindowTitleBarHistory` 里怎么接的，读源码断言。
+// 2. WebView 登记用源码守卫，标题栏与 CLI 的导航优先级走实际分发。
 import 'dart:io';
 
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:smarter_jxufe/core/navigation/desktop_history_request.dart';
+import 'package:smarter_jxufe/core/navigation/route_history.dart';
+import 'package:smarter_jxufe/core/navigation/window_navigation.dart';
 import 'package:smarter_jxufe/core/web/browser_nav.dart';
+import 'package:smarter_jxufe/design/window_title_bar.dart';
 
 void main() {
   late BrowserNavService service;
@@ -56,6 +62,29 @@ void main() {
       expect(forwardCalls, 1);
     });
 
+    test('旧网页的晚到通知和销毁不影响当前窗口的导航', () {
+      final oldPage = Object();
+      final currentPage = Object();
+      final visits = <String>[];
+      final history = RouteHistory();
+      addTearDown(history.dispose);
+      final navigation = WindowNavigation(history);
+      addTearDown(() => browserNavService.detach(owner: currentPage));
+      browserNavService.attach(owner: oldPage, onBack: () => visits.add('旧网页'));
+      browserNavService.attach(
+        owner: currentPage,
+        onForward: () => visits.add('当前网页'),
+        state: const BrowserNavState(canGoBack: false, canGoForward: true),
+      );
+      browserNavService.update(BrowserNavState.none, owner: oldPage);
+      browserNavService.detach(owner: oldPage);
+      expect(navigation.snapshot()['forwardTarget'], 'webview');
+      expect(navigation.dispatch(DesktopHistoryAction.forward, null)['source'], 'webview');
+      expect(visits, ['当前网页']);
+      browserNavService.detach(owner: currentPage);
+      expect(navigation.snapshot()['forwardTarget'], isNull);
+    });
+
     test('detach 之后立刻回到"没人管"（被盖住 / 页面销毁）', () {
       var backCalls = 0;
       service.attach(
@@ -88,15 +117,51 @@ void main() {
     });
   });
 
+  testWidgets('标题栏和 CLI 优先使用网页前进后退，网页不可用时回到应用历史', (tester) async {
+    final history = RouteHistory();
+    final visits = <String>[];
+    for (final label in ['概览', '门户', '设置']) {
+      history.record(RouteHistoryEntry(label: label, restore: () => visits.add(label)));
+    }
+    history.goBack();
+    visits.clear();
+    final navigation = WindowNavigation(history);
+    addTearDown(browserNavService.detach);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [routeHistoryProvider.overrideWith((ref) => history)],
+      child: const MaterialApp(home: Scaffold(body: WindowTitleBarHistory())),
+    ));
+    final back = find.byKey(const Key('windowTitleBarBack'));
+    final forward = find.byKey(const Key('windowTitleBarForward'));
+    browserNavService.attach(
+      onBack: () => visits.add('网页后退'),
+      onForward: () => visits.add('网页前进'),
+      state: const BrowserNavState(canGoBack: true, canGoForward: true),
+    );
+    await tester.pump();
+    expect(navigation.snapshot()['backTarget'], 'webview');
+    expect(navigation.snapshot()['forwardTarget'], 'webview');
+    await tester.tap(back);
+    await tester.tap(forward);
+    expect(navigation.dispatch(DesktopHistoryAction.back, null)['source'], 'webview');
+    expect(navigation.dispatch(DesktopHistoryAction.forward, null)['source'], 'webview');
+    expect(visits, ['网页后退', '网页前进', '网页后退', '网页前进']);
+    expect(history.current?.label, '门户');
+
+    browserNavService.update(BrowserNavState.none);
+    await tester.pump();
+    expect(navigation.snapshot()['backTarget'], 'app');
+    expect(navigation.snapshot()['forwardTarget'], 'app');
+    await tester.tap(forward);
+    await tester.pumpAndSettle();
+    expect(visits.last, '设置');
+    expect(tester.widget<IconButton>(forward).onPressed, isNull);
+    expect(navigation.dispatch(DesktopHistoryAction.back, null)['source'], 'app');
+    expect(visits.last, '门户');
+  });
+
   group('接线守卫（源码）', () {
     final web = File('lib/core/web/in_app_web_screen.dart').readAsStringSync();
-    // ⚠ 顶部那三枚（后退 / 前进 / 历史下拉）**已从 `window_title_bar.dart` 拆到
-    // `window_chrome/title_bar_history.dart`**（2026-10-10 并行会话的拆分）。
-    // 守卫必须读**实现所在的那一份**：读旧路径会拿到空字符串 → 接线明明在却假红
-    // （实测：`browserNavService` 在那份里命中 5 次，守卫却报 false）。
-    final bar = File(
-      'lib/design/window_chrome/title_bar_history.dart',
-    ).readAsStringSync();
 
     test('★ 网页内部跳转**不再**手动记进路由历史', () {
       expect(
@@ -123,32 +188,9 @@ void main() {
       expect(web.contains('ModalRoute.of(context)'), isTrue);
       expect(web.contains('.isCurrent'), isTrue);
       expect(
-        web.contains('browserNavService.detach()'),
+        web.contains('browserNavService.detach(owner: this)'),
         isTrue,
         reason: 'dispose / 被盖住都要让出顶部按钮',
-      );
-    });
-
-    test('★ 顶部两枚按钮先问网页、再回应用', () {
-      expect(bar.contains('browserNavService'), isTrue);
-      expect(
-        bar.contains('ListenableBuilder('),
-        isTrue,
-        reason: '网页里点一层后，顶部按钮要跟着亮起来',
-      );
-      expect(
-        bar.contains('if (browserNavService.goBack()) return;'),
-        isTrue,
-        reason: '能回网页就别动 route_history（一个键一种读法）',
-      );
-      expect(
-        bar.contains('if (browserNavService.goForward()) return;'),
-        isTrue,
-      );
-      expect(
-        bar.contains('browser.canGoBack || history.canGoBack'),
-        isTrue,
-        reason: '灰/亮 = 网页能回 **或** 应用能回',
       );
     });
   });
