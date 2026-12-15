@@ -10179,6 +10179,89 @@ void main() {
     },
   );
 
+  test('score estimate memo image preview reads only registered local images', () async {
+    const own = '2202500001';
+    const other = '2202500002';
+    await seedAccount(cardNumber: own);
+    await seedAccount(cardNumber: other);
+    final kernel = await AppKernel.open(dataDir: tmp.path);
+    await (await kernel.geStore(own)).saveCourses(const [
+      GeCourse(id: 'demo', name: '示例课程', memo: GeMemo(
+        text: '不返回的备忘录正文',
+        images: [
+          GeMemoImage(fileName: 'picture.jpg'),
+          GeMemoImage(fileName: 'broken.png'),
+          GeMemoImage(fileName: 'missing.png'),
+          GeMemoImage(fileName: 'large.png'),
+        ],
+      )),
+      GeCourse(id: 'keep', name: '另一课程'),
+    ]);
+    await (await kernel.geStore(other)).saveCourses(const [
+      GeCourse(id: 'demo', name: '另一账号课程'),
+    ]);
+    await kernel.close();
+
+    final directory = Directory(p.join(tmp.path, 'ge_memos', own, 'demo'));
+    await directory.create(recursive: true);
+    final bytes = Uint8List.fromList(img.encodePng(img.Image(width: 2, height: 2)));
+    await File(p.join(directory.path, 'picture.jpg')).writeAsBytes(bytes);
+    await File(p.join(directory.path, 'broken.png')).writeAsString('not an image');
+    await File(p.join(directory.path, 'unlisted.png')).writeAsBytes(bytes);
+    final large = await File(p.join(directory.path, 'large.png')).open(
+      mode: FileMode.write,
+    );
+    await large.truncate(geMemoPreviewMaxBytes + 1);
+    await large.close();
+
+    Future<({int code, String out, String err})> preview(
+      String account,
+      String course,
+      String fileName, [
+      List<String> flags = const ['--json'],
+    ]) => run([
+      'score-estimate', 'memo', 'image-preview', course, fileName,
+      '--account', account, '--cached', ...flags,
+    ]);
+
+    final result = await preview(own, 'demo', 'picture.jpg');
+    expect(result.code, 0, reason: result.err);
+    expect(jsonDecode(result.out)['data'], {
+      'courseId': 'demo',
+      'fileName': 'picture.jpg',
+      'mimeType': 'image/png',
+      'base64': base64Encode(bytes),
+    });
+    expect(result.out, isNot(contains(tmp.path)));
+    expect(result.out, isNot(contains('不返回的备忘录正文')));
+
+    for (final item in [
+      (own, 'demo', 'missing.png', 'cache_miss'),
+      (own, 'demo', 'broken.png', 'unavailable'),
+      (own, 'demo', 'large.png', 'unavailable'),
+      (own, 'demo', 'unlisted.png', 'unavailable'),
+      (own, 'keep', 'picture.jpg', 'unavailable'),
+      (other, 'demo', 'picture.jpg', 'unavailable'),
+    ]) {
+      final denied = await preview(item.$1, item.$2, item.$3);
+      expect(denied.code, isNot(0), reason: denied.out);
+      expect(jsonDecode(denied.out)['error']['code'], item.$4);
+      expect(denied.out, isNot(contains(base64Encode(bytes))));
+    }
+
+    for (final flags in [
+      <String>[],
+      ['--json=false'],
+      ['--human'],
+      ['--force', '--json'],
+    ]) {
+      expect(
+        (await preview(own, 'demo', 'picture.jpg', flags)).code,
+        CliErrorCode.usage.exitCode,
+      );
+    }
+  });
+
   test('score estimate previews and confirms destructive actions offline', () async {
     const own = '2202500001';
     const other = '2202500002';

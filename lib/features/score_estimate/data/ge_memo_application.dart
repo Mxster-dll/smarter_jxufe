@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../domain/ge_memo.dart';
 import '../domain/ge_models.dart';
 import 'ge_memo_importer.dart';
@@ -58,6 +60,14 @@ class GeMemoApplication {
   Future<String?> imagePath(String courseId, String name) async {
     _requireImage(await read(courseId), name);
     return (await loadImages()).resolve(account, courseId, name);
+  }
+
+  Future<({String mimeType, Uint8List bytes})?> imagePreview(
+    String courseId,
+    String name,
+  ) async {
+    _requireImage(await read(courseId), name);
+    return (await loadImages()).readImagePreview(account, courseId, name);
   }
 
   Future<GeMemo> removeImage(String courseId, String name) async {
