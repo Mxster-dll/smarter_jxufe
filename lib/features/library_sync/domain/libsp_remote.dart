@@ -164,6 +164,8 @@ class LibspUploadResult {
       : null;
 }
 
+const kLibspClearUnconfirmed = '未能确认云端清除结果，请先查询云端状态，不要直接重试。';
+
 /// 清理结果。
 class LibspClearResult {
   const LibspClearResult({required this.deleted, required this.remaining});

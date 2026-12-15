@@ -229,9 +229,9 @@ class LibspSyncController extends ChangeNotifier {
           : '清除未完成：仍有 ${result.remaining} 条残留，请重试';
       notifyListeners();
       return result;
-    } catch (e) {
+    } catch (_) {
       _status = LibspSyncStatus.failed;
-      _message = '清除失败：$e';
+      _message = kLibspClearUnconfirmed;
       notifyListeners();
       return null;
     }

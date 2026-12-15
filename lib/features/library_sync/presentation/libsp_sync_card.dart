@@ -19,6 +19,7 @@ import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_prefs.dart';
 import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_service.dart';
 import 'package:smarter_jxufe/features/library_sync/data/libsp_sync_status_view.dart';
 import 'package:smarter_jxufe/features/library_sync/data/providers/libsp_providers.dart';
+import 'package:smarter_jxufe/features/library_sync/domain/libsp_remote.dart';
 
 export 'package:smarter_jxufe/features/library_sync/data/libsp_sync_storage.dart'
     show kLibspSyncDisclosureItems, kLibspSyncExcludedItems, kLibspSyncStorageNote;
@@ -227,7 +228,7 @@ class LibspSyncCard extends ConsumerWidget {
     if (go != true || !context.mounted) return;
     await controller.clearCloud(expectedAccount: account);
     if (!context.mounted) return;
-    _snack(context, controller.message ?? '清除完成');
+    _snack(context, controller.message ?? kLibspClearUnconfirmed);
   }
 
   Future<bool> _showDisclosure(BuildContext context) async {

@@ -272,11 +272,17 @@ class LibrarySyncCommand extends CliCommand {
         final sync = await service();
         final storage = await ctx.kernel.libspSyncStorage();
         ctx.ensureActive();
-        final result = await storage.clearCloud(
-          sync,
-          account: account,
-          beforeRemoteWrite: _remoteWriteGuard(ctx, '清除'),
-        );
+        final LibspClearResult result;
+        try {
+          result = await storage.clearCloud(
+            sync,
+            account: account,
+            beforeRemoteWrite: _remoteWriteGuard(ctx, '清除'),
+          );
+        } catch (_) {
+          ctx.ensureActive();
+          throw CliException(CliErrorCode.network, kLibspClearUnconfirmed);
+        }
         ctx.endRemoteWrite();
         final counts = {'deleted': result.deleted, 'remaining': result.remaining};
         if (!result.clean) {
