@@ -2,6 +2,8 @@
 tmp.txt
 sensitive.txt
 app_data/
+/.local/
+/assets/floor_plans/src/1F-vector/browser-profile/
 # ⚠ 必须锚定到仓库根（写成 `tools/` 会**在任意深度**匹配 —— 2026-09-27 实测：
 # `lib/features/ai/tools/` 整个 AI 工具层（10 个 .dart）被静默吞掉、一个都没入库，
 # 全新克隆编译不过）。守卫 = test/repo_hygiene_test.dart 的「源码不被 .gitignore 吞掉」。
@@ -81,6 +83,7 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+/android/build/
 # 本地数据挖掘产物（2026-09-20 立）：含学生个人信息（学号 / 姓名 / 联系电话 / 手机号），绝不入库。
 # 来源 = 电费·宿舍房间挖掘那条线（dianfei_work/ 下的普查脚本与 tsv/json/txt，外加根目录的宿舍表 dump）。
 # 需要留档请另存到仓库外，不要 git add -A。

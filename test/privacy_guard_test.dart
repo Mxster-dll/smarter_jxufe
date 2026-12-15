@@ -140,6 +140,7 @@ const List<String> _skipPaths = <String>[
   'linux/flutter/ephemeral/', 'windows/flutter/ephemeral/',
   // 本地数据 / 本地工具（含明文脚本与探针残骸）
   'app_data/', 'dianfei_work/', 'captures/', 'tools/', '.probe/', '.scratch/', '.venv/',
+  '.local/', 'assets/floor_plans/src/1F-vector/browser-profile/',
   // IDE 本地配置（已 gitignore，里面写的是本机 SDK 路径 —— 2026-10-11 加：`.idea/libraries/Dart_SDK.xml` 实测）
   '.idea/', '.vscode/',
   // Flutter 生成、含本机路径、不入库（2026-10-11 加：新判据实测报出 `D:\Program\` / `D:\Project\`）
