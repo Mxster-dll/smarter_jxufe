@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="智慧er江财，面向江西财经大学学生的非官方校园助手。预览课表、学习通作业、综合测评和校园服务，了解 Android 和 Windows 客户端。">
+  <meta name="description" content="全面了解智慧er江财的教务课表、学习通、成绩测算、五育综测、材料、阅读和校园生活功能，以及相较学校官方平台的聚合与体验增强。">
   <meta name="theme-color" content="#e1f4ff">
   <meta property="og:title" content="智慧er江财 · SmarterJxUFE">
-  <meta property="og:description" content="从今天的第一节课，到学年末的综合测评。">
+  <meta property="og:description" content="把散落在多个校园系统里的日常信息，整理成更顺手的学生端体验。">
   <meta property="og:image" content="https://mxster-dll.github.io/smarter_jxufe/logo.png">
   <title>智慧er江财 · SmarterJxUFE</title>
   <link rel="icon" href="logo.png">
   <link rel="preload" href="library.png" as="image">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=2">
   <script defer src="campus.js"></script>
-  <script defer src="site.js"></script>
+  <script defer src="site.js?v=2"></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -26,13 +26,14 @@
     <symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4m8-4v4M3 10h18m-13 5 3 3 5-5"/></symbol>
     <symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></symbol>
     <symbol id="chart" viewBox="0 0 24 24"><path d="M4 20V10m8 10V4m8 16v-7" stroke-width="3"/></symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></symbol>
     <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
   </svg>
   <header id="top">
     <div class="wrap bar">
       <a class="brand" href="#top"><img src="logo.png" width="38" height="38" alt="">智慧er江财</a>
       <nav aria-label="页面导航">
-        <a href="#top">首页</a><a href="#preview">功能预览</a><a href="#faq">常见问题</a>
+        <a href="#top">首页</a><a href="#comparison">相比官方平台</a><a href="#features">完整功能</a><a href="#faq">常见问题</a>
       </nav>
       <div class="tools">
         <button id="theme" aria-label="切换到夜景" title="切换到夜景" hidden><svg><use href="#moon"/></svg></button>
@@ -49,13 +50,14 @@
           <h1 id="name">智慧<em>er</em>江财</h1>
           <p>江西财经大学非官方校园助手</p>
           <div class="actions">
-            <a class="primary" href="#preview">探索功能 <svg><use href="#arrow"/></svg></a>
-            <a class="secondary" href="#platforms">支持平台 <svg><use href="#out"/></svg></a>
+            <a class="primary" href="#features">全部 33 项功能 <svg><use href="#arrow"/></svg></a>
+            <a class="secondary" href="#comparison">对比官网 <svg><use href="#arrow"/></svg></a>
           </div>
         </div>
         <div class="location"><svg><use href="#pin"/></svg>蛟桥园 · 图书馆</div>
       </div>
     </section>
+    <nav class="section-nav" aria-label="功能导览"><a href="#preview">预览</a><a href="#comparison">官网对比</a><a href="#features">功能目录</a><a href="#scenarios">场景试算</a><a href="#platforms">平台</a></nav>
     <section id="preview" class="wrap section">
       <div class="overline">FEATURES</div>
       <h2>江财日常，一处掌握</h2>
@@ -91,9 +93,9 @@
               <div class="metric">劳育<meter value="88" max="100"></meter>88</div>
             </article>
             <article id="life" hidden>
-              <h3>数据一览 <small>本学年</small></h3>
+              <h3>数据一览 <small>示例概览</small></h3>
               <div class="tiles">
-                <div>宿舍电费<b>¥ 42.60</b></div><div>校园网余额<b>¥ 35.00</b></div>
+                <div>剩余电量<b>42.6 度</b></div><div>校园网余额<b>¥ 35.00</b></div>
                 <div>志愿时长<b>26 小时</b></div><div>课程加权<b>88.00</b></div>
               </div>
             </article>
@@ -102,15 +104,209 @@
         </div>
       </div>
     </section>
+    <div class="wrap scope-strip"><div><b>33</b><span>首页服务入口</span></div><div><b>5</b><span>功能主题分类</span></div><div><b>2</b><span>重点适配平台</span></div><div><b>24</b><span>Android 小组件规格</span></div></div>
+    <section id="comparison" class="difference-band">
+      <div class="wrap section">
+        <div class="difference-heading"><div><div class="overline">WHAT GETS BETTER</div><h2>与官方平台相比，<br>我们增强了什么？</h2></div><p>学校官网、智慧江财和各业务系统提供原始记录与办理入口。下面用七个场景，看看客户端如何把这些信息用在下一步。学习通等第三方服务另行标明。</p></div>
+        <div class="comparison-grid">
+          <div class="comparison-head" aria-hidden="true"><span>使用场景</span><span>官网与业务平台</span><span>智慧er江财的增强</span></div>
+          <article class="comparison-row">
+            <h3><small>01</small>上课与调休</h3>
+            <p><b>官网与业务平台</b>教务课表列出每周课程，校历记录放假和调课安排。</p>
+            <div><b>智慧er江财的增强</b>把两份安排合在一起。假期隐藏常规课，补课日显示被补那天的课，首页可看今日课程，还能设置课前提醒。 <a class="related" data-find="课表" href="#features">查看课表 →</a></div>
+          </article>
+          <article class="comparison-row">
+            <h3><small>02</small>组织活动</h3>
+            <p><b>官网与业务平台</b>教务公共查询提供班级、教师、教室和课程课表。</p>
+            <div><b>智慧er江财的增强</b>把多个班级的课表叠在一起找共同空档，再按校区和节次查教室，按楼层看结果。 <a class="related" data-find="公共查询" href="#features">查看公共查询 →</a></div>
+          </article>
+          <article class="comparison-row">
+            <h3><small>03</small>成绩与目标</h3>
+            <p><b>官网与业务平台</b>教务系统记录已出成绩，学校提供可信电子成绩单办理服务。 <a class="citation" href="https://mjwc.jxufe.edu.cn/news-show-1857.html" target="_blank" rel="noreferrer">教务处 ↗</a></p>
+            <div><b>智慧er江财的增强</b>从成绩页申请成绩单。为尚未结课的课程录入平时分，反推期末目标，再看它对学分加权的影响。 <a class="related" data-find="分数估计" href="#features">查看分数估计 →</a></div>
+          </article>
+          <article class="comparison-row">
+            <h3><small>04</small>综测与评奖</h3>
+            <p><b>官网与业务平台</b>学校公布评定规则，志愿服务和第二课堂平台记录活动，相关部门负责认定。</p>
+            <div><b>智慧er江财的增强</b>同一份证书可以带入综测、推免和竞赛奖励。按学年汇总课程加权与志愿时长，逐项核对计分依据。 <a class="related" data-find="材料库" href="#features">查看材料库 →</a></div>
+          </article>
+          <article class="comparison-row">
+            <h3><small>05</small>作业与阅读</h3>
+            <p><b>官网与业务平台</b>学习通管理课程、作业和通知，图书馆及阅读平台记录阅读进度。</p>
+            <div><b>智慧er江财的增强</b>按截止时间汇总作业。课程已设作业占比时，可将作业均分带入测算。阅读页并列显示实际进度与平台记录。 <a class="related" data-find="学习通" href="#features">查看学习通 →</a></div>
+          </article>
+          <article class="comparison-row">
+            <h3><small>06</small>电费与网费</h3>
+            <p><b>官网与业务平台</b>官方校园卡服务提供余额、交易流水查询和电费、网费缴纳。 <a class="citation" href="https://nic.jxufe.edu.cn/news-show-435.html" target="_blank" rel="noreferrer">校园卡服务 ↗</a></p>
+            <div><b>智慧er江财的增强</b>在首页或 Android 桌面查看常用数据，按需开启剩余电量与网费周期提醒。校园网服务页还能查看套餐、设备和历史账单。 <a class="related" data-find="校园网" href="#features">查看校园网 →</a></div>
+          </article>
+          <article class="comparison-row">
+            <h3><small>07</small>问答与办事</h3>
+            <p><b>官网与业务平台</b>官方「学工百事通」提供办事流程、学业和生活服务咨询。 <a class="citation" href="https://www.jxufe.edu.cn/news-show-6741.html" target="_blank" rel="noreferrer">学工百事通 ↗</a></p>
+            <div><b>智慧er江财的增强</b>配置模型后，可以问“我明天第一节课在哪儿”，也可以查询个人成绩和校规。涉及修改设置时，先由本人确认。 <a class="related" data-find="AI助手" href="#features">查看 AI 助手 →</a></div>
+          </article>
+        </div>
+        <p class="compare-note">功能会随学校服务和项目版本更新。审批、交易、成绩及评奖结果均以学校和对应平台的正式记录为准。</p>
+      </div>
+    </section>
+    <section id="features" class="wrap section catalog-section">
+<div class="catalog-heading"><div><div class="overline">EVERYDAY, IN DETAIL</div><h2>33 项功能一览</h2></div><p class="section-lede">按场景筛选，或直接搜「作业」「学分」「电费」。每项都附有对应的项目源码。</p></div>
+<div class="catalog-controls" hidden><label class="search-box"><svg><use href="#search"/></svg><input id="feature-search" type="search" placeholder="搜索功能、场景或增强点…" autocomplete="off" aria-label="搜索完整功能目录"><kbd>/</kbd></label>
+<div class="filter-buttons" role="group" aria-label="按功能分类筛选"><button type="button" data-filter="all" aria-pressed="true">全部功能<small>33</small></button><button type="button" data-filter="academic" aria-pressed="false">教务与教学<small>8</small></button><button type="button" data-filter="growth" aria-pressed="false">成绩与成长<small>8</small></button><button type="button" data-filter="learning" aria-pressed="false">学习与阅读<small>4</small></button><button type="button" data-filter="life" aria-pressed="false">校园与生活<small>8</small></button><button type="button" data-filter="tools" aria-pressed="false">材料与智能工具<small>5</small></button></div></div>
+<div class="catalog-status"><p id="feature-count" role="status" aria-live="polite">正在展示全部 33 项功能</p><button type="button" id="clear-search" hidden>清除筛选 ×</button></div>
+<div class="service-grid"><article class="service-card" data-category="academic" data-service="schedule">
+<div class="service-meta"><span>教务与教学</span><span class="service-number">01</span></div>
+<h3>课表</h3><p>查看学期课表、周次与作息时间，拖动翻周，首页直接看今日课程。</p><div class="service-extra"><span>增强体验</span><p>联动校历识别假期与补课日，课程安排、今日仪表盘与课前提醒衔接。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/ims/schedule" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="academic" data-service="calendar">
+<div class="service-meta"><span>教务与教学</span><span class="service-number">02</span></div>
+<h3>校历</h3><p>合并教务学期周历与逐日校历安排，查看学年、学期和假期。</p><div class="service-extra"><span>增强体验</span><p>课表、综测和志愿时长共用同一套学年时间。内置的往期校历可离线查看。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/school_calendar" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="academic" data-service="courseSelection">
+<div class="service-meta"><span>教务与教学</span><span class="service-number">03</span></div>
+<h3>选课</h3><p>检索教学班、查看选课结果，按校方当前开放轮次选课或退选。</p><div class="service-extra"><span>增强体验</span><p>客户端集中呈现筛选与结果，写操作前后刷新核对，仍受校方名额和权限约束。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/ims/course_selection" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="academic" data-service="publicQuery">
+<div class="service-meta"><span>教务与教学</span><span class="service-number">04</span></div>
+<h3>公共查询</h3><p>按教师、班级、教室或课程查询课表。</p><div class="service-extra"><span>增强体验</span><p>多班课表对照，查找共同无课时间，方便约活动和排会议。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/ims/public_query" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="academic" data-service="classroomFree">
+<div class="service-meta"><span>教务与教学</span><span class="service-number">05</span></div>
+<h3>空闲教室</h3><p>按校区、日期和节次查询可用教室，查看楼宇与楼层。</p><div class="service-extra"><span>增强体验</span><p>独立入口与多节次选择，减少在教室课表之间逐个比对。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/ims/public_query" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="academic" data-service="curriculum">
+<div class="service-meta"><span>教务与教学</span><span class="service-number">06</span></div>
+<h3>培养方案</h3><p>查看本专业培养方案、课程计划、课程类别与学分要求。</p><div class="service-extra"><span>增强体验</span><p>在分数估计里按本专业培养方案回填课程学分，减少逐门查找。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/ims/curriculum" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="academic" data-service="graduationRequirements">
+<div class="service-meta"><span>教务与教学</span><span class="service-number">07</span></div>
+<h3>毕业学分</h3><p>对照毕业学分要求和已修情况。</p><div class="service-extra"><span>增强体验</span><p>分开推算必修、选修与实践环节进度，列出还缺哪些课和未归类原因。选课页也能看到学分缺口。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/ims/graduation_requirements" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="academic" data-service="grade">
+<div class="service-meta"><span>教务与教学</span><span class="service-number">08</span></div>
+<h3>成绩</h3><p>查看各学期成绩、课程加权与排名概览，申请本科生成绩单。</p><div class="service-extra"><span>增强体验</span><p>成绩与测算、培养方案衔接。成绩单调用校方办理服务，发送至指定邮箱。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/ims/grades" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="growth" data-service="scoreEstimate">
+<div class="service-meta"><span>成绩与成长</span><span class="service-number">09</span></div>
+<h3>分数估计</h3><p>按正计数、负计数或直接分数录入平时分项，折算总评。</p><div class="service-extra"><span>增强体验</span><p>已有作业分项时可带入学习通作业均分，反推目标期末分数，结合已出成绩估算学分加权。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/score_estimate" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="growth" data-service="zongce">
+<div class="service-meta"><span>成绩与成长</span><span class="service-number">10</span></div>
+<h3>综合测评</h3><p>按德、智、体、美、劳展示测算分数、加权总评与计分明细。</p><div class="service-extra"><span>增强体验</span><p>权重可试算，按学年带入智育加权和志愿时长，查看规则依据与竞赛计入提示。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/zongce" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="growth" data-service="recommendation">
+<div class="service-meta"><span>成绩与成长</span><span class="service-number">11</span></div>
+<h3>推免成绩</h3><p>依据已收录规则整理推免学业成绩与加分项目，辅助估算。</p><div class="service-extra"><span>增强体验</span><p>已有材料可带入加分记录，减少重复录入，学院审核与当年正式文件优先。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/recommendation" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="growth" data-service="competitionAward">
+<div class="service-meta"><span>成绩与成长</span><span class="service-number">12</span></div>
+<h3>竞赛奖励</h3><p>查询已收录竞赛奖励规则，整理获奖记录与奖励测算。</p><div class="service-extra"><span>增强体验</span><p>从材料库带入获奖信息，自选时间范围汇总预计奖励。发放以校方认定为准。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/competition_award" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="growth" data-service="secondClass">
+<div class="service-meta"><span>成绩与成长</span><span class="service-number">13</span></div>
+<h3>第二课堂</h3><p>查看第二课堂成绩单、学分预警和毕业达标进度。</p><div class="service-extra"><span>增强体验</span><p>活动学分与学业进度在同一应用中查看，保留平台数据来源。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/comprehensive_service" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="growth" data-service="competition">
+<div class="service-meta"><span>成绩与成长</span><span class="service-number">14</span></div>
+<h3>学科竞赛</h3><p>查看我的申请、审批状态与公示，检索竞赛和奖项，填写团队信息并上传证书。</p><div class="service-extra"><span>增强体验</span><p>把选比赛、选奖项、整理成员和申请材料组织为连续操作流程。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/comprehensive_service" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="growth" data-service="tice">
+<div class="service-meta"><span>成绩与成长</span><span class="service-number">15</span></div>
+<h3>体测成绩</h3><p>查看国家学生体质健康测试总分与各项目成绩。</p><div class="service-extra"><span>增强体验</span><p>分项呈现个人记录，便于与其他成长数据一起查看。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/tice" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="growth" data-service="volunteer">
+<div class="service-meta"><span>成绩与成长</span><span class="service-number">16</span></div>
+<h3>志愿时长</h3><p>查看志愿活动记录、累计时长与学年统计，导出平台登记表。</p><div class="service-extra"><span>增强体验</span><p>按学年与综测关联，导出学校平台的 Word 原件并调用系统分享。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/comprehensive_service" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="learning" data-service="chaoxing">
+<div class="service-meta"><span>学习与阅读</span><span class="service-number">17</span></div>
+<h3>学习通</h3><p>查看课程、作业、通知、章节与学习记录，进入课程资料夹查看或下载允许下载的文件。</p><div class="service-extra"><span>增强体验</span><p>按截止时间整理任务，适用作业支持本人确认后暂存或提交。签到仅查看记录，讨论区受平台权限限制。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/chaoxing" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="learning" data-service="jhRead">
+<div class="service-meta"><span>学习与阅读</span><span class="service-number">18</span></div>
+<h3>蛟湖阅读</h3><p>查看经典阅读、普通阅读、入馆教育和信息素养四部分进度。</p><div class="service-extra"><span>增强体验</span><p>对照实际值与服务端值，连接畅想之星书架、PDF 阅读和逐书报告。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/read_credit" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="learning" data-service="rules">
+<div class="service-meta"><span>学习与阅读</span><span class="service-number">19</span></div>
+<h3>规章制度</h3><p>阅读已随包提供的校规、学籍学分、奖助与竞赛等 MD / PDF 文档。</p><div class="service-extra"><span>增强体验</span><p>支持本地阅读与检索，查询结果仍需结合当年最新正式文件核实。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/rules" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="learning" data-service="campusWiki">
+<div class="service-meta"><span>学习与阅读</span><span class="service-number">20</span></div>
+<h3>江财校园百科</h3><p>按目录浏览校园百科条目，搜索标题与正文。</p><div class="service-extra"><span>增强体验</span><p>将已收录内容整理为可检索的客户端知识库，读取不完整时提示搜索覆盖范围。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/campus_wiki" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="life" data-service="electricity">
+<div class="service-meta"><span>校园与生活</span><span class="service-number">21</span></div>
+<h3>宿舍电费</h3><p>绑定宿舍，查看剩余电量与充值记录。</p><div class="service-extra"><span>增强体验</span><p>在首页或桌面小组件看剩余电量，快用完时可收到提醒。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/electricity" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="life" data-service="netFee">
+<div class="service-meta"><span>校园与生活</span><span class="service-number">22</span></div>
+<h3>校园网</h3><p>查看余额、套餐、在线设备、上网记录、账单与充值明细，进入充值和账号服务。</p><div class="service-extra"><span>增强体验</span><p>整合余额概览与学校网络自助服务，支持平台开放的设备下线、报停复通及套餐预约。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/network_service" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="life" data-service="myMail">
+<div class="service-meta"><span>校园与生活</span><span class="service-number">23</span></div>
+<h3>我的邮箱</h3><p>查看学校学生邮箱账号信息，按需复制。</p><div class="service-extra"><span>增强体验</span><p>集中到校园服务目录，减少查找账号说明的步骤。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/my_mail" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="life" data-service="leave">
+<div class="service-meta"><span>校园与生活</span><span class="service-number">24</span></div>
+<h3>请假</h3><p>查看请假申请记录和审批进度。</p><div class="service-extra"><span>增强体验</span><p>按记录集中呈现审批状态，正式申请与审批遵循校方服务。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/leave" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="life" data-service="campusAddress">
+<div class="service-meta"><span>校园与生活</span><span class="service-number">25</span></div>
+<h3>学校地址</h3><p>查看四校区地址、邮编及相关信息。</p><div class="service-extra"><span>增强体验</span><p>校园地址集中查找，方便填写资料与确认收件位置。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/campus_address" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="life" data-service="campusMap">
+<div class="service-meta"><span>校园与生活</span><span class="service-number">26</span></div>
+<h3>校区地图</h3><p>浏览四校区地图，切换官网地图与客户端矢量地图。</p><div class="service-extra"><span>增强体验</span><p>矢量地图可缩放并适配浅色与深色，位置与道路信息仅作参考。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/campus_address" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="life" data-service="dataCenter">
+<div class="service-meta"><span>校园与生活</span><span class="service-number">27</span></div>
+<h3>数据中心</h3><p>查看学校平台提供的学业、消费、图书与校园卡聚合信息。</p><div class="service-extra"><span>增强体验</span><p>将数据中心概览与其他常用查询放在同一客户端中。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/data_center" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="life" data-service="aa">
+<div class="service-meta"><span>校园与生活</span><span class="service-number">28</span></div>
+<h3>AA算账</h3><p>记录共同开销、垫付人和参与人，计算个人应收应付与结算转账。</p><div class="service-extra"><span>增强体验</span><p>按分精确分摊，汇总多笔开销后生成结算建议，适合聚餐和团队活动。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/aa" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="tools" data-service="materials">
+<div class="service-meta"><span>材料与智能工具</span><span class="service-number">29</span></div>
+<h3>材料库</h3><p>在本机分类归档证明文件，记录活动、奖项与相关信息。</p><div class="service-extra"><span>增强体验</span><p>向综测、推免和竞赛奖励带入已有材料，减少重复整理。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/materials" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="tools" data-service="fillForm">
+<div class="service-meta"><span>材料与智能工具</span><span class="service-number">30</span></div>
+<h3>填表助手</h3><p>打开 DOCX 表格，识别待填项，带入可确定的信息，手动检查后导出。</p><div class="service-extra"><span>增强体验</span><p>复用个人资料与课程信息，无法确定的字段保留待填。导出后仍需本人审阅。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/fill_form" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="tools" data-service="ai">
+<div class="service-meta"><span>材料与智能工具</span><span class="service-number">31</span></div>
+<h3>AI助手</h3><p>配置兼容模型，通过自然语言查询课表、成绩、培养方案、校规和部分校园服务。</p><div class="service-extra"><span>增强体验</span><p>工具调用结合应用数据，写操作二次确认。启用第三方模型时，问题和相关上下文会发送给所选服务商。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/ai" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="tools" data-service="siteNav">
+<div class="service-meta"><span>材料与智能工具</span><span class="service-number">32</span></div>
+<h3>网站导航</h3><p>搜索和分类浏览学校网站，收藏常用入口，复制或用系统浏览器打开。</p><div class="service-extra"><span>增强体验</span><p>内置 137 个站点，可按名称、域名或备注搜索，常用网站能星标置顶。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/site_nav" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article>
+<article class="service-card" data-category="tools" data-service="ehall">
+<div class="service-meta"><span>材料与智能工具</span><span class="service-number">33</span></div>
+<h3>智慧江财</h3><p>在应用内进入校方智慧江财网页，按可用状态复用统一认证会话。</p><div class="service-extra"><span>增强体验</span><p>保留官方页面入口，客户端未适配的业务仍可回到学校页面办理。</p></div>
+<a class="source-link" href="https://github.com/Mxster-dll/smarter_jxufe/tree/8dc839f9d09d9e2f4c2d6b7dc13e104c162b7c82/lib/features/ehall" target="_blank" rel="noreferrer">查看源码 <svg><use href="#out"/></svg></a></article></div>
+<div id="no-features" hidden><h3>没有找到相关功能</h3><p>试试“课表”“期末”“材料”或“校园网”。</p><button type="button" id="reset-filters" class="secondary">重置搜索与分类</button></div>
+<aside class="extras"><div><div class="overline">BUILT FOR YOUR DAY</div><h3>提醒、外观和数据同步</h3><p><b>提醒</b>　按需开启课前、作业截止、成绩更新、宿舍电量和网费周期提醒。后台通知受系统权限和节电策略影响。</p><p><b>外观</b>　重排首页入口，选择浅色、深色或跟随系统，搭配五种预设主题色、自选背景和模糊效果。</p><p><b>账号</b>　可切换多个账号。支持缓存的页面会在返回时刷新。可选云同步涵盖部分偏好、分数估计和综测数据，实际范围受容量限制。</p><p><b>命令行</b>　Windows 用户还可以用命令行查询，获取结构化 JSON 结果，方便编写本机脚本。</p></div><a class="secondary" href="https://github.com/Mxster-dll/smarter_jxufe#命令行cli">阅读 CLI 说明 <svg><use href="#out"/></svg></a></aside>
+</section>
+    <section id="scenarios" class="scenario-band"><div class="wrap section">
+<div class="overline">CONNECTED WORKFLOWS</div><h2>增强，体现在这些时刻</h2><p class="section-lede">让已有的数据继续帮你做判断。以下为功能场景示意，全部使用合成数据。</p>
+<div class="workflow-grid"><article><span class="workflow-index">01 / 安排一次班级活动</span><h3>把“大家何时都有空”放在一起看</h3><ol><li>公共查询选中多个班级</li><li>对照课表查找共同无课时段</li><li>进入空闲教室筛选合适地点</li></ol><p>从查单张课表，延伸到安排一次真实活动。教室实际使用情况仍需现场或向管理方确认。</p></article>
+<article><span class="workflow-index">02 / 准备学年材料</span><h3>整理一次证书，后续直接复用</h3><ol><li>材料库保存证书与获奖信息</li><li>带入综测、推免或竞赛奖励记录</li><li>查看测算依据，核对后按要求申报</li></ol><p>每个模块遵循自己的规则与认定口径，同一份材料是否可计入，仍由对应规则决定。</p></article></div>
+<div class="calculator"><div><span class="workflow-index">03 / 规划期末目标</span><h3>期末要考多少分？</h3><p>客户端的分数估计还能细分平时分项、结合已出成绩查看加权贡献。这里先试一个简单的加权场景。</p><small>网页示例仅按所填权重计算，不代表具体课程评分规则。</small></div><form id="grade-demo" class="calculator-form"><label>平时成绩 <output id="usual-value" for="usual-score">90</output><input id="usual-score" type="range" min="0" max="100" value="90" step="1"></label><label>平时成绩占比 <output id="weight-value" for="usual-weight">40%</output><input id="usual-weight" type="range" min="0" max="90" value="40" step="5"></label><label>目标总评 <output id="target-value" for="target-score">85</output><input id="target-score" type="range" min="0" max="100" value="85" step="1"></label><div class="calculator-result" role="status" aria-live="polite"><span>期末成绩至少需要</span><strong id="final-needed">81.67<small> 分</small></strong><p id="grade-hint">按期末占比 60% 计算</p></div></form></div>
+</div></section>
+    <section class="sources-band">
+      <div class="wrap section sources-inner"><div><div class="overline">SOURCES & SCOPE</div><h2>看清数据从哪里来</h2><p class="section-lede">官方资料用于说明校方已有服务，项目源码用于说明本客户端实现。对照范围包括智慧江财及其关联业务平台。</p></div><div class="source-list"><a href="https://nic.jxufe.edu.cn/news-show-435.html" target="_blank" rel="noreferrer"><span>校园卡官方服务说明 <small>校园卡服务简介 · 2023 年发布，列出充值、查询、电费与网费等服务</small></span><svg><use href="#out"/></svg></a><a href="https://www.jxufe.edu.cn/news-show-6741.html" target="_blank" rel="noreferrer"><span>学工百事通上线介绍 <small>江西财经大学 · 2025 年发布，介绍官方学生问答服务</small></span><svg><use href="#out"/></svg></a><a href="https://mjwc.jxufe.edu.cn/news-show-1857.html" target="_blank" rel="noreferrer"><span>可信电子成绩单办理说明 <small>教务处 · 2025 年发布，介绍学校官方成绩单办理入口</small></span><svg><use href="#out"/></svg></a><p>公开介绍不代表校方所有系统的完整实时清单。客户端功能依据公开主线版本 8dc839f 整理，核对日期为 2026 年 12 月 30 日。校方系统入口、权限与流程可能调整。</p></div></div>
+    </section>
     <section class="platforms" id="platforms">
       <div class="wrap section">
         <div class="overline">PLATFORMS</div>
         <h2>从手机到桌面</h2>
         <div class="devices">
-          <div><svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg><h3>Android</h3><p>桌面小组件显示今日课程。出门前看一眼教室，快上课时收到提醒。</p></div>
+          <div><svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg><h3>Android</h3><p>数据一览、电费余额、课程加权三类桌面小组件各有八种尺寸。点按直达对应页面，出门前就能看到今天的课程。</p></div>
           <div><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-5 0h10"/></svg><h3>Windows</h3><p>从侧栏切换课表、成绩和培养方案。窗口收进托盘后，点图标就能回来。</p></div>
         </div>
-        <a class="primary" href="https://github.com/Mxster-dll/smarter_jxufe"><svg><use href="#git"/></svg>查看项目源码</a>
+        <a class="primary" href="https://github.com/Mxster-dll/smarter_jxufe"><svg><use href="#git"/></svg>查看项目源码</a> <a class="secondary" href="https://github.com/Mxster-dll/smarter_jxufe/releases">查看发布记录 <svg><use href="#out"/></svg></a>
       </div>
     </section>
     <section id="faq" class="wrap section">
@@ -119,10 +315,14 @@
         <details><summary>这是学校官方应用吗？</summary><p>智慧er江财是独立开发的非官方客户端。教务安排、成绩与综合测评结果请以学校公布的信息为准。</p></details>
         <details><summary>在哪里下载安装包？</summary><p>请查看项目的 <a href="https://github.com/Mxster-dll/smarter_jxufe/releases">GitHub Releases</a>。如果没有列出 APK 或 EXE，就暂时没有可直接安装的公开版本。源码压缩包无法直接安装。开发者可以参考<a href="https://github.com/Mxster-dll/smarter_jxufe#构建与运行">构建说明</a>，部分本地资源需另行准备。</p></details>
         <details><summary>在这个网页上可以查成绩吗？</summary><p>这里仅展示示例数据，不提供登录入口，也不读取学号、密码或教务数据。查询个人信息需要在客户端完成学校身份认证。</p></details>
+        <details><summary>与官网和官方智慧江财是什么关系？</summary><p>学校官网、智慧江财及其关联教务、校园卡、学工等系统提供正式服务。这个客户端接入可用服务，并增加材料整理、辅助测算、跨模块汇总和设备体验。学校也已有问答、充值、成绩单等能力，对照区已分别列明来源。</p></details>
+        <details><summary>是否所有功能都能直接使用？</summary><p>实际可用性受账号权限、学校服务开放时间、网络和客户端版本影响。部分实时数据需要额外配置平台标识，后台通知需系统授权。学习通签到只查看记录，讨论区可能没有权限；所有测算仅作参考。</p></details>
+        <details><summary>AI 会使用哪些个人数据？</summary><p>配置并启用第三方模型后，提问和查询所需的相关上下文可能发给所选服务商。请先了解其数据政策，避免发送不必要的敏感信息。应用写操作需要确认，AI 的政策解读与计算也需要核对。</p></details>
         <details><summary>遇到问题怎么反馈？</summary><p>请在 <a href="https://github.com/Mxster-dll/smarter_jxufe/issues">GitHub Issues</a> 描述设备、系统版本和复现步骤。提交截图前请遮挡姓名、学号和其他个人信息。</p></details>
       </div>
     </section>
   </main>
+  <a class="to-top" href="#top" aria-label="回到顶部" hidden><svg><use href="#arrow"/></svg></a>
   <footer class="wrap"><span>SmarterJxUFE · 智慧er江财</span><a href="#top">回到顶部 <svg><use href="#arrow"/></svg></a></footer>
 </body>
 </html>

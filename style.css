@@ -19,8 +19,8 @@ header{position:absolute;inset:0 0 auto;z-index:2}
 .brand img,.mock img{border-radius:26%;box-shadow:0 2px 6px #1947701c}
 nav{gap:42px;font-size:15px;font-weight:550;position:absolute;left:50%;transform:translateX(-50%)}
 nav a{position:relative;padding:10px 0}
-nav a:first-child,nav a:hover,footer a:hover{color:var(--blue)}
-nav a:first-child:after{content:"";position:absolute;bottom:2px;left:22%;right:22%;height:3px;background:currentColor;border-radius:4px}
+.bar nav a:first-child,nav a:hover,footer a:hover{color:var(--blue)}
+.bar nav a:first-child:after{content:"";position:absolute;bottom:2px;left:22%;right:22%;height:3px;background:currentColor;border-radius:4px}
 .tools{gap:18px}
 .github,#theme,.secondary{border-radius:99px;background:var(--glass);border:1px solid #fff9}
 .github{height:43px;gap:9px;font-size:15px;font-weight:650;padding:0 18px}
@@ -114,3 +114,157 @@ footer svg{transform:rotate(180deg);margin-left:7px;width:16px}
 }
 @media(max-width:365px){h1{font-size:44px}.actions{gap:8px}.actions a{padding:0 12px}.course i{display:none}.mock span{font-size:13px}.choices button{font-size:12px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+
+/* Feature guide */
+html{scroll-padding-top:86px}
+.section-nav{position:sticky;inset:auto;top:0;transform:none;z-index:5;display:flex;justify-content:center;gap:36px;margin:0;padding:12px 5%;background:var(--paper);border-bottom:1px solid var(--line);font-size:14px}
+.section-nav a{white-space:nowrap;padding:10px 0;color:var(--muted)}
+.section-nav a[aria-current]:after{content:"";position:absolute;bottom:1px;left:15%;right:15%;height:2px;border-radius:2px;background:currentColor}
+.section-nav a[aria-current],.section-nav a:hover{color:var(--blue)}
+.bar nav{position:static;transform:none;gap:24px;margin-left:auto;margin-right:36px}
+.section-lede{font-size:17px;line-height:1.9;color:var(--muted);margin-top:22px;max-width:710px}
+.scope-strip{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);padding:34px 0 48px;gap:20px}
+.scope-strip div{display:flex;align-items:center;gap:15px}
+.scope-strip b{font-size:45px;font-weight:550;letter-spacing:-2px;color:var(--blue);line-height:1}
+.scope-strip span{font-size:13px;color:var(--muted)}
+.difference-band,.scenario-band{background:var(--ice)}
+.difference-heading,.catalog-heading{display:grid;grid-template-columns:1.1fr 1fr;gap:8%;align-items:end}
+.difference-heading>p{color:var(--muted);line-height:1.9;max-width:540px}
+.comparison-grid{margin-top:48px;border-top:1px solid var(--line)}
+.comparison-head,.comparison-row{display:grid;grid-template-columns:.6fr 1fr 1.5fr;gap:32px;align-items:start}
+.comparison-head{padding:16px 0;color:var(--muted);font-size:12px;letter-spacing:.08em;border-bottom:1px solid var(--line)}
+.comparison-head span:last-child{color:var(--blue)}
+.comparison-row{padding:28px 0;border-bottom:1px solid var(--line);font-size:15px;line-height:1.9}
+.comparison-row h3{font-size:19px;line-height:1.4;display:flex;align-items:baseline;gap:15px}
+.comparison-row h3 small{font:13px Georgia,serif;color:var(--blue)}
+.comparison-row>p{color:var(--muted)}
+.comparison-row>div{padding-left:22px;border-left:2px solid var(--blue)}
+.comparison-row>p>b,.comparison-row>div>b{display:none}
+.citation,.related{color:var(--blue);font-size:13px;display:inline-block}
+.citation:hover,.related:hover,.source-link:hover{text-decoration:underline;text-underline-offset:4px}
+.compare-note{font-size:13px;color:var(--muted);line-height:1.9;margin-top:24px}
+.catalog-controls{margin-top:40px}
+.search-box{display:flex;align-items:center;gap:14px;padding:14px 20px;border:1px solid var(--line);border-radius:14px;max-width:570px;background:var(--ice)}
+.search-box:focus-within{outline:2px solid var(--blue);outline-offset:2px}
+.search-box svg{color:var(--muted)}
+.search-box input{width:100%;min-width:0;background:transparent;border:0;color:var(--ink);font:inherit;outline:none}
+.search-box input::placeholder{color:var(--muted);opacity:1}
+.search-box kbd{font:13px monospace;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 7px}
+.filter-buttons{display:flex;flex-wrap:wrap;gap:9px;margin-top:20px}
+.filter-buttons button{padding:10px 17px;border-radius:99px;border:1px solid var(--line);font-size:14px;font-weight:600;min-height:44px;transition:background .2s}
+.filter-buttons button small{font-size:11px;margin-left:9px;color:inherit;opacity:.8}
+.filter-buttons button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.filter-buttons button:hover{box-shadow:0 0 0 1px var(--blue)}
+#clear-search{color:var(--blue);font-weight:600;padding:8px 0}
+.catalog-status{display:flex;align-items:center;min-height:40px;justify-content:space-between;gap:14px;font-size:13px;color:var(--muted);margin:23px 0 18px}
+.service-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.service-card{padding:28px 25px;border:1px solid var(--line);border-radius:18px;display:flex;flex-direction:column;min-width:0;background:var(--paper)}
+.service-meta{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);letter-spacing:.06em}
+.service-number{font-family:Georgia,serif}
+.service-card h3{font-size:23px;margin:16px 0 12px;letter-spacing:-.025em}
+.service-card>p,.service-extra p{font-size:15px;line-height:1.95;color:var(--muted)}
+.service-extra{margin:23px 0 17px;padding:15px 0 0;border-top:1px solid var(--line)}
+.service-extra>span{font-size:12px;color:var(--blue);font-weight:650;display:block;margin-bottom:7px}
+.service-extra p{color:var(--ink)}
+.source-link{color:var(--muted);font-size:13px;margin-top:auto;display:inline-flex;align-items:center;gap:5px;width:fit-content;min-height:44px}
+.source-link svg{width:12px;height:12px}
+.service-card[data-category=growth]{border-top:3px solid #5c74bb}
+.service-card[data-category=academic]{border-top:3px solid #3f88ca}
+.service-card[data-category=learning]{border-top:3px solid #479989}
+.service-card[data-category=life]{border-top:3px solid #bb925b}
+.service-card[data-category=tools]{border-top:3px solid #9372bd}
+#no-features{text-align:center;padding:60px 10px;background:var(--ice);border-radius:18px}
+#no-features p{margin:15px 0 24px;color:var(--muted)}
+.extras{margin-top:48px;padding:36px;border-radius:20px;background:var(--ice);display:grid;grid-template-columns:1fr auto;gap:40px;align-items:center}
+.extras h3{font-size:25px;margin-top:15px}
+.extras p{font-size:14px;color:var(--muted);margin-top:15px;line-height:1.95}
+.extras .secondary{white-space:nowrap;background:var(--paper)}
+.workflow-grid{display:grid;grid-template-columns:1fr 1fr;gap:60px;margin-top:44px}
+.workflow-index{display:block;font-size:12px;letter-spacing:.04em;color:var(--blue);font-weight:600;margin-bottom:17px}
+.workflow-grid h3{font-size:24px;margin-bottom:24px;line-height:1.5}
+.workflow-grid ol{padding:0;list-style:none;counter-reset:steps}
+.workflow-grid li{counter-increment:steps;display:flex;align-items:center;gap:15px;margin-top:15px;font-size:15px}
+.workflow-grid li:before{content:counter(steps);display:grid;place-items:center;flex:none;border:1px solid var(--line);background:var(--paper);color:var(--blue);width:28px;height:28px;border-radius:50%;font-size:12px}
+.workflow-grid p,.calculator>div>p{font-size:14px;line-height:1.95;color:var(--muted);margin-top:25px}
+.calculator{display:grid;grid-template-columns:1fr 1fr;gap:9%;padding:44px;background:var(--paper);border:1px solid var(--line);border-radius:24px;margin-top:52px}
+.calculator h3{font-size:35px;line-height:1.5;letter-spacing:-.03em}
+.calculator small{font-size:12px;display:block;margin-top:20px;line-height:1.9}
+.calculator-form label{display:grid;grid-template-columns:1fr auto;font-size:14px;gap:12px;margin-bottom:20px}
+.calculator-form output{font-weight:650;font-variant-numeric:tabular-nums}
+.calculator-form input{grid-column:1/-1;width:100%;margin:-8px 0;accent-color:#1269d9;height:44px;cursor:pointer}
+.calculator-result{border-top:1px solid var(--line);padding-top:18px}
+.calculator-result>span{font-size:12px;color:var(--muted)}
+.calculator-result strong{display:block;font-size:38px;color:var(--blue);font-weight:600;font-variant-numeric:tabular-nums}
+.calculator-result p{font-size:12px;color:var(--muted);margin-top:2px}
+.sources-inner{display:grid;grid-template-columns:1fr 1.1fr;gap:10%;align-items:start}
+.sources-inner h2{font-size:36px}
+.source-list a{display:flex;align-items:center;justify-content:space-between;gap:20px;border-bottom:1px solid var(--line);padding:19px 0;font-size:15px}
+.source-list a:first-child{padding-top:0}
+.source-list small{display:block;margin-top:7px;font-size:12px;line-height:1.8}
+.source-list svg{width:16px}
+.source-list>p{margin-top:20px;color:var(--muted);font-size:12px;line-height:2}
+.platforms .primary{margin-right:10px}
+.to-top{position:fixed;bottom:24px;right:20px;z-index:6;width:44px;height:44px;border:1px solid var(--line);border-radius:50%;background:var(--paper);display:grid;place-items:center;box-shadow:0 3px 16px #102f5220}
+.to-top svg{transform:rotate(180deg);width:17px}
+@media(min-width:1500px){.service-card{padding:30px}.service-grid{gap:22px}}
+@media(max-width:1100px){
+ .bar nav{gap:16px;margin-right:24px;font-size:13px}
+ .brand{font-size:19px}
+ .service-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .scope-strip div{display:block}.scope-strip span{display:block;margin-top:9px}
+ .comparison-head,.comparison-row{grid-template-columns:.6fr 1fr 1.4fr;gap:20px}
+ .comparison-row h3{display:block}.comparison-row h3 small{display:block;margin-bottom:9px}
+ .workflow-grid{gap:32px}.calculator{padding:32px;gap:7%}
+}
+@media(max-width:800px){
+ .bar nav{display:none}
+ .section-nav{display:flex;justify-content:space-between;gap:0;padding:8px 5.5%;font-size:13px}
+ .section-nav a{flex:none;min-height:44px;display:grid;place-items:center}
+ .catalog-heading,.difference-heading{grid-template-columns:1fr;gap:22px}
+ .catalog-heading h2{margin-bottom:0}
+ .section-lede{font-size:16px;margin-top:18px}
+ .catalog-heading>.section-lede{margin-top:0}
+ .comparison-head{display:none}
+ .comparison-row{grid-template-columns:1fr 1.3fr;gap:14px 24px}
+ .comparison-row h3{grid-column:1/-1;display:flex;margin-bottom:5px;font-size:19px;gap:10px}
+ .comparison-row h3 small{margin:0}
+ .comparison-row>p>b,.comparison-row>div>b{display:block;font-size:11px;margin-bottom:9px;color:var(--muted);font-weight:500}
+ .comparison-row>div>b{color:var(--blue)}
+ .comparison-grid{margin-top:30px}.comparison-row{font-size:14px}
+ .comparison-row>div{padding-left:16px}
+ .scope-strip{padding:12px 0 34px}.scope-strip b{font-size:36px}.scope-strip span{font-size:11px}
+ .extras{grid-template-columns:1fr;gap:25px;padding:27px}.extras a{width:fit-content}
+ .sources-inner{grid-template-columns:1fr;gap:35px}
+ .workflow-grid{grid-template-columns:1fr;gap:40px}
+ .calculator{grid-template-columns:1fr;gap:30px}
+ .calculator h3{font-size:29px}
+ .calculator>div>p{margin-top:15px}
+ .catalog-status span{display:none}
+}
+@media(max-width:560px){
+ .service-grid{grid-template-columns:1fr;gap:14px}
+ .service-card{padding:24px}
+ .service-card h3{font-size:23px;margin-top:12px}
+ .service-card>p,.service-extra p{font-size:15px;line-height:1.9}
+ .service-extra{margin-top:19px}
+ .service-card .source-link{font-size:12px}
+ .catalog-controls{margin-top:28px}
+ .search-box{padding:13px 15px}.search-box kbd{display:none}
+ .search-box input{font-size:15px}
+ .filter-buttons{gap:7px;margin-top:15px}.filter-buttons button{padding:9px 12px;font-size:12px}
+ .filter-buttons button small{margin-left:6px}
+ .catalog-status{font-size:12px}
+ .comparison-row{grid-template-columns:1fr;padding:25px 0;gap:17px}
+ .comparison-row>div{margin-top:0;padding-left:15px}
+ .comparison-row>p{padding-left:15px;border-left:2px solid var(--line)}
+ .difference-heading>p{font-size:15px}
+ .scope-strip{grid-template-columns:1fr 1fr;gap:25px 18px}
+ .scope-strip div{display:flex;align-items:center;gap:11px}
+ .scope-strip span{margin:0;max-width:76px;line-height:1.5}
+ .scope-strip b{font-size:34px;min-width:39px}
+ .calculator{padding:24px 20px}.calculator h3{font-size:25px}
+ .workflow-grid h3{font-size:23px}
+ .sources-inner h2{font-size:30px}
+ .platforms .secondary{margin-top:14px}
+ .to-top{right:12px;bottom:15px}
+}
