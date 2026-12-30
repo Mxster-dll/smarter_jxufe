@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="智慧er江财，面向江西财经大学学生的非官方校园助手。预览课表、学习通作业、综合测评和校园服务，了解 Android 和 Windows 客户端。">
+  <meta name="theme-color" content="#e1f4ff">
+  <meta property="og:title" content="智慧er江财 · SmarterJxUFE">
+  <meta property="og:description" content="从今天的第一节课，到学年末的综合测评。">
+  <meta property="og:image" content="https://mxster-dll.github.io/smarter_jxufe/logo.png">
+  <title>智慧er江财 · SmarterJxUFE</title>
+  <link rel="icon" href="logo.png">
+  <link rel="preload" href="library.png" as="image">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="campus.js"></script>
+  <script defer src="site.js"></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="git" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .4a12 12 0 0 0-3.8 23.4c.6.1.82-.26.82-.58v-2.24c-3.34.72-4.04-1.42-4.04-1.42-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.21.09 1.84 1.24 1.84 1.24 1.07 1.83 2.81 1.3 3.5.99.11-.78.42-1.3.76-1.6-2.66-.3-5.46-1.33-5.46-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.62-5.48 5.92.43.37.81 1.1.81 2.22v3.31c0 .32.22.69.83.58A12 12 0 0 0 12 .4Z"/></symbol>
+    <symbol id="moon" viewBox="0 0 24 24"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></symbol>
+    <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M12 4v16m-7-7 7 7 7-7"/></symbol>
+    <symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+    <symbol id="pin" viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.6"/></symbol>
+    <symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4m8-4v4M3 10h18m-13 5 3 3 5-5"/></symbol>
+    <symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></symbol>
+    <symbol id="chart" viewBox="0 0 24 24"><path d="M4 20V10m8 10V4m8 16v-7" stroke-width="3"/></symbol>
+    <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+  </svg>
+  <header id="top">
+    <div class="wrap bar">
+      <a class="brand" href="#top"><img src="logo.png" width="38" height="38" alt="">智慧er江财</a>
+      <nav aria-label="页面导航">
+        <a href="#top">首页</a><a href="#preview">功能预览</a><a href="#faq">常见问题</a>
+      </nav>
+      <div class="tools">
+        <button id="theme" aria-label="切换到夜景" title="切换到夜景" hidden><svg><use href="#moon"/></svg></button>
+        <a class="github" href="https://github.com/Mxster-dll/smarter_jxufe" aria-label="在 GitHub 查看项目"><svg><use href="#git"/></svg><span>GitHub</span><svg class="mini"><use href="#out"/></svg></a>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section class="hero" aria-labelledby="name">
+      <canvas id="lake" aria-hidden="true"></canvas>
+      <div class="wrap hero-inner">
+        <div class="intro">
+          <div class="overline">SMARTER JXUFE</div>
+          <h1 id="name">智慧<em>er</em>江财</h1>
+          <p>江西财经大学非官方校园助手</p>
+          <div class="actions">
+            <a class="primary" href="#preview">探索功能 <svg><use href="#arrow"/></svg></a>
+            <a class="secondary" href="#platforms">支持平台 <svg><use href="#out"/></svg></a>
+          </div>
+        </div>
+        <div class="location"><svg><use href="#pin"/></svg>蛟桥园 · 图书馆</div>
+      </div>
+    </section>
+    <section id="preview" class="wrap section">
+      <div class="overline">FEATURES</div>
+      <h2>江财日常，一处掌握</h2>
+      <div class="showcase">
+        <div class="choices" role="group" aria-label="切换功能示例">
+          <button aria-pressed="true" aria-controls="courses"><svg><use href="#calendar"/></svg><span>今日课表<small>查看上课时间和教室，调休补课跟着校历走。</small></span></button>
+          <button aria-pressed="false" aria-controls="study"><svg><use href="#book"/></svg><span>学习通<small>按截止时间整理作业，区分待做和已交任务。</small></span></button>
+          <button aria-pressed="false" aria-controls="evaluation"><svg><use href="#chart"/></svg><span>综合测评<small>带入课程加权与志愿时长，按五育权重试算。</small></span></button>
+          <button aria-pressed="false" aria-controls="life"><svg><use href="#grid"/></svg><span>校园生活<small>随时查看宿舍电费、校园网余额和志愿时长。</small></span></button>
+        </div>
+        <div class="stage">
+          <div class="mock" aria-live="polite">
+            <div class="mock-head"><img src="logo.png" alt="" width="24" height="24">智慧er江财 <small>示例数据</small></div>
+            <article id="courses">
+              <h3>今日课程 <small>第 8 周 · 周三</small></h3>
+              <div class="course"><b>08:00</b><span>高等数学<small>第三教学楼 · 201</small></span><i>第 1–2 节</i></div>
+              <div class="course"><b>10:00</b><span>微观经济学<small>第一教学楼 · 305</small></span><i>第 3–4 节</i></div>
+              <div class="course"><b>14:00</b><span>大学英语<small>第二教学楼 · 102</small></span><i>第 5–6 节</i></div>
+            </article>
+            <article id="study" hidden>
+              <h3>课程作业 <small>2 项待做</small></h3>
+              <div class="task"><span>阅读练习 · Unit 4<small>大学英语</small></span><strong>今天 22:00 截止</strong></div>
+              <div class="task"><span>函数与极限<small>高等数学</small></span>明天 18:00 截止</div>
+              <div class="task"><span>供需分析<small>微观经济学</small></span>已提交</div>
+            </article>
+            <article id="evaluation" hidden>
+              <h3>综合测评 <small>模拟结果</small></h3>
+              <div class="score">88.40 <small>分</small></div>
+              <div class="metric">德育<meter value="90" max="100"></meter>90</div>
+              <div class="metric">智育<meter value="88" max="100"></meter>88</div>
+              <div class="metric">体育<meter value="84" max="100"></meter>84</div>
+              <div class="metric">美育<meter value="92" max="100"></meter>92</div>
+              <div class="metric">劳育<meter value="88" max="100"></meter>88</div>
+            </article>
+            <article id="life" hidden>
+              <h3>数据一览 <small>本学年</small></h3>
+              <div class="tiles">
+                <div>宿舍电费<b>¥ 42.60</b></div><div>校园网余额<b>¥ 35.00</b></div>
+                <div>志愿时长<b>26 小时</b></div><div>课程加权<b>88.00</b></div>
+              </div>
+            </article>
+          </div>
+          <p>功能示意 · 实际界面以客户端为准</p>
+        </div>
+      </div>
+    </section>
+    <section class="platforms" id="platforms">
+      <div class="wrap section">
+        <div class="overline">PLATFORMS</div>
+        <h2>从手机到桌面</h2>
+        <div class="devices">
+          <div><svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg><h3>Android</h3><p>桌面小组件显示今日课程。出门前看一眼教室，快上课时收到提醒。</p></div>
+          <div><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-5 0h10"/></svg><h3>Windows</h3><p>从侧栏切换课表、成绩和培养方案。窗口收进托盘后，点图标就能回来。</p></div>
+        </div>
+        <a class="primary" href="https://github.com/Mxster-dll/smarter_jxufe"><svg><use href="#git"/></svg>查看项目源码</a>
+      </div>
+    </section>
+    <section id="faq" class="wrap section">
+      <div><div class="overline">FAQ</div><h2>常见问题</h2></div>
+      <div class="answers">
+        <details><summary>这是学校官方应用吗？</summary><p>智慧er江财是独立开发的非官方客户端。教务安排、成绩与综合测评结果请以学校公布的信息为准。</p></details>
+        <details><summary>在哪里下载安装包？</summary><p>请查看项目的 <a href="https://github.com/Mxster-dll/smarter_jxufe/releases">GitHub Releases</a>。如果没有列出 APK 或 EXE，就暂时没有可直接安装的公开版本。源码压缩包无法直接安装。开发者可以参考<a href="https://github.com/Mxster-dll/smarter_jxufe#构建与运行">构建说明</a>，部分本地资源需另行准备。</p></details>
+        <details><summary>在这个网页上可以查成绩吗？</summary><p>这里仅展示示例数据，不提供登录入口，也不读取学号、密码或教务数据。查询个人信息需要在客户端完成学校身份认证。</p></details>
+        <details><summary>遇到问题怎么反馈？</summary><p>请在 <a href="https://github.com/Mxster-dll/smarter_jxufe/issues">GitHub Issues</a> 描述设备、系统版本和复现步骤。提交截图前请遮挡姓名、学号和其他个人信息。</p></details>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap"><span>SmarterJxUFE · 智慧er江财</span><a href="#top">回到顶部 <svg><use href="#arrow"/></svg></a></footer>
+</body>
+</html>
