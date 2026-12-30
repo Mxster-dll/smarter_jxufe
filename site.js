@@ -57,6 +57,14 @@ function openSheet(card) {
   q.textContent = $('summary',detail).textContent;
   explain.append(q,...all(':scope > :not(summary)',detail).map(n=>n.cloneNode(true)));
   content.append(explain);
+  const entry = document.querySelector('[data-scene="'+card.dataset.service+'"]');
+  if(entry){
+    const demo=document.createElement('button');
+    demo.className='guide';
+    demo.textContent='在客户端演示中试试 →';
+    demo.onclick=()=>{sheet.close();entry.click();document.getElementById('preview').scrollIntoView();};
+    content.append(demo);
+  }
   const connections = $('.connect',content);
   for(const key of connections.dataset.to.split(',')) connections.append(guide(key));
   if (!sheet.open) sheet.showModal();

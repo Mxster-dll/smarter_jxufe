@@ -12,9 +12,11 @@
   <link rel="icon" href="logo.png">
   <link rel="preload" href="library.png" as="image">
   <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="live.css">
   <script defer src="campus.js"></script>
   <script defer src="lights.js"></script>
-  <script defer src="site.js?v=3"></script>
+  <script defer src="site.js?v=4"></script>
+  <script defer src="live.js"></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -75,7 +77,7 @@
           <h1 id="name">智慧<em>er</em>江财</h1>
           <p>让校园生活，<strong>再聪明一点。</strong></p>
           <div class="hero-desc">上课前看调休，选课时看学分，期末前算目标。<br>把分散的校园服务，装进一个顺手的客户端。</div>
-          <div class="actions"><a class="primary" href="#preview"><svg aria-hidden="true"><use href="#i-spark"/></svg> 体验功能</a><a class="secondary" href="#comparison">对比官网 <svg aria-hidden="true"><use href="#i-right"/></svg></a></div>
+          <div class="actions"><a class="primary" href="#preview"><svg aria-hidden="true"><use href="#i-spark"/></svg> 立即体验客户端</a><a class="secondary" href="#comparison">对比官网 <svg aria-hidden="true"><use href="#i-right"/></svg></a></div>
           <div class="systems"><svg aria-hidden="true"><use href="#i-android"/></svg> Android <i></i> <svg aria-hidden="true"><use href="#i-windows"/></svg> Windows <i></i> <a href="#features">33 项功能 <svg aria-hidden="true"><use href="#out"/></svg></a></div>
         </div>
         <div class="display" aria-label="客户端功能示意，使用虚构数据">
@@ -107,10 +109,45 @@
     </section>
     <nav class="section-nav" aria-label="页面导航"><a href="#preview">互动体验</a><a href="#comparison">官网对比</a><a href="#features">功能图鉴</a><a href="#platforms">平台</a><a href="#faq">问答</a></nav>
 
-<section id="preview" class="wrap section">
+<section id="preview" class="live" aria-label="Flutter 客户端体验">
+  <div class="wrap live-wrap">
+    <div class="live-copy">
+      <div class="overline">FLUTTER　/　LIVE</div>
+      <h2>从一张课表，<br><span>约到一间教室。</span></h2>
+      <p>试着调整一门课，再勾选另一个班，找出大家都有空的那一节。下方用模拟数据串联客户端的 Flutter 组件，修改仅在本页生效。</p>
+      <div class="modes" role="group" aria-label="切换客户端界面">
+        <button data-scene="schedule" aria-pressed="true"><svg aria-hidden="true"><use href="#calendar"/></svg><span><b>我的课表</b><small>横滑翻周，点课程调整，点空格补课</small></span></button>
+        <button data-scene="publicQuery" aria-pressed="false"><svg aria-hidden="true"><use href="#i-people"/></svg><span><b>多班对照</b><small>勾选班级，点绿色空档接着找教室</small></span></button>
+        <button data-scene="classroomFree" aria-pressed="false"><svg aria-hidden="true"><use href="#grid"/></svg><span><b>空闲教室</b><small>拖选连续节次，点教室看整学期空档</small></span></button>
+        <button data-scene="aa" aria-pressed="false"><svg aria-hidden="true"><use href="#i-plus"/></svg><span><b>AA 账本</b><small>改一笔聚餐费，看看谁该转给谁</small></span></button>
+      </div>
+      <small>不连接校园系统。重置或刷新即可清空修改。<br>跨页面联动为演示设计。<a href="#try-more">继续体验 6 个场景 ↓</a></small>
+    </div>
+    <div class="console">
+      <div class="live-bar">
+        <div class="paint" role="group" aria-label="客户端主题色">
+          <button data-accent="campusRed" aria-label="校红" aria-pressed="true" style="--dot:#d33942"></button>
+          <button data-accent="blue" aria-label="蓝色" aria-pressed="false" style="--dot:#458bfa"></button>
+          <button data-accent="purple" aria-label="紫色" aria-pressed="false" style="--dot:#af68ed"></button>
+          <button data-accent="stoneBlue" aria-label="青色" aria-pressed="false" style="--dot:#1db5a2"></button>
+          <button data-accent="graphite" aria-label="石墨" aria-pressed="false" style="--dot:#8196ad"></button>
+        </div>
+        <div class="live-tools">
+          <button id="shade">深色</button><button id="reset">重置</button><button id="zoom" aria-expanded="false">放大 ↗</button>
+        </div>
+      </div>
+      <div class="stage">
+        <iframe title="智慧er江财 Flutter 交互体验，纯模拟数据" referrerpolicy="no-referrer"></iframe>
+        <div class="loading" role="status"><img src="logo.png" alt=""><span>正在加载客户端组件…</span><button hidden>重新加载</button><a href="#try-more">先看轻量演示 ↓</a></div>
+      </div>
+      <div class="live-foot"><span class="feedback" role="status">模拟数据 · 点课程调课，点空格补课</span><a href="#try-more">更多体验 ↓</a></div>
+    </div>
+  </div>
+</section>
+<section id="try-more" class="wrap section">
   <span id="scenarios"></span>
   <div class="overline">PLAYGROUND　/　01</div>
-  <h2>亲手试试，<span>有什么不同？</span></h2>
+  <h2>再试试<span>这六个场景。</span></h2>
   <p class="lede">切换场景，改一改条件。所有示例都在浏览器本地运行，不连接个人账号。</p>
   <div class="switches" role="group" aria-label="选择互动场景"></div>
   <div id="lab"></div>

@@ -1,0 +1,3 @@
+play/** -text
+live.js text eol=lf
+live.css text eol=lf
