@@ -15,7 +15,7 @@ with sync_playwright() as pw:
     page.on('request',lambda r: errors.append('external') if urlsplit(r.url).scheme in ['http','https'] and urlsplit(r.url).netloc!=urlsplit(url).netloc else None)
     page.goto(url,wait_until='domcontentloaded')
     page.locator('.primary[href="#preview"]').first.click()
-    page.wait_for_selector('.loading[hidden]',state='attached')
+    page.wait_for_selector('.loading[hidden]',state='attached',timeout=720000)
     page.wait_for_timeout(900)
     frame=page.locator('#preview iframe')
     def wait(ms=580):

@@ -2,6 +2,10 @@
   const root = document.querySelector('#preview');
   const frame = root.querySelector('iframe');
   const panel = root.querySelector('.loading');
+  const shot=panel.querySelector('img');
+  const needsApp=root.querySelectorAll('.paint button,#shade,#reset');
+  for(const control of needsApp) control.disabled=true;
+  frame.tabIndex=-1;
   const retry = panel.querySelector('button');
   const note = root.querySelector('.feedback');
   const modes = [...root.querySelectorAll('[data-scene]')];
@@ -16,6 +20,12 @@
     for(const option of list) option.setAttribute('aria-pressed',String(option===chosen));
   }
   function change(btn, message) {
+    if(!ready && current!==btn){
+      shot.src=btn.dataset.scene+'.webp';
+      shot.alt=btn.querySelector('b').textContent+'界面截图';
+      if(!matchMedia('(prefers-reduced-motion: reduce)').matches)
+        shot.animate([{opacity:.6,transform:'translateX(8px)'},{opacity:1,transform:'none'}],{duration:220});
+    }
     current = btn;
     select(modes,btn);
     note.textContent = message || btn.querySelector('small').textContent;
@@ -27,11 +37,11 @@
     ready=false;
     retry.hidden=true;
     panel.hidden=false;
-    panel.querySelector('span').textContent='正在加载 Flutter · 仅使用模拟数据';
+    panel.querySelector('span').textContent='界面预览 · 正在加载交互';
     frame.src='play/index.html';
     clearTimeout(timer);
     timer=setTimeout(()=>{
-      panel.querySelector('span').textContent='加载时间较长，可重试或先看下方轻量演示。';
+      panel.querySelector('span').textContent='界面预览 · 交互仍在加载';
       retry.hidden=false;
     },25000);
   }
@@ -42,6 +52,8 @@
     if(text==='ready'){
       ready=true;
       clearTimeout(timer);
+      frame.tabIndex=0;
+      for(const control of needsApp) control.disabled=false;
       panel.hidden=true;
       send(current.dataset.scene);
       send(accent.dataset.accent);
